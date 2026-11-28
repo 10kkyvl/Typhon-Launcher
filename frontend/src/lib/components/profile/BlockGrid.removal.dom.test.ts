@@ -102,6 +102,53 @@ describe('removing a block', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(named('profile.blockSettings', 'c')[0]));
   });
 
+  // jsdom repeats no key: a held Enter is its repeated keydown and the click the browser makes of it.
+  it('takes no repeat of a held Enter or Space as a press, so a held key never runs down the blocks', async () => {
+    editor(['a', 'b', 'c']);
+    const press = removeOf('b');
+    press.focus();
+
+    for (const key of ['Enter', ' ']) {
+      await fireEvent.keyDown(press, { key, repeat: true });
+      await fireEvent.click(press);
+    }
+    await tick();
+    expect(['a', 'b', 'c'].filter(gone)).toEqual([]);
+
+    const next = removeOf('c');
+    await fireEvent.keyDown(next, { key: 'Enter', repeat: true });
+    await fireEvent.click(next);
+    await tick();
+    expect(['a', 'b', 'c'].filter(gone)).toEqual([]);
+  });
+
+  it('removes one block for one held Enter, focus going on to the next Remove', async () => {
+    editor(['a', 'b', 'c']);
+    removeOf('a').focus();
+
+    await user().keyboard('{Enter>4/}');
+    await vi.waitFor(() => expect(document.activeElement).toBe(removeOf('b')));
+    expect(['a', 'b', 'c'].filter(gone)).toEqual(['a']);
+  });
+
+  it('takes a key pressed again after a held one, and a click, as a press', async () => {
+    editor(['a', 'b', 'c']);
+    const press = removeOf('b');
+    press.focus();
+
+    await fireEvent.keyDown(press, { key: 'Enter', repeat: true });
+    await fireEvent.click(press);
+    await fireEvent.keyUp(press, { key: 'Enter' });
+    await fireEvent.keyDown(press, { key: 'Enter' });
+    await fireEvent.click(press);
+    await vi.waitFor(() => expect(gone('b')).toBe(true));
+
+    const other = removeOf('c');
+    await fireEvent.keyDown(other, { key: 'Enter', repeat: true });
+    await fireEvent.click(other, { detail: 1 });
+    await vi.waitFor(() => expect(gone('c')).toBe(true));
+  });
+
   it('pressed with no focus held leaves focus alone', async () => {
     editor(['a', 'b']);
 

@@ -20,6 +20,7 @@
   import TextBlock from './TextBlock.svelte';
   import { blockLabel } from './blockLabels';
   import { pickTarget, type Box } from './reorder';
+  import { pressOnce } from './pressOnce';
   import { blockRows } from './rowFocus';
 
   let {
@@ -251,7 +252,7 @@
             >
               <Settings2 size="1.5rem" strokeWidth={1.8} />
             </IconButton>
-            <IconButton size="sm" label={msg('profile.removeBlock', { name })} data-row-control="remove" onclick={() => onremove?.(block.id)}>
+            <IconButton size="sm" label={msg('profile.removeBlock', { name })} data-row-control="remove" {@attach pressOnce} onclick={() => onremove?.(block.id)}>
               <Trash2 size="1.5rem" strokeWidth={1.8} />
             </IconButton>
           </div>

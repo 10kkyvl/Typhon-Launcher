@@ -23,6 +23,7 @@
   import type { GameRef } from '../../services/profile';
   import GamePicker from './GamePicker.svelte';
   import { blockLabel } from './blockLabels';
+  import { pressOnce } from './pressOnce';
   import { blockPlace, blockRows, gameRows } from './rowFocus';
   import { focusHandOff } from '../../utils/focusHandOff';
 
@@ -218,6 +219,7 @@
                       data-row-control="remove"
                       {disabled}
                       reason={held}
+                      {@attach pressOnce}
                       onclick={() => onconfig({ igdbIds: ids.filter((item) => item !== id) })}
                     >
                       <X size="1.4rem" />
@@ -259,7 +261,7 @@
     </div>
   </div>
   <div class="foot">
-    <Button variant="ghost" {disabled} reason={held} onclick={removeBlock}>
+    <Button variant="ghost" {disabled} reason={held} {@attach pressOnce} onclick={removeBlock}>
       <Trash2 size="1.4rem" />{msg('profile.removeBlock', { name })}
     </Button>
   </div>

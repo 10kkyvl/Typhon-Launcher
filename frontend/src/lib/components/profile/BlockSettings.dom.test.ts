@@ -370,6 +370,27 @@ describe("focus in a collection's list of games", () => {
     expect(document.activeElement?.textContent).toBe(msg('profile.collectionFull', { count: 12 }));
   });
 
+  // jsdom repeats no key: a held Enter is its repeated keydown and the click the browser makes of it.
+  it('a held Enter or Space on a Remove takes no repeat as a press: no game after game, no block', async () => {
+    const { onremove } = live([11, 12, 13]);
+    const removeBlock = screen.getByRole('button', { name: msg('profile.removeBlock', { name: msg('profile.blockCollection') }) });
+
+    for (const press of [button('profile.collectionRemoveGame', 'Beta'), removeBlock]) {
+      press.focus();
+      for (const key of ['Enter', ' ']) {
+        await fireEvent.keyDown(press, { key, repeat: true });
+        await fireEvent.click(press);
+      }
+    }
+    await tick();
+    expect({ games: games(), removed: onremove.mock.calls.length }).toEqual({ games: ['Alpha', 'Beta', 'Gamma'], removed: 0 });
+
+    const press = button('profile.collectionRemoveGame', 'Beta');
+    await fireEvent.keyDown(press, { key: 'Enter' });
+    await fireEvent.click(press);
+    await vi.waitFor(() => expect(games()).toEqual(['Alpha', 'Gamma']));
+  });
+
   it('a removal pressed with no focus held leaves focus alone', async () => {
     live([11, 12]);
 
