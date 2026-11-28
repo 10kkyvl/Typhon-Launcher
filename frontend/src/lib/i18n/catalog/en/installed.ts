@@ -10,5 +10,8 @@ export const installed: Record<InstalledKey, Message> = {
   'installed.meterMoreGames': { one: '{count} more game', other: '{count} more games' },
   'installed.moving': 'Moving',
   'installed.menuMoving': '{action}: a move is in progress',
+  'installed.menuHeldCompat': '{action}: compatibility mode is being switched',
+  'installed.menuHeldExe': '{action}: the launch file is being changed',
+  'installed.menuHeldSaves': '{action}: the saves folder is being changed',
   // /7-C2 installed
 };

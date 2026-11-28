@@ -19,6 +19,9 @@ export const installed = {
   },
   'installed.moving': 'Переносится',
   'installed.menuMoving': '{action}: идёт перенос',
+  'installed.menuHeldCompat': '{action}: переключается режим совместимости',
+  'installed.menuHeldExe': '{action}: меняется файл запуска',
+  'installed.menuHeldSaves': '{action}: меняется папка сохранений',
   // /7-C2 installed
 } as const;
 
