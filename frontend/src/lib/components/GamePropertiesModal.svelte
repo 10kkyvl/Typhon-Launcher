@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { get } from 'svelte/store';
   import ConfirmModal from './ConfirmModal.svelte';
   import Modal from './Modal.svelte';
   import GameProfiles from './GameProfiles.svelte';
@@ -16,6 +15,7 @@
   import { installErrorText } from '../install/installErrors';
   import { propertiesErrorText as errorText } from '../game/propertiesErrors';
   import { createGameModeWrites, gameModeTitles } from '../game/gameModeWrites.svelte';
+  import { gameModeQueue } from '../game/gameModeQueue';
   import { createCompatSwitch } from '../game/compatSwitch.svelte';
   import { fileWrites, type FileWrite } from '../game/fileWrites.svelte';
   import {
@@ -24,7 +24,6 @@
     selectGameExecutable,
     setExecutable,
     setLaunchArgsLine,
-    setGameModeOverride,
     setSavesDir,
     setHidePresence,
     setRunAsAdmin,
@@ -65,7 +64,8 @@
   let presenceBusy = $state(false);
   let presenceError = $state('');
 
-  const gameModes = createGameModeWrites(setGameModeOverride, (id) => get(libraryGames).find((g) => g.id === id)?.gameMode);
+  // Sent in the line every mount shares (a dialog mounted again queues behind its predecessor's).
+  const gameModes = createGameModeWrites(gameModeQueue);
   let gameModeError = $state('');
   let gameModeShown = $state(false);
   let gameModeMac = $state(false);

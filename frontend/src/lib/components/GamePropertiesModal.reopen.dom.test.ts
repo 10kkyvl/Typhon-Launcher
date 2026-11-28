@@ -453,3 +453,69 @@ describe('GamePropertiesModal: a dialog mounted again knows the file writes its 
     expect(vi.mocked(setExecutable)).not.toHaveBeenCalled();
   });
 });
+
+// Go stores the whole override a call carries: the game mode changes of every mount of the dialog go
+// to Go in one line per game, each built on what Go took last, whichever mount made it.
+describe('GamePropertiesModal: game mode changes of a dialog mounted again join those of its predecessor', () => {
+  const saved = { kind: 'success', message: msg('modals.propertiesLateSaved', { title: 'Hades' }), count: 1 };
+  const settled = () => new Promise((done) => setTimeout(done, 0));
+
+  async function chooseIn(dialog: HTMLElement, label: MessageKey, option: MessageKey) {
+    const keys = user();
+    await keys.click(within(dialog).getByRole('combobox', { name: msg(label) }));
+    await keys.click(await screen.findByRole('option', { name: msg(option) }));
+  }
+
+  /** Mount 1: power on (sent, held), hide off (waiting); then mounted again. */
+  async function twoThenRemount(first: Promise<LibraryGame>) {
+    vi.mocked(setGameModeOverride).mockReturnValueOnce(first);
+    const mounted = render(GamePropertiesModal, { target: app });
+    const dialog = await openDialog();
+    await within(dialog).findByRole('combobox', { name: msg('settings.gameModePowerLabel') });
+    await chooseIn(dialog, 'settings.gameModePowerLabel', 'modals.propertiesGameModeOn');
+    await chooseIn(dialog, 'settings.gameModeHideLabel', 'modals.propertiesGameModeOff');
+    mounted.unmount();
+    render(GamePropertiesModal, { target: app });
+    const again = await opened();
+    await within(again).findByRole('combobox', { name: msg('settings.gameModePriorityLabel') });
+    return again;
+  }
+
+  it("the new mount's change waits behind the old one's and keeps them: Go holds all three, the old mount says saved once", async () => {
+    const first = held<LibraryGame>();
+    const again = await twoThenRemount(first.promise);
+    vi.mocked(setGameModeOverride).mockResolvedValue(hades);
+
+    await chooseIn(again, 'settings.gameModePriorityLabel', 'modals.propertiesGameModeOff');
+    expect(vi.mocked(setGameModeOverride)).toHaveBeenCalledTimes(1);
+    first.resolve(hades);
+
+    await vi.waitFor(() => expect(vi.mocked(setGameModeOverride)).toHaveBeenCalledTimes(3));
+    await settled();
+    expect(vi.mocked(setGameModeOverride).mock.calls).toEqual([
+      ['g1', { highPerformance: true }],
+      ['g1', { highPerformance: true, hideLauncher: false }],
+      ['g1', { highPerformance: true, hideLauncher: false, raisePriority: false }],
+    ]);
+    expect(toastList()).toEqual([saved]);
+    expect(within(again).queryByRole('alert')).toBeNull();
+  });
+
+  it("the old mount's waiting change refused: the new one builds on what Go took, and the refusal is said once, by the old mount", async () => {
+    const first = held<LibraryGame>();
+    const again = await twoThenRemount(first.promise);
+    vi.mocked(setGameModeOverride).mockRejectedValueOnce(new Error('disk')).mockResolvedValueOnce(hades);
+
+    await chooseIn(again, 'settings.gameModePriorityLabel', 'modals.propertiesGameModeOff');
+    first.resolve(hades);
+
+    await vi.waitFor(() => expect(vi.mocked(setGameModeOverride)).toHaveBeenCalledTimes(3));
+    await settled();
+    expect(vi.mocked(setGameModeOverride).mock.calls[2]).toEqual(['g1', { highPerformance: true, raisePriority: false }]);
+    const rows = msg('settings.gameModeHideLabel');
+    expect(toastList()).toEqual([
+      { kind: 'danger', message: msg('modals.propertiesGameModeLateRefused', { title: 'Hades', rows, reason: msg('modals.propertiesGameModeFailed') }), count: 1 },
+    ]);
+    expect(within(again).queryByRole('alert')).toBeNull();
+  });
+});
