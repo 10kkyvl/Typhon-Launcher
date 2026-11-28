@@ -40,7 +40,9 @@
 
   const uid = $props.id();
   const candidates = $derived($libraryGames.filter((game) => Boolean(game.canonicalGameId) && !game.hidden));
-  // The library's first list did not arrive: an empty list then says nothing about the library.
+  // Before the library's first list an empty list says nothing about the library: it is on its way, or
+  // it could not be read.
+  const libraryPending = $derived(candidates.length === 0 && !$libraryLoaded && $libraryLoadError == null);
   const libraryFailed = $derived(candidates.length === 0 && !$libraryLoaded && $libraryLoadError != null);
   const needle = $derived(query.trim().toLowerCase());
   const rows = $derived(
@@ -128,7 +130,7 @@
     <Notice tone="danger" compact bind:retrying retry={{ label: msg('common.retry'), run: retry, within: () => list ?? root }}>
       {failure}
     </Notice>
-  {:else if loading}
+  {:else if loading || libraryPending}
     <Spinner size="sm" label={msg('social.loadingEllipsis')} />
   {:else if candidates.length === 0}
     <EmptyState size="inline" title={msg('profile.pickerEmpty')} />

@@ -81,9 +81,34 @@ describe('the game picker', () => {
 
   it('says when the library holds no game the catalog knows', async () => {
     libraryGames.set([libraryGame('f', 'Local Game', { canonicalGameId: '' })]);
+    libraryLoaded.set(true);
     mount();
 
     expect(await screen.findByText(msg('profile.pickerEmpty'))).toBeTruthy();
+  });
+
+  it("says it is loading, not that the library is empty, until the library's first list arrives", async () => {
+    libraryGames.set([]);
+    mount();
+    await tick();
+    await vi.waitFor(() => expect(igdbIdsOf).toHaveBeenCalled());
+    await tick();
+
+    const loading = screen.getAllByRole('status').filter((status) => status.textContent?.trim() === msg('social.loadingEllipsis'));
+    expect(loading).toHaveLength(1);
+    expect(screen.queryByText(msg('profile.pickerEmpty'))).toBeNull();
+
+    libraryLoaded.set(true);
+    expect(await screen.findByText(msg('profile.pickerEmpty'))).toBeTruthy();
+    expect(screen.queryAllByRole('status').filter((status) => status.textContent?.trim() === msg('social.loadingEllipsis'))).toEqual([]);
+  });
+
+  it('says loading once while both the library and the catalog ids are on their way', async () => {
+    libraryGames.set([libraryGame('f', 'Local Game', { canonicalGameId: '' })]);
+    vi.mocked(igdbIdsOf).mockReturnValueOnce(new Promise(() => {}));
+    mount();
+
+    expect(screen.getAllByRole('status').filter((status) => status.textContent?.trim() === msg('social.loadingEllipsis'))).toHaveLength(1);
   });
 
   it('shows at most forty rows', async () => {
