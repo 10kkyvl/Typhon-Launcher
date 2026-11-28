@@ -161,6 +161,80 @@ describe('what a move says, and where focus stays', () => {
     expect(heard.slice(heard.indexOf(twice) + 1, heard.lastIndexOf(twice))).toContain('');
   });
 
+  describe('on the clock', () => {
+    // The clock of timeouts alone: the width control's plate runs on animation frames of its own.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Focus on a handle, its hint shown and nothing else left to run. */
+    async function focusHandle(id: string) {
+      handle(id).focus();
+      await vi.runAllTimersAsync();
+      expect(vi.getTimerCount()).toBe(0);
+    }
+
+    /** A move by the keyboard, and the microtasks it runs in. */
+    async function moveBy(id: string, key: string) {
+      if (document.activeElement !== handle(id)) await focusHandle(id);
+      await fireEvent.keyDown(handle(id), { key });
+      await tick();
+    }
+
+    // A reader hears a change of the region's text; one emptied and filled in a single task never
+    // showed its empty text, so the same words again would not be a change.
+    it('leaves the region empty for a task before it says a move, the same words as the last move\'s included', async () => {
+      const grid = editor([text('a'), genres('g'), text('c')]);
+      const region = screen.getByRole('status');
+      const twice = msg('profile.blockMoved', { name: text$(), position: 2, count: 3 });
+
+      await moveBy('a', 'ArrowDown');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(region.textContent).toBe('');
+      await vi.runAllTimersAsync();
+      expect(region.textContent).toBe(twice);
+
+      await moveBy('c', 'ArrowUp');
+      expect(grid.order()).toEqual(['g', 'c', 'a']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(region.textContent).toBe('');
+      await vi.runAllTimersAsync();
+      expect(region.textContent).toBe(twice);
+    });
+
+    it('says the latest of two quick moves only', async () => {
+      editor([text('a'), genres('g'), text('c')]);
+      const region = screen.getByRole('status');
+
+      await moveBy('a', 'ArrowDown');
+      await moveBy('a', 'ArrowDown');
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.runAllTimersAsync();
+      expect(region.textContent).toBe(msg('profile.blockMoved', { name: text$(), position: 3, count: 3 }));
+    });
+
+    it('a grid taken away before it speaks leaves nothing running, whether the move had settled or not', async () => {
+      const blocks = indexed([text('a'), genres('g')]);
+      const swapped = indexed([blocks[1], blocks[0]]);
+      const settled = render(BlockGrid, { props: { blocks, editing: true, onmove: () => void settled.rerender({ blocks: swapped }) } });
+      await moveBy('a', 'ArrowDown');
+      expect(vi.getTimerCount()).toBe(1);
+      settled.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+
+      const midway = render(BlockGrid, { props: { blocks, editing: true, onmove: () => void midway.rerender({ blocks: swapped }) } });
+      await focusHandle('a');
+      void fireEvent.keyDown(handle('a'), { key: 'ArrowDown' });
+      midway.unmount();
+      await tick();
+      await tick();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   it('keeps focus on a move button pressed with the keyboard, on the moved block, and says the move', async () => {
     const grid = editor([text('a'), genres('g'), text('c')]);
     const keys = user();
@@ -171,7 +245,7 @@ describe('what a move says, and where focus stays', () => {
     await keys.keyboard('{Enter}');
     await vi.waitFor(() => expect(grid.order()).toEqual(['g', 'a', 'c']));
     await vi.waitFor(() => expect(document.activeElement).toBe(down()));
-    expect(statuses()).toEqual([msg('profile.blockMoved', { name: text$(), position: 2, count: 3 })]);
+    await vi.waitFor(() => expect(statuses()).toEqual([msg('profile.blockMoved', { name: text$(), position: 2, count: 3 })]));
   });
 
   it('says nothing for a press at an end, which moves nothing', async () => {

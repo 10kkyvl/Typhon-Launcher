@@ -59,8 +59,17 @@
   let grid = $state<HTMLElement>();
   let dragFrom = $state<number | null>(null);
   let dragOver = $state<number | null>(null);
-  // What the polite region says about the last move.
+  // What the polite region says about the last move. It is emptied at a move and filled a while
+  // later, in another task: a reader speaks a change of its text, and one emptied and filled in a
+  // single task never changed for it, so the same words again would go unsaid. The latest move wins.
+  const REFILL_MS = 100;
   let said = $state('');
+  let refill: ReturnType<typeof setTimeout> | undefined;
+  let alive = true;
+  $effect(() => () => {
+    alive = false;
+    clearTimeout(refill);
+  });
 
   function showable(block: GridBlock): boolean {
     const body = block.body;
@@ -102,13 +111,18 @@
   // the page and put back. A move button keeps its own focus by the rule above.
   async function commit(from: number, to: number, block: GridBlock, handle: boolean) {
     const before = shown.findIndex((item) => item.id === block.id);
+    clearTimeout(refill);
     said = '';
     onmove?.(from, to);
     await tick();
+    if (!alive) return;
     if (handle) grid?.querySelector<HTMLElement>(`[data-handle="${block.id}"]`)?.focus();
-    // Said once per move, and the same words again after a pause for the next move that has them.
     const at = shown.findIndex((item) => item.id === block.id);
-    if (at >= 0 && at !== before) said = msg('profile.blockMoved', { name: blockLabel(block.type), position: at + 1, count: shown.length });
+    if (at < 0 || at === before) return;
+    const words = msg('profile.blockMoved', { name: blockLabel(block.type), position: at + 1, count: shown.length });
+    refill = setTimeout(() => {
+      said = words;
+    }, REFILL_MS);
   }
 
   function grab(event: PointerEvent, block: GridBlock) {
