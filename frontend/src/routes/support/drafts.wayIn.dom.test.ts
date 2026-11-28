@@ -454,6 +454,16 @@ describe('the writer rule, pinned', () => {
     expect({ game: chosenGame(), offered: shown().offered }).toEqual({ game: 'A game', offered: SWAP_OFFER });
   });
 
+  it('a game picked with the keyboard closes the picker and hands focus back to "Choose a game"', async () => {
+    const { user } = await open(PLAIN);
+    await user.click(screen.getByRole('button', { name: msg('tickets.gameChoose') }));
+    (await screen.findByRole('button', { name: 'A game' })).focus();
+
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(chosenGame()).toBe('A game'));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: msg('tickets.gameChoose') })));
+  });
+
   it('a topic changed once the form is the writer is carried into the draft, the logs switch set by hand', async () => {
     const { user } = await open(PLAIN);
     await user.type(subjectField(), 'Cannot sign in');

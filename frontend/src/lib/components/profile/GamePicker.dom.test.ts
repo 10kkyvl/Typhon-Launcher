@@ -227,13 +227,22 @@ describe('the game picker, when something goes wrong or goes away', () => {
     expect(onpick).toHaveBeenCalledTimes(1);
   });
 
-  it('hands focus back to the control that opened it when a pick closes it', async () => {
+  /** "Choose a game", another control after it, then the picker, which a pick closes. */
+  function opened(returnFocus?: () => HTMLElement | null) {
     const opener = document.createElement('button');
     opener.textContent = 'Choose a game';
-    document.body.append(opener);
+    const help = document.createElement('button');
+    help.textContent = 'What is this?';
     const target = document.createElement('div');
-    document.body.append(target);
-    const view = render(GamePicker, { target, props: { chosen: [], onpick: () => view.unmount() } });
+    document.body.append(opener, help, target);
+    const view = render(GamePicker, { target, props: { chosen: [], onpick: () => view.unmount(), returnFocus } });
+    return { opener, target };
+  }
+
+  it('hands focus to what the caller names when a pick closes it, whatever stands between', async () => {
+    let named: HTMLElement | null = null;
+    const { opener, target } = opened(() => named);
+    named = opener;
     const row = await screen.findByRole('button', { name: 'Hades' });
     row.focus();
 
@@ -242,12 +251,23 @@ describe('the game picker, when something goes wrong or goes away', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
+  it('moves focus nowhere itself when a pick closes it and the caller names no target', async () => {
+    const { target } = opened();
+    const row = await screen.findByRole('button', { name: 'Hades' });
+    row.focus();
+
+    await user().keyboard('{Enter}');
+    await vi.waitFor(() => expect(target.querySelector('.picker')).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('leaves focus alone when the pick that closed it was a press that held no focus', async () => {
     const opener = document.createElement('button');
     document.body.append(opener);
     const target = document.createElement('div');
     document.body.append(target);
-    const view = render(GamePicker, { target, props: { chosen: [], onpick: () => view.unmount() } });
+    const view = render(GamePicker, { target, props: { chosen: [], onpick: () => view.unmount(), returnFocus: () => opener } });
     const row = await screen.findByRole('button', { name: 'Hades' });
 
     expect(document.activeElement).toBe(document.body);

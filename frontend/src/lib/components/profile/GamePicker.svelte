@@ -5,7 +5,6 @@
   import SearchInput from '../SearchInput.svelte';
   import Spinner from '../Spinner.svelte';
   import { msg } from '../../i18n';
-  import { focusableIn } from '../../layers/focus';
   import { libraryErrorText } from '../../library/errors';
   import { refOfLibrary } from '../../profile/layoutView';
   import { igdbIdsOf } from '../../services/profile';
@@ -19,10 +18,16 @@
     chosen,
     disabled = false,
     onpick,
+    returnFocus,
   }: {
     chosen: number[];
     disabled?: boolean;
     onpick: (pick: { igdbId: number; game: GameRef }) => void;
+    /**
+     * Where focus goes when a pick the caller answers by taking the picker away dropped it (the support
+     * form closes it): the control that opened it. Without it the picker moves focus nowhere.
+     */
+    returnFocus?: () => HTMLElement | null | undefined;
   } = $props();
 
   const LIMIT = 40;
@@ -95,23 +100,13 @@
     return Number.isInteger(value) && value > 0 ? value : 0;
   }
 
-  /** The control just before the picker on the page: the one that opened it, in the support form. */
-  function opener(): HTMLElement | null {
-    const self = root;
-    if (!self) return null;
-    const before = focusableIn(document.body).filter((el) => !self.contains(el) && (self.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING) !== 0);
-    return before.at(-1) ?? null;
-  }
-
   // A row that cannot be picked stays a focusable button, held: a pressed row turns taken under the
   // focus it holds, and a disabled one would drop it.
   function pick(game: LibraryGame, igdbId: number, held: boolean) {
     if (held) return;
-    // A pick the page answers by closing the picker (the support form) hands focus back to what opened it.
-    const back = opener();
     const handOff = focusHandOff();
     onpick({ igdbId, game: refOfLibrary(game) });
-    void handOff(() => back);
+    if (returnFocus) void handOff(returnFocus);
   }
 
   // A held key repeats its keydown, and a button takes each Enter as a press: one press, one pick.

@@ -370,12 +370,12 @@
         <p class="hint">{msg('tickets.gameNone')}</p>
       {/if}
       <div class="picker-toggle">
-        <Button size="sm" disabled={sending} onclick={() => (pickerOpen = !pickerOpen)}>
+        <Button id="{uid}-game-choose" size="sm" disabled={sending} onclick={() => (pickerOpen = !pickerOpen)}>
           {pickerOpen ? msg('tickets.gameCollapse') : msg('tickets.gameChoose')}
         </Button>
       </div>
       {#if pickerOpen}
-        <GamePicker chosen={game ? [game.igdbId] : []} disabled={sending} onpick={pickGame} />
+        <GamePicker chosen={game ? [game.igdbId] : []} disabled={sending} onpick={pickGame} returnFocus={() => document.getElementById(`${uid}-game-choose`)} />
       {/if}
     </div>
 

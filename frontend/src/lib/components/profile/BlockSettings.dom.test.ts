@@ -357,6 +357,19 @@ describe("focus in a collection's list of games", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: msg('profile.pickerSearch') })));
   });
 
+  it('the game that fills the list, picked with the keyboard, hands focus to the words that say it is full, not to a Remove', async () => {
+    const ids = Array.from({ length: 11 }, (_, index) => 100 + index);
+    const { user } = live(ids);
+    const row = await screen.findByRole('button', { name: 'Picked One' });
+    row.focus();
+
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(document.querySelector('[data-collection-add]')).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByText(msg('profile.collectionFull', { count: 12 }))));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement?.textContent).toBe(msg('profile.collectionFull', { count: 12 }));
+  });
+
   it('a removal pressed with no focus held leaves focus alone', async () => {
     live([11, 12]);
 

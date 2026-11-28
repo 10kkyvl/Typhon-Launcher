@@ -49,6 +49,9 @@
   } = $props();
 
   const uid = $props.id();
+  // The game that fills the list takes the picker away with the row that held focus: focus goes to the
+  // words that say the list is full, which stand in its place, never to a Remove.
+  let full = $state<HTMLElement>();
   const config = $derived(block.config);
   const name = $derived(blockLabel(block.type));
   const charError = (field: string) => (issue?.code === 'bad_chars' && issue.field === field ? layoutErrorText(issue) : '');
@@ -227,10 +230,10 @@
           {#if ids.length < MAX_COLLECTION_GAMES}
             <div class="field" data-collection-add>
               <span class="field-label">{msg('profile.collectionAdd')}</span>
-              <GamePicker chosen={ids} {disabled} onpick={pickCollection} />
+              <GamePicker chosen={ids} {disabled} onpick={pickCollection} returnFocus={() => full} />
             </div>
           {:else}
-            <p class="hint">{msg('profile.collectionFull', { count: MAX_COLLECTION_GAMES })}</p>
+            <p class="hint" tabindex="-1" bind:this={full}>{msg('profile.collectionFull', { count: MAX_COLLECTION_GAMES })}</p>
           {/if}
         {:else}
           <p class="hint">{msg('profile.collectionAutoHint')}</p>
