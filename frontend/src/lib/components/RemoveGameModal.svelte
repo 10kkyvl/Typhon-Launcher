@@ -63,6 +63,9 @@
   const manualImage = $derived(emulated && !info?.owned);
   const canDeleteFiles = $derived(!external && !manualImage && !!info && info.owned && !info.dirMissing);
   const canUninstall = $derived(!external && !manualImage && !!info && (info.method === 'installer' || canDeleteFiles));
+  // A switch the player may be on as the removal starts (a pointer press on Remove takes no focus in
+  // WebKit) is held, not disabled; one that cannot be used at all stays natively disabled.
+  const runningReason = $derived(working ? msg('modals.actionRunning') : '');
 
   // One per opening and game. The game page unmounts the dialog when the card it was opened for leaves
   // the library, which Go does before the removal answers: a destroyed dialog, or one turned to
@@ -307,6 +310,7 @@
             labelledby="{uid}-delete-files-label"
             describedby="{uid}-delete-files-sub"
             disabled={!canDeleteFiles || working}
+            reason={canDeleteFiles ? runningReason : ''}
           />
         </div>
       {/if}
@@ -328,6 +332,7 @@
             labelledby="{uid}-remove-game-delete-download-label"
             describedby="{uid}-remove-game-delete-download-sub"
             disabled={working}
+            reason={runningReason}
           />
         </div>
       {/if}

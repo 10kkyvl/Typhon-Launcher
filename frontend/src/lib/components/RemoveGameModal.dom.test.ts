@@ -313,7 +313,11 @@ describe('RemoveGameModal: while the removal runs', () => {
     expect(cancel).toHaveProperty('disabled', false);
     expect(describedBy(cancel)).toContain(msg('modals.actionRunning'));
     expect(within(dialog).getByRole('radiogroup').getAttribute('aria-disabled')).toBe('true');
-    for (const toggle of within(dialog).getAllByRole('switch')) expect(toggle).toHaveProperty('disabled', true);
+    for (const toggle of within(dialog).getAllByRole('switch')) {
+      expect(toggle.getAttribute('aria-disabled')).toBe('true');
+      expect(toggle).toHaveProperty('disabled', false);
+      expect(describedBy(toggle)).toContain(msg('modals.actionRunning'));
+    }
 
     await keys.click(cancel);
     await keys.keyboard('{Escape}');
@@ -321,6 +325,57 @@ describe('RemoveGameModal: while the removal runs', () => {
     expect(screen.getByRole('dialog')).toBe(dialog);
     expect(radio(dialog, 'modals.removeGameModeLibraryLabel').getAttribute('aria-checked')).toBe('true');
 
+    pending.resolve();
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('RemoveGameModal: a switch that has the focus as the removal starts', () => {
+  // WebKit does not focus a clicked button: a pointer press on Remove leaves focus on the switch the
+  // player set last, which Chromium would drop to the page if it turned natively disabled.
+  it.each(['modals.removeGameDeleteGameFiles', 'modals.removeGameDeleteDownloadLabel'] as const)(
+    '%s keeps the focus, held with the reason, and a press changes nothing',
+    async (name) => {
+      const pending = held<void>();
+      vi.mocked(removeGame).mockReturnValueOnce(pending.promise);
+      const { dialog } = await openDialog({ downloadPresent: true, downloadBytes: 10 }, { mode: 'library' });
+      const keys = user();
+      const toggle = within(dialog).getByRole('switch', { name: msg(name) });
+      const shown = toggle.getAttribute('aria-checked');
+      toggle.focus();
+
+      confirmButton(dialog, 'modals.removeGameModeLibraryLabel').click();
+      await vi.waitFor(() => expect(vi.mocked(removeGame)).toHaveBeenCalledTimes(1));
+
+      expect(within(dialog).getByRole('switch', { name: msg(name) })).toBe(toggle);
+      expect(document.activeElement).toBe(toggle);
+      expect(toggle).toHaveProperty('disabled', false);
+      expect(toggle.getAttribute('aria-disabled')).toBe('true');
+      // The row's own hint, then the reason, once.
+      const said = describedBy(toggle);
+      expect(said).toHaveLength(2);
+      expect(said[1]).toBe(msg('modals.actionRunning'));
+      await keys.keyboard(' ');
+      await keys.click(toggle);
+      expect(toggle.getAttribute('aria-checked')).toBe(shown);
+
+      pending.resolve();
+      await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    },
+  );
+
+  it('a switch that cannot be used stays natively disabled while the removal runs, as before', async () => {
+    const pending = held<void>();
+    vi.mocked(removeGame).mockReturnValueOnce(pending.promise);
+    const { dialog } = await openDialog({ owned: false }, { mode: 'library' });
+    const toggle = within(dialog).getByRole('switch', { name: msg('modals.removeGameDeleteGameFiles') });
+    expect(toggle).toHaveProperty('disabled', true);
+
+    confirmButton(dialog, 'modals.removeGameModeLibraryLabel').click();
+    await vi.waitFor(() => expect(vi.mocked(removeGame)).toHaveBeenCalledTimes(1));
+
+    expect(toggle).toHaveProperty('disabled', true);
+    expect(toggle.hasAttribute('aria-disabled')).toBe(false);
     pending.resolve();
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
