@@ -16,6 +16,7 @@ import { moves, moveTarget } from '../../lib/stores/relocate';
 import { toasts } from '../../lib/stores/toasts';
 import { installedView } from '../../lib/stores/ui';
 import { renderDom } from '../../lib/testing/dom';
+import { description } from '../../lib/testing/hints';
 import Installed from './Installed.svelte';
 
 // The row's one action: it follows the game's state on the same control, so focus stays on it, and
@@ -247,7 +248,8 @@ describe('Installed: Move in the row’s menu', () => {
     for (const key of ['games.actionMove', 'games.actionUninstall', 'games.actionRemoveLibrary'] as const) {
       const off = item(key) as HTMLElement;
       expect(off.getAttribute('aria-disabled')).toBe('true');
-      expect(off.textContent?.trim()).toBe(msg('installed.menuMoving', { action: msg(key) }));
+      expect(off).toBe(screen.getByRole('menuitem', { name: msg(key) }));
+      expect(description(off)).toBe(msg('installed.menuMoving', { action: msg(key) }));
     }
     await user.keyboard('{Escape}');
 
@@ -284,10 +286,48 @@ describe('Installed: Move in the row’s menu', () => {
       for (const key of ['games.actionMove', 'games.actionUninstall', 'games.actionRemoveLibrary'] as const) {
         const off = item(key) as HTMLElement;
         expect(off.getAttribute('aria-disabled'), `${title} ${key}`).toBe('true');
-        expect(off.textContent?.trim()).toBe(msg('installed.menuMoving', { action: msg(key) }));
+        expect(off).toBe(screen.getByRole('menuitem', { name: msg(key) }));
+        expect(description(off)).toBe(msg('installed.menuMoving', { action: msg(key) }));
       }
       await user.keyboard('{Escape}');
     }
+  });
+
+  it('the items a move holds stay on the arrows path; Enter on one opens nothing and leaves the menu open', async () => {
+    moves.set([{ id: 'm1', scope: 'game', stage: 'copy', gameId: 'g-hades', title: 'Hades' } as unknown as MoveJob]);
+    const { user } = renderDom(Installed);
+    menu('Hades').focus();
+    await user.keyboard('{Enter}');
+
+    const path: string[] = [];
+    for (let step = 0; step < 4; step += 1) {
+      await user.keyboard('{ArrowDown}');
+      path.push(document.activeElement?.getAttribute('data-id') ?? '');
+    }
+    expect(path).toEqual(['executable', 'move', 'uninstall', 'remove']);
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: msg('games.actionRemoveLibrary') }));
+    expect(get(moveTarget)).toBeNull();
+  });
+
+  it('an item the player is on keeps its name and the focus when a move starts under it', async () => {
+    const { user } = renderDom(Installed);
+    menu('Hades').focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{End}{ArrowUp}');
+    const uninstall = screen.getByRole('menuitem', { name: msg('games.actionUninstall') });
+    expect(document.activeElement).toBe(uninstall);
+
+    moves.set([{ id: 'm1', scope: 'game', stage: 'copy', gameId: 'g-hades', title: 'Hades' } as unknown as MoveJob]);
+    await tick();
+
+    expect(screen.getByRole('menuitem', { name: msg('games.actionUninstall') })).toBe(uninstall);
+    expect(document.activeElement).toBe(uninstall);
+    expect([uninstall.getAttribute('aria-disabled'), description(uninstall)]).toEqual(['true', msg('installed.menuMoving', { action: msg('games.actionUninstall') })]);
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menu')).toBeTruthy();
   });
 });
 
@@ -333,11 +373,28 @@ describe('Installed: choosing the launch file while a file write of the game run
     await user.click(menu('Hades'));
     const item = chooseItem();
     expect(item.getAttribute('aria-disabled')).toBe('true');
-    expect(item.textContent?.trim()).toBe(msg(words, { action: msg('games.installedChooseExeLabel') }));
+    expect(item).toBe(screen.getByRole('menuitem', { name: msg('games.installedChooseExeLabel') }));
+    expect(description(item)).toBe(msg(words, { action: msg('games.installedChooseExeLabel') }));
     await user.click(item);
 
     expect(selectGameExecutable).not.toHaveBeenCalled();
     expect(setExecutable).not.toHaveBeenCalled();
+  });
+
+  it('the held item is reached by the arrows, keeps its name, and Enter on it opens nothing', async () => {
+    running('g-hades', { kind: 'compat' });
+    const { user } = renderDom(Installed);
+    menu('Hades').focus();
+    await user.keyboard('{Enter}');
+
+    await user.keyboard('{ArrowDown}');
+    const item = screen.getByRole('menuitem', { name: msg('games.installedChooseExeLabel') });
+    expect(document.activeElement).toBe(item);
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(document.activeElement).toBe(item);
+    expect(selectGameExecutable).not.toHaveBeenCalled();
   });
 
   it("another game's item is free, and this game's is free again once the write ends", async () => {
@@ -447,7 +504,7 @@ describe('Installed: choosing the launch file while a file write of the game run
     expect(selectGameExecutable).toHaveBeenCalledTimes(1);
     await user.click(menu('Celeste'));
     expect(chooseItem().getAttribute('aria-disabled')).toBe('true');
-    expect(chooseItem().textContent?.trim()).toBe(msg('installed.menuHeldExe', { action: msg('games.installedChooseExeLabel') }));
+    expect(description(chooseItem())).toBe(msg('installed.menuHeldExe', { action: msg('games.installedChooseExeLabel') }));
     await user.keyboard('{Escape}');
 
     picking.resolve('');
