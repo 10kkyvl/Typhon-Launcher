@@ -11,6 +11,8 @@ export const errMetadata: Record<ErrMetadataKey, Message> = {
   'errMetadata.catalogNoProviderId': 'Provider ID is not specified',
   'errMetadata.catalogNoTimestamp': 'Metadata update time is not specified',
   'errMetadata.catalogSaveFailed': 'Failed to save changes to the game catalog',
+  'errMetadata.catalogBackendOutdated': 'The catalog server does not support this request yet, try again later',
+  'errMetadata.catalogChanged': 'The catalog changed while the list was loading, load it again',
   'errMetadata.metadataNoGameId': 'No game specified',
   'errMetadata.metadataNotStarted': 'The metadata service is not running',
   'errMetadata.metadataEmptyQuery': 'Empty search query',
