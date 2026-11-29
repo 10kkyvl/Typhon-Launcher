@@ -531,7 +531,6 @@ export const modals: Record<ModalsKey, Message> = {
   'modals.propertiesGameModeLateRefused': '"{title}": not saved — {rows}. {reason}',
   'modals.propertiesGameModeLateSeparator': '; ',
   'modals.propertiesGameModeLateRefusedEach': '"{title}": not saved. {rows}.',
-  'modals.propertiesGameModeLateRowSeparator': '. ',
   'modals.propertiesGameModeLateRow': '{row} ({reason})',
   'modals.propertiesGameModeLateNoReason': 'reason unknown',
   'modals.propertiesGameModeTitle': 'Game mode',
