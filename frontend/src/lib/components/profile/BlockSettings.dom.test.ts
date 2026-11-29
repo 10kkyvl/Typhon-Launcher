@@ -401,6 +401,21 @@ describe('when the save starts while focus is in the settings', () => {
   });
 });
 
+describe('while the draft is being saved, the move buttons of the games', () => {
+  it('each stay focusable, held with the saving words, whatever end of the list a game is at', async () => {
+    const { rerender } = mount(block('collection', { source: 'manual', title: '', igdbIds: [11, 12, 13] }));
+    const down = screen.getByRole('button', { name: msg('social.moveDown', { title: 'Alpha' }) });
+    down.focus();
+
+    await rerender({ disabled: true });
+    expect(document.activeElement).toBe(down);
+    const moves = (['social.moveUp', 'social.moveDown'] as const).flatMap((key) => ['Alpha', 'Beta', 'Gamma'].map((title) => screen.getByRole('button', { name: msg(key, { title }) })));
+    expect(moves.map((button) => [button.matches(':disabled'), button.getAttribute('aria-disabled'), document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent])).toEqual(
+      moves.map(() => [false, 'true', msg('social.saving')]),
+    );
+  });
+});
+
 describe("focus in a collection's list of games", () => {
   /** The settings of a manual collection whose page applies every change, as the profile page does. */
   function live(ids: number[]) {

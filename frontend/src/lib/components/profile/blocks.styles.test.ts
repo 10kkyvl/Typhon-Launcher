@@ -56,14 +56,31 @@ describe("the profile blocks' paint", () => {
     expect(literal).toEqual([]);
   });
 
-  it("the pinned game's words stand on the shade over its picture in the fixed art colours, at 4.5:1 over any picture", () => {
+  // The topmost line of the words sits wherever the title's wrapping, the font and the block's width
+  // put it, which a shade drawn over the picture cannot know: the words bring their own fade, solid
+  // from the top of their box. Read from the rule that paints it, the alpha under that line is the
+  // plate's at the stop the box's top padding names, and every stop past it is the same plate.
+  it("the pinned game's words stand on their own plate, solid from their topmost line, in the fixed art colours, at 4.5:1 over any picture", () => {
     const pinned = css('PinnedBlock');
-    const stops = topLevel(/^linear-gradient\(([\s\S]*)\)$/.exec(ruleBody(pinned, '.shade').background)?.[1] ?? '');
-    const foot = /^(var\(--[\w-]+\))/.exec(stops.at(-1) ?? '')?.[1] ?? '';
+    const info = ruleBody(pinned, '.info');
+    const stops = topLevel(/^linear-gradient\(([\s\S]*)\)$/.exec(info.background ?? '')?.[1] ?? '').map((stop) => {
+      const [colour, ...at] = topLevel(stop.replace(/\s+(?![^(]*\))/g, ','));
+      return { colour, at: at.join(' ') };
+    });
+    const top = (info['padding-top'] ?? info.padding ?? '').split(/\s+(?![^(]*\))/)[0];
+    const line = stops.findIndex((stop) => stop.at === top);
 
-    expect(ruleBody(pinned, '.info').color).toBe('var(--art-text)');
+    expect(top, 'the box has a top padding').toMatch(/^var\(--[\w-]+\)$/);
+    expect(line, `a stop at ${top}`).toBeGreaterThanOrEqual(0);
+    expect(new Set(stops.slice(line).map((stop) => stop.colour)).size).toBe(1);
+    expect(info.color).toBe('var(--art-text)');
     for (const part of ['.eyebrow', '.title', '.meta']) expect(ruleBody(pinned, part).color, part).toBeUndefined();
-    expect(worst(ruleBody(pinned, '.info').color, foot)).toBeGreaterThanOrEqual(4.5);
+    expect(worst(info.color, stops[line].colour)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("the pinned game's plate spans the picture's width and foot, so no word stands outside it", () => {
+    const info = ruleBody(css('PinnedBlock'), '.info');
+    expect([info.left, info.right, info.bottom]).toEqual(['0', '0', '0']);
   });
 
   it("a collection's marks on a cover stand on the art plate in the art colour, at 4.5:1 over any picture", () => {

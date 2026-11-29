@@ -20,7 +20,6 @@
 <div class="pinned">
   <button class="hero" type="button" onclick={game.open}>
     <Artwork src={game.hero || game.cover} alt="" label={game.title} ratio="16 / 9" />
-    <span class="shade"></span>
     <span class="info">
       <span class="eyebrow">{msg('profile.pinnedEyebrow')}</span>
       <span class="title">{game.title}</span>
@@ -71,20 +70,18 @@
     border-radius: calc(var(--radius-lg) - 1px);
   }
 
-  /* The words stand over the game's picture, whatever the theme: in the fixed art colours, on the
-     darkest art plate at the shade's foot, so they read over a white picture in a light preset too. */
-  .shade {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(transparent 35%, var(--art-control-hover));
-    pointer-events: none;
-  }
-
+  /* The words stand over the game's picture, whatever the theme, in the fixed art colours on a plate of
+     their own: it fades in above them and is the darkest art plate from their topmost line down, so
+     they read over a white picture in a light preset too, however their title wraps and whatever the
+     block's width. A shade over the whole picture cannot know where that line falls. */
   .info {
+    --plate-fade: var(--space-12);
     position: absolute;
-    left: var(--space-5);
-    right: var(--space-5);
-    bottom: var(--space-4);
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: var(--plate-fade) var(--space-5) var(--space-4);
+    background: linear-gradient(transparent, var(--art-control-hover) var(--plate-fade));
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
