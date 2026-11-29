@@ -17,7 +17,7 @@
   import { createGameModeWrites, gameModeTitles } from '../game/gameModeWrites.svelte';
   import { gameModeQueue } from '../game/gameModeQueue';
   import { createCompatSwitch } from '../game/compatSwitch.svelte';
-  import { fileWrites, type FileWrite } from '../game/fileWrites.svelte';
+  import { fileWriteHeld, fileWrites, type FileWrite } from '../game/fileWrites.svelte';
   import {
     clearSavesDir,
     getLaunchArgsLine,
@@ -70,10 +70,9 @@
   let gameModeShown = $state(false);
   let gameModeMac = $state(false);
 
-  // The wrapper switch, the executable and the saves folder change what the game starts or its files.
-  // Go's Enable takes the executable's folder at its start and places the files there, so these run
-  // one at a time per game, across openings and mounts: while one runs the others are held, saying
-  // which one they wait for. One this dialog did not begin (its predecessor's, torn down) holds all.
+  // The wrapper switch, the executable and the saves folder run one at a time per game, across
+  // openings and mounts (lib/game/fileWrites): while one runs the others are held, saying which one
+  // they wait for. One this dialog did not begin (its predecessor's, the installed row's) holds all.
   const me = {};
   const fileWrite = $derived(fileWrites.of(game?.id));
   const ownWrite = $derived(fileWrite?.by === me ? fileWrite : null);
@@ -96,8 +95,7 @@
 
   let savesError = $state('');
 
-  const heldReason = { compat: 'modals.propertiesHeldCompat', exe: 'modals.propertiesHeldExe', saves: 'modals.propertiesHeldSaves' } as const;
-  const heldBy = (own: FileWrite['kind']) => (fileWrite && (fileWrite !== ownWrite || fileWrite.kind !== own) ? msg(heldReason[fileWrite.kind]) : '');
+  const heldBy = (own: FileWrite['kind']) => (fileWrite && (fileWrite !== ownWrite || fileWrite.kind !== own) ? msg(fileWriteHeld[fileWrite.kind]) : '');
   const exeHeld = $derived(heldBy('exe'));
   const compatHeld = $derived(heldBy('compat'));
   const savesHeld = $derived(heldBy('saves'));

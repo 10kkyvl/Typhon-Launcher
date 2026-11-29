@@ -8,6 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
 import { launchesInFlight, playGame, selectGameExecutable, setExecutable, stopGame, type LibraryGame } from '../../lib/services/library';
 import type { MoveJob } from '../../lib/services/relocate';
+import { selectImageFile } from '../../lib/services/emulators';
+import { fileWrites, type FileWrite } from '../../lib/game/fileWrites.svelte';
+import { held } from '../../lib/testing/gameDialogsTesting';
+import { missingImages } from '../../lib/stores/missingImages';
 import { moves, moveTarget } from '../../lib/stores/relocate';
 import { toasts } from '../../lib/stores/toasts';
 import { installedView } from '../../lib/stores/ui';
@@ -31,6 +35,10 @@ vi.mock('../../lib/services/library', async (importOriginal) => ({
   setExecutable: vi.fn(async () => ({})),
   // A launch another screen started (the game page, Big Picture) is in flight until Go answers it.
   launchesInFlight: (await import('svelte/store')).writable<ReadonlySet<string>>(new Set()),
+}));
+vi.mock('../../lib/services/emulators', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/services/emulators')>()),
+  selectImageFile: vi.fn(async () => ''),
 }));
 vi.mock('../../lib/stores/metadata', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/stores/metadata')>()),
@@ -77,6 +85,7 @@ afterEach(() => {
   moveTarget.set(null);
   toasts.set([]);
   inFlight.set(new Set());
+  missingImages.set(new Set());
   vi.clearAllMocks();
   document.body.replaceChildren();
 });
@@ -279,5 +288,143 @@ describe('Installed: Move in the row’s menu', () => {
       }
       await user.keyboard('{Escape}');
     }
+  });
+});
+
+// The properties dialog's file writes run one at a time per game (lib/game/fileWrites): a wrapper
+// switch places its files beside the executable it read at its start, and Go does not guard
+// SetExecutable. The row's own choice of the file is one of them.
+describe('Installed: choosing the launch file while a file write of the game runs', () => {
+  const menu = (title: string) => screen.getByRole('button', { name: msg('games.installedMenuFor', { title }) });
+  const chooseItem = () => screen.getByRole('menuitem', { name: (name) => name.startsWith(msg('games.installedChooseExeLabel')) });
+  const describedBy = (el: Element) =>
+    (el.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.textContent?.trim());
+  // What a dialog that began a write holds; given back by each test.
+  const dialog = {};
+  let ends: (() => void)[] = [];
+  function running(gameId: string, write: FileWrite) {
+    const end = fileWrites.start(gameId, write, dialog);
+    if (!end) throw new Error(`a write of ${gameId} already runs`);
+    ends.push(end);
+  }
+
+  beforeEach(() => {
+    // A queued answer one test left unused must not reach the next.
+    for (const call of [selectGameExecutable, setExecutable, selectImageFile]) vi.mocked(call).mockReset();
+  });
+
+  afterEach(() => {
+    for (const end of ends) end();
+    ends = [];
+    expect(['g-hades', 'g-celeste', 'g-mario'].filter((id) => fileWrites.of(id) !== null)).toEqual([]);
+  });
+
+  it.each([
+    [{ kind: 'compat' }, 'installed.menuHeldCompat'],
+    [{ kind: 'exe', how: 'pick' }, 'installed.menuHeldExe'],
+    [{ kind: 'saves', how: 'browse' }, 'installed.menuHeldSaves'],
+  ] as const)('the menu item is off and says which write it waits for (%o); pressed, it opens nothing', async (write, words) => {
+    running('g-hades', write);
+    const { user } = renderDom(Installed);
+
+    await user.click(menu('Hades'));
+    const item = chooseItem();
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(item.textContent?.trim()).toBe(msg(words, { action: msg('games.installedChooseExeLabel') }));
+    await user.click(item);
+
+    expect(selectGameExecutable).not.toHaveBeenCalled();
+    expect(setExecutable).not.toHaveBeenCalled();
+  });
+
+  it("another game's item is free, and this game's is free again once the write ends", async () => {
+    running('g-hades', { kind: 'compat' });
+    const { user } = renderDom(Installed);
+
+    await user.click(menu('Celeste'));
+    expect(chooseItem().getAttribute('aria-disabled')).toBeNull();
+    await user.keyboard('{Escape}');
+    for (const end of ends) end();
+    ends = [];
+    await user.click(menu('Hades'));
+
+    expect(chooseItem().getAttribute('aria-disabled')).toBeNull();
+    expect(chooseItem().textContent?.trim()).toBe(msg('games.installedChooseExeLabel'));
+  });
+
+  it('the row\'s "Set file" is held with the write\'s reason and sends nothing', async () => {
+    libraryGames.set([game('g-celeste', 'Celeste', { executable: '' })]);
+    running('g-celeste', { kind: 'exe', how: 'browse' });
+    const { user } = renderDom(Installed);
+    const action = within(row('g-celeste')).getByRole('button', { name: msg('games.installedSetExeButton') });
+
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(describedBy(action)).toContain(msg('modals.propertiesHeldExe'));
+    await user.click(action);
+
+    expect(selectGameExecutable).not.toHaveBeenCalled();
+    expect(setExecutable).not.toHaveBeenCalled();
+  });
+
+  it('the choice holds the game from the file dialog until Go answers, and the slot is free after', async () => {
+    const picking = held<string>();
+    const setting = held<LibraryGame>();
+    vi.mocked(selectGameExecutable).mockReturnValueOnce(picking.promise);
+    vi.mocked(setExecutable).mockReturnValueOnce(setting.promise);
+    const { user } = renderDom(Installed);
+
+    await user.click(menu('Hades'));
+    await user.click(chooseItem());
+
+    expect(fileWrites.of('g-hades')).toMatchObject({ kind: 'exe' });
+    expect(fileWrites.start('g-hades', { kind: 'compat' }, dialog)).toBeNull();
+    picking.resolve('C:\\Games\\Hades\\x64\\Hades.exe');
+    await vi.waitFor(() => expect(setExecutable).toHaveBeenCalledWith('g-hades', 'C:\\Games\\Hades\\x64\\Hades.exe'));
+    expect(fileWrites.of('g-hades')).toMatchObject({ kind: 'exe' });
+    setting.resolve(hades);
+
+    await vi.waitFor(() => expect(fileWrites.of('g-hades')).toBeNull());
+    expect(toastTexts()).toEqual([`success:${msg('games.installedExeSavedToast', { title: 'Hades' })}`]);
+  });
+
+  it('a file dialog closed with nothing chosen, or a refused choice, gives the game back', async () => {
+    vi.mocked(selectGameExecutable).mockResolvedValueOnce('').mockResolvedValueOnce('C:\\Games\\Hades\\x64\\Hades.exe');
+    vi.mocked(setExecutable).mockRejectedValueOnce(new Error('typhon:library.game_not_found: g-hades'));
+    const { user } = renderDom(Installed);
+
+    await user.click(menu('Hades'));
+    await user.click(chooseItem());
+    await vi.waitFor(() => expect(fileWrites.of('g-hades')).toBeNull());
+    await user.click(menu('Hades'));
+    await user.click(chooseItem());
+
+    await vi.waitFor(() => expect(setExecutable).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(toastTexts()).toHaveLength(1));
+    expect(fileWrites.of('g-hades')).toBeNull();
+  });
+
+  it('a disc image chosen for an emulated game holds it the same way, and is held by a running write', async () => {
+    const mario = game('g-mario', 'Mario', { emulation: { platform: 'ps2' } });
+    libraryGames.set([mario]);
+    missingImages.set(new Set(['g-mario']));
+    const picking = held<string>();
+    vi.mocked(selectImageFile).mockReturnValueOnce(picking.promise);
+    const { user } = renderDom(Installed);
+    const action = within(row('g-mario')).getByRole('button', { name: msg('emul.pickImage') });
+
+    await user.click(action);
+    expect(fileWrites.of('g-mario')).toMatchObject({ kind: 'exe' });
+    picking.resolve('');
+    await vi.waitFor(() => expect(fileWrites.of('g-mario')).toBeNull());
+    running('g-mario', { kind: 'exe', how: 'browse' });
+    await tick();
+
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(describedBy(action)).toContain(msg('modals.propertiesHeldExe'));
+    await user.click(action);
+    expect(selectImageFile).toHaveBeenCalledTimes(1);
   });
 });

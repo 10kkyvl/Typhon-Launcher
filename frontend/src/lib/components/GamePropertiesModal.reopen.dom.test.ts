@@ -454,6 +454,33 @@ describe('GamePropertiesModal: a dialog mounted again knows the file writes its 
   });
 });
 
+// The installed row's "Choose launch file" takes the game's slot while its file dialog and Go's answer run.
+describe('GamePropertiesModal: a launch file chosen outside the dialog', () => {
+  it('holds every file control with its reason while it runs, and compatibility mode is read again once it ends', async () => {
+    render(GamePropertiesModal, { target: app });
+    const dialog = await openDialog();
+    const reads = vi.mocked(inspectWrapper).mock.calls.length;
+    const end = fileWrites.start('g1', { kind: 'exe', how: 'browse' }, {});
+    if (!end) throw new Error('the slot of g1 is taken');
+
+    await vi.waitFor(() => expectHeld(q.compat(dialog), 'modals.propertiesHeldExe'));
+    expectHeld(q.exeBrowse(dialog), 'modals.propertiesHeldExe');
+    expectHeld(within(dialog).getByRole('radiogroup'), 'modals.propertiesHeldExe');
+    expectHeld(q.savesBrowse(dialog), 'modals.propertiesHeldExe');
+    const keys = user();
+    await keys.click(q.compat(dialog));
+    await keys.click(q.exeOther(dialog));
+    expect(vi.mocked(enableWrapper)).not.toHaveBeenCalled();
+    expect(vi.mocked(setExecutable)).not.toHaveBeenCalled();
+
+    end();
+
+    await vi.waitFor(() => expect(q.compat(dialog).getAttribute('aria-disabled')).toBeNull());
+    await vi.waitFor(() => expect(vi.mocked(inspectWrapper).mock.calls.slice(reads)).toEqual([['g1']]));
+    expect(toastList()).toEqual([]);
+  });
+});
+
 // Go stores the whole override a call carries: the game mode changes of every mount of the dialog go
 // to Go in one line per game, each built on what Go took last, whichever mount made it.
 describe('GamePropertiesModal: game mode changes of a dialog mounted again join those of its predecessor', () => {

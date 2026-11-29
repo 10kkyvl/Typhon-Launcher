@@ -21,9 +21,10 @@
   import { toast } from '../../lib/stores/toasts';
   import { updatesByGame } from '../../lib/stores/updates';
   import { brokenStatus } from '../../lib/game/compat';
+  import { fileWriteHeld, fileWrites, type FileWrite } from '../../lib/game/fileWrites.svelte';
   import type { CompatStatus } from '../../lib/services/compat';
   import { relativeDate } from '../../lib/utils/format';
-  import { msg } from '../../lib/i18n';
+  import { msg, type MessageKey } from '../../lib/i18n';
   import { heroFor, libraryErrorText, play, sizeLabel, stop, updateLabel } from './installedGame';
 
   // The list view: one row per game with its status, its main action, its folder and its menu.
@@ -52,16 +53,44 @@
       : msg('games.compatBroken');
   }
 
-  async function chooseImage(game: LibraryGame) {
+  // Choosing the file a game starts takes the game's file write slot (lib/game/fileWrites), the one
+  // the properties dialog's wrapper switch takes: while another write of the game runs the choice is
+  // held, saying which one it waits for, and while it runs the dialog holds its own.
+  const me = {};
+  const menuHeld = {
+    compat: 'installed.menuHeldCompat',
+    exe: 'installed.menuHeldExe',
+    saves: 'installed.menuHeldSaves',
+  } as const satisfies Record<FileWrite['kind'], MessageKey>;
+
+  /** Why the row's file choice waits: a write this list did not begin runs (its own is busy instead). */
+  function fileHeld(game: LibraryGame): string {
+    const write = fileWrites.of(game.id);
+    return write && write.by !== me ? msg(fileWriteHeld[write.kind]) : '';
+  }
+
+  async function holdingFile(game: LibraryGame, run: () => Promise<void>) {
+    const end = fileWrites.start(game.id, { kind: 'exe', how: 'browse' }, me);
+    if (!end) return;
     try {
-      const path = await selectImageFile(msg('emul.addImageDialog'), [emulationPlatform(game)]);
-      if (!path) return;
-      await setExecutable(game.id, path);
-      await refreshMissingImages();
-      toast(msg('emul.imageSaved'), 'success');
-    } catch (err) {
-      toast(libraryErrorText(err, msg('emul.imageSaveFailed')), 'danger');
+      await run();
+    } finally {
+      end();
     }
+  }
+
+  function chooseImage(game: LibraryGame) {
+    return holdingFile(game, async () => {
+      try {
+        const path = await selectImageFile(msg('emul.addImageDialog'), [emulationPlatform(game)]);
+        if (!path) return;
+        await setExecutable(game.id, path);
+        await refreshMissingImages();
+        toast(msg('emul.imageSaved'), 'success');
+      } catch (err) {
+        toast(libraryErrorText(err, msg('emul.imageSaveFailed')), 'danger');
+      }
+    });
   }
 
   async function openInstallDir(game: LibraryGame) {
@@ -94,7 +123,11 @@
   function menuItems(game: LibraryGame, running: boolean): MenuItem[] {
     const own = !isExternal(game) && !isEmulated(game);
     const items: MenuItem[] = [{ id: 'folder', label: msg('games.openFolder') }];
-    if (own) items.push({ id: 'executable', label: msg('games.installedChooseExeLabel') });
+    const write = fileWrites.of(game.id);
+    const choose = msg('games.installedChooseExeLabel');
+    if (own) {
+      items.push(write ? { id: 'executable', disabled: true, label: msg(menuHeld[write.kind], { action: choose }) } : { id: 'executable', label: choose });
+    }
     if (own && !running) items.push({ id: 'move', label: msg('games.actionMove') });
     const disk = own || isInstalledImage(game);
     if (disk) items.push({ id: 'uninstall', label: msg('games.actionUninstall'), danger: true, separator: true });
@@ -107,19 +140,21 @@
     );
   }
 
-  async function chooseExecutable(game: LibraryGame) {
-    try {
-      const path = await selectGameExecutable(
-        msg('games.installedChooseExeDialog', { title: game.title }),
-        game.installDir,
-        game.executable,
-      );
-      if (!path) return;
-      await setExecutable(game.id, path);
-      toast(msg('games.installedExeSavedToast', { title: game.title }), 'success');
-    } catch (err) {
-      toast(libraryErrorText(err, msg('games.installedChooseExeError')), 'danger');
-    }
+  function chooseExecutable(game: LibraryGame) {
+    return holdingFile(game, async () => {
+      try {
+        const path = await selectGameExecutable(
+          msg('games.installedChooseExeDialog', { title: game.title }),
+          game.installDir,
+          game.executable,
+        );
+        if (!path) return;
+        await setExecutable(game.id, path);
+        toast(msg('games.installedExeSavedToast', { title: game.title }), 'success');
+      } catch (err) {
+        toast(libraryErrorText(err, msg('games.installedChooseExeError')), 'danger');
+      }
+    });
   }
 
   type Main = { kind: 'stop' | 'image' | 'file' | 'play'; label: string; run: () => Promise<void> };
@@ -156,6 +191,7 @@
     {@const update = $updatesByGame.get(game.id)?.availability}
     {@const updateText = updateLabel(update)}
     {@const main = mainAction(game, running)}
+    {@const held = main.kind === 'file' || main.kind === 'image' ? fileHeld(game) : ''}
     <div class="row" role="presentation" data-game-row={game.id} {@attach gameContextMenu(game.id)}>
       <div class="game">
         <div class="thumb">
@@ -196,7 +232,7 @@
         {/if}
       </div>
       <div class="actions">
-        <Button size="sm" variant={main.kind === 'play' || main.kind === 'stop' ? 'play' : 'secondary'} busy={busy(game.id)} onclick={() => act(game.id, main.run)}>
+        <Button size="sm" variant={main.kind === 'play' || main.kind === 'stop' ? 'play' : 'secondary'} busy={busy(game.id)} disabled={Boolean(held)} reason={held} onclick={() => act(game.id, main.run)}>
           {#if main.kind === 'stop'}
             <Square size="1.2rem" strokeWidth={2} fill="currentColor" />
           {:else if main.kind === 'play'}
