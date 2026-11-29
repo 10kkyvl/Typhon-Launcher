@@ -23,6 +23,11 @@ describe('a text held to its limit', () => {
     expect(fitText('😀b', '😀😃b', 2)).toBe('😀b');
   });
 
+  it('starts the common tail on a whole emoji, not on the low half two emoji share', () => {
+    // '😀' is D83D DE00 and '🈀' D83C DE00: the tails match from DE00, which is half of a pair.
+    expect(fitText('a😀', 'a🈀🈀', 2)).toBe('a🈀');
+  });
+
   it('takes nothing new into a text already past its limit, and lets a deletion through', () => {
     expect(fitText('abcd', 'abcxd', 3)).toBe('abcd');
     expect(fitText('abcde', 'abde', 3)).toBe('abde');

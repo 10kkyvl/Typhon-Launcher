@@ -122,6 +122,17 @@ describe('removing a block', () => {
     expect(['a', 'b', 'c'].filter(gone)).toEqual([]);
   });
 
+  it('takes a repeated Space alone as no press, with no Enter held before it', async () => {
+    editor(['a', 'b', 'c']);
+    const press = removeOf('b');
+    press.focus();
+
+    await fireEvent.keyDown(press, { key: ' ', repeat: true });
+    await fireEvent.click(press);
+    await tick();
+    expect(['a', 'b', 'c'].filter(gone)).toEqual([]);
+  });
+
   it('removes one block for one held Enter, focus going on to the next Remove', async () => {
     editor(['a', 'b', 'c']);
     removeOf('a').focus();

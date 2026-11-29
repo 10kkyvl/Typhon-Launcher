@@ -366,4 +366,23 @@ describe('while the page holds the layout (a save on its way)', () => {
     expect(grid.onmove).not.toHaveBeenCalled();
     expect(document.querySelector('.cell.dragging, .cell.over')).toBeNull();
   });
+
+  it('lets go of the drag the moment the save starts, before the pointer comes up: no drop outline while it saves', async () => {
+    const grid = editor([text('a'), genres('g')]);
+    const cells = [...document.querySelectorAll<HTMLElement>('[data-index]')];
+    cells.forEach((cell, index) => {
+      cell.getBoundingClientRect = () => ({ left: 0, right: 100, top: index * 100, bottom: index * 100 + 90, width: 100, height: 90, x: 0, y: index * 100, toJSON: () => ({}) });
+    });
+    const grip = handle('a');
+    grip.setPointerCapture = () => {};
+
+    await fireEvent.pointerDown(grip, { button: 0, pointerId: 1 });
+    await fireEvent.pointerMove(grip, { clientX: 50, clientY: 150 });
+    expect(document.querySelector('.cell.over')).not.toBeNull();
+    await grid.rendered.rerender({ held: SAVING });
+    await tick();
+    expect(document.querySelector('.cell.dragging, .cell.over')).toBeNull();
+    await fireEvent.pointerMove(grip, { clientX: 50, clientY: 150 });
+    expect(document.querySelector('.cell.dragging, .cell.over')).toBeNull();
+  });
 });
