@@ -55,22 +55,25 @@
 
   // Choosing the file a game starts takes the game's file write slot (lib/game/fileWrites), the one
   // the properties dialog's wrapper switch takes: while another write of the game runs the choice is
-  // held, saying which one it waits for, and while it runs the dialog holds its own.
-  const me = {};
+  // held, saying which one it waits for, and while it runs the dialog holds its own. The row's action
+  // runs through the page's `act` and is busy while its choice runs; the menu's choice does not, so it
+  // holds the row's action as another mount's write does.
+  const byRow = {};
+  const byMenu = {};
   const menuHeld = {
     compat: 'installed.menuHeldCompat',
     exe: 'installed.menuHeldExe',
     saves: 'installed.menuHeldSaves',
   } as const satisfies Record<FileWrite['kind'], MessageKey>;
 
-  /** Why the row's file choice waits: a write this list did not begin runs (its own is busy instead). */
+  /** Why the row's file choice waits: a write the row's action did not begin runs (its own is busy instead). */
   function fileHeld(game: LibraryGame): string {
     const write = fileWrites.of(game.id);
-    return write && write.by !== me ? msg(fileWriteHeld[write.kind]) : '';
+    return write && write.by !== byRow ? msg(fileWriteHeld[write.kind]) : '';
   }
 
-  async function holdingFile(game: LibraryGame, run: () => Promise<void>) {
-    const end = fileWrites.start(game.id, { kind: 'exe', how: 'browse' }, me);
+  async function holdingFile(game: LibraryGame, by: object, run: () => Promise<void>) {
+    const end = fileWrites.start(game.id, { kind: 'exe', how: 'browse' }, by);
     if (!end) return;
     try {
       await run();
@@ -80,7 +83,7 @@
   }
 
   function chooseImage(game: LibraryGame) {
-    return holdingFile(game, async () => {
+    return holdingFile(game, byRow, async () => {
       try {
         const path = await selectImageFile(msg('emul.addImageDialog'), [emulationPlatform(game)]);
         if (!path) return;
@@ -105,7 +108,7 @@
     if (action === 'folder') {
       await openInstallDir(game);
     } else if (action === 'executable') {
-      await chooseExecutable(game);
+      await chooseExecutable(game, byMenu);
     } else if (action === 'move') {
       openMoveGame(game.id);
     } else if (action === 'uninstall' || action === 'remove') {
@@ -140,8 +143,8 @@
     );
   }
 
-  function chooseExecutable(game: LibraryGame) {
-    return holdingFile(game, async () => {
+  function chooseExecutable(game: LibraryGame, by: object) {
+    return holdingFile(game, by, async () => {
       try {
         const path = await selectGameExecutable(
           msg('games.installedChooseExeDialog', { title: game.title }),
@@ -162,7 +165,7 @@
   function mainAction(game: LibraryGame, running: boolean): Main {
     if (running) return { kind: 'stop', label: msg('games.installedStopButton'), run: () => stop(game) };
     if ($missingImages.has(game.id)) return { kind: 'image', label: msg('emul.pickImage'), run: () => chooseImage(game) };
-    if (!isLaunchable(game)) return { kind: 'file', label: msg('games.installedSetExeButton'), run: () => chooseExecutable(game) };
+    if (!isLaunchable(game)) return { kind: 'file', label: msg('games.installedSetExeButton'), run: () => chooseExecutable(game, byRow) };
     return { kind: 'play', label: msg('games.play'), run: () => play(game) };
   }
 

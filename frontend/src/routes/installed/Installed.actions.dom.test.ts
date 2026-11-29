@@ -427,4 +427,79 @@ describe('Installed: choosing the launch file while a file write of the game run
     await user.click(action);
     expect(selectImageFile).toHaveBeenCalledTimes(1);
   });
+
+  // The menu's choice does not run through the page's `act`, so the row is not busy: its own write
+  // holds the row's action as another mount's would.
+  it('while the menu\'s choice of the file runs, the row\'s "Set file" and the menu item are held with its reason, and a press opens no second file dialog', async () => {
+    libraryGames.set([game('g-celeste', 'Celeste', { executable: '' })]);
+    const picking = held<string>();
+    vi.mocked(selectGameExecutable).mockReturnValueOnce(picking.promise);
+    const { user } = renderDom(Installed);
+    const action = within(row('g-celeste')).getByRole('button', { name: msg('games.installedSetExeButton') });
+
+    await user.click(menu('Celeste'));
+    await user.click(chooseItem());
+
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(action.hasAttribute('aria-busy')).toBe(false);
+    expect(describedBy(action)).toContain(msg('modals.propertiesHeldExe'));
+    await user.click(action);
+    expect(selectGameExecutable).toHaveBeenCalledTimes(1);
+    await user.click(menu('Celeste'));
+    expect(chooseItem().getAttribute('aria-disabled')).toBe('true');
+    expect(chooseItem().textContent?.trim()).toBe(msg('installed.menuHeldExe', { action: msg('games.installedChooseExeLabel') }));
+    await user.keyboard('{Escape}');
+
+    picking.resolve('');
+    await vi.waitFor(() => expect(fileWrites.of('g-celeste')).toBeNull());
+    expect(action.hasAttribute('aria-disabled')).toBe(false);
+    expect(selectGameExecutable).toHaveBeenCalledTimes(1);
+  });
+
+  it('the row\'s own "Set file" stays busy, not held, while its choice runs, and keeps focus', async () => {
+    libraryGames.set([game('g-celeste', 'Celeste', { executable: '' })]);
+    const picking = held<string>();
+    vi.mocked(selectGameExecutable).mockReturnValueOnce(picking.promise);
+    const { user } = renderDom(Installed);
+    const action = within(row('g-celeste')).getByRole('button', { name: msg('games.installedSetExeButton') });
+    action.focus();
+
+    await user.keyboard('{Enter}');
+
+    expect(fileWrites.of('g-celeste')).toMatchObject({ kind: 'exe' });
+    expect(action.getAttribute('aria-busy')).toBe('true');
+    expect(action.hasAttribute('disabled')).toBe(false);
+    expect(describedBy(action)).not.toContain(msg('modals.propertiesHeldExe'));
+    expect(document.activeElement).toBe(action);
+    picking.resolve('');
+    await vi.waitFor(() => expect(action.hasAttribute('aria-busy')).toBe(false));
+  });
+
+  // Both presses land before either held state is drawn: the game's slot alone refuses the second.
+  it.each(['the row\'s "Set file", then the menu item', 'the menu item, then the row\'s "Set file"'] as const)(
+    'two choices of the file pressed in one task (%s) open one file dialog',
+    async (order) => {
+      libraryGames.set([game('g-celeste', 'Celeste', { executable: '' })]);
+      const picking = held<string>();
+      vi.mocked(selectGameExecutable).mockReturnValue(picking.promise);
+      const { user } = renderDom(Installed);
+      const action = within(row('g-celeste')).getByRole('button', { name: msg('games.installedSetExeButton') });
+      await user.click(menu('Celeste'));
+      const item = chooseItem();
+
+      if (order.startsWith('the row')) {
+        action.click();
+        item.click();
+      } else {
+        item.click();
+        action.click();
+      }
+      await tick();
+
+      expect(selectGameExecutable).toHaveBeenCalledTimes(1);
+      picking.resolve('');
+      await vi.waitFor(() => expect(fileWrites.of('g-celeste')).toBeNull());
+      expect(setExecutable).not.toHaveBeenCalled();
+    },
+  );
 });
