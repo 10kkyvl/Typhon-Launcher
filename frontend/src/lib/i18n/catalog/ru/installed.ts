@@ -18,7 +18,7 @@ export const installed = {
     many: 'Ещё {count} игр',
   },
   'installed.moving': 'Переносится',
-  'installed.menuMoving': 'Игра переносится: дождитесь, пока перенос закончится',
+  'installed.menuMoving': 'Дождитесь, пока закончится перенос',
   'installed.menuHeldCompat': 'Дождитесь, пока переключится режим совместимости',
   'installed.menuHeldExe': 'Дождитесь, пока сменится файл запуска',
   'installed.menuHeldSaves': 'Дождитесь, пока сменится папка сохранений',

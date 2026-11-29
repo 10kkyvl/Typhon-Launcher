@@ -9,7 +9,7 @@ export const installed: Record<InstalledKey, Message> = {
   'installed.meterDisk': 'Disk {volume}',
   'installed.meterMoreGames': { one: '{count} more game', other: '{count} more games' },
   'installed.moving': 'Moving',
-  'installed.menuMoving': 'The game is being moved: wait until the move ends',
+  'installed.menuMoving': 'Wait until the move ends',
   'installed.menuHeldCompat': 'Wait until compatibility mode is switched',
   'installed.menuHeldExe': 'Wait until the launch file is changed',
   'installed.menuHeldSaves': 'Wait until the saves folder is changed',
