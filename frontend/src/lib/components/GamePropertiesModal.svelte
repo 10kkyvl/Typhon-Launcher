@@ -14,6 +14,7 @@
   import { errorCode, hasMessage, msg } from '../i18n';
   import { installErrorText } from '../install/installErrors';
   import { propertiesErrorText as errorText } from '../game/propertiesErrors';
+  import { composed } from '../library/errors';
   import { createGameModeWrites, gameModeTitles } from '../game/gameModeWrites.svelte';
   import { gameModeQueue } from '../game/gameModeQueue';
   import { createCompatSwitch } from '../game/compatSwitch.svelte';
@@ -370,9 +371,10 @@
       const rows = refused.map((one) => one.row).join(msg('modals.propertiesGameModeLateSeparator'));
       return toast(msg('modals.propertiesGameModeLateRefused', { title, rows, reason: refused[0].failure }), 'danger');
     }
-    // Reasons that differ: each row is a sentence with its own, as a reason may hold a semicolon.
+    // Reasons that differ: each row is a sentence with its own, as a reason may hold a semicolon, and
+    // the reason follows its row in the form its words take after an action.
     const rows = refused
-      .map(({ row, words }) => msg('modals.propertiesGameModeLateRow', { row, reason: words.replace(/\.$/, '') || msg('modals.propertiesGameModeLateNoReason') }))
+      .map(({ row, words }) => composed(row, words.replace(/\.$/, '') || msg('modals.propertiesGameModeLateNoReason')))
       .join(msg('modals.propertiesGameModeLateRowSeparator'));
     toast(msg('modals.propertiesGameModeLateRefusedEach', { title, rows }), 'danger');
   }

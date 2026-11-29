@@ -75,6 +75,7 @@ afterEach(() => {
   closeGameProperties();
   libraryGames.set([]);
   toasts.set([]);
+  locale.set('ru');
   vi.clearAllMocks();
   document.body.replaceChildren();
   expect(sent).toEqual([]);
@@ -172,7 +173,9 @@ describe('GamePropertiesModal: the game mode changes of a closed opening are sum
   });
 
   // A reason may hold a semicolon of its own (the library's unreadable state in Russian): each row is
-  // its own sentence with its own reason, and what failed is said once, at the start.
+  // its own sentence with its own reason, and what failed is said once, at the start. A row's reason
+  // takes the form its words take after an action (lib/library/errors): after a colon when they read
+  // on, else as their own sentence.
   it.each([
     [
       'ru',
@@ -180,7 +183,7 @@ describe('GamePropertiesModal: the game mode changes of a closed opening are sum
     ],
     [
       'en',
-      '"Hades": not saved. “High performance” power plan: The library files could not be read, so the change was not saved. Restart the launcher. Hide the launcher in the tray: Game not found. Raise game priority: reason unknown.',
+      '"Hades": not saved. “High performance” power plan. The library files could not be read, so the change was not saved. Restart the launcher. Hide the launcher in the tray. Game not found. Raise game priority: reason unknown.',
     ],
   ] as const)('%s: refused for different reasons, each row is said with its own reason', async (lang, message) => {
     locale.set(lang);
@@ -193,6 +196,23 @@ describe('GamePropertiesModal: the game mode changes of a closed opening are sum
     await closeDialog(dialog);
 
     first.reject(new Error('typhon:library.state_unreadable: library.json'));
+
+    await vi.waitFor(() => expect(toastList()).toEqual([{ kind: 'danger', message, count: 1 }]));
+  });
+
+  it.each([
+    ['ru', '«Hades»: не сохранено. Схема питания «Высокая производительность». Игра сейчас переносится: дождитесь конца переноса. Скрывать лаунчер в трей: игра не найдена.'],
+    ['en', '"Hades": not saved. “High performance” power plan. The game is being moved. Wait until the move finishes. Hide the launcher in the tray. Game not found.'],
+  ] as const)('%s: a reason with a colon of its own is its own sentence, not a second colon', async (lang, message) => {
+    locale.set(lang);
+    const first = held<LibraryGame>();
+    vi.mocked(setGameModeOverride).mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('typhon:library.game_not_found: g1'));
+    const dialog = await openDialog();
+    await chooseIn(dialog, 'settings.gameModePowerLabel', 'modals.propertiesGameModeOn');
+    await chooseIn(dialog, 'settings.gameModeHideLabel', 'modals.propertiesGameModeOff');
+    await closeDialog(dialog);
+
+    first.reject(new Error('typhon:library.moving: g1'));
 
     await vi.waitFor(() => expect(toastList()).toEqual([{ kind: 'danger', message, count: 1 }]));
   });

@@ -25,7 +25,8 @@ const same = (a: string, b: string) => a.trim().replace(/\.$/, '').toLocaleLower
 // Words that read on after a colon: they open lower-case and hold no colon and no sentence end of their own.
 const readsOn = (reason: string) => /^\p{Ll}/u.test(reason) && !reason.includes(':') && !/[.!?]\s/.test(reason.trim());
 
-function composed(action: string, reason: string): string {
+/** `reason` said after `action` by the rule `actionErrorText` gives a clause (also for a row named before its reason). */
+export function composed(action: string, reason: string): string {
   if (same(reason, action)) return action;
   if (readsOn(reason)) return msg('common.failedReason', { action, reason });
   return msg('common.failedReasonSentence', { action: action.replace(/\.$/, ''), reason: reason.charAt(0).toLocaleUpperCase() + reason.slice(1) });

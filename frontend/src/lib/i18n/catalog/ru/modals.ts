@@ -531,7 +531,6 @@ export const modals = {
   'modals.propertiesGameModeLateRefused': '«{title}»: не сохранено — {rows}. {reason}',
   'modals.propertiesGameModeLateSeparator': '; ',
   'modals.propertiesGameModeLateRefusedEach': '«{title}»: не сохранено. {rows}.',
-  'modals.propertiesGameModeLateRow': '{row}: {reason}',
   'modals.propertiesGameModeLateRowSeparator': '. ',
   'modals.propertiesGameModeLateNoReason': 'причина неизвестна',
   'modals.propertiesGameModeTitle': 'Игровой режим',
