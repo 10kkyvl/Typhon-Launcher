@@ -11,7 +11,8 @@ const sources = import.meta.glob<string>(['../../**/*.svelte', '../../**/*.ts', 
   import: 'default',
   eager: true,
 });
-const COMPOSES = /\b(?:actionErrorText|lateErrorText|propertiesErrorText)\b|\bcomposed\(/;
+// `composed` is a common word (a text field has composed input too): its callers are known by importing it from here.
+const COMPOSES = /\b(?:actionErrorText|lateErrorText|propertiesErrorText)\b|import\s*\{[^}]*\bcomposed\b[^}]*\}\s*from\s*'[^']*library\/errors'/;
 const DEFINED = ['./errors.ts', '../game/propertiesErrors.ts'];
 const callers = Object.entries(sources).filter(([path, source]) => COMPOSES.test(source) && !DEFINED.includes(path));
 // `errorText` is the properties dialog's name for propertiesErrorText; `composed` takes the action first.
