@@ -426,7 +426,7 @@ describe('InstallModal: what a running Start sent is what the plan shows', () =>
 
     expect(sent().map((request) => request.mode)).toEqual(['move']);
     expect(within(dialog).getByRole('radio', { checked: true }).textContent?.trim()).toBe(msg('modals.installModeMove'));
-    expect(copy).toHaveProperty('disabled', true);
+    expect(copy.getAttribute('aria-disabled')).toBe('true');
     started.reject(new Error('stop'));
     await settle();
   });
@@ -442,8 +442,58 @@ describe('InstallModal: what a running Start sent is what the plan shows', () =>
     await user().click(root);
 
     expect(within(document.body).queryByRole('listbox')).toBeNull();
-    expect(root).toHaveProperty('disabled', true);
+    expect(root.getAttribute('aria-disabled')).toBe('true');
     expect(sent().map((request) => request.destination)).toEqual([destinationField(dialog).value]);
+    started.reject(new Error('stop'));
+    await settle();
+  });
+
+  // WebKit does not focus a clicked button: a pointer press on Install leaves focus where the player
+  // set the plan last, which Chromium would drop to the page if that control turned natively disabled.
+  it('the chosen mode the player is on keeps the focus as the install starts, held with the reason', async () => {
+    vi.mocked(inspectDownload).mockImplementation(async (id: string) => portable(id));
+    vi.mocked(planSpace).mockImplementation(async () => ({ requiredBytes: 10, freeBytes: 100, sameVolume: false, mode: 'move', enough: true, destinationBusy: false, suggested: '', reusable: false }));
+    const started = held<Installation>();
+    vi.mocked(startInstall).mockReturnValueOnce(started.promise);
+    const { dialog } = openDialog();
+    const install = await within(dialog).findByRole('button', { name: msg('modals.installMoveAndInstall') });
+    await vi.waitFor(() => expect(install.getAttribute('aria-disabled')).toBeNull());
+    const move = within(dialog).getByRole('radio', { name: msg('modals.installModeMove') });
+    move.focus();
+
+    install.click();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+
+    const group = within(dialog).getByRole('radiogroup', { name: msg('modals.installModeLabel') });
+    expect(document.activeElement).toBe(move);
+    expect(move).toHaveProperty('disabled', false);
+    expect(move.tabIndex).toBe(0);
+    expect(group.getAttribute('aria-disabled')).toBe('true');
+    expect(describedBy(group)).toEqual([msg('modals.actionRunning')]);
+    await user().keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(move);
+    expect(move.getAttribute('aria-checked')).toBe('true');
+    started.reject(new Error('stop'));
+    await settle();
+  });
+
+  it('the library folder field the player is on keeps the focus as the install starts, held with the reason', async () => {
+    vi.mocked(inspectDownload).mockImplementation(async (id: string) => twoRoots(id));
+    const started = held<Installation>();
+    vi.mocked(startInstall).mockReturnValueOnce(started.promise);
+    const { dialog, install } = await openPlan();
+    const root = within(dialog).getByRole('combobox', { name: msg('modals.installRootLabel') });
+    root.focus();
+
+    install.click();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+
+    expect(document.activeElement).toBe(root);
+    expect(root).toHaveProperty('disabled', false);
+    expect(root.getAttribute('aria-disabled')).toBe('true');
+    expect(describedBy(root)).toEqual([msg('modals.actionRunning')]);
+    await user().keyboard('{ArrowDown}');
+    expect(within(document.body).queryByRole('listbox')).toBeNull();
     started.reject(new Error('stop'));
     await settle();
   });
