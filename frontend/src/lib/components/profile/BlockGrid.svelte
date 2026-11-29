@@ -424,14 +424,20 @@
     touch-action: none;
   }
 
-  .handle:hover,
+  .handle:hover:not([aria-disabled='true']),
   .handle:focus-visible {
     background: var(--hover-strong);
     color: var(--text);
   }
 
-  .handle:active {
+  .handle:active:not([aria-disabled='true']) {
     cursor: grabbing;
+  }
+
+  /* Held with the move buttons and Remove beside it, in the dimming the kit gives a held icon button. */
+  .handle[aria-disabled='true'] {
+    opacity: 0.35;
+    cursor: default;
   }
 
   .name {

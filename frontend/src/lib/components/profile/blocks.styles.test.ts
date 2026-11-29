@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { declarations, ruleBody, styleOf, topLevel } from '../../testing/css';
 import { luminance, rgb } from '../../theme/accent';
+import iconButton from '../IconButton.svelte?raw';
 
 type RGB = [number, number, number];
 
@@ -89,6 +90,21 @@ describe("the profile blocks' paint", () => {
       const rule = ruleBody(collection, mark);
       expect(worst(rule.color, rule.background), mark).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  // While the page saves, the move buttons and Remove beside the handle are held icon buttons of the
+  // kit; the handle is held with them and has to look it, without the grab it no longer does.
+  it("the drag handle, held while the page saves, looks as held as the icon buttons beside it: no grab cursor, the kit's dimming", () => {
+    const grid = css('BlockGrid');
+    const kit = /\.icon-btn\[aria-disabled='true'\]\s*\{([^}]*)\}/.exec(styleOf(iconButton, 'IconButton'))?.[1] ?? '';
+    const kitHeld = Object.fromEntries(declarations(`{${kit}`).map((d) => [d.prop, d.value]));
+    const held = ruleBody(grid, ".handle[aria-disabled='true']");
+
+    expect(kitHeld.opacity, 'the kit dims a held icon button').toBeTypeOf('string');
+    expect({ opacity: held.opacity, cursor: held.cursor }).toEqual({ opacity: kitHeld.opacity, cursor: 'default' });
+    expect(ruleBody(grid, ".handle:active:not([aria-disabled='true'])").cursor).toBe('grabbing');
+    expect(() => ruleBody(grid, '.handle:active')).toThrow();
+    expect(grid).not.toMatch(/\.handle:hover(?!:not\(\[aria-disabled='true'\]\))/);
   });
 
   it('spaces the read-only blocks on the scale: a gap, a padding, a margin or an offset is a --space-* token, 0, auto, or a hairline', () => {
