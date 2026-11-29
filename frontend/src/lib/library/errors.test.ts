@@ -3,6 +3,7 @@ import { locale, msg, type MessageKey } from '../i18n';
 import { errEmulators } from '../i18n/catalog/ru/errEmulators';
 import { errLibrary } from '../i18n/catalog/ru/errLibrary';
 import { actionErrorText, composed, isClauseCode, lateErrorText } from './errors';
+import { goSources } from '../testing/sources';
 
 // Clause words the catalog does not hold yet: a lower-case reason with a sentence ending inside, and
 // one that only ends with a period.
@@ -26,6 +27,20 @@ const words: Record<string, string> = { ...errLibrary, ...errEmulators };
 const goCodes = Object.keys(words).filter((key) => /^(library|emulators)\./.test(key));
 // A proper name may open a clause: "CrossOver не установлен".
 const opensLowerCase = (text: string) => /^(\p{Ll}|CrossOver )/u.test(text);
+
+// The words above are the catalog's; Go is the side that declares the codes. Both must name the same set.
+const declared = new Set<string>();
+for (const text of Object.values(goSources)) {
+  for (const found of text.matchAll(/(?:uierr\.(?:New|Wrap)\(|noteLaunchFailureLocked\([^,]+,)\s*"((?:library|emulators)\.[a-z0-9_]+)"/g)) declared.add(found[1]);
+}
+
+describe('the codes of library and emulators', () => {
+  it('have words for every code Go declares, and no words for a code Go does not', () => {
+    expect(declared.size).toBeGreaterThan(30);
+    expect([...declared].filter((code) => !(code in words))).toEqual([]);
+    expect(goCodes.filter((code) => !declared.has(code))).toEqual([]);
+  });
+});
 
 describe('isClauseCode', () => {
   it('finds the codes it sorts', () => {

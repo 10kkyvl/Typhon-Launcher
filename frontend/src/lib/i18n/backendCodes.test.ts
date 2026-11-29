@@ -14,7 +14,9 @@ function goErrorCodes(): Map<string, string> {
   const found = new Map<string, string>();
   const patterns = [
     new RegExp(String.raw`uierr\.(?:New|Wrap)\(\s*"(${CODE})"`, 'g'),
-    new RegExp(String.raw`\b(?:ErrCode|code)[A-Za-z0-9]*\s*(?::=|=)\s*"(${CODE})"`, 'g'),
+    // Constants are named ErrCode…, code… and Code… (gamemode, autostart); a launch failure's code is passed as an argument.
+    new RegExp(String.raw`\b(?:ErrCode|[Cc]ode)[A-Za-z0-9]*\s*(?::=|=)\s*"(${CODE})"`, 'g'),
+    new RegExp(String.raw`noteLaunchFailureLocked\([^,]+,\s*"(${CODE})"`, 'g'),
   ];
   for (const [path, text] of Object.entries(goSources)) {
     for (const pattern of patterns) {
