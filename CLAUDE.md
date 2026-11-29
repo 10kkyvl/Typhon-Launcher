@@ -17,7 +17,7 @@ authorization. A subagent report is evidence to verify, not proof: rerun its tes
 | `typhon-scout` | Sonnet / medium | no | Context brief with `file:line`, before any Opus role |
 | `typhon-test-author` | Opus / high | no | Behaviour test from the scenario, never from the diff |
 | `typhon-implementer` | Opus / high | own worktree | One stage: RED → fix → GREEN, commits on its branch |
-| `typhon-reviewer` | Opus / high | no | One diff against its brief: merge / fix first |
+| `typhon-reviewer` | Opus / high | scratch worktree, for mutation checks | One diff against its brief: merge / fix first |
 | `typhon-hunter` | Opus / high | no | Bug hunt over a scope without a diff |
 | `typhon-triage` | Sonnet / high | no | Report, log or flaky test → cause and package |
 | `typhon-*-keeper` (8) | Sonnet / medium or high | no | Up-to-date checks; triggers in `dispatch.md`; `deps` and `legal` before every release |
@@ -79,5 +79,7 @@ cd frontend && npm run check && npx vitest run <file>    # svelte-check + one te
 wails3 task common:generate:bindings                     # after changing exported service methods
 ```
 
-`internal/lan` tests fail while a release launcher holds port 42816; that is not a bug. Devmock without
+`internal/lan` tests fail while a release launcher holds port 42816; that is not a bug.
+On macOS `check:local` needs `127.0.0.2` on `lo0` (`sudo ifconfig lo0 alias 127.0.0.2`, lost at reboot);
+without it 17 `internal/download` tests fail and the later steps do not run. Devmock without
 `TYPHON_TEST_DATA_DIR` shares state with the native build; see `docs/DEBUGGING.md`.

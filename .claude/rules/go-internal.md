@@ -23,6 +23,7 @@ it. "Proof" = a named test (existing, or new and failing without the change) or 
 | Go → UI event | — | Constant in the owning package, `RegisterEvent` in `main.go` from it, TS subscription with a payload type |
 | Exported service method | — | `wails3 task common:generate:bindings`; `bindingsContract.test.ts` |
 | Build-tagged file | I-16 | Canonical tag form (copy a neighbour); `GOOS=windows go vet`, `-tags devmock` |
+| Call into another service that can refuse (game running or starting, busy, disabled) | I-11 | The test fake refuses under the same conditions as the real service; one test runs the path on the real services together (`library/cloud_launch_test.go`) |
 | Import of another domain package | ARCHITECTURE §2 | Coupling via a callback in `main.go`; `download` does not import `install` (and the `library` import stays confined to `playthrottle.go`) |
 | New package under `internal/`, new feature or new user-facing screen | — | Not without explicit approval from the user in the current task. Propose first, build after. |
 
@@ -35,3 +36,14 @@ Forbidden without an explicit user decision:
   commit made before the change that needs it.
 - Tests that lock a struct's mutex or write its private fields. Tests use the public API and the
   package's test helpers; if a helper is missing, add it to the helpers file.
+
+## Learned the hard way
+
+- A journal or set `add` that returns early on an existing key keeps the stale payload for the new
+  operation.
+- A recovery path is never stricter than the live path it finishes: a job left "for the next start"
+  for ever reads as an active operation.
+- A hold names what releases it: list every operation it can now refuse and the code the player gets.
+- One operation, one session: read the token when the operation starts and check it again right
+  before the request that carries the player's data (a log upload outlived a sign-out and went out
+  under the next account's token).

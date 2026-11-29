@@ -30,7 +30,18 @@ log excerpts for the key events; file state (`ls`, size, `jq` on keys). The repo
 expectation → observation → match/mismatch, plus what stayed unverified (Windows-only, a real game,
 CrossOver).
 
+A browser run that replaces Go's answers (a state devmock cannot reach) proves the frontend only. For
+each replaced call name the Go test that proves the real answer in that state, or list the pair as
+unverified. Example: a dialog passed such a run while the real `Status()` did not list the conflict
+the launch gate had blocked on.
+Its fixtures carry Go's real values: full codes (`diskusage.reason.only_copy`), the payload the store
+destructures, totals that add up; a wrong fixture reads as a product bug. The test server has no
+library folder and no account: patch the setting in the page's `GetSettings` answer (never in Go); a
+signed-in scene answers every call of the backend-bound packages in the page. Toasts are drawn by the
+live island (`.live-island .head .text`).
+
 ## Do not
 
 Re-download or re-install for one screenshot when the state already exists; mix the user's release
-state with test state; treat an SSR snapshot or a green vitest as a substitute for this run.
+state with test state; treat an SSR snapshot or a green vitest as a substitute for this run; count a
+browser run with replaced Go answers as proof of the real Go behaviour.

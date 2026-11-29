@@ -42,7 +42,16 @@ or rewritten.
 - Isolation: `t.TempDir()`, stubbed `prepareRuntime`/`releaseRuntime` (otherwise real bottles),
   test-only LAN ports. Never real user data.
 - Frontend: stores and services are tested with vitest by behaviour (event arrived → state changed);
-  an SSR snapshot does not prove clicks, interactions need a live run or a DOM environment.
+  interactions go in a `*.dom.test.ts` (see `.claude/rules/frontend.md`); an SSR snapshot proves
+  markup only.
+- Vitest traps: `beforeEach(() => mock.mockReset())` returns the mock, which vitest runs as a teardown
+  (a rejecting mock then fails the test after its body): use a block body.
+  `vi.mock('…/services/library', importOriginal)` leaves `stores/library` on the real service, because
+  `services/library → stores/cloudsaves → stores/library` is an import cycle: import `stores/library`
+  first.
+- A pin of a late answer delivers it AFTER the newer data, the reopening or the account change; in the
+  other order the test passes with the guard removed.
+- A surviving mutant is closed by a test that goes red on that mutant.
 
 ## When not to write one
 
