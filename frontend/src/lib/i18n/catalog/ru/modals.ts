@@ -530,6 +530,7 @@ export const modals = {
   'modals.propertiesGameModeLateSeparator': '; ',
   'modals.propertiesGameModeLateRefusedEach': '«{title}»: не сохранено. {rows}.',
   'modals.propertiesGameModeLateRowSeparator': '. ',
+  'modals.propertiesGameModeLateRow': '{row} ({reason})',
   'modals.propertiesGameModeLateNoReason': 'причина неизвестна',
   'modals.propertiesGameModeTitle': 'Игровой режим',
   'modals.propertiesGameModeHint': 'Для этой игры каждый пункт можно оставить как в настройках, включить или выключить',
