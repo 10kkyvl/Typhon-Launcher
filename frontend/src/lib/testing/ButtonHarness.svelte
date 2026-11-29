@@ -10,6 +10,7 @@
     busy = false,
     block = false,
     popup = false,
+    once = false,
     onclick,
     onsubmit,
     onkeydown,
@@ -22,6 +23,7 @@
     block?: boolean;
     /** The button opens a menu, as a menu trigger's spread props say. */
     popup?: boolean;
+    once?: boolean;
     onclick?: () => void;
     onsubmit?: () => void;
     onkeydown?: () => void;
@@ -36,5 +38,5 @@
   }}
 >
   <input aria-label="Name" />
-  <Button type="submit" {variant} {disabled} {reason} {busy} {block} aria-haspopup={popup ? 'menu' : undefined} {onclick} {onkeydown} {onpointerdown}>Save</Button>
+  <Button type="submit" {variant} {disabled} {reason} {busy} {block} {once} aria-haspopup={popup ? 'menu' : undefined} {onclick} {onkeydown} {onpointerdown}>Save</Button>
 </form>

@@ -224,6 +224,58 @@ describe('Button held down', () => {
 
     expect(onclick).toHaveBeenCalledTimes(1);
   });
+
+  it('with once takes no repeat of a held Enter or Space as a press, and cancels the repeated keydown', async () => {
+    const { button, onclick, onsubmit } = setup({ once: true });
+    button().focus();
+
+    for (const key of ['Enter', ' ']) {
+      expect(await fireEvent.keyDown(button(), { key, repeat: true })).toBe(false);
+      await fireEvent.click(button());
+    }
+
+    expect([onclick.mock.calls.length, onsubmit.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it('with once a key let go and pressed again, a pointer click, a click after blur or after the key is let go all press it', async () => {
+    const { button, onclick } = setup({ once: true });
+    button().focus();
+
+    await fireEvent.keyDown(button(), { key: 'Enter', repeat: true });
+    await fireEvent.keyUp(button(), { key: 'Enter' });
+    await fireEvent.keyDown(button(), { key: 'Enter' });
+    await fireEvent.click(button());
+    expect(onclick).toHaveBeenCalledTimes(1);
+
+    await fireEvent.keyDown(button(), { key: 'Enter', repeat: true });
+    await fireEvent.click(button(), { detail: 1 });
+    expect(onclick).toHaveBeenCalledTimes(2);
+
+    await fireEvent.keyDown(button(), { key: 'Enter', repeat: true });
+    await fireEvent.blur(button());
+    await fireEvent.click(button());
+    expect(onclick).toHaveBeenCalledTimes(3);
+
+    // A click from script (Big Picture's confirm) after the held key is let go.
+    await fireEvent.keyDown(button(), { key: 'Enter', repeat: true });
+    await fireEvent.keyUp(button(), { key: 'Enter' });
+    await fireEvent.click(button());
+    expect(onclick).toHaveBeenCalledTimes(4);
+  });
+
+  it('with once a held Enter presses once; without it, once per repeat', async () => {
+    const held = setup({ once: true });
+    held.button().focus();
+    await held.keys.keyboard('{Enter>4/}');
+    expect(held.onclick).toHaveBeenCalledTimes(1);
+    document.body.replaceChildren(app);
+    app.replaceChildren();
+
+    const plain = setup({});
+    plain.button().focus();
+    await plain.keys.keyboard('{Enter>4/}');
+    expect(plain.onclick).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe('Button shapes', () => {

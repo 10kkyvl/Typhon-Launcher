@@ -1,4 +1,5 @@
 import type { Attachment } from 'svelte/attachments';
+import { on } from 'svelte/events';
 
 // Only the keys that press a button are held back. Focus stays on a refused or busy button, so every
 // other key (Tab, Escape, the arrows, the window's shortcuts) must pass.
@@ -29,3 +30,44 @@ export function refuseWhile(blocked: () => boolean): Attachment<HTMLButtonElemen
     };
   };
 }
+
+/**
+ * For a button whose press hands focus to a neighbour of its own kind (a Remove that passes focus to
+ * the next Remove): a held Enter repeats its keydown and a focused button takes each repeat as a press,
+ * so one held key would run down the row. A repeated Enter or Space does nothing: its keydown is
+ * cancelled, and a click made of a key (detail 0) is refused until the key is let go, pressed again or
+ * focus leaves. A pointer click is untouched.
+ */
+export const refuseRepeat: Attachment<HTMLButtonElement> = (node) => {
+  let repeating = false;
+  const letGo = () => {
+    repeating = false;
+  };
+  const offs = [
+    on(
+      node,
+      'keydown',
+      (event) => {
+        if (!ACTIVATION_KEYS.has(event.key)) return;
+        repeating = event.repeat;
+        if (event.repeat) event.preventDefault();
+      },
+      { capture: true },
+    ),
+    on(node, 'keyup', letGo, { capture: true }),
+    on(node, 'blur', letGo),
+    on(
+      node,
+      'click',
+      (event) => {
+        if (!repeating || event.detail !== 0) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      { capture: true },
+    ),
+  ];
+  return () => {
+    for (const off of offs) off();
+  };
+};

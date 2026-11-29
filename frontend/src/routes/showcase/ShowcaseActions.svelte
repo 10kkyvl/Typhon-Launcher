@@ -60,6 +60,7 @@
     <Button busy>Busy</Button>
     <Button pressed={following} onclick={() => (following = !following)}>Follow</Button>
     <Button minWidth="16rem" onclick={pressed('Wide')}>Keeps its width</Button>
+    <Button variant="danger" once onclick={pressed('Once')}>Presses once while held</Button>
   </ShowcaseRow>
 
   <ShowcaseRow caption="Joined, block, a long label and a count">
