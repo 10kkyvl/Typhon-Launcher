@@ -111,7 +111,7 @@ export const games = {
   'games.similarPlatform': 'Образ для консоли {platform}',
   'games.blocks.similarLinkFailed': 'Не удалось привязать раздачу.',
   'games.blocks.statusDateFailed': 'Статус сохранён, дата прохождения — нет.',
-  'games.blocks.statusDateFailedReason': 'Статус сохранён, дата прохождения — нет: {reason}',
+  'games.blocks.statusDateFailedReason': 'Статус сохранён, дата прохождения — нет',
   'games.blocks.zoomOutLimit': 'Уже отдалено до предела',
   'games.blocks.zoomInLimit': 'Уже приближено до предела',
   'games.blocks.releaseDownload': 'Скачать {release}, {source}',

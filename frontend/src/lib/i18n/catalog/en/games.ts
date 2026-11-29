@@ -114,7 +114,7 @@ export const games: Record<GamesKey, Message> = {
   'games.similarPlatform': 'Image for the {platform} console',
   'games.blocks.similarLinkFailed': 'Could not link the release.',
   'games.blocks.statusDateFailed': 'The status is saved; the completion date is not.',
-  'games.blocks.statusDateFailedReason': 'The status is saved; the completion date is not: {reason}',
+  'games.blocks.statusDateFailedReason': 'The status is saved; the completion date is not',
   'games.blocks.zoomOutLimit': 'Already zoomed out all the way',
   'games.blocks.zoomInLimit': 'Already zoomed in all the way',
   'games.blocks.releaseDownload': 'Download {release}, {source}',
