@@ -78,6 +78,30 @@ describe('actionErrorText over every clause code and every action its callers pa
     );
   });
 
+  // A reason Go gives for the failure of the very action said before it says the cause, not the action
+  // again ("Could not look for a cover for X. Could not look for a cover: …").
+  for (const lang of ['ru', 'en'] as const) {
+    it(`${lang}: the reasons of a failed cover search and a failed emulator path repeat no four words of any action`, () => {
+      locale.set(lang);
+      const runs = (text: string) => {
+        const said = text.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+        return said.slice(0, -3).map((_, at) => said.slice(at, at + 4).join(' '));
+      };
+      const wrong: string[] = [];
+      for (const [compose, keys] of [[actionErrorText, actions], [lateErrorText, lateActions]] as const) {
+        for (const key of keys) {
+          const action = msg(key as MessageKey, { emulator: 'RPCS3', title: 'Okami' });
+          for (const code of ['emulators.cover_lookup_failed', 'emulators.save_failed']) {
+            const reason = msg(code as MessageKey);
+            const again = runs(action).filter((run) => runs(reason).includes(run));
+            if (again.length) wrong.push(`${key} × ${code}: ${compose(failure(code), action)}`);
+          }
+        }
+      }
+      expect(wrong).toEqual([]);
+    });
+  }
+
   for (const lang of ['ru', 'en'] as const) {
     it(`${lang}: says each thing once, keeps the reason, never stacks two colons and puts no capital after one`, () => {
       locale.set(lang);
@@ -125,8 +149,10 @@ describe('actionErrorText over every clause code and every action its callers pa
   }
 
   it.each([
-    ['ru', 'emulators.save_failed', 'emul.saveFailed', 'Не удалось сохранить путь к эмулятору'],
-    ['en', 'emulators.save_failed', 'emul.saveFailed', 'Could not save the emulator path'],
+    ['ru', 'emulators.save_failed', 'emul.saveFailed', 'Не удалось сохранить путь к эмулятору: настройки лаунчера не записались'],
+    ['en', 'emulators.save_failed', 'emul.saveFailed', 'Could not save the emulator path. The launcher settings could not be written'],
+    ['ru', 'emulators.cover_lookup_failed', 'emul.coverFailed', 'Не удалось найти обложку: поиск обложек недоступен'],
+    ['en', 'emulators.cover_lookup_failed', 'emul.coverFailed', 'Could not look for a cover. The cover search is unavailable'],
     [
       'ru',
       'emulators.windows_program',

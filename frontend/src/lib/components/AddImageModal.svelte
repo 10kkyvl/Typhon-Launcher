@@ -165,7 +165,7 @@
     try {
       await findEmulatedCover(game.id);
     } catch (err) {
-      toast(lateErrorText(err, msg('emul.coverFailedFor', { title: game.title })));
+      toast(lateErrorText(err, msg('emul.coverFailedFor', { title: game.title })), 'danger');
     }
   }
 

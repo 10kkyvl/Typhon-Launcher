@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { locale, msg, type MessageKey } from '../i18n';
 import { errEmulators } from '../i18n/catalog/ru/errEmulators';
 import { errLibrary } from '../i18n/catalog/ru/errLibrary';
-import { actionErrorText, isClauseCode, lateErrorText } from './errors';
+import { actionErrorText, composed, isClauseCode, lateErrorText } from './errors';
 
 // Clause words the catalog does not hold yet: a lower-case reason with a sentence ending inside, and
 // one that only ends with a period.
@@ -118,7 +118,7 @@ describe('lateErrorText', () => {
   });
 
   it('says the action alone for a reason that says the same, a code with no words and an error with no code', () => {
-    expect(lateErrorText(failure('emulators.save_failed'), msg('emul.saveFailed'))).toBe(msg('emul.saveFailed'));
+    expect(composed(msg('emul.saveFailed'), 'не удалось сохранить путь к эмулятору.')).toBe(msg('emul.saveFailed'));
     expect(lateErrorText(failure('emulators.not_found'), msg('emul.saveFailedFor', { emulator: 'PCSX2' }))).toBe(msg('emul.saveFailedFor', { emulator: 'PCSX2' }));
     expect(lateErrorText(new Error('disk'), msg('emul.saveFailedFor', { emulator: 'PCSX2' }))).toBe(msg('emul.saveFailedFor', { emulator: 'PCSX2' }));
   });

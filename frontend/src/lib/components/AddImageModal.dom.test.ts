@@ -203,8 +203,11 @@ describe('AddImageModal: gone with its screen while it adds', () => {
 });
 
 describe('AddImageModal: the cover looked up after the dialog closed', () => {
-  it('says a failed look-up once, naming the game, its reason with a colon its own sentence', async () => {
-    locale.set('en');
+  it.each([
+    ['ru', 'Не удалось найти обложку для «Okami»: поиск обложек недоступен'],
+    ['en', 'Could not look for a cover for "Okami". The cover search is unavailable'],
+  ] as const)('%s: says a failed look-up once as a failure, naming the game, its reason saying the cause', async (lang, message) => {
+    locale.set(lang);
     vi.mocked(addEmulatedGame).mockResolvedValueOnce(added);
     vi.mocked(findEmulatedCover).mockRejectedValueOnce(new Error('typhon:emulators.cover_lookup_failed: down'));
     const { dialog, keys, add } = await filled();
@@ -215,7 +218,7 @@ describe('AddImageModal: the cover looked up after the dialog closed', () => {
     await vi.waitFor(() =>
       expect(toastTexts()).toEqual([
         ['success', msg('games.installedGameAddedToast', { title: 'Okami' })],
-        ['info', 'Could not look for a cover for "Okami". Could not look for a cover: the search is unavailable'],
+        ['danger', message],
       ]),
     );
   });

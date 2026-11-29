@@ -17,7 +17,7 @@ export const errEmulators: Record<ErrEmulatorsKey, Message> = {
   'emulators.not_exe': 'An emulator executable (.exe) is required',
   'emulators.windows_program': 'A Windows program does not work on this system: use the emulator build made for it',
   'emulators.bad_app_bundle': 'The selected app has no emulator executable inside',
-  'emulators.save_failed': 'Could not save the emulator path',
+  'emulators.save_failed': 'The launcher settings could not be written',
   'emulators.image_path_empty': 'No game image selected',
   'emulators.image_path_relative': 'The image path must be a full path',
   'emulators.image_extension': 'This file format does not fit the console',
@@ -33,7 +33,7 @@ export const errEmulators: Record<ErrEmulatorsKey, Message> = {
   'emulators.vpk_invalid': 'The .vpk file is damaged or contains invalid paths',
   'emulators.cover_not_found': 'No cover found for this title',
   'emulators.title_empty': 'The game title is empty',
-  'emulators.cover_lookup_failed': 'Could not look for a cover: the search is unavailable',
+  'emulators.cover_lookup_failed': 'The cover search is unavailable',
   'emulators.image_inside': 'A console game image is in this folder, so its files cannot be deleted',
   'emulators.game_unsupported': 'This action is not available for a game run through an emulator',
 };
