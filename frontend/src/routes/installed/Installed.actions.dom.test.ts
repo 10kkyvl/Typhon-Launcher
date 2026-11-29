@@ -249,7 +249,7 @@ describe('Installed: Move in the row’s menu', () => {
       const off = item(key) as HTMLElement;
       expect(off.getAttribute('aria-disabled')).toBe('true');
       expect(off).toBe(screen.getByRole('menuitem', { name: msg(key) }));
-      expect(description(off)).toBe(msg('installed.menuMoving', { action: msg(key) }));
+      expect(description(off)).toBe(msg('installed.menuMoving'));
     }
     await user.keyboard('{Escape}');
 
@@ -287,7 +287,7 @@ describe('Installed: Move in the row’s menu', () => {
         const off = item(key) as HTMLElement;
         expect(off.getAttribute('aria-disabled'), `${title} ${key}`).toBe('true');
         expect(off).toBe(screen.getByRole('menuitem', { name: msg(key) }));
-        expect(description(off)).toBe(msg('installed.menuMoving', { action: msg(key) }));
+        expect(description(off)).toBe(msg('installed.menuMoving'));
       }
       await user.keyboard('{Escape}');
     }
@@ -325,7 +325,7 @@ describe('Installed: Move in the row’s menu', () => {
 
     expect(screen.getByRole('menuitem', { name: msg('games.actionUninstall') })).toBe(uninstall);
     expect(document.activeElement).toBe(uninstall);
-    expect([uninstall.getAttribute('aria-disabled'), description(uninstall)]).toEqual(['true', msg('installed.menuMoving', { action: msg('games.actionUninstall') })]);
+    expect([uninstall.getAttribute('aria-disabled'), description(uninstall)]).toEqual(['true', msg('installed.menuMoving')]);
     await user.keyboard('{Enter}');
     expect(screen.getByRole('menu')).toBeTruthy();
   });
@@ -374,7 +374,7 @@ describe('Installed: choosing the launch file while a file write of the game run
     const item = chooseItem();
     expect(item.getAttribute('aria-disabled')).toBe('true');
     expect(item).toBe(screen.getByRole('menuitem', { name: msg('games.installedChooseExeLabel') }));
-    expect(description(item)).toBe(msg(words, { action: msg('games.installedChooseExeLabel') }));
+    expect(description(item)).toBe(msg(words));
     await user.click(item);
 
     expect(selectGameExecutable).not.toHaveBeenCalled();
@@ -504,7 +504,7 @@ describe('Installed: choosing the launch file while a file write of the game run
     expect(selectGameExecutable).toHaveBeenCalledTimes(1);
     await user.click(menu('Celeste'));
     expect(chooseItem().getAttribute('aria-disabled')).toBe('true');
-    expect(description(chooseItem())).toBe(msg('installed.menuHeldExe', { action: msg('games.installedChooseExeLabel') }));
+    expect(description(chooseItem())).toBe(msg('installed.menuHeldExe'));
     await user.keyboard('{Escape}');
 
     picking.resolve('');

@@ -129,7 +129,7 @@
     const write = fileWrites.of(game.id);
     const choose = msg('games.installedChooseExeLabel');
     if (own) {
-      items.push({ id: 'executable', label: choose, disabled: !!write, reason: write ? msg(menuHeld[write.kind], { action: choose }) : '' });
+      items.push({ id: 'executable', label: choose, disabled: !!write, reason: write ? msg(menuHeld[write.kind]) : '' });
     }
     if (own && !running) items.push({ id: 'move', label: msg('games.actionMove') });
     const disk = own || isInstalledImage(game);
@@ -138,7 +138,7 @@
     if (!moving(game)) return items;
     return items.map((item) =>
       item.id === 'move' || item.id === 'uninstall' || item.id === 'remove'
-        ? { ...item, disabled: true, reason: msg('installed.menuMoving', { action: item.label }) }
+        ? { ...item, disabled: true, reason: msg('installed.menuMoving') }
         : item,
     );
   }
