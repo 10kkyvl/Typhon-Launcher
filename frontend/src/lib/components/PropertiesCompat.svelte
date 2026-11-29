@@ -69,6 +69,8 @@
   const held = $derived(busy ? msg('modals.actionRunning') : heldBy);
   // What holds the switch and the wrapper choice while the player may be on them.
   const reason = $derived(held || (running ? msg('modals.compatRunning') : ''));
+  // A switch with nothing to wrap never becomes usable: it stays plainly off, out of reach, whatever holds the rest.
+  const nothingToWrap = $derived(locked && !compat?.active);
 </script>
 
 {#if loading && !compat}
@@ -89,8 +91,8 @@
       <Toggle
         checked={on}
         label={msg('modals.compatToggle')}
-        disabled={reason !== '' || (locked && !compat.active)}
-        {reason}
+        disabled={reason !== '' || nothingToWrap}
+        reason={nothingToWrap ? '' : reason}
         onchange={onswitch}
       />
     </div>

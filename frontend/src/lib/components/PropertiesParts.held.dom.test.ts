@@ -202,3 +202,19 @@ describe('PropertiesCompat: the switch and the wrapper choice turning held under
     expect(toggle.hasAttribute('aria-disabled')).toBe(false);
   });
 });
+
+describe('PropertiesCompat: a switch with nothing to wrap, while a write or the game holds the dialog', () => {
+  it.each([
+    ['another write of the game', { heldBy: 'Wait until the launch file is set' }],
+    ['the game running', { running: true }],
+  ] as const)('held by %s it stays out of reach and says nothing, so it never turns disabled under a focus', async (_what, patch) => {
+    const props = compat({ locked: true, suggested: '', ...patch });
+    const { rerender } = renderDom(PropertiesCompat, props);
+    const toggle = screen.getByRole('switch', { name: msg('modals.compatToggle') }) as HTMLButtonElement;
+
+    expect([toggle.disabled, toggle.getAttribute('aria-disabled'), description(toggle)]).toEqual([true, null, '']);
+
+    await rerender({ ...props, heldBy: '', running: false });
+    expect(toggle.disabled).toBe(true);
+  });
+});
