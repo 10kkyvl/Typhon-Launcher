@@ -11,10 +11,19 @@ const sources = import.meta.glob<string>(['../../**/*.svelte', '../../**/*.ts', 
   import: 'default',
   eager: true,
 });
-// `composed` is a common word (a text field has composed input too): its callers are known by importing it from here.
-const COMPOSES = /\b(?:actionErrorText|lateErrorText|propertiesErrorText)\b|import\s*\{[^}]*\bcomposed\b[^}]*\}\s*from\s*'[^']*library\/errors'/;
+// `composed` is a common word (a text field has composed input too): its callers are known by importing it
+// from this module, by name or as a namespace, whatever the quotes or the way the path is written.
+const NAMED = /\b(?:actionErrorText|lateErrorText|propertiesErrorText)\b/;
+const IMPORT = /import\s*(?:\{([^}]*)\}|\*\s*as\s+\w+)\s*from\s*['"]([^'"]+)['"]/g;
+function composes(path: string, source: string): boolean {
+  if (NAMED.test(source)) return true;
+  return [...source.matchAll(IMPORT)].some(([, names, from]) => {
+    const here = /(?:^|\/)library\/errors$/.test(from) || (path.startsWith('./') && from === './errors');
+    return here && (names === undefined || /\bcomposed\b/.test(names));
+  });
+}
 const DEFINED = ['./errors.ts', '../game/propertiesErrors.ts'];
-const callers = Object.entries(sources).filter(([path, source]) => COMPOSES.test(source) && !DEFINED.includes(path));
+const callers = Object.entries(sources).filter(([path, source]) => composes(path, source) && !DEFINED.includes(path));
 // `errorText` is the properties dialog's name for propertiesErrorText; `composed` takes the action first.
 const keysPassedTo = (call: RegExp) =>
   [...new Set(callers.flatMap(([, source]) => [...source.matchAll(call)].flatMap((found) => [...found[1].matchAll(/'([\w.]+)'/g)].map((key) => key[1]))))].sort();
@@ -38,6 +47,16 @@ const capitalAfterColon = (text: string) =>
 afterEach(() => locale.set('ru'));
 
 describe('actionErrorText over every clause code and every action its callers pass', () => {
+  it('knows a caller of composed by its import, however it is written, and not by the word', () => {
+    expect(composes('../components/X.svelte', "import { composed } from '../library/errors';")).toBe(true);
+    expect(composes('../components/X.svelte', 'import { composed as say } from "../library/errors";')).toBe(true);
+    expect(composes('../components/X.svelte', "import * as errors from '../library/errors';")).toBe(true);
+    expect(composes('./sibling.ts', "import { composed } from './errors';")).toBe(true);
+    expect(composes('../components/X.svelte', "import { composed } from './errors';")).toBe(false);
+    expect(composes('../components/X.svelte', 'function composed(key: string) {}\ncomposed(1);')).toBe(false);
+    expect(composes('../components/X.svelte', "import { libraryErrorText } from '../library/errors';")).toBe(false);
+  });
+
   it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
       '../components/AddImageModal.svelte',
