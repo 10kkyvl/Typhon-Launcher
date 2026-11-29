@@ -250,6 +250,55 @@ describe('Sources: one removal rule for the row menu and the details dialog', ()
   }
 });
 
+describe('Sources: the row menu Remove held while the source refreshes', () => {
+  const removeItem = () => screen.getByRole('menuitem', { name: msg('transfers.sourcesRemoveAction') });
+  const description = (element: Element) =>
+    (element.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.textContent?.trim() ?? '')
+      .join(' ');
+
+  it('keeps its own name, says why as its description, is reached by the arrows, and Enter leaves the menu open', async () => {
+    sources.set([{ ...MAIN, status: 'updating' } as Source]);
+    show();
+    const keys = user();
+    menuButton('Main feed').focus();
+    await keys.keyboard('{Enter}');
+
+    await keys.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(removeItem());
+    expect(removeItem().getAttribute('aria-disabled')).toBe('true');
+    expect(description(removeItem())).toBe(msg('modals.sourceDetailsRemoveHeldUpdating'));
+    await keys.keyboard('{Enter}');
+
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(document.activeElement).toBe(removeItem());
+    expect(screen.queryByRole('dialog', { name: msg('transfers.sourcesRemoveAction') })).toBeNull();
+    expect(removeSource).not.toHaveBeenCalled();
+  });
+
+  it('keeps the focus it had when the refresh starts under it, and runs nothing', async () => {
+    sources.set([MAIN]);
+    show();
+    const keys = user();
+    menuButton('Main feed').focus();
+    await keys.keyboard('{Enter}');
+    await keys.keyboard('{End}');
+    const item = removeItem();
+    expect(document.activeElement).toBe(item);
+
+    sources.set([{ ...MAIN, status: 'updating' } as Source]);
+    await waitFor(() => expect(item.getAttribute('aria-disabled')).toBe('true'));
+    expect(removeItem()).toBe(item);
+    expect(document.activeElement).toBe(item);
+    await keys.keyboard('{Enter}');
+
+    expect(screen.queryByRole('dialog', { name: msg('transfers.sourcesRemoveAction') })).toBeNull();
+    expect(removeSource).not.toHaveBeenCalled();
+  });
+});
+
 describe('Sources: the header actions', () => {
   it('Refresh all asks Go to refresh every source and reads the list again', async () => {
     let finish: (value: never[]) => void = () => {};

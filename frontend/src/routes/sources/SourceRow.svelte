@@ -90,7 +90,7 @@
     return { words: relativeDate(iso), exact: msg('transfers.sourcesExactTime', { date: longDate(date), time: clockTime(date) }) };
   }
 
-  // A menu item has no hint of its own: a held one says why in its label, as Refresh does.
+  // Refresh says it is running in its label (a state); Remove is held with its reason.
   function sourceMenu(source: Source) {
     const removeHeld = removeHeldReason(source);
     return [
@@ -100,7 +100,7 @@
         disabled: source.status === 'updating',
       },
       { id: 'details', label: msg('transfers.sourcesDetailsAction') },
-      { id: 'remove', label: removeHeld || msg('transfers.sourcesRemoveAction'), disabled: removeHeld !== '', danger: true, separator: true },
+      { id: 'remove', label: msg('transfers.sourcesRemoveAction'), disabled: removeHeld !== '', reason: removeHeld, danger: true, separator: true },
     ];
   }
 
