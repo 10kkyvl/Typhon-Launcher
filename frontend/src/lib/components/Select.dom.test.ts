@@ -2,6 +2,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import { user } from '../testing/dom';
+import { description, hintOnFocus } from '../testing/hints';
 import SelectHarness from '../testing/SelectHarness.svelte';
 import Modal from './Modal.svelte';
 import type { SelectOption } from './select';
@@ -38,6 +39,7 @@ type Props = {
   inDialog?: boolean;
   placeholder?: string;
   disabled?: boolean;
+  reason?: string;
   naming?: 'labelledby' | 'label' | 'for';
   shown?: boolean;
   onchange?: (id: string) => void;
@@ -661,6 +663,70 @@ describe('Select with nothing to choose', () => {
 
     expect(list()).toBeNull();
     expect(field().getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe('Select held with a reason', () => {
+  const REASON = 'Stop the game first';
+
+  it.each([false, true])('controlled %s: the field stays in the Tab order, says why, and nothing opens it or changes its value', async (controlled) => {
+    const { keys, onchange, field, list, held } = setup({ controlled, disabled: true, reason: REASON });
+    screen.getByRole('button', { name: 'Before' }).focus();
+    await keys.tab();
+    expect(document.activeElement).toBe(field());
+    expect(field().hasAttribute('disabled')).toBe(false);
+    expect(field().getAttribute('aria-disabled')).toBe('true');
+    expect(description(field())).toBe(REASON);
+
+    await keys.click(field());
+    for (const press of ['{Enter}', ' ', '{ArrowDown}', '{ArrowUp}', '{Alt>}{ArrowDown}{/Alt}', '{Home}', '{End}', 'e']) {
+      await keys.keyboard(press);
+      expect(list(), press).toBeNull();
+    }
+
+    expect(field().getAttribute('aria-expanded')).toBe('false');
+    expect(onchange).not.toHaveBeenCalled();
+    expect(held()).toBe('ru');
+    expect(document.activeElement).toBe(field());
+    await keys.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }));
+  });
+
+  it('shows the reason as its hint on keyboard focus', async () => {
+    const { field } = setup({ disabled: true, reason: REASON });
+    expect(await hintOnFocus(field())).toBe(REASON);
+  });
+
+  it('an open list whose field becomes held closes, and focus stays on the field', async () => {
+    const { keys, field, list, rerender } = setup({ reason: '' });
+    await keys.click(field());
+    expect(list()).not.toBeNull();
+
+    await rerender({ disabled: true, reason: REASON });
+
+    expect(list()).toBeNull();
+    expect(field().getAttribute('aria-expanded')).toBe('false');
+    expect(field().getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('stays the same element, focus kept, as the reason comes and goes, and opens again when it goes', async () => {
+    const { keys, field, list, rerender } = setup({ disabled: true, reason: REASON });
+    const first = field();
+    first.focus();
+
+    await rerender({ disabled: false, reason: '' });
+    expect(field()).toBe(first);
+    expect(document.activeElement).toBe(first);
+    expect(first.hasAttribute('aria-disabled')).toBe(false);
+    expect(first.hasAttribute('aria-describedby')).toBe(false);
+    await keys.keyboard('{ArrowDown}');
+    expect(list()).not.toBeNull();
+    await keys.keyboard('{Escape}');
+
+    await rerender({ disabled: true, reason: REASON });
+    expect(field()).toBe(first);
+    expect(document.activeElement).toBe(first);
   });
 });
 

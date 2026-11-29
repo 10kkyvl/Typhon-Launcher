@@ -224,6 +224,8 @@
     <Select labelledby="{uid}-held" options={LANGUAGES} value={held} placeholder="Pick a language" onchange={(id) => (held = id)} />
     <span class="field-label" id="{uid}-off">Disabled</span>
     <Select labelledby="{uid}-off" options={LANGUAGES} value="en" disabled onchange={() => {}} />
+    <span class="field-label" id="{uid}-held-select">Disabled with a reason</span>
+    <Select labelledby="{uid}-held-select" options={LANGUAGES} value="en" disabled reason="The game is running" onchange={() => {}} />
   </ShowcaseRow>
 
   <ShowcaseRow caption="Segmented controls">

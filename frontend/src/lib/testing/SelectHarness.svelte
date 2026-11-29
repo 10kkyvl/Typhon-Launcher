@@ -16,6 +16,7 @@
     inDialog = false,
     placeholder,
     disabled = false,
+    reason,
     naming = 'labelledby',
     shown = true,
     onchange,
@@ -27,6 +28,7 @@
     inDialog?: boolean;
     placeholder?: string;
     disabled?: boolean;
+    reason?: string;
     /** How the field gets its name "Language": a visible label it points at, `label`, or `<label for>` + `id`. */
     naming?: 'labelledby' | 'label' | 'for';
     /** False unmounts the select, as a parent `{#if}` flipping under a backend event does. */
@@ -57,9 +59,9 @@
   {#if !shown}
     <!-- unmounted -->
   {:else if controlled}
-    <Select {options} {value} {...names} {placeholder} {disabled} onchange={change} />
+    <Select {options} {value} {...names} {placeholder} {disabled} {reason} onchange={change} />
   {:else}
-    <Select {options} bind:value {...names} {placeholder} {disabled} />
+    <Select {options} bind:value {...names} {placeholder} {disabled} {reason} />
   {/if}
   <button type="button">After</button>
   <button type="button" aria-label="Help">

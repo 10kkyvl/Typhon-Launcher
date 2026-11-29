@@ -6,6 +6,7 @@
   import { anchorTo, outOfSight } from '../utils/position';
   import { createTypeahead, isTypeaheadKey, nextIndex } from '../utils/roving';
   import type { SelectOption } from './select';
+  import Tooltip from './Tooltip.svelte';
 
   /**
    * Select-only combobox (WAI-ARIA APG). Focus stays on the field the whole time; the option the keys
@@ -32,6 +33,7 @@
     describedby,
     placeholder,
     disabled = false,
+    reason,
     onchange,
   }: {
     options: SelectOption[];
@@ -48,8 +50,18 @@
     /** Shown when the value is empty and no option has it. */
     placeholder?: string;
     disabled?: boolean;
+    /**
+     * Why it is disabled, as on Button: while disabled with a reason the field stays in the Tab order
+     * (aria-disabled), is described by the reason and shows it as its hint; nothing opens it (a press,
+     * Enter, Space, the arrows, Home, End, a typed letter) and its value does not change. A list open
+     * when the field becomes held closes, focus staying on the field. Pass '' while there is none, so
+     * it stays one element, and keeps focus, as the state flips.
+     */
+    reason?: string;
     onchange?: (id: string) => void;
   } = $props();
+
+  const refused = $derived(disabled && Boolean(reason));
 
   const uid = $props.id();
   const fieldId = $derived(id ?? `${uid}-field`);
@@ -214,31 +226,39 @@
 </script>
 
 <div class="select" style:width>
-  <button
-    bind:this={field}
-    type="button"
-    class="trigger"
-    class:open
-    id={fieldId}
-    role="combobox"
-    aria-haspopup="listbox"
-    aria-expanded={open}
-    aria-controls={open ? listId : undefined}
-    aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
-    aria-label={label}
-    aria-labelledby={label ? undefined : labelledby}
-    aria-describedby={describedby}
-    {disabled}
-    onclick={() => (open ? close() : show(null))}
-    onkeydowncapture={onKeydown}
-    onkeyup={(event) => {
-      // Keys act on keydown; the browser's Space-keyup click on the field would toggle the list again.
-      if (event.key === ' ') event.preventDefault();
-    }}
-  >
-    <span class="value" class:placeholder={selectedIndex < 0 && !value}>{shown}</span>
-    <ChevronDown size="1.5rem" strokeWidth={1.8} aria-hidden="true" />
-  </button>
+  {#snippet trigger()}
+    <button
+      bind:this={field}
+      type="button"
+      class="trigger"
+      class:open
+      id={fieldId}
+      role="combobox"
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      aria-controls={open ? listId : undefined}
+      aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
+      aria-label={label}
+      aria-labelledby={label ? undefined : labelledby}
+      aria-describedby={describedby}
+      disabled={disabled && !refused}
+      aria-disabled={refused ? 'true' : undefined}
+      onclick={() => (open ? close() : show(null))}
+      onkeydowncapture={onKeydown}
+      onkeyup={(event) => {
+        // Keys act on keydown; the browser's Space-keyup click on the field would toggle the list again.
+        if (event.key === ' ') event.preventDefault();
+      }}
+    >
+      <span class="value" class:placeholder={selectedIndex < 0 && !value}>{shown}</span>
+      <ChevronDown size="1.5rem" strokeWidth={1.8} aria-hidden="true" />
+    </button>
+  {/snippet}
+  {#if reason !== undefined}
+    <Tooltip text={refused ? (reason ?? '') : ''}>{@render trigger()}</Tooltip>
+  {:else}
+    {@render trigger()}
+  {/if}
 </div>
 
 {#if open}
@@ -316,12 +336,13 @@
   }
 
   .trigger.open,
-  .trigger:hover:not(:disabled) {
+  .trigger:hover:not(:disabled, [aria-disabled='true']) {
     border-color: var(--border-strong);
     background: var(--surface-3);
   }
 
-  .trigger:disabled {
+  .trigger:disabled,
+  .trigger[aria-disabled='true'] {
     opacity: 0.55;
   }
 
