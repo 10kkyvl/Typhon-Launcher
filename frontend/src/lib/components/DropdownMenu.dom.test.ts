@@ -150,6 +150,21 @@ describe('DropdownMenu: keyboard inside', () => {
     expect(menu()).not.toBeNull();
   });
 
+  it('a disabled item is named by its label alone and described by nothing; the pointer over it and its letter leave focus where it is', async () => {
+    const { keys, trigger, item } = setup();
+    trigger().focus();
+    await keys.keyboard('{ArrowDown}');
+    const archived = item('Archived');
+    expect(archived.getAttribute('aria-disabled')).toBe('true');
+    expect(archived.hasAttribute('aria-describedby')).toBe(false);
+    expect(archived.textContent?.trim()).toBe('Archived');
+
+    await keys.hover(archived);
+    await keys.keyboard('a');
+
+    expect(document.activeElement).toBe(item('Open folder'));
+  });
+
   it('Escape closes the menu and focus is on the trigger', async () => {
     const { keys, trigger, menu } = setup();
     trigger().focus();

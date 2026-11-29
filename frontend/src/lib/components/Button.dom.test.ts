@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { user } from '../testing/dom';
@@ -210,6 +210,19 @@ describe.each([
     } finally {
       down.stop();
     }
+  });
+});
+
+// jsdom repeats no key: a held Enter is its repeated keydown and the click the browser makes of it.
+describe('Button held down', () => {
+  it('without once takes the click a repeated Enter makes as a press, as a native button does', async () => {
+    const { button, onclick } = setup({});
+    button().focus();
+
+    await fireEvent.keyDown(button(), { key: 'Enter', repeat: true });
+    await fireEvent.click(button());
+
+    expect(onclick).toHaveBeenCalledTimes(1);
   });
 });
 

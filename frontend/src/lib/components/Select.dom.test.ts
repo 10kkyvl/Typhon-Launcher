@@ -121,6 +121,18 @@ describe('Select: the field', () => {
     await keys.keyboard('{ArrowDown}');
     expect(list()).toBeNull();
   });
+
+  it('a disabled field with no reason is natively disabled: Tab passes it by and it says nothing more', async () => {
+    const { keys, field } = setup({ disabled: true });
+    expect((field() as HTMLButtonElement).disabled).toBe(true);
+    expect(field().hasAttribute('aria-disabled')).toBe(false);
+    expect(field().hasAttribute('aria-describedby')).toBe(false);
+
+    screen.getByRole('button', { name: 'Before' }).focus();
+    await keys.tab();
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }));
+  });
 });
 
 describe('Select: keys with the list closed', () => {

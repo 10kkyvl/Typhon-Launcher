@@ -105,6 +105,22 @@ describe('Toggle in a settings row', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('disabled with no reason is natively disabled: Tab passes it by and it says no more than its row', async () => {
+    const asked = vi.fn();
+    const { getByRole, user } = renderDom(ToggleHarness, { asked, disabled: true });
+    const toggle = getByRole('switch', { name: 'Minimise to tray' });
+    expect((toggle as HTMLButtonElement).disabled).toBe(true);
+    expect(toggle.hasAttribute('aria-disabled')).toBe(false);
+    expect(description(toggle)).toBe('Keeps the launcher running in the background');
+
+    await user.tab();
+    await user.click(toggle);
+
+    expect(document.activeElement).not.toBe(toggle);
+    expect(asked).not.toHaveBeenCalled();
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+  });
+
   it('a bound switch writes the caller\'s value', async () => {
     const { getByRole, getByText, user } = renderDom(ToggleHarness, { mode: 'bound' });
     const toggle = getByRole('switch', { name: 'Minimise to tray' });

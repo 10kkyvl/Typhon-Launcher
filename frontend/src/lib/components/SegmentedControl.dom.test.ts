@@ -100,6 +100,18 @@ describe('SegmentedControl', () => {
     expect(document.activeElement).toBe(getByRole('button', { name: 'After' }));
   });
 
+  it('a disabled control with no reason ignores a press and says nothing more: no aria-disabled, no description', async () => {
+    const { getByRole, getAllByRole, getByText, user } = renderDom(SegmentedHarness, { options: VIEWS, start: 'list', disabled: true });
+    const group = getByRole('radiogroup', { name: 'View' });
+
+    await user.click(getByRole('radio', { name: 'Grid' }));
+
+    expect(getByText('list')).toBeTruthy();
+    expect(group.hasAttribute('aria-disabled')).toBe(false);
+    expect(group.hasAttribute('aria-describedby')).toBe(false);
+    expect(getAllByRole('radio').filter((radio) => radio.hasAttribute('aria-disabled') || radio.hasAttribute('aria-describedby'))).toEqual([]);
+  });
+
   it('writes through a function binding, once per choice', async () => {
     const through = vi.fn();
     const { getByRole, user } = renderDom(SegmentedHarness, { options: VIEWS, start: 'list', through });

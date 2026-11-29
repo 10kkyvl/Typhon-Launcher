@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ruleBody, styleOf } from '../testing/css';
@@ -93,6 +93,24 @@ describe('IconButton', () => {
     expect(button.hasAttribute('title')).toBe(false);
     await rerender({ label: 'Back', disabled: true });
     expect(button.getAttribute('title')).toBe('Back');
+  });
+
+  it('without a tooltip and disabled with no reason, the native title still names it', () => {
+    render(IconButton, { target: app, props: { label: 'Back', tooltip: false, disabled: true } });
+    expect(screen.getByRole('button', { name: 'Back' }).getAttribute('title')).toBe('Back');
+  });
+
+  // jsdom repeats no key: a held Enter is its repeated keydown and the click the browser makes of it.
+  it('without once takes the click a repeated Enter makes as a press, as a native button does', async () => {
+    const onclick = vi.fn();
+    render(IconButton, { target: app, props: { label: 'Remove', onclick } });
+    const button = screen.getByRole('button', { name: 'Remove' });
+    button.focus();
+
+    await fireEvent.keyDown(button, { key: 'Enter', repeat: true });
+    await fireEvent.click(button);
+
+    expect(onclick).toHaveBeenCalledTimes(1);
   });
 
   it('the favourite button, whose name says its state, is lit without claiming a pressed state', async () => {
