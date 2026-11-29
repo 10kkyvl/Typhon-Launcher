@@ -241,6 +241,8 @@
     </SegmentedControl>
     <span class="field-label" id="{uid}-locked-view">Disabled</span>
     <SegmentedControl labelledby="{uid}-locked-view" options={VIEWS} value="list" disabled />
+    <span class="field-label" id="{uid}-held-view">Disabled with a reason</span>
+    <SegmentedControl labelledby="{uid}-held-view" options={VIEWS} value="list" disabled reason="The game is running" />
   </ShowcaseRow>
 
   <ShowcaseRow caption="Tabs" stack>

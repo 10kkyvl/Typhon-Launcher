@@ -19,6 +19,7 @@
     value = $bindable(),
     item,
     disabled = false,
+    reason,
     variant = 'box',
     label,
     labelledby,
@@ -28,6 +29,15 @@
     value: string;
     item?: Snippet<[SegmentOption]>;
     disabled?: boolean;
+    /**
+     * Why it is disabled, as on Button. A held group stays reachable: the checked radio (the first
+     * that can be chosen while none is) keeps its one Tab stop, the group and its radios say
+     * aria-disabled, the group is described by the reason once, and a focused or hovered radio shows
+     * it as its hint. The arrows, Home and End move nothing: in a radio group focus and the choice move
+     * together (WAI-ARIA radio group), and no radio of a held group can be chosen. A press, Space and
+     * Enter choose nothing. Pass '' while there is none, so focus stays as the state flips.
+     */
+    reason?: string;
     variant?: 'box' | 'pill';
     /** The group's name, when no visible label names it. */
     label?: string;
@@ -37,6 +47,11 @@
     describedby?: string;
   } = $props();
 
+  const uid = $props.id();
+  const reasonId = `${uid}-reason`;
+  const held = $derived(disabled && Boolean(reason));
+  const described = $derived([describedby, held ? reasonId : ''].filter(Boolean).join(' ') || undefined);
+
   let root = $state<HTMLElement>();
   let plateEl = $state<HTMLElement>();
   let plate: Plate | undefined;
@@ -44,13 +59,26 @@
   const off = (index: number) => disabled || options[index]?.disabled === true;
   const chosen = $derived(options.findIndex((option) => option.id === value));
   // The one Tab stop: the chosen option, or the first that can be chosen while none is.
-  const stop = $derived(chosen >= 0 && !off(chosen) ? chosen : options.findIndex((_, index) => !off(index)));
+  const open = (index: number) => options[index]?.disabled !== true;
+  const stop = $derived(
+    held
+      ? chosen >= 0
+        ? chosen
+        : Math.max(0, options.findIndex((_, index) => open(index)))
+      : chosen >= 0 && !off(chosen)
+        ? chosen
+        : options.findIndex((_, index) => !off(index)),
+  );
 
   const radios = () => [...(root?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])];
   const chosenRadio = () => root?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? null;
 
   function onkeydown(event: KeyboardEvent) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (held) {
+      if (nextIndex(0, options.length, event.key, { orientation: 'both' }) !== null) event.preventDefault();
+      return;
+    }
     const all = radios();
     const next = nextIndex(all.indexOf(document.activeElement as HTMLButtonElement), options.length, event.key, { orientation: 'both', isDisabled: off });
     if (next === null) return;
@@ -79,11 +107,19 @@
   });
 </script>
 
-<div class="segmented {variant}" role="radiogroup" aria-label={label} aria-labelledby={label ? undefined : labelledby} aria-describedby={describedby} bind:this={root}>
+<div
+  class="segmented {variant}"
+  role="radiogroup"
+  aria-label={label}
+  aria-labelledby={label ? undefined : labelledby}
+  aria-describedby={described}
+  aria-disabled={held ? 'true' : undefined}
+  bind:this={root}
+>
   <span class="plate" aria-hidden="true" bind:this={plateEl}></span>
   {#each options as option, index (option.id)}
     <!-- A segment drawn by `item` (an icon) shows its label as a tooltip; a text segment shows it already. -->
-    <Tooltip text={item ? option.label : ''} describe={false}>
+    <Tooltip text={held ? (reason ?? '') : item ? option.label : ''} describe={false}>
       <button
         type="button"
         class="segment"
@@ -92,8 +128,11 @@
         aria-checked={value === option.id}
         aria-label={item ? option.label : undefined}
         tabindex={index === stop ? 0 : -1}
-        disabled={off(index)}
-        onclick={() => (value = option.id)}
+        disabled={held ? !open(index) && index !== stop : off(index)}
+        aria-disabled={held ? 'true' : undefined}
+        onclick={() => {
+          if (!off(index)) value = option.id;
+        }}
         {onkeydown}
       >
         {#if item}
@@ -107,6 +146,7 @@
       </button>
     </Tooltip>
   {/each}
+  {#if reason !== undefined}<span id={reasonId} hidden>{held ? reason : ''}</span>{/if}
 </div>
 
 <style>
@@ -142,12 +182,13 @@
     color: var(--text);
   }
 
-  .segment:disabled {
+  .segment:disabled,
+  .segment[aria-disabled='true'] {
     cursor: default;
     opacity: 0.5;
   }
 
-  .segment:disabled:not(.selected):hover {
+  .segment:is(:disabled, [aria-disabled='true']):not(.selected):hover {
     color: var(--text-3);
   }
 

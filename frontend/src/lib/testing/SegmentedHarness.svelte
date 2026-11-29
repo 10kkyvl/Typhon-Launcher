@@ -10,6 +10,7 @@
     variant,
     icons = false,
     disabled = false,
+    reason,
     through,
     labelled = false,
   }: {
@@ -18,6 +19,7 @@
     variant?: 'box' | 'pill';
     icons?: boolean;
     disabled?: boolean;
+    reason?: string;
     through?: (id: string) => void;
     labelled?: boolean;
   } = $props();
@@ -32,7 +34,7 @@
   <SegmentedControl
     {options}
     {variant}
-    {disabled}
+    {disabled} {reason}
     label="View"
     bind:value={
       () => value,
@@ -43,13 +45,13 @@
     }
   />
 {:else if icons}
-  <SegmentedControl {options} {variant} {disabled} label="View" bind:value>
+  <SegmentedControl {options} {variant} {disabled} {reason} label="View" bind:value>
     {#snippet item(option)}<svg aria-hidden="true" data-icon={option.id}></svg>{/snippet}
   </SegmentedControl>
 {:else if labelled}
-  <SegmentedControl {options} {variant} {disabled} labelledby="view-label" bind:value />
+  <SegmentedControl {options} {variant} {disabled} {reason} labelledby="view-label" bind:value />
 {:else}
-  <SegmentedControl {options} {variant} {disabled} label="View" bind:value />
+  <SegmentedControl {options} {variant} {disabled} {reason} label="View" bind:value />
 {/if}
 <button type="button">After</button>
 <output>{value}</output>

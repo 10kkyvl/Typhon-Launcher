@@ -1,3 +1,4 @@
+import { fireEvent } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { renderDom } from '../testing/dom';
 import { description, hintOnFocus } from '../testing/hints';
@@ -159,5 +160,73 @@ describe('SegmentedControl', () => {
     } finally {
       hint.remove();
     }
+  });
+});
+
+describe('SegmentedControl held with a reason', () => {
+  const REASON = 'Stop the game first';
+
+  it('is one Tab stop on the checked radio, and says it is unavailable and why once, on the group', async () => {
+    const { getByRole, getAllByRole, user } = renderDom(SegmentedHarness, { options: VIEWS, start: 'list', disabled: true, reason: REASON });
+    const group = getByRole('radiogroup', { name: 'View' });
+    getByRole('button', { name: 'Before' }).focus();
+
+    await user.tab();
+    expect(document.activeElement).toBe(getByRole('radio', { name: 'List' }));
+    await user.tab();
+    expect(document.activeElement).toBe(getByRole('button', { name: 'After' }));
+
+    expect(group.getAttribute('aria-disabled')).toBe('true');
+    expect(description(group)).toBe(REASON);
+    expect(getAllByRole('radio').map((radio) => radio.getAttribute('aria-disabled'))).toEqual(['true', 'true', 'true', 'true']);
+    expect(getAllByRole('radio').filter((radio) => radio.hasAttribute('aria-describedby'))).toEqual([]);
+    expect((getByRole('radio', { name: 'List' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('the arrows, Home and End move nothing and choose nothing; a press, Space and Enter choose nothing', async () => {
+    const through = vi.fn();
+    const { getByRole, user } = renderDom(SegmentedHarness, { options: VIEWS, start: 'list', disabled: true, reason: REASON, through });
+    const list = getByRole('radio', { name: 'List' });
+    list.focus();
+
+    for (const key of ['{ArrowRight}', '{ArrowLeft}', '{ArrowDown}', '{ArrowUp}', '{Home}', '{End}', ' ', '{Enter}']) {
+      await user.keyboard(key);
+      expect(document.activeElement, key).toBe(list);
+    }
+    await user.click(getByRole('radio', { name: 'Grid' }));
+
+    expect(through).not.toHaveBeenCalled();
+    expect(list.getAttribute('aria-checked')).toBe('true');
+    // The group's keys stay its own: the page under it does not scroll on an arrow.
+    expect(await fireEvent.keyDown(list, { key: 'ArrowRight' })).toBe(false);
+  });
+
+  it('shows the reason as the hint of the radio that has focus', async () => {
+    const { getByRole } = renderDom(SegmentedHarness, { options: VIEWS, start: 'list', disabled: true, reason: REASON });
+    expect(await hintOnFocus(getByRole('radio', { name: 'List' }))).toBe(REASON);
+  });
+
+  it('with nothing chosen yet the first option that can be chosen is the Tab stop', async () => {
+    const { getByRole, user } = renderDom(SegmentedHarness, { options: VIEWS, start: 'gone', disabled: true, reason: REASON });
+    getByRole('button', { name: 'Before' }).focus();
+    await user.tab();
+    expect(document.activeElement).toBe(getByRole('radio', { name: 'Grid' }));
+  });
+
+  it('keeps its radios, and focus, as the reason comes and goes, and chooses again when it goes', async () => {
+    const { getByRole, rerender, user } = renderDom(SegmentedControl, { options: VIEWS, value: 'list', label: 'View', disabled: true, reason: REASON });
+    const list = getByRole('radio', { name: 'List' });
+    list.focus();
+
+    await rerender({ options: VIEWS, value: 'list', label: 'View', disabled: false, reason: '' });
+    expect(getByRole('radio', { name: 'List' })).toBe(list);
+    expect(document.activeElement).toBe(list);
+    expect(getByRole('radiogroup', { name: 'View' }).hasAttribute('aria-describedby')).toBe(false);
+    await user.keyboard('{ArrowRight}');
+    expect(getByRole('radio', { name: 'Covers' }).getAttribute('aria-checked')).toBe('true');
+
+    await rerender({ options: VIEWS, value: 'covers', label: 'View', disabled: true, reason: REASON });
+    expect(document.activeElement).toBe(getByRole('radio', { name: 'Covers' }));
+    expect(getByRole('radiogroup', { name: 'View' }).getAttribute('aria-disabled')).toBe('true');
   });
 });
