@@ -262,10 +262,18 @@ describe('ReleaseMatchModal: the manual search', () => {
   }
 
   it('says a failed search by its code, a code with no words of its own by the dialog’s reason, never Go text', async () => {
-    vi.mocked(searchGames).mockRejectedValueOnce(goError('catalog.backend_outdated'));
+    vi.mocked(searchGames).mockRejectedValueOnce(goError('catalog.nowhere_worded'));
     const { region } = await failedSearch();
 
     expect(region.textContent?.trim()).toBe(msg('modals.releaseMatchSearchFailed', { reason: msg('modals.releaseMatchUnknownReason') }));
+    expect(goText()).toBe(false);
+  });
+
+  it('says a catalog server too old for the match search in its own words', async () => {
+    vi.mocked(searchGames).mockRejectedValueOnce(goError('catalog.backend_outdated'));
+    const { region } = await failedSearch();
+
+    expect(region.textContent?.trim()).toBe(msg('modals.releaseMatchSearchFailed', { reason: msg('errMetadata.catalogBackendOutdated') }));
     expect(goText()).toBe(false);
   });
 

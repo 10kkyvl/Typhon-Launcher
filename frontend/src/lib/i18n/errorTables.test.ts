@@ -95,6 +95,16 @@ describe.each(Object.entries(tables))('%s error codes', (_name, { reasons, text 
   });
 });
 
+// Go: internal/catalog/remote.go (ErrBackendOutdated, catalog.changed) and stale.go (the refresh event).
+describe('catalog codes Go returns', () => {
+  it.each(LANGUAGES)('words the outdated catalog server and the catalog that changed mid-list in %s', (language) => {
+    locale.set(language);
+    const t = translator(language);
+    const said = ['catalog.backend_outdated', 'catalog.changed'].map((code) => metadataErrorText(coded(code), FALLBACK));
+    expect(said).toEqual([t('errMetadata.catalogBackendOutdated'), t('errMetadata.catalogChanged')]);
+  });
+});
+
 describe('codes shared between tables', () => {
   it('does not give one code two meanings across the tables', () => {
     // A code two screens can receive may sit in both their tables, with one message.
