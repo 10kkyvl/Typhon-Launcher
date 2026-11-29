@@ -113,6 +113,43 @@ describe('IconButton', () => {
     expect(onclick).toHaveBeenCalledTimes(1);
   });
 
+  it('without a tooltip and disabled with a reason carries no native title and is still described by the reason', () => {
+    render(IconButton, { target: app, props: { label: 'Back', tooltip: false, disabled: true, reason: 'Nothing to go back to' } });
+    const button = screen.getByRole('button', { name: 'Back' });
+    expect(button.hasAttribute('title')).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(description(button)).toBe('Nothing to go back to');
+  });
+
+  it('keeps a description its caller gives beside the reason', () => {
+    const own = document.createElement('p');
+    own.id = 'own';
+    own.textContent = 'Goes to the last page';
+    document.body.append(own);
+    render(IconButton, { target: app, props: { label: 'Back', tooltip: false, disabled: true, reason: 'Nothing to go back to', 'aria-describedby': 'own' } });
+    expect(description(screen.getByRole('button', { name: 'Back' }))).toBe('Goes to the last page Nothing to go back to');
+  });
+
+  it('with once takes no repeat of a held Enter or Space as a press; a key pressed again and a pointer click do', async () => {
+    const onclick = vi.fn();
+    render(IconButton, { target: app, props: { label: 'Remove', once: true, onclick } });
+    const button = screen.getByRole('button', { name: 'Remove' });
+    button.focus();
+
+    for (const key of ['Enter', ' ']) {
+      expect(await fireEvent.keyDown(button, { key, repeat: true })).toBe(false);
+      await fireEvent.click(button);
+    }
+    expect(onclick).not.toHaveBeenCalled();
+
+    await fireEvent.keyUp(button, { key: 'Enter' });
+    await fireEvent.keyDown(button, { key: 'Enter' });
+    await fireEvent.click(button);
+    await fireEvent.keyDown(button, { key: 'Enter', repeat: true });
+    await fireEvent.click(button, { detail: 1 });
+    expect(onclick).toHaveBeenCalledTimes(2);
+  });
+
   it('the favourite button, whose name says its state, is lit without claiming a pressed state', async () => {
     const view = render(IconButton, { target: app, props: { label: 'Add to favourites', lit: false } });
     const button = screen.getByRole('button', { name: 'Add to favourites' });

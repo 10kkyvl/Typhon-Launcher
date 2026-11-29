@@ -3,7 +3,7 @@
   import type { HTMLButtonAttributes } from 'svelte/elements';
   import CountBadge from './CountBadge.svelte';
   import { countShown } from './countBadge';
-  import { refuseWhile } from './refuse';
+  import { refuseRepeat, refuseWhile } from './refuse';
   import Spinner from './Spinner.svelte';
   import Tooltip from './Tooltip.svelte';
 
@@ -27,12 +27,14 @@
     disabled = false,
     reason,
     busy = false,
+    once = false,
     tooltip = true,
     hint,
     count,
     countLabel,
     onclick,
     children,
+    'aria-describedby': describedby,
     ...rest
   }: Omit<HTMLButtonAttributes, 'class' | 'onclick' | 'children' | 'title'> & {
     /** The button's name; shown as its tooltip too. */
@@ -73,6 +75,8 @@
      * the name stay on it, and its hint stays the label.
      */
     busy?: boolean;
+    /** As on Button: a repeat of a held Enter or Space, and the click it makes, are ignored. */
+    once?: boolean;
     /**
      * Off: no tooltip on the layer stack; the browser's own title shows the label instead. For the
      * overlay window, whose Escape hides the overlay and must not close a hint first.
@@ -94,8 +98,15 @@
   const guard = refuseWhile(() => refused || busy);
 
   // The browser's own title shows the label where the tooltip cannot: the overlay window, and a
-  // disabled button, which takes no focus and shows no tooltip (it cannot be announced twice).
-  const nativeTitle = $derived(!tooltip || (disabled && !refused) ? label : undefined);
+  // disabled button, which takes no focus and shows no tooltip (it cannot be announced twice). Never
+  // on a held button: its hint is the reason, which no title may stand in for.
+  const nativeTitle = $derived(!refused && (!tooltip || disabled) ? label : undefined);
+
+  // With no tooltip to carry it, the reason of a held button is its description all the same.
+  const uid = $props.id();
+  const reasonId = `${uid}-reason`;
+  const ownReason = $derived(!tooltip && refused);
+  const described = $derived([describedby, ownReason ? reasonId : ''].filter(Boolean).join(' ') || undefined);
 </script>
 
 {#snippet button()}
@@ -106,6 +117,7 @@
     class:lit
     class:counted
     aria-label={name}
+    aria-describedby={described}
     aria-pressed={pressed}
     aria-disabled={refused || busy ? 'true' : undefined}
     aria-busy={busy || undefined}
@@ -113,6 +125,7 @@
     disabled={disabled && !refused}
     {onclick}
     {@attach reason !== undefined || busy ? guard : undefined}
+    {@attach once ? refuseRepeat : undefined}
   >
     {#if busy}<Spinner size="sm" tone="current" />{:else}{@render children?.()}{/if}
     {#if count !== undefined && countLabel !== undefined}
@@ -125,6 +138,7 @@
   <Tooltip text={refused ? (reason ?? '') : (hint ?? label)} describe={refused || hint !== undefined}>{@render button()}</Tooltip>
 {:else}
   {@render button()}
+  {#if ownReason}<span id={reasonId} hidden>{reason}</span>{/if}
 {/if}
 
 <style>
