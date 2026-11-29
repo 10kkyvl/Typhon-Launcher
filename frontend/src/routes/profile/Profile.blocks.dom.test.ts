@@ -15,7 +15,7 @@ import { locale } from '../../lib/i18n';
 import { DEFAULT_PROFILE, type CurrentUser, type ProfileBlock } from '../../lib/services/account';
 import type { LibraryGame } from '../../lib/services/library';
 import { EMPTY_SNAPSHOT, getProfileSnapshot, igdbIdsOf } from '../../lib/services/profile';
-import { libraryGames } from '../../lib/stores/library';
+import { libraryGames, libraryLoaded } from '../../lib/stores/library';
 import { profileDraft, profileSnapshot } from '../../lib/stores/profile';
 import { authState, currentUser } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
@@ -51,6 +51,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  libraryLoaded.set(false);
   expect(calls).toEqual([]);
   currentUser.set(null);
   authState.set('bootstrapping');
@@ -117,6 +118,7 @@ describe('the game picker of a block', () => {
   });
 
   it('no game to pick and no match are empty states', async () => {
+    libraryLoaded.set(true);
     const { user } = await pinnedSettings();
     expect((await screen.findByText(/^No game in your library was found/)).closest('.empty')).not.toBeNull();
 
