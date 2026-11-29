@@ -119,6 +119,20 @@ describe('MenuList: an item held with a reason', () => {
     expect(document.activeElement).toBe(item('Remove'));
   });
 
+  it('when the focused item goes away, focus moves onto a held item now in its place', async () => {
+    const onselect = vi.fn();
+    const view = render(MenuHarness, { target: app, props: { items: ITEMS, onselect } });
+    const keys = user();
+    screen.getByRole('button', { name: 'Sort' }).focus();
+    await keys.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Move' }));
+
+    await view.rerender({ items: ITEMS.filter((entry) => entry.id !== 'move') });
+
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Remove' }));
+    expect(onselect).not.toHaveBeenCalled();
+  });
+
   // jsdom lays nothing out: the width rule is read from the style, the frame is the headless run's.
   it('the reason wraps inside the width the labels give the menu, and never widens it', () => {
     const reason = ruleBody(styleOf(source, 'MenuList.svelte'), '.reason');

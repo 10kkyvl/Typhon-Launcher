@@ -213,6 +213,30 @@ describe('SegmentedControl held with a reason', () => {
     expect(document.activeElement).toBe(getByRole('radio', { name: 'Grid' }));
   });
 
+  it('a checked option that is itself disabled is still the one Tab stop, and takes focus', async () => {
+    const { getByRole, getAllByRole, user } = renderDom(SegmentedHarness, { options: VIEWS, start: 'table', disabled: true, reason: REASON });
+    getByRole('button', { name: 'Before' }).focus();
+
+    await user.tab();
+    expect(document.activeElement).toBe(getByRole('radio', { name: 'Table' }));
+    await user.tab();
+    expect(document.activeElement).toBe(getByRole('button', { name: 'After' }));
+    expect(getAllByRole('radio').map((radio) => radio.tabIndex)).toEqual([-1, -1, 0, -1]);
+  });
+
+  it('with no option that can be chosen and none chosen, the first stays the one Tab stop', async () => {
+    const shut = VIEWS.map((option) => ({ ...option, disabled: true }));
+    const { getByRole, getAllByRole, user } = renderDom(SegmentedHarness, { options: shut, start: 'gone', disabled: true, reason: REASON });
+    getByRole('button', { name: 'Before' }).focus();
+
+    await user.tab();
+    expect(document.activeElement).toBe(getByRole('radio', { name: 'Grid' }));
+    await user.tab();
+    expect(document.activeElement).toBe(getByRole('button', { name: 'After' }));
+    expect(getAllByRole('radio').map((radio) => radio.tabIndex)).toEqual([0, -1, -1, -1]);
+    expect(description(getByRole('radiogroup'))).toBe(REASON);
+  });
+
   it('keeps its radios, and focus, as the reason comes and goes, and chooses again when it goes', async () => {
     const { getByRole, rerender, user } = renderDom(SegmentedControl, { options: VIEWS, value: 'list', label: 'View', disabled: true, reason: REASON });
     const list = getByRole('radio', { name: 'List' });

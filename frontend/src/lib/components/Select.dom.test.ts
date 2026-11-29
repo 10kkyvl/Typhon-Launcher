@@ -692,6 +692,30 @@ describe('Select held with a reason', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }));
   });
 
+  // The list a field opened in error would close in the same tick, under any assertion made after it:
+  // what was mounted is watched instead.
+  it('a press on its <label for> mounts no list, not even for a moment', async () => {
+    const { keys, onchange, field } = setup({ naming: 'for', disabled: true, reason: REASON });
+    const mounted: string[] = [];
+    const watch = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node instanceof Element && (node.matches('[role="listbox"]') || node.querySelector('[role="listbox"]'))) mounted.push('listbox');
+        }
+      }
+    });
+    watch.observe(document.body, { subtree: true, childList: true });
+    try {
+      await keys.click(screen.getByText('Language', { selector: 'label' }));
+      await tick();
+    } finally {
+      watch.disconnect();
+    }
+    expect(mounted).toEqual([]);
+    expect(field().getAttribute('aria-expanded')).toBe('false');
+    expect(onchange).not.toHaveBeenCalled();
+  });
+
   it('shows the reason as its hint on keyboard focus', async () => {
     const { field } = setup({ disabled: true, reason: REASON });
     expect(await hintOnFocus(field())).toBe(REASON);
