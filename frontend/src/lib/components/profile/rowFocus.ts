@@ -1,4 +1,5 @@
 import { focusableIn } from '../../layers/focus';
+import { focusHandOff } from '../../utils/focusHandOff';
 import { rowFocus, type RowPlace } from '../../utils/rowFocus';
 
 /**
@@ -20,13 +21,38 @@ function controlIn(row: HTMLElement, kind: string | null): HTMLElement | null {
   return marked.find((el) => el.getAttribute(CONTROL_ATTR) === kind) ?? row.querySelector<HTMLElement>('button, input');
 }
 
+/** The attribute of the words that stand where the place a game is added from stood, while the list is full. */
+export const FULL_ATTR = 'data-collection-full';
+
+/** A place no row of the list stood at: the rule answers its fallback for it. */
+const NO_ROW: RowPlace = { id: '', scope: null, order: [], control: null };
+
+const addGame = () => document.querySelector<HTMLElement>(`[${ADD_GAME_ATTR}] input`);
+
 /** With no game left in the list, the search for a game to add. */
-export const gameRows = rowFocus({
+const games = rowFocus({
   rowAttr: GAME_ATTR,
   controlAttr: CONTROL_ATTR,
   controlIn,
-  fallback: () => document.querySelector<HTMLElement>(`[${ADD_GAME_ATTR}] input`),
+  fallback: addGame,
 });
+
+/**
+ * The games' rule, and for the words that say the list is full the same hand-off: a removal (a pointer
+ * press in the macOS view moves no focus) takes them away under the focus they hold and brings the
+ * search for a game back in their place, which takes the focus.
+ */
+export const gameRows = {
+  ...games,
+  catchLeaving(): void {
+    if (!document.activeElement?.hasAttribute(FULL_ATTR)) {
+      games.catchLeaving();
+      return;
+    }
+    const handOff = focusHandOff();
+    void handOff(() => games.returnTo(NO_ROW));
+  },
+};
 
 /** The attribute of each block's cell in the grid, with the block's id. */
 export const BLOCK_ATTR = 'data-block';

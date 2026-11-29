@@ -474,6 +474,20 @@ describe("focus in a collection's list of games", () => {
     expect(document.activeElement?.textContent).toBe(msg('profile.collectionFull', { count: 12 }));
   });
 
+  it('focus on the words that say it is full goes to the search for a game when a removal brings the search back', async () => {
+    const ids = Array.from({ length: 11 }, (_, index) => 100 + index);
+    const { user } = live(ids);
+    const row = await screen.findByRole('button', { name: 'Picked One' });
+    row.focus();
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(msg('profile.collectionFull', { count: 12 })));
+
+    // A pointer press in the macOS view focuses no button: focus is still on the words as they leave.
+    await fireEvent.click(button('profile.collectionRemoveGame', '#105'));
+    await vi.waitFor(() => expect(document.querySelector('[data-collection-add]')).not.toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: msg('profile.pickerSearch') })));
+  });
+
   // jsdom repeats no key: a held Enter is its repeated keydown and the click the browser makes of it.
   it('a held Enter or Space on a Remove takes no repeat as a press: no game after game, no block', async () => {
     const { onremove } = live([11, 12, 13]);

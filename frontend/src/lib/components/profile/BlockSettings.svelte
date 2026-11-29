@@ -147,7 +147,8 @@
   );
 
   // A game moved or removed while focus is on one of its buttons: focus stays on that button, or goes
-  // to the same button of the game now in its place.
+  // to the same button of the game now in its place. A removal under the words that say the list is
+  // full hands their focus to the search for a game that comes back in their place.
   $effect.pre(() => {
     void ids;
     untrack(gameRows.catchLeaving);
@@ -286,7 +287,7 @@
               <GamePicker chosen={ids} {disabled} onpick={pickCollection} returnFocus={() => full} />
             </div>
           {:else}
-            <p class="hint" tabindex="-1" bind:this={full}>{msg('profile.collectionFull', { count: MAX_COLLECTION_GAMES })}</p>
+            <p class="hint" tabindex="-1" data-collection-full bind:this={full}>{msg('profile.collectionFull', { count: MAX_COLLECTION_GAMES })}</p>
           {/if}
         {:else}
           <p class="hint">{msg('profile.collectionAutoHint')}</p>
