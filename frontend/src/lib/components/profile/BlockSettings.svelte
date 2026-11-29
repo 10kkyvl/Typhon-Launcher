@@ -24,7 +24,7 @@
   import GamePicker from './GamePicker.svelte';
   import { blockLabel } from './blockLabels';
   import { pressOnce } from './pressOnce';
-  import { characters, fitText } from './textLimit';
+  import { characters, fitAt } from './textLimit';
   import { blockPlace, blockRows, gameRows } from './rowFocus';
   import { focusHandOff } from '../../utils/focusHandOff';
 
@@ -83,35 +83,52 @@
   // A typed text is held to its limit here, as the server counts it: the field shows what the draft
   // holds, so a refused part of a key or a paste does not stay on screen. The draft takes the composed
   // (NFC) form, which the layout's own check counts as the server does.
-  function hold(key: string, next: string, max: number) {
-    const kept = fitText(text(key), next, max).normalize('NFC');
+  //
+  // A field that needed neither a cut nor the composed form is not written: a written `value` drops its
+  // undo history. One that did is written here, with the caret after what was kept of the new part (at
+  // the same place for a refused key): Svelte, writing it later, would put the caret back where it
+  // stood in the uncut text, past what was kept.
+  type Typed = 'title' | 'caption' | 'body';
+  let fields = $state<{ title?: HTMLInputElement; caption?: HTMLTextAreaElement; body?: HTMLTextAreaElement }>({});
+
+  function hold(key: Typed, next: string, max: number) {
+    const field = fields[key];
+    const at = field?.selectionStart ?? null;
+    const fit = fitAt(text(key), next, max);
+    const kept = fit.text.normalize('NFC');
     if (kept !== text(key)) onconfig({ [key]: kept });
+    if (kept === next || !field || field !== document.activeElement) return;
+    const end = fit.end ?? at;
+    if (field.value !== kept) field.value = kept;
+    if (end === null) return;
+    const caret = Math.min(fit.text.slice(0, end).normalize('NFC').length, kept.length);
+    field.setSelectionRange(caret, caret);
   }
 
   // While an IME composes, the field holds its marked text ("zhong" on its way to 中), which may pass
   // the limit the commit fits in: rewriting the field then breaks the composition. The field is left
   // alone and shows what it holds, the draft waits, and the text is held to its limit once, at the
   // commit, as the browser's own `maxlength` does.
-  let marked = $state<{ key: string; value: string } | null>(null);
-  const shown = (key: string) => (marked?.key === key ? marked.value : text(key));
+  let marked = $state<{ key: Typed; value: string } | null>(null);
+  const shown = (key: Typed) => (marked?.key === key ? marked.value : text(key));
 
-  function typed(key: string, next: string, max: number) {
+  function typed(key: Typed, next: string, max: number) {
     if (marked?.key === key) marked = { key, value: next };
     else hold(key, next, max);
   }
 
-  function composing(key: string) {
+  function composing(key: Typed) {
     marked = { key, value: text(key) };
   }
 
-  function composed(key: string, event: CompositionEvent, max: number) {
+  function composed(key: Typed, max: number) {
     if (marked?.key !== key) return;
-    const field = event.target;
-    const next = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field.value : marked.value;
+    const next = fields[key]?.value ?? marked.value;
     // The draft first: the field goes back to showing it only once it holds the commit.
     hold(key, next, max);
     marked = null;
   }
+
   const igdbId = $derived(typeof config.igdbId === 'number' ? config.igdbId : 0);
   const source = $derived(text('source'));
   const ids = $derived(
@@ -168,7 +185,7 @@
 </script>
 
 {#snippet titleField(label: string)}
-  <div class="field" oncompositionstart={() => composing('title')} oncompositionend={(event) => composed('title', event, MAX_BLOCK_TITLE)}>
+  <div class="field" oncompositionstart={() => composing('title')} oncompositionend={() => composed('title', MAX_BLOCK_TITLE)}>
     <div class="field-label">
       <label id="{uid}-title-label" for="{uid}-title">{label}</label>
       <span class="counter">{counted('title', MAX_BLOCK_TITLE)}</span>
@@ -178,6 +195,7 @@
       labelledby="{uid}-title-label"
       readonly={disabled}
       error={charError('title')}
+      bind:input={fields.title}
       bind:value={() => shown('title'), (next) => typed('title', next, MAX_BLOCK_TITLE)}
     />
   </div>
@@ -196,13 +214,14 @@
           <p class="current">{igdbId > 0 ? titleOf(igdbId) : msg('profile.pinnedNone')}</p>
           <GamePicker chosen={igdbId > 0 ? [igdbId] : []} {disabled} onpick={pickPinned} />
         </div>
-        <div class="field" oncompositionstart={() => composing('caption')} oncompositionend={(event) => composed('caption', event, MAX_CAPTION)}>
+        <div class="field" oncompositionstart={() => composing('caption')} oncompositionend={() => composed('caption', MAX_CAPTION)}>
           <TextArea
             label={msg('profile.pinnedCaption')}
             rows={3}
             counter={counter(MAX_CAPTION)}
             readonly={disabled}
             error={charError('caption')}
+            bind:textarea={fields.caption}
             bind:value={() => shown('caption'), (next) => typed('caption', next, MAX_CAPTION)}
           />
         </div>
@@ -274,13 +293,14 @@
         {/if}
       {:else if block.type === 'text'}
         {@render titleField(msg('profile.textTitle'))}
-        <div class="field" oncompositionstart={() => composing('body')} oncompositionend={(event) => composed('body', event, MAX_TEXT_BODY)}>
+        <div class="field" oncompositionstart={() => composing('body')} oncompositionend={() => composed('body', MAX_TEXT_BODY)}>
           <TextArea
             label={msg('profile.textBody')}
             rows={8}
             counter={counter(MAX_TEXT_BODY)}
             readonly={disabled}
             error={charError('body')}
+            bind:textarea={fields.body}
             bind:value={() => shown('body'), (next) => typed('body', next, MAX_TEXT_BODY)}
           />
         </div>

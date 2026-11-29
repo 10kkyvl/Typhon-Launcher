@@ -187,3 +187,66 @@ describe('a text typed through an IME', () => {
     expect({ field: field.value, draft: config().title, drafts, writes: ime.writes }).toEqual({ field: 'a'.repeat(39), draft: 'a'.repeat(39), drafts: [], writes: [] });
   });
 });
+
+// Svelte puts the caret back where it stood in the text before the cut; the settings put it after what
+// they kept, and leave a field that needed no cut untouched (a written `value` drops its undo history).
+describe('the caret of a text held to its limit', () => {
+  const caret = (field: HTMLInputElement | HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd];
+
+  it('stands after what was kept of a paste cut in the middle, not past the text after it', async () => {
+    const { user, config } = applied({ id: 'b1', type: 'pinned', width: 'full', config: { igdbId: 21, caption: `${'a'.repeat(130)}END` } });
+    const field = caption();
+    field.focus();
+    field.setSelectionRange(130, 130);
+
+    await user.paste('z'.repeat(10));
+    await vi.waitFor(() => expect(config().caption).toBe(`${'a'.repeat(130)}${'z'.repeat(7)}END`));
+    await settle();
+    expect({ field: field.value, caret: caret(field) }).toEqual({ field: config().caption, caret: [137, 137] });
+  });
+
+  it('does not move when a full field refuses a key in the middle', async () => {
+    const full = 'a'.repeat(140);
+    const { config } = applied({ id: 'b1', type: 'pinned', width: 'full', config: { igdbId: 21, caption: full } });
+    const field = caption();
+    field.focus();
+    const keys = edited(field);
+
+    for (let press = 0; press < 3; press++) await keys.type(`${'a'.repeat(70)}x${'a'.repeat(70)}`, 71);
+    expect({ field: field.value, draft: config().caption, caret: caret(field) }).toEqual({ field: full, draft: full, caret: [70, 70] });
+  });
+
+  it('stands after a letter its accent was composed into', async () => {
+    const { config } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: 'abEND', body: 'B' } });
+    const field = title();
+    field.focus();
+    const keys = edited(field);
+
+    await keys.type('abéEND', 4);
+    expect({ field: field.value, draft: config().title, caret: caret(field) }).toEqual({ field: 'abéEND', draft: 'abéEND', caret: [3, 3] });
+  });
+
+  it('stands after what was kept of a commit cut at the end of a composition', async () => {
+    const { config } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: `${'a'.repeat(35)}END`, body: 'B' } });
+    const field = title();
+    field.focus();
+    const ime = edited(field);
+
+    await ime.start();
+    await ime.mark(`${'a'.repeat(35)}中文字END`, 38);
+    await ime.end('中文字');
+    expect({ field: field.value, draft: config().title, caret: caret(field) }).toEqual({ field: `${'a'.repeat(35)}中文END`, draft: `${'a'.repeat(35)}中文END`, caret: [37, 37] });
+  });
+
+  it('a key or a paste below the limit leaves the field as the browser edited it: nothing is written to it', async () => {
+    const { config } = applied({ id: 'b1', type: 'pinned', width: 'full', config: { igdbId: 21, caption: 'abc' } });
+    const field = caption();
+    field.focus();
+    const keys = edited(field);
+
+    await keys.type('abxc', 3);
+    await keys.type('abxyc', 4);
+    await keys.type('abxy😀😀c', 8);
+    expect({ field: field.value, draft: config().caption, caret: caret(field), writes: keys.writes }).toEqual({ field: 'abxy😀😀c', draft: 'abxy😀😀c', caret: [8, 8], writes: [] });
+  });
+});

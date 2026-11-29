@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { characters, fitText } from './textLimit';
+import { characters, fitAt, fitText } from './textLimit';
 
 describe('the characters of a profile text', () => {
   it('are code points of the NFC form, as the server counts them', () => {
@@ -30,6 +30,15 @@ describe('a text held to its limit', () => {
 
   it('replaces a selection with what of the new text fits', () => {
     expect(fitText('abXYcd', 'ab1234cd', 6)).toBe('ab12cd');
+  });
+
+  it('says where what was kept of the new part ends, and nothing when nothing was cut', () => {
+    expect([fitAt('abEND', 'abxyzEND', 6), fitAt('', '😀😀😀', 2), fitAt('abcd', 'abcxd', 3), fitAt('ab', 'abc', 3)]).toEqual([
+      { text: 'abxEND', end: 3 },
+      { text: '😀😀', end: 4 },
+      { text: 'abcd', end: 3 },
+      { text: 'abc', end: null },
+    ]);
   });
 
   it('counts a letter and its accent as one, even when the accent comes alone', () => {

@@ -13,13 +13,24 @@ export function characters(value: string): number {
 const isHigh = (unit: number) => unit >= 0xd800 && unit <= 0xdbff;
 const isLow = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
 
+/** A text held to its limit, and where what was kept of the new part ends in it: null when nothing was cut. */
+export interface Fitted {
+  text: string;
+  end: number | null;
+}
+
 /**
  * `next`, the field's text after a key or a paste over `previous`, held to `max` characters: what
  * came in is cut from its end until the whole fits, and the text around it stays. A text already past
  * the limit takes nothing new and gives up nothing a deletion did not take.
  */
 export function fitText(previous: string, next: string, max: number): string {
-  if (characters(next) <= max) return next;
+  return fitAt(previous, next, max).text;
+}
+
+/** `fitText`, with the place the caret belongs after the cut: past what was kept of the new part. */
+export function fitAt(previous: string, next: string, max: number): Fitted {
+  if (characters(next) <= max) return { text: next, end: null };
   const shorter = Math.min(previous.length, next.length);
   // The common parts end and start on whole code points: an emoji is not split in its halves.
   let head = 0;
@@ -39,5 +50,5 @@ export function fitText(previous: string, next: string, max: number): string {
     if (characters(kept(mid)) <= max) low = mid;
     else high = mid - 1;
   }
-  return kept(low);
+  return { text: kept(low), end: before.length + added.slice(0, low).join('').length };
 }
