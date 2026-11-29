@@ -257,6 +257,31 @@ describe("the edit bar's Cancel and Reset", () => {
     });
   }
 
+  // The save sends a copy of the draft and the editor drops the draft once it is saved: a block
+  // removed or moved meanwhile would be back on the page after the save, without a word.
+  it("a block's Remove holding focus while a save starts keeps it, refused with the saving words, and removes nothing", async () => {
+    const answer = pending<CurrentUser>();
+    vi.mocked(updateProfile).mockReturnValue(answer.promise);
+    const me = still();
+    const { user } = await editor(me);
+    await change(user);
+    const grid = document.querySelector('[data-block-grid]') as HTMLElement;
+    const cells = () => grid.querySelectorAll('[data-block]').length;
+    const before = cells();
+    const remove = within(grid).getAllByRole('button', { name: /^Remove block/ })[0];
+    remove.focus();
+
+    await fireEvent.click(button(msg('common.save')));
+
+    await waitFor(() => expect(remove.getAttribute('aria-disabled')).toBe('true'));
+    expect({ disabled: remove.matches(':disabled'), reason: description(remove), focused: document.activeElement === remove }).toEqual({ disabled: false, reason: msg('social.saving'), focused: true });
+    await user.keyboard('{Enter}');
+    expect(cells()).toBe(before);
+
+    answer.resolve(me);
+    await waitFor(() => expect(screen.queryByRole('button', { name: msg('common.save') })).toBeNull());
+  });
+
   it('Cancel and Reset with no save running are free and say no reason', async () => {
     await editor();
 

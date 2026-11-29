@@ -1,10 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { locale, msg } from '../../i18n';
 import type { GridBlock } from '../../profile/layoutView';
 import { calls, resetBindings } from '../../testing/fakeBinding';
 import { user } from '../../testing/dom';
+import { description } from '../../testing/hints';
 import BlockGrid from './BlockGrid.svelte';
 import { blockLabel } from './blockLabels';
 
@@ -31,8 +32,11 @@ function unknown(id: string): GridBlock {
 
 const indexed = (blocks: GridBlock[]) => blocks.map((block, index) => ({ ...block, index }));
 
-/** A grid in the editor whose page applies every move, width and removal, as the profile page does. */
-function editor(start: GridBlock[]) {
+/**
+ * A grid in the editor whose page applies every move, width and removal, as the profile page does;
+ * `held` is the reason the page holds the layout for (a save on its way).
+ */
+function editor(start: GridBlock[], held?: string) {
   let blocks = indexed(start);
   const moves: [number, number][] = [];
   const onmove = vi.fn((from: number, to: number) => {
@@ -48,9 +52,12 @@ function editor(start: GridBlock[]) {
     void rendered.rerender({ blocks });
   });
   const onselect = vi.fn();
-  const onwidth = vi.fn();
-  const rendered = render(BlockGrid, { props: { blocks, editing: true, onmove, onremove, onselect, onwidth } });
-  return { moves, onmove, onremove, onselect, onwidth, order: () => blocks.map((block) => block.id) };
+  const onwidth = vi.fn((id: string, width: GridBlock['width']) => {
+    blocks = blocks.map((block) => (block.id === id ? { ...block, width } : block));
+    void rendered.rerender({ blocks });
+  });
+  const rendered = render(BlockGrid, { props: { blocks, editing: true, held, onmove, onremove, onselect, onwidth } });
+  return { moves, onmove, onremove, onselect, onwidth, rendered, order: () => blocks.map((block) => block.id) };
 }
 
 const handle = (id: string) => document.querySelector<HTMLElement>(`[data-handle="${id}"]`) as HTMLElement;
@@ -277,5 +284,86 @@ describe('dragging a block', () => {
     await fireEvent.pointerMove(grip, { clientX: 50, clientY: 150 });
     await fireEvent.pointerUp(grip);
     expect(grid.moves).toEqual([[0, 1]]);
+  });
+});
+
+describe('while the page holds the layout (a save on its way)', () => {
+  const SAVING = 'Saving…';
+  const named = (key: 'social.moveUp' | 'social.moveDown', id: 'a' | 'g') => screen.getByRole('button', { name: msg(key, { title: id === 'a' ? text$() : blockLabel('genres') }) });
+  const removeOf = (id: 'a' | 'g') => screen.getByRole('button', { name: msg('profile.removeBlock', { name: id === 'a' ? text$() : blockLabel('genres') }) });
+  const widths = () => screen.getAllByRole('radiogroup').map((group) => group.querySelector('[aria-checked="true"]')?.textContent?.trim());
+
+  it('refuses every change of the layout: the handle\'s keys and drag, the move buttons, the width and Remove', async () => {
+    const grid = editor([text('a'), genres('g')], SAVING);
+    const keys = user();
+    const cells = [...document.querySelectorAll<HTMLElement>('[data-index]')];
+    cells.forEach((cell, index) => {
+      cell.getBoundingClientRect = () => ({ left: 0, right: 100, top: index * 100, bottom: index * 100 + 90, width: 100, height: 90, x: 0, y: index * 100, toJSON: () => ({}) });
+    });
+    const grip = handle('a');
+    grip.setPointerCapture = () => {};
+
+    grip.focus();
+    await keys.keyboard('{ArrowDown}');
+    await fireEvent.pointerDown(grip, { button: 0, pointerId: 1 });
+    await fireEvent.pointerMove(grip, { clientX: 50, clientY: 150 });
+    await fireEvent.pointerUp(grip);
+    await keys.click(named('social.moveDown', 'a'));
+    await keys.click(named('social.moveUp', 'g'));
+    await keys.click(screen.getAllByRole('radio', { name: msg('profile.widthHalf') })[0]);
+    const radio = screen.getAllByRole('radio', { name: msg('profile.widthFull') })[1];
+    radio.focus();
+    await keys.keyboard('{ArrowRight}');
+    await keys.click(removeOf('g'));
+    await tick();
+
+    expect([grid.onmove.mock.calls, grid.onwidth.mock.calls, grid.onremove.mock.calls]).toEqual([[], [], []]);
+    expect({ order: grid.order(), widths: widths() }).toEqual({ order: ['a', 'g'], widths: ['1', '1'] });
+  });
+
+  it('holds each of those controls focusable and described by the reason; the settings opener stays live', async () => {
+    const grid = editor([text('a'), genres('g')], SAVING);
+
+    for (const control of [handle('a'), named('social.moveDown', 'a'), named('social.moveUp', 'g'), removeOf('a')]) {
+      expect({ disabled: control.matches(':disabled'), held: control.getAttribute('aria-disabled'), reason: description(control) }).toEqual({ disabled: false, held: 'true', reason: SAVING });
+    }
+    for (const group of screen.getAllByRole('radiogroup')) {
+      expect(description(group)).toBe(SAVING);
+      for (const radio of within(group).getAllByRole('radio')) expect(radio.matches(':disabled')).toBe(false);
+    }
+    await user().click(screen.getByRole('button', { name: msg('profile.blockSettings', { name: text$() }) }));
+    expect(grid.onselect.mock.calls).toEqual([['a']]);
+  });
+
+  it('keeps focus on a control the save starts under, and lets the layout change again once it is done', async () => {
+    const grid = editor([text('a'), genres('g')]);
+    const down = named('social.moveDown', 'a');
+    down.focus();
+
+    await grid.rendered.rerender({ held: SAVING });
+    expect({ focused: document.activeElement === down, disabled: down.matches(':disabled'), reason: description(down) }).toEqual({ focused: true, disabled: false, reason: SAVING });
+    expect(handle('a').getAttribute('aria-disabled')).toBe('true');
+
+    await grid.rendered.rerender({ held: '' });
+    expect([down.getAttribute('aria-disabled'), handle('a').hasAttribute('aria-disabled'), description(handle('a'))]).toEqual([null, false, '']);
+    await user().keyboard('{Enter}');
+    await vi.waitFor(() => expect(grid.order()).toEqual(['g', 'a']));
+  });
+
+  it('lets go of a drag that the save started under, moving nothing', async () => {
+    const grid = editor([text('a'), genres('g')]);
+    const cells = [...document.querySelectorAll<HTMLElement>('[data-index]')];
+    cells.forEach((cell, index) => {
+      cell.getBoundingClientRect = () => ({ left: 0, right: 100, top: index * 100, bottom: index * 100 + 90, width: 100, height: 90, x: 0, y: index * 100, toJSON: () => ({}) });
+    });
+    const grip = handle('a');
+    grip.setPointerCapture = () => {};
+
+    await fireEvent.pointerDown(grip, { button: 0, pointerId: 1 });
+    await fireEvent.pointerMove(grip, { clientX: 50, clientY: 150 });
+    await grid.rendered.rerender({ held: SAVING });
+    await fireEvent.pointerUp(grip);
+    expect(grid.onmove).not.toHaveBeenCalled();
+    expect(document.querySelector('.cell.dragging, .cell.over')).toBeNull();
   });
 });

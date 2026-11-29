@@ -31,6 +31,7 @@
     accent,
     editing = false,
     selectedId = '',
+    held = '',
     onselect,
     onmove,
     onwidth,
@@ -43,6 +44,12 @@
     accent?: string;
     editing?: boolean;
     selectedId?: string;
+    /**
+     * Why the layout cannot change now (the page's save is on its way); '' while it can. Every control
+     * that changes the layout stays focusable, says the reason and refuses: a control that turned
+     * disabled under the focus it holds would drop it. The settings opener changes nothing and stays.
+     */
+    held?: string;
     onselect?: (id: string) => void;
     onmove?: (from: number, to: number) => void;
     onwidth?: (id: string, width: BlockWidth) => void;
@@ -56,6 +63,9 @@
   ];
   const WIDTH_SHORT: Record<string, string> = { full: '1', half: '1/2', third: '1/3' };
 
+  const uid = $props.id();
+  const heldId = `${uid}-held`;
+  const holding = $derived(held !== '');
   let grid = $state<HTMLElement>();
   let dragFrom = $state<number | null>(null);
   let dragOver = $state<number | null>(null);
@@ -125,8 +135,13 @@
     }, REFILL_MS);
   }
 
+  // A drag the hold starts under is let go of: what it would drop is refused.
+  $effect(() => {
+    if (holding) untrack(release);
+  });
+
   function grab(event: PointerEvent, block: GridBlock) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || holding) return;
     event.preventDefault();
     dragFrom = block.index;
     dragOver = block.index;
@@ -143,7 +158,7 @@
     const to = dragOver;
     dragFrom = null;
     dragOver = null;
-    if (from !== null && to !== null && from !== to) void commit(from, to, block, true);
+    if (!holding && from !== null && to !== null && from !== to) void commit(from, to, block, true);
   }
 
   function release() {
@@ -152,6 +167,7 @@
   }
 
   function shift(block: GridBlock, delta: number, handle: boolean) {
+    if (holding) return;
     const position = shown.findIndex((item) => item.id === block.id);
     const other = shown[position + delta];
     if (other) void commit(block.index, other.index, block, handle);
@@ -223,13 +239,14 @@
         {@const name = blockLabel(block.type)}
         <div class="frame" class:selected={selectedId === block.id} class:issue={block.issue}>
           <div class="bar">
-            <Tooltip text={msg('profile.dragBlock', { name })} describe={false}>
+            <Tooltip text={holding ? held : msg('profile.dragBlock', { name })} describe={holding}>
               <button
                 class="handle"
                 type="button"
                 data-handle={block.id}
                 data-row-control="handle"
                 aria-label={msg('profile.dragBlock', { name })}
+                aria-disabled={holding ? 'true' : undefined}
                 onpointerdown={(event) => grab(event, block)}
                 onpointermove={track}
                 onpointerup={() => drop(block)}
@@ -246,14 +263,17 @@
             <SegmentedControl
               options={WIDTHS}
               label={msg('profile.blockWidthFor', { name })}
-              bind:value={() => block.width, (value) => onwidth?.(block.id, value as BlockWidth)}
+              describedby={holding ? heldId : undefined}
+              bind:value={() => block.width, (value) => {
+                if (!holding) onwidth?.(block.id, value as BlockWidth);
+              }}
             >
               {#snippet item(option)}{WIDTH_SHORT[option.id]}{/snippet}
             </SegmentedControl>
-            <IconButton size="sm" label={msg('social.moveUp', { title: name })} data-row-control="up" onclick={() => shift(block, -1, false)}>
+            <IconButton size="sm" label={msg('social.moveUp', { title: name })} data-row-control="up" disabled={holding} reason={held} onclick={() => shift(block, -1, false)}>
               <ArrowUp size="1.5rem" strokeWidth={1.8} />
             </IconButton>
-            <IconButton size="sm" label={msg('social.moveDown', { title: name })} data-row-control="down" onclick={() => shift(block, 1, false)}>
+            <IconButton size="sm" label={msg('social.moveDown', { title: name })} data-row-control="down" disabled={holding} reason={held} onclick={() => shift(block, 1, false)}>
               <ArrowDown size="1.5rem" strokeWidth={1.8} />
             </IconButton>
             <IconButton
@@ -266,7 +286,15 @@
             >
               <Settings2 size="1.5rem" strokeWidth={1.8} />
             </IconButton>
-            <IconButton size="sm" label={msg('profile.removeBlock', { name })} data-row-control="remove" {@attach pressOnce} onclick={() => onremove?.(block.id)}>
+            <IconButton
+              size="sm"
+              label={msg('profile.removeBlock', { name })}
+              data-row-control="remove"
+              disabled={holding}
+              reason={held}
+              {@attach pressOnce}
+              onclick={() => onremove?.(block.id)}
+            >
               <Trash2 size="1.5rem" strokeWidth={1.8} />
             </IconButton>
           </div>
@@ -285,6 +313,7 @@
 </div>
 {#if editing}
   <span class="sr-only" role="status">{said}</span>
+  {#if holding}<span class="sr-only" id={heldId}>{held}</span>{/if}
 {/if}
 
 <style>

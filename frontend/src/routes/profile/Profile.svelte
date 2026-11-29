@@ -485,6 +485,7 @@
               {flag}
               {editing}
               {selectedId}
+              held={saving ? msg('social.saving') : ''}
               onselect={(id) => (selectedId = id)}
               onmove={move}
               onwidth={resize}
