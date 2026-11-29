@@ -16,6 +16,7 @@ import { settings } from '../stores/settings';
 import { toasts } from '../stores/toasts';
 import { authState } from '../stores/user';
 import { user } from '../testing/dom';
+import { hintOnFocus } from '../testing/hints';
 import { calls, resetBindings } from '../testing/fakeBinding';
 import { deferred } from '../testing/settingsDialogsTesting';
 import Settings from '../../routes/settings/Settings.svelte';
@@ -260,6 +261,27 @@ describe('CloudDisableModal on the settings page', () => {
     expect(describedBy(toggle)).not.toContain(msg('cloudsaves.heldDeleting'));
     expect(saveSettingsPatch).toHaveBeenCalledTimes(1);
     expect(cloudForget).toHaveBeenCalledTimes(1);
+  });
+
+  it('while the copies are deleted, the held switch shows why as its hint on keyboard focus', async () => {
+    saved();
+    const forget = deferred<void>();
+    vi.mocked(cloudForget).mockImplementation(() => forget.promise);
+    const { keys, toggle } = openSettings();
+    await keys.click(toggle);
+    const dialog = await screen.findByRole('dialog', { name: msg('cloudsaves.disableTitle') });
+    await keys.click(within(dialog).getByRole('button', { name: msg('cloudsaves.disableDelete') }));
+    await vi.waitFor(() => expect(cloudForget).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(document.activeElement).toBe(toggle));
+
+    try {
+      expect(describedBy(toggle)).toContain(msg('cloudsaves.heldDeleting'));
+      toggle.blur();
+      expect(await hintOnFocus(toggle)).toBe(msg('cloudsaves.heldDeleting'));
+    } finally {
+      forget.resolve();
+    }
+    await vi.waitFor(() => expect(toggle.getAttribute('aria-disabled')).toBeNull());
   });
 
   it('holds the switch with its reason on a page opened again while the deletion still runs, and says its end once', async () => {

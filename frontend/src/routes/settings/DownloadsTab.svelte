@@ -52,7 +52,7 @@
   const forgetLeft = $derived((page.cloudForgetFailed || retrying) && !current?.cloudSaves);
   const cloudOff = $derived(!accountReady && !current?.cloudSaves);
   // The switch stays reachable while the page's cloud work runs: it keeps the focus the closed dialog
-  // gave back, and says what runs.
+  // gave back, and says what runs: in the row's note, and as the switch's own reason.
   const cloudHeld = $derived(
     page.cloudWork === 'deleting' ? msg('cloudsaves.heldDeleting') : page.cloudWork === 'saving' ? msg('cloudsaves.heldSaving') : '',
   );
@@ -283,8 +283,8 @@
               checked={current?.cloudSaves ?? false}
               labelledby={labelId}
               describedby={hintId}
-              {disabled}
-              aria-disabled={cloudHeld ? 'true' : undefined}
+              disabled={disabled || cloudHeld !== ''}
+              reason={cloudHeld}
               onchange={page.changeCloudSaves}
             />
           {/snippet}
