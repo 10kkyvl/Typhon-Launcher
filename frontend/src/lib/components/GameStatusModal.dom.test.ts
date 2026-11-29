@@ -162,14 +162,42 @@ describe('GameStatusModal: the completion date', () => {
     expect(within(dialog).getByRole('button', { name: msg('games.statusCompleted') }).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('names the date failure\'s reason when its code has words', async () => {
+  // Every code Go's SetCompletedAt answers with: the reason follows the saved status by the rule of
+  // lib/library/errors, after a colon only when it reads on, else as its own sentence.
+  it.each([
+    ['ru', 'library.game_not_found', 'Статус сохранён, дата прохождения — нет: игра не найдена'],
+    ['ru', 'library.completed_at_needs_status', 'Статус сохранён, дата прохождения — нет: дату прохождения можно задать только у пройденной игры'],
+    ['ru', 'library.completed_at_in_future', 'Статус сохранён, дата прохождения — нет: дата прохождения в будущем'],
+    ['ru', 'library.completed_at_too_old', 'Статус сохранён, дата прохождения — нет: дата прохождения раньше 1980 года'],
+    ['ru', 'library.state_unreadable', 'Статус сохранён, дата прохождения — нет: файлы библиотеки не удалось прочитать, изменение не сохранено; перезапустите лаунчер'],
+    ['ru', 'library.folder_busy', 'Статус сохранён, дата прохождения — нет. Эту папку сейчас удаляют или переносят вместе с другой игрой: повторите, когда это закончится'],
+    ['ru', 'library.moving', 'Статус сохранён, дата прохождения — нет. Игра сейчас переносится: дождитесь конца переноса'],
+    ['en', 'library.game_not_found', 'The status is saved; the completion date is not. Game not found'],
+    ['en', 'library.completed_at_needs_status', 'The status is saved; the completion date is not. The completion date can only be set for a completed game'],
+    ['en', 'library.completed_at_in_future', 'The status is saved; the completion date is not. The completion date is in the future'],
+    ['en', 'library.completed_at_too_old', 'The status is saved; the completion date is not. The completion date is earlier than 1980'],
+    ['en', 'library.state_unreadable', 'The status is saved; the completion date is not. The library files could not be read, so the change was not saved. Restart the launcher'],
+    ['en', 'library.folder_busy', 'The status is saved; the completion date is not. This folder is being removed or moved with another game. Try again once that has finished'],
+    ['en', 'library.moving', 'The status is saved; the completion date is not. The game is being moved. Wait until the move finishes'],
+  ] as const)('%s: a date refused with %s names its reason: "%s"', async (lang, code, words) => {
+    locale.set(lang);
     vi.mocked(setStatus).mockResolvedValue({ ...game, status: 'completed' } as LibraryGame);
-    vi.mocked(setCompletedAt).mockRejectedValue(new Error('typhon:library.completed_at_in_future: дата в будущем'));
+    vi.mocked(setCompletedAt).mockRejectedValue(new Error(`typhon:${code}: raw go text`));
 
     const { dialog } = await finishWithDate();
 
     const alert = await within(dialog).findByRole('alert');
-    expect(alert.textContent?.trim()).toBe(msg('games.blocks.statusDateFailedReason', { reason: msg('library.completed_at_in_future') }));
+    expect(alert.textContent?.trim()).toBe(words);
+  });
+
+  it('en: a date refused without a code says the saved status alone', async () => {
+    locale.set('en');
+    vi.mocked(setStatus).mockResolvedValue({ ...game, status: 'completed' } as LibraryGame);
+    vi.mocked(setCompletedAt).mockRejectedValue(new Error('disk'));
+
+    const { dialog } = await finishWithDate();
+
+    expect((await within(dialog).findByRole('alert')).textContent?.trim()).toBe('The status is saved; the completion date is not.');
   });
 
   it('saving again sends only the date: the status is already saved', async () => {

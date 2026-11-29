@@ -11,13 +11,15 @@ const sources = import.meta.glob<string>(['../../**/*.svelte', '../../**/*.ts', 
   import: 'default',
   eager: true,
 });
-const COMPOSES = /\b(?:actionErrorText|lateErrorText|propertiesErrorText)\b/;
+const COMPOSES = /\b(?:actionErrorText|lateErrorText|propertiesErrorText)\b|\bcomposed\(/;
 const DEFINED = ['./errors.ts', '../game/propertiesErrors.ts'];
 const callers = Object.entries(sources).filter(([path, source]) => COMPOSES.test(source) && !DEFINED.includes(path));
-// `errorText` is the properties dialog's name for propertiesErrorText.
+// `errorText` is the properties dialog's name for propertiesErrorText; `composed` takes the action first.
 const keysPassedTo = (call: RegExp) =>
   [...new Set(callers.flatMap(([, source]) => [...source.matchAll(call)].flatMap((found) => [...found[1].matchAll(/'([\w.]+)'/g)].map((key) => key[1]))))].sort();
-const actions = keysPassedTo(/\b(?:actionErrorText|errorText)\(\s*[\w.]+\s*,\s*msg\(([^)]*)\)/g);
+const actions = [
+  ...new Set([...keysPassedTo(/\b(?:actionErrorText|errorText)\(\s*[\w.]+\s*,\s*msg\(([^)]*)\)/g), ...keysPassedTo(/\bcomposed\(\s*msg\(([^)]*)\)/g)]),
+].sort();
 const lateActions = keysPassedTo(/\blateErrorText\(\s*[\w.]+\s*,\s*msg\(([^)]*)\)/g);
 
 const words: Record<string, string> = { ...errLibrary, ...errEmulators };
@@ -56,6 +58,7 @@ describe('actionErrorText over every clause code and every action its callers pa
         'modals.compatEnableFailed',
         'modals.compatDisableFailed',
         'modals.propertiesExeSaveFailed',
+        'games.blocks.statusDateFailedReason',
       ]),
     );
     expect(clauses).toEqual(expect.arrayContaining(['emulators.save_failed', 'emulators.windows_program', 'library.no_executable']));
