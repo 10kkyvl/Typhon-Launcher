@@ -108,25 +108,47 @@
   // the limit the commit fits in: rewriting the field then breaks the composition. The field is left
   // alone and shows what it holds, the draft waits, and the text is held to its limit once, at the
   // commit, as the browser's own `maxlength` does.
+  //
+  // The commit is not read at `compositionend`: WebKit (the macOS view) sends it while the field still
+  // holds the marked text and puts the commit in after it, with an input that is no longer composing.
+  // Chromium (the Windows view) puts the commit in with the last input before it and sends none after.
+  // So `compositionend` only notes that the composition is over: the commit is taken from the input
+  // that follows, or a task later when none does (WebKit's edit comes after the page's microtasks), or
+  // when the next composition starts first (a Korean syllable ending in Chromium's order).
   let marked = $state<{ key: Typed; value: string } | null>(null);
   const shown = (key: Typed) => (marked?.key === key ? marked.value : text(key));
+  let ended: { key: Typed; max: number; timer: ReturnType<typeof setTimeout> } | null = null;
 
   function typed(key: Typed, next: string, max: number) {
-    if (marked?.key === key) marked = { key, value: next };
-    else hold(key, next, max);
+    if (marked?.key !== key) hold(key, next, max);
+    else if (ended?.key === key) commit(next);
+    else marked = { key, value: next };
   }
 
   function composing(key: Typed) {
-    marked = { key, value: text(key) };
+    if (ended) commit(fields[ended.key]?.value);
+    marked = { key, value: fields[key]?.value ?? text(key) };
   }
 
   function composed(key: Typed, max: number) {
     if (marked?.key !== key) return;
-    const next = fields[key]?.value ?? marked.value;
+    if (ended) clearTimeout(ended.timer);
+    ended = { key, max, timer: setTimeout(() => commit(fields[key]?.value)) };
+  }
+
+  function commit(next: string | undefined) {
+    if (!ended) return;
+    const { key, max, timer } = ended;
+    clearTimeout(timer);
+    ended = null;
     // The draft first: the field goes back to showing it only once it holds the commit.
-    hold(key, next, max);
+    if (marked?.key === key) hold(key, next ?? marked.value, max);
     marked = null;
   }
+
+  $effect(() => () => {
+    if (ended) clearTimeout(ended.timer);
+  });
 
   const igdbId = $derived(typeof config.igdbId === 'number' ? config.igdbId : 0);
   const source = $derived(text('source'));

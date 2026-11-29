@@ -78,24 +78,59 @@ function edited(field: HTMLInputElement | HTMLTextAreaElement) {
     },
   });
   /** The browser's edit: the new text and the caret after it, then the input event. */
-  const input = (next: string, caret: number, inputType: string, data: string | null) => {
+  const input = (next: string, caret: number, inputType: string, data: string | null, isComposing = false) => {
     set.call(field, next);
     field.setSelectionRange(caret, caret);
-    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType, data }));
+    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType, data, isComposing }));
+  };
+  const flushed = async () => {
+    await Promise.resolve();
+    await tick();
   };
   return {
     writes,
     /** One step of an open composition: the marked text now in the field. */
     mark: async (next: string, caret = next.length) => {
-      input(next, caret, 'insertCompositionText', null);
+      input(next, caret, 'insertCompositionText', null, true);
       await settle();
     },
     start: async () => {
       field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
       await settle();
     },
+    /** compositionend, then the tasks after it. */
     end: async (data: string) => {
       field.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data }));
+      await settle();
+    },
+    /**
+     * WebKit's order: compositionend while the field still holds the marked text, the page's microtasks,
+     * then in the same task the engine's own edit of the field (the commit in place of the marked text,
+     * or the marked text taken out) and its input, no longer composing; `silent`, the edit without an
+     * input. `seen` looks at the page between the two.
+     */
+    endBeforeEdit: async (data: string, edit: { next: string; caret: number; inputType: string; silent?: boolean }, seen?: () => void) => {
+      field.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data }));
+      await flushed();
+      seen?.();
+      if (edit.silent) {
+        set.call(field, edit.next);
+        field.setSelectionRange(edit.caret, edit.caret);
+      } else {
+        input(edit.next, edit.caret, edit.inputType, data || null);
+      }
+      await settle();
+    },
+    /**
+     * compositionend and the next composition's start in one task, as a Korean IME ends a syllable;
+     * with `edit`, the engine puts the commit in between (WebKit's order).
+     */
+    endAndStart: async (data: string, edit?: { next: string; caret: number }) => {
+      field.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data }));
+      await flushed();
+      if (edit) input(edit.next, edit.caret, 'insertFromComposition', data);
+      await flushed();
+      field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
       await settle();
     },
     type: async (next: string, caret: number) => {
@@ -108,9 +143,17 @@ function edited(field: HTMLInputElement | HTMLTextAreaElement) {
 const title = () => screen.getByRole('textbox', { name: msg('profile.textTitle') }) as HTMLInputElement;
 const caption = () => screen.getByRole('textbox', { name: msg('profile.pinnedCaption') }) as HTMLTextAreaElement;
 
-// jsdom runs no IME: a composition is played as the browser sends it (compositionstart, an input per
-// change of the marked text, compositionend), the text going in through the element's own setter.
+// jsdom runs no IME: a composition is played as the browser sends it, the text going in through the
+// element's own setter. Two orders:
+// Chromium / WebView2 (the Windows view): compositionstart; an input per change of the marked text
+// (isComposing, insertCompositionText), the last one carrying the commit; compositionend; no input
+// after it.
+// WebKit (the macOS view): compositionstart; an input per change of the marked text; compositionend
+// while the field still holds the marked text; then, in the same task after the page's microtasks, the
+// engine puts the commit in place of the marked text (or takes it out on a cancel) and sends an input
+// that is no longer composing (insertFromComposition, deleteCompositionText).
 describe('a text typed through an IME', () => {
+  // Chromium: start, input z…zhong, input 中, compositionend 中.
   it('is left alone while the marked text passes the limit, and the hanzi it commits is kept', async () => {
     const { config } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: 'a'.repeat(37), body: 'B' } });
     const field = title();
@@ -126,6 +169,7 @@ describe('a text typed through an IME', () => {
     expect({ field: field.value, draft: config().title, writes: ime.writes }).toEqual({ field: `${'a'.repeat(37)}中`, draft: `${'a'.repeat(37)}中`, writes: [] });
   });
 
+  // Chromium: start, input k…かんじ, input 漢字, compositionend 漢字.
   it('takes Japanese romaji on its way to kana and kanji the same way', async () => {
     const { config } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: 'a'.repeat(37), body: 'B' } });
     const field = title();
@@ -141,6 +185,7 @@ describe('a text typed through an IME', () => {
     expect({ field: field.value, draft: config().title, writes: ime.writes }).toEqual({ field: `${'a'.repeat(37)}漢字`, draft: `${'a'.repeat(37)}漢字`, writes: [] });
   });
 
+  // Chromium: start, input z…中文字 between the text and "END", compositionend 中文字.
   it('cuts a commit that does not fit once, at the commit', async () => {
     const { config } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: `${'a'.repeat(35)}END`, body: 'B' } });
     const field = title();
@@ -160,6 +205,7 @@ describe('a text typed through an IME', () => {
     });
   });
 
+  // Chromium: start, input n…你好, compositionend 你好.
   it('below the limit, writes nothing of the marked text to the draft and never rewrites the field', async () => {
     const { config, drafts } = applied({ id: 'b1', type: 'pinned', width: 'full', config: { igdbId: 21, caption: 'ab' } });
     const field = caption();
@@ -174,6 +220,7 @@ describe('a text typed through an IME', () => {
     expect({ field: field.value, draft: config().caption, writes: ime.writes }).toEqual({ field: 'ab你好', draft: 'ab你好', writes: [] });
   });
 
+  // Chromium, Escape: start, input zhong, input taking the marked text out, compositionend with nothing.
   it('a composition given up leaves the draft as it was', async () => {
     const { config, drafts } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: 'a'.repeat(39), body: 'B' } });
     const field = title();
@@ -185,6 +232,184 @@ describe('a text typed through an IME', () => {
     await ime.mark('a'.repeat(39));
     await ime.end('');
     expect({ field: field.value, draft: config().title, drafts, writes: ime.writes }).toEqual({ field: 'a'.repeat(39), draft: 'a'.repeat(39), drafts: [], writes: [] });
+  });
+
+  // WebKit: start, input z…zhong, compositionend 中 (the field still "…zhong"), then the engine puts 中
+  // in place of "zhong" and sends insertFromComposition.
+  it('in WebKit order, takes the commit the engine puts in after compositionend, never the marked Latin', async () => {
+    const a37 = 'a'.repeat(37);
+    const { config, drafts } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: a37, body: 'B' } });
+    const field = title();
+    field.focus();
+    const ime = edited(field);
+    let between: unknown;
+
+    await ime.start();
+    for (const marked of ['z', 'zh', 'zho', 'zhon', 'zhong']) await ime.mark(`${a37}${marked}`);
+    await ime.endBeforeEdit('中', { next: `${a37}中`, caret: 38, inputType: 'insertFromComposition' }, () => {
+      between = { field: field.value, draft: config().title, writes: [...ime.writes] };
+    });
+    expect({ between, field: field.value, draft: config().title, drafts, writes: ime.writes }).toEqual({
+      between: { field: `${a37}zhong`, draft: a37, writes: [] },
+      field: `${a37}中`,
+      draft: `${a37}中`,
+      drafts: [JSON.stringify({ title: `${a37}中` })],
+      writes: [],
+    });
+  });
+
+  // WebKit: start, input z…zhongwen between the text and "END", compositionend 中文字, then the engine
+  // puts 中文字 in place of "zhongwen" and sends insertFromComposition.
+  it('in WebKit order, cuts a commit that does not fit once, after the engine has put it in', async () => {
+    const a35 = 'a'.repeat(35);
+    const { config } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: `${a35}END`, body: 'B' } });
+    const field = title();
+    field.focus();
+    field.setSelectionRange(35, 35);
+    const ime = edited(field);
+
+    await ime.start();
+    for (const marked of ['z', 'zh', 'zhong', 'zhongw', 'zhongwen']) await ime.mark(`${a35}${marked}END`, 35 + marked.length);
+    await ime.endBeforeEdit('中文字', { next: `${a35}中文字END`, caret: 38, inputType: 'insertFromComposition' });
+    expect({ field: field.value, draft: config().title, caret: [field.selectionStart, field.selectionEnd], written: [...new Set(ime.writes)] }).toEqual({
+      field: `${a35}中文END`,
+      draft: `${a35}中文END`,
+      caret: [37, 37],
+      written: [`${a35}中文END`],
+    });
+  });
+
+  // WebKit, Escape: start, input z…zhong, compositionend with nothing (the field still "…zhong"), then
+  // the engine takes the marked text out and sends deleteCompositionText.
+  it('in WebKit order, a composition given up leaves the draft as it was', async () => {
+    const a37 = 'a'.repeat(37);
+    const { config, drafts } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: a37, body: 'B' } });
+    const field = title();
+    field.focus();
+    const ime = edited(field);
+
+    await ime.start();
+    for (const marked of ['z', 'zh', 'zho', 'zhon', 'zhong']) await ime.mark(`${a37}${marked}`);
+    await ime.endBeforeEdit('', { next: a37, caret: 37, inputType: 'deleteCompositionText' });
+    expect({ field: field.value, draft: config().title, drafts, writes: ime.writes }).toEqual({ field: a37, draft: a37, drafts: [], writes: [] });
+  });
+
+  // WebKit, Escape, the engine taking the marked text out without an input: the field is read a task
+  // after compositionend.
+  it('in WebKit order, a composition given up without an input after it leaves the draft as it was', async () => {
+    const a37 = 'a'.repeat(37);
+    const { config, drafts } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: a37, body: 'B' } });
+    const field = title();
+    field.focus();
+    const ime = edited(field);
+
+    await ime.start();
+    for (const marked of ['z', 'zh', 'zho', 'zhon', 'zhong']) await ime.mark(`${a37}${marked}`);
+    await ime.endBeforeEdit('', { next: a37, caret: 37, inputType: '', silent: true });
+    expect({ field: field.value, draft: config().title, drafts, writes: ime.writes }).toEqual({ field: a37, draft: a37, drafts: [], writes: [] });
+  });
+
+  // An engine that sends an input, no longer composing, after compositionend although the last input of
+  // the composition already carried the commit: start, input z…中, compositionend 中, input 中.
+  it('takes the commit once when an input follows compositionend with the commit already in the field', async () => {
+    const a37 = 'a'.repeat(37);
+    const { config, drafts } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: a37, body: 'B' } });
+    const field = title();
+    field.focus();
+    const ime = edited(field);
+
+    await ime.start();
+    for (const marked of ['z', 'zh', 'zho', 'zhon', 'zhong', '中']) await ime.mark(`${a37}${marked}`);
+    await ime.endBeforeEdit('中', { next: `${a37}中`, caret: 38, inputType: 'insertFromComposition' });
+    expect({ field: field.value, draft: config().title, drafts, writes: ime.writes }).toEqual({
+      field: `${a37}中`,
+      draft: `${a37}中`,
+      drafts: [JSON.stringify({ title: `${a37}中` })],
+      writes: [],
+    });
+  });
+
+  // Korean composes a syllable at a time; the key that cannot join the syllable ends it and starts the
+  // next. Chromium: start, input ㅎ…한, compositionend 한, compositionstart, input ㄱ…글, compositionend 글,
+  // compositionstart, input ㄴ…날, compositionend 날.
+  it('in Chromium order, takes each Korean syllable whole and cuts the one past the limit', async () => {
+    const a38 = 'a'.repeat(38);
+    const { config, drafts } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: a38, body: 'B' } });
+    const field = title();
+    field.focus();
+    const ime = edited(field);
+
+    await ime.start();
+    for (const marked of ['ㅎ', '하', '한']) await ime.mark(`${a38}${marked}`);
+    await ime.endAndStart('한');
+    for (const marked of ['ㄱ', '그', '글']) await ime.mark(`${a38}한${marked}`);
+    await ime.endAndStart('글');
+    for (const marked of ['ㄴ', '나', '날']) await ime.mark(`${a38}한글${marked}`);
+    await ime.end('날');
+    expect({ field: field.value, draft: config().title, drafts, written: [...new Set(ime.writes)] }).toEqual({
+      field: `${a38}한글`,
+      draft: `${a38}한글`,
+      drafts: [JSON.stringify({ title: `${a38}한` }), JSON.stringify({ title: `${a38}한글` })],
+      written: [`${a38}한글`],
+    });
+  });
+
+  // WebKit: start, input ㅎ…한, compositionend 한, the engine puts 한 in and sends insertFromComposition,
+  // compositionstart, input ㄱ…글, the same for 글, then ㄴ…날 and compositionend 날 with its input.
+  it('in WebKit order, takes each Korean syllable whole and cuts the one past the limit', async () => {
+    const a38 = 'a'.repeat(38);
+    const { config, drafts } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: a38, body: 'B' } });
+    const field = title();
+    field.focus();
+    const ime = edited(field);
+
+    await ime.start();
+    for (const marked of ['ㅎ', '하', '한']) await ime.mark(`${a38}${marked}`);
+    await ime.endAndStart('한', { next: `${a38}한`, caret: 39 });
+    for (const marked of ['ㄱ', '그', '글']) await ime.mark(`${a38}한${marked}`);
+    await ime.endAndStart('글', { next: `${a38}한글`, caret: 40 });
+    for (const marked of ['ㄴ', '나', '날']) await ime.mark(`${a38}한글${marked}`);
+    await ime.endBeforeEdit('날', { next: `${a38}한글날`, caret: 41, inputType: 'insertFromComposition' });
+    expect({ field: field.value, draft: config().title, drafts, written: [...new Set(ime.writes)] }).toEqual({
+      field: `${a38}한글`,
+      draft: `${a38}한글`,
+      drafts: [JSON.stringify({ title: `${a38}한` }), JSON.stringify({ title: `${a38}한글` })],
+      written: [`${a38}한글`],
+    });
+  });
+
+  // Focus leaves while composing. Chromium commits first: input 中文字 (composing), compositionend, then
+  // blur, in one task; the field is read a task after compositionend, without focus.
+  it('in Chromium order, takes the commit when focus leaves during the composition, and shows it cut', async () => {
+    const a38 = 'a'.repeat(38);
+    const { config } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: a38, body: 'B' } });
+    const field = title();
+    field.focus();
+    const ime = edited(field);
+
+    await ime.start();
+    for (const marked of ['z', 'zhong', '中文字']) await ime.mark(`${a38}${marked}`);
+    field.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中文字' }));
+    field.blur();
+    await settle();
+    expect({ focused: document.activeElement === field, field: field.value, draft: config().title }).toEqual({ focused: false, field: `${a38}中文`, draft: `${a38}中文` });
+  });
+
+  // The settings close in the task after compositionend in Chromium's order: nothing is taken once they
+  // are gone.
+  it('takes nothing once the settings are gone before the commit is read', async () => {
+    const a37 = 'a'.repeat(37);
+    const { drafts, unmount } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: a37, body: 'B' } });
+    const field = title();
+    field.focus();
+    const ime = edited(field);
+
+    await ime.start();
+    await ime.mark(`${a37}中`);
+    field.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中' }));
+    unmount();
+    await settle();
+    expect(drafts).toEqual([]);
   });
 });
 
