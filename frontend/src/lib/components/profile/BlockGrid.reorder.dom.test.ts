@@ -350,6 +350,32 @@ describe('while the page holds the layout (a save on its way)', () => {
     await vi.waitFor(() => expect(grid.order()).toEqual(['g', 'a']));
   });
 
+  it('keeps focus on the width a save starts under: the group says it is held, once, and the arrows move nothing', async () => {
+    const grid = editor([text('a'), genres('g')]);
+    const keys = user();
+    const group = screen.getAllByRole('radiogroup')[0];
+    const full = within(group).getByRole('radio', { name: msg('profile.widthFull') });
+    full.focus();
+
+    await grid.rendered.rerender({ held: SAVING });
+    expect({ focused: document.activeElement === full, disabled: full.matches(':disabled'), tab: full.tabIndex }).toEqual({ focused: true, disabled: false, tab: 0 });
+    expect({ held: group.getAttribute('aria-disabled'), reason: description(group), radios: within(group).getAllByRole('radio').map((radio) => description(radio)) }).toEqual({
+      held: 'true',
+      reason: SAVING,
+      radios: ['', '', ''],
+    });
+    await keys.keyboard('{ArrowRight}');
+    await keys.keyboard(' ');
+    expect(document.activeElement).toBe(full);
+    expect(grid.onwidth).not.toHaveBeenCalled();
+
+    await grid.rendered.rerender({ held: '' });
+    expect(group.hasAttribute('aria-disabled')).toBe(false);
+    await keys.keyboard('{ArrowRight}');
+    expect(grid.onwidth.mock.calls).toEqual([['a', 'half']]);
+    expect(widths()).toEqual(['1/2', '1']);
+  });
+
   it('lets go of a drag that the save started under, moving nothing', async () => {
     const grid = editor([text('a'), genres('g')]);
     const cells = [...document.querySelectorAll<HTMLElement>('[data-index]')];

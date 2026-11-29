@@ -23,7 +23,6 @@
   import type { GameRef } from '../../services/profile';
   import GamePicker from './GamePicker.svelte';
   import { blockLabel } from './blockLabels';
-  import { pressOnce } from './pressOnce';
   import { characters, fitAt } from './textLimit';
   import { blockPlace, blockRows, gameRows } from './rowFocus';
   import { focusHandOff } from '../../utils/focusHandOff';
@@ -229,7 +228,7 @@
       {:else if block.type === 'collection'}
         <div class="field">
           <span class="field-label" id="{uid}-source-label">{msg('profile.collectionSource')}</span>
-          <Select options={sources} value={source} width="100%" labelledby="{uid}-source-label" {disabled} onchange={changeSource} />
+          <Select options={sources} value={source} width="100%" labelledby="{uid}-source-label" {disabled} reason={held} onchange={changeSource} />
         </div>
         {#if source === 'manual'}
           {@render titleField(msg('profile.collectionTitle'))}
@@ -271,7 +270,7 @@
                       data-row-control="remove"
                       {disabled}
                       reason={held}
-                      {@attach pressOnce}
+                      once
                       onclick={() => onconfig({ igdbIds: ids.filter((item) => item !== id) })}
                     >
                       <X size="1.4rem" />
@@ -314,7 +313,7 @@
     </div>
   </div>
   <div class="foot">
-    <Button variant="ghost" {disabled} reason={held} {@attach pressOnce} onclick={removeBlock}>
+    <Button variant="ghost" {disabled} reason={held} once onclick={removeBlock}>
       <Trash2 size="1.4rem" />{msg('profile.removeBlock', { name })}
     </Button>
   </div>

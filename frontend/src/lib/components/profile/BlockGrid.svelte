@@ -20,7 +20,6 @@
   import TextBlock from './TextBlock.svelte';
   import { blockLabel } from './blockLabels';
   import { pickTarget, type Box } from './reorder';
-  import { pressOnce } from './pressOnce';
   import { blockRows } from './rowFocus';
 
   let {
@@ -63,8 +62,6 @@
   ];
   const WIDTH_SHORT: Record<string, string> = { full: '1', half: '1/2', third: '1/3' };
 
-  const uid = $props.id();
-  const heldId = `${uid}-held`;
   const holding = $derived(held !== '');
   let grid = $state<HTMLElement>();
   let dragFrom = $state<number | null>(null);
@@ -263,10 +260,9 @@
             <SegmentedControl
               options={WIDTHS}
               label={msg('profile.blockWidthFor', { name })}
-              describedby={holding ? heldId : undefined}
-              bind:value={() => block.width, (value) => {
-                if (!holding) onwidth?.(block.id, value as BlockWidth);
-              }}
+              disabled={holding}
+              reason={held}
+              bind:value={() => block.width, (value) => onwidth?.(block.id, value as BlockWidth)}
             >
               {#snippet item(option)}{WIDTH_SHORT[option.id]}{/snippet}
             </SegmentedControl>
@@ -292,7 +288,7 @@
               data-row-control="remove"
               disabled={holding}
               reason={held}
-              {@attach pressOnce}
+              once
               onclick={() => onremove?.(block.id)}
             >
               <Trash2 size="1.5rem" strokeWidth={1.8} />
@@ -313,7 +309,6 @@
 </div>
 {#if editing}
   <span class="sr-only" role="status">{said}</span>
-  {#if holding}<span class="sr-only" id={heldId}>{held}</span>{/if}
 {/if}
 
 <style>

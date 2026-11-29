@@ -386,6 +386,21 @@ describe('when the save starts while focus is in the settings', () => {
     expect(onconfig).not.toHaveBeenCalled();
   });
 
+  it('the source of a collection keeps its focus, held with the reason, and opens no list', async () => {
+    const { user, rerender, onconfig } = mount(block('collection', { source: 'manual', title: '', igdbIds: [11] }));
+    const source = screen.getByRole('combobox', { name: msg('profile.collectionSource') });
+    source.focus();
+
+    await rerender({ disabled: true });
+    expect(document.activeElement).toBe(source);
+    expect([source.matches(':disabled'), source.getAttribute('aria-disabled')]).toEqual([false, 'true']);
+    expect(document.getElementById(source.getAttribute('aria-describedby') ?? '')?.textContent).toBe(msg('social.saving'));
+    await user.keyboard('{ArrowDown}');
+    await user.click(source);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onconfig).not.toHaveBeenCalled();
+  });
+
   it('a button keeps its focus, held with the reason', async () => {
     const { rerender } = mount(block('collection', { source: 'manual', title: '', igdbIds: [11, 12] }));
     const remove = screen.getByRole('button', { name: msg('profile.collectionRemoveGame', { title: 'Alpha' }) }) as HTMLButtonElement;
