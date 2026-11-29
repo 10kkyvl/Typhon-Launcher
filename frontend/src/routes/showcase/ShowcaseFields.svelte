@@ -211,6 +211,10 @@
       <span id="{uid}-locked">Disabled</span>
       <Toggle labelledby="{uid}-locked" checked disabled onchange={() => {}} />
     </div>
+    <div class="switch-row">
+      <span id="{uid}-held-switch">Disabled with a reason</span>
+      <Toggle labelledby="{uid}-held-switch" checked disabled reason="The game is running" onchange={() => {}} />
+    </div>
   </ShowcaseRow>
 
   <ShowcaseRow caption="Selects">

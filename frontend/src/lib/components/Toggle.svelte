@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { HTMLButtonAttributes } from 'svelte/elements';
+  import { refuseWhile } from './refuse';
+  import Tooltip from './Tooltip.svelte';
 
   /**
    * A switch (WAI-ARIA switch). It has no text of its own: the row it sits in names it, through
@@ -16,9 +18,11 @@
     labelledby,
     describedby,
     disabled = false,
+    reason,
     onchange,
+    'aria-disabled': ariaDisabled,
     ...rest
-  }: Omit<HTMLButtonAttributes, 'class' | 'role' | 'type' | 'onclick' | 'onkeydown' | 'onchange' | 'children'> & {
+  }: Omit<HTMLButtonAttributes, 'class' | 'role' | 'type' | 'onclick' | 'onkeydown' | 'onchange' | 'children' | 'title'> & {
     checked?: boolean;
     /** The name, when no visible label names the switch. */
     label?: string;
@@ -27,8 +31,18 @@
     /** Id of the text that says what the switch does. */
     describedby?: string;
     disabled?: boolean;
+    /**
+     * Why it is disabled, as on Button: while disabled with a reason it stays in the Tab order
+     * (aria-disabled), is described by the reason, shows it as its hint, keeps showing the state it
+     * holds and ignores a press, Space and Enter: a bound `checked` is not written, `onchange` is not
+     * called. Pass '' while there is none, so it stays one element, and keeps focus, as the state flips.
+     */
+    reason?: string;
     onchange?: (checked: boolean) => void;
   } = $props();
+
+  const refused = $derived(disabled && Boolean(reason));
+  const guard = refuseWhile(() => refused);
 
   function toggle() {
     if (disabled) return;
@@ -43,22 +57,32 @@
   }
 </script>
 
-<button
-  {...rest}
-  class="toggle"
-  class:on={checked}
-  type="button"
-  {disabled}
-  role="switch"
-  aria-checked={checked}
-  aria-label={label}
-  aria-labelledby={label ? undefined : labelledby}
-  aria-describedby={describedby}
-  onclick={toggle}
-  {onkeydown}
->
-  <span class="track"><span class="knob"></span></span>
-</button>
+{#snippet control()}
+  <button
+    {...rest}
+    class="toggle"
+    class:on={checked}
+    type="button"
+    disabled={disabled && !refused}
+    role="switch"
+    aria-checked={checked}
+    aria-disabled={refused ? 'true' : ariaDisabled}
+    aria-label={label}
+    aria-labelledby={label ? undefined : labelledby}
+    aria-describedby={describedby}
+    onclick={toggle}
+    {onkeydown}
+    {@attach reason !== undefined ? guard : undefined}
+  >
+    <span class="track"><span class="knob"></span></span>
+  </button>
+{/snippet}
+
+{#if reason !== undefined}
+  <Tooltip text={refused ? (reason ?? '') : ''}>{@render control()}</Tooltip>
+{:else}
+  {@render control()}
+{/if}
 
 <style>
   /* The button is the press target; the track drawn inside it is the switch the user sees. */
@@ -79,7 +103,8 @@
     outline-offset: 2px;
   }
 
-  .toggle:disabled {
+  .toggle:disabled,
+  .toggle[aria-disabled='true'] {
     opacity: 0.45;
     cursor: default;
   }
@@ -97,7 +122,7 @@
       border-color var(--dur) var(--ease);
   }
 
-  .toggle:hover:not(:disabled) .track {
+  .toggle:hover:not(:disabled, [aria-disabled='true']) .track {
     border-color: var(--text-3);
   }
 
@@ -106,7 +131,7 @@
     background: var(--accent-bright);
   }
 
-  .toggle.on:hover:not(:disabled) .track {
+  .toggle.on:hover:not(:disabled, [aria-disabled='true']) .track {
     border-color: color-mix(in srgb, var(--accent-bright) 85%, var(--text));
     background: color-mix(in srgb, var(--accent-bright) 85%, var(--text));
   }

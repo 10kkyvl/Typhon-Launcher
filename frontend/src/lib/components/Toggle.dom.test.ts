@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderDom } from '../testing/dom';
-import { description } from '../testing/hints';
+import { description, hintOnFocus } from '../testing/hints';
 import ToggleHarness from '../testing/ToggleHarness.svelte';
 import Toggle from './Toggle.svelte';
 
@@ -121,6 +121,18 @@ describe('Toggle in a settings row', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 
+  // The game properties and settings hold a switch this way while its own change runs.
+  it('keeps an aria-disabled its caller passes, with no reason of its own', async () => {
+    const onchange = vi.fn();
+    const { getByRole, rerender } = renderDom(Toggle, { label: LABEL, 'aria-disabled': 'true', onchange });
+    const toggle = getByRole('switch', { name: LABEL });
+    expect(toggle.getAttribute('aria-disabled')).toBe('true');
+    expect(toggle.hasAttribute('disabled')).toBe(false);
+
+    await rerender({ label: LABEL, 'aria-disabled': undefined, onchange });
+    expect(toggle.hasAttribute('aria-disabled')).toBe(false);
+  });
+
   it('a bound switch writes the caller\'s value', async () => {
     const { getByRole, getByText, user } = renderDom(ToggleHarness, { mode: 'bound' });
     const toggle = getByRole('switch', { name: 'Minimise to tray' });
@@ -129,5 +141,69 @@ describe('Toggle in a settings row', () => {
 
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(getByText('on')).toBeTruthy();
+  });
+});
+
+describe('Toggle held with a reason', () => {
+  const REASON = 'Stop the game first';
+
+  it.each(['controlled', 'bound'] as const)('%s: stays in the Tab order, says why, and neither a press, Space nor Enter flips it', async (mode) => {
+    const asked = vi.fn();
+    const { getByRole, getByText, user } = renderDom(ToggleHarness, { mode, asked, start: true, disabled: true, reason: REASON });
+    const toggle = getByRole('switch', { name: 'Minimise to tray' });
+
+    await user.tab();
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.hasAttribute('disabled')).toBe(false);
+    expect(toggle.getAttribute('aria-disabled')).toBe('true');
+    expect(description(toggle)).toBe(`Keeps the launcher running in the background ${REASON}`);
+
+    await user.keyboard(' ');
+    await user.keyboard('{Enter}');
+    await user.click(toggle);
+
+    expect(asked).not.toHaveBeenCalled();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(getByText('on')).toBeTruthy();
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('shows the reason as its hint on keyboard focus', async () => {
+    const { getByRole } = renderDom(ToggleHarness, { disabled: true, reason: REASON });
+    expect(await hintOnFocus(getByRole('switch', { name: 'Minimise to tray' }))).toBe(REASON);
+  });
+
+  it('no handler spread onto it sees a held press or key', async () => {
+    const onpointerdown = vi.fn();
+    const onkeyup = vi.fn();
+    const onchange = vi.fn();
+    const { getByRole, user } = renderDom(Toggle, { label: LABEL, disabled: true, reason: REASON, onchange, onpointerdown, onkeyup });
+    const toggle = getByRole('switch', { name: LABEL });
+
+    await user.click(toggle);
+    toggle.focus();
+    await user.keyboard(' ');
+
+    expect([onchange.mock.calls.length, onpointerdown.mock.calls.length, onkeyup.mock.calls.length]).toEqual([0, 0, 0]);
+  });
+
+  it('stays the same element, focus kept, as the reason comes and goes, and works again when it goes', async () => {
+    const onchange = vi.fn();
+    const { getByRole, rerender, user } = renderDom(Toggle, { label: LABEL, disabled: true, reason: REASON, onchange });
+    const toggle = getByRole('switch', { name: LABEL });
+    toggle.focus();
+
+    await rerender({ label: LABEL, disabled: false, reason: '', onchange });
+    expect(getByRole('switch', { name: LABEL })).toBe(toggle);
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.hasAttribute('aria-disabled')).toBe(false);
+    expect(toggle.hasAttribute('aria-describedby')).toBe(false);
+    await user.keyboard(' ');
+    expect(onchange.mock.calls).toEqual([[true]]);
+
+    await rerender({ label: LABEL, disabled: true, reason: REASON, onchange });
+    expect(getByRole('switch', { name: LABEL })).toBe(toggle);
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.getAttribute('aria-disabled')).toBe('true');
   });
 });
