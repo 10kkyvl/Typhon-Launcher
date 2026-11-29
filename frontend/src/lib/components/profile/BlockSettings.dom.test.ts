@@ -8,6 +8,7 @@ import { locale } from '../../i18n';
 import { calls, resetBindings } from '../../testing/fakeBinding';
 import { renderDom } from '../../testing/dom';
 import type { ProfileBlock, ProfileLayout } from '../../services/account';
+import { configError } from '../../profile/layout';
 import { libraryGame } from './blocksTesting';
 import BlockSettings from './BlockSettings.svelte';
 
@@ -25,6 +26,9 @@ function block(type: string, config: Record<string, unknown> = {}, id = 'b1'): P
 }
 
 const TITLES: Record<number, string> = { 11: 'Alpha', 12: 'Beta', 13: 'Gamma' };
+
+/** Characters as the server counts a profile text: code points of its NFC form. */
+const counted = (value: string) => [...value.normalize('NFC')].length;
 
 function mount(target: ProfileBlock, patch: Partial<ComponentProps<typeof BlockSettings>> = {}, others: ProfileBlock[] = []) {
   const onconfig = vi.fn();
@@ -44,6 +48,18 @@ function mount(target: ProfileBlock, patch: Partial<ComponentProps<typeof BlockS
   };
   const rendered = renderDom(BlockSettings, props);
   return { ...rendered, onconfig, onremember, onremove, onclose };
+}
+
+/** The settings of a block whose page applies every change, as the profile page does. */
+function applied(target: ProfileBlock) {
+  let current = target;
+  const view = mount(target, {
+    onconfig: (patch) => {
+      current = { ...current, config: { ...current.config, ...patch } };
+      void view.rerender({ block: current, layout: { version: 1, blocks: [current] } });
+    },
+  });
+  return { ...view, config: () => current.config };
 }
 
 beforeEach(() => {
@@ -92,12 +108,12 @@ describe('a pinned block', () => {
     expect(screen.getByText(msg('profile.pinnedNone'))).toBeTruthy();
   });
 
-  it('writes the typed caption to the draft, held to its limit', async () => {
+  it('writes the typed caption to the draft, held to its limit by the settings, not by the browser', async () => {
     const { user, onconfig } = mount(block('pinned', { igdbId: 12, caption: 'Hi' }));
     const caption = screen.getByRole('textbox', { name: msg('profile.pinnedCaption') }) as HTMLTextAreaElement;
 
     expect(caption.value).toBe('Hi');
-    expect(caption.maxLength).toBe(140);
+    expect(caption.hasAttribute('maxlength')).toBe(false);
     await user.type(caption, '!');
     expect(onconfig).toHaveBeenLastCalledWith({ caption: 'Hi!' });
   });
@@ -154,7 +170,7 @@ describe('a collection block', () => {
     const title = screen.getByRole('textbox', { name: msg('profile.collectionTitle') }) as HTMLInputElement;
 
     expect(title.value).toBe('Mine');
-    expect(title.maxLength).toBe(40);
+    expect(title.hasAttribute('maxlength')).toBe(false);
     await user.type(title, 's');
     expect(onconfig).toHaveBeenLastCalledWith({ title: 'Mines' });
   });
@@ -206,7 +222,7 @@ describe('a text block', () => {
     const title = screen.getByRole('textbox', { name: msg('profile.textTitle') }) as HTMLInputElement;
     const body = screen.getByRole('textbox', { name: msg('profile.textBody') }) as HTMLTextAreaElement;
 
-    expect([title.value, title.maxLength, body.value, body.maxLength]).toEqual(['T', 40, 'B', 1000]);
+    expect([title.value, title.hasAttribute('maxlength'), body.value, body.hasAttribute('maxlength')]).toEqual(['T', false, 'B', false]);
     await user.type(title, 'i');
     expect(onconfig).toHaveBeenLastCalledWith({ title: 'Ti' });
     await user.type(body, 'e');
@@ -256,7 +272,7 @@ describe('the fields of the settings', () => {
   });
 
   it('say once in the profile words that a caption has come near its limit', async () => {
-    const { user } = mount(block('pinned', { igdbId: 12, caption: 'x'.repeat(125) }));
+    const { user } = applied(block('pinned', { igdbId: 12, caption: 'x'.repeat(125) }));
     const caption = screen.getByRole('textbox', { name: msg('profile.pinnedCaption') });
 
     await user.type(caption, 'y');
@@ -281,6 +297,79 @@ describe('the fields of the settings', () => {
     const title = screen.getByRole('textbox', { name: msg('profile.collectionTitle') });
 
     expect(titleCount(title)).toBe(msg('profile.fieldCounter', { count: 2, max: 40 }));
+  });
+});
+
+// The server counts a profile text in code points of its NFC form (typhon-backend
+// internal/user/layout.go, text.go); the counter, the field and the draft count the same way.
+describe('the limit of a typed text', () => {
+  const caption = () => screen.getByRole('textbox', { name: msg('profile.pinnedCaption') }) as HTMLTextAreaElement;
+  const captionCount = () => caption().closest('.text-area')?.querySelector('.counter')?.textContent;
+  const captionSaid = () => caption().closest('.text-area')?.querySelector('[role="status"]')?.textContent;
+  const titleOf = () => screen.getByRole('textbox', { name: msg('profile.textTitle') }) as HTMLInputElement;
+  const titleCount = () => titleOf().closest('.field')?.querySelector('.counter')?.textContent;
+
+  it('takes a caption of emoji up to 140 characters, as the counter counts them, and no further', async () => {
+    const { user, config } = applied(block('pinned', { igdbId: 12, caption: '' }));
+    caption().focus();
+
+    await user.paste('😀'.repeat(100));
+    await vi.waitFor(() => expect(counted(String(config().caption))).toBe(100));
+    expect({ field: caption().value, count: captionCount() }).toEqual({ field: config().caption, count: msg('profile.fieldCounter', { count: 100, max: 140 }) });
+
+    await user.paste('😀'.repeat(100));
+    await vi.waitFor(() => expect(counted(String(config().caption))).toBe(140));
+    await tick();
+    expect({ field: caption().value, count: captionCount(), said: captionSaid() }).toEqual({
+      field: config().caption,
+      count: msg('profile.fieldCounter', { count: 140, max: 140 }),
+      said: msg('profile.fieldAt'),
+    });
+
+    await user.type(caption(), 'x');
+    await tick();
+    expect({ kept: counted(String(config().caption)), field: caption().value === config().caption, said: captionSaid() }).toEqual({ kept: 140, field: true, said: msg('profile.fieldAt') });
+  });
+
+  it('holds a title to its 40 characters, the field showing what the draft holds', async () => {
+    const { user, config } = applied(block('text', { title: '', body: 'B' }));
+    titleOf().focus();
+
+    await user.paste('a'.repeat(50));
+    await vi.waitFor(() => expect(config().title).toBe('a'.repeat(40)));
+    await tick();
+    expect({ field: titleOf().value, count: titleCount() }).toEqual({ field: 'a'.repeat(40), count: msg('profile.fieldCounter', { count: 40, max: 40 }) });
+  });
+
+  it('counts a letter and its combining accent as the one character the server counts', async () => {
+    const accented = 'e\u0301'.repeat(40);
+    const { user, config } = applied(block('text', { title: accented, body: 'B' }));
+
+    expect(titleCount()).toBe(msg('profile.fieldCounter', { count: 40, max: 40 }));
+    await user.type(titleOf(), 'x');
+    await tick();
+    expect({ kept: config().title, field: titleOf().value }).toEqual({ kept: accented.normalize('NFC'), field: accented.normalize('NFC') });
+  });
+
+  // The layout's own check (lib/profile/layout.ts) counts code points as they are: a draft in the NFC
+  // form counts the same there as at the server.
+  it('writes a pasted letter with its combining accent to the draft in the composed form the checks agree on', async () => {
+    const { user, config } = applied(block('text', { title: '', body: 'B' }));
+    titleOf().focus();
+
+    await user.paste('e\u0301'.repeat(45));
+    await vi.waitFor(() => expect(config().title).toBe('\u00e9'.repeat(40)));
+    await tick();
+    expect({ field: titleOf().value, issue: configError('text', config()) }).toEqual({ field: '\u00e9'.repeat(40), issue: null });
+  });
+
+  it('cuts what a paste in the middle brings, never the text after it', async () => {
+    const { user, config } = applied(block('pinned', { igdbId: 12, caption: `${'a'.repeat(130)}END` }));
+    caption().focus();
+    caption().setSelectionRange(130, 130);
+
+    await user.paste('z'.repeat(10));
+    await vi.waitFor(() => expect(config().caption).toBe(`${'a'.repeat(130)}${'z'.repeat(7)}END`));
   });
 });
 

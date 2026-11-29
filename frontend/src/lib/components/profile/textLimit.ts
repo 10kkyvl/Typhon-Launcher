@@ -1,0 +1,43 @@
+/**
+ * The limits of the texts a player types into a block (a title, a caption, a text), counted as the
+ * server counts them (typhon-backend internal/user: runes after NFC). The browser's own `maxlength`
+ * counts UTF-16 units: an emoji is two there, a letter with a combining accent is two here before
+ * NFC and one after, so it is not used.
+ */
+
+/** Characters as the server counts a profile text: code points of its NFC form. */
+export function characters(value: string): number {
+  return [...value.normalize('NFC')].length;
+}
+
+const isHigh = (unit: number) => unit >= 0xd800 && unit <= 0xdbff;
+const isLow = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
+
+/**
+ * `next`, the field's text after a key or a paste over `previous`, held to `max` characters: what
+ * came in is cut from its end until the whole fits, and the text around it stays. A text already past
+ * the limit takes nothing new and gives up nothing a deletion did not take.
+ */
+export function fitText(previous: string, next: string, max: number): string {
+  if (characters(next) <= max) return next;
+  const shorter = Math.min(previous.length, next.length);
+  // The common parts end and start on whole code points: an emoji is not split in its halves.
+  let head = 0;
+  while (head < shorter && previous.charCodeAt(head) === next.charCodeAt(head)) head++;
+  if (head > 0 && isHigh(next.charCodeAt(head - 1))) head--;
+  let tail = 0;
+  while (tail < shorter - head && previous.charCodeAt(previous.length - 1 - tail) === next.charCodeAt(next.length - 1 - tail)) tail++;
+  if (tail > 0 && isLow(next.charCodeAt(next.length - tail))) tail--;
+  const before = next.slice(0, head);
+  const after = next.slice(next.length - tail);
+  const added = [...next.slice(head, next.length - tail)];
+  const kept = (count: number) => before + added.slice(0, count).join('') + after;
+  let low = 0;
+  let high = added.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (characters(kept(mid)) <= max) low = mid;
+    else high = mid - 1;
+  }
+  return kept(low);
+}

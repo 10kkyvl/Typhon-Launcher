@@ -9,7 +9,7 @@
   import TextField from '../TextField.svelte';
   import type { TextAreaCounter } from '../textArea';
   import { msg } from '../../i18n';
-  import { layoutErrorText, runeCount, type LayoutError } from '../../profile/layout';
+  import { layoutErrorText, type LayoutError } from '../../profile/layout';
   import { showcaseTitle } from '../../profile/layoutView';
   import {
     COLLECTION_SOURCES,
@@ -24,6 +24,7 @@
   import GamePicker from './GamePicker.svelte';
   import { blockLabel } from './blockLabels';
   import { pressOnce } from './pressOnce';
+  import { characters, fitText } from './textLimit';
   import { blockPlace, blockRows, gameRows } from './rowFocus';
   import { focusHandOff } from '../../utils/focusHandOff';
 
@@ -61,11 +62,11 @@
   // moves no focus in the macOS view, so focus may still be in here, and a disabled control drops it.
   const held = $derived(disabled ? msg('social.saving') : '');
 
-  // Counted as the layout's own check counts its limits: in characters.
+  // Counted as the server counts its limits: in characters of the NFC form.
   function counter(max: number): TextAreaCounter {
     return {
       max,
-      measure: runeCount,
+      measure: characters,
       text: (count, limit) => msg('profile.fieldCounter', { count, max: limit }),
       limitText: (count, limit) => {
         if (count > limit) return msg('profile.fieldOver', { count: count - limit });
@@ -77,7 +78,15 @@
 
   // A one-line field has no counter of its own: its count stands beside its name, as a text area's
   // does, and stays out of its description, which is its error alone.
-  const counted = (key: string, max: number) => msg('profile.fieldCounter', { count: runeCount(text(key)), max });
+  const counted = (key: string, max: number) => msg('profile.fieldCounter', { count: characters(text(key)), max });
+
+  // A typed text is held to its limit here, as the server counts it: the field shows what the draft
+  // holds, so a refused part of a key or a paste does not stay on screen. The draft takes the composed
+  // (NFC) form, which the layout's own check counts as the server does.
+  function typed(key: string, next: string, max: number) {
+    const kept = fitText(text(key), next, max).normalize('NFC');
+    if (kept !== text(key)) onconfig({ [key]: kept });
+  }
   const igdbId = $derived(typeof config.igdbId === 'number' ? config.igdbId : 0);
   const source = $derived(text('source'));
   const ids = $derived(
@@ -142,11 +151,9 @@
     <TextField
       id="{uid}-title"
       labelledby="{uid}-title-label"
-      maxlength={MAX_BLOCK_TITLE}
       readonly={disabled}
       error={charError('title')}
-      value={text('title')}
-      oninput={(event) => onconfig({ title: event.currentTarget.value })}
+      bind:value={() => text('title'), (next) => typed('title', next, MAX_BLOCK_TITLE)}
     />
   </div>
 {/snippet}
@@ -167,12 +174,10 @@
         <TextArea
           label={msg('profile.pinnedCaption')}
           rows={3}
-          maxlength={MAX_CAPTION}
           counter={counter(MAX_CAPTION)}
           readonly={disabled}
           error={charError('caption')}
-          value={text('caption')}
-          oninput={(event) => onconfig({ caption: event.currentTarget.value })}
+          bind:value={() => text('caption'), (next) => typed('caption', next, MAX_CAPTION)}
         />
       {:else if block.type === 'collection'}
         <div class="field">
@@ -245,12 +250,10 @@
         <TextArea
           label={msg('profile.textBody')}
           rows={8}
-          maxlength={MAX_TEXT_BODY}
           counter={counter(MAX_TEXT_BODY)}
           readonly={disabled}
           error={charError('body')}
-          value={text('body')}
-          oninput={(event) => onconfig({ body: event.currentTarget.value })}
+          bind:value={() => text('body'), (next) => typed('body', next, MAX_TEXT_BODY)}
         />
       {:else}
         <p class="hint">{msg('profile.blockNoSettings')}</p>
