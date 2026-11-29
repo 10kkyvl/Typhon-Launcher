@@ -35,13 +35,14 @@ const capitalAfterColon = (text: string) =>
 afterEach(() => locale.set('ru'));
 
 describe('actionErrorText over every clause code and every action its callers pass', () => {
-  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the emulators card', () => {
+  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
       '../components/AddImageModal.svelte',
       '../components/BiosNeededModal.svelte',
       '../components/EmulatorBusyModal.svelte',
       '../components/EmulatorNeededModal.svelte',
       '../components/GamePropertiesModal.svelte',
+      '../components/GameStatusModal.svelte',
       '../game/compatSwitch.svelte.ts',
       '../../routes/settings/EmulatorsCard.svelte',
     ].sort());
@@ -60,10 +61,20 @@ describe('actionErrorText over every clause code and every action its callers pa
     expect(clauses).toEqual(expect.arrayContaining(['emulators.save_failed', 'emulators.windows_program', 'library.no_executable']));
   });
 
-  // A late answer arrives after its dialog is gone: each of the four dialogs says it naming its target.
-  it('reads the late toasts of the four emulator dialogs, each with an action that names its target', () => {
+  // A late answer arrives after its dialog is gone: each of the four emulator dialogs and the status
+  // dialog says it naming its target.
+  it('reads the late toasts of the four emulator dialogs and the status dialog, each with an action that names its target', () => {
     expect(lateActions).toEqual(
-      ['emul.addFailedFor', 'emul.biosOpenFailedFor', 'emul.busyCloseFailed', 'emul.coverFailedFor', 'emul.openSiteFailedFor', 'emul.saveFailedFor'].sort(),
+      [
+        'emul.addFailedFor',
+        'emul.biosOpenFailedFor',
+        'emul.busyCloseFailed',
+        'emul.coverFailedFor',
+        'emul.openSiteFailedFor',
+        'emul.saveFailedFor',
+        'modals.gameStatusDateFailedFor',
+        'modals.gameStatusFailedFor',
+      ].sort(),
     );
   });
 

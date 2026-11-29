@@ -5,7 +5,7 @@
   import Notice from './Notice.svelte';
   import { GAME_STATUSES, STATUS_LABELS, isFinished, type GameStatus } from '../game/status';
   import { COMPLETED_MIN, completionDateIssue, dateFromInput, dateInputValue, dayValue } from '../game/completion';
-  import { libraryErrorText } from '../library/errors';
+  import { lateErrorText, libraryErrorText } from '../library/errors';
   import { setCompletedAt, setStatus, type LibraryGame } from '../services/library';
   import { toast } from '../stores/toasts';
   import { focusHandOff } from '../utils/focusHandOff';
@@ -133,11 +133,7 @@
   }
 
   function refusedFor(title: string, err: unknown, statusDone: boolean): string {
-    const code = errorCode(err);
-    if (statusDone) {
-      return hasMessage(code) ? msg('modals.gameStatusDateFailedForReason', { title, reason: msg(code) }) : msg('modals.gameStatusDateFailedFor', { title });
-    }
-    return hasMessage(code) ? msg('modals.gameStatusFailedForReason', { title, reason: msg(code) }) : msg('modals.gameStatusFailedFor', { title });
+    return lateErrorText(err, msg(statusDone ? 'modals.gameStatusDateFailedFor' : 'modals.gameStatusFailedFor', { title }));
   }
 
   function pick(status: GameStatus) {

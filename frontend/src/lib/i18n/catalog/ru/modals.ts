@@ -9,9 +9,7 @@ export const modals = {
   'modals.actionRunning': 'Дождитесь, пока закончится текущее действие',
   'modals.gameCompletedAtInvalid': 'Укажите дату с 1 января 1980 года по сегодняшний день',
   'modals.gameStatusFailedFor': 'Не удалось изменить статус игры «{title}»',
-  'modals.gameStatusFailedForReason': 'Не удалось изменить статус игры «{title}»: {reason}',
   'modals.gameStatusDateFailedFor': 'Статус игры «{title}» сохранён, а дата прохождения — нет',
-  'modals.gameStatusDateFailedForReason': 'Статус игры «{title}» сохранён, а дата прохождения — нет: {reason}',
 
   // ReleaseNotesModal.svelte
   'modals.releaseNotesTitle': 'Что нового в версии {version}',

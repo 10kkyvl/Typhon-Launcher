@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { msg } from '../i18n';
+import { locale, msg } from '../i18n';
 import { setCompletedAt, setStatus, type LibraryGame } from '../services/library';
 import { toasts } from '../stores/toasts';
 import { user } from '../testing/dom';
@@ -31,6 +31,7 @@ afterEach(() => {
   vi.mocked(setStatus).mockReset();
   vi.mocked(setCompletedAt).mockReset();
   toasts.set([]);
+  locale.set('ru');
   document.body.replaceChildren();
   expect(sent).toEqual([]);
 });
@@ -254,22 +255,32 @@ describe('GameStatusModal: opened again, or turned to another game while it stay
     expect(live(dialog)).toEqual([]);
   });
 
-  it('names the reason of a refusal for the game before when its code has words', async () => {
+  // The reason follows what failed in the form its words take (lib/library/errors): after a colon
+  // when they read on, else as their own sentence.
+  it.each([
+    ['ru', 'Не удалось изменить статус игры «Hades»: недопустимый статус игры'],
+    ['en', 'Failed to change the status of "Hades". Invalid game status'],
+  ] as const)('%s: names the reason of a refusal for the game before when its code has words', async (lang, message) => {
+    locale.set(lang);
     const { saved, dialog } = await pressThenTurn('playing');
 
     saved.reject(new Error('typhon:library.invalid_status: bad status'));
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(said()).toEqual([[msg('modals.gameStatusFailedForReason', { title: 'Hades', reason: msg('library.invalid_status') }), 'danger']]);
+    expect(said()).toEqual([[message, 'danger']]);
     expect(within(dialog).queryByRole('alert')).toBeNull();
   });
 
-  it('says a date refused for the game before, after its status was saved, in a toast naming that game', async () => {
+  it.each([
+    ['ru', 'Статус игры «Hades» сохранён, а дата прохождения — нет: дата прохождения раньше 1980 года'],
+    ['en', 'The status of "Hades" is saved; the completion date is not. The completion date is earlier than 1980'],
+  ] as const)('%s: says a date refused for the game before, after its status was saved, in a toast naming that game', async (lang, message) => {
+    locale.set(lang);
     vi.mocked(setCompletedAt).mockRejectedValueOnce(new Error('typhon:library.completed_at_too_old: too old'));
     const { saved, dialog } = await pressThenTurn('completed');
 
     saved.resolve({ ...game, status: 'completed' } as LibraryGame);
-    await vi.waitFor(() => expect(said()).toEqual([[msg('modals.gameStatusDateFailedForReason', { title: 'Hades', reason: msg('library.completed_at_too_old') }), 'danger']]));
+    await vi.waitFor(() => expect(said()).toEqual([[message, 'danger']]));
 
     expect(vi.mocked(setCompletedAt).mock.calls[0][0]).toBe('g1');
     expect(within(dialog).queryByRole('alert')).toBeNull();

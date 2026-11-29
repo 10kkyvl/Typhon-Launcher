@@ -12,9 +12,7 @@ export const modals: Record<ModalsKey, Message> = {
   'modals.actionRunning': 'Wait until the current action finishes',
   'modals.gameCompletedAtInvalid': 'Enter a date from 1 January 1980 to today',
   'modals.gameStatusFailedFor': 'Failed to change the status of "{title}"',
-  'modals.gameStatusFailedForReason': 'Failed to change the status of "{title}": {reason}',
   'modals.gameStatusDateFailedFor': 'The status of "{title}" is saved; the completion date is not',
-  'modals.gameStatusDateFailedForReason': 'The status of "{title}" is saved; the completion date is not: {reason}',
 
   // ReleaseNotesModal.svelte
   'modals.releaseNotesTitle': "What's new in version {version}",

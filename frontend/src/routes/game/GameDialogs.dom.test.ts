@@ -229,7 +229,7 @@ describe('GameDialogs: the dialogs of a page that lost its game come back for th
     await settle();
 
     expect(get(toasts).map((toast) => [toast.message, toast.kind])).toEqual([
-      [msg('modals.gameStatusFailedForReason', { title: 'Hades', reason: msg('library.game_not_found') }), 'danger'],
+      ['Не удалось изменить статус игры «Hades»: игра не найдена', 'danger'],
     ]);
     expect(dialog.isConnected).toBe(true);
     expect(within(dialog).queryByRole('alert')).toBeNull();
