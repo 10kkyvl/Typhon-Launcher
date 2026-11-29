@@ -7,6 +7,12 @@ export interface MenuItem {
   danger?: boolean;
   /** Shown and announced, skipped by the arrows, does nothing when pressed. */
   disabled?: boolean;
+  /**
+   * Why a disabled item is unavailable. A disabled item with a reason is held: it keeps its label as
+   * its name, stays reachable by the arrows, its letter and the pointer, is described by the reason
+   * shown as a second line, and Enter or a press on it does nothing and leaves the menu open.
+   */
+  reason?: string;
   /** A separator is drawn above this item. */
   separator?: boolean;
   dot?: PresenceDot;

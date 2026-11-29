@@ -83,7 +83,14 @@
   };
 
   const typeahead = createTypeahead();
-  const isDisabled = (index: number) => Boolean(items[index]?.disabled);
+  const uid = $props.id();
+  const reasonId = (index: number) => `${uid}-reason-${index}`;
+  const held = (item: MenuItem) => Boolean(item.disabled && item.reason);
+  // Passed by the arrows, the letters and the pointer: a disabled item, unless it is held with a reason.
+  const isDisabled = (index: number) => {
+    const item = items[index];
+    return Boolean(item?.disabled) && !held(item);
+  };
 
   function itemsIn(root: Element): HTMLElement[] {
     return [...root.querySelectorAll<HTMLElement>(':scope > [role^="menuitem"]')];
@@ -118,7 +125,7 @@
     if (to instanceof Node && !(event.currentTarget as HTMLElement).contains(to)) holding = false;
   }
 
-  function nearestEnabled(at: number): number | null {
+  function nearestReachable(at: number): number | null {
     for (let step = 0; step < items.length; step += 1) {
       if (at + step < items.length && !isDisabled(at + step)) return at + step;
       if (at - step >= 0 && !isDisabled(at - step)) return at - step;
@@ -129,7 +136,7 @@
   function refocus(menu: HTMLElement) {
     const active = document.activeElement;
     if (!holding || (active && active !== document.body && active.isConnected)) return;
-    const index = lastIndex < 0 ? null : nearestEnabled(Math.min(lastIndex, items.length - 1));
+    const index = lastIndex < 0 ? null : nearestReachable(Math.min(lastIndex, items.length - 1));
     (index === null ? menu : (itemsIn(menu)[index] ?? menu)).focus({ preventScroll: true });
   }
 
@@ -208,15 +215,24 @@
       role={menuItemRole(item)}
       aria-checked={item.checked}
       aria-disabled={item.disabled || undefined}
+      aria-describedby={held(item) ? reasonId(index) : undefined}
       tabindex="-1"
       data-id={item.id}
       onclick={() => pick(item)}
       onpointermove={(event) => {
-        if (!item.disabled && document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
+        if (!isDisabled(index) && document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
       }}
     >
       {#if item.dot}<span class="dot {item.dot}" aria-hidden="true"></span>{/if}
-      <span class="label">{item.label}</span>
+      {#if held(item)}
+        <span class="text">
+          <span class="label">{item.label}</span>
+          <!-- Read as the item's description, not as part of its name. -->
+          <span class="reason" id={reasonId(index)} aria-hidden="true">{item.reason}</span>
+        </span>
+      {:else}
+        <span class="label">{item.label}</span>
+      {/if}
       {#if item.checked}<Check size="1.5rem" strokeWidth={2.2} aria-hidden="true" />{/if}
     </button>
   {/each}
@@ -280,6 +296,23 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  /* Wraps inside the width the labels give the menu: its own length never widens it. */
+  .reason {
+    contain: inline-size;
+    font-size: var(--font-xs);
+    color: var(--text-3);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .item :global(svg) {

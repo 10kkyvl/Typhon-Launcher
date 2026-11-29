@@ -59,6 +59,7 @@
     { id: 'open', label: 'Open' },
     { id: 'rename', label: 'Rename' },
     { id: 'locked', label: 'Move (disabled)', disabled: true },
+    { id: 'held', label: 'Uninstall', disabled: true, reason: 'Stop the game before removing its files' },
     { id: 'name', label: 'Sort by name', checked: sort === 'name', separator: true },
     { id: 'played', label: 'Sort by last played', checked: sort === 'played' },
     { id: 'compact', label: 'Compact rows', checked: compact, independent: true, separator: true },
