@@ -18,10 +18,10 @@ export const installed = {
     many: 'Ещё {count} игр',
   },
   'installed.moving': 'Переносится',
-  'installed.menuMoving': '{action}: идёт перенос',
-  'installed.menuHeldCompat': '{action}: переключается режим совместимости',
-  'installed.menuHeldExe': '{action}: меняется файл запуска',
-  'installed.menuHeldSaves': '{action}: меняется папка сохранений',
+  'installed.menuMoving': 'Игра переносится: дождитесь, пока перенос закончится',
+  'installed.menuHeldCompat': 'Дождитесь, пока переключится режим совместимости',
+  'installed.menuHeldExe': 'Дождитесь, пока сменится файл запуска',
+  'installed.menuHeldSaves': 'Дождитесь, пока сменится папка сохранений',
   // /7-C2 installed
 } as const;
 
