@@ -46,6 +46,27 @@ describe('a text held to its limit', () => {
     ]);
   });
 
+  it('given the caret after the input, keeps the new part where it went in when its letters repeat the text after it', () => {
+    // "l" typed between the two l's of "hello", the caret after it; "EE" pasted after "a" of "aEND".
+    expect([fitAt('hello', 'helllo', 5, 4), fitAt('aEND', 'aEEEND', 5, 3)]).toEqual([
+      { text: 'hello', end: 3 },
+      { text: 'aEEND', end: 2 },
+    ]);
+  });
+
+  it('without the caret, takes the longest common head as before', () => {
+    expect([fitAt('hello', 'helllo', 5), fitAt('aEND', 'aEEEND', 5)]).toEqual([
+      { text: 'hello', end: 4 },
+      { text: 'aEEND', end: 3 },
+    ]);
+  });
+
+  it('given the caret, replaces a selection with what of the new text fits', () => {
+    // "X" of "abXcd" selected and "cdcd" pasted over it: the caret stands after the paste.
+    expect(fitAt('abXcd', 'abcdcdcd', 6, 6)).toEqual({ text: 'abcdcd', end: 4 });
+    expect(fitAt('a😀', 'a🈀🈀', 2, 5)).toEqual({ text: 'a🈀', end: 3 });
+  });
+
   it('counts a letter and its accent as one, even when the accent comes alone', () => {
     expect(fitText('ée', 'éé', 2)).toBe('éé');
     expect(fitText('éé', 'ééx', 2)).toBe('éé');

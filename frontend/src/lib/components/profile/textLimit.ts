@@ -28,17 +28,34 @@ export function fitText(previous: string, next: string, max: number): string {
   return fitAt(previous, next, max).text;
 }
 
-/** `fitText`, with the place the caret belongs after the cut: past what was kept of the new part. */
-export function fitAt(previous: string, next: string, max: number): Fitted {
+/**
+ * `fitText`, with the place the caret belongs after the cut: past what was kept of the new part.
+ *
+ * `caret`, the field's caret after the input, is where the new part ends: the common tail is taken
+ * first and never reaches before it, so a key or a paste whose letters repeat the text after the caret
+ * is found where it went in. Without it the longest common head is taken first.
+ */
+export function fitAt(previous: string, next: string, max: number, caret?: number | null): Fitted {
   if (characters(next) <= max) return { text: next, end: null };
   const shorter = Math.min(previous.length, next.length);
   // The common parts end and start on whole code points: an emoji is not split in its halves.
   let head = 0;
-  while (head < shorter && previous.charCodeAt(head) === next.charCodeAt(head)) head++;
-  if (head > 0 && isHigh(next.charCodeAt(head - 1))) head--;
   let tail = 0;
-  while (tail < shorter - head && previous.charCodeAt(previous.length - 1 - tail) === next.charCodeAt(next.length - 1 - tail)) tail++;
-  if (tail > 0 && isLow(next.charCodeAt(next.length - tail))) tail--;
+  const headUpTo = (limit: number) => {
+    while (head < limit && previous.charCodeAt(head) === next.charCodeAt(head)) head++;
+    if (head > 0 && isHigh(next.charCodeAt(head - 1))) head--;
+  };
+  const tailUpTo = (limit: number) => {
+    while (tail < limit && previous.charCodeAt(previous.length - 1 - tail) === next.charCodeAt(next.length - 1 - tail)) tail++;
+    if (tail > 0 && isLow(next.charCodeAt(next.length - tail))) tail--;
+  };
+  if (caret === undefined || caret === null) {
+    headUpTo(shorter);
+    tailUpTo(shorter - head);
+  } else {
+    tailUpTo(Math.min(shorter, Math.max(0, next.length - caret)));
+    headUpTo(shorter - tail);
+  }
   const before = next.slice(0, head);
   const after = next.slice(next.length - tail);
   const added = [...next.slice(head, next.length - tail)];

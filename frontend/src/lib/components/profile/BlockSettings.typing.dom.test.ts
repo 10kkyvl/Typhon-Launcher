@@ -238,6 +238,43 @@ describe('the caret of a text held to its limit', () => {
     expect({ field: field.value, draft: config().title, caret: caret(field) }).toEqual({ field: `${'a'.repeat(35)}中文END`, draft: `${'a'.repeat(35)}中文END`, caret: [37, 37] });
   });
 
+  it('does not move when a full field refuses a key equal to the letter after the caret', async () => {
+    const full = `${'a'.repeat(135)}hello`;
+    const { config } = applied({ id: 'b1', type: 'pinned', width: 'full', config: { igdbId: 21, caption: full } });
+    const field = caption();
+    field.focus();
+    const keys = edited(field);
+
+    // The caret between the two l's of "hello" (138), "l" typed.
+    await keys.type(`${'a'.repeat(135)}helllo`, 139);
+    expect({ field: field.value, draft: config().caption, caret: caret(field) }).toEqual({ field: full, draft: full, caret: [138, 138] });
+  });
+
+  it('stands after what was kept of a paste whose letters repeat the text after it', async () => {
+    const { config } = applied({ id: 'b1', type: 'pinned', width: 'full', config: { igdbId: 21, caption: `${'a'.repeat(130)}END` } });
+    const field = caption();
+    field.focus();
+    const keys = edited(field);
+
+    await keys.type(`${'a'.repeat(130)}${'E'.repeat(10)}END`, 140);
+    expect({ draft: config().caption, caret: caret(field) }).toEqual({ draft: `${'a'.repeat(130)}${'E'.repeat(7)}END`, caret: [137, 137] });
+  });
+
+  it('stands after what was kept of a paste over a selection', async () => {
+    const { config } = applied({ id: 'b1', type: 'pinned', width: 'full', config: { igdbId: 21, caption: `${'a'.repeat(130)}XYZEND` } });
+    const field = caption();
+    field.focus();
+    const keys = edited(field);
+
+    // "XYZ" (130 to 133) selected and replaced by twenty "q".
+    await keys.type(`${'a'.repeat(130)}${'q'.repeat(20)}END`, 150);
+    expect({ field: field.value, draft: config().caption, caret: caret(field) }).toEqual({
+      field: `${'a'.repeat(130)}${'q'.repeat(7)}END`,
+      draft: `${'a'.repeat(130)}${'q'.repeat(7)}END`,
+      caret: [137, 137],
+    });
+  });
+
   it('a key or a paste below the limit leaves the field as the browser edited it: nothing is written to it', async () => {
     const { config } = applied({ id: 'b1', type: 'pinned', width: 'full', config: { igdbId: 21, caption: 'abc' } });
     const field = caption();

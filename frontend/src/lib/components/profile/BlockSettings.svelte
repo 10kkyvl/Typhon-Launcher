@@ -93,7 +93,7 @@
   function hold(key: Typed, next: string, max: number) {
     const field = fields[key];
     const at = field?.selectionStart ?? null;
-    const fit = fitAt(text(key), next, max);
+    const fit = fitAt(text(key), next, max, at);
     const kept = fit.text.normalize('NFC');
     if (kept !== text(key)) onconfig({ [key]: kept });
     if (kept === next || !field || field !== document.activeElement) return;
