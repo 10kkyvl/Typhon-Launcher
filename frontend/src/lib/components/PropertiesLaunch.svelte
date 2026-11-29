@@ -77,14 +77,14 @@
       <div class="title">
         <h4 id="{uid}-properties-admin-label">{msg('modals.propertiesAdminTitle')}</h4>
         {#if adminBusy}
-          <p class="hint" id="{uid}-admin-held">{held}</p>
+          <p class="hint">{held}</p>
         {/if}
       </div>
       <Toggle
         checked={admin}
         labelledby="{uid}-properties-admin-label"
-        describedby={adminBusy ? `${uid}-admin-held` : undefined}
-        aria-disabled={adminBusy ? 'true' : undefined}
+        disabled={adminBusy}
+        reason={adminBusy ? held : ''}
         onchange={onadmin}
       />
     </div>

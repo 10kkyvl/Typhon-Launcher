@@ -79,7 +79,7 @@ describe('GamePropertiesModal while compatibility mode downloads', () => {
 describe('GamePropertiesModal while compatibility mode turns on', () => {
   // The enable reads the wrapper and preset chosen when it started; loadCompat then puts back the ones
   // it applied, so a choice made meanwhile would be dropped without a word.
-  it('the wrapper and preset fields are disabled until it is done, as the switch is', async () => {
+  it('the wrapper and preset fields are held until it is done, as the switch is', async () => {
     let finish!: () => void;
     vi.mocked(enableWrapper).mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
     render(GamePropertiesModal, { target: app });
@@ -92,9 +92,12 @@ describe('GamePropertiesModal while compatibility mode turns on', () => {
 
     await keys.click(screen.getByRole('switch', { name: msg('modals.compatToggle') }));
 
-    expect(wrapper).toHaveProperty('disabled', true);
-    expect(preset).toHaveProperty('disabled', true);
+    for (const field of [wrapper, preset]) {
+      expect(field.getAttribute('aria-disabled')).toBe('true');
+      expect(field).toHaveProperty('disabled', false);
+    }
     await keys.click(preset);
+    await keys.click(wrapper);
     expect(screen.queryByRole('listbox')).toBeNull();
 
     finish();

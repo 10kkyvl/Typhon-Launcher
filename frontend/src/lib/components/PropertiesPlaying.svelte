@@ -80,14 +80,14 @@
     <div class="title">
       <h4 id="{uid}-properties-presence-label">{msg('modals.propertiesPresenceTitle')}</h4>
       {#if presenceBusy}
-        <p class="hint" id="{uid}-presence-held">{held}</p>
+        <p class="hint">{held}</p>
       {/if}
     </div>
     <Toggle
       checked={presence}
       labelledby="{uid}-properties-presence-label"
-      describedby={presenceBusy ? `${uid}-presence-held` : undefined}
-      aria-disabled={presenceBusy ? 'true' : undefined}
+      disabled={presenceBusy}
+      reason={presenceBusy ? held : ''}
       onchange={onpresence}
     />
   </div>

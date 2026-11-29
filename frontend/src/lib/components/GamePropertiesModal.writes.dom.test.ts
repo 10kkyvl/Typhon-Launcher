@@ -208,9 +208,10 @@ describe('GamePropertiesModal: one write that changes what the game starts or it
     const now = controls(dialog);
     for (const name of names) expectHeld(now[name], msg(reason));
     if (names.includes('compat')) {
-      expect(now.wrapperSelect).toHaveProperty('disabled', true);
-      expect(describedBy(now.wrapperSelect)).toContain(msg(reason));
-      expect(describedBy(now.presetSelect)).toContain(msg(reason));
+      for (const field of [now.wrapperSelect, now.presetSelect]) {
+        expectHeld(field, msg(reason));
+        expect(field).toHaveProperty('disabled', false);
+      }
     }
     finish();
     await vi.waitFor(() => {

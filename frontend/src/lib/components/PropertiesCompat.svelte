@@ -67,6 +67,8 @@
   } = $props();
   const uid = $props.id();
   const held = $derived(busy ? msg('modals.actionRunning') : heldBy);
+  // What holds the switch and the wrapper choice while the player may be on them.
+  const reason = $derived(held || (running ? msg('modals.compatRunning') : ''));
 </script>
 
 {#if loading && !compat}
@@ -80,16 +82,15 @@
       <div class="title">
         <h4>{msg('modals.compatTitle')}</h4>
         {#if held}
-          <p class="hint" id="{uid}-held">{held}</p>
+          <p class="hint">{held}</p>
         {/if}
       </div>
-      <!-- Held, not disabled, while a write runs: the pressed switch keeps the focus. -->
+      <!-- Held, not disabled, while a write runs or the game does: the pressed switch keeps the focus. -->
       <Toggle
         checked={on}
         label={msg('modals.compatToggle')}
-        disabled={!busy && (running || (locked && !compat.active))}
-        aria-disabled={held ? 'true' : undefined}
-        describedby={held ? `${uid}-held` : undefined}
+        disabled={reason !== '' || (locked && !compat.active)}
+        {reason}
         onchange={onswitch}
       />
     </div>
@@ -122,8 +123,8 @@
             labelledby="{uid}-wrapper-label"
             value={wrapper}
             width="26rem"
-            describedby={heldBy ? `${uid}-held` : undefined}
-            disabled={busy || running || heldBy !== ''}
+            disabled={reason !== ''}
+            {reason}
             options={WRAPPERS.map((id) => ({ id, label: wrapperName(id) }))}
             onchange={onwrapper}
           />
@@ -135,8 +136,8 @@
               labelledby="{uid}-preset-label"
               bind:value={preset}
               width="26rem"
-              describedby={heldBy ? `${uid}-held` : undefined}
-              disabled={busy || running || heldBy !== ''}
+              disabled={reason !== ''}
+              {reason}
               options={presetsFor(wrapper).map((id) => ({ id, label: presetLabel(id) }))}
             />
           </div>
