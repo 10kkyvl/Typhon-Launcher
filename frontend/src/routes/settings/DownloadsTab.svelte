@@ -275,7 +275,7 @@
           label={msg('cloudsaves.settingsLabel')}
           hint={msg('cloudsaves.settingsSub')}
           disabledReason={cloudOff ? msg('cloudsaves.settingsNeedsAccount') : undefined}
-          note={cloudHeld || (!accountReady && !cloudOff ? msg('cloudsaves.settingsNeedsAccount') : forgetLeft ? msg('cloudsaves.retryForgetHint') : undefined)}
+          note={!accountReady && !cloudOff ? msg('cloudsaves.settingsNeedsAccount') : forgetLeft ? msg('cloudsaves.retryForgetHint') : undefined}
         >
           {#snippet children({ labelId, hintId, disabled })}
             <Toggle

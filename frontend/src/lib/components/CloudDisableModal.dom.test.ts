@@ -276,6 +276,7 @@ describe('CloudDisableModal on the settings page', () => {
 
     try {
       expect(describedBy(toggle)).toContain(msg('cloudsaves.heldDeleting'));
+      expect(String(describedBy(toggle)).split(msg('cloudsaves.heldDeleting'))).toHaveLength(2);
       toggle.blur();
       expect(await hintOnFocus(toggle)).toBe(msg('cloudsaves.heldDeleting'));
     } finally {
