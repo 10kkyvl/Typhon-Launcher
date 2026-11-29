@@ -395,6 +395,54 @@ describe('a text typed through an IME', () => {
     expect({ focused: document.activeElement === field, field: field.value, draft: config().title }).toEqual({ focused: false, field: `${a38}中文`, draft: `${a38}中文` });
   });
 
+  // Chromium: start, input z…zhong in a caption at 138 of 140, input 中, compositionend 中.
+  it('counts the draft while composing, so nothing is said of marked text that is not there yet', async () => {
+    const a138 = 'a'.repeat(138);
+    const { config } = applied({ id: 'b1', type: 'pinned', width: 'full', config: { igdbId: 21, caption: a138 } });
+    const field = caption();
+    field.focus();
+    const ime = edited(field);
+    const area = field.closest('.text-area');
+    const seen = () => ({
+      count: area?.querySelector('.counter')?.textContent,
+      over: area?.querySelector('.counter')?.classList.contains('over'),
+      said: area?.querySelector('[role="status"]')?.textContent,
+    });
+
+    await ime.start();
+    for (const marked of ['z', 'zh', 'zho', 'zhon', 'zhong']) await ime.mark(`${a138}${marked}`);
+    const composing = seen();
+    await ime.mark(`${a138}中`);
+    await ime.end('中');
+    expect({ composing, committed: seen(), draft: config().caption }).toEqual({
+      composing: { count: msg('profile.fieldCounter', { count: 138, max: 140 }), over: false, said: '' },
+      committed: { count: msg('profile.fieldCounter', { count: 139, max: 140 }), over: false, said: '' },
+      draft: `${a138}中`,
+    });
+  });
+
+  // Chromium: start, input z…zhong in a text at 998 of 1000, and in a title at 38 of 40.
+  it('counts the draft of the text and of the title while composing', async () => {
+    const { config } = applied({ id: 'b1', type: 'text', width: 'full', config: { title: 'a'.repeat(38), body: 'b'.repeat(998) } });
+    const body = screen.getByRole('textbox', { name: msg('profile.textBody') }) as HTMLTextAreaElement;
+    body.focus();
+    const ime = edited(body);
+
+    await ime.start();
+    await ime.mark(`${'b'.repeat(998)}zhong`);
+    const bodyCount = body.closest('.text-area')?.querySelector('.counter')?.textContent;
+    const field = title();
+    field.focus();
+    const named = edited(field);
+    await named.start();
+    await named.mark(`${'a'.repeat(38)}zhong`);
+    expect({ bodyCount, titleCount: field.closest('.field')?.querySelector('.counter')?.textContent, draft: config().body }).toEqual({
+      bodyCount: msg('profile.fieldCounter', { count: 998, max: 1000 }),
+      titleCount: msg('profile.fieldCounter', { count: 38, max: 40 }),
+      draft: 'b'.repeat(998),
+    });
+  });
+
   // The settings close in the task after compositionend in Chromium's order: nothing is taken once they
   // are gone.
   it('takes nothing once the settings are gone before the commit is read', async () => {
@@ -497,6 +545,20 @@ describe('the caret of a text held to its limit', () => {
       field: `${'a'.repeat(130)}${'q'.repeat(7)}END`,
       draft: `${'a'.repeat(130)}${'q'.repeat(7)}END`,
       caret: [137, 137],
+    });
+  });
+
+  it('of a field without focus is left where the browser put it: the field only shows the draft', async () => {
+    const { config } = applied({ id: 'b1', type: 'pinned', width: 'full', config: { igdbId: 21, caption: `${'a'.repeat(130)}END` } });
+    const field = caption();
+    const keys = edited(field);
+
+    await keys.type(`${'a'.repeat(130)}${'z'.repeat(10)}END`, 140);
+    expect({ focused: document.activeElement === field, field: field.value, draft: config().caption, caret: caret(field) }).toEqual({
+      focused: false,
+      field: `${'a'.repeat(130)}${'z'.repeat(7)}END`,
+      draft: `${'a'.repeat(130)}${'z'.repeat(7)}END`,
+      caret: [140, 140],
     });
   });
 

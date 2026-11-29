@@ -61,11 +61,13 @@
   // moves no focus in the macOS view, so focus may still be in here, and a disabled control drops it.
   const held = $derived(disabled ? msg('social.saving') : '');
 
-  // Counted as the server counts its limits: in characters of the NFC form.
-  function counter(max: number): TextAreaCounter {
+  // Counted as the server counts its limits: in characters of the NFC form. A counter counts the draft,
+  // as the title's does, not the field: while an IME composes, the field holds marked text that is not
+  // there yet, and the counter would say it passes the limit.
+  function counter(key: 'caption' | 'body', max: number): TextAreaCounter {
     return {
       max,
-      measure: characters,
+      measure: () => characters(text(key)),
       text: (count, limit) => msg('profile.fieldCounter', { count, max: limit }),
       limitText: (count, limit) => {
         if (count > limit) return msg('profile.fieldOver', { count: count - limit });
@@ -240,7 +242,7 @@
           <TextArea
             label={msg('profile.pinnedCaption')}
             rows={3}
-            counter={counter(MAX_CAPTION)}
+            counter={counter('caption', MAX_CAPTION)}
             readonly={disabled}
             error={charError('caption')}
             bind:textarea={fields.caption}
@@ -319,7 +321,7 @@
           <TextArea
             label={msg('profile.textBody')}
             rows={8}
-            counter={counter(MAX_TEXT_BODY)}
+            counter={counter('body', MAX_TEXT_BODY)}
             readonly={disabled}
             error={charError('body')}
             bind:textarea={fields.body}
