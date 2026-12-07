@@ -206,9 +206,9 @@ describe('the Downloads screen on a page narrower than the old 1100 px floor gav
     });
   });
 
-  // Each row keeps its title, cover and actions on one line on the narrowest page: the actions at their widest
-  // (both languages, every button a row can show at once) still leave the title 30rem, about 35
-  // letters of a row title a line. The rules these files keep below 960 px never apply.
+  // Each row keeps its title, cover and actions on one line on the narrowest page: the actions at their
+  // widest (both languages, every button a row can show at once) still leave the title 30rem, about 35
+  // letters of a row title a line. They hold no width step of their own.
   describe('the rows', () => {
     const TITLE_ROOM = 30;
 
@@ -223,7 +223,7 @@ describe('the Downloads screen on a page narrower than the old 1100 px floor gav
       const title = narrowest - 2 * padX - grip - 3.6 - 3 * gap - buttons;
       expect(title, `${title.toFixed(1)}rem`).toBeGreaterThanOrEqual(TITLE_ROOM);
       expect(body(queueRow, '.actions')).not.toMatch(/width/);
-      expect(sizeQueries(queueRow)).toEqual(['(max-width: 760px)']);
+      expect(sizeQueries(queueRow)).toEqual([]);
     });
 
     it('a completed row', () => {
@@ -244,7 +244,7 @@ describe('the Downloads screen on a page narrower than the old 1100 px floor gav
       const title = narrowest - 2 * padX - len(cover) - 2 * gap - lead - smallIcon - len(declared(body(completedRow, '.actions'), 'gap'));
       expect(title, `${title.toFixed(1)}rem`).toBeGreaterThanOrEqual(TITLE_ROOM);
       expect(body(completedRow, '.actions')).not.toMatch(/width/);
-      expect(sizeQueries(completedRow)).toEqual(['(max-width: 560px)']);
+      expect(sizeQueries(completedRow)).toEqual([]);
     });
 
     it('a failed row', () => {

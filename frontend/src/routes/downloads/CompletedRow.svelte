@@ -341,14 +341,4 @@
     align-items: center;
     gap: var(--space-2);
   }
-
-  @media (max-width: 560px) {
-    .row {
-      grid-template-columns: 3.6rem minmax(0, 1fr);
-    }
-
-    .actions {
-      grid-column: 2;
-    }
-  }
 </style>

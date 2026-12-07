@@ -310,13 +310,6 @@
     gap: var(--space-2);
   }
 
-  @media (max-width: 760px) {
-    .actions {
-      grid-column: 3 / -1;
-      justify-content: flex-start;
-    }
-  }
-
   @media (pointer: coarse) {
     .grip,
     .grip-space {
