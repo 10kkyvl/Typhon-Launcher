@@ -53,6 +53,7 @@ export const emulators = {
   'emul.pickImage': 'Указать образ',
   'emul.imageSaved': 'Образ указан',
   'emul.imageSaveFailed': 'Не удалось указать образ',
+  'emul.imageSaveFailedFor': 'Не удалось указать образ для «{title}»',
   'emul.addConsolesFailed': 'Не удалось загрузить список консолей',
   'emul.addFailed': 'Не удалось добавить образ',
   'emul.addFailedFor': 'Не удалось добавить «{title}»',

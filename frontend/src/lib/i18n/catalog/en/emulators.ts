@@ -56,6 +56,7 @@ export const emulators: Record<EmulatorsKey, Message> = {
   'emul.pickImage': 'Choose image',
   'emul.imageSaved': 'Image set',
   'emul.imageSaveFailed': 'Could not set the image',
+  'emul.imageSaveFailedFor': 'Could not set the image for "{title}"',
   'emul.addConsolesFailed': 'Could not load the list of consoles',
   'emul.addFailed': 'Could not add the image',
   'emul.addFailedFor': 'Could not add "{title}"',
