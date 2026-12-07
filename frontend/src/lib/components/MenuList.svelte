@@ -32,6 +32,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { Check } from '@lucide/svelte';
   import { cycleFocus, layer, topModalLayer } from '../layers';
+  import { scrollToShow } from '../motion/plate';
   import { createTypeahead, isTypeaheadKey, nextIndex } from '../utils/roving';
   import { menuItemRole, type MenuFocus, type MenuItem } from './menu';
 
@@ -133,11 +134,26 @@
     return null;
   }
 
+  // Focus is moved without scrolling (the menu may not be placed yet, and nothing behind it may move);
+  // a menu the window cuts short scrolls, so the item the keys reach is brought into its view, the menu
+  // alone scrolled. The pointer's item is under the pointer already and is left where it is.
+  function reveal(menu: HTMLElement, item: Element | null | undefined) {
+    if (!(item instanceof HTMLElement) || item.parentElement !== menu) return;
+    menu.scrollTop = scrollToShow(item.offsetTop, item.offsetHeight, menu.scrollTop, menu.clientHeight);
+  }
+
+  // After `place`, which caps a long menu to the room it has: the item focused on opening shows.
+  const shown: Attachment<HTMLElement> = (node) => {
+    untrack(() => reveal(node, document.activeElement));
+  };
+
   function refocus(menu: HTMLElement) {
     const active = document.activeElement;
     if (!holding || (active && active !== document.body && active.isConnected)) return;
     const index = lastIndex < 0 ? null : nearestReachable(Math.min(lastIndex, items.length - 1));
-    (index === null ? menu : (itemsIn(menu)[index] ?? menu)).focus({ preventScroll: true });
+    const target = index === null ? menu : (itemsIn(menu)[index] ?? menu);
+    target.focus({ preventScroll: true });
+    reveal(menu, target);
   }
 
   $effect(() => {
@@ -177,6 +193,7 @@
     if (found === null) return;
     event.preventDefault();
     elements[found]?.focus({ preventScroll: true });
+    reveal(root, elements[found]);
   }
 </script>
 
@@ -203,6 +220,7 @@
   {@attach alone}
   {@attach layer({ modal: false, owner: () => owner(), returnFocus: () => returnFocus(), initialFocus: entry, dismiss: () => onclose('dismiss') })}
   {@attach place}
+  {@attach shown}
 >
   {#each items as item, index (item.id)}
     {#if item.separator && index > 0}
