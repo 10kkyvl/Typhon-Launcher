@@ -669,7 +669,7 @@ describe('ActivityWidget: the rail', () => {
 
   it('keeps the name and the percent as the name of the head when the rail hides them from sight', async () => {
     const source = (await import('./ActivityWidget.svelte?raw')).default;
-    const rail = source.slice(source.indexOf('@media (max-width: 1140px)'));
+    const rail = source.slice(source.indexOf('@container window (width <= 114rem)'));
     const hidden = /\.head \.name,\s*\.head \.reading \{([^}]*)\}/.exec(rail)?.[1] ?? '';
     expect(hidden).toMatch(/clip-path: inset\(50%\)/);
     expect(hidden).not.toMatch(/display:\s*none/);

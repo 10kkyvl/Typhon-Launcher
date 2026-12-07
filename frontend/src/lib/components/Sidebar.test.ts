@@ -76,7 +76,7 @@ describe('Sidebar layout', () => {
       expect(item).not.toMatch(/^<button[^>]*aria-label=/);
     }
     const source = fs.readFileSync(new URL('./Sidebar.svelte', import.meta.url), 'utf8');
-    const rail = source.slice(source.indexOf('@media (max-width: 1140px)'));
+    const rail = source.slice(source.indexOf('@container window (width <= 114rem)'));
     const label = /\.nav-label \{([^}]*)\}/.exec(rail)?.[1] ?? '';
     expect(label).not.toMatch(/display:\s*none/);
     // Hidden the way the shared .sr-only hides text, word for word: kept on one line, so a screen
@@ -269,7 +269,7 @@ describe('Sidebar status row', () => {
 
   it('keeps every name when the island collapses to icons: only the short words go', () => {
     const source = fs.readFileSync(new URL('./SidebarStatus.svelte', import.meta.url), 'utf8');
-    const collapsed = /@media \(max-width: 1140px\) \{([\s\S]*)\}\s*<\/style>/.exec(source)?.[1] ?? '';
+    const collapsed = /@container window \(width <= 114rem\) \{([\s\S]*)\}\s*<\/style>/.exec(source)?.[1] ?? '';
     expect(collapsed).toMatch(/\.short[^{]*\{[^}]*display: none/);
     expect(collapsed).not.toMatch(/\.sr-only[^{]*\{[^}]*display: none/);
     expect(collapsed).not.toMatch(/\[data-(cloud|update)[^{]*\{[^}]*display: none/);

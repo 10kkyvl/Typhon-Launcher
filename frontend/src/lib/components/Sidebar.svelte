@@ -311,7 +311,9 @@
     height: var(--activity-zone-h);
   }
 
-  @media (max-width: 1140px) {
+  /* The rail: a window of 114rem and narrower (1140 px at the default scale), on the app root, so the
+     step follows the interface scale; the status line and the activity widget take the same one. */
+  @container window (width <= 114rem) {
     .sidebar {
       width: var(--sidebar-rail-w);
       padding: 1.8rem 1rem 1.2rem;
@@ -366,10 +368,10 @@
     }
   }
 
-  /* Under 750 px of height the default list no longer fits the island and the nav scrolls
-     (shellFloor.test.ts): its ends fade where items go on. The top fade lies over the brand's margin
+  /* Under 75rem of window height (750 px at the default scale) the default list no longer fits the
+     island and the nav scrolls (shellFloor.test.ts): its ends fade where items go on. The top fade lies over the brand's margin
      and the last item scrolls clear of the bottom one, so at either end nothing is dimmed. */
-  @media (max-height: 749px) {
+  @container window (height < 75rem) {
     nav {
       --nav-fade: var(--space-6);
       margin-top: calc(-1 * var(--nav-fade));

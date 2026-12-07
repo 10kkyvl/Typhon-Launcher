@@ -217,7 +217,7 @@
     border: 0;
   }
 
-  @media (max-width: 1140px) {
+  @container window (width <= 114rem) {
     .status {
       flex-direction: column;
       height: auto;

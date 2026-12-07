@@ -1,18 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { SEPARATOR, SIDEBAR_DEFAULT_ORDER } from '../theme/layout';
+import { topLevel } from '../testing/css';
+import { blocks, fs, isRail, RAIL, read, SCALES, shellVars, SIDEBAR_NOW, SRC, style, under, WINDOW_FLOOR, windowFloorAt } from '../testing/shellGeometry';
 
 /**
- * The smallest window the launcher allows is 960 × 600 CSS px (main.go). The shell, its dialogs and
- * its floating parts hold there by their styles alone, and jsdom applies no media query, so these read the styles and do the arithmetic at the
- * default interface scale (1rem = 10px). What it looks like is for a real browser.
+ * The smallest window the launcher allows is 960 × 600 CSS px at the default interface scale (main.go)
+ * and the same 96 × 60rem at every other (the settings store moves the window's minimum). The shell,
+ * its dialogs and its floating parts hold there by their styles alone, and jsdom applies no media or
+ * container query, so these read the styles and do the arithmetic in rem. Windows are given in px at
+ * the default scale (1rem = 10px). What it looks like is for a real browser.
  */
 
-type Fs = { readFileSync(path: URL, encoding: 'utf8'): string; readdirSync(path: URL): string[] };
-const fs = (globalThis as unknown as { process: { getBuiltinModule(id: 'node:fs'): Fs } }).process.getBuiltinModule('node:fs');
-const SRC = new URL('../../', import.meta.url);
-const read = (path: string) => fs.readFileSync(new URL(path, SRC), 'utf8');
-
-const FLOOR = { width: 960, height: 600 };
+const FLOOR = WINDOW_FLOOR;
 
 function declared(css: string, name: string): string {
   const value = new RegExp(`(?:^|[;{\\s])${name}\\s*:\\s*([^;]+);`).exec(css)?.[1];
@@ -24,13 +23,6 @@ function body(source: string, selector: string): string {
   const rule = new RegExp(`\\n\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(source)?.[1];
   expect(rule, selector).toBeTypeOf('string');
   return rule as string;
-}
-
-function block(source: string, query: string): string {
-  const at = source.indexOf(`@media ${query} {`);
-  expect(at, query).toBeGreaterThan(-1);
-  const end = source.indexOf('\n  }\n', at);
-  return source.slice(at, end);
 }
 
 // rem of a length made of rem, px (10px to the rem), var() references and calc() with + - *.
@@ -66,16 +58,77 @@ const sides = (value: string) => {
 };
 
 describe('the shell at the smallest window', () => {
-  it('lets the shell be as narrow as the window: its own floor is 960 px at the default scale', () => {
-    expect(len(declared(body(appShell, '.shell'), 'min-width')) * 10).toBe(FLOOR.width);
+  it('lets the shell be as narrow as the window: its own floor is in rem, 960 px at the default scale', () => {
+    const floor = declared(body(appShell, '.shell'), 'min-width');
+    expect(floor).toMatch(/^[\d.]+rem$/);
+    expect(len(floor) * 10).toBe(FLOOR.width);
+  });
+
+  it('is never wider than the window: at every scale the window’s least size is the floor in px', () => {
+    const floor = len(declared(body(appShell, '.shell'), 'min-width'));
+    for (const scale of SCALES) {
+      const least = windowFloorAt(scale);
+      expect(least.width, `scale ${scale}`).toBeGreaterThanOrEqual(floor * 10 * scale);
+      expect(least.width, `scale ${scale}`).toBeLessThan(floor * 10 * scale + 1);
+      expect(least.height / (10 * scale), `scale ${scale}`).toBeGreaterThanOrEqual(FLOOR.height / 10);
+    }
+  });
+});
+
+// The window's own steps (the rail, a short window) are container queries on the app root, which is
+// as large as the window: their rem follows the interface scale, where a media query's would not.
+describe('the window steps follow the interface scale', () => {
+  const global = read('styles/global.css');
+  const app = body(global.replace(/\/\*[\s\S]*?\*\//g, ''), '#app');
+
+  it('the app root is a size container named window, as large as the window', () => {
+    expect(declared(app, 'container')).toBe('window / size');
+    expect(declared(app, 'height')).toBe('100%');
+  });
+
+  it.each([
+    ['Sidebar', sidebar],
+    ['SidebarStatus', status],
+    ['ActivityWidget', read('lib/components/ActivityWidget.svelte')],
+  ])('%s takes the rail by the window’s width in rem, and holds no media query by size', (_, source) => {
+    const css = style(source);
+    expect(blocks(css).filter((b) => b.at === 'media' && /width|height/.test(b.query))).toEqual([]);
+    expect(blocks(css).filter((b) => b.query.startsWith('window (width')).map((b) => b.query)).toEqual([`window (width <= ${RAIL.rem}rem)`]);
+  });
+
+  it('switches at 1140 / 1141 px at the default scale, as the window query did, and at 1140 px × the scale at the others', () => {
+    expect(RAIL).toEqual({ rem: 114, inclusive: true });
+    expect([isRail(1140), isRail(1141)]).toEqual([true, false]);
+    for (const scale of SCALES) {
+      const edge = Math.floor(1140 * scale);
+      expect([isRail(edge, scale), isRail(edge + 1, scale)], `scale ${scale}`).toEqual([true, false]);
+      // The least window is always a rail.
+      expect(isRail(windowFloorAt(scale).width, scale), `scale ${scale}`).toBe(true);
+    }
+  });
+
+  it('gives the shell’s floating parts the island’s width by the same step; the root keeps the window’s px step for Big Picture’s update card', () => {
+    const css = style(appShell);
+    const root = declared(body(css, ':global(:root)'), '--sidebar-now');
+    const rootRail = declared(body(blocks(css).find((b) => b.query === '(max-width: 1140px)')?.rules ?? '', ':global(:root)'), '--sidebar-now');
+    const geo = (expr: string) => rem(expr, { ...vars, ...shellVars() });
+    expect([geo(root), geo(rootRail)]).toEqual([SIDEBAR_NOW.full, SIDEBAR_NOW.rail]);
+    expect(SIDEBAR_NOW).toEqual({ full: 24, rail: 7.2 });
+  });
+
+  it('names the page column a container, so a page’s own steps follow its width in rem', () => {
+    expect(declared(body(style(appShell), '.main'), 'container')).toBe('page / inline-size');
   });
 });
 
 describe('the sidebar in a short window', () => {
-  const RAIL = '(max-width: 1140px)';
-  const SHORT = '(max-height: 749px)';
-  const rail = block(sidebar, RAIL);
-  const railStatus = block(status, RAIL);
+  const RAIL_QUERY = `window (width <= ${RAIL.rem}rem)`;
+  const rail = under(style(sidebar), RAIL_QUERY);
+  const railStatus = under(style(status), RAIL_QUERY);
+  const shortBlock = blocks(style(sidebar)).find((b) => b.query.startsWith('window (height'));
+  const shortEdge = /^window \(height < ([\d.]+)rem\)$/.exec(shortBlock?.query ?? '');
+  // The tallest window the step applies to, in rem: under its edge.
+  const SHORT_EDGE = Number(shortEdge?.[1]);
 
   const island = body(sidebar, '.sidebar');
   const pad = sides(declared(island, 'padding'));
@@ -112,41 +165,71 @@ describe('the sidebar in a short window', () => {
   // The rail stacks the cloud and the update line; at its tallest both are buttons.
   const railStatusMax = statusTop + 2 * len(declared(body(status, 'button.item'), 'min-height')) + len(declared(body(railStatus, '.status'), 'gap'));
 
-  it(`cannot show every destination at ${FLOOR.height} px without smaller hit areas, so the list scrolls`, () => {
+  // The least window is 60rem tall at every scale (the window's minimum follows the scale), and the
+  // step is in rem against the window: the arithmetic below holds at 0.9, 1, 1.1 and 1.25 alike.
+  const leastHeights = SCALES.map((scale) => windowFloorAt(scale).height / scale);
+  const short = () => under(style(sidebar), shortBlock?.query ?? 'none');
+  const list = () => body(short(), 'nav');
+  // A window the step applies to, at its tallest (749 px at the default scale).
+  const edgeHeight = SHORT_EDGE * 10 - 1;
+
+  it('steps by the window’s height in rem, under the old floor (750 px at the default scale): at 750 px and more nothing changes', () => {
+    expect(shortEdge, shortBlock?.query).not.toBeNull();
+    expect(SHORT_EDGE).toBe(75);
+    for (const height of leastHeights) expect(height / 10, `${height}`).toBeLessThan(SHORT_EDGE);
+  });
+
+  it(`cannot show every destination at ${FLOOR.height} px without smaller hit areas, so the list scrolls there, under the step`, () => {
     expect(groups).toEqual([6, 4]);
     const hitAreas = (groups[0] + groups[1] + 2) * item + zone;
     // Even with no gap, no brand and no status line, the items and the activity zone do not fit.
-    expect(hitAreas).toBeGreaterThan(inside(FLOOR.height));
+    for (const height of leastHeights) expect(hitAreas).toBeGreaterThan(inside(height));
+    expect(declared(body(sidebar, 'nav'), 'overflow-y')).toBe('scroll');
+    expect(declared(body(sidebar, 'nav'), 'min-height')).toBe('0');
+    expect(list()).toContain('mask-image');
   });
 
-  it(`keeps the brand, the foot, the activity zone and the status line whole at ${FLOOR.height} px, with room for the list`, () => {
+  it(`keeps the brand, the foot, the activity zone and the status line whole at ${FLOOR.height} px, with room for the list, which alone gives way`, () => {
     const fixed = railBrand(true) + foot(3) + zone + railStatusMax;
-    expect(inside(FLOOR.height) - fixed).toBeGreaterThanOrEqual(3 * item);
+    for (const height of leastHeights) expect(inside(height) - fixed).toBeGreaterThanOrEqual(3 * item);
+    expect(declared(body(sidebar, 'nav'), 'flex')).toBe('1 1 0');
+    expect(declared(body(sidebar, '.activity-zone'), 'flex')).toBe('none');
+    expect(short()).not.toMatch(/\.logo|\.bottom|\.activity-zone|\.status/);
   });
 
-  it('the step sits under the old floor (750 px): at 750 px and more nothing changes', () => {
-    expect(sidebar).toContain(`@media ${SHORT} {`);
-    expect(Number(/max-height: (\d+)px/.exec(SHORT)?.[1])).toBeLessThan(750);
-  });
-
-  it('at the step’s own edge the default list still runs past the island, at its least', () => {
+  it('at the step’s own edge the default list still runs past the island, at its least: the step is needed up to there', () => {
     const least = railBrand(false) + nav + foot(2) + zone + statusTop;
-    expect(least).toBeGreaterThan(inside(749));
+    expect(least).toBeGreaterThan(inside(edgeHeight));
   });
 
   describe('below the step, the list says that it goes on', () => {
-    const short = () => block(sidebar, SHORT);
-    const list = () => body(short(), 'nav');
     const fade = () => declared(list(), '--nav-fade');
-    const stops = (mask: string) => mask.replaceAll(/\s+/g, ' ');
+    // A gradient's stops as [colour, position], the positions without spaces.
+    const stops = (mask: string) =>
+      topLevel(/^linear-gradient\(([\s\S]*)\)$/.exec(mask.replaceAll(/\s+/g, ' '))?.[1] ?? '')
+        .slice(1)
+        .map((stop) => {
+          const colour = /^(var\([^)]*\)|\S+) (.+)$/.exec(stop);
+          expect(colour, stop).not.toBeNull();
+          return [colour?.[1], colour?.[2].replaceAll(' ', '')] as [string, string];
+        });
 
-    it('fades both ends of its view over a token length', () => {
+    it('fades both ends of its view over a token length, the bottom as the mirror of the top', () => {
       expect(fade()).toMatch(/^var\(--space-\d+\)$/);
       for (const prop of ['mask-image', '-webkit-mask-image']) {
-        const mask = stops(declared(list(), prop));
-        expect(mask, prop).toMatch(/^linear-gradient\(180deg, transparent 0, /);
-        expect(mask, prop).toContain('var(--mask-solid) var(--nav-fade), var(--mask-solid) calc(100% - var(--nav-fade))');
-        expect(mask, prop).toMatch(/, transparent 100%\)$/);
+        const mask = declared(list(), prop);
+        expect(mask, prop).toMatch(/^linear-gradient\(180deg, /);
+        const all = stops(mask);
+        const half = all.length / 2;
+        expect(Number.isInteger(half), prop).toBe(true);
+        const top = all.slice(0, half);
+        const bottom = all.slice(half).reverse();
+        // Clear at the very edge, solid from the fade's length on.
+        expect(top[0], prop).toEqual(['transparent', '0']);
+        expect(top.at(-1), prop).toEqual(['var(--mask-solid)', 'var(--nav-fade)']);
+        expect(top.length, prop).toBeGreaterThanOrEqual(3);
+        expect(bottom.map(([c]) => c), prop).toEqual(top.map(([c]) => c));
+        expect(bottom.map(([, at]) => at), prop).toEqual(top.map(([, at]) => (at === '0' ? '100%' : `calc(100%-${at.replace(/^calc\((.*)\)$/, '$1')})`)));
       }
     });
 
@@ -162,15 +245,17 @@ describe('the sidebar in a short window', () => {
     });
 
     it('changes only the list: the hit areas keep their size', () => {
-      const inner = short().slice(short().indexOf('{') + 1);
-      expect([...inner.matchAll(/\n\s*([^\n{]+) \{/g)].map((m) => m[1])).toEqual(['nav']);
+      const inner = short();
+      expect([...inner.matchAll(/(?:^|\n)\s*([^\n{]+) \{/g)].map((m) => m[1])).toEqual(['nav']);
       expect(inner).not.toMatch(/height\s*:/);
     });
   });
 });
 
 describe('a dialog in a short window', () => {
-  const SHORT = '(max-height: 749px)';
+  // A dialog sits outside the app root, at the end of <body>: its short-window step is a container
+  // query on its overlay, as tall as the window less the title bar while no toast asks for room, in rem.
+  const SHORT_QUERY = /^dialog \(height < ([\d.]+)rem\)$/;
   const modal = read('lib/components/Modal.svelte');
   const iconButton = read('lib/components/IconButton.svelte');
   const button = read('lib/components/Button.svelte');
@@ -253,7 +338,11 @@ describe('a dialog in a short window', () => {
     const zoomH = pad(zoom).top + Math.max(size(declared(body(iconButton, '.sm'), 'height')), slider) + pad(zoom).bottom + 2 * line(declared(zoom, 'border'));
     const hint = 2 * size('var(--font-xs)') * 1.5;
     const under = gap + zoomH + gap + hint;
-    const short = () => block(crop, SHORT);
+    const step = blocks(style(crop)).find((b) => SHORT_QUERY.test(b.query));
+    const short = () => step?.rules ?? '';
+    // The tallest window the step applies to with no toast asking for room, in px at the default scale:
+    // the overlay's edge plus the title bar above it, less a pixel.
+    const edgeWindow = () => (Number(SHORT_QUERY.exec(step?.query ?? '')?.[1]) + len('var(--titlebar-h)')) * 10 - 1;
     const side = (height: number) => {
       const value = declared(body(short(), '.stage'), 'width');
       const capped = /^min\(100%, (calc\(.+\))\)$/.exec(value)?.[1];
@@ -269,14 +358,18 @@ describe('a dialog in a short window', () => {
     });
 
     it(`under 750 px of height shrinks so that the square, the zoom row and the hint show whole, at ${FLOOR.height} px and at the step’s edge`, () => {
-      for (const height of [FLOOR.height, 749]) expect(side(height) + under, `${height} px`).toBeLessThanOrEqual(inside(height) + 1e-9);
+      for (const height of [FLOOR.height, edgeWindow()]) expect(side(height) + under, `${height} px`).toBeLessThanOrEqual(inside(height) + 1e-9);
       expect(side(FLOOR.height) * 10).toBeGreaterThanOrEqual(190);
     });
 
-    it('the step sits under the old floor (750 px), and changes only the square’s width', () => {
-      expect(Number(/max-height: (\d+)px/.exec(SHORT)?.[1])).toBeLessThan(750);
-      const inner = short().slice(short().indexOf('{') + 1);
-      expect([...inner.matchAll(/\n\s*([^\n{]+) \{/g)].map((m) => m[1])).toEqual(['.stage']);
+    it('the step sits under the old floor (750 px at the default scale, 75rem at any), on the overlay’s height, and changes only the square’s width', () => {
+      expect(step, 'the crop’s step').toBeDefined();
+      expect(edgeWindow()).toBe(749);
+      expect(declared(overlay, 'container')).toBe('dialog / size');
+      expect(declared(overlay, 'padding-top')).toBe('var(--titlebar-h)');
+      expect(declared(overlay, 'padding-bottom')).toBe('calc(var(--dialog-clear) - var(--dialog-edge))');
+      const inner = short();
+      expect([...inner.matchAll(/(?:^|\n)\s*([^\n{]+) \{/g)].map((m) => m[1])).toEqual(['.stage']);
       expect(body(short(), '.stage').trim()).toMatch(/^width: [^;]+;$/);
     });
   });

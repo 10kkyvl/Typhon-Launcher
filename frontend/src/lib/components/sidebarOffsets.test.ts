@@ -21,8 +21,8 @@ function declared(css: string, name: string): string {
 }
 
 function rule(source: string, selector: string, prop: string, media = false): string {
-  const scope = media ? (/@media \(max-width: 1140px\) \{([\s\S]*?)\n {2}\}/.exec(source)?.[1] ?? '') : source;
-  const body = new RegExp(`\\n\\s*${selector.replaceAll('.', '\\.')} \\{([^}]*)\\}`).exec(scope)?.[1] ?? '';
+  const scope = media ? (/@container window \(width <= 114rem\) \{([\s\S]*?)\n {2}\}/.exec(source)?.[1] ?? '') : source;
+  const body = new RegExp(`\\n\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(scope)?.[1] ?? '';
   return declared(body, prop);
 }
 
@@ -52,9 +52,9 @@ describe('offsets beside the sidebar island', () => {
     '--island-gap': declared(tokens, '--island-gap'),
     '--sidebar-rail-w': declared(shell, '--sidebar-rail-w'),
   };
-  const expanded = { ...base, '--sidebar-now': declared(appShell, '--sidebar-now') };
-  const collapsedNow = /@media \(max-width: 1140px\) \{[\s\S]*?--sidebar-now:\s*([^;]+);/.exec(appShell)?.[1] ?? '';
-  const collapsed = { ...base, '--sidebar-now': collapsedNow };
+  // The floating parts are the shell's later siblings: they read the island's own step.
+  const expanded = { ...base, '--sidebar-now': rule(appShell, '.shell ~ :global(*)', '--sidebar-now') };
+  const collapsed = { ...base, '--sidebar-now': rule(appShell, '.shell ~ :global(*)', '--sidebar-now', true) };
 
   // Distance from the window edge to the island's inner edge.
   const islandEdge = (vars: Record<string, string>, width: string) => rem(`calc(var(--island-gap) + ${width})`, vars);

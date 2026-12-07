@@ -101,6 +101,9 @@
     --toast-room: 0px;
     --dialog-edge: 4rem;
     --dialog-clear: max(var(--dialog-edge), var(--toast-room));
+    /* A dialog's own short-window step asks this box (the window less the title bar while no toast
+       asks for room), in rem, so it follows the interface scale: AvatarCropModal.svelte. */
+    container: dialog / size;
     position: fixed;
     inset: 0;
     z-index: var(--z-layer);

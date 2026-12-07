@@ -413,7 +413,7 @@
 
   /* The rail: the icon and the count stay; the name and its reading leave sight only, and stay the
      head's name (hidden as the shared .sr-only hides text). */
-  @media (max-width: 1140px) {
+  @container window (width <= 114rem) {
     .head {
       position: relative;
       justify-content: center;

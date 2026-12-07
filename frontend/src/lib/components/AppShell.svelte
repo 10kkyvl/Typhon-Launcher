@@ -226,7 +226,8 @@
     pointer-events: auto;
   }
 
-  /* As narrow as the smallest window the launcher allows (960 px, main.go) at the default scale. */
+  /* As narrow as the smallest window the launcher allows: 960 px at the default scale (main.go), and the
+     window's minimum follows the scale (stores/settings.ts), so the window is never narrower. */
   .shell {
     display: flex;
     height: calc(100vh - var(--titlebar-h));
@@ -238,7 +239,10 @@
     flex-direction: row-reverse;
   }
 
-  /* What the sidebar island takes from the window edge: its width and the gap outside it. */
+  /* What the sidebar island takes from the window edge: its width and the gap outside it. The shell's
+     floating parts (its later siblings: the toast corner, the chat, the update card) take it by the
+     island's own step, the window's width in rem (Sidebar.svelte). The root keeps the window's px step
+     it always had for the one reader outside the shell, Big Picture's update card. */
   :global(:root) {
     --sidebar-now: calc(var(--sidebar-w) + var(--island-gap));
   }
@@ -249,11 +253,25 @@
     }
   }
 
+  .shell ~ :global(*) {
+    --sidebar-now: calc(var(--sidebar-w) + var(--island-gap));
+  }
+
+  @container window (width <= 114rem) {
+    .shell ~ :global(*) {
+      --sidebar-now: calc(var(--sidebar-rail-w) + var(--island-gap));
+    }
+  }
+
+  /* The page column: a page's own steps are container queries on it, in rem, so they follow the
+     interface scale and the sidebar's width alike. At the default scale with the rail it is the window
+     less 72 px: the old 1100 px floor gave 102.8rem. */
   .main {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
+    container: page / inline-size;
   }
 
   .content {

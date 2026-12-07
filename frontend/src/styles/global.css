@@ -79,8 +79,12 @@ html.overlay-window body {
   background: transparent;
 }
 
+/* As large as the window: its steps (the sidebar's rail, a short window) are container queries on it,
+   in rem, so they move with the interface scale; a media query's rem would not. Big Picture queries
+   no `window`. */
 #app {
   height: 100%;
+  container: window / size;
 }
 
 img {
