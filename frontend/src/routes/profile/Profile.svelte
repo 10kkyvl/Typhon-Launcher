@@ -615,21 +615,16 @@
     min-width: 0;
   }
 
-  @media (max-width: 1000px) {
-    .workspace.editing {
-      flex-direction: column-reverse;
+  /* Under the old 1100 floor the bar's text would keep a sliver beside its three buttons: the text takes
+     the bar's whole line and the buttons follow under it, at the end. The panel stays beside the canvas. */
+  @media (max-width: 1099px) {
+    .topbar {
+      flex-wrap: wrap;
+      justify-content: flex-end;
     }
 
-    .workspace.editing .side {
-      position: static;
-      width: 100%;
-      max-height: none;
-      overflow: visible;
-      padding: 0;
-    }
-
-    .profile {
-      width: 100%;
+    .topbar-text {
+      flex-basis: 100%;
     }
   }
 </style>
