@@ -125,4 +125,15 @@ describe('the own profile from 960 px up to the old 1100 px floor', () => {
     const row = canvasAt(960) - 2 * canvasPad - 2 * barPadX - 2 * barEdge;
     expect(row).toBeCloseTo(43.4);
   });
+
+  it("lets the header's buttons wrap inside its row under its container step, never standing out of it", () => {
+    const rules = headerStep?.rules ?? '';
+    expect(declared(body(rules, '.head-actions'), 'flex-wrap')).toBe('wrap');
+    expect(declared(body(rules, '.head-actions'), 'max-width')).toBe('100%');
+    expect(declared(body(rules, '.right'), 'width')).toBe('100%');
+    expect(rules).not.toMatch(/display\s*:\s*none|visibility\s*:\s*hidden/);
+    // Wider than the step the row keeps its one line: nothing outside the step lets it wrap.
+    expect(declared(body(header, '.head-actions'), 'flex-shrink')).toBe('0');
+    expect(body(header, '.head-actions')).not.toMatch(/flex-wrap/);
+  });
 });

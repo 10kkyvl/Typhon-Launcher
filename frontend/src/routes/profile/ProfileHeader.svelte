@@ -571,5 +571,10 @@
       width: 100%;
       flex-wrap: wrap;
     }
+
+    .head-actions {
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
   }
 </style>
