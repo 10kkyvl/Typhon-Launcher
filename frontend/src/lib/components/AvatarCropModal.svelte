@@ -16,6 +16,7 @@
     cropRect,
     maxZoom,
     minZoom,
+    resizeView,
     zoomAround,
     type CropRect,
     type CropView,
@@ -99,6 +100,15 @@
 
   function view(): CropView {
     return { viewport, width: natural.width, height: natural.height, zoom, offsetX: offset.x, offsetY: offset.y };
+  }
+
+  // The square follows the window's height: the offset is rescaled with the size in the same step,
+  // so the framing and Save's crop stay what the player chose.
+  function resize(next: number) {
+    if (next === viewport) return;
+    const resized = resizeView(view(), next);
+    viewport = next;
+    offset = { x: resized.offsetX, y: resized.offsetY };
   }
 
   function onLoad() {
@@ -193,7 +203,7 @@
       class="stage"
       class:dragging
       bind:this={stage}
-      bind:clientWidth={viewport}
+      bind:clientWidth={null, resize}
       role="group"
       aria-label={msg('modals.avatarCropArea')}
       aria-describedby={failed ? keysId : `${hintId} ${keysId}`}

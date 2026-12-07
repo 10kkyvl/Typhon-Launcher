@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { msg } from '../i18n';
 import { AccountError, pickAvatar, uploadAvatar, type CurrentUser } from '../services/account';
 import { toasts } from '../stores/toasts';
@@ -27,17 +27,41 @@ const SRC = 'data:image/png;base64,AAAA';
 const VIEWPORT = 300;
 
 let app: HTMLDivElement;
+let width: MockInstance<() => number>;
+
+// Every observer made in this file, with what it watches: Svelte's size bindings share one observer
+// for the whole file, so the list is never cleared.
+const observers = new Set<{ callback: ResizeObserverCallback; targets: Set<Element>; observer: ResizeObserver }>();
+
+/** The window changes size and the crop area with it, as the browser reports it. */
+async function resize(element: Element, to: number) {
+  width.mockReturnValue(to);
+  for (const { callback, targets, observer } of observers) {
+    if (targets.has(element)) callback([{ target: element } as unknown as ResizeObserverEntry], observer);
+  }
+  await tick();
+}
 
 beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
+      private readonly watched = new Set<Element>();
+      constructor(callback: ResizeObserverCallback) {
+        observers.add({ callback, targets: this.watched, observer: this as unknown as ResizeObserver });
+      }
+      observe(target: Element) {
+        this.watched.add(target);
+      }
+      unobserve(target: Element) {
+        this.watched.delete(target);
+      }
+      disconnect() {
+        this.watched.clear();
+      }
     },
   );
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(VIEWPORT);
+  width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(VIEWPORT);
   app = document.createElement('div');
   app.id = 'app';
   document.body.append(app);
@@ -234,6 +258,45 @@ describe('AvatarCropModal on the kit', () => {
 
     expect(dialog.isConnected).toBe(false);
     expect(document.activeElement).toBe(elsewhere);
+  });
+});
+
+describe('AvatarCropModal when the window changes size', () => {
+  // Under 750 px of height the square follows the window: 292 px in a 1366 × 700 window, 370 px
+  // once the window is maximised.
+  const area = (dialog: HTMLElement) => within(dialog).getByRole('group', { name: msg('modals.avatarCropArea') });
+
+  it('keeps the picture centred when the square grows', async () => {
+    width.mockReturnValue(292);
+    const { dialog, onsave, keys } = openCrop();
+    await loaded(dialog);
+
+    await resize(area(dialog), 370);
+    await keys.click(button(dialog, msg('common.save')));
+
+    expect(vi.mocked(onsave).mock.calls).toEqual([['AAAA', { x: 100, y: 0, size: 400 }]]);
+  });
+
+  it('Save sends the crop the player framed, whatever the square measured since', async () => {
+    width.mockReturnValue(292);
+    const { dialog, onsave, keys } = openCrop();
+    const img = await loaded(dialog);
+    await keys.click(button(dialog, msg('modals.avatarCropZoomIn')));
+    area(dialog).focus();
+    await keys.keyboard('{ArrowLeft}{ArrowLeft}{ArrowUp}');
+    const save = button(dialog, msg('common.save'));
+    await keys.click(save);
+
+    await resize(area(dialog), 370);
+    expect(parseFloat(img.style.width)).toBeCloseTo(693.75);
+    await keys.click(save);
+    await resize(area(dialog), 292);
+    await keys.click(save);
+
+    const [framed, grown, back] = vi.mocked(onsave).mock.calls.map((call) => call[1]);
+    expect(framed).toEqual({ x: 175, y: 58, size: 320 });
+    expect(grown).toEqual(framed);
+    expect(back).toEqual(framed);
   });
 });
 

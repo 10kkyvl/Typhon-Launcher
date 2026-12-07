@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centerOffset, clampOffset, clampZoom, coverScale, cropRect, cropSource, zoomAround, type CropView } from './crop';
+import { centerOffset, clampOffset, clampZoom, coverScale, cropRect, cropSource, resizeView, zoomAround, type CropView } from './crop';
 
 function view(patch: Partial<CropView> = {}): CropView {
   return { viewport: 300, width: 600, height: 300, zoom: 1, offsetX: -150, offsetY: 0, ...patch };
@@ -121,5 +121,39 @@ describe('cropRect', () => {
     const rect = cropRect({ viewport: 300, width: 400, height: 400, zoom: 1, offsetX: -9999, offsetY: -9999 });
     expect(rect.x + rect.size).toBeLessThanOrEqual(400);
     expect(rect.y + rect.size).toBeLessThanOrEqual(400);
+  });
+});
+
+describe('resizeView', () => {
+  // The square follows the window's height: 292 px in a 700 px window, 370 px once it is maximised.
+  const framed = { viewport: 292, width: 600, height: 400, zoom: 1.5, offsetX: -120, offsetY: -95 };
+
+  it('keeps the framing when the square grows or shrinks', () => {
+    const before = cropSource(framed);
+    for (const size of [370, 200, 292]) {
+      const after = cropSource(resizeView(framed, size));
+      expect(after.sx).toBeCloseTo(before.sx, 9);
+      expect(after.sy).toBeCloseTo(before.sy, 9);
+      expect(after.size).toBeCloseTo(before.size, 9);
+    }
+  });
+
+  it('keeps a centred picture centred', () => {
+    const centred = { ...framed, zoom: 1, offsetX: centerOffset(438, 292), offsetY: 0 };
+    const grown = resizeView(centred, 370);
+    expect(grown).toEqual({ ...centred, viewport: 370, offsetX: centerOffset(555, 370), offsetY: 0 });
+  });
+
+  it('keeps the square covered', () => {
+    const atEdge = { ...framed, zoom: 1, offsetX: -146, offsetY: 0 };
+    const grown = resizeView(atEdge, 370);
+    expect(grown.offsetX).toBeCloseTo(-185, 9);
+    expect(clampOffset(grown.offsetX, 555, 370)).toBe(grown.offsetX);
+  });
+
+  it('takes the first size as it is, with nothing to rescale from', () => {
+    const first = resizeView({ ...framed, viewport: 0, offsetX: 0, offsetY: 0 }, 292);
+    expect(first).toEqual({ ...framed, viewport: 292, offsetX: 0, offsetY: 0 });
+    expect(resizeView({ ...framed, width: 0 }, 370)).toEqual({ ...framed, width: 0, viewport: 370 });
   });
 });
