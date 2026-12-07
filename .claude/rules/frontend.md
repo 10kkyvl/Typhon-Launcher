@@ -8,7 +8,9 @@ paths:
 - Layers: `lib/services/*` wrap bindings behind the `inWails` guard (reads return an empty value,
   writes throw; one policy per file); `lib/stores/*` subscribe to events and hold state; components
   and `routes/` never import `bindings/` directly.
-- Store init: `Events.On(...)` first, then `await list()`; every `init*` returns a disposer.
+- Store init: `Events.On(...)` first, then `await list()`. A new `init*` returns a disposer; many older
+  stores that `App.svelte` starts once through `afterHandoff` return nothing (`initDownloads`,
+  `initSources`, `initLan`, ...). Do not copy that.
 - Event names and payloads go through constants and types, not `'x:y'` literals or an unchecked
   `event.data as X`. A new event: Go constant → `RegisterEvent` → TS constant and type → subscription.
 - Errors from Go arrive as `typhon:<code>`; the text comes from the domain i18n table. Parsing
