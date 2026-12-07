@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as geometry from '../../lib/testing/shellGeometry';
 
 /**
  * The game page in the smallest window the launcher allows (960 × 600 CSS px, main.go). Below 1140 px
@@ -135,7 +136,7 @@ describe('the game page at the smallest window', () => {
   });
 
   describe('across', () => {
-    const narrow = () => block(details, '(max-width: 1400px)');
+    const narrow = () => block(details, 'page (width <= 116rem)');
 
     it('drops the side column’s fixed 30rem track at 1400 px and below, so at 960 px the page is one column', () => {
       expect(declared(body(details, '.body'), 'grid-template-columns')).toBe('minmax(0, 1fr) 30rem');
@@ -247,5 +248,23 @@ describe('the game page at the smallest window', () => {
         expect(foot, `Play's foot ${foot.toFixed(1)}rem`).toBeLessThanOrEqual(visible(FLOOR.height));
       });
     }
+  });
+});
+
+// The 1400 px step is a container query on the page column (AppShell.svelte), in rem: at the default
+// scale it switches at 1400 / 1401 px with the full sidebar, as the window query did, and covers every
+// window with the rail, whose page is never wider than 106.8rem; at other scales it follows them.
+describe('the 1400 px step, on the page column', () => {
+  const STEP = 'page (width <= 116rem)';
+  it.each(['routes/game/GameDetails.svelte', 'routes/game/GameShots.svelte'])('%s takes it there and holds no window query in its place', (path) => {
+    const steps = geometry.blocks(geometry.style(geometry.read(path)));
+    expect(steps.map((b) => b.query)).toContain(STEP);
+    expect(steps.filter((b) => b.at === 'media' && /max-width: 1400px/.test(b.query))).toEqual([]);
+  });
+
+  it('switches where the window query did at the default scale, with either sidebar', () => {
+    expect(geometry.widestWindow(STEP, 1, false)).toBe(1400);
+    expect(geometry.widestWindow(STEP, 1, true)).toBeGreaterThanOrEqual(1140);
+    expect(geometry.pageStepApplies(STEP, geometry.pageAt(1401))).toBe(false);
   });
 });

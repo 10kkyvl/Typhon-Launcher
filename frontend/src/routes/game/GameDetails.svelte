@@ -552,7 +552,9 @@
     gap: var(--space-8);
   }
 
-  @media (max-width: 1400px) {
+  /* On a page of 116rem and less (the side column goes under the body): 1400 px and less at the default scale, by the page
+     column (AppShell.svelte), so it follows the interface scale. */
+  @container page (width <= 116rem) {
     .body {
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-8);
