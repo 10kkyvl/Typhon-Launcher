@@ -5,10 +5,12 @@ import { TOAST_GAP_REM, TOAST_MIN_WIDTH_REM, toastSpot, type ToastSpot } from '.
 // Boxes as [left, top, right, bottom], the way they are read off a screenshot.
 const box = (left: number, top: number, right: number, bottom: number): Rect => ({ left, top, width: right - left, height: bottom - top });
 
-// The smallest window the launcher allows, 1100 × 750 with a 10px rem: the title bar is 40 high, the
-// stack's column ends 24 from the right and from the bottom. The column is as wide as the stack in it.
+// A 1100 × 750 window with a 10px rem, where the cases below were measured: the title bar is 40 high,
+// the stack's column ends 24 from the right and from the bottom. The column is as wide as the stack in
+// it. The smallest window the launcher allows is 960 × 600 (main.go): FLOOR.
 const REM = 10;
 const WINDOW = { width: 1100, height: 750 };
+const FLOOR = { width: 960, height: 600 };
 const column = (stack: Size, window = WINDOW): Rect => box(window.width - 24 - stack.width, 48, window.width - 24, window.height - 24);
 const space = (window = WINDOW) => ({ minWidth: TOAST_MIN_WIDTH_REM * REM, gap: TOAST_GAP_REM * REM, floor: window.height, reserved: false });
 
@@ -118,7 +120,7 @@ describe('a dialog that takes both corners', () => {
   });
 });
 
-describe('every dialog width at the smallest window', () => {
+describe('every dialog width at 1100 × 750', () => {
   it.each([
     [46, 'one plain toast', BOTTOM],
     [46, 'one wrapped toast with an action', gutter(288)],
@@ -138,8 +140,46 @@ describe('every dialog width at the smallest window', () => {
   ] as const)('a tall %irem dialog with %s', (rem, stack, expected) => {
     expect(spot(tall(rem), STACKS[stack])).toEqual(expected);
   });
+});
 
-  const windows = [WINDOW, { width: 1280, height: 800 }, { width: 1920, height: 1080 }];
+describe('every dialog width at the smallest window, 960 × 600', () => {
+  // No corner is clear of a tall dialog and the gutter beside the narrowest one (46 rem) is 218, short
+  // of a toast: the dialog is asked for room. Two toasts leave it 337 of its 480 (80 to 417).
+  it.each([
+    [46, 'one plain toast', room(76)],
+    [46, 'one wrapped toast with an action', room(131)],
+    [46, 'two toasts', room(183)],
+    [52, 'one plain toast', room(76)],
+    [52, 'one wrapped toast with an action', room(131)],
+    [52, 'two toasts', room(183)],
+    [64, 'one plain toast', room(76)],
+    [64, 'one wrapped toast with an action', room(131)],
+    [64, 'two toasts', room(183)],
+    [86, 'one plain toast', room(76)],
+    [86, 'one wrapped toast with an action', room(131)],
+    [86, 'two toasts', room(183)],
+    [104, 'one plain toast', room(76)],
+    [104, 'one wrapped toast with an action', room(131)],
+    [104, 'two toasts', room(183)],
+  ] as const)('a tall %irem dialog with %s', (rem, stack, expected) => {
+    expect(spot(tall(rem, FLOOR), STACKS[stack], FLOOR)).toEqual(expected);
+  });
+
+  it('a small dialog in the middle leaves one toast its corner; two are taller and ask it for room', () => {
+    expect(spot(box(260, 170, 700, 470), PLAIN, FLOOR)).toEqual(BOTTOM);
+    expect(spot(box(260, 170, 700, 470), TWO, FLOOR)).toEqual(room(183));
+  });
+
+  it('the gutter beside the narrowest tall dialog', () => {
+    const panel = tall(46, FLOOR);
+    expect(FLOOR.width - 24 - (panel.left + panel.width) - TOAST_GAP_REM * REM).toBe(218);
+    expect(218).toBeLessThan(TOAST_MIN_WIDTH_REM * REM);
+    expect(outcome(panel, TWO, FLOOR).rest).toEqual(box(250, 80, 710, 417));
+  });
+});
+
+describe('every dialog width in every window from the smallest up', () => {
+  const windows = [FLOOR, WINDOW, { width: 1280, height: 800 }, { width: 1920, height: 1080 }];
   const cases = windows.flatMap((window) =>
     [46, 52, 56, 64, 86, 104].flatMap((rem) => Object.entries(STACKS).map(([name, stack]) => ({ window, rem, name, stack }))),
   );
