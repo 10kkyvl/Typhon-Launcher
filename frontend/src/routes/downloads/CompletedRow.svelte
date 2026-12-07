@@ -15,7 +15,7 @@
   import { canRetryInstall, installErrorText, needsInteractiveInstall } from '../../lib/install/installErrors';
   import { installIndeterminate } from '../../lib/install/progress';
   import { canPlay } from '../../lib/library/launch';
-  import { libraryErrorText } from '../../lib/library/errors';
+  import { lateErrorText } from '../../lib/library/errors';
   import { gamePageId, type Download } from '../../lib/services/downloads';
   import { retryInstall, type Installation } from '../../lib/services/install';
   import { launchesInFlight, playGame } from '../../lib/services/library';
@@ -146,7 +146,7 @@
     try {
       await playGame(target.id);
     } catch (err) {
-      toast(libraryErrorText(err, $t('games.errorPlayFailed')), 'danger');
+      toast(lateErrorText(err, $t('games.errorPlayFailedFor', { title: target.title })), 'danger');
     } finally {
       pressed = null;
     }

@@ -28,9 +28,12 @@ const callers = Object.entries(sources).filter(([path, source]) => composes(path
 const keysPassedTo = (call: RegExp) =>
   [...new Set(callers.flatMap(([, source]) => [...source.matchAll(call)].flatMap((found) => [...found[1].matchAll(/'([\w.]+)'/g)].map((key) => key[1]))))].sort();
 const actions = [
-  ...new Set([...keysPassedTo(/\b(?:actionErrorText|errorText)\(\s*[\w.$]+\s*,\s*msg\(([^)]*)\)/g), ...keysPassedTo(/\bcomposed\(\s*msg\(([^)]*)\)/g)]),
+  ...new Set([
+    ...keysPassedTo(/\b(?:actionErrorText|errorText)\(\s*[\w.$]+\s*,\s*(?:msg|\$t)\(([^)]*)\)/g),
+    ...keysPassedTo(/\bcomposed\(\s*(?:msg|\$t)\(([^)]*)\)/g),
+  ]),
 ].sort();
-const lateActions = keysPassedTo(/\blateErrorText\(\s*[\w.$]+\s*,\s*msg\(([^)]*)\)/g);
+const lateActions = keysPassedTo(/\blateErrorText\(\s*[\w.$]+\s*,\s*(?:msg|\$t)\(([^)]*)\)/g);
 
 const words: Record<string, string> = { ...errLibrary, ...errEmulators };
 const clauses = Object.keys(words).filter(isClauseCode);
@@ -57,7 +60,7 @@ describe('actionErrorText over every clause code and every action its callers pa
     expect(composes('../components/X.svelte', "import { libraryErrorText } from '../library/errors';")).toBe(false);
   });
 
-  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen', () => {
+  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
       '../components/AddImageModal.svelte',
       '../components/BiosNeededModal.svelte',
@@ -68,6 +71,7 @@ describe('actionErrorText over every clause code and every action its callers pa
       '../game/compatSwitch.svelte.ts',
       '../../routes/catalog/CatalogResults.svelte',
       '../../routes/catalog/catalogPageData.svelte.ts',
+      '../../routes/downloads/CompletedRow.svelte',
       '../../routes/game/GameActions.svelte',
       '../../routes/game/gamePageData.svelte.ts',
       '../../routes/installed/InstalledAddGame.svelte',

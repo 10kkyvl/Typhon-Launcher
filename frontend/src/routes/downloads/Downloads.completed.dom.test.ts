@@ -23,7 +23,7 @@ vi.mock('../../lib/services/library', async (actual) => ({
 }));
 
 import { libraryGames, runningGames } from '../../lib/stores/library';
-import { locale } from '../../lib/i18n';
+import { locale, msg } from '../../lib/i18n';
 import { installErrorText } from '../../lib/install/installErrors';
 import { removeDownload, type Download } from '../../lib/services/downloads';
 import { retryInstall, type Installation } from '../../lib/services/install';
@@ -378,8 +378,25 @@ describe('completed downloads: each state of a row', () => {
 
     await view.user.keyboard('{Enter}');
 
-    await waitFor(() => expect(get(toasts).map((t) => [t.kind, t.message])).toEqual([['danger', 'Failed to launch the game']]));
+    await waitFor(() => expect(get(toasts).map((t) => [t.kind, t.message])).toEqual([['danger', msg('games.errorPlayFailedFor', { title: 'Game One' })]]));
     expect(document.activeElement).toBe(play);
+  });
+
+  // The launch can answer after the screen was left: the toast names the game, then the code's reason.
+  it.each(['ru', 'en'] as const)('%s: a Play refused with a reason says which game could not be launched, then why', async (lang) => {
+    locale.set(lang);
+    vi.mocked(playGame).mockRejectedValueOnce(new Error('typhon:library.executable_missing: no such file'));
+    libraryGames.set([libraryGame()]);
+    const view = show([download()], [installation({ status: 'completed' })]);
+
+    await view.user.click(within(row('Game One')).getByRole('button', { name: msg('downloads.done.playNamed', { name: 'Game One' }) }));
+
+    const action = msg('games.errorPlayFailedFor', { title: 'Game One' });
+    const reason = msg('library.executable_missing');
+    const said = lang === 'ru'
+      ? msg('common.failedReason', { action, reason })
+      : msg('common.failedReasonSentence', { action, reason });
+    await waitFor(() => expect(get(toasts).map((t) => [t.kind, t.message])).toEqual([['danger', said]]));
   });
 
   it('Play pressed twice launches once, busy and focused while the launch runs', async () => {
