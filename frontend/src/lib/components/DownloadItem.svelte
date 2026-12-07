@@ -458,7 +458,9 @@
     min-width: 0;
   }
 
-  @media (max-width: 1100px) {
+  /* The graph goes under the panel on a page no wider than the old 1100 px floor gave (102.8rem,
+     AppShell.svelte): the window's 1100 px at the default scale with the rail. */
+  @container page (width <= 102.8rem) {
     .item {
       grid-template-columns: 9.6rem minmax(0, 1fr);
     }

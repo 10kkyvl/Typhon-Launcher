@@ -66,12 +66,13 @@
     gap: var(--space-2) var(--space-3);
   }
 
-  /* Under the old 1100 floor the controls beside the title left the summary a column a few words wide:
-     they ask for the whole window, the header's actions hold them to the line (max-width: 100%), so they
-     take a line of their own under the title, at its end. */
-  @media (max-width: 1099px) {
+  /* On a page narrower than the old 1100 px floor gave (102.8rem, AppShell.svelte) the controls beside
+     the title left the summary a column a few words wide: they ask for the whole page column (100cqi,
+     always wider than the header's line, which is that column less its insets), the header's actions
+     hold them to the line (max-width: 100%), so they take a line of their own under the title, at its end. */
+  @container page (width < 102.8rem) {
     .controls {
-      width: 100vw;
+      width: 100cqi;
       max-width: 100%;
     }
   }

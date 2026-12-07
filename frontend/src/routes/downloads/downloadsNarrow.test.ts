@@ -1,60 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { en } from '../../lib/i18n/catalog/en';
 import { ru, type MessageKey } from '../../lib/i18n/catalog/ru';
+import { blocks, body, declared, LEAST_WINDOWS, pageAt, pageStepApplies, read, rem, style, under, widestWindow } from '../../lib/testing/shellGeometry';
 
 /**
- * The Downloads screen in a window from 960 px up to the old 1100 px floor. Under the step the
- * header's controls take a line of their own under the title and its summary, at its end, and a part of
- * the summary (a count, the speeds) never breaks inside: "56.0" stays with "MB/s". The panel of a
- * download under way keeps its narrow form (graph under the panel) and the rows keep their title room
- * at 960. Widths are read from the styles, in rem at the default interface scale (1rem = 10px);
- * windows in px. A button's width is estimated from its longest label in ru and en at 0.6em a letter,
+ * The Downloads screen on a page narrower than the old 1100 px floor gave: the least window at every
+ * interface scale, up to 1099 px at the default scale with the rail and up to 1267 px with the full
+ * sidebar. Under the step the header's controls take a line of their own under the title and its
+ * summary, at its end, and a part of the summary (a count, the speeds) never breaks inside: "56.0" stays
+ * with "MB/s". The panel of a download under way keeps its narrow form (graph under the panel) and the
+ * rows keep their title room. The steps are container queries on the page column (AppShell.svelte), in
+ * rem: widths are read from the styles in rem and the page's width comes from shellGeometry.ts.
+ * A button's width is an estimate, not a measurement: its longest label in ru and en at 0.6em a letter,
  * above the average of the interface font. jsdom lays nothing out: this is a tripwire, the frame is for
  * a browser.
  */
 
-type Fs = { readFileSync(path: URL, encoding: 'utf8'): string };
-const fs = (globalThis as unknown as { process: { getBuiltinModule(id: 'node:fs'): Fs } }).process.getBuiltinModule('node:fs');
-const SRC = new URL('../../', import.meta.url);
-const read = (path: string) => fs.readFileSync(new URL(path, SRC), 'utf8');
-const style = (source: string) => (/<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
-
-function declared(css: string, name: string): string {
-  const value = new RegExp(`(?:^|[;{\\s])${name}\\s*:\\s*([^;]+);`).exec(css)?.[1];
-  expect(value, name).toBeTypeOf('string');
-  return (value as string).trim();
-}
-
-function body(css: string, selector: string): string {
-  const rule = new RegExp(`(?:^|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css)?.[1];
-  expect(rule, selector).toBeTypeOf('string');
-  return rule as string;
-}
-
-// rem of a length made of rem, px (10px to the rem), var() references and calc() with + - *.
-function rem(expr: string, vars: Record<string, string>): number {
-  const js = expr
-    .replace(/var\((--[\w-]+)\)/g, (_, name: string) => {
-      expect(vars[name], name).toBeTypeOf('string');
-      return `(${rem(vars[name], vars)})`;
-    })
-    .replace(/calc\(/g, '(')
-    .replace(/(\d*\.?\d+)rem/g, '$1')
-    .replace(/(\d*\.?\d+)px/g, '($1 / 10)');
-  expect(js).toMatch(/^[\d.\s()+\-*/]+$/);
-  return Function(`return ${js}`)() as number;
-}
-
-/** Every `@media` and `@container` block of a stylesheet: its query and its rules. */
-function blocks(css: string): { query: string; rules: string }[] {
-  return [...css.matchAll(/@(?:media|container)([^{]*)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map(([, query, rules]) => ({
-    query: query.trim(),
-    rules,
-  }));
-}
-
 const sizeQueries = (css: string) => blocks(css).filter((b) => /width|height/.test(b.query)).map((b) => b.query);
-const under = (css: string, query: string) => blocks(css).find((b) => b.query === query)?.rules ?? '';
 
 function letters(key: MessageKey): number {
   return Math.max(
@@ -65,11 +27,10 @@ function letters(key: MessageKey): number {
   );
 }
 
-describe('the Downloads screen from 960 px up to the old 1100 px floor', () => {
+describe('the Downloads screen on a page narrower than the old 1100 px floor gave', () => {
   const tokens = read('styles/tokens.css');
   const shell = read('styles/shell.css');
   const global = read('styles/global.css');
-  const appShell = read('lib/components/AppShell.svelte');
   const pageHeader = style(read('lib/components/PageHeader.svelte'));
   const button = style(read('lib/components/Button.svelte'));
   const iconButton = style(read('lib/components/IconButton.svelte'));
@@ -88,13 +49,18 @@ describe('the Downloads screen from 960 px up to the old 1100 px floor', () => {
   for (const name of ['--sidebar-rail-w', '--control-border-w']) vars[name] = declared(shell, name);
   const len = (expr: string) => rem(expr, vars);
 
-  const railNow = len(/@media \(max-width: 1140px\) \{[\s\S]*?--sidebar-now:\s*([^;]+);/.exec(appShell)?.[1] ?? '');
   const scrollbar = len(declared(body(global, '::-webkit-scrollbar'), 'width'));
-  // The page's inner width in a window of `px`: the window less the rail and its gap, the page's
-  // scrollbar and its insets.
-  const inner = (px: number) => px / 10 - railNow - scrollbar - 2 * len('var(--page-x)');
-  const STEP = '(max-width: 1099px)';
-  const WINDOWS = [960, 1099];
+  // The page's inner width in a window `px` wide at `scale`: the page column less the page's scrollbar
+  // and its insets, in rem.
+  const inner = (px: number, scale = 1) => pageAt(px, scale) - scrollbar - 2 * len('var(--page-x)');
+  const STEP = 'page (width < 102.8rem)';
+  const PANEL_STEP = 'page (width <= 102.8rem)';
+  // The windows the step covers: the least at every scale, the old floor’s edge with the rail, the
+  // full sidebar from the rail’s edge up to its page at the old floor’s width.
+  const WINDOWS: { px: number; scale: number }[] = [...LEAST_WINDOWS, { px: 1099, scale: 1 }, { px: 1141, scale: 1 }, { px: 1267, scale: 1 }];
+  const at = (w: { px: number; scale: number }) => `${w.px}px at ${w.scale}`;
+  // Every rem check below holds on the narrowest page the step covers.
+  const narrowest = Math.min(...WINDOWS.map((w) => inner(w.px, w.scale)));
 
   // A small button of the kit: padding, stroke, an icon and its gap when it has one, and its label.
   const small = body(button, '.sm');
@@ -107,12 +73,22 @@ describe('the Downloads screen from 960 px up to the old 1100 px floor', () => {
   const smallIcon = len(declared(body(iconButton, '.sm'), 'width'));
 
   it('reads a sane geometry', () => {
-    expect(railNow).toBeCloseTo(7.2);
     expect(scrollbar).toBe(1);
     expect(inner(960)).toBeCloseTo(81.4);
     expect(inner(1099)).toBeCloseTo(95.3);
+    expect(inner(1141)).toBeCloseTo(82.7);
+    expect(narrowest).toBeCloseTo(81.4);
     expect(smallIcon).toBe(3.2);
     expect(smallButton('downloads.queue.toTop', 1.4)).toBeCloseTo(2.4 + 0.2 + 2.2 + 8 * 0.78);
+  });
+
+  it('switches where the window step did at the default scale with the rail (1099 / 1100 px), and over the full sidebar’s band up to 1267 px', () => {
+    expect(widestWindow(STEP, 1, true)).toBe(1099);
+    expect(widestWindow(STEP, 1, false)).toBe(1267);
+    for (const w of WINDOWS) expect(pageStepApplies(STEP, pageAt(w.px, w.scale)), at(w)).toBe(true);
+    for (const px of [1100, 1140, 1268, 1440]) expect(pageStepApplies(STEP, pageAt(px)), `${px}px`).toBe(false);
+    // At the other scales it follows them: 1099 px × the scale with the rail.
+    expect([0.9, 1.1, 1.25].map((scale) => widestWindow(STEP, scale, true))).toEqual([989, 1209, 1374]);
   });
 
   describe('the header', () => {
@@ -121,12 +97,12 @@ describe('the Downloads screen from 960 px up to the old 1100 px floor', () => {
     const columnGap = len(declared(body(pageHeader, '.page-header'), 'gap').split(/\s+/)[1]);
     const narrow = under(actions, STEP);
 
-    it('holds one width step in the controls and in the summary, under the old floor, and none by height', () => {
+    it('holds one width step in the controls and in the summary, on the page column, and none by height', () => {
       expect(sizeQueries(actions)).toEqual([STEP]);
       expect(sizeQueries(summary)).toEqual([STEP]);
     });
 
-    it('keeps the controls beside the title from 1100 px up: their base rule sets no width', () => {
+    it('keeps the controls beside the title on a wider page: their base rule sets no width', () => {
       const base = body(actions, '.controls');
       expect(base).not.toMatch(/(?:^|[\s;])(?:min-|max-)?width\s*:/);
       expect(declared(base, 'justify-content')).toBe('flex-end');
@@ -134,22 +110,27 @@ describe('the Downloads screen from 960 px up to the old 1100 px floor', () => {
     });
 
     // The header's row breaks when the title's basis, the gap and the actions' hypothetical width pass
-    // the line. Under the step the controls ask for the whole window (100vw), the header's actions
+    // the line. Under the step the controls ask for the whole page column (100cqi: the column is the
+    // nearest inline-size container, nothing between it and the header is one), the header's actions
     // hold them to the line (max-width: 100%), so the title and the controls never share a line.
-    it('asks for the whole line under the step, held to it, so the controls go under the title', () => {
-      expect(declared(body(narrow, '.controls'), 'width')).toBe('100vw');
+    it('asks for the whole page column under the step, held to the line, so the controls go under the title', () => {
+      expect(declared(body(narrow, '.controls'), 'width')).toBe('100cqi');
       expect(declared(body(narrow, '.controls'), 'max-width')).toBe('100%');
       expect(declared(body(pageHeader, '.actions'), 'max-width')).toBe('100%');
       expect(declared(body(pageHeader, '.page-header'), 'flex-wrap')).toBe('wrap');
       expect(declared(text, 'min-width')).toBe('0');
-      for (const px of WINDOWS) {
-        const asked = Math.min(px / 10, inner(px));
-        expect(asked, `${px}px`).toBeCloseTo(inner(px));
-        expect(textBasis + columnGap + asked, `${px}px`).toBeGreaterThan(inner(px));
+      // Page.svelte's bleed is a container, but the header is not inside it: its .content counts.
+      expect(body(style(read('lib/components/Page.svelte')), '.content')).not.toMatch(/container/);
+      expect(body(style(read('lib/components/AppShell.svelte')), '.content')).not.toMatch(/container/);
+      for (const path of ['lib/components/PageHeader.svelte', 'routes/downloads/Downloads.svelte']) expect(style(read(path)), path).not.toMatch(/container/);
+      for (const w of WINDOWS) {
+        const asked = pageAt(w.px, w.scale);
+        expect(asked, at(w)).toBeGreaterThan(inner(w.px, w.scale));
+        expect(textBasis + columnGap + Math.min(asked, inner(w.px, w.scale)), at(w)).toBeGreaterThan(inner(w.px, w.scale));
       }
     });
 
-    it('fits the controls on their own line at 960 px: the limit, the concurrency, settings and add', () => {
+    it('fits the controls on their own line on the narrowest page, by an estimate: the limit, the concurrency, settings and add', () => {
       const medium = (key: MessageKey, icons: number[]) =>
         2 * len(declared(body(button, '.btn'), 'padding').split(/\s+/)[1]) +
         2 * len('var(--control-border-w)') +
@@ -162,45 +143,53 @@ describe('the Downloads screen from 960 px up to the old 1100 px floor', () => {
       const add = medium('transfers.downloadsAddAction', [1.5]);
       const gap = len(declared(body(actions, '.controls'), 'gap').split(/\s+/)[1]);
       const line = limit + concurrency + len('var(--control-md)') + add + 3 * gap;
-      expect(line, `${line.toFixed(1)}rem in ${inner(960).toFixed(1)}rem`).toBeLessThanOrEqual(inner(960));
+      expect(line, `${line.toFixed(1)}rem in ${narrowest.toFixed(1)}rem`).toBeLessThanOrEqual(narrowest);
     });
 
     it('keeps each part of the summary whole under the step, and nothing else of it', () => {
       expect(summarySource).toMatch(/<span class="part">\s*<Reading text=\{part\} \/>\s*<\/span>/);
-      expect(declared(body(under(summary, STEP), '.part'), 'white-space')).toBe('nowrap');
-      expect(summary.replace(/@media[\s\S]*$/, '')).not.toMatch(/white-space/);
+      // The step holds one rule, `.part { white-space: nowrap }`, and nothing outside it sets white-space.
+      const rules = [...under(summary, STEP).matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ selector: m[1].trim(), decls: m[2].trim() }));
+      expect(rules).toEqual([{ selector: '.part', decls: 'white-space: nowrap;' }]);
+      expect(summary.replace(/@container[\s\S]*$/, '')).not.toMatch(/white-space/);
+      expect(summary.slice(summary.indexOf('@container'))).toMatch(/^@container [^{]+\{[^{}]*\{[^}]*\}\s*\}\s*$/);
     });
   });
 
   describe('the panel of a download under way (DownloadItem, mounted only by this screen)', () => {
     const base = body(panel, '.item');
-    const narrow = under(panel, '(max-width: 1100px)');
+    const narrow = under(panel, PANEL_STEP);
     const pad = len(declared(base, 'padding'));
     const edge = len(/^(\S+) solid/.exec(declared(base, 'border'))?.[1] ?? 'none');
     const gap = len(declared(base, 'gap'));
-    const box = (px: number) => inner(px) - 2 * edge - 2 * pad;
+    const box = (w: { px: number; scale: number }) => inner(w.px, w.scale) - 2 * edge - 2 * pad;
+    const narrowBox = narrowest - 2 * edge - 2 * pad;
 
-    it('keeps its one window step at the old floor itself and none by height', () => {
-      expect(sizeQueries(panel)).toEqual(['(max-width: 1100px)']);
+    it('keeps its one step at the old floor itself (1100 px at the default scale with the rail, 1268 px with the full sidebar) and none by height', () => {
+      expect(sizeQueries(panel)).toEqual([PANEL_STEP]);
+      expect(widestWindow(PANEL_STEP, 1, true)).toBe(1100);
+      expect(widestWindow(PANEL_STEP, 1, false)).toBe(1268);
+      expect(pageStepApplies(PANEL_STEP, pageAt(1101))).toBe(false);
     });
 
-    it('puts the graph under the panel in a narrow window and leaves the text column room', () => {
+    it('puts the graph under the panel on a narrow page and leaves the text column room', () => {
       const tracks = declared(body(narrow, '.item'), 'grid-template-columns').split(/\s+(?![^(]*\))/);
       expect(tracks).toHaveLength(2);
       const [cover, main] = tracks;
       expect(main).toBe('minmax(0, 1fr)');
       expect(declared(body(narrow, '.graph'), 'grid-column')).toBe('1 / -1');
-      for (const px of WINDOWS) {
-        const text = box(px) - len(cover) - gap;
-        expect(text, `${px}px`).toBeGreaterThanOrEqual(60);
+      for (const w of [...WINDOWS, { px: 1100, scale: 1 }, { px: 1268, scale: 1 }]) {
+        expect(pageStepApplies(PANEL_STEP, pageAt(w.px, w.scale)), at(w)).toBe(true);
+        const text = box(w) - len(cover) - gap;
+        expect(text, at(w)).toBeGreaterThanOrEqual(60);
       }
-      expect(box(960)).toBeCloseTo(77.2);
+      expect(narrowBox).toBeCloseTo(77.2);
     });
 
-    it('leaves the graph a plot beside its gutter at 960 px', () => {
+    it('leaves the graph a plot beside its gutter on the narrowest page', () => {
       const gutter = len(/var\(--graph-gutter, ([^)]+)\)/.exec(declared(body(speedGraph, '.frame'), 'grid-template-columns'))?.[1] ?? '');
       expect(gutter).toBe(6.4);
-      expect(box(960) - gutter).toBeGreaterThanOrEqual(60);
+      expect(narrowBox - gutter).toBeGreaterThanOrEqual(60);
       expect(sizeQueries(speedGraph)).toEqual([]);
     });
 
@@ -217,7 +206,7 @@ describe('the Downloads screen from 960 px up to the old 1100 px floor', () => {
     });
   });
 
-  // Each row keeps its title, cover and actions on one line at 960 px: the actions at their widest
+  // Each row keeps its title, cover and actions on one line on the narrowest page: the actions at their widest
   // (both languages, every button a row can show at once) still leave the title 30rem, about 35
   // letters of a row title a line. The rules these files keep below 960 px never apply.
   describe('the rows', () => {
@@ -231,7 +220,7 @@ describe('the Downloads screen from 960 px up to the old 1100 px floor', () => {
       const grip = len(declared(body(queueRow, '.grip,\n  .grip-space'), 'width'));
       const buttons =
         smallButton('transfers.downloadNow', 1.4) + smallButton('downloads.queue.toTop', 1.4) + 2 * smallIcon + 3 * len(declared(body(queueRow, '.actions'), 'gap'));
-      const title = inner(960) - 2 * padX - grip - 3.6 - 3 * gap - buttons;
+      const title = narrowest - 2 * padX - grip - 3.6 - 3 * gap - buttons;
       expect(title, `${title.toFixed(1)}rem`).toBeGreaterThanOrEqual(TITLE_ROOM);
       expect(body(queueRow, '.actions')).not.toMatch(/width/);
       expect(sizeQueries(queueRow)).toEqual(['(max-width: 760px)']);
@@ -252,7 +241,7 @@ describe('the Downloads screen from 960 px up to the old 1100 px floor', () => {
         'downloads.done.running',
       ];
       const lead = Math.max(...leads.map((key) => smallButton(key)));
-      const title = inner(960) - 2 * padX - len(cover) - 2 * gap - lead - smallIcon - len(declared(body(completedRow, '.actions'), 'gap'));
+      const title = narrowest - 2 * padX - len(cover) - 2 * gap - lead - smallIcon - len(declared(body(completedRow, '.actions'), 'gap'));
       expect(title, `${title.toFixed(1)}rem`).toBeGreaterThanOrEqual(TITLE_ROOM);
       expect(body(completedRow, '.actions')).not.toMatch(/width/);
       expect(sizeQueries(completedRow)).toEqual(['(max-width: 560px)']);
@@ -266,7 +255,7 @@ describe('the Downloads screen from 960 px up to the old 1100 px floor', () => {
       const thumb = len(declared(body(failedList, '.thumb'), 'width'));
       const buttons =
         smallButton('common.retry', 1.4) + smallButton('downloads.queue.details') + smallIcon + 2 * len(declared(body(failedList, '.row-actions'), 'gap'));
-      const title = inner(960) - 2 * edge - 2 * padX - thumb - 2 * gap - buttons;
+      const title = narrowest - 2 * edge - 2 * padX - thumb - 2 * gap - buttons;
       expect(title, `${title.toFixed(1)}rem`).toBeGreaterThanOrEqual(TITLE_ROOM);
       expect(body(failedList, '.row-actions')).not.toMatch(/width/);
       expect(sizeQueries(failedList)).toEqual([]);

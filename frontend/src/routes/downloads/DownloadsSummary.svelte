@@ -44,8 +44,9 @@
     color: var(--text-2);
   }
 
-  /* Under the old 1100 floor the summary may wrap: it does between its parts, never inside a value. */
-  @media (max-width: 1099px) {
+  /* On a page narrower than the old 1100 px floor gave the summary may wrap: it does between its parts,
+     never inside a value. */
+  @container page (width < 102.8rem) {
     .part {
       white-space: nowrap;
     }
