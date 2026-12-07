@@ -620,3 +620,20 @@ describe('InstallModal: late answers name what they are for', () => {
     expect(get(toasts).map((t) => [t.message, t.kind])).toEqual([[msg('modals.installDownloadDataDeletedFor', { title: 'Hades' }), 'success']]);
   });
 });
+
+describe('InstallModal: while the download is being read', () => {
+  it('gives the focus to Cancel, and the same button keeps it once the plan is drawn', async () => {
+    let answer: (plan: PlanInfo) => void = () => {};
+    vi.mocked(inspectDownload).mockImplementation(() => new Promise<PlanInfo>((resolve) => (answer = resolve)));
+    const { dialog } = openDialog();
+    await settle();
+
+    const cancel = within(dialog).getByRole('button', { name: msg('common.cancel') });
+    expect(document.activeElement).toBe(cancel);
+
+    answer(planFor('d1', 'Hades'));
+    await within(dialog).findByRole('button', { name: msg('modals.installExtractAndInstall') });
+    expect(cancel.isConnected).toBe(true);
+    expect(document.activeElement).toBe(cancel);
+  });
+});

@@ -114,9 +114,9 @@
   {/if}
 
   {#snippet footer()}
-    {#if dialog.phase === 'plan' && dialog.plan}
+    {#if dialog.phase === 'loading' || (dialog.phase === 'plan' && dialog.plan)}
       <Button disabled={dialog.busy} reason={dialog.busy ? msg('modals.actionRunning') : ''} onclick={() => (open = false)}>{msg('common.cancel')}</Button>
-      {#if dialog.plan.type !== 'unknown'}
+      {#if dialog.phase === 'plan' && dialog.plan && dialog.plan.type !== 'unknown'}
         <Button variant="primary" disabled={!!dialog.startReason} reason={dialog.startReason} busy={dialog.own('start')} onclick={dialog.start}>
           {dialog.primaryLabel}
         </Button>
