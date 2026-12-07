@@ -236,6 +236,71 @@ describe('MenuList: a menu the window cuts short', () => {
     expect(menu().scrollTop).toBe(2 * PAD + 8 * ITEM - VIEW);
   });
 
+  it('opened from the keys on its last item, it shows that item in the height `place` leaves it', async () => {
+    // The menu is as tall as its items until `place` caps it to the room under the trigger: 140px of
+    // window leave 128 (4px offset, 8px edge), so the view is the cap and the last item needs a scroll.
+    const full = 2 * PAD + LONG.length * ITEM;
+    const height = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 140 });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.getAttribute('role') === 'menu' ? parseFloat(this.style.maxHeight) || full : 0;
+      },
+    });
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('role') === 'menu' ? new DOMRect(0, 0, 190, full) : new DOMRect();
+    });
+    try {
+      const { keys, trigger, menu, item } = setup();
+      trigger.focus();
+
+      await keys.keyboard('{ArrowUp}');
+
+      expect(document.activeElement).toBe(item('Eight'));
+      expect(menu().style.maxHeight).toBe('128px');
+      expect(menu().scrollTop).toBe(full - 128);
+    } finally {
+      box.mockRestore();
+      if (height) Object.defineProperty(window, 'innerHeight', height);
+      else Reflect.deleteProperty(window, 'innerHeight');
+    }
+  });
+
+  it('an item that goes away under focus hands it on to the item in its place, brought into view', async () => {
+    const view = render(MenuHarness, { target: app, props: { items: LONG } });
+    const keys = user();
+    const item = (name: string) => screen.getByRole('menuitem', { name });
+    screen.getByRole('button', { name: 'Sort' }).focus();
+    await keys.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+    expect(document.activeElement).toBe(item('Five'));
+    const menu = screen.getByRole('menu');
+    // The wheel takes the menu back to its top; focus stays on "Five", now out of view.
+    menu.scrollTop = 0;
+
+    await view.rerender({ items: LONG.filter((entry) => entry.id !== 'five') });
+
+    expect(document.activeElement).toBe(item('Six'));
+    expect(menu.scrollTop).toBe(PAD + 5 * ITEM - VIEW);
+  });
+
+  it('the item the keys scroll under a resting pointer does not take focus from them', async () => {
+    const { keys, trigger, item } = setup();
+    trigger.focus();
+    await keys.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+    expect(document.activeElement).toBe(item('Four'));
+
+    // A scroll moves the items, not the pointer: the item that arrives under it gets the boundary
+    // events and no move.
+    const under = item('Two');
+    for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter']) {
+      const Kind = type.startsWith('pointer') ? (globalThis.PointerEvent ?? MouseEvent) : MouseEvent;
+      under.dispatchEvent(new Kind(type, { bubbles: !type.endsWith('enter') }));
+    }
+
+    expect(document.activeElement).toBe(item('Four'));
+  });
+
   it('an item the pointer reaches half shown at the edge does not scroll the menu under it', async () => {
     const { keys, trigger, menu, item } = setup();
     await keys.click(trigger);
