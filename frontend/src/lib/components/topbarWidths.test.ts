@@ -130,7 +130,8 @@ describe('top bar widths', () => {
   };
   const inner = (main: number) => main - 2 * len('var(--page-x)');
 
-  const windows = [1100, 1120, 1140, 1141, 1200, 1280, 1366, 1440, 1920, 2560];
+  // From the smallest window the launcher allows (960 px, main.go) up.
+  const windows = [960, 1000, 1024, 1100, 1120, 1140, 1141, 1200, 1280, 1366, 1440, 1920, 2560];
   for (const px of windows) {
     for (const side of ['left', 'right']) {
       for (const centred of [false, true]) {
@@ -146,6 +147,34 @@ describe('top bar widths', () => {
       }
     }
   }
+
+  // The island sits at the top centre in the title bar's band and opens into a card over the top bar.
+  it('keeps the live island at its widest clear of the window buttons and the top bar’s pills at 960 px', () => {
+    const live = read('lib/components/LiveIsland.svelte');
+    const island = { ...vars };
+    for (const name of ['--live-island-w', '--live-island-clear', '--titlebar-btn-w', '--traffic-lights-w']) island[name] = declared(shell, name);
+    island['--space-4'] = declared(tokens, '--space-4');
+    const at = (expr: string) => rem(expr, island);
+    expect(declared(body(live, '.live-island'), 'max-width')).toBe('calc(100vw - 2 * var(--live-island-clear))');
+    expect(declared(body(live, '.content'), 'width')).toBe('min(var(--live-island-w), calc(100vw - 2 * var(--live-island-clear)))');
+
+    const vw = 96;
+    const widest = Math.min(at('var(--live-island-w)'), vw - 2 * at('var(--live-island-clear)'));
+    const [from, to] = [(vw - widest) / 2, (vw + widest) / 2];
+    expect(widest).toBeCloseTo(38);
+    expect(to).toBeLessThanOrEqual(vw - 3 * at('var(--titlebar-btn-w)'));
+    expect(from).toBeGreaterThanOrEqual(at('var(--traffic-lights-w)'));
+
+    const page = len('var(--page-x)');
+    const pills = right(chipCompact);
+    // At 960 px the chip has dropped its text in either search layout.
+    expect(inner(vw - sidebarNow.rail)).toBeLessThanOrEqual(Math.min(leftRule.at, centredRule.at));
+    // Sidebar on the left, then on the right: the history pill ends before the island, the right one starts after it.
+    expect(from).toBeGreaterThan(sidebarNow.rail + page + history);
+    expect(to).toBeLessThan(vw - page - pills);
+    expect(from).toBeGreaterThan(page + history);
+    expect(to).toBeLessThan(vw - sidebarNow.rail - page - pills);
+  });
 
   it('fits at the narrowest the shell allows at any interface scale', () => {
     const shellMin = len(declared(body(appShell, '.shell'), 'min-width'));
