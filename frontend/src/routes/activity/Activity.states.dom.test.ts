@@ -466,19 +466,21 @@ describe('Activity: the profile card', () => {
   });
 });
 
-describe('Activity: the columns by the width of the window', () => {
-  // jsdom lays nothing out: the rules are read from the source. Below 1400px the right column goes,
-  // below 1100px the left one; the middle (the feed) always stays.
-  const rules = [...activitySource.matchAll(/@media \(max-width: (\d+)px\) \{([\s\S]*?)\n {2}\}/g)].map(([, width, body]) => ({
-    width: Number(width),
+describe('Activity: the columns by the width of the page', () => {
+  // jsdom lays nothing out: the rules are read from the source. The steps are container queries on the
+  // page column in rem; at the default scale the right column goes at 1400 px and below, the left at
+  // 1100 px and below with the rail; the middle (the feed) always stays.
+  const rules = [...activitySource.matchAll(/@container (page \(width <= [\d.]+rem\)) \{([\s\S]*?)\n {2}\}/g)].map(([, query, body]) => ({
+    query,
     hidden: [...body.matchAll(/\.(\w+) \{\s*display: none;\s*\}/g)].map(([, name]) => name),
   }));
 
-  it('hide the right column below 1400px and the left one below 1100px, never the feed', () => {
+  it('hide the right column on a page of 116rem and less and the left one of 102.8rem and less, never the feed', () => {
     expect(rules).toEqual([
-      { width: 1400, hidden: ['right'] },
-      { width: 1100, hidden: ['left'] },
+      { query: 'page (width <= 116rem)', hidden: ['right'] },
+      { query: 'page (width <= 102.8rem)', hidden: ['left'] },
     ]);
+    expect(activitySource).not.toMatch(/@media \((?:max|min)-(?:width|height)/);
   });
 
   it('the hidden columns are the ones that hold the week and the friends playing now', () => {

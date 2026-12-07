@@ -351,7 +351,9 @@
     gap: var(--space-4);
   }
 
-  @media (max-width: 1400px) {
+  /* By the page column's width (AppShell.svelte), in rem: at the default scale the right column goes at
+     1400 px and below, the left at 1100 px and below with the rail (1268 px with the full sidebar). */
+  @container page (width <= 116rem) {
     .layout {
       grid-template-columns: 30rem minmax(0, 1fr);
     }
@@ -361,7 +363,7 @@
     }
   }
 
-  @media (max-width: 1100px) {
+  @container page (width <= 102.8rem) {
     .layout {
       grid-template-columns: minmax(0, 1fr);
     }
