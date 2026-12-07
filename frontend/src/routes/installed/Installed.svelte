@@ -26,7 +26,8 @@
   import { compatStatuses, type CompatStatus } from '../../lib/services/compat';
   import { msg } from '../../lib/i18n';
   import { sourceErrorText } from '../../lib/sources/sourceErrors';
-  import { libraryErrorText, type Sort } from './installedGame';
+  import { libraryErrorText } from '../../lib/library/errors';
+  import type { Sort } from './installedGame';
   import InstalledAddGame from './InstalledAddGame.svelte';
   import InstalledGrid from './InstalledGrid.svelte';
   import InstalledList from './InstalledList.svelte';

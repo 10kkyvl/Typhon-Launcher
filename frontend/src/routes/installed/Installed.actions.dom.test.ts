@@ -182,25 +182,27 @@ describe('Installed: the row’s action is busy from the press to the answer', (
     expect(playGame).toHaveBeenCalledWith('g-hades');
   });
 
-  it('a failed Stop is said in the catalogue’s words for its code, never Go’s text', async () => {
+  // The toast can land after the screen was left: it names the game, then the code's reason.
+  it('a failed Stop names the game, then says the catalogue’s words for its code, never Go’s text', async () => {
     runningGames.set(new Set(['g-hades']));
-    vi.mocked(stopGame).mockRejectedValueOnce(new Error('typhon:library.moving: raw go text'));
+    vi.mocked(stopGame).mockRejectedValueOnce(new Error('typhon:library.not_running: raw go text'));
     const { user } = renderDom(Installed);
 
     await user.click(within(row('g-hades')).getByRole('button', { name: msg('games.installedStopButton') }));
 
-    await vi.waitFor(() => expect(toastTexts()).toContain(`danger:${msg('library.moving')}`));
+    const said = msg('common.failedReason', { action: msg('games.errorStopFailedFor', { title: 'Hades' }), reason: msg('library.not_running') });
+    await vi.waitFor(() => expect(toastTexts()).toContain(`danger:${said}`));
     expect(toastTexts().join(' ')).not.toContain('raw go text');
   });
 
-  it('a failed Stop without a known code says the screen’s own words', async () => {
+  it('a failed Stop without a known code names the game it could not stop', async () => {
     runningGames.set(new Set(['g-hades']));
     vi.mocked(stopGame).mockRejectedValueOnce(new Error('raw go text'));
     const { user } = renderDom(Installed);
 
     await user.click(within(row('g-hades')).getByRole('button', { name: msg('games.installedStopButton') }));
 
-    await vi.waitFor(() => expect(toastTexts()).toContain(`danger:${msg('games.errorStopFailed')}`));
+    await vi.waitFor(() => expect(toastTexts()).toContain(`danger:${msg('games.errorStopFailedFor', { title: 'Hades' })}`));
   });
 });
 
@@ -461,6 +463,21 @@ describe('Installed: choosing the launch file while a file write of the game run
     await vi.waitFor(() => expect(setExecutable).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(toastTexts()).toHaveLength(1));
     expect(fileWrites.of('g-hades')).toBeNull();
+  });
+
+  // The choice can answer after the screen was left: the toast names the game, then the code's reason.
+  it('a refused choice says for which game the file could not be chosen, and why', async () => {
+    vi.mocked(selectGameExecutable).mockResolvedValueOnce('C:\\Games\\Hades\\x64\\Hades.exe');
+    vi.mocked(setExecutable).mockRejectedValueOnce(new Error('typhon:library.executable_outside_install: g-hades'));
+    const { user } = renderDom(Installed);
+
+    await user.click(menu('Hades'));
+    await user.click(chooseItem());
+
+    const action = msg('games.installedChooseExeFailedFor', { title: 'Hades' });
+    await vi.waitFor(() =>
+      expect(toastTexts()).toEqual([`danger:${msg('common.failedReason', { action, reason: msg('library.executable_outside_install') })}`]),
+    );
   });
 
   it('a disc image chosen for an emulated game holds it the same way, and is held by a running write', async () => {

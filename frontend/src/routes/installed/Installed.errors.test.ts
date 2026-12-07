@@ -25,19 +25,22 @@ describe('Installed error toasts', () => {
   });
 
   const sites: Array<{ name: string; source: string; snippet: string }> = [
-    { name: 'submitAdd', source: addGame, snippet: "const reason = libraryErrorText(err, msg('games.installedAddGameError'));" },
-    { name: 'play', source: game, snippet: "toast(libraryErrorText(err, msg('games.errorPlayFailed')), 'danger');" },
+    { name: 'submitAdd', source: addGame, snippet: "failure = libraryErrorText(err, msg('games.installedAddGameError'));" },
+    {
+      name: 'submitAdd, answered late',
+      source: addGame,
+      snippet: "toast(lateErrorText(err, msg('games.installedAddFailedFor', { title: title || titleFromPath(executable) })), 'danger');",
+    },
+    { name: 'play', source: game, snippet: "toast(lateErrorText(err, msg('games.errorPlayFailedFor', { title: game.title })), 'danger');" },
     { name: 'findGames', source: page, snippet: "toast(sourceErrorText(err, msg('games.installedScanError')), 'danger');" },
-    { name: 'chooseExecutable', source: list, snippet: "toast(libraryErrorText(err, msg('games.installedChooseExeError')), 'danger');" },
+    {
+      name: 'chooseExecutable',
+      source: list,
+      snippet: "toast(lateErrorText(err, msg('games.installedChooseExeFailedFor', { title: game.title })), 'danger');",
+    },
   ];
 
   it.each(sites)('$name resolves the error through a translated catalog lookup, not raw text', ({ source, snippet }) => {
     expect(source).toContain(snippet);
-  });
-
-  it('resolves an unrecognised library error code through the direct catalog key with a translated fallback', () => {
-    expect(game).toMatch(
-      /function libraryErrorText\(err: unknown, fallback: string\): string \{\s*const code = errorCode\(err\);\s*return hasMessage\(code\) \? msg\(code\) : fallback;\s*\}/,
-    );
   });
 });

@@ -57,7 +57,7 @@ describe('actionErrorText over every clause code and every action its callers pa
     expect(composes('../components/X.svelte', "import { libraryErrorText } from '../library/errors';")).toBe(false);
   });
 
-  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library and the catalog', () => {
+  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
       '../components/AddImageModal.svelte',
       '../components/BiosNeededModal.svelte',
@@ -70,6 +70,9 @@ describe('actionErrorText over every clause code and every action its callers pa
       '../../routes/catalog/catalogPageData.svelte.ts',
       '../../routes/game/GameActions.svelte',
       '../../routes/game/gamePageData.svelte.ts',
+      '../../routes/installed/InstalledAddGame.svelte',
+      '../../routes/installed/InstalledList.svelte',
+      '../../routes/installed/installedGame.ts',
       '../../routes/library/Library.svelte',
       '../../routes/settings/EmulatorsCard.svelte',
     ].sort());
@@ -106,6 +109,8 @@ describe('actionErrorText over every clause code and every action its callers pa
         'games.addToLibraryFailedFor',
         'games.errorPlayFailedFor',
         'games.errorStopFailedFor',
+        'games.installedAddFailedFor',
+        'games.installedChooseExeFailedFor',
         'games.shortcutCreateFailedFor',
         'games.shortcutRemoveFailedFor',
         'modals.gameStatusDateFailedFor',

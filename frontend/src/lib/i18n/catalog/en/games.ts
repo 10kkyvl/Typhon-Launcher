@@ -351,7 +351,6 @@ export const games: Record<GamesKey, Message> = {
   'games.installedOpenDialogError': 'Failed to open the file picker',
   'games.installedGameAddedToast': '"{title}" added to library',
   'games.installedAddGameError': 'Failed to add the game',
-  'games.installedAddGameFailedFor': 'Could not add "{title}": {reason}',
   'games.installedAddFailedFor': 'Could not add "{title}"',
   'games.installedChooseExeLabel': 'Choose launch file',
   'games.installedScanProgress': 'Scanning {processed}/{total}',

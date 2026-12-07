@@ -164,7 +164,25 @@ describe('InstalledAddGame: an answer after the dialog moved on', () => {
     const dialog = screen.getByRole('dialog');
     expect(exeField(dialog).getAttribute('aria-invalid')).toBeNull();
     expect(get(toasts).map((t) => [t.message, t.kind])).toEqual([
-      [msg('games.installedAddGameFailedFor', { title: 'Hades', reason: msg('library.already_added') }), 'danger'],
+      [msg('common.failedReason', { action: msg('games.installedAddFailedFor', { title: 'Hades' }), reason: msg('library.already_added') }), 'danger'],
+    ]);
+  });
+
+  // A reason that holds a colon of its own is said as its own sentence, so the toast never stacks two.
+  it('a late refusal whose reason is a sentence of its own says it after the game, once', async () => {
+    const { adding } = await addThenReopen();
+
+    adding.reject(coded('library.folder_busy'));
+    await settle();
+
+    expect(get(toasts).map((t) => [t.message, t.kind])).toEqual([
+      [
+        msg('common.failedReasonSentence', {
+          action: msg('games.installedAddFailedFor', { title: 'Hades' }),
+          reason: msg('library.folder_busy').charAt(0).toLocaleUpperCase() + msg('library.folder_busy').slice(1),
+        }),
+        'danger',
+      ],
     ]);
   });
 });

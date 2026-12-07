@@ -12,6 +12,7 @@
   import { openGameFolder } from '../../lib/services/settings';
   import { runningGames } from '../../lib/stores/library';
   import { emulationPlatform, isEmulated, isInstalledImage } from '../../lib/library/emulation';
+  import { lateErrorText, libraryErrorText } from '../../lib/library/errors';
   import { selectImageFile } from '../../lib/services/emulators';
   import { missingImages, refreshMissingImages } from '../../lib/stores/missingImages';
   import { isExternal, isLaunchable } from '../../lib/library/external';
@@ -25,7 +26,7 @@
   import type { CompatStatus } from '../../lib/services/compat';
   import { relativeDate } from '../../lib/utils/format';
   import { msg, type MessageKey } from '../../lib/i18n';
-  import { heroFor, libraryErrorText, play, sizeLabel, stop, updateLabel } from './installedGame';
+  import { heroFor, play, sizeLabel, stop, updateLabel } from './installedGame';
 
   // The list view: one row per game with its status, its main action, its folder and its menu.
   // Removing a game is asked of the page, which owns the dialog. The main action is one control
@@ -91,7 +92,7 @@
         await refreshMissingImages();
         toast(msg('emul.imageSaved'), 'success');
       } catch (err) {
-        toast(libraryErrorText(err, msg('emul.imageSaveFailed')), 'danger');
+        toast(lateErrorText(err, msg('emul.imageSaveFailedFor', { title: game.title })), 'danger');
       }
     });
   }
@@ -155,7 +156,7 @@
         await setExecutable(game.id, path);
         toast(msg('games.installedExeSavedToast', { title: game.title }), 'success');
       } catch (err) {
-        toast(libraryErrorText(err, msg('games.installedChooseExeError')), 'danger');
+        toast(lateErrorText(err, msg('games.installedChooseExeFailedFor', { title: game.title })), 'danger');
       }
     });
   }

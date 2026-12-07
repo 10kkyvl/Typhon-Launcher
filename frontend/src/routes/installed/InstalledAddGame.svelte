@@ -7,7 +7,7 @@
   import { addGame, selectExecutable, type LibraryGame } from '../../lib/services/library';
   import { toast } from '../../lib/stores/toasts';
   import { msg } from '../../lib/i18n';
-  import { libraryErrorText } from './installedGame';
+  import { lateErrorText, libraryErrorText } from '../../lib/library/errors';
 
   // The dialog that adds a game by its executable. `uid` is the page's id prefix: the executable
   // field's id is made from it. `onadded` hears of the game before the dialog closes, so `returnFocus`
@@ -80,12 +80,11 @@
       onadded?.(game);
       addOpen = false;
     } catch (err) {
-      const reason = libraryErrorText(err, msg('games.installedAddGameError'));
       if (!heard()) {
-        toast(msg('games.installedAddGameFailedFor', { title: title || titleFromPath(executable), reason }), 'danger');
+        toast(lateErrorText(err, msg('games.installedAddFailedFor', { title: title || titleFromPath(executable) })), 'danger');
         return;
       }
-      failure = reason;
+      failure = libraryErrorText(err, msg('games.installedAddGameError'));
     } finally {
       if (heard()) adding = false;
     }

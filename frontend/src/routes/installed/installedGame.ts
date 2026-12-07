@@ -3,15 +3,11 @@ import { playGame, stopGame, type LibraryGame } from '../../lib/services/library
 import type { GameArt } from '../../lib/services/metadata';
 import { toast } from '../../lib/stores/toasts';
 import { bytesSize } from '../../lib/utils/format';
-import { errorCode, hasMessage, msg } from '../../lib/i18n';
+import { msg } from '../../lib/i18n';
+import { lateErrorText } from '../../lib/library/errors';
 
 // What the parts of the Installed screen share about one game: its words, its pictures, Play and Stop.
-// Play and Stop never throw: a failure is said in the catalogue's words for its code.
-
-export function libraryErrorText(err: unknown, fallback: string): string {
-  const code = errorCode(err);
-  return hasMessage(code) ? msg(code) : fallback;
-}
+// Play and Stop never throw: a failure names the game, then says the catalogue's words for its code.
 
 export type Sort = 'recent' | 'alpha' | 'size';
 
@@ -43,7 +39,7 @@ export async function play(game: LibraryGame) {
   try {
     await playGame(game.id);
   } catch (err) {
-    toast(libraryErrorText(err, msg('games.errorPlayFailed')), 'danger');
+    toast(lateErrorText(err, msg('games.errorPlayFailedFor', { title: game.title })), 'danger');
   }
 }
 
@@ -51,6 +47,6 @@ export async function stop(game: LibraryGame) {
   try {
     await stopGame(game.id);
   } catch (err) {
-    toast(libraryErrorText(err, msg('games.errorStopFailed')), 'danger');
+    toast(lateErrorText(err, msg('games.errorStopFailedFor', { title: game.title })), 'danger');
   }
 }
