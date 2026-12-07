@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as geometry from '../../lib/testing/shellGeometry';
 import { en } from '../../lib/i18n/catalog/en';
 import { ru, type MessageKey } from '../../lib/i18n/catalog/ru';
 
@@ -108,14 +109,14 @@ describe('the Installed screen from 960 px up to the old 1100 px floor', () => {
   });
 
   it('adds no step of its own: the list and the grid keep theirs, nothing by height', () => {
-    expect(sizeQueries(list)).toEqual(['(max-width: 1400px)']);
-    expect(sizeQueries(grid)).toEqual(['(min-width: 2200px)', '(max-width: 1400px)']);
+    expect(sizeQueries(list)).toEqual(['page (width <= 116rem)']);
+    expect(sizeQueries(grid)).toEqual(['(min-width: 2200px)', 'page (width <= 116rem)']);
     for (const css of [page, toolbar, storage]) expect(sizeQueries(css)).toEqual([]);
   });
 
   describe('a row of the list', () => {
     const row = body(list, '.row');
-    const narrow = under(list, '(max-width: 1400px)');
+    const narrow = under(list, 'page (width <= 116rem)');
     const [padY, padX] = declared(row, 'padding').split(/\s+/).map(len);
     const edge = len(/^(\S+) solid/.exec(declared(row, 'border'))?.[1] ?? 'none');
     const gap = len(declared(row, 'gap'));
@@ -157,7 +158,7 @@ describe('the Installed screen from 960 px up to the old 1100 px floor', () => {
   });
 
   it('keeps five cards a line in the grid at 960 px', () => {
-    const [, min] = /minmax\(([^,]+),/.exec(declared(body(under(grid, '(max-width: 1400px)'), '.grid'), 'grid-template-columns')) ?? [];
+    const [, min] = /minmax\(([^,]+),/.exec(declared(body(under(grid, 'page (width <= 116rem)'), '.grid'), 'grid-template-columns')) ?? [];
     const columnGap = len(declared(body(grid, '.grid'), 'gap').split(/\s+/)[1]);
     for (const px of WINDOWS) {
       const columns = Math.floor((inner(px) + columnGap) / (len(min) + columnGap));
@@ -175,5 +176,23 @@ describe('the Installed screen from 960 px up to the old 1100 px floor', () => {
     expect(declared(actions, 'max-width')).toBe('100%');
     const search = len(declared(body(toolbar, '.search-wrap'), 'width'));
     expect(search).toBeLessThanOrEqual(inner(960));
+  });
+});
+
+// The 1400 px step is a container query on the page column (AppShell.svelte), in rem: at the default
+// scale it switches at 1400 / 1401 px with the full sidebar, as the window query did, and covers every
+// window with the rail, whose page is never wider than 106.8rem; at other scales it follows them.
+describe('the 1400 px step, on the page column', () => {
+  const STEP = 'page (width <= 116rem)';
+  it.each(['routes/installed/InstalledList.svelte', 'routes/installed/InstalledGrid.svelte'])('%s takes it there and holds no window query in its place', (path) => {
+    const steps = geometry.blocks(geometry.style(geometry.read(path)));
+    expect(steps.map((b) => b.query)).toContain(STEP);
+    expect(steps.filter((b) => b.at === 'media' && /max-width: 1400px/.test(b.query))).toEqual([]);
+  });
+
+  it('switches where the window query did at the default scale, with either sidebar', () => {
+    expect(geometry.widestWindow(STEP, 1, false)).toBe(1400);
+    expect(geometry.widestWindow(STEP, 1, true)).toBeGreaterThanOrEqual(1140);
+    expect(geometry.pageStepApplies(STEP, geometry.pageAt(1401))).toBe(false);
   });
 });

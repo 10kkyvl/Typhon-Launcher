@@ -86,7 +86,7 @@ describe('Installed: sizes in words', () => {
 // jsdom applies no layout and no media query: these pin the rules by their text; the narrow row and a
 // long path pushing nothing out are seen only in a real browser.
 const styles = (/<style>([\s\S]*)<\/style>/.exec(listSource)?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
-const narrow = /@media \(max-width: 1400px\) \{([\s\S]*)\}\s*$/.exec(styles)?.[1] ?? '';
+const narrow = /@container page \(width <= 116rem\) \{([\s\S]*)\}\s*$/.exec(styles)?.[1] ?? '';
 const ruleOf = (css: string, selector: string) => new RegExp(`(?:^|\\})\\s*${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
 
 describe('Installed: a long install path', () => {

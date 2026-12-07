@@ -363,7 +363,9 @@
     vertical-align: bottom;
   }
 
-  @media (max-width: 1400px) {
+  /* On a page of 116rem and less (the status column folds into the row): 1400 px and less at the default scale, by the page
+     column (AppShell.svelte), so it follows the interface scale. */
+  @container page (width <= 116rem) {
     .row {
       grid-template-columns: minmax(22rem, 1fr) auto;
     }
