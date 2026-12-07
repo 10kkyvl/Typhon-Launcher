@@ -124,7 +124,9 @@
     }
   }
 
-  @media (max-width: 1400px) {
+  /* On a page of 116rem and less (smaller cards): 1400 px and less at the default scale, by the page
+     column (AppShell.svelte), so it follows the interface scale. */
+  @container page (width <= 116rem) {
     .grid {
       --card-min: 14.5rem;
     }

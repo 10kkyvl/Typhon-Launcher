@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as geometry from '../../lib/testing/shellGeometry';
 
 /**
  * The library in the smallest window the launcher allows (960 × 600 CSS px, main.go) and up. Below
@@ -91,7 +92,7 @@ describe('the library at the smallest window', () => {
   });
 
   it('gives the grid five columns of at least its narrowest card at 960 px', () => {
-    const narrow = blocks(grid).find((b) => b.query === '(max-width: 1400px)')?.rules ?? '';
+    const narrow = blocks(grid).find((b) => b.query === 'page (width <= 116rem)')?.rules ?? '';
     const cardMin = len(declared(body(narrow, '.grid'), '--card-min'));
     expect(declared(body(grid, '.grid'), 'grid-template-columns')).toBe('repeat(auto-fill, minmax(var(--card-min), 1fr))');
     const gap = len(declared(body(grid, '.grid'), 'gap').split(/\s+/).at(-1) ?? '');
@@ -116,5 +117,23 @@ describe('the library at the smallest window', () => {
     expect(declared(row, 'padding')).toBe('var(--space-2) var(--space-2) var(--space-3)');
     expect(Math.floor((inner(FLOOR.width) + gap) / (item + gap))).toBe(2);
     expect(read('routes/library/RecentRow.svelte')).toContain("msg('games.libraryShowAllButton')");
+  });
+});
+
+// The 1400 px step is a container query on the page column (AppShell.svelte), in rem: at the default
+// scale it switches at 1400 / 1401 px with the full sidebar, as the window query did, and covers every
+// window with the rail, whose page is never wider than 106.8rem; at other scales it follows them.
+describe('the 1400 px step, on the page column', () => {
+  const STEP = 'page (width <= 116rem)';
+  it.each(['routes/library/LibraryGrid.svelte'])('%s takes it there and holds no window query in its place', (path) => {
+    const steps = geometry.blocks(geometry.style(geometry.read(path)));
+    expect(steps.map((b) => b.query)).toContain(STEP);
+    expect(steps.filter((b) => b.at === 'media' && /max-width: 1400px/.test(b.query))).toEqual([]);
+  });
+
+  it('switches where the window query did at the default scale, with either sidebar', () => {
+    expect(geometry.widestWindow(STEP, 1, false)).toBe(1400);
+    expect(geometry.widestWindow(STEP, 1, true)).toBeGreaterThanOrEqual(1140);
+    expect(geometry.pageStepApplies(STEP, geometry.pageAt(1401))).toBe(false);
   });
 });
