@@ -9,6 +9,7 @@ import {
   launchesInFlight,
   playGame,
   playGameProfile,
+  setFavorite,
   stopGame,
   type LibraryGame,
 } from '../../lib/services/library';
@@ -43,6 +44,7 @@ vi.mock('../../lib/services/library', async (importOriginal) => {
     playGame: vi.fn(async () => {}),
     playGameProfile: vi.fn(async () => true),
     stopGame: vi.fn(async () => {}),
+    setFavorite: vi.fn(async () => {}),
     addCatalogGame: vi.fn(),
     // A launch another screen started: the service's own set, written by the test.
     launchesInFlight: store<ReadonlySet<string>>(new Set()),
@@ -340,6 +342,19 @@ describe('GameDetails main action: a failed stop', () => {
       ? msg('common.failedReason', { action, reason: msg('library.process_gone') })
       : msg('common.failedReasonSentence', { action, reason: msg('library.process_gone') });
     await vi.waitFor(() => expect(get(toasts).map((item) => item.message)).toContain(said));
+  });
+});
+
+// The favourite is said by the page's toast alone: the action, then a library clause.
+describe('GameDetails: a failed favourite', () => {
+  it('says what failed, then the reason', async () => {
+    vi.mocked(setFavorite).mockRejectedValueOnce(new Error('typhon:library.game_not_found: игра не найдена'));
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+
+    await user.click(await mainAction(msg('games.actionFavoriteAdd')));
+
+    const said = msg('common.failedReason', { action: msg('games.errorFavoriteFailed'), reason: msg('library.game_not_found') });
+    await vi.waitFor(() => expect(get(toasts).map((item) => [item.message, item.kind])).toContainEqual([said, 'danger']));
   });
 });
 

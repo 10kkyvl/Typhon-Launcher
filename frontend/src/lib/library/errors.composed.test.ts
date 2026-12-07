@@ -13,7 +13,7 @@ const sources = import.meta.glob<string>(['../../**/*.svelte', '../../**/*.ts', 
 });
 // `composed` is a common word (a text field has composed input too): its callers are known by importing it
 // from this module, by name or as a namespace, whatever the quotes or the way the path is written.
-const NAMED = /\b(?:actionErrorText|lateErrorText|lateGameErrorText|propertiesErrorText)\b/;
+const NAMED = /\b(?:actionErrorText|lateErrorText|lateGameErrorText|lateMarkError|markError|propertiesErrorText)\b/;
 const IMPORT = /import\s*(?:\{([^}]*)\}|\*\s*as\s+\w+)\s*from\s*['"]([^'"]+)['"]/g;
 function composes(path: string, source: string): boolean {
   if (NAMED.test(source)) return true;
@@ -22,15 +22,16 @@ function composes(path: string, source: string): boolean {
     return here && (names === undefined || /\bcomposed\b/.test(names));
   });
 }
-const DEFINED = ['./errors.ts', '../game/propertiesErrors.ts'];
+// The modules that define or pass on the helpers (services/library re-exports markError).
+const DEFINED = ['./errors.ts', '../game/propertiesErrors.ts', '../game/markMessages.ts', '../services/library.ts'];
 const callers = Object.entries(sources).filter(([path, source]) => composes(path, source) && !DEFINED.includes(path));
 // `errorText` is the properties dialog's name for propertiesErrorText, `refusal` the collection editor's
-// way to actionErrorText; `composed` takes the action first.
+// way to actionErrorText, markError and lateMarkError the favourite's; `composed` takes the action first.
 // `bp` is Big Picture's typed way to its catalog; lateGameErrorText takes the keys themselves, the one that
 // names the game and the plain one.
 const keysIn = (source: string, call: RegExp) => [...source.matchAll(call)].flatMap((found) => [...found[1].matchAll(/'([\w.]+)'/g)].map((key) => key[1]));
-const ACTION_CALLS = [/\b(?:actionErrorText|errorText|refusal)\(\s*[\w.$]+\s*,\s*(?:msg|\$t|bp)\(([^)]*)\)/g, /\bcomposed\(\s*(?:msg|\$t|bp)\(([^)]*)\)/g];
-const LATE_CALLS = [/\blateErrorText\(\s*[\w.$]+\s*,\s*(?:msg|\$t|bp)\(([^)]*)\)/g, /\blateGameErrorText\(\s*[\w.$]+\s*,[^,]+,(\s*'[\w.]+'\s*,\s*'[\w.]+'\s*)\)/g];
+const ACTION_CALLS = [/\b(?:actionErrorText|errorText|refusal|markError)\(\s*[\w.$]+\s*,\s*(?:msg|\$t|bp)\(([^)]*)\)/g, /\bcomposed\(\s*(?:msg|\$t|bp)\(([^)]*)\)/g];
+const LATE_CALLS = [/\b(?:lateErrorText|lateMarkError)\(\s*[\w.$]+\s*,\s*(?:msg|\$t|bp)\(([^)]*)\)/g, /\blateGameErrorText\(\s*[\w.$]+\s*,[^,]+,(\s*'[\w.]+'\s*,\s*'[\w.]+'\s*)\)/g];
 const keysPassedTo = (calls: RegExp[]) => [...new Set(callers.flatMap(([, source]) => calls.flatMap((call) => keysIn(source, call))))].sort();
 const actions = keysPassedTo(ACTION_CALLS);
 const lateActions = keysPassedTo(LATE_CALLS);
@@ -159,7 +160,11 @@ describe('actionErrorText over every clause code and every action its callers pa
         'games.addToLibraryFailedFor',
         'games.errorPlayFailed',
         'games.errorPlayFailedFor',
+        'games.errorStopFailed',
         'games.errorStopFailedFor',
+        'games.favoriteAddFailedFor',
+        'games.favoriteRemoveFailedFor',
+        'games.steamFailed',
         'games.hideFailedFor',
         'games.installedAddFailedFor',
         'games.installedChooseExeFailedFor',

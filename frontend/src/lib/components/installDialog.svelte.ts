@@ -1,7 +1,7 @@
 import { onDestroy, untrack } from 'svelte';
 import { get } from 'svelte/store';
 import { addGame, launchGame, selectExecutable } from '../services/library';
-import { actionErrorText, lateErrorText } from '../library/errors';
+import { actionErrorText, lateGameErrorText } from '../library/errors';
 import {
   cancelInstall,
   confirmExecutable,
@@ -416,7 +416,7 @@ export function createInstallDialog(input: InstallDialogInputs) {
       },
       'play',
       (err) => actionErrorText(err, msg('games.errorPlayFailed')),
-      (err, title) => lateErrorText(err, msg('games.errorPlayFailedFor', { title })),
+      (err, title) => lateGameErrorText(err, title, 'games.errorPlayFailedFor', 'games.errorPlayFailed'),
     );
   }
 

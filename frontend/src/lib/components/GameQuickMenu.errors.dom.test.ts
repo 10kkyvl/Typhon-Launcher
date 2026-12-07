@@ -3,13 +3,16 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg, type MessageKey } from '../i18n';
 import {
+  addToSteam,
   createShortcut,
   locateSaves,
   playGame,
   playGameProfile,
+  removeFromSteam,
   removeShortcut,
   setFavorite,
   setHidden,
+  steamStatus,
   stopGame,
   type LibraryGame,
 } from '../services/library';
@@ -37,6 +40,8 @@ vi.mock('../services/library', async (importOriginal) => ({
   setFavorite: vi.fn(),
   setHidden: vi.fn(),
   locateSaves: vi.fn(),
+  addToSteam: vi.fn(),
+  removeFromSteam: vi.fn(),
 }));
 vi.mock('../services/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/settings')>()),
@@ -70,10 +75,9 @@ const failures = {
 };
 type Failure = keyof typeof failures;
 
-// A favourite is said in place (markError); every other action can fail after the menu closed, so its
-// toast names the game and the action, then the code's reason.
-function expected(failure: Failure, { fallback, late }: Pick<Case, 'fallback' | 'late'>): string {
-  if (!late) return failure === 'coded' ? msg(CODED) : msg(fallback as MessageKey);
+// Every action can fail after the menu closed, so its toast names the game and the action, then the
+// code's reason.
+function expected(failure: Failure, { late }: Pick<Case, 'late'>): string {
   const action = msg(late, { title: 'Hades' });
   return failure === 'coded' ? msg('common.failedReason', { action, reason: msg(CODED) }) : action;
 }
@@ -111,8 +115,7 @@ interface Case {
   game?: Partial<LibraryGame>;
   running?: boolean;
   fail: (err: Error) => void;
-  fallback?: MessageKey;
-  late?: MessageKey;
+  late: MessageKey;
 }
 
 const CASES: Case[] = [
@@ -153,12 +156,19 @@ const CASES: Case[] = [
     action: 'add to favourites',
     item: () => msg('games.actionFavoriteAdd'),
     fail: (err) => vi.mocked(setFavorite).mockRejectedValueOnce(err),
-    fallback: 'ui.favoriteChangeFailed',
+    late: 'games.favoriteAddFailedFor',
+  },
+  {
+    action: 'remove from favourites',
+    item: () => msg('games.actionFavoriteRemove'),
+    game: { favorite: true },
+    fail: (err) => vi.mocked(setFavorite).mockRejectedValueOnce(err),
+    late: 'games.favoriteRemoveFailedFor',
   },
 ];
 
 describe('a failed action of the game menu', () => {
-  describe.each(CASES)('$action', ({ item, game, running, fail, fallback, late }) => {
+  describe.each(CASES)('$action', ({ item, game, running, fail, late }) => {
     it.each(Object.keys(failures) as Failure[])('%s: the launcher says it in its own words', async (failure) => {
       libraryGames.set([{ ...hades, ...game }]);
       if (running) runningGames.set(new Set(['g1']));
@@ -166,7 +176,7 @@ describe('a failed action of the game menu', () => {
 
       await pick(item());
 
-      await vi.waitFor(() => expect(shown()).toEqual([[expected(failure, { fallback, late }), 'danger']]));
+      await vi.waitFor(() => expect(shown()).toEqual([[expected(failure, { late }), 'danger']]));
     });
   });
 
@@ -187,7 +197,8 @@ describe('a failed action of the game menu', () => {
     expect(text).not.toContain('typhon:');
   });
 
-  // Go refuses a seventh favourite with a code; the menu still offers the item and says the limit.
+  // Go refuses a seventh favourite with a code; the menu still offers the item and says the limit, after
+  // the action that names the game.
   it.each([
     'typhon:library.too_many_favorites: favorites limit reached',
     'typhon:library.too_many_favorites: достигнут лимит избранного',
@@ -197,7 +208,53 @@ describe('a failed action of the game menu', () => {
 
     await pick(msg('games.actionFavoriteAdd'));
 
-    await vi.waitFor(() => expect(shown()).toEqual([[msg('games.markFavoritesLimit'), 'danger']]));
+    const said = msg('common.failedReasonSentence', { action: msg('games.favoriteAddFailedFor', { title: 'Hades' }), reason: msg('games.markFavoritesLimit') });
+    await vi.waitFor(() => expect(shown()).toEqual([[said, 'danger']]));
+  });
+
+  describe('Steam', () => {
+    const steamReady = (added: boolean) => vi.mocked(steamStatus).mockResolvedValue({ supported: true, installed: true, added } as never);
+
+    async function confirmAdd(beforeConfirm = () => {}) {
+      await pick(msg('games.actionSteamAdd'));
+      const confirm = await screen.findByRole('button', { name: msg('games.steamAddConfirm') });
+      beforeConfirm();
+      await user().click(confirm);
+    }
+
+    it('add: names the game and the action, then the reason', async () => {
+      libraryGames.set([hades]);
+      steamReady(false);
+      vi.mocked(addToSteam).mockRejectedValueOnce(new Error('typhon:library.not_installed: игра не установлена'));
+
+      await confirmAdd();
+
+      const said = msg('common.failedReason', { action: msg('games.steamAddFailedFor', { title: 'Hades' }), reason: msg('library.not_installed') });
+      await vi.waitFor(() => expect(shown()).toEqual([[said, 'danger']]));
+    });
+
+    // The confirmation outlives the menu: the game may leave the library before the press. No empty title.
+    it('add, the game gone before the press: the plain action, then the reason', async () => {
+      libraryGames.set([hades]);
+      steamReady(false);
+      vi.mocked(addToSteam).mockRejectedValueOnce(new Error('typhon:library.game_not_found: игра не найдена'));
+
+      await confirmAdd(() => libraryGames.set([]));
+
+      const said = msg('common.failedReason', { action: msg('games.steamFailed'), reason: msg('library.game_not_found') });
+      await vi.waitFor(() => expect(shown()).toEqual([[said, 'danger']]));
+    });
+
+    it('remove: names the game and the action, then the reason', async () => {
+      libraryGames.set([hades]);
+      steamReady(true);
+      vi.mocked(removeFromSteam).mockRejectedValueOnce(new Error('typhon:library.game_not_found: игра не найдена'));
+
+      await pick(msg('games.actionSteamRemove'));
+
+      const said = msg('common.failedReason', { action: msg('games.steamRemoveFailedFor', { title: 'Hades' }), reason: msg('library.game_not_found') });
+      await vi.waitFor(() => expect(shown()).toEqual([[said, 'danger']]));
+    });
   });
 
   it('a failed launch reads the same from the menu as from a card', async () => {

@@ -11,7 +11,6 @@
     addToSteam,
     createShortcut,
     locateSaves,
-    markError,
     playGame,
     playGameProfile,
     removeFromSteam,
@@ -39,7 +38,8 @@
   import { get } from 'svelte/store';
   import { toast } from '../stores/toasts';
   import { verify } from '../stores/updates';
-  import { actionErrorText, lateErrorText } from '../library/errors';
+  import { actionErrorText, lateErrorText, lateGameErrorText } from '../library/errors';
+  import { lateMarkError } from '../game/markMessages';
   import { isEmulated } from '../library/emulation';
   import { externalLabel, isExternal, isLaunchable } from '../library/external';
   import { msg } from '../i18n';
@@ -207,8 +207,9 @@
       case 'stop':
         return guard(() => stopGame(current.id), (err) => lateErrorText(err, msg('games.errorStopFailedFor', { title: current.title })));
       case 'favorite-add':
+        return guard(() => setFavorite(current.id, true), (err) => lateMarkError(err, msg('games.favoriteAddFailedFor', { title: current.title })));
       case 'favorite-remove':
-        return mark(() => setFavorite(current.id, action === 'favorite-add'), msg('ui.favoriteChangeFailed'));
+        return guard(() => setFavorite(current.id, false), (err) => lateMarkError(err, msg('games.favoriteRemoveFailedFor', { title: current.title })));
       case 'status':
         statusID = current.id;
         statusOpen = true;
@@ -291,20 +292,11 @@
   async function confirmSteamAdd() {
     const id = steamConfirmID;
     if (!id) return;
-    const title = $libraryGamesById.get(id)?.title ?? '';
     await steamAction(
       () => addToSteam(id),
       msg('games.steamAdded'),
-      (err) => lateErrorText(err, msg('games.steamAddFailedFor', { title })),
+      (err) => lateGameErrorText(err, $libraryGamesById.get(id)?.title, 'games.steamAddFailedFor', 'games.steamFailed'),
     );
-  }
-
-  async function mark(fn: () => Promise<unknown>, fallback: string) {
-    try {
-      await fn();
-    } catch (err) {
-      toast(markError(err, fallback), 'danger');
-    }
   }
 
   async function toggleHidden(current: LibraryGame, on: boolean) {
