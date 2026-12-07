@@ -347,7 +347,8 @@
     grid-column: span 2;
   }
 
-  @container (max-width: 640px) {
+  /* In rem, so the blocks stand one per line at the same width of the grid at every interface scale. */
+  @container (max-width: 64rem) {
     .cell {
       grid-column: span 6;
     }

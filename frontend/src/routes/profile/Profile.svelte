@@ -615,9 +615,10 @@
     min-width: 0;
   }
 
-  /* Under the old 1100 floor the bar's text would keep a sliver beside its three buttons: the text takes
-     the bar's whole line and the buttons follow under it, at the end. The panel stays beside the canvas. */
-  @media (max-width: 1099px) {
+  /* On a page narrower than the old 1100 px floor gave (102.8rem, AppShell.svelte) the bar's text would
+     keep a sliver beside its three buttons: the text takes the bar's whole line and the buttons follow
+     under it, at the end. The panel stays beside the canvas. */
+  @container page (width < 102.8rem) {
     .topbar {
       flex-wrap: wrap;
       justify-content: flex-end;

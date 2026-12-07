@@ -559,7 +559,8 @@
     margin-right: auto;
   }
 
-  @container (max-width: 900px) {
+  /* In rem, so the header restacks at the same width of its own at every interface scale. */
+  @container (max-width: 90rem) {
     .head {
       flex-wrap: wrap;
     }
