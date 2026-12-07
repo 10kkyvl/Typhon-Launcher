@@ -36,14 +36,10 @@ import {
 import { releaseSourcesKey } from '../../lib/game/releases';
 import { getWineStatus, type WineStatus } from '../../lib/services/system';
 import { toast } from '../../lib/stores/toasts';
-import { errorCode, hasMessage, msg } from '../../lib/i18n';
+import { errorCode, msg } from '../../lib/i18n';
+import { lateErrorText } from '../../lib/library/errors';
 import { metadataErrorText } from '../../lib/metadata/metadataErrors';
 import { focusQuietly } from '../../lib/layers/focus';
-
-export function libraryErrorText(err: unknown, fallback: string): string {
-  const code = errorCode(err);
-  return hasMessage(code) ? msg(code) : fallback;
-}
 
 export type GamePageData = ReturnType<typeof createGamePageData>;
 
@@ -437,6 +433,7 @@ export function createGamePageData(page: GamePageInputs) {
 
   async function chooseImage() {
     if (!page.localGame || imageBusy) return;
+    const { title } = page.localGame;
     imageBusy = true;
     try {
       const path = await selectImageFile(msg('emul.addImageDialog'), [page.emulatedPlatform]);
@@ -445,7 +442,7 @@ export function createGamePageData(page: GamePageInputs) {
       await refreshMissingImages();
       toast(msg('emul.imageSaved'), 'success');
     } catch (err) {
-      toast(libraryErrorText(err, msg('emul.imageSaveFailed')), 'danger');
+      toast(lateErrorText(err, msg('emul.imageSaveFailedFor', { title })), 'danger');
     } finally {
       imageBusy = false;
     }
@@ -453,12 +450,13 @@ export function createGamePageData(page: GamePageInputs) {
 
   async function findCover() {
     if (!page.localGame || imageBusy) return;
+    const { title } = page.localGame;
     imageBusy = true;
     try {
       await findEmulatedCover(page.localGame.id);
       toast(msg('emul.coverFound'), 'success');
     } catch (err) {
-      toast(libraryErrorText(err, msg('emul.coverFailed')), 'danger');
+      toast(lateErrorText(err, msg('emul.coverFailedFor', { title })), 'danger');
     } finally {
       imageBusy = false;
     }
@@ -502,19 +500,21 @@ export function createGamePageData(page: GamePageInputs) {
 
   async function createDesktopShortcut() {
     if (!page.localGame) return;
+    const { title } = page.localGame;
     try {
       await createShortcut(page.localGame.id);
     } catch (err) {
-      toast(libraryErrorText(err, msg('games.detailShortcutCreateError')), 'danger');
+      toast(lateErrorText(err, msg('games.shortcutCreateFailedFor', { title })), 'danger');
     }
   }
 
   async function removeDesktopShortcut() {
     if (!page.localGame) return;
+    const { title } = page.localGame;
     try {
       await removeShortcut(page.localGame.id);
     } catch (err) {
-      toast(libraryErrorText(err, msg('games.detailShortcutRemoveError')), 'danger');
+      toast(lateErrorText(err, msg('games.shortcutRemoveFailedFor', { title })), 'danger');
     }
   }
 
@@ -522,12 +522,13 @@ export function createGamePageData(page: GamePageInputs) {
 
   async function addToLibrary() {
     if (!page.canonicalId || addingToLibrary) return;
+    const { title } = page;
     addingToLibrary = true;
     try {
       await addCatalogGame(page.canonicalId, page.title, page.coverSrc);
       toast(msg('games.detailAddedToLibraryToast'), 'success');
     } catch (err) {
-      toast(libraryErrorText(err, msg('games.detailAddToLibraryError')), 'danger');
+      toast(lateErrorText(err, msg('games.addToLibraryFailedFor', { title })), 'danger');
     } finally {
       addingToLibrary = false;
     }

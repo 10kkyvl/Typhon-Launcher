@@ -325,15 +325,21 @@ describe('GameDetails main action: a launch in flight', () => {
 });
 
 describe('GameDetails main action: a failed stop', () => {
-  it("says the code's own text", async () => {
+  // The toast can land after the page was left: it names the game, then gives the code's reason.
+  it.each(['ru', 'en'] as const)("%s: says which game could not be stopped and the code's reason", async (lang) => {
+    locale.set(lang);
+    onTestFinished(() => locale.set('ru'));
     runningGames.set(new Set(['g1']));
     vi.mocked(stopGame).mockRejectedValueOnce(new Error('typhon:library.process_gone: процесс не найден'));
     const { user } = renderDom(GameDetails, { id: 'g1' });
 
     await user.click(await mainAction(msg('games.stop')));
 
-    await vi.waitFor(() => expect(get(toasts).map((item) => item.message)).toContain(msg('library.process_gone')));
-    expect(get(toasts).map((item) => item.message)).not.toContain(msg('games.errorStopFailed'));
+    const action = msg('games.errorStopFailedFor', { title: 'Hades' });
+    const said = lang === 'ru'
+      ? msg('common.failedReason', { action, reason: msg('library.process_gone') })
+      : msg('common.failedReasonSentence', { action, reason: msg('library.process_gone') });
+    await vi.waitFor(() => expect(get(toasts).map((item) => item.message)).toContain(said));
   });
 });
 

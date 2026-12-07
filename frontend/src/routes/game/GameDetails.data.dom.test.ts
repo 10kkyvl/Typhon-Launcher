@@ -572,13 +572,27 @@ describe('GameDetails: the image of an emulated game', () => {
     expect(document.activeElement).toBe(find);
   });
 
-  it('says a failed cover search as a danger toast', async () => {
+  it('says a failed cover search as a danger toast that names the game', async () => {
     vi.mocked(findEmulatedCover).mockRejectedValueOnce(new Error('typhon:library.something_new: сохранить'));
     const { user } = renderDom(GameDetails, { id: 'g1' });
 
     await user.click(await screen.findByRole('button', { name: msg('emul.coverFind') }));
 
-    await vi.waitFor(() => expect(toastsOf('danger')).toEqual([msg('emul.coverFailed')]));
+    await vi.waitFor(() => expect(toastsOf('danger')).toEqual([msg('emul.coverFailedFor', { title: 'Hades' })]));
+  });
+
+  // The search can answer after the page was left: the toast names the game, then the code's reason.
+  it('says which game a refused cover search was for and why', async () => {
+    vi.mocked(findEmulatedCover).mockRejectedValueOnce(new Error('typhon:library.game_not_found: игра не найдена'));
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+
+    await user.click(await screen.findByRole('button', { name: msg('emul.coverFind') }));
+
+    await vi.waitFor(() =>
+      expect(toastsOf('danger')).toEqual([
+        msg('common.failedReason', { action: msg('emul.coverFailedFor', { title: 'Hades' }), reason: msg('library.game_not_found') }),
+      ]),
+    );
   });
 });
 

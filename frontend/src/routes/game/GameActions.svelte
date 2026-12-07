@@ -21,13 +21,14 @@
   import Notice from '../../lib/components/Notice.svelte';
   import type UpdateCard from '../../lib/components/UpdateCard.svelte';
   import LeadAction from './LeadAction.svelte';
-  import { libraryErrorText, type GamePageData } from './gamePageData.svelte';
+  import type { GamePageData } from './gamePageData.svelte';
   import { playLabel } from '../../lib/game/profiles';
   import { statusLabel } from '../../lib/game/status';
   import type { BusyState, PrimaryAction, PrimaryKind, TerminalDownloadStatus } from '../../lib/game/view';
   import { msg } from '../../lib/i18n';
   import { installErrorText } from '../../lib/install/installErrors';
   import { isInstalledImage } from '../../lib/library/emulation';
+  import { lateErrorText } from '../../lib/library/errors';
   import type { Download as DownloadItem } from '../../lib/services/downloads';
   import { prepareUpdatePlan, type Update } from '../../lib/services/updates';
   import { updateErrorText } from '../../lib/updates/updateErrors';
@@ -195,11 +196,12 @@
 
   async function play() {
     if (!localGame || launching) return;
+    const { title } = localGame;
     pending = 'launch';
     try {
       await playGame(localGame.id);
     } catch (err) {
-      toast(libraryErrorText(err, msg('games.errorPlayFailed')), 'danger');
+      toast(lateErrorText(err, msg('games.errorPlayFailedFor', { title })), 'danger');
     } finally {
       pending = null;
     }
@@ -207,11 +209,12 @@
 
   async function playProfile(profileID: string) {
     if (!localGame || launching) return;
+    const { title } = localGame;
     pending = 'launch';
     try {
       await playGameProfile(localGame.id, profileID);
     } catch (err) {
-      toast(libraryErrorText(err, msg('games.errorPlayFailed')), 'danger');
+      toast(lateErrorText(err, msg('games.errorPlayFailedFor', { title })), 'danger');
     } finally {
       pending = null;
     }
@@ -219,11 +222,12 @@
 
   async function stop() {
     if (!localGame || pending) return;
+    const { title } = localGame;
     pending = 'stop';
     try {
       await stopGame(localGame.id);
     } catch (err) {
-      toast(libraryErrorText(err, msg('games.errorStopFailed')), 'danger');
+      toast(lateErrorText(err, msg('games.errorStopFailedFor', { title })), 'danger');
     } finally {
       pending = null;
     }
