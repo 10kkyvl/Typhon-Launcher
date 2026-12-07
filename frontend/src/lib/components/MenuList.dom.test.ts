@@ -142,13 +142,13 @@ describe('MenuList: an item held with a reason', () => {
 
 describe('MenuList: a menu the window cuts short', () => {
   // jsdom lays nothing out. The menu gets a 100px view, as `anchorTo` leaves a long menu in a short
-  // window (it scrolls), and each item its 32px place under the menu's 4px padding. A scroll position
-  // is kept per element, so the test reads what the menu and the page were scrolled to.
+  // window (it scrolls), and each item its 32px place between the menu's 4px paddings. A scroll
+  // position is kept per element, so the test reads what the menu and the page were scrolled to.
   const VIEW = 100;
   const ITEM = 32;
   const PAD = 4;
   const tops = new WeakMap<Element, number>();
-  const LAYOUT = ['scrollTop', 'clientHeight', 'offsetParent', 'offsetHeight', 'offsetTop'];
+  const LAYOUT = ['scrollTop', 'clientHeight', 'scrollHeight', 'offsetParent', 'offsetHeight', 'offsetTop'];
   const menuOf = (element: HTMLElement) => element.parentElement?.closest('[role="menu"]') ?? null;
   const itemsOf = (menu: Element) => [...menu.querySelectorAll(':scope > [role^="menuitem"]')];
   const LONG: MenuItem[] = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'].map((label) => ({ id: label.toLowerCase(), label }));
@@ -167,6 +167,9 @@ describe('MenuList: a menu the window cuts short', () => {
     );
     own('clientHeight', function () {
       return this.getAttribute('role') === 'menu' ? VIEW : 0;
+    });
+    own('scrollHeight', function () {
+      return this.getAttribute('role') === 'menu' ? 2 * PAD + itemsOf(this).length * ITEM : 0;
     });
     own('offsetParent', function () {
       return menuOf(this);
@@ -196,18 +199,31 @@ describe('MenuList: a menu the window cuts short', () => {
     await keys.keyboard('{ArrowDown}');
     expect(menu().scrollTop).toBe(0);
 
-    await keys.keyboard('{End}');
-    expect(document.activeElement).toBe(item('Eight'));
-    expect(menu().scrollTop).toBe(PAD + 8 * ITEM - VIEW);
-
-    await keys.keyboard('{Home}');
-    expect(document.activeElement).toBe(item('One'));
-    expect(menu().scrollTop).toBe(PAD);
-
     await keys.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
     expect(document.activeElement).toBe(item('Four'));
     expect(menu().scrollTop).toBe(PAD + 4 * ITEM - VIEW);
     expect([document.documentElement, document.body, app].map((element) => element.scrollTop)).toEqual([0, 0, 0]);
+  });
+
+  it('the first and the last item bring the menu to its ends, its padding shown', async () => {
+    const { keys, trigger, menu, item } = setup();
+    trigger.focus();
+    await keys.keyboard('{ArrowDown}');
+
+    await keys.keyboard('{End}');
+    expect(document.activeElement).toBe(item('Eight'));
+    expect(menu().scrollTop).toBe(2 * PAD + 8 * ITEM - VIEW);
+
+    await keys.keyboard('{Home}');
+    expect(document.activeElement).toBe(item('One'));
+    expect(menu().scrollTop).toBe(0);
+
+    await keys.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(item('Eight'));
+    expect(menu().scrollTop).toBe(2 * PAD + 8 * ITEM - VIEW);
+    await keys.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(item('One'));
+    expect(menu().scrollTop).toBe(0);
   });
 
   it('opened from the keys on its last item, it shows that item', async () => {
@@ -217,7 +233,7 @@ describe('MenuList: a menu the window cuts short', () => {
     await keys.keyboard('{ArrowUp}');
 
     expect(document.activeElement).toBe(item('Eight'));
-    expect(menu().scrollTop).toBe(PAD + 8 * ITEM - VIEW);
+    expect(menu().scrollTop).toBe(2 * PAD + 8 * ITEM - VIEW);
   });
 
   it('an item the pointer reaches half shown at the edge does not scroll the menu under it', async () => {

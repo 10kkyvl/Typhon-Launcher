@@ -136,10 +136,14 @@
 
   // Focus is moved without scrolling (the menu may not be placed yet, and nothing behind it may move);
   // a menu the window cuts short scrolls, so the item the keys reach is brought into its view, the menu
-  // alone scrolled. The pointer's item is under the pointer already and is left where it is.
+  // alone scrolled. The pointer's item is under the pointer already and is left where it is. The first
+  // and the last item take the menu to its ends, so its padding shows past them.
   function reveal(menu: HTMLElement, item: Element | null | undefined) {
     if (!(item instanceof HTMLElement) || item.parentElement !== menu) return;
-    menu.scrollTop = scrollToShow(item.offsetTop, item.offsetHeight, menu.scrollTop, menu.clientHeight);
+    const all = itemsIn(menu);
+    if (item === all[0]) menu.scrollTop = 0;
+    else if (item === all.at(-1)) menu.scrollTop = Math.max(0, menu.scrollHeight - menu.clientHeight);
+    else menu.scrollTop = scrollToShow(item.offsetTop, item.offsetHeight, menu.scrollTop, menu.clientHeight);
   }
 
   // After `place`, which caps a long menu to the room it has: the item focused on opening shows.
