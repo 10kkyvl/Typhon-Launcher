@@ -152,4 +152,18 @@
     min-width: 12rem;
     flex-shrink: 0;
   }
+
+  /* Under the old 1100 floor the date, the size, the actions and the marks would leave the title and
+     its path a few letters a line: they take the row's first line whole, the rest follows at the end. */
+  @media (max-width: 1099px) {
+    .row {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      row-gap: var(--space-3);
+    }
+
+    .main {
+      flex-basis: 100%;
+    }
+  }
 </style>
