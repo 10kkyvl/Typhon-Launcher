@@ -9,7 +9,8 @@
   import { libraryGames, runningGames } from '../../stores/library';
   import { gameArt, requestArt } from '../../stores/metadata';
   import { playtime } from '../../utils/format';
-  import { t, errorCode, hasMessage } from '../../i18n';
+  import { t } from '../../i18n';
+  import { actionErrorText } from '../../library/errors';
   import Artwork from '../../components/Artwork.svelte';
   let { ongame, oncatalog, onlaunch }: { ongame: (id: string) => void; oncatalog: () => void; onlaunch: (id: string) => Promise<boolean> } = $props();
   let root: HTMLElement;
@@ -33,7 +34,7 @@
     if (running) { ongame(selected.id); return; }
     busy = true; failure = '';
     try { await onlaunch(selected.id); }
-    catch (error) { const code = errorCode(error); failure = hasMessage(code) ? $t(code) : $t('games.errorPlayFailed'); }
+    catch (error) { failure = actionErrorText(error, $t('games.errorPlayFailed')); }
     finally { busy = false; await tick(); focusControl(root.querySelector<HTMLButtonElement>('[data-bp-focus="home-play"]') ?? undefined); }
   }
   export function handleCommand(command: BigPictureCommand): boolean {

@@ -199,4 +199,26 @@ describe('Big Picture game page: a launch that waits on a question', () => {
 
     expect((await screen.findByRole('alert')).textContent?.trim()).toBe(msg('cloud.conflict_unresolved'));
   });
+
+  // A library clause alone does not say what failed: Big Picture's own launch words come first.
+  it('says a refused launch with its action, then the reason', async () => {
+    renderPage(vi.fn(async () => {
+      throw new Error('typhon:library.executable_missing: gone');
+    }));
+
+    await user().click(await screen.findByRole('button', { name: msg('bp.game.launch') }));
+
+    const said = msg('common.failedReason', { action: msg('bp.game.launchFailed').replace(/\.$/, ''), reason: msg('library.executable_missing') });
+    expect((await screen.findByRole('alert')).textContent?.trim()).toBe(said);
+  });
+
+  it('says a game that did not start once, in its own words', async () => {
+    renderPage(vi.fn(async () => {
+      throw new Error('typhon:library.launch_failed: exec');
+    }));
+
+    await user().click(await screen.findByRole('button', { name: msg('bp.game.launch') }));
+
+    expect((await screen.findByRole('alert')).textContent?.trim()).toBe(msg('bp.game.launchFailed'));
+  });
 });

@@ -88,8 +88,11 @@ describe('actionErrorText over every clause code and every action its callers pa
     expect(composes('../components/X.svelte', "import { libraryErrorText } from '../library/errors';")).toBe(false);
   });
 
-  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu, the library dialogs, the stores and the overlay', () => {
+  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu, the library dialogs, the stores, the overlay and Big Picture', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
+      '../bigpicture/components/GamePage.svelte',
+      '../bigpicture/components/HomePage.svelte',
+      '../bigpicture/components/RandomGamePicker.svelte',
       '../components/AddImageModal.svelte',
       '../components/BiosNeededModal.svelte',
       '../components/CollectionModal.svelte',
@@ -253,7 +256,7 @@ describe('actionErrorText over every clause code and every action its callers pa
           if (new Set(parts).size !== parts.length) wrong.push(`repeats: ${text}`);
           if (colons(text) > 1) wrong.push(`colons: ${text}`);
           if (capitalAfterColon(text)) wrong.push(`capital after a colon: ${text}`);
-          if (text.includes('..')) wrong.push(`periods: ${text}`);
+          if (/\.[.:]/.test(text)) wrong.push(`periods: ${text}`);
           if (said(action) !== 1) wrong.push(`action not said once: ${text}`);
           if (restates(code, action) ? text !== action : !normal(text).includes(normal(reason))) wrong.push(`reason lost: ${text}`);
         }
@@ -278,7 +281,7 @@ describe('actionErrorText over every clause code and every action its callers pa
             if (new Set(parts).size !== parts.length) wrong.push(`repeats: ${text}`);
             if (colons(text) > 1) wrong.push(`colons: ${text}`);
             if (capitalAfterColon(text)) wrong.push(`capital after a colon: ${text}`);
-            if (text.includes('..')) wrong.push(`periods: ${text}`);
+            if (/\.[.:]/.test(text)) wrong.push(`periods: ${text}`);
             if (restates(code, action) ? text !== action : !normal(text).includes(normal(reason))) wrong.push(`reason lost: ${text}`);
           }
         }

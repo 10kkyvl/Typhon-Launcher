@@ -62,4 +62,18 @@ describe('Big Picture home page: a launch that waits on a question', () => {
 
     expect((await screen.findByRole('alert')).textContent?.trim()).toBe(msg('cloud.conflict_unresolved'));
   });
+
+  // A library clause alone does not say what failed: the launch is said first.
+  it('says a refused launch with its action, then the reason', async () => {
+    const onlaunch = vi.fn(async () => {
+      throw new Error('typhon:library.executable_missing: gone');
+    });
+    render(HomePage, { target: app, props: { ongame: vi.fn(), oncatalog: vi.fn(), onlaunch } });
+    await vi.waitFor(() => expect(playButton()).not.toBeNull());
+
+    await user().click(playButton()!);
+
+    const said = msg('common.failedReason', { action: msg('games.errorPlayFailed'), reason: msg('library.executable_missing') });
+    expect((await screen.findByRole('alert')).textContent?.trim()).toBe(said);
+  });
 });

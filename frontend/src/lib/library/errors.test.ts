@@ -95,6 +95,11 @@ describe('actionErrorText', () => {
     expect(actionErrorText(failure('emulators.shape_trailing_period'), msg('emul.saveFailed'))).toBe('Не удалось сохранить путь к эмулятору: путь не задан.');
   });
 
+  // Big Picture's actions end with a period: a clause after a colon does not keep it.
+  it('drops the period that ends the action before a colon', () => {
+    expect(actionErrorText(failure('library.executable_missing'), msg('bp.game.launchFailed'))).toBe('Не удалось запустить игру: исполняемый файл больше не существует');
+  });
+
   it('says a sentence alone', () => {
     expect(actionErrorText(failure('emulators.already_running'), msg('emul.saveFailed'))).toBe(msg('emulators.already_running'));
     expect(actionErrorText(failure('wrappers.running'), msg('emul.saveFailed'))).toBe(msg('wrappers.running'));

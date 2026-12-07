@@ -49,7 +49,7 @@ export function restates(code: string, action: string): boolean {
 /** `reason` said after `action` by the rule `actionErrorText` gives a clause (also for a row named before its reason). */
 export function composed(action: string, reason: string): string {
   if (same(reason, action)) return action;
-  if (readsOn(reason)) return msg('common.failedReason', { action, reason });
+  if (readsOn(reason)) return msg('common.failedReason', { action: action.replace(/\.$/, ''), reason });
   return msg('common.failedReasonSentence', { action: action.replace(/\.$/, ''), reason: reason.charAt(0).toLocaleUpperCase() + reason.slice(1) });
 }
 

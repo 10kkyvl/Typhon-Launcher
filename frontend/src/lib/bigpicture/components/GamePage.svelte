@@ -35,7 +35,7 @@
   import { installTotalUnknown } from '../../install/progress';
   import { sourceErrorText } from '../../sources/sourceErrors';
   import { metadataErrorText } from '../../metadata/metadataErrors';
-  import { errorCode, hasMessage } from '../../i18n';
+  import { actionErrorText } from '../../library/errors';
 
   import { bigpictureCatalog } from '../../i18n/catalog/en/bigpictureCatalog';
 
@@ -329,15 +329,10 @@
     try {
       await addCatalogGame(canonicalId, title, cover);
     } catch (error) {
-      pageError = mappedError(error, bp('bp.game.installAddError'));
+      pageError = actionErrorText(error, bp('bp.game.installAddError'));
     } finally {
       addingToLibrary = false;
     }
-  }
-
-  function mappedError(error: unknown, fallback: string) {
-    const code = errorCode(error);
-    return hasMessage(code) ? $t(code) : fallback;
   }
 
   async function openStore(store: StoreId) {
@@ -356,7 +351,7 @@
     try {
       await setFavorite(localGame.id, !localGame.favorite);
     } catch (error) {
-      pageError = mappedError(error, bp('bp.game.favoriteError'));
+      pageError = actionErrorText(error, bp('bp.game.favoriteError'));
     } finally {
       changingFavorite = false;
     }
@@ -369,7 +364,7 @@
       await setStatus(localGame.id, value);
       await closeDialog();
     } catch (error) {
-      dialogError = mappedError(error, bp('bp.game.statusError'));
+      dialogError = actionErrorText(error, bp('bp.game.statusError'));
     } finally {
       changingStatus = false;
     }
@@ -382,7 +377,7 @@
     try {
       await onlaunch(localGame.id);
     } catch (error) {
-      pageError = mappedError(error, bp('bp.game.launchFailed'));
+      pageError = actionErrorText(error, bp('bp.game.launchFailed'));
     } finally {
       launching = false;
     }
@@ -396,7 +391,7 @@
       await stopGame(localGame.id);
       await closeDialog();
     } catch (error) {
-      dialogError = mappedError(error, bp('bp.game.stopFailed'));
+      dialogError = actionErrorText(error, bp('bp.game.stopFailed'));
     } finally {
       stopping = false;
     }

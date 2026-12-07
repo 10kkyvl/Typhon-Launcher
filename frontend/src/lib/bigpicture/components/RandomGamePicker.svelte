@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import { Dices, Play, X } from '@lucide/svelte';
-  import { t, errorCode, hasMessage } from '../../i18n';
+  import { t } from '../../i18n';
+  import { actionErrorText } from '../../library/errors';
   import { canPlay } from '../../library/launch';
   import {
     pickCandidates,
@@ -137,8 +138,7 @@
     try {
       await onlaunch(game.id);
     } catch (error) {
-      const code = errorCode(error);
-      failure = hasMessage(code) ? $t(code) : $t('games.errorPlayFailed');
+      failure = actionErrorText(error, $t('games.errorPlayFailed'));
     } finally {
       launching = false;
     }
