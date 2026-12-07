@@ -73,5 +73,4 @@
   .genre { font-size: var(--font-sm); color: var(--text-3); }
   .loading { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--font-sm); color: var(--text-3); }
   .genre { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-  @media (max-width: 900px) { .picks { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); } }
 </style>
