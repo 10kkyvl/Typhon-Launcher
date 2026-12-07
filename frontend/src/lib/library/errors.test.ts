@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { locale, msg, type MessageKey } from '../i18n';
 import { errEmulators } from '../i18n/catalog/ru/errEmulators';
 import { errLibrary } from '../i18n/catalog/ru/errLibrary';
-import { actionErrorText, composed, isClauseCode, lateErrorText } from './errors';
+import { actionErrorText, composed, isClauseCode, lateErrorText, lateGameErrorText } from './errors';
 import { goSources } from '../testing/sources';
 
 // Clause words the catalog does not hold yet: a lower-case reason with a sentence ending inside, and
@@ -136,5 +136,62 @@ describe('lateErrorText', () => {
     expect(composed(msg('emul.saveFailed'), 'не удалось сохранить путь к эмулятору.')).toBe(msg('emul.saveFailed'));
     expect(lateErrorText(failure('emulators.not_found'), msg('emul.saveFailedFor', { emulator: 'PCSX2' }))).toBe(msg('emul.saveFailedFor', { emulator: 'PCSX2' }));
     expect(lateErrorText(new Error('disk'), msg('emul.saveFailedFor', { emulator: 'PCSX2' }))).toBe(msg('emul.saveFailedFor', { emulator: 'PCSX2' }));
+  });
+});
+
+describe('a reason that only says its action again', () => {
+  const failure = (code: string) => new Error(`typhon:${code}: detail`);
+
+  it.each(['ru', 'en'] as const)('%s: a game that did not start, after a launch, is said once', (lang) => {
+    locale.set(lang);
+    const launches = [msg('games.errorPlayFailed'), msg('games.errorPlayFailedFor', { title: 'Okami' }), msg('bp.game.launchFailed')];
+    for (const action of launches) {
+      expect(actionErrorText(failure('library.launch_failed'), action)).toBe(action);
+      expect(lateErrorText(failure('library.launch_failed'), action)).toBe(action);
+    }
+  });
+
+  it.each(['ru', 'en'] as const)('%s: a watch list that was not saved, after adding to it or taking off it, is said once', (lang) => {
+    locale.set(lang);
+    for (const action of [msg('games.watchFailedFor', { title: 'Okami' }), msg('games.unwatchFailed')]) {
+      expect(lateErrorText(failure('watchlist.save_failed'), action)).toBe(action);
+    }
+  });
+
+  it('keeps the reason after an action it does not say again', () => {
+    const dismiss = msg('games.watchAlertDismissFailedFor', { title: 'Okami' });
+    expect(lateErrorText(failure('watchlist.save_failed'), dismiss)).toBe(msg('common.failedReason', { action: dismiss, reason: msg('watchlist.save_failed') }));
+    const choose = msg('games.installedChooseExeFailedFor', { title: 'Okami' });
+    expect(lateErrorText(failure('library.launch_failed'), choose)).toBe(msg('common.failedReason', { action: choose, reason: msg('library.launch_failed') }));
+  });
+
+  it("reads a title that holds other words as the game's name", () => {
+    const action = msg('games.errorPlayFailedFor', { title: 'Не удалось запустить: Okami. Часть 2' });
+    expect(lateErrorText(failure('library.launch_failed'), action)).toBe(action);
+  });
+});
+
+describe('lateGameErrorText', () => {
+  const failure = (code: string) => new Error(`typhon:${code}: detail`);
+
+  it('names the game when its title is known', () => {
+    expect(lateGameErrorText(failure('library.game_not_found'), 'Okami', 'modals.gameStatusFailedFor', 'modals.gameStatusUpdateFailed')).toBe(
+      msg('common.failedReason', { action: msg('modals.gameStatusFailedFor', { title: 'Okami' }), reason: msg('library.game_not_found') }),
+    );
+  });
+
+  it.each([
+    ['empty', ''],
+    ['missing', undefined],
+    ['blank', '   '],
+  ])('says the plain action, then the reason, for a %s title', (_, title) => {
+    expect(lateGameErrorText(failure('library.game_not_found'), title, 'modals.gameStatusFailedFor', 'modals.gameStatusUpdateFailed')).toBe(
+      msg('common.failedReason', { action: msg('modals.gameStatusUpdateFailed'), reason: msg('library.game_not_found') }),
+    );
+    expect(lateGameErrorText(new Error('disk'), title, 'modals.gameStatusFailedFor', 'modals.gameStatusUpdateFailed')).toBe(msg('modals.gameStatusUpdateFailed'));
+  });
+
+  it('says the title as it is written, trimmed', () => {
+    expect(lateGameErrorText(new Error('disk'), '  Okami ', 'games.errorPlayFailedFor', 'games.errorPlayFailed')).toBe(msg('games.errorPlayFailedFor', { title: 'Okami' }));
   });
 });

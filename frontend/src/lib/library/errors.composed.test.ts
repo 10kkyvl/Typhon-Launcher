@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { locale, msg, type MessageKey } from '../i18n';
 import { errEmulators } from '../i18n/catalog/ru/errEmulators';
 import { errLibrary } from '../i18n/catalog/ru/errLibrary';
-import { actionErrorText, isClauseCode, lateErrorText } from './errors';
+import { actionErrorText, isClauseCode, lateErrorText, restates } from './errors';
 
 // Every caller that composes an action and a reason, and the actions it passes, read from its source, so
 // a new action or a new caller is met by the tables below without being listed by hand.
@@ -188,7 +188,7 @@ describe('actionErrorText over every clause code and every action its callers pa
           if (capitalAfterColon(text)) wrong.push(`capital after a colon: ${text}`);
           if (text.includes('..')) wrong.push(`periods: ${text}`);
           if (said(action) !== 1) wrong.push(`action not said once: ${text}`);
-          if (!normal(text).includes(normal(reason))) wrong.push(`reason lost: ${text}`);
+          if (restates(code, action) ? text !== action : !normal(text).includes(normal(reason))) wrong.push(`reason lost: ${text}`);
         }
       }
       expect(wrong).toEqual([]);
@@ -211,7 +211,7 @@ describe('actionErrorText over every clause code and every action its callers pa
           if (colons(text) > 1) wrong.push(`colons: ${text}`);
           if (capitalAfterColon(text)) wrong.push(`capital after a colon: ${text}`);
           if (text.includes('..')) wrong.push(`periods: ${text}`);
-          if (!normal(text).includes(normal(reason))) wrong.push(`reason lost: ${text}`);
+          if (restates(code, action) ? text !== action : !normal(text).includes(normal(reason))) wrong.push(`reason lost: ${text}`);
         }
       }
       expect(wrong).toEqual([]);

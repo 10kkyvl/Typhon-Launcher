@@ -1,4 +1,4 @@
-import { errorCode, hasMessage, msg } from '../i18n';
+import { errorCode, hasMessage, msg, type MessageKey } from '../i18n';
 
 export function libraryErrorText(err: unknown, fallback: string): string {
   const code = errorCode(err);
@@ -25,6 +25,27 @@ const same = (a: string, b: string) => a.trim().replace(/\.$/, '').toLocaleLower
 // Words that read on after a colon: they open lower-case and hold no colon and no sentence end of their own.
 const readsOn = (reason: string) => /^\p{Ll}/u.test(reason) && !reason.includes(':') && !/[.!?]\s/.test(reason.trim());
 
+// Go's words for these codes only say again what the listed actions say ("не удалось запустить игру" after
+// "Не удалось запустить «Okami»"): after one of them the action is said alone. A table rather than a
+// comparison of words: "Could not start the game" says "Could not launch "Okami"" again with no word in
+// common, and a reason that shares words with its action may still say why. errors.composed.test.ts finds
+// the pairs that need a row.
+const RESTATES: Record<string, readonly MessageKey[]> = {
+  'library.launch_failed': ['games.errorPlayFailed', 'games.errorPlayFailedFor', 'bp.game.launchFailed'],
+  'watchlist.save_failed': ['games.watchFailed', 'games.watchFailedFor', 'games.unwatchFailed', 'games.unwatchFailedFor'],
+};
+
+// An action's words in the current language, with any placeholder standing for whatever was put in it.
+function pattern(key: MessageKey): RegExp {
+  const words = msg(key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${words.replace(/\\\{\w+\\\}/g, '.+')}$`, 'su');
+}
+
+/** Whether Go's words for `code` only say `action` again (the table above). */
+export function restates(code: string, action: string): boolean {
+  return (RESTATES[code] ?? []).some((key) => pattern(key).test(action.trim()));
+}
+
 /** `reason` said after `action` by the rule `actionErrorText` gives a clause (also for a row named before its reason). */
 export function composed(action: string, reason: string): string {
   if (same(reason, action)) return action;
@@ -41,7 +62,7 @@ export function composed(action: string, reason: string): string {
  */
 export function actionErrorText(err: unknown, action: string): string {
   const code = errorCode(err);
-  if (!hasMessage(code)) return action;
+  if (!hasMessage(code) || restates(code, action)) return action;
   const reason = msg(code);
   if (!isClauseCode(code)) return reason;
   return composed(action, reason);
@@ -55,5 +76,14 @@ export function actionErrorText(err: unknown, action: string): string {
  */
 export function lateErrorText(err: unknown, action: string): string {
   const code = errorCode(err);
-  return hasMessage(code) ? composed(action, msg(code)) : action;
+  return hasMessage(code) && !restates(code, action) ? composed(action, msg(code)) : action;
+}
+
+/**
+ * A late failure of an action on one game: the action names the game when its title is known, else the
+ * plain action is said (never a name left empty); the reason follows as `lateErrorText` says it.
+ */
+export function lateGameErrorText(err: unknown, title: string | null | undefined, forKey: MessageKey, plainKey: MessageKey): string {
+  const name = title?.trim();
+  return lateErrorText(err, name ? msg(forKey, { title: name }) : msg(plainKey));
 }
