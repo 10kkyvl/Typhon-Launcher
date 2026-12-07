@@ -279,6 +279,10 @@
     align-items: flex-start;
   }
 
+  .field > :global(.path-field) {
+    align-self: stretch;
+  }
+
   .field-label {
     font-size: var(--font-xs);
     color: var(--text-3);
