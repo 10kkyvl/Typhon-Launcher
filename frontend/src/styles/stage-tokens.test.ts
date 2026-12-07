@@ -71,7 +71,8 @@ describe('the stage layer keeps the prototype geometry', () => {
 });
 
 // The prototype's global.css, desktop rules: the plate hugs its block, eases out to the right and below,
-// and is one text colour. The phone band (max-width 820px) belongs to the narrow layout, not ported yet.
+// and is one text colour. The phone band (max-width 820px) is not ported: the window stops at 960 px
+// and keeps this layout.
 describe('the text plate keeps the prototype rule', () => {
   const global = fs.readFileSync(new URL('./global.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 

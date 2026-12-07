@@ -51,13 +51,13 @@ describe('the page bleed', () => {
     expect(decl(bleed, '--page-inset')).not.toMatch(/%/);
   });
 
-  it('lines the game hero up with the page content at 1100, 1440 and 2560 px', () => {
+  it('lines the game hero up with the page content at 960, 1100, 1440 and 2560 px', () => {
     const hero = rule(frontendSources['routes/game/GamePageHero.svelte'], '  .hero');
     expect(decl(hero, 'padding')).toMatch(/var\(--page-inset\)/);
     expect(decl(hero, 'margin-inline')).toBeUndefined();
     const maxWidth = decl(content, 'max-width') as string;
     const padding = (decl(content, 'padding') as string).split(/\s+/)[1];
-    for (const width of [1100, 1440, 2560]) {
+    for (const width of [960, 1100, 1440, 2560]) {
       // The shell widens the page inset on very wide windows (AppShell, min-width 2200px).
       const vars = { '--page-x': width >= 2200 ? rootPx('--space-12') : rootPx('--page-x'), '--page-max': rootPx('--page-max') };
       const box = Math.min(width, evaluate(maxWidth, vars, width));

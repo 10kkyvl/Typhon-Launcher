@@ -230,7 +230,7 @@ describe('Sources: what its text links hold', () => {
 });
 
 // R7: the screen's spacing comes from the scale, and no window width hides a part of a row: the
-// smallest window (1100 px) shows the counts too. Read from the source: jsdom lays nothing out.
+// smallest window (960 px) shows the counts too. Read from the source: jsdom lays nothing out.
 describe('Sources: its stylesheets', () => {
   const sheets = { Sources: styleOf(page, 'Sources'), SourceRow: styleOf(row, 'SourceRow') };
 

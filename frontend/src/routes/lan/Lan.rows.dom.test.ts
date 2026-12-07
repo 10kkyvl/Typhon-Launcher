@@ -184,7 +184,7 @@ describe('Lan: actions named after their game', () => {
   });
 
   // jsdom lays nothing out: what can be read here is that nothing refuses to shrink at the smallest
-  // window (1100 px). The frame itself is for a real browser.
+  // window (960 px). The frame itself is for a real browser.
   it('lets a row’s words wrap and the figures move to a second line rather than widen the page', () => {
     const css = styleOf(page, 'Lan');
 

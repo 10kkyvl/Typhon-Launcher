@@ -6,7 +6,7 @@ import support from './Support.svelte?raw';
 /**
  * The support screens' markup and stylesheets, read from the source: jsdom lays nothing out, so what
  * can be held here is that the parts space themselves with the scale, write no native hint and keep
- * nothing from shrinking at the smallest window (1100 px). The frame itself is for a real browser.
+ * nothing from shrinking at the smallest window (960 px). The frame itself is for a real browser.
  */
 const screens = Object.entries(sourcesUnder('routes/support/')).filter(([path]) => path.endsWith('.svelte'));
 const style = (source: string) => (/<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
