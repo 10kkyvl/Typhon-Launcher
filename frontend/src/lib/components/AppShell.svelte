@@ -226,10 +226,11 @@
     pointer-events: auto;
   }
 
+  /* As narrow as the smallest window the launcher allows (960 px, main.go) at the default scale. */
   .shell {
     display: flex;
     height: calc(100vh - var(--titlebar-h));
-    min-width: 100rem;
+    min-width: 96rem;
     overflow: hidden;
   }
 
