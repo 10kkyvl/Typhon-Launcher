@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { SEPARATOR, SIDEBAR_DEFAULT_ORDER } from '../theme/layout';
 
 /**
- * The smallest window the launcher allows is 960 × 600 CSS px (main.go). The shell holds there by its
- * styles alone, and jsdom applies no media query, so these read the styles and do the arithmetic at the
+ * The smallest window the launcher allows is 960 × 600 CSS px (main.go). The shell, its dialogs and
+ * its floating parts hold there by their styles alone, and jsdom applies no media query, so these read the styles and do the arithmetic at the
  * default interface scale (1rem = 10px). What it looks like is for a real browser.
  */
 
-type Fs = { readFileSync(path: URL, encoding: 'utf8'): string };
+type Fs = { readFileSync(path: URL, encoding: 'utf8'): string; readdirSync(path: URL): string[] };
 const fs = (globalThis as unknown as { process: { getBuiltinModule(id: 'node:fs'): Fs } }).process.getBuiltinModule('node:fs');
 const SRC = new URL('../../', import.meta.url);
 const read = (path: string) => fs.readFileSync(new URL(path, SRC), 'utf8');
@@ -166,5 +166,129 @@ describe('the sidebar in a short window', () => {
       expect([...inner.matchAll(/\n\s*([^\n{]+) \{/g)].map((m) => m[1])).toEqual(['nav']);
       expect(inner).not.toMatch(/height\s*:/);
     });
+  });
+});
+
+describe('a dialog in a short window', () => {
+  const SHORT = '(max-height: 749px)';
+  const modal = read('lib/components/Modal.svelte');
+  const iconButton = read('lib/components/IconButton.svelte');
+  const button = read('lib/components/Button.svelte');
+  const overlay = body(modal, '.overlay');
+  const panel = body(modal, '.modal');
+  const head = body(modal, '.head');
+  const foot = body(modal, '.foot');
+  const bodyRule = body(modal, '.body');
+
+  const local: Record<string, string> = { ...vars };
+  for (const name of ['--control-sm', '--control-md', '--font-lg', '--font-xs', '--space-4']) local[name] = declared(tokens, name);
+  for (const name of ['--dialog-edge']) local[name] = declared(overlay, name);
+  const size = (expr: string) => rem(expr, local);
+  const line = (value: string) => len(/^(\S+) solid/.exec(value)?.[1] ?? 'none');
+  // The panel's height limit in a window `height` px tall, nothing asked by the toast stack
+  // (--dialog-clear is then --dialog-edge).
+  const limit = (height: number) => {
+    const expr = declared(panel, 'max-height').replace('100vh', `${height / 10}rem`).replace('var(--dialog-clear)', 'var(--dialog-edge)');
+    return size(expr);
+  };
+  // What the panel's frame takes: its border, the head with the close button, the footer with a row of buttons.
+  const pad = (rule: string) => sides(declared(rule, 'padding'));
+  const headH = pad(head).top + Math.max(size(declared(body(iconButton, '.sm'), 'height')), size('var(--font-lg)') * 1.5) + pad(head).bottom + line(declared(head, 'border-bottom'));
+  const footH = pad(foot).top + size(declared(body(button, '.btn'), 'height')) + pad(foot).bottom + line(declared(foot, 'border-top'));
+  const frame = 2 * line(declared(panel, 'border')) + headH + footH;
+  // The body's view: what one screen of it shows while it scrolls; its padding scrolls with it.
+  const view = (height: number) => limit(height) - frame;
+  const inside = (height: number) => view(height) - pad(bodyRule).top - pad(bodyRule).bottom;
+
+  it(`keeps its head and footer on screen at ${FLOOR.height} px: the body alone scrolls, with a view of ${(view(FLOOR.height) * 10).toFixed(0)} px`, () => {
+    expect(limit(FLOOR.height) * 10).toBe(480);
+    expect(declared(panel, 'display')).toBe('flex');
+    expect(declared(panel, 'flex-direction')).toBe('column');
+    expect(declared(bodyRule, 'overflow-y')).toBe('auto');
+    for (const rule of [head, foot]) expect(rule).not.toMatch(/(?:^|[;\s])(?:overflow[-\w]*|height|max-height|flex|flex-shrink)\s*:/);
+    expect(view(FLOOR.height)).toBeCloseTo(34.6, 5);
+  });
+
+  it('shows the scroll it has: nothing hides the body’s scrollbar, which global.css draws in every window', () => {
+    expect(modal).not.toMatch(/scrollbar-width|::-webkit-scrollbar/);
+    expect(read('styles/global.css')).toMatch(/\n::-webkit-scrollbar \{\s*width: 1rem;/);
+  });
+
+  // A list or a block with its own scroll inside a dialog: the body brings it whole into its view.
+  const DIALOGS = [
+    ...fs.readdirSync(new URL('lib/components/', SRC)).filter((name) => name.endsWith('Modal.svelte')).map((name) => `lib/components/${name}`),
+    ...fs
+      .readdirSync(new URL('routes/', SRC))
+      .flatMap((dir) => (dir.includes('.') ? [] : fs.readdirSync(new URL(`routes/${dir}/`, SRC)).filter((name) => name.endsWith('Modal.svelte')).map((name) => `routes/${dir}/${name}`))),
+  ];
+  const scrollers = DIALOGS.flatMap((path) =>
+    [...read(path).matchAll(/([^{}]*)\{([^{}]*)\}/g)]
+      .filter((m) => /overflow(?:-y)?\s*:\s*auto/.test(m[2]) && /max-height\s*:/.test(m[2]))
+      .map((m) => ({ at: `${path.split('/').pop()} ${m[1].trim()}`, height: size(declared(m[2], 'max-height')) })),
+  );
+
+  it(`fits every scroller of its own into the body’s view at ${FLOOR.height} px`, () => {
+    expect(scrollers.map((s) => s.at).sort()).toEqual([
+      'AddDownloadModal.svelte .file-list',
+      'CollectionModal.svelte .chips',
+      'DownloadDetailsModal.svelte .file-list',
+      'MetadataMatchModal.svelte .candidates',
+      'ReleaseMatchModal.svelte .candidates',
+      'SentDataModal.svelte .payload',
+    ]);
+    expect(scrollers.filter((s) => s.height > view(FLOOR.height)).map((s) => `${s.at} ${s.height}rem`)).toEqual([]);
+  });
+
+  describe('the avatar crop', () => {
+    const crop = read('lib/components/AvatarCropModal.svelte');
+    const stage = body(crop, '.stage');
+    const zoom = body(crop, '.zoom');
+    const gap = size(declared(body(crop, '.crop'), 'gap'));
+    // The square is as wide as the body's content: the dialog's width (border-box) less the panel's
+    // border and the body's sides.
+    const width = len(/<Modal [^>]*width="([\d.]+rem)"/.exec(crop)?.[1] ?? 'none') - 2 * line(declared(panel, 'border')) - 2 * pad(bodyRule).right;
+    // Under the square: the zoom row (an icon button and the slider's bar, the taller), and the hint,
+    // which takes two lines of --font-xs in both languages.
+    const slider = size(declared(body(read('lib/components/Slider.svelte'), '.bar'), 'min-height'));
+    const zoomH = pad(zoom).top + Math.max(size(declared(body(iconButton, '.sm'), 'height')), slider) + pad(zoom).bottom + 2 * line(declared(zoom, 'border'));
+    const hint = 2 * size('var(--font-xs)') * 1.5;
+    const under = gap + zoomH + gap + hint;
+    const short = () => block(crop, SHORT);
+    const side = (height: number) => {
+      const value = declared(body(short(), '.stage'), 'width');
+      const capped = /^min\(100%, (calc\(.+\))\)$/.exec(value)?.[1];
+      expect(capped, value).toBeTypeOf('string');
+      return Math.min(width, size((capped as string).replace('100vh', `${height / 10}rem`)));
+    };
+
+    it(`is a square wider than the body can show at ${FLOOR.height} px`, () => {
+      expect(declared(stage, 'aspect-ratio')).toBe('1');
+      expect(declared(stage, 'width')).toBe('100%');
+      expect(width).toBeCloseTo(37, 5);
+      expect(width).toBeGreaterThan(view(FLOOR.height));
+    });
+
+    it(`under 750 px of height shrinks so that the square, the zoom row and the hint show whole, at ${FLOOR.height} px and at the step’s edge`, () => {
+      for (const height of [FLOOR.height, 749]) expect(side(height) + under, `${height} px`).toBeLessThanOrEqual(inside(height) + 1e-9);
+      expect(side(FLOOR.height) * 10).toBeGreaterThanOrEqual(190);
+    });
+
+    it('the step sits under the old floor (750 px), and changes only the square’s width', () => {
+      expect(Number(/max-height: (\d+)px/.exec(SHORT)?.[1])).toBeLessThan(750);
+      const inner = short().slice(short().indexOf('{') + 1);
+      expect([...inner.matchAll(/\n\s*([^\n{]+) \{/g)].map((m) => m[1])).toEqual(['.stage']);
+      expect(body(short(), '.stage').trim()).toMatch(/^width: [^;]+;$/);
+    });
+  });
+});
+
+describe('a menu, a list or a panel the window cuts short', () => {
+  // anchorTo gives a floating part that does not fit a max-height (utils/position.ts): the part scrolls.
+  it.each([
+    ['lib/components/MenuList.svelte', '.menu'],
+    ['lib/components/Popover.svelte', '.popover'],
+    ['lib/components/Select.svelte', '.listbox'],
+  ])('%s %s scrolls inside the room it is given', (path, selector) => {
+    expect(declared(body(read(path), selector), 'overflow-y')).toBe('auto');
   });
 });
