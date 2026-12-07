@@ -61,7 +61,7 @@ describe('actionErrorText over every clause code and every action its callers pa
     expect(composes('../components/X.svelte', "import { libraryErrorText } from '../library/errors';")).toBe(false);
   });
 
-  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu, the library dialogs and the stores', () => {
+  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu, the library dialogs, the stores and the overlay', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
       '../components/AddImageModal.svelte',
       '../components/BiosNeededModal.svelte',
@@ -87,6 +87,7 @@ describe('actionErrorText over every clause code and every action its callers pa
       '../../routes/installed/InstalledAddGame.svelte',
       '../../routes/installed/InstalledList.svelte',
       '../../routes/installed/installedGame.ts',
+      '../../overlay/OverlayGame.svelte',
       '../../routes/library/Library.svelte',
       '../../routes/settings/EmulatorsCard.svelte',
     ].sort());
@@ -106,6 +107,7 @@ describe('actionErrorText over every clause code and every action its callers pa
         'modals.gameStatusUpdateFailed',
         'modals.gameTagsSaveFailed',
         'modals.tagSuggestionsFailed',
+        'overlay.closeGameFailed',
         'modals.compatEnableFailed',
         'modals.compatDisableFailed',
         'modals.propertiesExeSaveFailed',

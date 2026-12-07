@@ -2,7 +2,7 @@
   import { Power } from '@lucide/svelte';
   import Button from '../lib/components/Button.svelte';
   import { msg } from '../lib/i18n';
-  import { libraryErrorText } from '../lib/library/errors';
+  import { actionErrorText } from '../lib/library/errors';
   import { getGames, getRunningGames, stopGame } from '../lib/services/library';
   import { hideOverlay } from '../lib/services/overlay';
   import { runningRows, type RunningRow } from './data';
@@ -38,7 +38,7 @@
     try {
       await stopGame(id);
     } catch (err) {
-      failure = libraryErrorText(err, msg('overlay.closeGameFailed'));
+      failure = actionErrorText(err, msg('overlay.closeGameFailed'));
       return;
     } finally {
       closing = '';
