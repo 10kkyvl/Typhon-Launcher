@@ -14,7 +14,7 @@ import {
   type Status,
 } from '../services/watchlist';
 import { msg } from '../i18n';
-import { libraryErrorText } from '../library/errors';
+import { lateErrorText } from '../library/errors';
 import { toast } from './toasts';
 
 export const watchlist = writable<Entry[]>([]);
@@ -24,8 +24,9 @@ export const watchlistStatus = writable<Status>({ degraded: false, message: '' }
 
 export const watchedIds = derived(watchlist, ($watchlist) => new Set($watchlist.map((entry) => entry.gameId)));
 
+// Said wherever the player is when Go answers: the watch list action first, then the reason.
 function errorText(err: unknown): string {
-  return libraryErrorText(err, msg('errLibrary.watchlistErrFallback'));
+  return lateErrorText(err, msg('errLibrary.watchlistErrFallback'));
 }
 
 function mergeAlerts(current: Alert[], fresh: Alert[]): Alert[] {

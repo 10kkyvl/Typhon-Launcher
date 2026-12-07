@@ -61,7 +61,7 @@ describe('actionErrorText over every clause code and every action its callers pa
     expect(composes('../components/X.svelte', "import { libraryErrorText } from '../library/errors';")).toBe(false);
   });
 
-  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu and the library dialogs', () => {
+  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu, the library dialogs and the stores', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
       '../components/AddImageModal.svelte',
       '../components/BiosNeededModal.svelte',
@@ -75,6 +75,10 @@ describe('actionErrorText over every clause code and every action its callers pa
       '../components/RandomGameModal.svelte',
       '../components/installDialog.svelte.ts',
       '../game/compatSwitch.svelte.ts',
+      '../stores/collections.ts',
+      '../stores/completionHints.ts',
+      '../stores/pendingLaunch.ts',
+      '../stores/watchlist.ts',
       '../../routes/catalog/CatalogResults.svelte',
       '../../routes/catalog/catalogPageData.svelte.ts',
       '../../routes/downloads/CompletedRow.svelte',
@@ -123,6 +127,7 @@ describe('actionErrorText over every clause code and every action its callers pa
         'emul.openSiteFailedFor',
         'emul.imageSaveFailedFor',
         'emul.saveFailedFor',
+        'errLibrary.watchlistErrFallback',
         'games.addToLibraryFailedFor',
         'games.errorPlayFailedFor',
         'games.errorStopFailedFor',

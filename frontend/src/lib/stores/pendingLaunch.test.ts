@@ -70,6 +70,22 @@ describe('takePendingLaunch', () => {
     expect(toast).toHaveBeenCalledWith(expect.any(String), 'danger');
   });
 
+  // The launch was asked for outside the window: the toast names the game, then the code's reason.
+  it('names the game it could not launch again, then the reason', async () => {
+    const { libraryGames } = await import('./library');
+    const { msg } = await import('../i18n');
+    libraryGames.set([{ id: 'g1', title: 'Okami' }] as never);
+    vi.mocked(TakePending).mockResolvedValue(pending);
+    vi.mocked(askForEmulator).mockResolvedValue(true);
+    vi.mocked(launchGame).mockRejectedValue(new Error('typhon:emulators.image_missing: gone'));
+    await takePendingLaunch();
+    libraryGames.set([]);
+    expect(toast).toHaveBeenCalledWith(
+      msg('common.failedReason', { action: msg('games.errorPlayFailedFor', { title: 'Okami' }), reason: msg('emulators.image_missing') }),
+      'danger',
+    );
+  });
+
   it('shows a toast when the pending prompt cannot be read', async () => {
     vi.mocked(TakePending).mockRejectedValue(new Error('boom'));
     await takePendingLaunch();

@@ -1,15 +1,15 @@
 import { Events } from '@wailsio/runtime';
-import { derived, writable } from 'svelte/store';
+import { derived, get, writable } from 'svelte/store';
 import { TakePending } from '../../../bindings/typhon/pendinglaunchservice';
 import type { PendingLaunch } from '../../../bindings/typhon/models';
 import { isSavesHoldCode } from '../cloudsaves/hold';
 import { errorCode, msg } from '../i18n';
 import { EMULATOR_PROMPT_CODES } from '../library/emulation';
-import { libraryErrorText } from '../library/errors';
+import { actionErrorText, lateErrorText } from '../library/errors';
 import { inWails } from '../services/backend';
 import { launchGame, playGameProfile } from '../services/library';
 import { askForEmulator } from './emulatorPrompt';
-import { libraryLoaded } from './library';
+import { libraryGamesById, libraryLoaded } from './library';
 import { toast } from './toasts';
 
 // The window can put a question to the player: past the sign-in, legal and
@@ -42,8 +42,10 @@ function waitForWindow(): Promise<boolean> {
   });
 }
 
-function showLaunchError(err: unknown) {
-  toast(libraryErrorText(err, msg('games.errorPlayFailed')), 'danger');
+// The launch was asked for outside the window: its failure names the game when the library knows it.
+function showLaunchError(err: unknown, gameId: string) {
+  const title = get(libraryGamesById).get(gameId)?.title;
+  toast(title ? lateErrorText(err, msg('games.errorPlayFailedFor', { title })) : actionErrorText(err, msg('games.errorPlayFailed')), 'danger');
 }
 
 // The same launch the tray or the shortcut made, through the in-window path:
@@ -57,14 +59,16 @@ async function resumeHeldLaunch(held: PendingLaunch): Promise<void> {
   } catch (err) {
     if (errorCode(err) === 'library.already_running') return;
     console.error('resume a held-back launch', err);
-    showLaunchError(err);
+    showLaunchError(err, held.gameId);
   }
 }
 
 export async function takePendingLaunch(): Promise<void> {
+  let gameId = '';
   try {
     const pending = await TakePending();
     if (!pending?.gameId) return;
+    gameId = pending.gameId;
     dropWaiting?.();
     if (isSavesHoldCode(pending.code)) {
       await resumeHeldLaunch(pending);
@@ -79,7 +83,7 @@ export async function takePendingLaunch(): Promise<void> {
     await launchGame(pending.gameId);
   } catch (err) {
     console.error('emulator needed', err);
-    showLaunchError(err);
+    showLaunchError(err, gameId);
   }
 }
 

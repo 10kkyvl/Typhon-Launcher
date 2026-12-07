@@ -188,7 +188,7 @@ describe.each(entries)('$name: a launch the save conflict held back outside the 
     expect(get(cloudConflictTarget)).toBeNull();
   });
 
-  it('shows any other answer of the resumed launch as a launch error', async () => {
+  it('shows any other answer of the resumed launch as a launch error that names the game', async () => {
     takePending.mockResolvedValueOnce(heldBack('cloud.conflict_unresolved', held));
     binding.mockRejectedValueOnce(fails('library.game_not_found'));
 
@@ -196,7 +196,8 @@ describe.each(entries)('$name: a launch the save conflict held back outside the 
     passSignIn();
     loadLibrary();
 
-    await vi.waitFor(() => expect(toastList()).toEqual([['danger', msg('library.game_not_found')]]));
+    const said = msg('common.failedReason', { action: msg('games.errorPlayFailedFor', { title: 'Hades' }), reason: msg('library.game_not_found') });
+    await vi.waitFor(() => expect(toastList()).toEqual([['danger', said]]));
     expect(get(cloudConflictTarget)).toBeNull();
   });
 });

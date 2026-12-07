@@ -69,13 +69,14 @@ describe('collections store', () => {
     service.getCollections.mockRejectedValue(err);
     const store = await fresh();
     const { toast } = await import('./toasts');
-    const { libraryErrorText } = await import('../library/errors');
     const { msg } = await import('../i18n');
 
     await store.initCollections();
     await store.loadCollections();
 
-    expect(vi.mocked(toast).mock.calls).toEqual([[libraryErrorText(err, msg('games.collectionsLoadFailed')), 'danger']]);
+    expect(vi.mocked(toast).mock.calls).toEqual([
+      [msg('common.failedReason', { action: msg('games.collectionsLoadFailed'), reason: msg('library.game_not_found') }), 'danger'],
+    ]);
     expect(vi.mocked(toast).mock.calls[0][0]).not.toContain('raw');
   });
 

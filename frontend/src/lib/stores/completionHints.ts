@@ -5,7 +5,7 @@ import { msg } from '../i18n';
 import { fetchAchievements, onAchievementsUnlocked } from '../services/achievements';
 import { inWails } from '../services/backend';
 import { setStatus, type CrashEvent, type SessionEvent } from '../services/library';
-import { libraryErrorText } from '../library/errors';
+import { lateErrorText } from '../library/errors';
 import { libraryGames } from './library';
 import { toast } from './toasts';
 
@@ -19,10 +19,11 @@ function find(gameId: string) {
 }
 
 async function mark(gameId: string, status: 'playing' | 'mastered') {
+  const title = find(gameId)?.title ?? '';
   try {
     await setStatus(gameId, status);
   } catch (err) {
-    toast(libraryErrorText(err, msg('modals.gameStatusUpdateFailed')), 'danger');
+    toast(lateErrorText(err, msg('modals.gameStatusFailedFor', { title })), 'danger');
   }
 }
 

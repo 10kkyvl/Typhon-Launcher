@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
+import { msg } from '../i18n';
+import { setStatus } from '../services/library';
 
 vi.mock('@wailsio/runtime', () => ({ Events: { On: vi.fn(() => () => {}) } }));
 vi.mock('../services/backend', () => ({ inWails: false }));
@@ -44,5 +46,25 @@ describe('playing hint', () => {
     cancelPlayingHint('c');
     vi.advanceTimersByTime(PLAYING_HINT_DELAY_MS * 2);
     expect(get(toasts)).toHaveLength(0);
+  });
+});
+
+// The hint's action runs whenever the player presses it, maybe long after the game started: the toast
+// names the game, then the code's reason.
+describe('a hint whose status could not be set', () => {
+  it('names the game, then the reason', async () => {
+    vi.useFakeTimers();
+    toasts.set([]);
+    seed('d');
+    vi.mocked(setStatus).mockRejectedValueOnce(new Error('typhon:library.game_not_found: gone'));
+    schedulePlayingHint('d');
+    vi.advanceTimersByTime(PLAYING_HINT_DELAY_MS);
+    vi.useRealTimers();
+    const [hint] = get(toasts);
+
+    hint.action?.run();
+
+    const said = msg('common.failedReason', { action: msg('modals.gameStatusFailedFor', { title: 'Game' }), reason: msg('library.game_not_found') });
+    await vi.waitFor(() => expect(get(toasts).map((item) => [item.message, item.kind])).toContainEqual([said, 'danger']));
   });
 });

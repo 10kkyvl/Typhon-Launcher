@@ -86,6 +86,18 @@ describe('watchlist store', () => {
     expect(toast).toHaveBeenCalledWith(expect.any(String), 'danger');
   });
 
+  // The toast can land after the page that asked was left: it says the watch list action, then the reason.
+  it('says what failed, then the reason, when Go refuses to watch a game', async () => {
+    watch.mockRejectedValue(new Error('typhon:watchlist.game_not_found: no such game'));
+    const { store, toast } = await load();
+    const { msg } = await import('../i18n');
+    await store.toggleWatch('g1');
+    expect(toast).toHaveBeenCalledWith(
+      msg('common.failedReason', { action: msg('errLibrary.watchlistErrFallback'), reason: msg('watchlist.game_not_found') }),
+      'danger',
+    );
+  });
+
   it('keeps the alert when dismissing fails', async () => {
     alerts = [alert('a1', 'g1')];
     dismiss.mockRejectedValue(new Error('boom'));
