@@ -6,8 +6,8 @@
   import TextField from '../../lib/components/TextField.svelte';
   import { addGame, selectExecutable, type LibraryGame } from '../../lib/services/library';
   import { toast } from '../../lib/stores/toasts';
-  import { msg } from '../../lib/i18n';
-  import { lateErrorText, libraryErrorText } from '../../lib/library/errors';
+  import { errorCode, msg } from '../../lib/i18n';
+  import { actionErrorText, lateGameErrorText, libraryErrorText } from '../../lib/library/errors';
 
   // The dialog that adds a game by its executable. `uid` is the page's id prefix: the executable
   // field's id is made from it. `onadded` hears of the game before the dialog closes, so `returnFocus`
@@ -34,6 +34,10 @@
   onDestroy(() => {
     alive = false;
   });
+
+  // AddGame's refusals about the chosen file, said as the field's own error; any other says the action
+  // first in the same place (a folder held by a removal, a game being removed, unreadable library files).
+  const ABOUT_THE_FILE = new Set(['library.no_executable', 'library.already_added', 'library.no_install_dir']);
 
   function titleFromPath(path: string) {
     const base = path.split(/[\\/]/).pop() ?? '';
@@ -81,10 +85,11 @@
       addOpen = false;
     } catch (err) {
       if (!heard()) {
-        toast(lateErrorText(err, msg('games.installedAddFailedFor', { title: title || titleFromPath(executable) })), 'danger');
+        toast(lateGameErrorText(err, title || titleFromPath(executable), 'games.installedAddFailedFor', 'games.installedAddGameError'), 'danger');
         return;
       }
-      failure = libraryErrorText(err, msg('games.installedAddGameError'));
+      const action = msg('games.installedAddGameError');
+      failure = ABOUT_THE_FILE.has(errorCode(err)) ? libraryErrorText(err, action) : actionErrorText(err, action);
     } finally {
       if (heard()) adding = false;
     }

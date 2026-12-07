@@ -128,6 +128,31 @@ describe('InstalledAddGame: adding', () => {
     expect(describedBy(exeField(dialog))).toContain(msg('library.already_added'));
     expect(get(toasts)).toEqual([]);
   });
+
+  // AddGame's refusals about the chosen file are the field's own error; the others are not about the
+  // field and say the action first, in the same place.
+  it.each([
+    ['library.no_executable', () => msg('library.no_executable')],
+    ['library.already_added', () => msg('library.already_added')],
+    ['library.no_install_dir', () => msg('library.no_install_dir')],
+    ['library.removing', () => msg('common.failedReason', { action: msg('games.installedAddGameError'), reason: msg('library.removing') })],
+    ['library.state_unreadable', () => msg('common.failedReason', { action: msg('games.installedAddGameError'), reason: msg('library.state_unreadable') })],
+    [
+      'library.folder_busy',
+      () => {
+        const reason = msg('library.folder_busy');
+        return msg('common.failedReasonSentence', { action: msg('games.installedAddGameError'), reason: reason.charAt(0).toLocaleUpperCase() + reason.slice(1) });
+      },
+    ],
+  ])('%s: says at the field what the player reads there', async (code, words) => {
+    vi.mocked(addGame).mockRejectedValueOnce(coded(code));
+    const { dialog, keys } = await openDialog();
+    await keys.type(exeField(dialog), EXE);
+    await keys.click(addButton(dialog));
+
+    await vi.waitFor(() => expect(exeField(dialog).getAttribute('aria-invalid')).toBe('true'));
+    expect(describedBy(exeField(dialog))).toContain(words());
+  });
 });
 
 describe('InstalledAddGame: an answer after the dialog moved on', () => {

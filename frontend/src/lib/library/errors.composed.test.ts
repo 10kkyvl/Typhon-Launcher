@@ -167,6 +167,7 @@ describe('actionErrorText over every clause code and every action its callers pa
         'games.steamFailed',
         'games.hideFailedFor',
         'games.installedAddFailedFor',
+        'games.installedAddGameError',
         'games.installedChooseExeFailedFor',
         'games.shortcutCreateFailedFor',
         'games.shortcutRemoveFailedFor',

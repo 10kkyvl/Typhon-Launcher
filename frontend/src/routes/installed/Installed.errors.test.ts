@@ -25,11 +25,15 @@ describe('Installed error toasts', () => {
   });
 
   const sites: Array<{ name: string; source: string; snippet: string }> = [
-    { name: 'submitAdd', source: addGame, snippet: "failure = libraryErrorText(err, msg('games.installedAddGameError'));" },
+    {
+      name: 'submitAdd',
+      source: addGame,
+      snippet: 'failure = ABOUT_THE_FILE.has(errorCode(err)) ? libraryErrorText(err, action) : actionErrorText(err, action);',
+    },
     {
       name: 'submitAdd, answered late',
       source: addGame,
-      snippet: "toast(lateErrorText(err, msg('games.installedAddFailedFor', { title: title || titleFromPath(executable) })), 'danger');",
+      snippet: "toast(lateGameErrorText(err, title || titleFromPath(executable), 'games.installedAddFailedFor', 'games.installedAddGameError'), 'danger');",
     },
     { name: 'play', source: game, snippet: "toast(lateErrorText(err, msg('games.errorPlayFailedFor', { title: game.title })), 'danger');" },
     { name: 'findGames', source: page, snippet: "toast(sourceErrorText(err, msg('games.installedScanError')), 'danger');" },
