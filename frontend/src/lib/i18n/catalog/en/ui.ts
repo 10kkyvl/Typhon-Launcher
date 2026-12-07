@@ -47,7 +47,6 @@ export const ui: Record<UiKey, Message> = {
   'ui.stop': 'Stop',
   'ui.play': 'Play',
 
-  'ui.favoriteChangeFailed': "Couldn't update favorites",
   'ui.savesPartialUnreadable': "Some folders couldn't be read. Specify the save folder manually",
   'ui.savesNotFound': 'Save folder not found. Specify it manually',
   'ui.savesDirDialogTitle': 'Save folder — {title}',

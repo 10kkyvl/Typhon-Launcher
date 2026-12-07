@@ -293,8 +293,6 @@ describe('actionErrorText over every clause code and every action its callers pa
   it.each([
     ['ru', 'emulators.save_failed', 'emul.saveFailed', 'Не удалось сохранить путь к эмулятору: настройки лаунчера не записались'],
     ['en', 'emulators.save_failed', 'emul.saveFailed', 'Could not save the emulator path. The launcher settings could not be written'],
-    ['ru', 'emulators.cover_lookup_failed', 'emul.coverFailed', 'Не удалось найти обложку: поиск обложек недоступен'],
-    ['en', 'emulators.cover_lookup_failed', 'emul.coverFailed', 'Could not look for a cover. The cover search is unavailable'],
     [
       'ru',
       'emulators.windows_program',

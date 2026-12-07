@@ -123,7 +123,6 @@ export const errLibrary = {
   'watchlist.not_watched': 'игра не отслеживается',
   'watchlist.alert_not_found': 'уведомление не найдено',
   'watchlist.save_failed': 'не удалось сохранить список отслеживаемых игр',
-  'errLibrary.watchlistErrFallback': 'Не удалось выполнить действие со списком отслеживаемых игр',
   'history.clear_failed': 'не удалось очистить журнал',
   'errLibrary.historyErrFallback': 'Не удалось выполнить действие с журналом',
   'library.too_many_tags': 'достигнут лимит тегов у игры',

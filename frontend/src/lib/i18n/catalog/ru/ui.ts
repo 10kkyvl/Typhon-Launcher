@@ -44,7 +44,6 @@ export const ui = {
   'ui.stop': 'Остановить',
   'ui.play': 'Играть',
 
-  'ui.favoriteChangeFailed': 'Не удалось изменить любимые',
   'ui.savesPartialUnreadable': 'Часть папок прочитать не удалось. Укажите папку сохранений вручную',
   'ui.savesNotFound': 'Папка сохранений не найдена. Укажите её вручную',
   'ui.savesDirDialogTitle': 'Папка сохранений — {title}',
