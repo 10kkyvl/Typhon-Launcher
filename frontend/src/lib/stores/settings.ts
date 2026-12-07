@@ -6,6 +6,8 @@ import { getSettings, saveSettingsPatch, setupLibrary, type Settings } from '../
 import { toast } from './toasts';
 import { applyLanguage, msg } from '../i18n';
 import { confirmAccent } from './confirmedAccent';
+import { setWindowMinSize } from '../services/window';
+import { windowFloorAt } from '../utils/windowFloor';
 
 export const settings = writable<Settings | null>(null);
 
@@ -15,7 +17,27 @@ settings.subscribe((value) => {
   applyLanguage(value.language);
   document.documentElement.style.setProperty('--ui-scale', String(value.uiScale));
   document.documentElement.classList.toggle('no-anim', !value.animationsEnabled);
+  holdWindowFloor(value.uiScale);
 });
+
+// The shell's floor is in rem, so the window's least size grows with the scale: a smaller window would
+// cut the shell's far side, the navigation with it when the sidebar stands on the right. One request
+// at a time, so the window ends at the last scale's minimum; a refused one is asked again on the next
+// change of the settings.
+let floorScale: number | null = null;
+let floorRequests: Promise<void> = Promise.resolve();
+
+function holdWindowFloor(scale: number) {
+  if (scale === floorScale) return;
+  floorScale = scale;
+  const { width, height } = windowFloorAt(scale);
+  floorRequests = floorRequests.then(() =>
+    setWindowMinSize(width, height).catch((err) => {
+      console.error('window minimum size', err);
+      if (floorScale === scale) floorScale = null;
+    }),
+  );
+}
 
 export async function initSettings() {
   const { on, load } = listenFirst();

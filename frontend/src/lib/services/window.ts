@@ -14,3 +14,13 @@ export async function isWindowMaximised(): Promise<boolean> {
   if (!inWails) return false;
   return Window.IsMaximised();
 }
+
+/**
+ * The window's least size, in CSS px. Wails grows a window that is smaller at that moment to the new
+ * minimum itself (WebviewWindow.SetMinSize, every platform). A browser preview has no window to
+ * hold: nothing to do there.
+ */
+export async function setWindowMinSize(width: number, height: number): Promise<void> {
+  if (!inWails) return;
+  await Window.SetMinSize(width, height);
+}

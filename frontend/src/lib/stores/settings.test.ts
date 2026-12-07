@@ -3,9 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
 import type { Settings } from '../services/settings';
 
+const setProperty = vi.fn();
 globalThis.document = {
   documentElement: {
-    style: { setProperty: () => {}, removeProperty: () => {} },
+    style: { setProperty, removeProperty: () => {} },
     classList: { toggle: () => {} },
   },
 } as unknown as Document;
@@ -16,6 +17,7 @@ vi.mock('@wailsio/runtime', () => ({
 }));
 vi.mock('../services/backend', () => ({ inWails: true }));
 vi.mock('./toasts', () => ({ toast: vi.fn() }));
+vi.mock('../services/window', () => ({ setWindowMinSize: vi.fn(async () => {}) }));
 vi.mock('../services/settings', () => ({
   getSettings: vi.fn(),
   saveSettingsPatch: vi.fn(),
@@ -25,6 +27,7 @@ vi.mock('../services/settings', () => ({
 }));
 
 const { getSettings, saveSettingsPatch } = await import('../services/settings');
+const { setWindowMinSize } = await import('../services/window');
 const { settings, initSettings, updateSettings, updateSettingsResult, updateSettingsReporting } = await import('./settings');
 
 function makeSettings(): Settings {
@@ -292,5 +295,60 @@ describe('error callback', () => {
     await updateSettingsReporting({ uiScale: 1.9 }, () => { seen = get(settings)!.uiScale; });
 
     expect(seen).toBe(1);
+  });
+});
+
+describe('the window’s least size', () => {
+  const minSize = () => vi.mocked(setWindowMinSize);
+
+  beforeEach(() => {
+    minSize().mockReset();
+    minSize().mockImplementation(async () => {});
+  });
+
+  it('follows the interface scale, once per scale: the shell’s 96 × 60rem floor in px', async () => {
+    const steps: [number, [number, number]][] = [
+      [1.25, [1200, 750]],
+      [1.1, [1056, 660]],
+      [0.9, [864, 540]],
+      [1, [960, 600]],
+    ];
+    for (const [scale, size] of steps) {
+      await updateSettings({ uiScale: scale });
+      expect(minSize().mock.calls.at(-1), `scale ${scale}`).toEqual(size);
+    }
+    await updateSettings({ animationsEnabled: false });
+    await updateSettings({ uiScale: 1 });
+    expect(minSize()).toHaveBeenCalledTimes(steps.length);
+  });
+
+  it('applies the scale even when the window refuses its new minimum, logs the refusal and asks again on the next change', async () => {
+    const refused = new Error('no window');
+    minSize().mockRejectedValueOnce(refused);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await updateSettings({ uiScale: 1.25 });
+      await vi.waitFor(() => expect(logged).toHaveBeenCalledWith('window minimum size', refused));
+      expect(setProperty).toHaveBeenLastCalledWith('--ui-scale', '1.25');
+      expect(get(settings)!.uiScale).toBe(1.25);
+
+      await updateSettings({ animationsEnabled: false });
+      expect(minSize()).toHaveBeenCalledTimes(2);
+      expect(minSize().mock.calls[1]).toEqual([1200, 750]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('sends one minimum at a time, so the window ends at the last scale’s', async () => {
+    const first = deferred<void>();
+    minSize().mockImplementationOnce(() => first.promise);
+
+    await updateSettings({ uiScale: 1.25 });
+    await updateSettings({ uiScale: 1.1 });
+    expect(minSize().mock.calls).toEqual([[1200, 750]]);
+
+    first.resolve();
+    await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 750], [1056, 660]]));
   });
 });
