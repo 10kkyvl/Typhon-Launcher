@@ -594,6 +594,20 @@ describe('GameDetails: the image of an emulated game', () => {
       ]),
     );
   });
+  // SetExecutable of an image can answer after the page was left: the toast names the game, then the reason.
+  it('says which game a refused image was for and why', async () => {
+    vi.mocked(selectImageFile).mockResolvedValueOnce('/roms/hades.iso');
+    vi.mocked(setExecutable).mockRejectedValueOnce(new Error('typhon:library.image_outside_dir: вне папки'));
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+
+    await user.click(await screen.findByRole('button', { name: msg('emul.pickImage') }));
+
+    await vi.waitFor(() =>
+      expect(toastsOf('danger')).toEqual([
+        msg('common.failedReason', { action: msg('emul.imageSaveFailedFor', { title: 'Hades' }), reason: msg('library.image_outside_dir') }),
+      ]),
+    );
+  });
 });
 
 // G-24 was read as "the page is not keyed on its id": App.svelte renders it without a key. The shell

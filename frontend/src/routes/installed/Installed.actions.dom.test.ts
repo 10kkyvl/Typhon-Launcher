@@ -480,6 +480,20 @@ describe('Installed: choosing the launch file while a file write of the game run
     );
   });
 
+  // SetExecutable of an image can answer after the screen was left: the toast names the game, then the reason.
+  it('a refused disc image says for which game and why', async () => {
+    libraryGames.set([game('g-mario', 'Mario', { emulation: { platform: 'ps2' } })]);
+    missingImages.set(new Set(['g-mario']));
+    vi.mocked(selectImageFile).mockResolvedValueOnce('/roms/mario.iso');
+    vi.mocked(setExecutable).mockRejectedValueOnce(new Error('typhon:library.image_outside_dir: вне папки'));
+    const { user } = renderDom(Installed);
+
+    await user.click(within(row('g-mario')).getByRole('button', { name: msg('emul.pickImage') }));
+
+    const action = msg('emul.imageSaveFailedFor', { title: 'Mario' });
+    await vi.waitFor(() => expect(toastTexts()).toEqual([`danger:${msg('common.failedReason', { action, reason: msg('library.image_outside_dir') })}`]));
+  });
+
   it('a disc image chosen for an emulated game holds it the same way, and is held by a running write', async () => {
     const mario = game('g-mario', 'Mario', { emulation: { platform: 'ps2' } });
     libraryGames.set([mario]);

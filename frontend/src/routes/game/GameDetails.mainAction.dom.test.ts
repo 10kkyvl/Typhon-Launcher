@@ -6,9 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { locale, msg } from '../../lib/i18n';
 import {
   addCatalogGame,
+  createShortcut,
   launchesInFlight,
   playGame,
   playGameProfile,
+  removeShortcut,
   setFavorite,
   stopGame,
   type LibraryGame,
@@ -45,6 +47,8 @@ vi.mock('../../lib/services/library', async (importOriginal) => {
     playGameProfile: vi.fn(async () => true),
     stopGame: vi.fn(async () => {}),
     setFavorite: vi.fn(async () => {}),
+    createShortcut: vi.fn(async () => ''),
+    removeShortcut: vi.fn(async () => {}),
     addCatalogGame: vi.fn(),
     // A launch another screen started: the service's own set, written by the test.
     launchesInFlight: store<ReadonlySet<string>>(new Set()),
@@ -342,6 +346,61 @@ describe('GameDetails main action: a failed stop', () => {
       ? msg('common.failedReason', { action, reason: msg('library.process_gone') })
       : msg('common.failedReasonSentence', { action, reason: msg('library.process_gone') });
     await vi.waitFor(() => expect(get(toasts).map((item) => item.message)).toContain(said));
+  });
+});
+
+// Each of the page's actions can answer after the page was left: its toast names the game and the action,
+// then the code's reason.
+describe('GameDetails: a failed action of the page says which and for which game', () => {
+  const danger = () => get(toasts).filter((item) => item.kind === 'danger').map((item) => item.message);
+  const said = (action: Parameters<typeof msg>[0], code: Parameters<typeof msg>[0]) =>
+    msg('common.failedReason', { action: msg(action, { title: 'Hades' }), reason: msg(code) });
+
+  it('Play', async () => {
+    vi.mocked(playGame).mockRejectedValueOnce(new Error('typhon:library.executable_missing: нет файла'));
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+
+    await user.click(await mainAction(playName));
+
+    await vi.waitFor(() => expect(danger()).toContain(said('games.errorPlayFailedFor', 'library.executable_missing')));
+  });
+
+  it('Play with a profile', async () => {
+    libraryGames.set([{ ...hades, profiles: [{ id: 'p1', name: 'DirectX 11', executable: 'dx11.exe' }] } as unknown as LibraryGame]);
+    vi.mocked(playGameProfile).mockRejectedValueOnce(new Error('typhon:library.profile_not_found: нет профиля'));
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+    await mainAction(playName);
+
+    await user.click(within(actions()).getByRole('button', { name: msg('games.playProfileChoose') }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'DirectX 11' }));
+
+    await vi.waitFor(() => expect(danger()).toContain(said('games.errorPlayFailedFor', 'library.profile_not_found')));
+  });
+
+  it('Add to library', async () => {
+    libraryGames.set([]);
+    vi.mocked(getCatalogGame).mockResolvedValue({ id: 'c1', title: 'Hades' } as CatalogGame);
+    vi.mocked(addCatalogGame).mockRejectedValueOnce(new Error('typhon:library.state_unreadable: unreadable'));
+    const { user } = renderDom(GameDetails, { id: 'c1' });
+
+    await user.click(await mainAction(msg('games.detailAddToLibraryButton')));
+
+    await vi.waitFor(() => expect(danger()).toContain(said('games.addToLibraryFailedFor', 'library.state_unreadable')));
+  });
+
+  it.each([
+    ['create', {}, 'games.actionShortcutCreate', createShortcut, 'games.shortcutCreateFailedFor'],
+    ['remove', { shortcutPath: '/desktop/Hades.lnk' }, 'games.actionShortcutRemove', removeShortcut, 'games.shortcutRemoveFailedFor'],
+  ] as const)('the desktop shortcut: %s', async (_, patch, item, call, action) => {
+    libraryGames.set([{ ...hades, ...patch } as LibraryGame]);
+    vi.mocked(call).mockRejectedValueOnce(new Error('typhon:library.not_installed: не установлена'));
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+    await mainAction(playName);
+
+    await user.click(within(actions()).getByRole('button', { name: msg('games.moreLabel') }));
+    await user.click(await screen.findByRole('menuitem', { name: msg(item) }));
+
+    await vi.waitFor(() => expect(danger()).toContain(said(action, 'library.not_installed')));
   });
 });
 

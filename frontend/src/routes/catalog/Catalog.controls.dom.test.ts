@@ -2,10 +2,10 @@ import { screen, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
-import { playGame, setFavorite, type LibraryGame } from '../../lib/services/library';
+import { playGame, setFavorite, stopGame, type LibraryGame } from '../../lib/services/library';
 import { setNotInterested } from '../../lib/services/recommendations';
 import { queryCatalogGames, type CatalogGame } from '../../lib/services/sources';
-import { libraryGames } from '../../lib/stores/library';
+import { libraryGames, runningGames } from '../../lib/stores/library';
 import { resetHistory } from '../../lib/stores/router';
 import { toasts } from '../../lib/stores/toasts';
 import { catalogView } from '../../lib/stores/ui';
@@ -21,6 +21,7 @@ vi.mock('../../lib/services/recommendations', async (importOriginal) => ({
 vi.mock('../../lib/services/library', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/library')>()),
   playGame: vi.fn(),
+  stopGame: vi.fn(),
   setFavorite: vi.fn(),
 }));
 vi.mock('../../lib/services/sources', async (importOriginal) => ({
@@ -402,6 +403,21 @@ describe("Catalog: a failed action on an installed game's card", () => {
     toasts.set([]);
     vi.mocked(playGame).mockReset();
     vi.mocked(setFavorite).mockReset();
+  });
+
+  it('Stop says which game could not be stopped and why', async () => {
+    runningGames.set(new Set(['g-celeste']));
+    vi.mocked(stopGame).mockRejectedValueOnce(new Error('typhon:library.not_running: игра не запущена'));
+    const { user } = renderDom(Catalog);
+
+    await user.click(await screen.findByRole('button', { name: msg('ui.stop') }));
+
+    await vi.waitFor(() =>
+      expect(danger()).toEqual([
+        msg('common.failedReason', { action: msg('games.errorStopFailedFor', { title: 'Celeste' }), reason: msg('library.not_running') }),
+      ]),
+    );
+    runningGames.set(new Set());
   });
 
   // A launch can answer after the catalog was left: the toast names the game, then the code's reason.
