@@ -112,7 +112,7 @@
 
   // toggleWatch reports its own failure (a toast); the results stay as they are.
   function watch(hit: GameHit) {
-    void toggleWatch(hit.id);
+    void toggleWatch(hit.id, hit.title);
   }
 
   // Enter: the active cell, or with the keys still in the text the catalog's own search.

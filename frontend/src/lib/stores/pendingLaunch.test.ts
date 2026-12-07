@@ -86,6 +86,20 @@ describe('takePendingLaunch', () => {
     );
   });
 
+  // A game the library does not know is not named: the plain launch action is said first, then the reason,
+  // as for a game it knows.
+  it('says the plain launch, then the reason, for a game the library does not know', async () => {
+    const { msg } = await import('../i18n');
+    vi.mocked(TakePending).mockResolvedValue(pending);
+    vi.mocked(askForEmulator).mockResolvedValue(true);
+    vi.mocked(launchGame).mockRejectedValue(new Error('typhon:emulators.already_running: open'));
+    await takePendingLaunch();
+    expect(toast).toHaveBeenCalledWith(
+      msg('common.failedReasonSentence', { action: msg('games.errorPlayFailed'), reason: msg('emulators.already_running') }),
+      'danger',
+    );
+  });
+
   it('shows a toast when the pending prompt cannot be read', async () => {
     vi.mocked(TakePending).mockRejectedValue(new Error('boom'));
     await takePendingLaunch();

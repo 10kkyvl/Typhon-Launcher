@@ -67,4 +67,22 @@ describe('a hint whose status could not be set', () => {
     const said = msg('common.failedReason', { action: msg('modals.gameStatusFailedFor', { title: 'Game' }), reason: msg('library.game_not_found') });
     await vi.waitFor(() => expect(get(toasts).map((item) => [item.message, item.kind])).toContainEqual([said, 'danger']));
   });
+
+  // The player may press the hint after the game left the library: the toast never names an empty title.
+  it('says the plain action, then the reason, once the game is gone from the library', async () => {
+    vi.useFakeTimers();
+    toasts.set([]);
+    seed('e');
+    vi.mocked(setStatus).mockRejectedValueOnce(new Error('typhon:library.game_not_found: gone'));
+    schedulePlayingHint('e');
+    vi.advanceTimersByTime(PLAYING_HINT_DELAY_MS);
+    vi.useRealTimers();
+    const [hint] = get(toasts);
+    libraryGames.set([]);
+
+    hint.action?.run();
+
+    const said = msg('common.failedReason', { action: msg('modals.gameStatusUpdateFailed'), reason: msg('library.game_not_found') });
+    await vi.waitFor(() => expect(get(toasts).map((item) => [item.message, item.kind])).toContainEqual([said, 'danger']));
+  });
 });

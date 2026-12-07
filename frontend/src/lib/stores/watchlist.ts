@@ -14,7 +14,7 @@ import {
   type Status,
 } from '../services/watchlist';
 import { msg } from '../i18n';
-import { lateErrorText } from '../library/errors';
+import { lateErrorText, lateGameErrorText } from '../library/errors';
 import { toast } from './toasts';
 
 export const watchlist = writable<Entry[]>([]);
@@ -24,10 +24,9 @@ export const watchlistStatus = writable<Status>({ degraded: false, message: '' }
 
 export const watchedIds = derived(watchlist, ($watchlist) => new Set($watchlist.map((entry) => entry.gameId)));
 
-// Said wherever the player is when Go answers: the watch list action first, then the reason.
-function errorText(err: unknown): string {
-  return lateErrorText(err, msg('errLibrary.watchlistErrFallback'));
-}
+// A failure is said wherever the player is when Go answers: the operation, naming its game when the list or
+// the caller knows the title, then the reason.
+const titleOf = (gameId: string) => get(watchlist).find((entry) => entry.gameId === gameId)?.title ?? get(watchAlerts).find((alert) => alert.gameId === gameId)?.title;
 
 function mergeAlerts(current: Alert[], fresh: Alert[]): Alert[] {
   const known = new Set(current.map((alert) => alert.id));
@@ -43,7 +42,7 @@ export async function initWatchlist() {
       watchAlertsLoaded.set(true);
       watchlistStatus.set(await load(getWatchlistStatus));
     } catch (err) {
-      toast(errorText(err), 'danger');
+      toast(lateErrorText(err, msg('games.watchlistLoadFailed')), 'danger');
     }
   };
   if (!inWails) {
@@ -68,8 +67,10 @@ export async function initWatchlist() {
   await snapshot();
 }
 
-export async function toggleWatch(gameId: string) {
+/** Watches the game or stops watching it; `title` names it in a failure when the list does not know it yet. */
+export async function toggleWatch(gameId: string, title?: string) {
   const watched = get(watchedIds).has(gameId);
+  const name = titleOf(gameId) || title;
   try {
     if (watched) {
       await unwatchGame(gameId);
@@ -80,24 +81,29 @@ export async function toggleWatch(gameId: string) {
       watchlist.update((list) => (list.some((e) => e.gameId === entry.gameId) ? list : [...list, entry]));
     }
   } catch (err) {
-    toast(errorText(err), 'danger');
+    const text = watched
+      ? lateGameErrorText(err, name, 'games.unwatchFailedFor', 'games.unwatchFailed')
+      : lateGameErrorText(err, name, 'games.watchFailedFor', 'games.watchFailed');
+    toast(text, 'danger');
   }
 }
 
 export async function dismissAlert(id: string) {
+  const title = get(watchAlerts).find((alert) => alert.id === id)?.title;
   try {
     await dismissWatchAlert(id);
     watchAlerts.update((list) => list.filter((alert) => alert.id !== id));
   } catch (err) {
-    toast(errorText(err), 'danger');
+    toast(lateGameErrorText(err, title, 'games.watchAlertDismissFailedFor', 'games.watchAlertDismissFailed'), 'danger');
   }
 }
 
 export async function dismissAlerts(gameId: string) {
+  const title = titleOf(gameId);
   try {
     await dismissWatchAlerts(gameId);
     watchAlerts.update((list) => list.filter((alert) => alert.gameId !== gameId));
   } catch (err) {
-    toast(errorText(err), 'danger');
+    toast(lateGameErrorText(err, title, 'games.watchAlertsDismissFailedFor', 'games.watchAlertsDismissFailed'), 'danger');
   }
 }

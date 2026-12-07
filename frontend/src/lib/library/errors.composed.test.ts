@@ -13,7 +13,7 @@ const sources = import.meta.glob<string>(['../../**/*.svelte', '../../**/*.ts', 
 });
 // `composed` is a common word (a text field has composed input too): its callers are known by importing it
 // from this module, by name or as a namespace, whatever the quotes or the way the path is written.
-const NAMED = /\b(?:actionErrorText|lateErrorText|propertiesErrorText)\b/;
+const NAMED = /\b(?:actionErrorText|lateErrorText|lateGameErrorText|propertiesErrorText)\b/;
 const IMPORT = /import\s*(?:\{([^}]*)\}|\*\s*as\s+\w+)\s*from\s*['"]([^'"]+)['"]/g;
 function composes(path: string, source: string): boolean {
   if (NAMED.test(source)) return true;
@@ -26,19 +26,17 @@ const DEFINED = ['./errors.ts', '../game/propertiesErrors.ts'];
 const callers = Object.entries(sources).filter(([path, source]) => composes(path, source) && !DEFINED.includes(path));
 // `errorText` is the properties dialog's name for propertiesErrorText, `refusal` the collection editor's
 // way to actionErrorText; `composed` takes the action first.
-const keysPassedTo = (call: RegExp) =>
-  [...new Set(callers.flatMap(([, source]) => [...source.matchAll(call)].flatMap((found) => [...found[1].matchAll(/'([\w.]+)'/g)].map((key) => key[1]))))].sort();
-const actions = [
-  ...new Set([
-    ...keysPassedTo(/\b(?:actionErrorText|errorText|refusal)\(\s*[\w.$]+\s*,\s*(?:msg|\$t)\(([^)]*)\)/g),
-    ...keysPassedTo(/\bcomposed\(\s*(?:msg|\$t)\(([^)]*)\)/g),
-  ]),
-].sort();
-const lateActions = keysPassedTo(/\blateErrorText\(\s*[\w.$]+\s*,\s*(?:msg|\$t)\(([^)]*)\)/g);
+// `bp` is Big Picture's typed way to its catalog; lateGameErrorText takes the keys themselves, the one that
+// names the game and the plain one.
+const keysIn = (source: string, call: RegExp) => [...source.matchAll(call)].flatMap((found) => [...found[1].matchAll(/'([\w.]+)'/g)].map((key) => key[1]));
+const ACTION_CALLS = [/\b(?:actionErrorText|errorText|refusal)\(\s*[\w.$]+\s*,\s*(?:msg|\$t|bp)\(([^)]*)\)/g, /\bcomposed\(\s*(?:msg|\$t|bp)\(([^)]*)\)/g];
+const LATE_CALLS = [/\blateErrorText\(\s*[\w.$]+\s*,\s*(?:msg|\$t|bp)\(([^)]*)\)/g, /\blateGameErrorText\(\s*[\w.$]+\s*,[^,]+,(\s*'[\w.]+'\s*,\s*'[\w.]+'\s*)\)/g];
+const keysPassedTo = (calls: RegExp[]) => [...new Set(callers.flatMap(([, source]) => calls.flatMap((call) => keysIn(source, call))))].sort();
+const actions = keysPassedTo(ACTION_CALLS);
+const lateActions = keysPassedTo(LATE_CALLS);
 
 const words: Record<string, string> = { ...errLibrary, ...errEmulators };
 const clauses = Object.keys(words).filter(isClauseCode);
-const withWords = Object.keys(words).filter((code) => /^(library|emulators)\./.test(code));
 const failure = (code: string) => new Error(`typhon:${code}: detail`);
 const normal = (text: string) => text.trim().replace(/\.$/, '').toLocaleLowerCase();
 const colons = (text: string) => (text.match(/:/g) ?? []).length;
@@ -47,6 +45,34 @@ const colons = (text: string) => (text.match(/:/g) ?? []).length;
 const PROPER = ['BIOS', 'CrossOver', 'Discord', 'IGDB', 'PCSX2', 'PS3', 'PS4', 'RPCS3', 'Steam', 'Typhon', 'Vita3K', 'Windows'];
 const capitalAfterColon = (text: string) =>
   [...text.matchAll(/:\s+(\S+)/g)].some(([, word]) => /^\p{Lu}/u.test(word) && !PROPER.includes(word.replace(/[^\p{L}\p{N}]+$/u, '')));
+
+// The codes a caller's method can answer: the watch list's store calls the watch list, every other caller
+// the library or the emulators.
+const ANSWERS: Record<string, RegExp> = { '../stores/watchlist.ts': /^watchlist\./ };
+const answers = (path: string) => Object.keys(words).filter((code) => (ANSWERS[path] ?? /^(library|emulators)\./).test(code));
+const NAMES = { emulator: 'RPCS3', title: 'Okami' };
+
+// Whether a reason says its action again: past the opening both share ("Не удалось", "Could not"), the
+// reason's words all stand in the action, or the reason is itself a failed action ("could not save the
+// watch list") naming two of the action's words. Articles, prepositions, the word "game" and the names
+// put in do not count.
+const OPENING = /^\s*(?:не удалось|could not|failed to)\s+/iu;
+const SMALL = new Set(['a', 'an', 'and', 'for', 'from', 'in', 'is', 'of', 'the', 'this', 'to', 'в', 'во', 'для', 'и', 'из', 'к', 'на', 'о', 'об', 'по', 'с', 'со', 'game', 'игра', 'игры', 'игру', 'okami', 'rpcs3']);
+const contentOf = (text: string) => new Set(text.replace(OPENING, '').toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word && !SMALL.has(word)));
+function sayTwice(action: string, reason: string): boolean {
+  const own = contentOf(action);
+  const said = [...contentOf(reason)];
+  const shared = said.filter((word) => own.has(word));
+  return shared.length > 0 && (shared.length === said.length || (OPENING.test(reason) && shared.length >= 2));
+}
+// Pairs whose words meet while the reason says something the action does not, or whose method never
+// answers the code, each with the reason.
+const APART: Record<string, string> = {
+  'emul.biosOpenFailedFor emulators.bios_dir_unknown': 'says why the folder did not open: the emulator does not say where it keeps its BIOS',
+  'emul.openDialogFailed library.executable_picker_failed': "SelectEmulator never answers it: only SelectGameExecutable runs CrossOver's picker",
+  'games.installedOpenDialogError library.executable_picker_failed': "SelectImageFile never answers it: only SelectGameExecutable runs CrossOver's picker",
+  'games.watchlistLoadFailed watchlist.save_failed': 'List, Alerts and StatusOf answer no error: only a transport failure reaches the load toast',
+};
 
 afterEach(() => locale.set('ru'));
 
@@ -118,8 +144,9 @@ describe('actionErrorText over every clause code and every action its callers pa
   });
 
   // A late answer arrives after its surface is gone: each of the four emulator dialogs, the status
-  // dialog and the game page says it naming its target.
-  it('reads the late toasts, each with an action that names its target', () => {
+  // dialog and the game page says it naming its target; where the target's name may be missing, the
+  // plain action stands in (lateGameErrorText).
+  it('reads the late toasts, each with an action that names its target or its plain stand-in', () => {
     expect(lateActions).toEqual(
       [
         'emul.addFailedFor',
@@ -129,8 +156,8 @@ describe('actionErrorText over every clause code and every action its callers pa
         'emul.openSiteFailedFor',
         'emul.imageSaveFailedFor',
         'emul.saveFailedFor',
-        'errLibrary.watchlistErrFallback',
         'games.addToLibraryFailedFor',
+        'games.errorPlayFailed',
         'games.errorPlayFailedFor',
         'games.errorStopFailedFor',
         'games.hideFailedFor',
@@ -144,33 +171,67 @@ describe('actionErrorText over every clause code and every action its callers pa
         'library.menuSavesFailedFor',
         'modals.gameStatusDateFailedFor',
         'modals.gameStatusFailedFor',
+        'modals.gameStatusUpdateFailed',
+        'games.unwatchFailed',
+        'games.unwatchFailedFor',
+        'games.watchAlertDismissFailed',
+        'games.watchAlertDismissFailedFor',
+        'games.watchAlertsDismissFailed',
+        'games.watchAlertsDismissFailedFor',
+        'games.watchFailed',
+        'games.watchFailedFor',
+        'games.watchlistLoadFailed',
       ].sort(),
     );
   });
 
-  // A reason Go gives for the failure of the very action said before it says the cause, not the action
-  // again ("Could not look for a cover for X. Could not look for a cover: …").
+  // A reason that says the action again ("Could not launch X: could not start the game") is said once: the
+  // action alone, by the table in errors.ts. Every action meets each code its method can answer, ru and en.
   for (const lang of ['ru', 'en'] as const) {
-    it(`${lang}: the reasons of a failed cover search and a failed emulator path repeat no four words of any action`, () => {
+    it(`${lang}: no reason says its action again`, () => {
       locale.set(lang);
-      const runs = (text: string) => {
-        const said = text.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-        return said.slice(0, -3).map((_, at) => said.slice(at, at + 4).join(' '));
-      };
       const wrong: string[] = [];
-      for (const [compose, keys] of [[actionErrorText, actions], [lateErrorText, lateActions]] as const) {
-        for (const key of keys) {
-          const action = msg(key as MessageKey, { emulator: 'RPCS3', title: 'Okami' });
-          for (const code of ['emulators.cover_lookup_failed', 'emulators.save_failed']) {
-            const reason = msg(code as MessageKey);
-            const again = runs(action).filter((run) => runs(reason).includes(run));
-            if (again.length) wrong.push(`${key} × ${code}: ${compose(failure(code), action)}`);
+      for (const [path, source] of callers) {
+        const codes = answers(path);
+        for (const [compose, calls] of [[actionErrorText, ACTION_CALLS], [lateErrorText, LATE_CALLS]] as const) {
+          for (const key of new Set(calls.flatMap((call) => keysIn(source, call)))) {
+            const action = msg(key as MessageKey, NAMES);
+            for (const code of codes) {
+              const reason = msg(code as MessageKey);
+              const text = compose(failure(code), action);
+              const both = text !== action && text !== reason;
+              if (both && sayTwice(action, reason) && !(`${key} ${code}` in APART)) wrong.push(`${key} × ${code}: ${text}`);
+            }
           }
         }
       }
       expect(wrong).toEqual([]);
     });
   }
+
+  it('finds a reason that says its action again, whatever words the action takes', () => {
+    locale.set('ru');
+    expect(sayTwice(msg('games.errorPlayFailedFor', NAMES), msg('library.launch_failed'))).toBe(true);
+    expect(sayTwice(msg('games.watchFailedFor', NAMES), msg('watchlist.save_failed'))).toBe(true);
+    expect(sayTwice(msg('games.errorPlayFailedFor', NAMES), msg('library.runtime_failed'))).toBe(false);
+    expect(sayTwice(msg('modals.propertiesExeSaveFailed'), msg('library.no_executable'))).toBe(false);
+    locale.set('en');
+    expect(sayTwice(msg('games.watchFailedFor', NAMES), msg('watchlist.save_failed'))).toBe(true);
+    expect(sayTwice(msg('library.menuSavesFailedFor', NAMES), msg('library.saves_path_unavailable'))).toBe(false);
+  });
+
+  it('keeps each pair that shares words but says why in use', () => {
+    const met = new Set<string>();
+    for (const lang of ['ru', 'en'] as const) {
+      locale.set(lang);
+      for (const [path, source] of callers) {
+        for (const key of new Set([...ACTION_CALLS, ...LATE_CALLS].flatMap((call) => keysIn(source, call)))) {
+          for (const code of answers(path)) if (sayTwice(msg(key as MessageKey, NAMES), msg(code as MessageKey))) met.add(`${key} ${code}`);
+        }
+      }
+    }
+    expect(Object.keys(APART).filter((pair) => !met.has(pair))).toEqual([]);
+  });
 
   for (const lang of ['ru', 'en'] as const) {
     it(`${lang}: says each thing once, keeps the reason, never stacks two colons and puts no capital after one`, () => {
@@ -199,19 +260,21 @@ describe('actionErrorText over every clause code and every action its callers pa
     it(`${lang}: a late failure opens with its action and says every reason, a sentence's too, after it`, () => {
       locale.set(lang);
       const wrong: string[] = [];
-      for (const key of lateActions) {
-        const action = msg(key as MessageKey, { emulator: 'RPCS3', title: 'Okami' });
-        for (const code of withWords) {
-          const reason = msg(code as MessageKey);
-          const text = lateErrorText(failure(code), action);
-          const parts = text.split(/[.:]\s+/).map(normal);
-          if (!text.startsWith(action.replace(/\.$/, ''))) wrong.push(`action not first: ${text}`);
-          if (parts.filter((part) => part === normal(action)).length !== 1) wrong.push(`action not said once: ${text}`);
-          if (new Set(parts).size !== parts.length) wrong.push(`repeats: ${text}`);
-          if (colons(text) > 1) wrong.push(`colons: ${text}`);
-          if (capitalAfterColon(text)) wrong.push(`capital after a colon: ${text}`);
-          if (text.includes('..')) wrong.push(`periods: ${text}`);
-          if (restates(code, action) ? text !== action : !normal(text).includes(normal(reason))) wrong.push(`reason lost: ${text}`);
+      for (const [path, source] of callers) {
+        for (const key of new Set(LATE_CALLS.flatMap((call) => keysIn(source, call)))) {
+          const action = msg(key as MessageKey, NAMES);
+          for (const code of answers(path)) {
+            const reason = msg(code as MessageKey);
+            const text = lateErrorText(failure(code), action);
+            const parts = text.split(/[.:]\s+/).map(normal);
+            if (!text.startsWith(action.replace(/\.$/, ''))) wrong.push(`action not first: ${text}`);
+            if (parts.filter((part) => part === normal(action)).length !== 1) wrong.push(`action not said once: ${text}`);
+            if (new Set(parts).size !== parts.length) wrong.push(`repeats: ${text}`);
+            if (colons(text) > 1) wrong.push(`colons: ${text}`);
+            if (capitalAfterColon(text)) wrong.push(`capital after a colon: ${text}`);
+            if (text.includes('..')) wrong.push(`periods: ${text}`);
+            if (restates(code, action) ? text !== action : !normal(text).includes(normal(reason))) wrong.push(`reason lost: ${text}`);
+          }
         }
       }
       expect(wrong).toEqual([]);

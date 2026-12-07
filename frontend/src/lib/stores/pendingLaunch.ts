@@ -3,9 +3,9 @@ import { derived, get, writable } from 'svelte/store';
 import { TakePending } from '../../../bindings/typhon/pendinglaunchservice';
 import type { PendingLaunch } from '../../../bindings/typhon/models';
 import { isSavesHoldCode } from '../cloudsaves/hold';
-import { errorCode, msg } from '../i18n';
+import { errorCode } from '../i18n';
 import { EMULATOR_PROMPT_CODES } from '../library/emulation';
-import { actionErrorText, lateErrorText } from '../library/errors';
+import { lateGameErrorText } from '../library/errors';
 import { inWails } from '../services/backend';
 import { launchGame, playGameProfile } from '../services/library';
 import { askForEmulator } from './emulatorPrompt';
@@ -44,8 +44,7 @@ function waitForWindow(): Promise<boolean> {
 
 // The launch was asked for outside the window: its failure names the game when the library knows it.
 function showLaunchError(err: unknown, gameId: string) {
-  const title = get(libraryGamesById).get(gameId)?.title;
-  toast(title ? lateErrorText(err, msg('games.errorPlayFailedFor', { title })) : actionErrorText(err, msg('games.errorPlayFailed')), 'danger');
+  toast(lateGameErrorText(err, get(libraryGamesById).get(gameId)?.title, 'games.errorPlayFailedFor', 'games.errorPlayFailed'), 'danger');
 }
 
 // The same launch the tray or the shortcut made, through the in-window path:

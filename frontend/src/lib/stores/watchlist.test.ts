@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import type { Alert, Entry, Status } from '../services/watchlist';
+import type { MessageKey } from '../i18n';
 
 const handlers: { [name: string]: (event: { data: unknown }) => void } = {};
 
@@ -86,16 +87,68 @@ describe('watchlist store', () => {
     expect(toast).toHaveBeenCalledWith(expect.any(String), 'danger');
   });
 
-  // The toast can land after the page that asked was left: it says the watch list action, then the reason.
-  it('says what failed, then the reason, when Go refuses to watch a game', async () => {
-    watch.mockRejectedValue(new Error('typhon:watchlist.game_not_found: no such game'));
-    const { store, toast } = await load();
-    const { msg } = await import('../i18n');
-    await store.toggleWatch('g1');
-    expect(toast).toHaveBeenCalledWith(
-      msg('common.failedReason', { action: msg('errLibrary.watchlistErrFallback'), reason: msg('watchlist.game_not_found') }),
-      'danger',
-    );
+  // A toast can land after the page that asked was left: it says which operation failed, for which game
+  // when its title is known, then the reason.
+  describe('says what failed, for which game, then the reason', () => {
+    const said = async (key: MessageKey, title: string | null, code: string) => {
+      const { msg } = await import('../i18n');
+      const action = title === null ? msg(key) : msg(key, { title });
+      return msg('common.failedReason', { action, reason: msg(code as MessageKey) });
+    };
+
+    it('when Go refuses to watch a game the caller named', async () => {
+      watch.mockRejectedValue(new Error('typhon:watchlist.game_not_found: no such game'));
+      const { store, toast } = await load();
+      await store.toggleWatch('g1', 'Okami');
+      expect(toast).toHaveBeenCalledWith(await said('games.watchFailedFor', 'Okami', 'watchlist.game_not_found'), 'danger');
+    });
+
+    it('when Go refuses to watch a game no caller named', async () => {
+      watch.mockRejectedValue(new Error('typhon:watchlist.game_not_found: no such game'));
+      const { store, toast } = await load();
+      await store.toggleWatch('g1');
+      expect(toast).toHaveBeenCalledWith(await said('games.watchFailed', null, 'watchlist.game_not_found'), 'danger');
+    });
+
+    it('when Go refuses to stop watching a game: its title comes from the list', async () => {
+      entries = [{ ...entry('g1'), title: 'Okami' }];
+      unwatch.mockRejectedValue(new Error('typhon:watchlist.not_watched: not watched'));
+      const { store, toast } = await load();
+      await store.toggleWatch('g1');
+      expect(toast).toHaveBeenCalledWith(await said('games.unwatchFailedFor', 'Okami', 'watchlist.not_watched'), 'danger');
+    });
+
+    it('when the list was not saved: the action alone, which says it', async () => {
+      watch.mockRejectedValue(new Error('typhon:watchlist.save_failed: disk full'));
+      const { store, toast } = await load();
+      const { msg } = await import('../i18n');
+      await store.toggleWatch('g1', 'Okami');
+      expect(toast).toHaveBeenCalledWith(msg('games.watchFailedFor', { title: 'Okami' }), 'danger');
+    });
+
+    it('when an alert was not dismissed', async () => {
+      alerts = [{ ...alert('a1', 'g1'), title: 'Okami' }];
+      dismiss.mockRejectedValue(new Error('typhon:watchlist.alert_not_found: gone'));
+      const { store, toast } = await load();
+      await store.dismissAlert('a1');
+      expect(toast).toHaveBeenCalledWith(await said('games.watchAlertDismissFailedFor', 'Okami', 'watchlist.alert_not_found'), 'danger');
+    });
+
+    it("when a game's alerts were not dismissed", async () => {
+      alerts = [{ ...alert('a1', 'g1'), title: 'Okami' }];
+      dismissAll.mockRejectedValue(new Error('typhon:watchlist.save_failed: disk full'));
+      const { store, toast } = await load();
+      await store.dismissAlerts('g1');
+      expect(toast).toHaveBeenCalledWith(await said('games.watchAlertsDismissFailedFor', 'Okami', 'watchlist.save_failed'), 'danger');
+    });
+
+    it('when the list could not be read', async () => {
+      const services = await import('../services/watchlist');
+      vi.mocked(services.listWatched).mockRejectedValueOnce(new Error('transport closed'));
+      const { toast } = await load();
+      const { msg } = await import('../i18n');
+      expect(toast).toHaveBeenCalledWith(msg('games.watchlistLoadFailed'), 'danger');
+    });
   });
 
   it('keeps the alert when dismissing fails', async () => {
