@@ -47,8 +47,10 @@ Cherry-pick conflicts: resolve line by line in one script under `set -e` that as
 `cherry-pick --continue` itself and ends with a grep for markers; never a regex across the markers,
 never a resolver chained to the commit with `;`; afterwards compare `git diff --stat <base> HEAD -- docs`.
 Fix-up commits are folded into the commits they repair, onto the agent's own base commit (a branch name
-moves), so every commit on the line type-checks. An agent stopped by a server error or a usage limit is
-resumed with a message; its worktree and context are intact. Before a stage starts, `git fetch` and
+moves), so every commit on the line type-checks. The orchestrator's own fix to a test in another folder
+that an incoming commit turns red is folded into that commit (`cherry-pick -n`, then amend) before the
+push, never added as a last commit: the commits between stay red for good. An agent stopped by a server
+error or a usage limit is resumed with a message; its worktree and context are intact. Before a stage starts, `git fetch` and
 read the remote `v2/…` branches that touch the same area: another session may have built it.
 
 On the 2.0 line, under the user's standing authorization for it: integrated work that builds and
