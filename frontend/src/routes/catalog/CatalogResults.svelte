@@ -17,7 +17,8 @@
   import { toast } from '../../lib/stores/toasts';
   import { catalogView } from '../../lib/stores/ui';
   import { msg } from '../../lib/i18n';
-  import { libraryErrorText, type CatalogPageData } from './catalogPageData.svelte';
+  import { lateErrorText } from '../../lib/library/errors';
+  import type { CatalogPageData } from './catalogPageData.svelte';
 
   // The games of the loaded pages, as a grid of cards or a list of rows; while the first page loads, its
   // skeleton; with none, why. The view switch's animation is the page's.
@@ -99,12 +100,13 @@
     return [moreAction, dismissAction, favoriteAction];
   }
 
-  async function toggleRun(libraryId: string) {
+  async function toggleRun(libraryId: string, title: string) {
+    const stopping = $runningGames.has(libraryId);
     try {
-      if ($runningGames.has(libraryId)) await stopGame(libraryId);
+      if (stopping) await stopGame(libraryId);
       else await playGame(libraryId);
     } catch (err) {
-      toast(libraryErrorText(err, msg('games.errorPlayFailed')), 'danger');
+      toast(lateErrorText(err, msg(stopping ? 'games.errorStopFailedFor' : 'games.errorPlayFailedFor', { title })), 'danger');
     }
   }
 </script>
@@ -157,7 +159,7 @@
           compat={data.compatRelevant ? data.pages.compatByGame[game.id] : undefined}
           actions={cardActions(game, shown.title, libId, isFav)}
           footer={isInstalled ? installedStatus : undefined}
-          onplay={playableIds.has(installedByGame.get(game.id) ?? '') ? () => toggleRun(installedByGame.get(game.id) ?? '') : undefined}
+          onplay={playableIds.has(installedByGame.get(game.id) ?? '') ? () => toggleRun(installedByGame.get(game.id) ?? '', shown.title) : undefined}
         />
       </div>
     {/each}

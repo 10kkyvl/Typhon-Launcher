@@ -1,11 +1,13 @@
 import { screen, within } from '@testing-library/svelte';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
-import type { LibraryGame } from '../../lib/services/library';
+import { playGame, setFavorite, type LibraryGame } from '../../lib/services/library';
 import { setNotInterested } from '../../lib/services/recommendations';
 import { queryCatalogGames, type CatalogGame } from '../../lib/services/sources';
 import { libraryGames } from '../../lib/stores/library';
 import { resetHistory } from '../../lib/stores/router';
+import { toasts } from '../../lib/stores/toasts';
 import { catalogView } from '../../lib/stores/ui';
 import { renderDom } from '../../lib/testing/dom';
 import Catalog from './Catalog.svelte';
@@ -15,6 +17,11 @@ vi.mock('../../lib/services/backend', () => ({ inWails: false }));
 vi.mock('../../lib/services/recommendations', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/recommendations')>()),
   setNotInterested: vi.fn(),
+}));
+vi.mock('../../lib/services/library', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/services/library')>()),
+  playGame: vi.fn(),
+  setFavorite: vi.fn(),
 }));
 vi.mock('../../lib/services/sources', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/sources')>()),
@@ -376,5 +383,49 @@ describe('Catalog: a row of the list view', () => {
     const name = await nameOf('Celeste');
     expect(name.startsWith('Celeste')).toBe(true);
     expect(times(name, 'Celeste')).toBe(1);
+  });
+});
+
+describe("Catalog: a failed action on an installed game's card", () => {
+  const celeste = {
+    id: 'g-celeste', title: 'Celeste', canonicalGameId: 'c-celeste', installDir: 'C:\\Games\\c', executable: 'c.exe', sizeBytes: 0, uninstalled: false, tags: [],
+  } as unknown as LibraryGame;
+  const danger = () => get(toasts).filter((item) => item.kind === 'danger').map((item) => item.message);
+
+  beforeEach(() => {
+    libraryGames.set([celeste]);
+    vi.mocked(queryCatalogGames).mockResolvedValue(page([{ id: 'c-celeste', title: 'Celeste' }]));
+  });
+
+  afterEach(() => {
+    libraryGames.set([]);
+    toasts.set([]);
+    vi.mocked(playGame).mockReset();
+    vi.mocked(setFavorite).mockReset();
+  });
+
+  // A launch can answer after the catalog was left: the toast names the game, then the code's reason.
+  it('Play says which game could not be launched and why', async () => {
+    vi.mocked(playGame).mockRejectedValueOnce(new Error('typhon:library.not_installed: игра не установлена'));
+    const { user } = renderDom(Catalog);
+
+    await user.click(await screen.findByRole('button', { name: msg('ui.play') }));
+
+    await vi.waitFor(() =>
+      expect(danger()).toEqual([
+        msg('common.failedReason', { action: msg('games.errorPlayFailedFor', { title: 'Celeste' }), reason: msg('library.not_installed') }),
+      ]),
+    );
+  });
+
+  it('the heart says what failed, then the reason', async () => {
+    vi.mocked(setFavorite).mockRejectedValueOnce(new Error('typhon:library.game_not_found: игра не найдена'));
+    const { user } = renderDom(Catalog);
+
+    await user.click(await screen.findByRole('button', { name: msg('games.actionFavoriteAdd') }));
+
+    await vi.waitFor(() =>
+      expect(danger()).toEqual([msg('common.failedReason', { action: msg('games.errorFavoriteFailed'), reason: msg('library.game_not_found') })]),
+    );
   });
 });

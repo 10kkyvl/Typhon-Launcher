@@ -28,9 +28,9 @@ const callers = Object.entries(sources).filter(([path, source]) => composes(path
 const keysPassedTo = (call: RegExp) =>
   [...new Set(callers.flatMap(([, source]) => [...source.matchAll(call)].flatMap((found) => [...found[1].matchAll(/'([\w.]+)'/g)].map((key) => key[1]))))].sort();
 const actions = [
-  ...new Set([...keysPassedTo(/\b(?:actionErrorText|errorText)\(\s*[\w.]+\s*,\s*msg\(([^)]*)\)/g), ...keysPassedTo(/\bcomposed\(\s*msg\(([^)]*)\)/g)]),
+  ...new Set([...keysPassedTo(/\b(?:actionErrorText|errorText)\(\s*[\w.$]+\s*,\s*msg\(([^)]*)\)/g), ...keysPassedTo(/\bcomposed\(\s*msg\(([^)]*)\)/g)]),
 ].sort();
-const lateActions = keysPassedTo(/\blateErrorText\(\s*[\w.]+\s*,\s*msg\(([^)]*)\)/g);
+const lateActions = keysPassedTo(/\blateErrorText\(\s*[\w.$]+\s*,\s*msg\(([^)]*)\)/g);
 
 const words: Record<string, string> = { ...errLibrary, ...errEmulators };
 const clauses = Object.keys(words).filter(isClauseCode);
@@ -57,7 +57,7 @@ describe('actionErrorText over every clause code and every action its callers pa
     expect(composes('../components/X.svelte', "import { libraryErrorText } from '../library/errors';")).toBe(false);
   });
 
-  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page', () => {
+  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library and the catalog', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
       '../components/AddImageModal.svelte',
       '../components/BiosNeededModal.svelte',
@@ -66,8 +66,11 @@ describe('actionErrorText over every clause code and every action its callers pa
       '../components/GamePropertiesModal.svelte',
       '../components/GameStatusModal.svelte',
       '../game/compatSwitch.svelte.ts',
+      '../../routes/catalog/CatalogResults.svelte',
+      '../../routes/catalog/catalogPageData.svelte.ts',
       '../../routes/game/GameActions.svelte',
       '../../routes/game/gamePageData.svelte.ts',
+      '../../routes/library/Library.svelte',
       '../../routes/settings/EmulatorsCard.svelte',
     ].sort());
     expect(actions).toEqual(
@@ -77,6 +80,8 @@ describe('actionErrorText over every clause code and every action its callers pa
         'emul.saveFailedFor',
         'emul.biosOpenFailed',
         'emul.addFailed',
+        'games.collectionsLoadFailed',
+        'games.errorFavoriteFailed',
         'modals.compatEnableFailed',
         'modals.compatDisableFailed',
         'modals.propertiesExeSaveFailed',

@@ -23,17 +23,15 @@ describe('Catalog error toasts', () => {
   });
 
   const sites: Array<{ name: string; source: string; snippet: string }> = [
-    { name: 'toggleRun', source: results, snippet: "toast(libraryErrorText(err, msg('games.errorPlayFailed')), 'danger');" },
-    { name: 'toggleFavorite', source: pageData, snippet: "toast(libraryErrorText(err, msg('games.errorFavoriteFailed')), 'danger');" },
+    {
+      name: 'toggleRun',
+      source: results,
+      snippet: "toast(lateErrorText(err, msg(stopping ? 'games.errorStopFailedFor' : 'games.errorPlayFailedFor', { title })), 'danger');",
+    },
+    { name: 'toggleFavorite', source: pageData, snippet: "toast(actionErrorText(err, msg('games.errorFavoriteFailed')), 'danger');" },
   ];
 
   it.each(sites)('$name resolves the error through a translated catalog lookup, not raw text', ({ source, snippet }) => {
     expect(source).toContain(snippet);
-  });
-
-  it('resolves an unrecognised library error code through the direct catalog key with a translated fallback', () => {
-    expect(pageData).toMatch(
-      /function libraryErrorText\(err: unknown, fallback: string\): string \{\s*const code = errorCode\(err\);\s*return hasMessage\(code\) \? msg\(code\) : fallback;\s*\}/,
-    );
   });
 });

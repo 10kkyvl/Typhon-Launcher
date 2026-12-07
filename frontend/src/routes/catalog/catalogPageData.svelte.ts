@@ -17,14 +17,10 @@ import type { MetadataView } from '../../lib/services/metadata';
 import { libraryGames } from '../../lib/stores/library';
 import { currentRouteKey, recallRoute, route, stashRoute } from '../../lib/stores/router';
 import { toast } from '../../lib/stores/toasts';
-import { errorCode, hasMessage, msg } from '../../lib/i18n';
+import { msg } from '../../lib/i18n';
+import { actionErrorText } from '../../lib/library/errors';
 import { focusableIn, focusQuietly } from '../../lib/layers/focus';
 import { createCatalogPages, type CatalogPagesSnapshot } from './catalogPages.svelte';
-
-export function libraryErrorText(err: unknown, fallback: string): string {
-  const code = errorCode(err);
-  return hasMessage(code) ? msg(code) : fallback;
-}
 
 export type Sort = CatalogSort;
 
@@ -434,7 +430,7 @@ export function createCatalogPageData() {
       // Saving a heart updates the library store immediately. Keep the visible
       // shelf and loaded pages frozen until an explicit refresh/filter change.
     } catch (err) {
-      if (isCurrent()) toast(libraryErrorText(err, msg('games.errorFavoriteFailed')), 'danger');
+      if (isCurrent()) toast(actionErrorText(err, msg('games.errorFavoriteFailed')), 'danger');
     }
   }
 

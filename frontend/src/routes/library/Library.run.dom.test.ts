@@ -133,9 +133,15 @@ describe('Library: Stop', () => {
     stopping.release();
   });
 
+  // The toast can land after the page was left: it names the game it could not stop.
+  const stopAlpha = () => msg('games.errorStopFailedFor', { title: 'Alpha' });
   it.each([
-    ['an uncoded failure says it could not stop', new Error('Не удалось: сырой текст'), () => msg('games.errorStopFailed')],
-    ['a coded failure says its code', new Error('typhon:library.game_not_found: сырой текст'), () => msg('library.game_not_found')],
+    ['an uncoded failure says it could not stop', new Error('Не удалось: сырой текст'), stopAlpha],
+    [
+      'a coded failure says it could not stop, then its code',
+      new Error('typhon:library.game_not_found: сырой текст'),
+      () => msg('common.failedReason', { action: stopAlpha(), reason: msg('library.game_not_found') }),
+    ],
   ])('%s, never that it could not launch', async (_name, err, expected) => {
     vi.mocked(stopGame).mockRejectedValueOnce(err);
     const { user } = renderDom(Library);

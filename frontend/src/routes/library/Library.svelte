@@ -25,6 +25,7 @@
   import {
     downloadTitles,
     libraryGames,
+    libraryGamesById,
     libraryLoaded,
     libraryLoadError,
     loadLibrary,
@@ -40,7 +41,7 @@
   import { focusHandOff } from '../../lib/utils/focusHandOff';
   import { focusableIn } from '../../lib/layers/focus';
   import { locale, msg } from '../../lib/i18n';
-  import { libraryErrorText } from '../../lib/library/errors';
+  import { actionErrorText, lateErrorText, libraryErrorText } from '../../lib/library/errors';
   import { emptyReason } from '../../lib/library/empty';
   import { createEntryCache, entryCover, entryHeroArt, type LibraryEntry } from '../../lib/library/entries';
   import type { LibraryFilter } from '../../lib/library/filters';
@@ -373,12 +374,13 @@
   async function toggleRun(id: string) {
     if (busy(id)) return;
     const stopping = $runningGames.has(id);
+    const title = $libraryGamesById.get(id)?.title ?? '';
     pressed.add(id);
     try {
       if (stopping) await stopGame(id);
       else await playGame(id);
     } catch (err) {
-      toast(libraryErrorText(err, msg(stopping ? 'games.errorStopFailed' : 'games.errorPlayFailed')), 'danger');
+      toast(lateErrorText(err, msg(stopping ? 'games.errorStopFailedFor' : 'games.errorPlayFailedFor', { title })), 'danger');
     } finally {
       pressed.delete(id);
     }
@@ -434,7 +436,7 @@
           retry={{ label: msg('common.retry'), run: () => loadCollections() }}
           bind:retrying={collectionsRetrying}
         >
-          {libraryErrorText($collectionsLoadError, msg('games.collectionsLoadFailed'))}
+          {actionErrorText($collectionsLoadError, msg('games.collectionsLoadFailed'))}
         </Notice>
       </div>
     {/if}

@@ -423,10 +423,16 @@ describe('Library: cheap updates', () => {
 });
 
 describe('Library: errors of Play', () => {
+  // The toast can land after the page was left: it names the game it could not launch.
+  const playHades = () => msg('games.errorPlayFailedFor', { title: 'Hades' });
   it.each([
-    ['a coded error shows the text of its code', new Error('typhon:library.game_not_found: сырой текст'), msg('library.game_not_found')],
-    ['an unknown code shows the general text', new Error('typhon:library.no_such_code: сырой текст'), msg('games.errorPlayFailed')],
-    ['an uncoded error shows the general text', new Error('Не удалось: сырой текст'), msg('games.errorPlayFailed')],
+    [
+      'a coded error says what failed, then the text of its code',
+      new Error('typhon:library.game_not_found: сырой текст'),
+      () => msg('common.failedReason', { action: playHades(), reason: msg('library.game_not_found') }),
+    ],
+    ['an unknown code says what failed', new Error('typhon:library.no_such_code: сырой текст'), playHades],
+    ['an uncoded error says what failed', new Error('Не удалось: сырой текст'), playHades],
   ])('%s, never the raw message', async (_name, err, expected) => {
     vi.mocked(playGame).mockRejectedValueOnce(err);
     const { user } = renderDom(Library);
@@ -436,7 +442,7 @@ describe('Library: errors of Play', () => {
     await vi.waitFor(() => expect(toast).toHaveBeenCalled());
     const [text, kind] = vi.mocked(toast).mock.calls[0];
     expect(kind).toBe('danger');
-    expect(text).toBe(expected);
+    expect(text).toBe(expected());
     expect(text).not.toContain('сырой');
   });
 });
