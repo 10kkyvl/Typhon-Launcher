@@ -100,8 +100,8 @@ describe('GameStatusModal: choosing a status', () => {
     saved.resolve({} as LibraryGame);
   });
 
-  it('says a failed status in the dialog, in the launcher\'s words, and moves the focus there', async () => {
-    vi.mocked(setStatus).mockRejectedValueOnce(new Error('typhon:library.something_new: запись не удалась'));
+  it('says a refused status in the dialog, what failed and why, and moves the focus there', async () => {
+    vi.mocked(setStatus).mockRejectedValueOnce(new Error('typhon:library.folder_busy: запись не удалась'));
     const dialog = openDialog();
     const keys = user();
     const playing = within(dialog).getByRole('button', { name: msg('games.statusPlaying') });
@@ -110,7 +110,10 @@ describe('GameStatusModal: choosing a status', () => {
     await keys.keyboard('{Enter}');
 
     const alert = await within(dialog).findByRole('alert');
-    expect(alert.textContent?.trim()).toBe(msg('modals.gameStatusUpdateFailed'));
+    const reason = msg('library.folder_busy');
+    expect(alert.textContent?.trim()).toBe(
+      msg('common.failedReasonSentence', { action: msg('modals.gameStatusUpdateFailed'), reason: reason.charAt(0).toLocaleUpperCase() + reason.slice(1) }),
+    );
     expect(alert.closest('[data-tone="danger"]')).not.toBeNull();
     expect(dialog.textContent).not.toContain('запись не удалась');
     expect(get(toasts)).toEqual([]);

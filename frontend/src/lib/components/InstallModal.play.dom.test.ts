@@ -83,9 +83,14 @@ function openDone() {
 }
 
 describe('InstallModal: "Play" after the installation', () => {
-  it.each(['library.launch_failed', 'library.executable_missing', 'emulators.not_configured'])(
-    'says a failed launch in the dialog, in the launch error’s own words (%s)',
-    async (code) => {
+  // A reason that says what the action says is said once; any other follows the action.
+  it.each([
+    ['library.launch_failed', () => msg('games.errorPlayFailed')],
+    ['library.executable_missing', () => msg('common.failedReason', { action: msg('games.errorPlayFailed'), reason: msg('library.executable_missing') })],
+    ['emulators.not_configured', () => msg('common.failedReason', { action: msg('games.errorPlayFailed'), reason: msg('emulators.not_configured') })],
+  ])(
+    'says a failed launch in the dialog, what failed, then the launch error’s own words (%s)',
+    async (code, words) => {
       // An emulator code with no known platform for the game is shown as it is, not asked about.
       play.mockRejectedValue(new Error(`typhon:${code}: detail`));
       const { dialog, playButton } = openDone();
@@ -93,10 +98,25 @@ describe('InstallModal: "Play" after the installation', () => {
       await user().click(playButton);
 
       const alert = await within(dialog).findByRole('alert');
-      expect(alert.textContent?.trim()).toBe(msg(code as 'library.launch_failed'));
+      expect(alert.textContent?.trim()).toBe(words());
       expect(get(toasts)).toEqual([]);
     },
   );
+
+  it('says a launch refused after the dialog closed once, in a toast that names the game, then the reason', async () => {
+    let refuse: (err: Error) => void = () => {};
+    play.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    const { view, playButton } = openDone();
+    await user().click(playButton);
+    await view.rerender({ open: false });
+
+    refuse(new Error('typhon:library.executable_missing: detail'));
+
+    const action = msg('games.errorPlayFailedFor', { title: 'Hades' });
+    await vi.waitFor(() =>
+      expect(get(toasts).map((t) => [t.message, t.kind])).toEqual([[msg('common.failedReason', { action, reason: msg('library.executable_missing') }), 'danger']]),
+    );
+  });
 
   it('stays open after "Later" in the conflict dialog over it, with the focus back on its busy-free Play', async () => {
     play.mockRejectedValue(new Error('typhon:cloud.conflict_unresolved: diverged'));

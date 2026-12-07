@@ -31,7 +31,7 @@
   import { share as shareLan, shares, unshare as unshareLan } from '../stores/lan';
   import { settings } from '../stores/settings';
   import { closeGameMenu, GAME_MENU_ID, gameMenu, type GameMenuState } from '../stores/gameMenu';
-  import { libraryGames, runningGames } from '../stores/library';
+  import { libraryGames, libraryGamesById, runningGames } from '../stores/library';
   import { navigate } from '../stores/router';
   import { openGameProperties } from '../stores/gameProperties';
   import { openRedist } from '../stores/redist';
@@ -39,7 +39,7 @@
   import { get } from 'svelte/store';
   import { toast } from '../stores/toasts';
   import { verify } from '../stores/updates';
-  import { libraryErrorText } from '../library/errors';
+  import { actionErrorText, lateErrorText } from '../library/errors';
   import { isEmulated } from '../library/emulation';
   import { externalLabel, isExternal, isLaunchable } from '../library/external';
   import { msg } from '../i18n';
@@ -203,9 +203,9 @@
     if (CHANGES_GAME.has(action)) followHome();
     switch (action) {
       case 'play':
-        return guard(() => playGame(current.id), msg('games.errorPlayFailed'));
+        return guard(() => playGame(current.id), (err) => lateErrorText(err, msg('games.errorPlayFailedFor', { title: current.title })));
       case 'stop':
-        return guard(() => stopGame(current.id), msg('games.errorStopFailed'));
+        return guard(() => stopGame(current.id), (err) => lateErrorText(err, msg('games.errorStopFailedFor', { title: current.title })));
       case 'favorite-add':
       case 'favorite-remove':
         return mark(() => setFavorite(current.id, action === 'favorite-add'), msg('ui.favoriteChangeFailed'));
@@ -219,9 +219,12 @@
         return;
       case 'hide':
       case 'unhide':
-        return toggleHidden(current.id, action === 'hide');
+        return toggleHidden(current, action === 'hide');
       case 'folder':
-        return guard(() => openGameFolder(current.installDir, current.executable), msg('library.menuFolderFailed'));
+        return guard(
+          () => openGameFolder(current.installDir, current.executable),
+          (err) => lateErrorText(err, msg('library.menuFolderFailedFor', { title: current.title })),
+        );
       case 'saves':
         return openSaves(current);
       case 'saves-backups':
@@ -246,14 +249,18 @@
         // The LAN store reports its own failures.
         return unshareLan(current.id);
       case 'shortcut-create':
-        return guard(() => createShortcut(current.id), msg('games.detailShortcutCreateError'));
+        return guard(() => createShortcut(current.id), (err) => lateErrorText(err, msg('games.shortcutCreateFailedFor', { title: current.title })));
       case 'shortcut-remove':
-        return guard(() => removeShortcut(current.id), msg('games.detailShortcutRemoveError'));
+        return guard(() => removeShortcut(current.id), (err) => lateErrorText(err, msg('games.shortcutRemoveFailedFor', { title: current.title })));
       case 'steam-add':
         steamConfirmID = current.id;
         return;
       case 'steam-remove':
-        return steamAction(() => removeFromSteam(current.id), msg('games.steamRemoved'));
+        return steamAction(
+          () => removeFromSteam(current.id),
+          msg('games.steamRemoved'),
+          (err) => lateErrorText(err, msg('games.steamRemoveFailedFor', { title: current.title })),
+        );
       case 'uninstall':
       case 'remove':
         target = current;
@@ -263,27 +270,33 @@
     }
   }
 
-  async function guard(action: () => Promise<unknown>, fallback: string) {
+  // An action fails after the menu that asked for it has closed: its words name the game, then the reason.
+  async function guard(action: () => Promise<unknown>, failed: (err: unknown) => string) {
     try {
       await action();
     } catch (err) {
-      toast(libraryErrorText(err, fallback), 'danger');
+      toast(failed(err), 'danger');
     }
   }
 
-  async function steamAction(fn: () => Promise<unknown>, done: string) {
+  async function steamAction(fn: () => Promise<unknown>, done: string, failed: (err: unknown) => string) {
     try {
       await fn();
       toast(done, 'success');
     } catch (err) {
-      toast(libraryErrorText(err, msg('games.steamFailed')), 'danger');
+      toast(failed(err), 'danger');
     }
   }
 
   async function confirmSteamAdd() {
     const id = steamConfirmID;
     if (!id) return;
-    await steamAction(() => addToSteam(id), msg('games.steamAdded'));
+    const title = $libraryGamesById.get(id)?.title ?? '';
+    await steamAction(
+      () => addToSteam(id),
+      msg('games.steamAdded'),
+      (err) => lateErrorText(err, msg('games.steamAddFailedFor', { title })),
+    );
   }
 
   async function mark(fn: () => Promise<unknown>, fallback: string) {
@@ -294,11 +307,11 @@
     }
   }
 
-  async function toggleHidden(id: string, on: boolean) {
+  async function toggleHidden(current: LibraryGame, on: boolean) {
     try {
-      await setHidden(id, on);
+      await setHidden(current.id, on);
     } catch (err) {
-      toast(libraryErrorText(err, msg('games.hideFailed')), 'danger');
+      toast(lateErrorText(err, msg('games.hideFailedFor', { title: current.title })), 'danger');
     }
   }
 
@@ -307,12 +320,12 @@
     try {
       found = await locateSaves(current.id);
     } catch (err) {
-      toast(libraryErrorText(err, msg('library.menuSavesFailed')), 'danger');
+      toast(lateErrorText(err, msg('library.menuSavesFailedFor', { title: current.title })), 'danger');
       return;
     }
     const { path, candidates, unreadable } = found;
     if (path) {
-      await guard(() => openFolder(path), msg('library.menuSavesFailed'));
+      await guard(() => openFolder(path), (err) => lateErrorText(err, msg('library.menuSavesFailedFor', { title: current.title })));
       return;
     }
     if (candidates && candidates.length > 0) {
@@ -333,7 +346,7 @@
     await guard(async () => {
       const dir = await chooseSavesDir(current.id, current.title);
       if (dir) await openFolder(dir);
-    }, msg('library.menuSavesFailed'));
+    }, (err) => lateErrorText(err, msg('library.menuSavesFailedFor', { title: current.title })));
   }
 
   async function useCandidate(dir: string) {
@@ -343,7 +356,7 @@
     await guard(async () => {
       await setSavesDir(current.id, dir);
       await openFolder(dir);
-    }, msg('library.menuSavesFailed'));
+    }, (err) => lateErrorText(err, msg('library.menuSavesFailedFor', { title: current.title })));
   }
 
   // Bound to the game and the opening while the menu is shown: the menu closes, and the store with it,
@@ -352,7 +365,10 @@
     return (id: string) => {
       const profileID = profileIdFromItem(id);
       if (profileID !== null) {
-        void guard(() => playGameProfile(current.id, profileID), msg('games.errorPlayFailed'));
+        void guard(
+          () => playGameProfile(current.id, profileID),
+          (err) => lateErrorText(err, msg('games.errorPlayFailedFor', { title: current.title })),
+        );
         return;
       }
       void run(current, id as QuickAction, menu.source);
@@ -380,7 +396,7 @@
 
 {#if steamConfirmID}
   <ConfirmModal prompt={addToSteamPrompt()} onconfirm={confirmSteamAdd} onclose={() => (steamConfirmID = null)}
-    returnFocus={returnHome} errorText={(err) => libraryErrorText(err, msg('games.steamFailed'))} />
+    returnFocus={returnHome} errorText={(err) => actionErrorText(err, msg('games.steamFailed'))} />
 {/if}
 
 {#if statusGame && statusOpen}

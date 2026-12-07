@@ -24,12 +24,13 @@ function composes(path: string, source: string): boolean {
 }
 const DEFINED = ['./errors.ts', '../game/propertiesErrors.ts'];
 const callers = Object.entries(sources).filter(([path, source]) => composes(path, source) && !DEFINED.includes(path));
-// `errorText` is the properties dialog's name for propertiesErrorText; `composed` takes the action first.
+// `errorText` is the properties dialog's name for propertiesErrorText, `refusal` the collection editor's
+// way to actionErrorText; `composed` takes the action first.
 const keysPassedTo = (call: RegExp) =>
   [...new Set(callers.flatMap(([, source]) => [...source.matchAll(call)].flatMap((found) => [...found[1].matchAll(/'([\w.]+)'/g)].map((key) => key[1]))))].sort();
 const actions = [
   ...new Set([
-    ...keysPassedTo(/\b(?:actionErrorText|errorText)\(\s*[\w.$]+\s*,\s*(?:msg|\$t)\(([^)]*)\)/g),
+    ...keysPassedTo(/\b(?:actionErrorText|errorText|refusal)\(\s*[\w.$]+\s*,\s*(?:msg|\$t)\(([^)]*)\)/g),
     ...keysPassedTo(/\bcomposed\(\s*(?:msg|\$t)\(([^)]*)\)/g),
   ]),
 ].sort();
@@ -60,14 +61,19 @@ describe('actionErrorText over every clause code and every action its callers pa
     expect(composes('../components/X.svelte', "import { libraryErrorText } from '../library/errors';")).toBe(false);
   });
 
-  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads', () => {
+  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu and the library dialogs', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
       '../components/AddImageModal.svelte',
       '../components/BiosNeededModal.svelte',
+      '../components/CollectionModal.svelte',
       '../components/EmulatorBusyModal.svelte',
       '../components/EmulatorNeededModal.svelte',
+      '../components/GameQuickMenu.svelte',
       '../components/GamePropertiesModal.svelte',
       '../components/GameStatusModal.svelte',
+      '../components/GameTagsModal.svelte',
+      '../components/RandomGameModal.svelte',
+      '../components/installDialog.svelte.ts',
       '../game/compatSwitch.svelte.ts',
       '../../routes/catalog/CatalogResults.svelte',
       '../../routes/catalog/catalogPageData.svelte.ts',
@@ -89,6 +95,13 @@ describe('actionErrorText over every clause code and every action its callers pa
         'emul.addFailed',
         'games.collectionsLoadFailed',
         'games.errorFavoriteFailed',
+        'games.errorPlayFailed',
+        'games.steamFailed',
+        'modals.collectionDeleteFailed',
+        'modals.collectionSaveFailed',
+        'modals.gameStatusUpdateFailed',
+        'modals.gameTagsSaveFailed',
+        'modals.tagSuggestionsFailed',
         'modals.compatEnableFailed',
         'modals.compatDisableFailed',
         'modals.propertiesExeSaveFailed',
@@ -113,10 +126,15 @@ describe('actionErrorText over every clause code and every action its callers pa
         'games.addToLibraryFailedFor',
         'games.errorPlayFailedFor',
         'games.errorStopFailedFor',
+        'games.hideFailedFor',
         'games.installedAddFailedFor',
         'games.installedChooseExeFailedFor',
         'games.shortcutCreateFailedFor',
         'games.shortcutRemoveFailedFor',
+        'games.steamAddFailedFor',
+        'games.steamRemoveFailedFor',
+        'library.menuFolderFailedFor',
+        'library.menuSavesFailedFor',
         'modals.gameStatusDateFailedFor',
         'modals.gameStatusFailedFor',
       ].sort(),

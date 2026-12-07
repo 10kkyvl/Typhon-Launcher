@@ -10,7 +10,7 @@
   import TagEditor from './TagEditor.svelte';
   import TextField from './TextField.svelte';
   import { GAME_STATUSES, STATUS_LABELS } from '../game/status';
-  import { libraryErrorText } from '../library/errors';
+  import { actionErrorText, libraryErrorText } from '../library/errors';
   import { genreLabel } from '../metadata/labels';
   import type { ConfirmPrompt } from '../confirm/prompts';
   import { allTags, deleteCollection, saveCollection, type LibraryCollection } from '../services/library';
@@ -78,7 +78,7 @@
       return true;
     } catch (err) {
       if (!alive || !open) return undefined;
-      suggestionsFailure = libraryErrorText(err, msg('modals.tagSuggestionsFailed'));
+      suggestionsFailure = actionErrorText(err, msg('modals.tagSuggestionsFailed'));
       return false;
     }
   }
@@ -104,7 +104,7 @@
       nameError = libraryErrorText(err, fallback);
       return hand(() => document.getElementById(nameId));
     }
-    failure = libraryErrorText(err, fallback);
+    failure = actionErrorText(err, fallback);
     return hand(() => document.getElementById(failureId));
   }
 
@@ -274,7 +274,7 @@
     prompt={deletePrompt}
     onconfirm={confirmRemove}
     onclose={() => (confirming = false)}
-    errorText={(err) => libraryErrorText(err, msg('modals.collectionDeleteFailed'))}
+    errorText={(err) => actionErrorText(err, msg('modals.collectionDeleteFailed'))}
   />
 {/if}
 

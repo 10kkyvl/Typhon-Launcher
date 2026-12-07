@@ -9,7 +9,7 @@
   import Notice from './Notice.svelte';
   import Select from './Select.svelte';
   import { msg } from '../i18n';
-  import { libraryErrorText } from '../library/errors';
+  import { actionErrorText } from '../library/errors';
   import { canPlay } from '../library/launch';
   import {
     pickCandidates,
@@ -159,7 +159,7 @@
       // A launch the player gave up (a question left unanswered) keeps the pick on screen.
       if (await launchGame(game.id)) onclose();
     } catch (err) {
-      failure = libraryErrorText(err, msg('games.errorPlayFailed'));
+      failure = actionErrorText(err, msg('games.errorPlayFailed'));
     } finally {
       launching = false;
     }

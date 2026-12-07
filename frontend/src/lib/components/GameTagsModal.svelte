@@ -5,7 +5,7 @@
   import Modal from './Modal.svelte';
   import Notice from './Notice.svelte';
   import TagEditor from './TagEditor.svelte';
-  import { libraryErrorText } from '../library/errors';
+  import { actionErrorText } from '../library/errors';
   import { allTags, setTags, type LibraryGame } from '../services/library';
   import { focusHandOff } from '../utils/focusHandOff';
   import { msg } from '../i18n';
@@ -47,7 +47,7 @@
       return true;
     } catch (err) {
       if (!alive) return undefined;
-      suggestionsFailure = libraryErrorText(err, msg('modals.tagSuggestionsFailed'));
+      suggestionsFailure = actionErrorText(err, msg('modals.tagSuggestionsFailed'));
       return false;
     }
   }
@@ -69,7 +69,7 @@
       // A dialog unmounted meanwhile (the page turned to another game) closes nothing of the one now open.
       if (alive) open = false;
     } catch (err) {
-      if (alive) failure = libraryErrorText(err, msg('modals.gameTagsSaveFailed'));
+      if (alive) failure = actionErrorText(err, msg('modals.gameTagsSaveFailed'));
     } finally {
       saving = false;
     }

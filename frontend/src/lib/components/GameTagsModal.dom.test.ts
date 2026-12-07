@@ -94,7 +94,11 @@ describe('GameTagsModal: saving', () => {
   });
 
   it.each([
-    ['a code with words', new Error('typhon:library.game_not_found: игра не найдена'), () => msg('library.game_not_found')],
+    [
+      'a code with words',
+      new Error('typhon:library.game_not_found: игра не найдена'),
+      () => msg('common.failedReason', { action: msg('modals.gameTagsSaveFailed'), reason: msg('library.game_not_found') }),
+    ],
     ['no code', new Error('rename tags.json.tmp: access is denied'), () => msg('modals.gameTagsSaveFailed')],
   ])('says a failed save (%s) in the dialog, in the launcher\'s words, and moves the focus there', async (_case, err, words) => {
     vi.mocked(setTags).mockRejectedValueOnce(err);

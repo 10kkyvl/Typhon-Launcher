@@ -112,7 +112,11 @@ describe('CollectionModal: deleting a collection', () => {
   });
 
   it.each([
-    ['a code with text', new Error('typhon:library.collection_not_found: коллекция не найдена'), () => msg('library.collection_not_found')],
+    [
+      'a code with text',
+      new Error('typhon:library.collection_not_found: коллекция не найдена'),
+      () => msg('common.failedReason', { action: msg('modals.collectionDeleteFailed'), reason: msg('library.collection_not_found') }),
+    ],
     ['no code', new Error('open collections.json: permission denied'), () => msg('modals.collectionDeleteFailed')],
   ])('a failed delete (%s) says it in the editor, in the launcher words, and the focus goes there', async (_case, err, text) => {
     vi.mocked(deleteCollection).mockRejectedValueOnce(err);

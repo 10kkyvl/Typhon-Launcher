@@ -5,7 +5,7 @@
   import Notice from './Notice.svelte';
   import { GAME_STATUSES, STATUS_LABELS, isFinished, type GameStatus } from '../game/status';
   import { COMPLETED_MIN, completionDateIssue, dateFromInput, dateInputValue, dayValue } from '../game/completion';
-  import { composed, lateErrorText, libraryErrorText } from '../library/errors';
+  import { actionErrorText, composed, lateErrorText } from '../library/errors';
   import { setCompletedAt, setStatus, type LibraryGame } from '../services/library';
   import { toast } from '../stores/toasts';
   import { focusHandOff } from '../utils/focusHandOff';
@@ -115,7 +115,7 @@
         return;
       }
       if (statusDone) dateFailure = dateFailureText(err);
-      else failure = libraryErrorText(err, msg('modals.gameStatusUpdateFailed'));
+      else failure = actionErrorText(err, msg('modals.gameStatusUpdateFailed'));
     } finally {
       if (heard()) {
         saving = false;

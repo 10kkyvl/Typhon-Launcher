@@ -131,7 +131,7 @@ describe('CollectionModal: the name field', () => {
     expect(get(toasts)).toEqual([]);
   });
 
-  it('says another refusal in the dialog\'s notice, which takes the focus Save held', async () => {
+  it('says another refusal in the dialog\'s notice, what failed and why, which takes the focus Save held', async () => {
     vi.mocked(saveCollection).mockRejectedValueOnce(new Error('typhon:library.too_many_collections: limit'));
     const editor = openEditor();
     const save = within(editor).getByRole('button', { name: msg('common.save') });
@@ -140,7 +140,9 @@ describe('CollectionModal: the name field', () => {
     await user().keyboard('{Enter}');
 
     const alert = await within(editor).findByRole('alert');
-    expect(alert.textContent?.trim()).toBe(msg('library.too_many_collections'));
+    expect(alert.textContent?.trim()).toBe(
+      msg('common.failedReason', { action: msg('modals.collectionSaveFailed'), reason: msg('library.too_many_collections') }),
+    );
     const field = within(editor).getByRole('textbox', { name: msg('modals.collectionNameLabel') });
     expect(field.getAttribute('aria-invalid')).not.toBe('true');
     await vi.waitFor(() => expect(alert.closest('[data-tone="danger"]')?.contains(document.activeElement)).toBe(true));

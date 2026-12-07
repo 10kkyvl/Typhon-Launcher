@@ -1,7 +1,7 @@
 import { onDestroy, untrack } from 'svelte';
 import { get } from 'svelte/store';
 import { addGame, launchGame, selectExecutable } from '../services/library';
-import { libraryErrorText } from '../library/errors';
+import { actionErrorText, lateErrorText } from '../library/errors';
 import {
   cancelInstall,
   confirmExecutable,
@@ -341,6 +341,7 @@ export function createInstallDialog(input: InstallDialogInputs) {
     action: (heard: () => boolean) => Promise<void>,
     by = '',
     errorText: (err: unknown) => string = installErrorText,
+    lateText = (err: unknown, title: string) => msg('modals.installRefusedFor', { title, reason: errorText(err) }),
   ) {
     if (busy) return;
     const at = opening;
@@ -355,7 +356,7 @@ export function createInstallDialog(input: InstallDialogInputs) {
       await action(heard);
     } catch (err) {
       if (!heard()) {
-        toast(msg('modals.installRefusedFor', { title, reason: errorText(err) }), 'danger');
+        toast(lateText(err, title), 'danger');
         return;
       }
       failure = errorText(err);
@@ -414,7 +415,8 @@ export function createInstallDialog(input: InstallDialogInputs) {
         if ((await launchGame(item.gameId)) && heard()) input.open = false;
       },
       'play',
-      (err) => libraryErrorText(err, msg('games.errorPlayFailed')),
+      (err) => actionErrorText(err, msg('games.errorPlayFailed')),
+      (err, title) => lateErrorText(err, msg('games.errorPlayFailedFor', { title })),
     );
   }
 

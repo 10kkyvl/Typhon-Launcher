@@ -136,7 +136,11 @@ describe('RandomGameModal: playing the pick', () => {
   });
 
   it.each([
-    ['a code with words', new Error('typhon:library.already_running: already running'), () => msg('library.already_running')],
+    [
+      'a code with words',
+      new Error('typhon:library.already_running: already running'),
+      () => msg('common.failedReason', { action: msg('games.errorPlayFailed'), reason: msg('library.already_running') }),
+    ],
     ['no code of its own', new Error('typhon:library.something_new: запуск не удался'), () => msg('games.errorPlayFailed')],
   ])('says a refused launch (%s) in the dialog, in the launcher\'s words, and moves the focus there', async (_case, err, words) => {
     vi.mocked(launchGame).mockRejectedValueOnce(err);

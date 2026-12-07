@@ -70,7 +70,13 @@ const failures = {
 };
 type Failure = keyof typeof failures;
 
-const expected = (failure: Failure, fallback: MessageKey) => (failure === 'coded' ? msg(CODED) : msg(fallback));
+// A favourite is said in place (markError); every other action can fail after the menu closed, so its
+// toast names the game and the action, then the code's reason.
+function expected(failure: Failure, { fallback, late }: Pick<Case, 'fallback' | 'late'>): string {
+  if (!late) return failure === 'coded' ? msg(CODED) : msg(fallback as MessageKey);
+  const action = msg(late, { title: 'Hades' });
+  return failure === 'coded' ? msg('common.failedReason', { action, reason: msg(CODED) }) : action;
+}
 
 let app: HTMLDivElement;
 
@@ -105,33 +111,34 @@ interface Case {
   game?: Partial<LibraryGame>;
   running?: boolean;
   fail: (err: Error) => void;
-  fallback: MessageKey;
+  fallback?: MessageKey;
+  late?: MessageKey;
 }
 
 const CASES: Case[] = [
-  { action: 'play', item: () => msg('games.play'), fail: (err) => vi.mocked(playGame).mockRejectedValueOnce(err), fallback: 'games.errorPlayFailed' },
+  { action: 'play', item: () => msg('games.play'), fail: (err) => vi.mocked(playGame).mockRejectedValueOnce(err), late: 'games.errorPlayFailedFor' },
   {
     action: 'profile play',
     item: () => msg('games.actionPlayProfile', { name: 'Speedrun' }),
     fail: (err) => vi.mocked(playGameProfile).mockRejectedValueOnce(err),
-    fallback: 'games.errorPlayFailed',
+    late: 'games.errorPlayFailedFor',
   },
-  { action: 'stop', item: () => msg('games.stop'), running: true, fail: (err) => vi.mocked(stopGame).mockRejectedValueOnce(err), fallback: 'games.errorStopFailed' },
-  { action: 'open folder', item: () => msg('games.openFolder'), fail: (err) => vi.mocked(openGameFolder).mockRejectedValueOnce(err), fallback: 'library.menuFolderFailed' },
+  { action: 'stop', item: () => msg('games.stop'), running: true, fail: (err) => vi.mocked(stopGame).mockRejectedValueOnce(err), late: 'games.errorStopFailedFor' },
+  { action: 'open folder', item: () => msg('games.openFolder'), fail: (err) => vi.mocked(openGameFolder).mockRejectedValueOnce(err), late: 'library.menuFolderFailedFor' },
   {
     action: 'create shortcut',
     item: () => msg('games.actionShortcutCreate'),
     fail: (err) => vi.mocked(createShortcut).mockRejectedValueOnce(err),
-    fallback: 'games.detailShortcutCreateError',
+    late: 'games.shortcutCreateFailedFor',
   },
   {
     action: 'remove shortcut',
     item: () => msg('games.actionShortcutRemove'),
     game: { shortcutPath: '/desktop/Hades.lnk' },
     fail: (err) => vi.mocked(removeShortcut).mockRejectedValueOnce(err),
-    fallback: 'games.detailShortcutRemoveError',
+    late: 'games.shortcutRemoveFailedFor',
   },
-  { action: 'find the saves', item: () => msg('games.actionOpenSaves'), fail: (err) => vi.mocked(locateSaves).mockRejectedValueOnce(err), fallback: 'library.menuSavesFailed' },
+  { action: 'find the saves', item: () => msg('games.actionOpenSaves'), fail: (err) => vi.mocked(locateSaves).mockRejectedValueOnce(err), late: 'library.menuSavesFailedFor' },
   {
     action: 'open the saves',
     item: () => msg('games.actionOpenSaves'),
@@ -139,9 +146,9 @@ const CASES: Case[] = [
       vi.mocked(locateSaves).mockResolvedValueOnce({ path: '/saves/hades', candidates: [], unreadable: 0 });
       vi.mocked(openFolder).mockRejectedValueOnce(err);
     },
-    fallback: 'library.menuSavesFailed',
+    late: 'library.menuSavesFailedFor',
   },
-  { action: 'hide', item: () => msg('games.actionHide'), fail: (err) => vi.mocked(setHidden).mockRejectedValueOnce(err), fallback: 'games.hideFailed' },
+  { action: 'hide', item: () => msg('games.actionHide'), fail: (err) => vi.mocked(setHidden).mockRejectedValueOnce(err), late: 'games.hideFailedFor' },
   {
     action: 'add to favourites',
     item: () => msg('games.actionFavoriteAdd'),
@@ -151,7 +158,7 @@ const CASES: Case[] = [
 ];
 
 describe('a failed action of the game menu', () => {
-  describe.each(CASES)('$action', ({ item, game, running, fail, fallback }) => {
+  describe.each(CASES)('$action', ({ item, game, running, fail, fallback, late }) => {
     it.each(Object.keys(failures) as Failure[])('%s: the launcher says it in its own words', async (failure) => {
       libraryGames.set([{ ...hades, ...game }]);
       if (running) runningGames.set(new Set(['g1']));
@@ -159,7 +166,7 @@ describe('a failed action of the game menu', () => {
 
       await pick(item());
 
-      await vi.waitFor(() => expect(shown()).toEqual([[expected(failure, fallback), 'danger']]));
+      await vi.waitFor(() => expect(shown()).toEqual([[expected(failure, { fallback, late }), 'danger']]));
     });
   });
 
@@ -199,7 +206,7 @@ describe('a failed action of the game menu', () => {
 
     await pick(msg('games.play'));
 
-    // Library.svelte toggleRun: libraryErrorText(err, msg('games.errorPlayFailed')).
-    await vi.waitFor(() => expect(shown()).toEqual([[msg('games.errorPlayFailed'), 'danger']]));
+    // Library.svelte toggleRun: lateErrorText(err, msg('games.errorPlayFailedFor', { title })).
+    await vi.waitFor(() => expect(shown()).toEqual([[msg('games.errorPlayFailedFor', { title: 'Hades' }), 'danger']]));
   });
 });
