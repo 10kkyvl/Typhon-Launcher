@@ -149,8 +149,8 @@ describe('Sidebar island', () => {
     expect(rule).toContain('width: var(--sidebar-w)');
   });
 
-  // A short window (750px, a larger interface scale) must not push the bottom block or the status row
-  // out of the island: the nav alone gives way and scrolls.
+  // A short window (600 px, the smallest the launcher allows, or a larger interface scale) must not push
+  // the bottom block or the status row out of the island: the nav alone gives way and scrolls.
   it('lets only the nav shrink and scroll; the brand, the bottom block and the status row keep their height', () => {
     const sidebar = fs.readFileSync(new URL('./Sidebar.svelte', import.meta.url), 'utf8');
     const status = fs.readFileSync(new URL('./SidebarStatus.svelte', import.meta.url), 'utf8');

@@ -365,4 +365,18 @@
       margin-left: 0;
     }
   }
+
+  /* Under 750 px of height the default list no longer fits the island and the nav scrolls
+     (shellFloor.test.ts): its ends fade where items go on. The top fade lies over the brand's margin
+     and the last item scrolls clear of the bottom one, so at either end nothing is dimmed. */
+  @media (max-height: 749px) {
+    nav {
+      --nav-fade: var(--space-6);
+      margin-top: calc(-1 * var(--nav-fade));
+      padding-bottom: var(--nav-fade);
+      scroll-padding-block: var(--nav-fade);
+      -webkit-mask-image: linear-gradient(180deg, transparent 0, var(--mask-some) calc(var(--nav-fade) * 0.34), var(--mask-most) calc(var(--nav-fade) * 0.7), var(--mask-solid) var(--nav-fade), var(--mask-solid) calc(100% - var(--nav-fade)), var(--mask-most) calc(100% - var(--nav-fade) * 0.7), var(--mask-some) calc(100% - var(--nav-fade) * 0.34), transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0, var(--mask-some) calc(var(--nav-fade) * 0.34), var(--mask-most) calc(var(--nav-fade) * 0.7), var(--mask-solid) var(--nav-fade), var(--mask-solid) calc(100% - var(--nav-fade)), var(--mask-most) calc(100% - var(--nav-fade) * 0.7), var(--mask-some) calc(100% - var(--nav-fade) * 0.34), transparent 100%);
+    }
+  }
 </style>
