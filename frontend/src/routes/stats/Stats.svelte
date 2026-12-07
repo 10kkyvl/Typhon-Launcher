@@ -286,10 +286,4 @@
   .load-error {
     margin-bottom: var(--space-4);
   }
-
-  @media (max-width: 720px) {
-    .tiles {
-      grid-template-columns: 1fr;
-    }
-  }
 </style>
