@@ -13,6 +13,7 @@ export const transfers: Record<TransfersKey, Message> = {
   'transfers.downloadsActiveHeading': 'Active',
   'transfers.playPausedBanner': 'Downloads are paused while a game is running',
   'transfers.playLimitedBanner': 'Speed is limited to {down} / {up} while a game is running',
+  'transfers.playStateUnknown': 'Could not find out whether downloads are limited while a game is running',
   'transfers.downloadNow': 'Download now',
   'transfers.outsideSchedule': 'Outside schedule',
   'transfers.gamePage': 'Game page',

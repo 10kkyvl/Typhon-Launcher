@@ -10,6 +10,7 @@ export const transfers = {
   'transfers.downloadsActiveHeading': 'Активные',
   'transfers.playPausedBanner': 'Загрузки на паузе, пока идёт игра',
   'transfers.playLimitedBanner': 'Скорость ограничена до {down} / {up}, пока идёт игра',
+  'transfers.playStateUnknown': 'Не удалось узнать, ограничены ли загрузки на время игры',
   'transfers.downloadNow': 'Скачать сейчас',
   'transfers.outsideSchedule': 'Вне расписания',
   'transfers.gamePage': 'Страница игры',
