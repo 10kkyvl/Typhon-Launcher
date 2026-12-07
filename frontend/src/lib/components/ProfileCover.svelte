@@ -66,6 +66,4 @@
   img { width: 100%; height: 100%; object-fit: cover; }
   img.art { filter: blur(14px) saturate(1.15); transform: scale(1.15); }
   .dim { background: #000; }
-  @media (prefers-reduced-motion: reduce) { .layer.moving { transition: none; } }
-  @media (max-width: 800px) { .cover { margin-left: -1.2rem; margin-right: -1.2rem; } }
-</style>
+  @media (prefers-reduced-motion: reduce) { .layer.moving { transition: none; } }</style>
