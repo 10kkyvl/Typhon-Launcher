@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as geometry from '../../lib/testing/shellGeometry';
 
 /**
  * The catalog in the smallest window the launcher allows (960 × 600 CSS px, main.go) and up. Below
@@ -94,7 +95,7 @@ describe('the catalog at the smallest window', () => {
     }
   });
 
-  const narrowGrid = blocks(results).find((b) => b.query === '(max-width: 1400px)')?.rules ?? '';
+  const narrowGrid = blocks(results).find((b) => b.query === 'page (width <= 116rem)')?.rules ?? '';
   const cardMin = len(/minmax\(([\d.]+rem), 1fr\)/.exec(declared(body(narrowGrid, '.grid'), 'grid-template-columns'))?.[1] ?? '');
   const gridGap = len(declared(body(results, '.grid'), 'gap').split(/\s+/).at(-1) ?? '');
 
@@ -125,5 +126,23 @@ describe('the catalog at the smallest window', () => {
     expect(selects).toEqual([20, 13]);
     expect(Math.max(...selects)).toBeLessThanOrEqual(room);
     expect(len(declared(body(toolbar, '.search-wrap'), 'min-width'))).toBeLessThanOrEqual(room);
+  });
+});
+
+// The 1400 px step is a container query on the page column (AppShell.svelte), in rem: at the default
+// scale it switches at 1400 / 1401 px with the full sidebar, as the window query did, and covers every
+// window with the rail, whose page is never wider than 106.8rem; at other scales it follows them.
+describe('the 1400 px step, on the page column', () => {
+  const STEP = 'page (width <= 116rem)';
+  it.each(['routes/catalog/CatalogResults.svelte'])('%s takes it there and holds no window query in its place', (path) => {
+    const steps = geometry.blocks(geometry.style(geometry.read(path)));
+    expect(steps.map((b) => b.query)).toContain(STEP);
+    expect(steps.filter((b) => b.at === 'media' && /max-width: 1400px/.test(b.query))).toEqual([]);
+  });
+
+  it('switches where the window query did at the default scale, with either sidebar', () => {
+    expect(geometry.widestWindow(STEP, 1, false)).toBe(1400);
+    expect(geometry.widestWindow(STEP, 1, true)).toBeGreaterThanOrEqual(1140);
+    expect(geometry.pageStepApplies(STEP, geometry.pageAt(1401))).toBe(false);
   });
 });
