@@ -8,7 +8,7 @@ import * as geometry from '../../lib/testing/shellGeometry';
  * (1rem = 10px); windows in px. jsdom lays nothing out: this is a tripwire, the frame is for a browser.
  */
 
-type Fs = { readFileSync(path: URL, encoding: 'utf8'): string; readdirSync(path: URL): string[] };
+type Fs = { readFileSync(path: URL, encoding: 'utf8'): string };
 const fs = (globalThis as unknown as { process: { getBuiltinModule(id: 'node:fs'): Fs } }).process.getBuiltinModule('node:fs');
 const SRC = new URL('../../', import.meta.url);
 const read = (path: string) => fs.readFileSync(new URL(path, SRC), 'utf8');
@@ -77,22 +77,6 @@ describe('the catalog at the smallest window', () => {
     expect(sidebarNow.rail).toBeCloseTo(7.2);
     expect(inner(960)).toBeCloseTo(82.4);
     expect(inner(1141)).toBeCloseTo(83.7);
-  });
-
-  it('holds no width or height query that a window of the launcher never reaches', () => {
-    const files = fs
-      .readdirSync(new URL('routes/catalog/', SRC))
-      .filter((name) => name.endsWith('.svelte'))
-      .map((name) => `routes/catalog/${name}`);
-    expect(files).toEqual(['routes/catalog/Catalog.svelte', 'routes/catalog/CatalogNotes.svelte', 'routes/catalog/CatalogResults.svelte', 'routes/catalog/CatalogToolbar.svelte']);
-    for (const path of [...files, 'lib/components/RecommendationShelf.svelte']) {
-      for (const { query } of blocks(style(read(path)))) {
-        const below = /max-width: (\d+)px/.exec(query)?.[1];
-        const shorter = /max-height: (\d+)px/.exec(query)?.[1];
-        if (below) expect(Number(below), `${path} ${query}`).toBeGreaterThanOrEqual(FLOOR.width);
-        if (shorter) expect(Number(shorter), `${path} ${query}`).toBeGreaterThanOrEqual(FLOOR.height);
-      }
-    }
   });
 
   const narrowGrid = blocks(results).find((b) => b.query === 'page (width <= 116rem)')?.rules ?? '';

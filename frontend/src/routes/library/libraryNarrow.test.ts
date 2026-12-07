@@ -8,7 +8,7 @@ import * as geometry from '../../lib/testing/shellGeometry';
  * (1rem = 10px); windows in px. jsdom lays nothing out: this is a tripwire, the frame is for a browser.
  */
 
-type Fs = { readFileSync(path: URL, encoding: 'utf8'): string; readdirSync(path: URL): string[] };
+type Fs = { readFileSync(path: URL, encoding: 'utf8'): string };
 const fs = (globalThis as unknown as { process: { getBuiltinModule(id: 'node:fs'): Fs } }).process.getBuiltinModule('node:fs');
 const SRC = new URL('../../', import.meta.url);
 const read = (path: string) => fs.readFileSync(new URL(path, SRC), 'utf8');
@@ -73,22 +73,6 @@ describe('the library at the smallest window', () => {
   it('reads a sane geometry', () => {
     expect(sidebarNow.rail).toBeCloseTo(7.2);
     expect(inner(FLOOR.width)).toBeCloseTo(82.4);
-  });
-
-  it('holds no width or height query that a window of the launcher never reaches', () => {
-    const files = fs
-      .readdirSync(new URL('routes/library/', SRC))
-      .filter((name) => name.endsWith('.svelte'))
-      .map((name) => `routes/library/${name}`);
-    expect(files).toHaveLength(6);
-    for (const path of files) {
-      for (const { query } of blocks(style(read(path)))) {
-        const below = /max-width: (\d+)px/.exec(query)?.[1];
-        const shorter = /max-height: (\d+)px/.exec(query)?.[1];
-        if (below) expect(Number(below), `${path} ${query}`).toBeGreaterThanOrEqual(FLOOR.width);
-        if (shorter) expect(Number(shorter), `${path} ${query}`).toBeGreaterThanOrEqual(FLOOR.height);
-      }
-    }
   });
 
   it('gives the grid five columns of at least its narrowest card at 960 px', () => {

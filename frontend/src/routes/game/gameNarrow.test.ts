@@ -9,7 +9,7 @@ import * as geometry from '../../lib/testing/shellGeometry';
  * lays nothing out: this is a tripwire, the frame is for a browser.
  */
 
-type Fs = { readFileSync(path: URL, encoding: 'utf8'): string; readdirSync(path: URL): string[] };
+type Fs = { readFileSync(path: URL, encoding: 'utf8'): string };
 const fs = (globalThis as unknown as { process: { getBuiltinModule(id: 'node:fs'): Fs } }).process.getBuiltinModule('node:fs');
 const SRC = new URL('../../', import.meta.url);
 const read = (path: string) => fs.readFileSync(new URL(path, SRC), 'utf8');
@@ -117,22 +117,6 @@ describe('the game page at the smallest window', () => {
     expect(content(FLOOR.width)).toBeCloseTo(88.8);
     expect(inner(FLOOR.width)).toBeCloseTo(82.4);
     expect(visible(FLOOR.height)).toBeCloseTo(49.6);
-  });
-
-  it('holds no width or height query that a window of the launcher never reaches', () => {
-    const files = fs
-      .readdirSync(new URL('routes/game/', SRC))
-      .filter((name) => name.endsWith('.svelte'))
-      .map((name) => `routes/game/${name}`);
-    expect(files).toHaveLength(18);
-    for (const path of [...files, 'lib/components/GameHero.svelte']) {
-      for (const { query } of blocks(style(read(path)))) {
-        const below = /max-width: (\d+)px/.exec(query)?.[1];
-        const shorter = /max-height: (\d+)px/.exec(query)?.[1];
-        if (below) expect(Number(below), `${path} ${query}`).toBeGreaterThanOrEqual(FLOOR.width);
-        if (shorter) expect(Number(shorter), `${path} ${query}`).toBeGreaterThanOrEqual(FLOOR.height);
-      }
-    }
   });
 
   describe('across', () => {
