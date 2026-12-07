@@ -1021,8 +1021,8 @@ func main() {
 		Title:            windowTitle(),
 		Width:            1440,
 		Height:           900,
-		MinWidth:         1100,
-		MinHeight:        750,
+		MinWidth:         960,
+		MinHeight:        600,
 		Frameless:        true,
 		BackgroundColour: windowBackground,
 		// Started from a game shortcut the launcher stays out of the way, but
