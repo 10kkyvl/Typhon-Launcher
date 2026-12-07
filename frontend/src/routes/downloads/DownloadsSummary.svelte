@@ -17,7 +17,7 @@
   const running = $derived($active.filter((d) => d.status !== 'paused').length);
   const paused = $derived($active.length - running);
 
-  const words = $derived.by(() => {
+  const parts = $derived.by(() => {
     const parts: string[] = [];
     if (running) parts.push($t('downloads.page.running', { count: running }));
     if (paused) parts.push($t('downloads.page.paused', { count: paused }));
@@ -25,12 +25,14 @@
     if ($stats.downSpeed > 0 || $stats.upSpeed > 0) {
       parts.push($t('downloads.page.speeds', { down: fmt.speedBytes($stats.downSpeed), up: fmt.speedBytes($stats.upSpeed) }));
     }
-    return parts.join(' · ');
+    return parts;
   });
 </script>
 
-{#if words}
-  <span class="summary"><Reading text={words} /></span>
+{#if parts.length > 0}
+  <span class="summary"
+    >{#each parts as part, i (i)}{#if i > 0}{' · '}{/if}<span class="part"><Reading text={part} /></span>{/each}</span
+  >
 {/if}
 <TextLink tone="muted" onclick={() => navigate('history')}>
   {#snippet start()}<History />{/snippet}
@@ -40,5 +42,12 @@
 <style>
   .summary {
     color: var(--text-2);
+  }
+
+  /* Under the old 1100 floor the summary may wrap: it does between its parts, never inside a value. */
+  @media (max-width: 1099px) {
+    .part {
+      white-space: nowrap;
+    }
   }
 </style>

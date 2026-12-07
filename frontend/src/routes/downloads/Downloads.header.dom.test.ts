@@ -98,6 +98,20 @@ describe('Downloads header: the summary under the title', () => {
     expect(words).toContain(msg('downloads.page.speeds', { down: speedBytes(2 * MB), up: speedBytes(MB / 2) }));
   });
 
+  it('says its parts in one line of words, joined by a dot, each part whole in its own box', () => {
+    downloads.set([download({ id: 'a', status: 'downloading', downloadSpeed: 2 * MB, uploadSpeed: MB / 2 }), download({ id: 'p', status: 'paused' }), ...queued(1)]);
+    renderDom(Downloads);
+
+    const parts = [
+      msg('downloads.page.running', { count: 1 }),
+      msg('downloads.page.paused', { count: 1 }),
+      msg('downloads.page.queued', { count: 1 }),
+      msg('downloads.page.speeds', { down: speedBytes(2 * MB), up: speedBytes(MB / 2) }),
+    ];
+    expect(summary()?.textContent).toBe(parts.join(' · '));
+    expect([...(summary()?.querySelectorAll('.part') ?? [])].map((part) => part.textContent)).toEqual(parts);
+  });
+
   it('says only the queue when nothing else is there, with no speeds', () => {
     downloads.set(queued(4));
     renderDom(Downloads);

@@ -65,4 +65,14 @@
     justify-content: flex-end;
     gap: var(--space-2) var(--space-3);
   }
+
+  /* Under the old 1100 floor the controls beside the title left the summary a column a few words wide:
+     they ask for the whole window, the header's actions hold them to the line (max-width: 100%), so they
+     take a line of their own under the title, at its end. */
+  @media (max-width: 1099px) {
+    .controls {
+      width: 100vw;
+      max-width: 100%;
+    }
+  }
 </style>
