@@ -153,9 +153,10 @@
     flex-shrink: 0;
   }
 
-  /* Under the old 1100 floor the date, the size, the actions and the marks would leave the title and
-     its path a few letters a line: they take the row's first line whole, the rest follows at the end. */
-  @media (max-width: 1099px) {
+  /* On a page narrower than the old 1100 px floor gave (102.8rem, AppShell.svelte) the date, the size,
+     the actions and the marks would leave the title and its path a few letters a line: they take the
+     row's first line whole, the rest follows at the end. */
+  @container page (width < 102.8rem) {
     .row {
       flex-wrap: wrap;
       justify-content: flex-end;
