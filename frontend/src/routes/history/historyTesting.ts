@@ -8,6 +8,7 @@ import { libraryGames } from '../../lib/stores/library';
 import { gameArt } from '../../lib/stores/metadata';
 import { resetHistory } from '../../lib/stores/router';
 import { toasts } from '../../lib/stores/toasts';
+import { description, tabbable } from '../../lib/testing/hints';
 
 // Fixtures of the history page's dom tests. Each test file mocks the services itself (vi.mock is
 // hoisted per file); this holds the records, the games and the queries they share.
@@ -72,6 +73,12 @@ export const dayHeadings = () => screen.queryAllByRole('heading', { level: 2 }).
 export const segments = () => screen.queryAllByRole('radio').map(words);
 export const search = () => screen.getByRole('textbox', { name: msg('transfers.historySearchPlaceholder') });
 export const clearButton = () => screen.getByRole('button', { name: msg('transfers.historyClearAction') });
+/** Why `button` is held: focusable, aria-disabled and described by it; null when it is not held. */
+export function heldBy(button: HTMLElement): string | null {
+  if (button.getAttribute('aria-disabled') !== 'true') return null;
+  if (!tabbable(button)) return 'held but out of the Tab order';
+  return description(button);
+}
 export const toastsSaid = () => get(toasts).map((item) => [item.kind, item.message]);
 
 export const installed = (title: string) => msg('transfers.historyInstalledTitle', { title });

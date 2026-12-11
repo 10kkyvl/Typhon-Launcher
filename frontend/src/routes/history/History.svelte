@@ -65,6 +65,16 @@
   // The history the page shows: none until a whole list was read. A record Go sends before that stays in
   // the store and comes with the list, but alone it is not the history, so nothing counts or lists it.
   const records = $derived($historyLoaded ? $history : []);
+  // Clear has nothing to act on until there are records: it says whether they load, failed or are none.
+  const clearReason = $derived(
+    records.length > 0
+      ? ''
+      : loading
+        ? msg('transfers.historyLoading')
+        : loadFailed
+          ? msg('transfers.historyLoadFailed')
+          : msg('transfers.historyClearNothing'),
+  );
 
   const kindsFilter = $derived(segments.find((s) => s.id === segment)?.kinds);
   const filtered = $derived(filterHistory(records, { kinds: kindsFilter, query, locale: $locale }));
@@ -181,13 +191,10 @@
     toast(msg('transfers.historyCleared'), 'success');
   }
 
-  // The dialog hands focus back to Clear; once the list is empty Clear is disabled and cannot take it,
+  // The dialog hands focus back to Clear; once the list is empty Clear is held with nothing to offer,
   // so focus goes on to the page heading.
   function closeClear() {
-    const handOff = focusHandOff(() => {
-      const button = clearButton();
-      return button?.disabled ? button : null;
-    });
+    const handOff = focusHandOff(() => (records.length === 0 ? clearButton() : null));
     clearOpen = false;
     void handOff(pageHeading);
   }
@@ -200,7 +207,7 @@
 <Page>
   <PageHeader title={msg('transfers.historyTitle')} subtitle={msg('transfers.historySubtitle')} meta={records.length > 0 ? count : undefined}>
     {#snippet actions()}
-      <Button variant="ghost" disabled={records.length === 0} data-history-clear onclick={() => (clearOpen = true)}>
+      <Button variant="ghost" disabled={records.length === 0} reason={clearReason} data-history-clear onclick={() => (clearOpen = true)}>
         <Trash2 size="1.5rem" strokeWidth={1.8} />
         {msg('transfers.historyClearAction')}
       </Button>

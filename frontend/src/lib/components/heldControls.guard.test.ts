@@ -28,7 +28,6 @@ const PINNED: Record<string, Pin> = {
     why: 'a disabled settings row: its chips and time fields cannot take a reason yet (needs the kit), and no caller passes disabled',
   },
   'routes/game/LeadAction.svelte': { count: 1, why: PART_B_C },
-  'routes/history/History.svelte': { count: 1, why: PART_B_C },
   'routes/profile/ProfileAppearancePanel.svelte': { count: 1, why: PART_B_C },
   'routes/settings/AboutTab.svelte': { count: 1, why: PART_B_C },
   'routes/settings/DownloadsTab.svelte': { count: 1, why: PART_B_C },

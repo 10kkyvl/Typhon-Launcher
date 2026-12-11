@@ -6,7 +6,7 @@ import { getHistoryStatus, Kind, listHistory, type Record as HistoryRecord } fro
 import { history, historyRecent, initHistory } from '../../lib/stores/history';
 import { renderDom } from '../../lib/testing/dom';
 import History from './History.svelte';
-import { at, clearButton, NOW, RECORDS, record, resetScreen, installed, rows, titles } from './historyTesting';
+import { at, clearButton, heldBy, NOW, RECORDS, record, resetScreen, installed, rows, titles } from './historyTesting';
 
 // Go's events as the store hears them: the handlers the store subscribed, called by the test.
 const handlers: { [name: string]: (event: { data: unknown }) => void } = {};
@@ -67,7 +67,7 @@ describe('History: records Go sends before a whole list was read', () => {
     expect(screen.queryByRole('textbox', { name: msg('transfers.historySearchPlaceholder') })).toBeNull();
     const header = screen.getByRole('heading', { level: 1 }).closest('header') as HTMLElement;
     expect(within(header).queryByText(msg('transfers.historyCount', { count: 1 }))).toBeNull();
-    expect((clearButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(heldBy(clearButton())).toBe(msg('transfers.historyLoadFailed'));
     expect(screen.queryByRole('heading', { name: msg('transfers.historyEmptyTitle') })).toBeNull();
     // Kept by the store all the same, for the list to come and for the sidebar's recent list.
     expect(get(history).map((item) => item.id)).toEqual(['x']);
@@ -84,7 +84,7 @@ describe('History: records Go sends before a whole list was read', () => {
     expect(screen.getByRole('heading', { name: msg('transfers.historyLoading') })).toBeTruthy();
     expect(rows()).toEqual([]);
     expect(screen.queryByRole('radiogroup')).toBeNull();
-    expect((clearButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(heldBy(clearButton())).toBe(msg('transfers.historyLoading'));
 
     // The event came during the read: the store asks once more, and Go's second answer holds the record.
     answer(RECORDS);
@@ -108,7 +108,7 @@ describe('History: records Go sends before a whole list was read', () => {
     expect(titles().filter((title) => title === installed('Solo'))).toHaveLength(1);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText(msg('transfers.historyCount', { count: 13 }))).toBeTruthy();
-    expect((clearButton() as HTMLButtonElement).disabled).toBe(false);
+    expect(heldBy(clearButton())).toBeNull();
   });
 });
 

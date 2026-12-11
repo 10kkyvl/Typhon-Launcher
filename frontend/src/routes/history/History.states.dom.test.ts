@@ -7,7 +7,7 @@ import { libraryGames } from '../../lib/stores/library';
 import { requestArt } from '../../lib/stores/metadata';
 import { renderDom } from '../../lib/testing/dom';
 import History from './History.svelte';
-import { clearButton, game, installed, NOW, RECORDS, record, resetScreen, ROW, rowOf, rows, search, toastsSaid } from './historyTesting';
+import { clearButton, game, heldBy, installed, NOW, RECORDS, record, resetScreen, ROW, rowOf, rows, search, toastsSaid } from './historyTesting';
 
 vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).wailsRuntime());
 vi.mock('../../lib/services/backend', () => ({ inWails: false }));
@@ -45,7 +45,20 @@ describe('History: states', () => {
     expect(screen.getByText(msg('transfers.historyEmptyDescription'))).toBeTruthy();
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(screen.queryByRole('textbox', { name: msg('transfers.historySearchPlaceholder') })).toBeNull();
-    expect((clearButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(heldBy(clearButton())).toBe(msg('transfers.historyClearNothing'));
+  });
+
+  it('holds Clear on an empty history: it says why, and a press asks nothing', async () => {
+    const { user } = renderDom(History);
+    const clear = clearButton();
+
+    clear.focus();
+    await user.keyboard('{Enter}');
+    await user.click(clear);
+
+    expect(heldBy(clear)).toBe(msg('transfers.historyClearNothing'));
+    expect(document.activeElement).toBe(clear);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows that the history is not being saved as a danger notice that is not announced', () => {
@@ -165,7 +178,7 @@ describe('History: clearing', () => {
     expect(clearRequest).toHaveBeenCalledTimes(1);
     expect(rows()).toEqual([]);
     expect(screen.getByRole('heading', { name: msg('transfers.historyEmptyTitle') })).toBeTruthy();
-    expect((clearButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(heldBy(clearButton())).toBe(msg('transfers.historyClearNothing'));
     expect(toastsSaid()).toEqual([['success', msg('transfers.historyCleared')]]);
   });
 
