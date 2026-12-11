@@ -74,6 +74,7 @@ export const emulators = {
   'emul.biosRetry': 'Проверить снова',
   'emul.biosStillMissing': 'BIOS в папке по-прежнему нет',
   'emul.biosOpenFailed': 'Не удалось открыть папку BIOS',
+  'emul.biosFolderFindFailed': 'Не удалось узнать, где папка BIOS',
   'emul.neededChoose': 'Указать',
   'emul.saveFailedFor': 'Не удалось указать эмулятор {emulator}',
   'emul.openSiteFailedFor': 'Не удалось открыть сайт {emulator}',

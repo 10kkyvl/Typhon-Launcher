@@ -77,6 +77,7 @@ export const emulators: Record<EmulatorsKey, Message> = {
   'emul.biosRetry': 'Check again',
   'emul.biosStillMissing': 'There is still no BIOS in the folder',
   'emul.biosOpenFailed': 'Could not open the BIOS folder',
+  'emul.biosFolderFindFailed': 'Could not find out where the BIOS folder is',
   'emul.neededChoose': 'Choose',
   'emul.saveFailedFor': 'Could not set the emulator {emulator}',
   'emul.openSiteFailedFor': 'Could not open the site of {emulator}',
