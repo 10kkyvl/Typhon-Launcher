@@ -7,7 +7,7 @@ import { getSettings, saveSettingsPatch, setupLibrary, type Settings } from '../
 import { toast } from './toasts';
 import { applyLanguage, msg } from '../i18n';
 import { confirmAccent } from './confirmedAccent';
-import { isWindowFullSize, setWindowMinSize } from '../services/window';
+import { isWindowFullSize, setWindowMinSize, windowWorkArea } from '../services/window';
 import { windowFloorAt } from '../utils/windowFloor';
 
 export const settings = writable<Settings | null>(null);
@@ -35,15 +35,49 @@ function holdWindowFloor(scale: number) {
   queueWindowFloor(scale);
 }
 
-function queueWindowFloor(scale: number) {
+let heldFloor: string | null = null;
+
+// With onlyIfChanged the request is dropped when the screen gives the minimum the window already holds.
+function queueWindowFloor(scale: number, onlyIfChanged = false) {
   floorScale = scale;
-  const { width, height } = windowFloorAt(scale);
-  floorRequests = floorRequests.then(() =>
-    setWindowMinSize(width, height).catch((err) => {
+  floorRequests = floorRequests.then(async () => {
+    const { width, height } = windowFloorAt(scale, await readWorkArea());
+    const size = `${width}x${height}`;
+    if (onlyIfChanged && size === heldFloor) return;
+    heldFloor = size;
+    try {
+      await setWindowMinSize(width, height);
+    } catch (err) {
       console.error('window minimum size', err);
+      heldFloor = null;
       if (floorScale === scale) floorScale = null;
-    }),
-  );
+    }
+  });
+}
+
+async function readWorkArea() {
+  try {
+    return await windowWorkArea();
+  } catch (err) {
+    console.error('window screen', err);
+    return undefined;
+  }
+}
+
+// The minimum is capped by the screen, so another screen may give another one. macOS names the change;
+// Windows only a DPI change, and otherwise a move (Wails debounces it), which reads the screen and asks
+// nothing while the minimum stays. Moves while a read waits share it.
+const SCREEN_MAY_CHANGE = ['mac:WindowDidChangeScreen', 'common:WindowDPIChanged', 'windows:WindowDidMove'] as const;
+let screenReadWaiting = false;
+
+function checkScreen() {
+  const scale = get(settings)?.uiScale;
+  if (scale === undefined || screenReadWaiting) return;
+  screenReadWaiting = true;
+  floorRequests = floorRequests.then(() => {
+    screenReadWaiting = false;
+  });
+  queueWindowFloor(scale, true);
 }
 
 // Wails lifts the minimum on maximise and fullscreen and, on the way out, puts back the one it saved on
@@ -58,6 +92,7 @@ function watchFullSize() {
   fullSize = false;
   for (const name of FULL_SIZE_ENTERED) Events.On(name, () => { fullSize = true; });
   for (const name of FULL_SIZE_LEFT) Events.On(name, leaveFullSize);
+  for (const name of SCREEN_MAY_CHANGE) Events.On(name, checkScreen);
   isWindowFullSize().then(
     (full) => { if (full) fullSize = true; },
     (err) => console.error('window state', err),

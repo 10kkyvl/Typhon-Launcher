@@ -12,7 +12,7 @@ import { fs, read, SCALES, SRC, windowFloorAt } from '../lib/testing/shellGeomet
 
 const BIG_PICTURE = [/^lib\/bigpicture\//, /^lib\/components\/BigPictureShell\.svelte$/];
 
-const least = SCALES.map(windowFloorAt).reduce((a, b) => ({ width: Math.min(a.width, b.width), height: Math.min(a.height, b.height) }));
+const least = SCALES.map((scale) => windowFloorAt(scale)).reduce((a, b) => ({ width: Math.min(a.width, b.width), height: Math.min(a.height, b.height) }));
 
 const files = fs
   .readdirSync(SRC, { recursive: true })

@@ -1,5 +1,6 @@
 import { Window } from '@wailsio/runtime';
 import { inWails } from './backend';
+import type { WorkArea } from '../utils/windowFloor';
 
 export type WindowAction = 'minimise' | 'toggleMaximise' | 'close';
 
@@ -30,4 +31,15 @@ export async function isWindowFullSize(): Promise<boolean> {
   if (!inWails) return false;
   const [maximised, fullscreen] = await Promise.all([Window.IsMaximised(), Window.IsFullscreen()]);
   return maximised || fullscreen;
+}
+
+/**
+ * The usable part of the window's own screen, without the taskbar or the Dock, in the same CSS px as
+ * the minimum (Wails' Screen.WorkArea; PhysicalWorkArea is in device px). A browser preview has no
+ * screen to ask.
+ */
+export async function windowWorkArea(): Promise<WorkArea | undefined> {
+  if (!inWails) return undefined;
+  const screen = await Window.GetScreen();
+  return { width: screen.WorkArea.Width, height: screen.WorkArea.Height };
 }

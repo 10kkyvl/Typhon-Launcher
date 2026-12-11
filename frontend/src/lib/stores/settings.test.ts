@@ -1,5 +1,5 @@
 import { msg } from '../i18n';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 import type { Settings } from '../services/settings';
 
@@ -384,6 +384,51 @@ describe('the window’s least size', () => {
     await new Promise((settle) => setTimeout(settle, 0));
 
     expect(minSize().mock.calls).toEqual([[960, 600]]);
+  });
+
+  describe('on a small screen', () => {
+    const workArea = () => vi.mocked(windowWorkArea);
+    afterEach(() => {
+      workArea().mockReset();
+      workArea().mockImplementation(async () => undefined);
+    });
+
+    it('is capped by the work area of the window’s screen', async () => {
+      workArea().mockResolvedValue({ width: 1366, height: 728 });
+      await updateSettings({ uiScale: 1.25 });
+      await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 728]]));
+    });
+
+    it('falls back to the whole floor when the screen cannot be read, and logs it', async () => {
+      const failed = new Error('no screen');
+      workArea().mockRejectedValue(failed);
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await updateSettings({ uiScale: 1.25 });
+        await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 750]]));
+        expect(logged).toHaveBeenCalledWith('window screen', failed);
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it.each(['mac:WindowDidChangeScreen', 'common:WindowDPIChanged', 'windows:WindowDidMove'])(
+      'is asked again after %s only when the work area gives another minimum',
+      async (event) => {
+        workArea().mockResolvedValue({ width: 1366, height: 728 });
+        await updateSettings({ uiScale: 1.25 });
+        await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 728]]));
+
+        emitWindow(event);
+        emitWindow(event);
+        await new Promise((settle) => setTimeout(settle, 0));
+        expect(minSize().mock.calls).toEqual([[1200, 728]]);
+
+        workArea().mockResolvedValue({ width: 2560, height: 1400 });
+        emitWindow(event);
+        await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 728], [1200, 750]]));
+      },
+    );
   });
 
   it('is not asked by the overlay window, which loads the same settings', async () => {

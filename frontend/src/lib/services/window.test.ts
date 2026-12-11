@@ -4,7 +4,8 @@ import { WINDOW_FLOOR, windowFloorAt } from '../utils/windowFloor';
 const SetMinSize = vi.fn(async (_width: number, _height: number) => {});
 const IsMaximised = vi.fn(async () => false);
 const IsFullscreen = vi.fn(async () => false);
-vi.mock('@wailsio/runtime', () => ({ Window: { SetMinSize, IsMaximised, IsFullscreen } }));
+const GetScreen = vi.fn(async (): Promise<unknown> => ({}));
+vi.mock('@wailsio/runtime', () => ({ Window: { SetMinSize, IsMaximised, IsFullscreen, GetScreen } }));
 
 async function service(inWails: boolean) {
   vi.resetModules();
@@ -15,6 +16,7 @@ async function service(inWails: boolean) {
 beforeEach(() => {
   SetMinSize.mockClear();
   IsMaximised.mockClear();
+  GetScreen.mockClear();
 });
 
 describe('the window’s full size', () => {
@@ -57,10 +59,47 @@ describe('the window’s least size', () => {
 
   it('is the 960 × 600 floor at the default scale and the same floor in rem at every scale the settings offer, in whole px', () => {
     expect(windowFloorAt(1)).toEqual(WINDOW_FLOOR);
-    expect([0.9, 1.1, 1.25].map(windowFloorAt)).toEqual([
+    expect([0.9, 1.1, 1.25].map((scale) => windowFloorAt(scale))).toEqual([
       { width: 864, height: 540 },
       { width: 1056, height: 660 },
       { width: 1200, height: 750 },
     ]);
+  });
+
+  // Work areas in logical px: 1920 × 1080 at 150 % less a 40 px taskbar is 1280 × 680; 1366 × 768 less
+  // its taskbar about 1366 × 728; 1920 × 1080 at 200 % is 960 × 520.
+  it.each([
+    [1.25, { width: 1280, height: 680 }, { width: 1200, height: 680 }],
+    [1.25, { width: 1366, height: 728 }, { width: 1200, height: 728 }],
+    [1.25, { width: 960, height: 520 }, { width: 960, height: 520 }],
+    [1, { width: 1366, height: 728 }, { width: 960, height: 600 }],
+    [1, { width: 2560, height: 1400 }, { width: 960, height: 600 }],
+    [1.1, { width: 1280.6, height: 659.5 }, { width: 1056, height: 659 }],
+  ])('at scale %s never exceeds the screen’s work area %o', (scale, workArea, floor) => {
+    expect(windowFloorAt(scale, workArea)).toEqual(floor);
+  });
+
+  it('ignores a work area the screen did not report', () => {
+    expect(windowFloorAt(1.25, { width: 0, height: 0 })).toEqual({ width: 1200, height: 750 });
+  });
+});
+
+describe('the window’s work area', () => {
+  it('is the usable part of the window’s own screen', async () => {
+    GetScreen.mockResolvedValueOnce({ WorkArea: { X: 0, Y: 0, Width: 1280, Height: 680 }, Size: { Width: 1280, Height: 720 } });
+    const { windowWorkArea } = await service(true);
+    await expect(windowWorkArea()).resolves.toEqual({ width: 1280, height: 680 });
+  });
+
+  it('is unknown in a browser preview', async () => {
+    const { windowWorkArea } = await service(false);
+    await expect(windowWorkArea()).resolves.toBeUndefined();
+    expect(GetScreen).not.toHaveBeenCalled();
+  });
+
+  it('passes a failed read on to the caller', async () => {
+    GetScreen.mockRejectedValueOnce(new Error('no screen'));
+    const { windowWorkArea } = await service(true);
+    await expect(windowWorkArea()).rejects.toThrow('no screen');
   });
 });
