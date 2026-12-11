@@ -259,6 +259,6 @@ describe('source details template', () => {
 
   it('keeps the pager on a later page in error, with the range text hidden', () => {
     expect(/\{#if !releasesError \|\| page > 1\}\s*<div class="tfoot">\s*\{#if !releasesError\}\s*<span class="range">/.test(releasesSource)).toBe(true);
-    expect(/<IconButton size="sm" variant="secondary" label=\{msg\('ui\.previous'\)\} disabled=\{page <= 1\} onclick=\{prevPage\}>/.test(releasesSource)).toBe(true);
+    expect(/<IconButton size="sm" variant="secondary" label=\{msg\('ui\.previous'\)\} disabled=\{page <= 1\} reason=\{msg\('ui\.pageFirst'\)\} onclick=\{prevPage\}>/.test(releasesSource)).toBe(true);
   });
 });

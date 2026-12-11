@@ -101,9 +101,7 @@ describe('SourceDetailsModal: opening', () => {
     expect(document.activeElement).not.toBe(button(dialog, msg('common.delete')));
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(within(dialog).getByText(LONG_URL)).toBeTruthy();
-    // The pager's icon buttons at an end are natively disabled, and the kit's IconButton then names
-    // them by a native title (it takes no focus, so no tooltip): the kit's rule, not this dialog's text.
-    expect([...dialog.querySelectorAll('[title]')].filter((element) => !element.classList.contains('icon-btn'))).toEqual([]);
+    expect([...dialog.querySelectorAll('[title]')]).toEqual([]);
   });
 
   it('says the source details are loading with a labelled spinner, then shows the counters', async () => {

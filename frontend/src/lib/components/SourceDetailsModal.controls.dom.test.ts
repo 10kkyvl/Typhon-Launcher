@@ -7,6 +7,7 @@ import { toasts } from '../stores/toasts';
 import { user } from '../testing/dom';
 import { resetBindings } from '../testing/fakeBinding';
 import { sentToGo } from '../testing/gameDialogsTesting';
+import { description, tabbable } from '../testing/hints';
 import SourceDetailsModal from './SourceDetailsModal.svelte';
 
 const source = {
@@ -302,14 +303,19 @@ describe('SourceDetailsModal: the rest of the dialog', () => {
     await keys.keyboard('{Enter}');
     await keys.keyboard('{Enter}');
 
-    await vi.waitFor(() => expect(next).toHaveProperty('disabled', true));
+    await vi.waitFor(() => expect(next.getAttribute('aria-disabled')).toBe('true'));
+    expect(tabbable(next)).toBe(true);
+    expect(description(next)).toBe(msg('ui.pageLast'));
     await vi.waitFor(() => expect(document.activeElement).toBe(previous));
 
     await keys.keyboard('{Enter}');
     await keys.keyboard('{Enter}');
 
-    await vi.waitFor(() => expect(previous).toHaveProperty('disabled', true));
+    await vi.waitFor(() => expect(previous.getAttribute('aria-disabled')).toBe('true'));
+    expect(description(previous)).toBe(msg('ui.pageFirst'));
     await vi.waitFor(() => expect(document.activeElement).toBe(next));
+    await keys.click(previous);
+    expect(vi.mocked(queryReleases)).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }));
   });
 
   it('hands the focus to the failure\'s Retry when the first page fails to load and the pager goes with it', async () => {
@@ -318,7 +324,7 @@ describe('SourceDetailsModal: the rest of the dialog', () => {
     const keys = user();
     await keys.click(await within(dialog).findByRole('button', { name: msg('ui.next') }));
     const previous = within(dialog).getByRole('button', { name: msg('ui.previous') });
-    await vi.waitFor(() => expect(previous).toHaveProperty('disabled', false));
+    await vi.waitFor(() => expect(previous.hasAttribute('aria-disabled')).toBe(false));
     previous.focus();
 
     await keys.keyboard('{Enter}');
@@ -337,7 +343,7 @@ describe('SourceDetailsModal: the rest of the dialog', () => {
 
     next.click();
 
-    await vi.waitFor(() => expect(next).toHaveProperty('disabled', true));
+    await vi.waitFor(() => expect(next.getAttribute('aria-disabled')).toBe('true'));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(document.activeElement).toBe(document.body);
   });

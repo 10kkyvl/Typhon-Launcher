@@ -166,10 +166,10 @@
     void turnPage(hand);
   }
 
-  // A pager button at its end stays but turns disabled: focus still on it then counts as fallen.
+  // A pager button at its end stays but is held: focus still on it then goes on to the other one.
   function pagerHandOff(event: MouseEvent) {
     const pressed = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
-    return focusHandOff(() => (pressed?.disabled ? pressed : null));
+    return focusHandOff(() => (pressed?.getAttribute('aria-disabled') === 'true' ? pressed : null));
   }
 
   // Focus the pressed pager button held is handed on twice: at once, when the button reached its end,
@@ -178,7 +178,7 @@
   async function turnPage(hand: ReturnType<typeof focusHandOff>) {
     const loaded = sourceId ? loadReleases(sourceId) : undefined;
     const next = () =>
-      [...(pagerEl?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((button) => !button.disabled) ??
+      [...(pagerEl?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((button) => button.getAttribute('aria-disabled') !== 'true') ??
       tableEl?.querySelector<HTMLElement>('.notice button');
     await hand(next);
     await loaded;
@@ -253,10 +253,10 @@
           <span class="range">{msg('modals.sourceDetailsRange', { from, to, total })}</span>
         {/if}
         <div class="pager" bind:this={pagerEl}>
-          <IconButton size="sm" variant="secondary" label={msg('ui.previous')} disabled={page <= 1} onclick={prevPage}>
+          <IconButton size="sm" variant="secondary" label={msg('ui.previous')} disabled={page <= 1} reason={msg('ui.pageFirst')} onclick={prevPage}>
             <ChevronLeft size="1.5rem" strokeWidth={1.8} />
           </IconButton>
-          <IconButton size="sm" variant="secondary" label={msg('ui.next')} disabled={page * pageSize >= total} onclick={nextPage}>
+          <IconButton size="sm" variant="secondary" label={msg('ui.next')} disabled={page * pageSize >= total} reason={msg('ui.pageLast')} onclick={nextPage}>
             <ChevronRight size="1.5rem" strokeWidth={1.8} />
           </IconButton>
         </div>
