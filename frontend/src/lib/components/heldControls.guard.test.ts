@@ -41,7 +41,6 @@ const PINNED: Record<string, Pin> = {
   'routes/settings/AppearanceTab.svelte': { count: 3, why: PART_B_C },
   'routes/settings/DiscordCard.svelte': { count: 2, why: PART_B_C },
   'routes/settings/DownloadsTab.svelte': { count: 1, why: PART_B_C },
-  'routes/settings/EmulatorsCard.svelte': { count: 3, why: PART_B_C },
   'routes/settings/GeneralTab.svelte': { count: 2, why: PART_B_C },
   'routes/settings/LibraryCard.svelte': { count: 1, why: PART_B_C },
   'routes/settings/LibraryFoldersRow.svelte': { count: 1, why: PART_B_C },

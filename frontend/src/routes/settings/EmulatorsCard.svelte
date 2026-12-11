@@ -204,11 +204,12 @@
   // Only the rows still listed: a saved path leaves the list but keeps its tick in `picked`.
   const anyPicked = $derived(found?.found.some((item) => picked[item.platform]) ?? false);
   const heldReason = $derived(applying ? msg('emul.detectApplying') : '');
+  const rowReason = $derived(busy ? msg('modals.actionRunning') : '');
 </script>
 
 <Card title={msg('emul.cardTitle')}>
   {#snippet action()}
-    <Button size="sm" disabled={detecting || loading || retrying} onclick={detect}>
+    <Button size="sm" disabled={detecting || loading || retrying} reason={!detecting && (loading || retrying) ? msg('modals.actionRunning') : ''} onclick={detect}>
       <Search size="1.4rem" strokeWidth={1.8} />
       {detecting ? msg('emul.detecting') : msg('emul.detect')}
     </Button>
@@ -230,12 +231,12 @@
               <ExternalLink size="1.3rem" strokeWidth={1.8} />
               {msg('emul.official')}
             </Button>
-            <Button size="sm" aria-label={msg('settings.emulatorsChooseFor', { platform: row.name })} disabled={busy !== ''} onclick={() => choose(row)}>
+            <Button size="sm" aria-label={msg('settings.emulatorsChooseFor', { platform: row.name })} disabled={busy !== ''} reason={rowReason} onclick={() => choose(row)}>
               <FolderOpen size="1.3rem" strokeWidth={1.8} />
               {msg('emul.choose')}
             </Button>
             {#if row.status !== 'not_set'}
-              <Button size="sm" variant="ghost" aria-label={msg('settings.emulatorsResetFor', { platform: row.name })} disabled={busy !== ''} onclick={() => reset(row)}>
+              <Button size="sm" variant="ghost" aria-label={msg('settings.emulatorsResetFor', { platform: row.name })} disabled={busy !== ''} reason={rowReason} onclick={() => reset(row)}>
                 {msg('emul.reset')}
               </Button>
             {/if}

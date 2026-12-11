@@ -12,7 +12,7 @@ import { detectEmulators, listPlatforms, openOfficialPage, selectEmulatorFile, s
 import { toasts } from '../../lib/stores/toasts';
 import { renderDom } from '../../lib/testing/dom';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
-import { description } from '../../lib/testing/hints';
+import { description, tabbable } from '../../lib/testing/hints';
 import { deferred } from '../../lib/testing/settingsDialogsTesting';
 import EmulatorsCard from './EmulatorsCard.svelte';
 
@@ -153,6 +153,55 @@ describe('EmulatorsCard: a platform', () => {
   });
 });
 
+describe('EmulatorsCard: a button that cannot act now', () => {
+  const held = (button: HTMLElement) => {
+    expect(tabbable(button)).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(description(button)).toBe(msg('modals.actionRunning'));
+  };
+
+  it('holds the search while the list loads, and says why', async () => {
+    const list = deferred<PlatformStatus[]>();
+    vi.mocked(listPlatforms).mockReturnValue(list.promise);
+    const { user } = renderDom(EmulatorsCard, {});
+    const detect = screen.getByRole('button', { name: msg('emul.detect') });
+    held(detect);
+
+    detect.focus();
+    await user.keyboard('{Enter}');
+    await user.click(detect);
+
+    expect(detectEmulators).not.toHaveBeenCalled();
+    list.resolve([PS2]);
+    await screen.findByText('PlayStation 2 · PCSX2');
+  });
+
+  it('holds every Choose and Reset while a path is saved, and says why', async () => {
+    const saved = deferred<PlatformStatus>();
+    vi.mocked(setEmulatorPath).mockReturnValue(saved.promise);
+    const { user } = renderDom(EmulatorsCard, {});
+    await screen.findByText('PlayStation 2 · PCSX2');
+    await user.click(screen.getByRole('button', { name: msg('settings.emulatorsResetFor', { platform: 'PlayStation Vita' }) }));
+
+    const buttons = [
+      screen.getByRole('button', { name: msg('settings.emulatorsChooseFor', { platform: 'PlayStation 2' }) }),
+      screen.getByRole('button', { name: msg('settings.emulatorsChooseFor', { platform: 'PlayStation Vita' }) }),
+      screen.getByRole('button', { name: msg('settings.emulatorsResetFor', { platform: 'PlayStation Vita' }) }),
+    ];
+    for (const button of buttons) {
+      held(button);
+      button.focus();
+      await user.keyboard('{Enter}');
+      await user.click(button);
+    }
+
+    expect(selectEmulatorFile).not.toHaveBeenCalled();
+    expect(setEmulatorPath).toHaveBeenCalledTimes(1);
+    saved.resolve({ ...VITA, path: '', status: 'not_set', reason: '' });
+    await waitFor(() => expect(toastTexts()).toContain(msg('emul.pathReset', { emulator: 'Vita3K' })));
+  });
+});
+
 const PLATFORM = PS2;
 
 describe('EmulatorsCard', () => {
@@ -188,7 +237,9 @@ describe('EmulatorsCard', () => {
     // Focus moves once the rows that replaced the notice are drawn, to their first control.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: msg('settings.emulatorsOfficialFor', { platform: PLATFORM.name }) })));
     // The notice went before its retry answered: the card still learns the retry is over.
-    expect((screen.getByRole('button', { name: msg('emul.detect') }) as HTMLButtonElement).disabled).toBe(false);
+    const detect = screen.getByRole('button', { name: msg('emul.detect') }) as HTMLButtonElement;
+    expect(detect.disabled).toBe(false);
+    expect(detect.hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('shows a new error in place when the retry fails again', async () => {
