@@ -13,13 +13,15 @@ vi.mock('../../lib/stores/messaging', async (original) => (await import('./profi
 vi.mock('../../lib/stores/user', async (actual) => ({
   ...(await actual<typeof import('../../lib/stores/user')>()),
   saveProfile: vi.fn(),
+  leaveGuest: vi.fn(),
 }));
 
-import { locale } from '../../lib/i18n';
+import { locale, msg } from '../../lib/i18n';
 import { AccountError, DEFAULT_PROFILE, type CurrentUser } from '../../lib/services/account';
 import { accountErrorText } from '../../lib/services/accountMessages';
 import { renderDom } from '../../lib/testing/dom';
-import { authState, currentUser, saveProfile } from '../../lib/stores/user';
+import { description, tabbable } from '../../lib/testing/hints';
+import { authState, currentUser, leaveGuest, saveProfile } from '../../lib/stores/user';
 import Profile from './Profile.svelte';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
 
@@ -42,6 +44,7 @@ beforeEach(() => {
   authState.set('authenticated');
   currentUser.set(me);
   vi.mocked(saveProfile).mockReset();
+  vi.mocked(leaveGuest).mockReset();
 });
 
 afterEach(() => {
@@ -91,5 +94,29 @@ describe('the profile header editor', () => {
     const alert = screen.getByRole('alert');
     expect(alert.textContent?.trim()).toBe('The previous save is still running. Try again in a moment.');
     expect(alert.closest('[data-tone="danger"]')).not.toBeNull();
+  });
+});
+
+describe("the guest's sign in and create account", () => {
+  it('while one of them runs, both stay reachable, say why they wait, and a press starts nothing more', async () => {
+    let finish = () => {};
+    vi.mocked(leaveGuest).mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    authState.set('guest');
+    currentUser.set(null);
+    const { user } = renderDom(Profile);
+    const signIn = screen.getByRole('button', { name: msg('social.signInButton') });
+    const register = screen.getByRole('button', { name: msg('social.createAccountButton') });
+
+    await user.click(signIn);
+
+    for (const control of [signIn, register]) {
+      expect(tabbable(control)).toBe(true);
+      expect(control.getAttribute('aria-disabled')).toBe('true');
+      expect(description(control)).toBe(msg('modals.actionRunning'));
+      await user.click(control);
+      expect(document.activeElement).toBe(control);
+    }
+    expect(leaveGuest).toHaveBeenCalledTimes(1);
+    finish();
   });
 });

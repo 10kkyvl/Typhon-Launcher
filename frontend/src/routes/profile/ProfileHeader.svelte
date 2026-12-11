@@ -316,11 +316,11 @@
       <div class="right">
         <div class="head-actions">
           {#if isGuest}
-            <Button variant="primary" disabled={busy} onclick={() => run(() => leaveGuest('login'), msg('social.signInFailed'))}>
+            <Button variant="primary" disabled={busy} reason={busy ? msg('modals.actionRunning') : ''} onclick={() => run(() => leaveGuest('login'), msg('social.signInFailed'))}>
               <LogIn size="1.5rem" strokeWidth={1.8} />
               {msg('social.signInButton')}
             </Button>
-            <Button disabled={busy} onclick={() => run(() => leaveGuest('register'), msg('social.signInFailed'))}>
+            <Button disabled={busy} reason={busy ? msg('modals.actionRunning') : ''} onclick={() => run(() => leaveGuest('register'), msg('social.signInFailed'))}>
               {msg('social.createAccountButton')}
             </Button>
           {:else}

@@ -343,6 +343,7 @@
       data-cover-upload
       busy={working && via === 'upload'}
       disabled={disabled || (working && via !== 'upload')}
+      reason={disabled || (working && via !== 'upload') ? msg('modals.actionRunning') : ''}
       onclick={() => { via = 'upload'; input?.click(); }}
     ><Upload size="1.5rem" />{msg('profile.upload')}</Button>
     <p class="hint">{msg('profileStyle.coverHint')}</p>
@@ -354,10 +355,11 @@
           variant="ghost"
           busy={uploading && via === 'crop'}
           disabled={disabled || (working && via !== 'crop')}
+          reason={disabled || (working && via !== 'crop') ? msg('modals.actionRunning') : ''}
           onclick={() => { via = 'crop'; cropSource = originalSource; cropOpen = true; }}
         >{msg('profile.editCrop')}</Button>
       {/if}
-      <Button size="sm" variant="ghost" disabled={disabled || working} onclick={() => (pending = { prompt: removeCoverPrompt(), run: removeCover, returnFocus: uploadControl })}>{msg('profile.removeCover')}</Button>
+      <Button size="sm" variant="ghost" disabled={disabled || working} reason={disabled || working ? msg('modals.actionRunning') : ''} onclick={() => (pending = { prompt: removeCoverPrompt(), run: removeCover, returnFocus: uploadControl })}>{msg('profile.removeCover')}</Button>
     {/if}
     <div class="slider">
       <Slider

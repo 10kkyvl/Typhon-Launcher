@@ -11,6 +11,7 @@ import { navigate, resetHistory, stayHere } from '../../lib/stores/router';
 import { toasts } from '../../lib/stores/toasts';
 import { authState, currentUser } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
+import { description, tabbable } from '../../lib/testing/hints';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
 import Profile from './Profile.svelte';
 import { player, SNAPSHOT } from './profileFixtures';
@@ -286,8 +287,15 @@ describe('while a second cover uploads', () => {
     await user.click(within(await cropReady()).getByRole('button', { name: msg('profile.applyCrop') }));
     await waitFor(() => expect(uploadProfileCover).toHaveBeenCalledTimes(2));
 
+    for (const control of [remove, recrop]) {
+      expect(tabbable(control)).toBe(true);
+      expect(control.getAttribute('aria-disabled')).toBe('true');
+      expect(description(control)).toBe(msg('modals.actionRunning'));
+    }
     await user.click(remove);
     await user.click(recrop);
+    recrop.focus();
+    await user.keyboard('{Enter}');
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(uploadProfileCover).toHaveBeenCalledTimes(2);
