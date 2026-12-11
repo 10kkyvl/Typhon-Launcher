@@ -176,6 +176,11 @@
     });
   });
 
+  // Why a main button with nothing to offer cannot act; it stays focusable, held by these words.
+  const leadReason = $derived(
+    primary.kind === 'not-on-pc' ? msg('games.primaryNotOnPcReason') : primary.kind === 'unavailable' ? msg('games.primaryUnavailableReason') : '',
+  );
+
   let leadButton = $state<HTMLButtonElement>();
   let row = $state<HTMLDivElement>();
   const showAdd = $derived(!localGame && Boolean(canonicalId));
@@ -189,7 +194,7 @@
     untrack(() => {
       const active = document.activeElement;
       if (!row || !leadButton || !active || active === leadButton || !row.contains(active)) return;
-      // A main button with nothing to offer is disabled and takes no focus: the next control does.
+      // A main button natively disabled takes no focus: the next control does.
       void focusHandOff()(() => (leadButton?.disabled ? row?.querySelector<HTMLElement>('button:not(:disabled)') : leadButton));
     });
   });
@@ -300,6 +305,7 @@
     kind={lead.kind}
     game={localGame}
     disabled={primary.disabled && !lead.busy}
+    reason={leadReason}
     busy={lead.busy}
     progress={lead.progress}
     bind:element={leadButton}

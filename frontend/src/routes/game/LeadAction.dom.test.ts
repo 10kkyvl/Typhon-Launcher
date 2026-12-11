@@ -5,6 +5,7 @@ import { locale, msg } from '../../lib/i18n';
 import type { PrimaryKind } from '../../lib/game/view';
 import type { LibraryGame } from '../../lib/services/library';
 import { user } from '../../lib/testing/dom';
+import { description, tabbable } from '../../lib/testing/hints';
 import LeadAction from './LeadAction.svelte';
 
 type Game = Pick<LibraryGame, 'profiles' | 'lastProfile' | 'emulation'>;
@@ -101,5 +102,32 @@ describe("the game page's main action", () => {
     expect(screen.queryByRole('group')).toBeNull();
     expect(chooser()).toBeNull();
     expect(play.classList.contains('join-end')).toBe(false);
+  });
+});
+
+describe("the game page's main action that cannot act", () => {
+  const REASON = 'Nothing to download';
+
+  it.each<[PrimaryKind, Game]>([
+    ['unavailable', NO_PROFILES],
+    ['play', ONE_PROFILE],
+  ])('as %s is held with its reason, the chooser too: in the Tab order, described, and a press does nothing', async (kind, game) => {
+    const onclick = vi.fn();
+    const children = createRawSnippet(() => ({ render: () => '<span>Play</span>' }));
+    render(LeadAction, { target: app, props: { kind, game, disabled: true, reason: REASON, onclick, onpick: vi.fn(), children } });
+    const keys = user();
+    const held = [screen.getByRole('button', { name: 'Play' }), ...(kind === 'play' ? [chooser() as HTMLElement] : [])];
+
+    for (const button of held) {
+      expect(tabbable(button)).toBe(true);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(description(button)).toBe(REASON);
+      button.focus();
+      await keys.keyboard('{Enter}');
+      await keys.click(button);
+    }
+
+    expect(onclick).not.toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 });

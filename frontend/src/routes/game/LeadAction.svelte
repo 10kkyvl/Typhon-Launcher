@@ -17,11 +17,14 @@
    * download, progress) is the plain button whatever profiles the game has. `busy` holds the button
    * while the game is launching or stopping and while its progress shows: it ignores presses and keeps
    * focus. `progress` (0 to 100) draws that progress inside the button, whose label says it in words.
+   * `reason` says why a `disabled` action cannot act: the button and its chevron stay in the Tab order,
+   * held and described by it (Button).
    */
   let {
     kind,
     game,
     disabled = false,
+    reason,
     busy = false,
     progress,
     element = $bindable(),
@@ -32,6 +35,7 @@
     kind: PrimaryKind;
     game?: Pick<LibraryGame, 'profiles' | 'lastProfile' | 'emulation'>;
     disabled?: boolean;
+    reason?: string;
     busy?: boolean;
     progress?: { value: number; indeterminate?: boolean } | null;
     element?: HTMLButtonElement;
@@ -76,6 +80,7 @@
     minWidth="18rem"
     join={split ? 'end' : undefined}
     {disabled}
+    {reason}
     {busy}
     {onclick}
     onkeydown={holdBack}
@@ -89,7 +94,7 @@
     {/if}
   </Button>
   {#if launched}
-    <PlayProfileMenu game={launched} {disabled} {onpick} />
+    <PlayProfileMenu game={launched} {disabled} {reason} {onpick} />
   {/if}
 </span>
 
