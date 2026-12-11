@@ -80,6 +80,9 @@ Add a line when a mistake repeats; drop one a guard now enforces.
   `<body>`, jsdom does not. `busy` keeps it; when it has to go, hand focus on
   (`utils/focusHandOff.ts`), and only if it held focus at the press (WebKit does not focus a clicked
   button). Assert the focus target in the test.
+- A `reason` that is `''` while `disabled` leaves the button natively disabled (the guard in
+  `heldControls.guard.test.ts` reads the attribute, not its value): an own running action is `busy`;
+  every state that disables gives words.
 - A Retry in a load-error notice goes through `Notice`'s `retry` (`bind:retrying` is guarded); its
   "fails again" test must go red when `run` answers `true`.
 - The Wails dev build is `vite build --mode development`, so `import.meta.env.DEV` is false there:
@@ -126,3 +129,6 @@ Add a line when a mistake repeats; drop one a guard now enforces.
   `styles/windowQueries.test.ts`): the interface scale changes rem, and the full sidebar narrows the
   page at the same window width. Check a frame in a browser at the least window of every scale, not
   only at 100 %.
+- A screen's dom test speaks the language its settings fixture resolves (`language: 'system'` is
+  English in jsdom, though the setup file sets `ru`): ask a claim about words in ru and en through the
+  fixture, or a lower-case Russian clause passes unseen.
