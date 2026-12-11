@@ -97,7 +97,7 @@ describe('BiosNeededModal', () => {
 
     const missing = within(dialog).getByText(msg('emul.biosStillMissing'));
     expect(missing.closest('[data-tone="danger"]')).not.toBeNull();
-    const failed = await within(dialog).findByText(msg('emul.biosOpenFailed'));
+    const failed = await within(dialog).findByText(msg('emul.biosFolderFindFailed'));
     expect(failed.closest('[data-tone="danger"]')).not.toBeNull();
     expect(failed.closest('[role="alert"]')).not.toBeNull();
   });

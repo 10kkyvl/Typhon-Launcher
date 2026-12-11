@@ -56,7 +56,7 @@
         console.warn('bios folder', err);
         if (stale) return;
         folderFailed = true;
-        failure = actionErrorText(err, msg('emul.biosOpenFailed'));
+        failure = actionErrorText(err, msg('emul.biosFolderFindFailed'));
       },
     );
     return () => {

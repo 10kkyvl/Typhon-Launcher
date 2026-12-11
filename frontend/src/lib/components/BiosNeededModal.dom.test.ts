@@ -122,15 +122,34 @@ describe('BiosNeededModal: the standing prompt', () => {
     );
   });
 
-  it('says a folder that could not be found by code, after what failed', async () => {
+  it('says a folder that could not be found by code, after saying the lookup failed, not the open', async () => {
     vi.mocked(biosFolder).mockRejectedValueOnce(new Error('typhon:emulators.unknown_platform: x'));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     render(BiosNeededModal, { target: app });
     const { dialog } = await ask();
 
     expect((await within(dialog).findByRole('alert')).textContent?.trim()).toBe(
-      msg('common.failedReason', { action: msg('emul.biosOpenFailed'), reason: msg('emulators.unknown_platform') }),
+      msg('common.failedReason', { action: msg('emul.biosFolderFindFailed'), reason: msg('emulators.unknown_platform') }),
     );
+  });
+
+  it('says a failed lookup and a failed open in different words', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(biosFolder).mockRejectedValueOnce(new Error('disk'));
+    render(BiosNeededModal, { target: app });
+    const lookup = await ask();
+    const lookupText = (await within(lookup.dialog).findByRole('alert')).textContent?.trim();
+    get(biosPrompt)?.settle(false);
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    vi.mocked(openBiosFolder).mockRejectedValueOnce(new Error('disk'));
+    const opened = await ask();
+    await within(opened.dialog).findByText('/bios/ps2');
+    await user().click(button(opened.dialog, 'emul.biosOpenFolder'));
+    const openText = (await within(opened.dialog).findByRole('alert')).textContent?.trim();
+
+    expect(lookupText).toBe(msg('emul.biosFolderFindFailed'));
+    expect(openText).toBe(msg('emul.biosOpenFailed'));
   });
 });
 
