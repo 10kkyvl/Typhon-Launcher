@@ -56,6 +56,7 @@ export const social: Record<SocialKey, Message> = {
   'social.feedReviewNo': 'Does not recommend',
   'social.feedPrivacyTitle': 'What goes into the feed',
   'social.feedPrivacySub': 'Switched-off kinds are hidden from others, including what already happened',
+  'social.feedPrivacyNeedsActivity': 'Turn on "Recent activity" first',
   'social.feedKindCompleted': 'Completed games',
   'social.feedKindStarted': 'New games',
   'social.feedKindFavorited': 'Favorites',
