@@ -11,6 +11,7 @@ import { get } from 'svelte/store';
 import { user } from '../testing/dom';
 import { resetBindings } from '../testing/fakeBinding';
 import { sentToGo } from '../testing/gameDialogsTesting';
+import { description, tabbable } from '../testing/hints';
 import { fileWrites } from '../game/fileWrites.svelte';
 import GamePropertiesModal from './GamePropertiesModal.svelte';
 
@@ -157,7 +158,24 @@ describe('GamePropertiesModal: the launch arguments failing to load', () => {
 });
 
 describe('GamePropertiesModal: saving the launch arguments', () => {
-  it('moves the focus from Save, which has nothing left to save, back to the field', async () => {
+  it('with nothing to save, Save stays in the Tab order, says why and sends nothing', async () => {
+    const dialog = await openDialog();
+    const keys = user();
+    const field = await within(dialog).findByRole('textbox', { name: msg('modals.propertiesArgsTitle') });
+    await vi.waitFor(() => expect(field).toHaveProperty('disabled', false));
+    const save = within(dialog).getByRole('button', { name: msg('modals.propertiesArgsSave') });
+
+    expect(tabbable(save)).toBe(true);
+    expect(save.getAttribute('aria-disabled')).toBe('true');
+    expect(description(save)).toBe(msg('state.accountErrorNoChanges'));
+    save.focus();
+    await keys.keyboard('{Enter}');
+    await keys.click(save);
+
+    expect(vi.mocked(setLaunchArgsLine)).not.toHaveBeenCalled();
+  });
+
+  it('saved, Save has nothing left to save: it keeps the focus, held, and says why', async () => {
     const saved = deferred<LibraryGame>();
     vi.mocked(setLaunchArgsLine).mockReturnValueOnce(saved.promise);
     const dialog = await openDialog();
@@ -166,13 +184,20 @@ describe('GamePropertiesModal: saving the launch arguments', () => {
     await vi.waitFor(() => expect(field).toHaveProperty('disabled', false));
     await keys.type(field, '-windowed');
     const save = within(dialog).getByRole('button', { name: msg('modals.propertiesArgsSave') });
+    expect(save.hasAttribute('aria-disabled')).toBe(false);
     save.focus();
 
     await keys.keyboard('{Enter}');
     saved.resolve({} as LibraryGame);
 
-    await vi.waitFor(() => expect(save).toHaveProperty('disabled', true));
-    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+    await vi.waitFor(() => expect(save.getAttribute('aria-busy')).toBeNull());
+    await vi.waitFor(() => expect(save.getAttribute('aria-disabled')).toBe('true'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Chromium drops the focus of a control that turns natively disabled; jsdom does not.
+    expect(save).toHaveProperty('disabled', false);
+    expect(document.activeElement).toBe(save);
+    expect(description(save)).toBe(msg('state.accountErrorNoChanges'));
+    expect(vi.mocked(setLaunchArgsLine)).toHaveBeenCalledTimes(1);
   });
 
   it.each([

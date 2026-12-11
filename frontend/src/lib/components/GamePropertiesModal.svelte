@@ -34,7 +34,6 @@
   import { libraryGames, runningGames } from '../stores/library';
   import { gameModeKeys, type GameModeKey, type OverrideState } from '../gamemode/gamemode';
   import { toast } from '../stores/toasts';
-  import { focusHandOff } from '../utils/focusHandOff';
 
   const target = $derived($gamePropertiesTarget);
   const game = $derived(target ? ($libraryGames.find((g) => g.id === target.gameId) ?? null) : null);
@@ -53,7 +52,6 @@
   // A load that failed is said here; a save that failed is said by its toast and only kept here.
   let argsLoadError = $state('');
   let argsError = $state('');
-  let argsInput = $state<HTMLInputElement>();
 
   let admin = $state(false);
   let adminBusy = $state(false);
@@ -266,15 +264,11 @@
     if (changed && failure === undefined) exeChanged(current.id);
   }
 
-  async function saveArgs(event?: MouseEvent) {
+  async function saveArgs() {
     if (!game || argsBusy) return;
     const id = game.id;
     const line = argsLine;
     const { heard, title } = pressedNow();
-    // Saved, Save has nothing left to do and stays but turns disabled: focus still on it then counts
-    // as fallen, and goes back to the field, what the user would change next.
-    const save = event?.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
-    const hand = focusHandOff(() => (save?.disabled ? save : null));
     argsBusy = true;
     argsError = '';
     let failure: string | undefined;
@@ -292,7 +286,6 @@
     } else {
       argsError = failure;
     }
-    await hand(() => argsInput);
   }
 
   async function changeAdmin(on: boolean) {
@@ -487,7 +480,6 @@
         {emulated}
         {adminShown}
         bind:argsLine
-        bind:argsInput
         {argsLoading}
         {argsBusy}
         {argsDirty}

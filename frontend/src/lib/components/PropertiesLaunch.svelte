@@ -12,7 +12,6 @@
     emulated,
     adminShown,
     argsLine = $bindable(''),
-    argsInput = $bindable(),
     argsLoading,
     argsBusy,
     argsDirty,
@@ -27,13 +26,12 @@
     emulated: boolean;
     adminShown: boolean;
     argsLine?: string;
-    argsInput?: HTMLInputElement;
     argsLoading: boolean;
     argsBusy: boolean;
     argsDirty: boolean;
     argsLoadError: string;
     argsError: string;
-    onsave: (event?: MouseEvent) => void;
+    onsave: () => void;
     admin: boolean;
     adminBusy: boolean;
     adminError: string;
@@ -51,7 +49,6 @@
       <TextField
         labelledby="{uid}-args-label"
         bind:value={argsLine}
-        bind:input={argsInput}
         autocomplete="off"
         placeholder={msg('modals.propertiesArgsPlaceholder')}
         hint={msg('modals.propertiesArgsHint')}
@@ -61,7 +58,14 @@
         onkeydown={(e) => e.key === 'Enter' && !composing(e) && argsDirty && onsave()}
       />
     </div>
-    <Button size="sm" variant="primary" disabled={argsLoading || (!argsDirty && !argsBusy)} busy={argsBusy} onclick={onsave}>
+    <Button
+      size="sm"
+      variant="primary"
+      disabled={argsLoading || (!argsDirty && !argsBusy)}
+      reason={!argsLoading && !argsDirty && !argsBusy ? msg('state.accountErrorNoChanges') : ''}
+      busy={argsBusy}
+      onclick={onsave}
+    >
       {msg('modals.propertiesArgsSave')}
     </Button>
   </div>
