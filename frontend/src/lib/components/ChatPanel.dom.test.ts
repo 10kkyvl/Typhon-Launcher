@@ -17,7 +17,7 @@ import { locale } from '../i18n';
 import { react, unreact } from '../services/messaging';
 import * as chat from '../stores/messaging';
 import { user } from '../testing/dom';
-import { description, hintOnFocus } from '../testing/hints';
+import { description, hintOnFocus, tabbable } from '../testing/hints';
 import { ruleBody, styleOf } from '../testing/css';
 import ChatPanel from './ChatPanel.svelte';
 import chatSource from './ChatPanel.svelte?raw';
@@ -196,14 +196,16 @@ describe('ChatPanel composer', () => {
     expect(await hintOnFocus(attach)).toBe('Up to 4 images of 8 MB each, you can paste them from the clipboard');
   });
 
-  it('the send button is named, unavailable with an empty draft and available once there is text', async () => {
+  it('the send button is named, held with a reason on an empty draft and available once there is text', async () => {
     const { keys } = setup();
     const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
+    expect(tabbable(send)).toBe(true);
+    expect(send.getAttribute('aria-disabled')).toBe('true');
+    expect(description(send)).toBe('Write a message or attach an image');
 
     await keys.type(screen.getByRole('textbox'), 'Hi');
 
-    expect(send.disabled).toBe(false);
+    expect(send.hasAttribute('aria-disabled')).toBe(false);
   });
 });
 

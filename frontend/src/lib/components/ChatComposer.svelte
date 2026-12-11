@@ -112,7 +112,7 @@
           <strong>{item.name}</strong>
           <span>{bytesSize(item.bytes)}</span>
         </span>
-        <IconButton size="sm" label={msg('social.chatAttachRemove')} disabled={sending} onclick={() => removeAttachment(item.key)}><X size="1.4rem" /></IconButton>
+        <IconButton size="sm" label={msg('social.chatAttachRemove')} disabled={sending} reason={msg('modals.actionRunning')} onclick={() => removeAttachment(item.key)}><X size="1.4rem" /></IconButton>
       </div>
     {/each}
   </div>
@@ -121,7 +121,7 @@
   {/if}
 {/if}
 <div class="composer">
-  <IconButton label={msg('social.chatAttach')} hint={msg('social.chatAttachHint')} disabled={sending} onclick={() => attach()}><Paperclip size="1.7rem" /></IconButton>
+  <IconButton label={msg('social.chatAttach')} hint={msg('social.chatAttachHint')} disabled={sending} reason={msg('modals.actionRunning')} onclick={() => attach()}><Paperclip size="1.7rem" /></IconButton>
   <textarea
     class="input"
     bind:this={composer}
@@ -134,7 +134,7 @@
     onkeydown={onKeydown}
     onpaste={onPaste}
   ></textarea>
-  <IconButton variant="primary" label={msg('social.chatSend')} disabled={(!draft.trim() && draftList.length === 0) || sending} onclick={() => onsubmit()}><Send size="1.7rem" /></IconButton>
+  <IconButton variant="primary" label={msg('social.chatSend')} disabled={!draft.trim() && draftList.length === 0} reason={msg('social.chatSendEmpty')} busy={sending} onclick={() => onsubmit()}><Send size="1.7rem" /></IconButton>
 </div>
 <div class="composer-hint">{msg('social.chatHint')}</div>
 

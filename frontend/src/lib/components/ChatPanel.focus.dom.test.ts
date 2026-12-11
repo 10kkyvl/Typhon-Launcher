@@ -26,6 +26,7 @@ import { locale, msg } from '../i18n';
 import { messages as fetchMessages, uploadChatImage, type Attachment, type Message, type MessagePage } from '../services/messaging';
 import * as chat from '../stores/messaging';
 import { user } from '../testing/dom';
+import { description, tabbable } from '../testing/hints';
 import ChatPanel from './ChatPanel.svelte';
 
 const peer = { id: 'peer', username: 'friend', displayName: 'Friend', avatarUrl: '' };
@@ -459,7 +460,7 @@ describe('ChatPanel: a send in flight', () => {
     render(ChatPanel, { target: app });
 
     const send = screen.getByRole('button', { name: msg('social.chatSend') });
-    expect(send.hasAttribute('disabled')).toBe(true);
+    expect(send.getAttribute('aria-busy')).toBe('true');
     await keys.click(send);
     expect(chat.sendMessage).toHaveBeenCalledTimes(1);
     expect((screen.getByPlaceholderText(msg('social.chatPlaceholder')) as HTMLTextAreaElement).value).toBe('Look at this');
@@ -473,8 +474,10 @@ describe('ChatPanel: a send in flight', () => {
   async function expectReadyAgain(keys: ReturnType<typeof user>) {
     const field = screen.getByPlaceholderText(msg('social.chatPlaceholder')) as HTMLTextAreaElement;
     await vi.waitFor(() => expect(field.readOnly).toBe(false));
-    expect(screen.getByRole('button', { name: msg('social.chatSend') }).hasAttribute('disabled')).toBe(false);
-    expect(screen.getByRole('button', { name: msg('social.chatAttachRemove') })).toBeTruthy();
+    const send = screen.getByRole('button', { name: msg('social.chatSend') });
+    expect(send.hasAttribute('aria-busy')).toBe(false);
+    expect(send.hasAttribute('aria-disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: msg('social.chatAttachRemove') }).hasAttribute('aria-disabled')).toBe(false);
     expect(field.value).toBe('Look');
     await keys.type(field, '!');
     expect(field.value).toBe('Look!');
@@ -505,18 +508,29 @@ describe('ChatPanel: a send in flight', () => {
     expect(chat.sendMessage).not.toHaveBeenCalled();
   });
 
-  it('refuses a second Send while the first runs', async () => {
+  it('refuses a second Send while the first runs: Send stays focused and busy, the attachments are held', async () => {
     const sent = held<void>();
     vi.mocked(chat.sendMessage).mockReturnValue(sent.promise as never);
     chat.attachmentDrafts.set({ peer: [{ key: 'k1', name: 'shot.png', bytes: 1024, encoded: '', previewUrl: 'blob:shot', uploaded }] });
     const keys = setup();
     const send = screen.getByRole('button', { name: msg('social.chatSend') });
+    send.focus();
 
-    await keys.click(send);
+    await keys.keyboard('{Enter}');
 
-    expect(send.hasAttribute('disabled')).toBe(true);
+    expect(send.getAttribute('aria-busy')).toBe('true');
+    expect(send.hasAttribute('disabled')).toBe(false);
+    expect(document.activeElement).toBe(send);
     await keys.click(send);
     expect(chat.sendMessage).toHaveBeenCalledTimes(1);
+    for (const name of [msg('social.chatAttach'), msg('social.chatAttachRemove')]) {
+      const button = screen.getByRole('button', { name });
+      expect(tabbable(button)).toBe(true);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(description(button)).toBe(msg('modals.actionRunning'));
+    }
+    await keys.click(screen.getByRole('button', { name: msg('social.chatAttachRemove') }));
+    expect(get(chat.attachmentDrafts).peer).toHaveLength(1);
     sent.resolve();
     await vi.waitFor(() => expect(screen.queryByRole('button', { name: msg('social.chatAttachRemove') })).toBeNull());
   });
@@ -533,7 +547,7 @@ describe('ChatPanel: a send in flight', () => {
     await keys.click(screen.getByRole('button', { name: /Friend/ }));
 
     const send = screen.getByRole('button', { name: msg('social.chatSend') });
-    expect(send.hasAttribute('disabled')).toBe(true);
+    expect(send.getAttribute('aria-busy')).toBe('true');
     await keys.click(send);
     expect(chat.sendMessage).toHaveBeenCalledTimes(1);
     sent.resolve();
@@ -552,7 +566,7 @@ describe('ChatPanel: a send in flight', () => {
     await keys.click(screen.getByRole('button', { name: /Friend/ }));
 
     expect(screen.getByText(msg('social.chatUploading'))).toBeTruthy();
-    expect(screen.getByRole('button', { name: msg('social.chatSend') }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: msg('social.chatSend') }).getAttribute('aria-busy')).toBe('true');
     up.resolve(uploaded);
     await vi.waitFor(() => expect(chat.sendMessage).toHaveBeenCalledTimes(1));
   });
