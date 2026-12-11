@@ -56,7 +56,7 @@
       {#each $themeLayout.actions as id (id)}
         {#if id === 'bigpicture'}
           <div class="icon-slot" data-part="topbar-action" data-id="bigpicture">
-            <IconButton label={msg('bp.enter')} disabled={enteringBigPicture} onclick={openBigPicture}>
+            <IconButton label={msg('bp.enter')} busy={enteringBigPicture} onclick={openBigPicture}>
               <Gamepad2 size="1.9rem" strokeWidth={1.8} />
             </IconButton>
           </div>

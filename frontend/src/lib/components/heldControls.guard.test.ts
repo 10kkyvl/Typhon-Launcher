@@ -27,7 +27,6 @@ const PINNED: Record<string, Pin> = {
     count: 2,
     why: 'a disabled settings row: its chips and time fields cannot take a reason yet (needs the kit), and no caller passes disabled',
   },
-  'lib/components/Topbar.svelte': { count: 1, why: PART_B_C },
   'overlay/OverlayGame.svelte': { count: 1, why: PART_B_C },
   'routes/catalog/CatalogNotes.svelte': { count: 1, why: PART_B_C },
   'routes/catalog/CatalogResults.svelte': { count: 1, why: PART_B_C },

@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
 vi.mock('../services/backend', () => ({ inWails: false }));
+vi.mock('../bigpicture/mode', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../bigpicture/mode')>()),
+  enterBigPicture: vi.fn(),
+}));
 
+import { enterBigPicture } from '../bigpicture/mode';
 import { locale, msg } from '../i18n';
 import { navigate, resetHistory, route } from '../stores/router';
 import { renderDom } from '../testing/dom';
@@ -77,5 +82,24 @@ describe('Topbar history buttons', () => {
     expect(forward().getAttribute('aria-disabled')).toBe('true');
     expect(description(forward())).toBe(msg('ui.forwardNowhere'));
     expect(screen.getAllByRole('button').filter((button) => button.hasAttribute('disabled'))).toEqual([]);
+  });
+});
+
+describe('Topbar Big Picture button', () => {
+  it('keeps focus and says it is busy while Big Picture opens, opening it once', async () => {
+    let opened: () => void = () => {};
+    vi.mocked(enterBigPicture).mockReturnValueOnce(new Promise<void>((resolve) => (opened = resolve)));
+    const { user } = renderDom(Topbar);
+    const enter = screen.getByRole('button', { name: msg('bp.enter') }) as HTMLButtonElement;
+    enter.focus();
+
+    await user.keyboard('{Enter}');
+    await tick();
+
+    expect([enter.disabled, enter.getAttribute('aria-busy'), document.activeElement === enter]).toEqual([false, 'true', true]);
+    await user.keyboard('{Enter}');
+    expect(enterBigPicture).toHaveBeenCalledTimes(1);
+    opened();
+    await vi.waitFor(() => expect(enter.hasAttribute('aria-busy')).toBe(false));
   });
 });
