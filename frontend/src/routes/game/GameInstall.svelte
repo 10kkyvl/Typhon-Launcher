@@ -143,6 +143,7 @@
         labelledby="{uid}-detail-steam-bottle-label"
         describedby="{uid}-detail-steam-bottle-sub"
         disabled={data.requiresSteamSaving}
+        reason={data.requiresSteamSaving ? msg('modals.actionRunning') : ''}
         onchange={(on) => {
           data.requiresSteam = on;
           void data.toggleRequiresSteam(on);
