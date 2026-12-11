@@ -95,7 +95,7 @@ describe('a saves action outlives the view that started it', () => {
     openSaveBackups('g1');
     const dialog = await screen.findByRole('dialog');
     const create = await within(dialog).findByRole('button', { name: msg('saves.createBackup') });
-    await waitFor(() => expect(create).toHaveProperty('disabled', false));
+    await waitFor(() => expect(create.hasAttribute('aria-disabled')).toBe(false));
     await keys.click(create);
 
     // The footer's Close: the dialog cannot be dismissed while busy, but it can be closed.
@@ -136,8 +136,8 @@ describe('a saves action outlives the view that started it', () => {
     const restores = await screen.findAllByRole('button', { name: msg('saves.restore') });
 
     expect(restores[0].getAttribute('aria-busy')).toBe('true');
-    expect(restores[1]).toHaveProperty('disabled', true);
-    expect(createButton()).toHaveProperty('disabled', true);
+    expect(restores[1].getAttribute('aria-disabled')).toBe('true');
+    expect(createButton().getAttribute('aria-disabled')).toBe('true');
     const sync = screen.getByRole('button', { name: msg('cloudsaves.syncing') });
     expect(sync.getAttribute('aria-busy')).toBe('true');
     await keys.click(sync);
@@ -156,7 +156,7 @@ describe('a saves action outlives the view that started it', () => {
     const keys = user();
     const first = render(GameSaves, { target: app, props: { gameId: 'g1' } });
     const create = await screen.findByRole('button', { name: msg('saves.createBackup') });
-    await waitFor(() => expect(create).toHaveProperty('disabled', false));
+    await waitFor(() => expect(create.hasAttribute('aria-disabled')).toBe(false));
     await keys.click(create);
 
     first.unmount();

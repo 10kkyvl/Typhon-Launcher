@@ -57,7 +57,7 @@
 <div class="list">
   <div class="list-head">
     <span class="field-label">{msg('saves.listTitle')}</span>
-    <Button id={createId} variant="primary" size="sm" disabled={(busy && !creating) || !canCreate} busy={creating} onclick={oncreate}>
+    <Button id={createId} variant="primary" size="sm" disabled={(busy && !creating) || !canCreate} reason={busy && !creating ? msg('modals.actionRunning') : msg('saves.createNoFolder')} busy={creating} onclick={oncreate}>
       {creating ? msg('saves.creating') : msg('saves.createBackup')}
     </Button>
   </div>
@@ -101,11 +101,11 @@
           </div>
           <div class="actions">
             {#if !snapshot.broken}
-              <Button size="sm" disabled={!restoring && (busy || running)} busy={restoring} onclick={() => onrestore(snapshot)}>
+              <Button size="sm" disabled={!restoring && (busy || running)} reason={busy ? msg('modals.actionRunning') : msg('saves.gameRunning')} busy={restoring} onclick={() => onrestore(snapshot)}>
                 {msg('saves.restore')}
               </Button>
             {/if}
-            <Button size="sm" variant="danger" disabled={!deleting && busy} busy={deleting} onclick={() => ondelete(snapshot)}>
+            <Button size="sm" variant="danger" disabled={!deleting && busy} reason={msg('modals.actionRunning')} busy={deleting} onclick={() => ondelete(snapshot)}>
               {msg('saves.delete')}
             </Button>
           </div>

@@ -82,16 +82,16 @@
       {busy ? msg('cloudsaves.syncing') : game?.code === 'cloud.excluded' ? msg('cloudsaves.enableAgain') : msg('cloudsaves.syncNow')}
     </Button>
     {#if game?.state === 'conflict'}
-      <Button size="sm" variant="primary" disabled={busy} onclick={onresolve}>
+      <Button size="sm" variant="primary" disabled={busy} reason={msg('modals.actionRunning')} onclick={onresolve}>
         {msg('cloudsaves.resolve')}
       </Button>
     {/if}
     {#if game && game.state !== 'conflict' && game.code !== 'cloud.excluded'}
-      <Button size="sm" disabled={busy || running} onclick={onpull}>
+      <Button size="sm" disabled={busy || running} reason={busy ? msg('modals.actionRunning') : msg('saves.gameRunning')} onclick={onpull}>
         {msg('cloudsaves.pull')}
       </Button>
     {/if}
-    <Button size="sm" variant="danger" disabled={busy} onclick={ondelete}>
+    <Button size="sm" variant="danger" disabled={busy} reason={msg('modals.actionRunning')} onclick={ondelete}>
       {msg('cloudsaves.deleteRemote')}
     </Button>
   </div>

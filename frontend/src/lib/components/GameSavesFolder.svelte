@@ -64,19 +64,19 @@
     <p class="path">{saves.path}</p>
     {@render source()}
     <div class="actions">
-      <Button size="sm" disabled={busy && acting !== 'open'} busy={acting === 'open'} onclick={onopen}>{msg('saves.open')}</Button>
-      <Button id={changeId} size="sm" disabled={busy && acting !== 'folder'} busy={acting === 'folder'} onclick={onchange}>{msg('saves.change')}</Button>
+      <Button size="sm" disabled={busy && acting !== 'open'} reason={msg('modals.actionRunning')} busy={acting === 'open'} onclick={onopen}>{msg('saves.open')}</Button>
+      <Button id={changeId} size="sm" disabled={busy && acting !== 'folder'} reason={msg('modals.actionRunning')} busy={acting === 'folder'} onclick={onchange}>{msg('saves.change')}</Button>
     </div>
   {:else if error}
     <Notice tone="danger" compact>{error}</Notice>
     <div class="actions">
-      <Button size="sm" disabled={busy && acting !== 'folder'} busy={acting === 'folder'} onclick={onchange}>{msg('saves.pickFolder')}</Button>
+      <Button size="sm" disabled={busy && acting !== 'folder'} reason={msg('modals.actionRunning')} busy={acting === 'folder'} onclick={onchange}>{msg('saves.pickFolder')}</Button>
     </div>
   {:else if saves?.candidates && saves.candidates.length > 0}
     <p class="hint">{msg('ui.savesMultipleCandidates', { title })}</p>
     {@render source()}
     <div class="actions">
-      <Button size="sm" disabled={busy} onclick={onpick}>
+      <Button size="sm" disabled={busy} reason={msg('modals.actionRunning')} onclick={onpick}>
         {msg('saves.pickFolder')}
       </Button>
     </div>
@@ -86,7 +86,7 @@
       <p class="hint">{msg('saves.hintsFailed')}</p>
     {/if}
     <div class="actions">
-      <Button size="sm" disabled={busy && acting !== 'folder'} busy={acting === 'folder'} onclick={onchange}>{msg('saves.pickFolder')}</Button>
+      <Button size="sm" disabled={busy && acting !== 'folder'} reason={msg('modals.actionRunning')} busy={acting === 'folder'} onclick={onchange}>{msg('saves.pickFolder')}</Button>
     </div>
   {/if}
 </div>

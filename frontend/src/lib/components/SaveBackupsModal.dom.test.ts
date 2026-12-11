@@ -130,7 +130,7 @@ describe('SaveBackupsModal: the saves folder', () => {
 
     expect(open.getAttribute('aria-busy')).toBe('true');
     expect(document.activeElement).toBe(open);
-    expect(within(dialog).getByRole('button', { name: msg('saves.change') })).toHaveProperty('disabled', true);
+    expect(within(dialog).getByRole('button', { name: msg('saves.change') }).getAttribute('aria-disabled')).toBe('true');
 
     opening.reject(new Error('gone'));
     const alert = await within(dialog).findByRole('alert');
@@ -145,7 +145,7 @@ describe('SaveBackupsModal: the backups', () => {
     const dialog = await openDialog();
     const keys = user();
     const create = await within(dialog).findByRole('button', { name: msg('saves.createBackup') });
-    await vi.waitFor(() => expect(create).toHaveProperty('disabled', false));
+    await vi.waitFor(() => expect(create.hasAttribute('aria-disabled')).toBe(false));
     create.focus();
 
     await keys.keyboard('{Enter}');
@@ -163,8 +163,10 @@ describe('SaveBackupsModal: the backups', () => {
     const dialog = await openDialog();
 
     for (const text of [msg('saves.gameRunning'), msg('saves.largeWarning')]) {
-      const notice = (await within(dialog).findByText(text)).closest('[data-tone="warning"]') as HTMLElement;
-      expect(notice).not.toBeNull();
+      // The running game's words are also the reason of the held Restore: the notice is the one in a warning.
+      const notice = (await within(dialog).findAllByText(text)).map((found) => found.closest<HTMLElement>('[data-tone="warning"]')).find(Boolean);
+      expect(notice).toBeTruthy();
+      if (!notice) return;
       expect(notice.querySelector('[role="status"], [role="alert"]')).toBeNull();
     }
   });
@@ -222,7 +224,7 @@ describe('SaveBackupsModal: the dialog around the saves', () => {
     const dialog = await openDialog();
     const keys = user();
     const create = await within(dialog).findByRole('button', { name: msg('saves.createBackup') });
-    await vi.waitFor(() => expect(create).toHaveProperty('disabled', false));
+    await vi.waitFor(() => expect(create.hasAttribute('aria-disabled')).toBe(false));
     await keys.click(create);
     expect(footerClose(dialog).getAttribute('aria-disabled')).toBeNull();
 

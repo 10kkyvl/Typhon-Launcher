@@ -331,7 +331,7 @@ describe('GameSaves: another game in the same view', () => {
     vi.mocked(listBackups).mockImplementation(async (id) => (id === 'g1' ? [snapshot({ id: 'old', gameId: 'g1' })] : []));
     const { user, rerender } = renderDom(GameSaves, { gameId: 'g1' });
     const create = await screen.findByRole('button', { name: msg('saves.createBackup') });
-    await waitFor(() => expect(create).toHaveProperty('disabled', false));
+    await waitFor(() => expect(create.hasAttribute('aria-disabled')).toBe(false));
     await user.click(create);
     expect(screen.getByRole('button', { name: msg('saves.creating') })).toBe(create);
 
