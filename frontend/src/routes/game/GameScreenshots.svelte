@@ -107,11 +107,18 @@
     if (saved.gameId === untrack(() => gameId)) void load();
   });
 
+  // Go's words for a code are a clause; said alone they open a sentence.
+  function sentence(words: string): string {
+    return words.charAt(0).toLocaleUpperCase() + words.slice(1);
+  }
+
   async function openFolder() {
     try {
       await openShotsFolder(gameId);
     } catch (err) {
-      toast(screenshotErrorText(err, msg('screenshots.actionError')), 'danger');
+      // A game with no screenshots has no folder yet: a state, said alone, not a failure.
+      if (errorCode(err) === 'screenshots.no_shots') toast(sentence(msg('screenshots.no_shots')), 'info');
+      else toast(screenshotErrorText(err, msg('screenshots.actionError')), 'danger');
     }
   }
 

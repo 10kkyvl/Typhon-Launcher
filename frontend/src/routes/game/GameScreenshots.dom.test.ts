@@ -2,7 +2,7 @@ import { screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
-import { listShots, screenshotsStatus, type Shot } from '../../lib/services/screenshots';
+import { listShots, openShotsFolder, screenshotsStatus, type Shot } from '../../lib/services/screenshots';
 import { lastSavedShot } from '../../lib/stores/screenshots';
 import { toast, toasts } from '../../lib/stores/toasts';
 import { renderDom } from '../../lib/testing/dom';
@@ -14,6 +14,7 @@ vi.mock('../../lib/services/backend', () => ({ inWails: false }));
 vi.mock('../../lib/services/screenshots', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/screenshots')>()),
   listShots: vi.fn(),
+  openShotsFolder: vi.fn(),
   screenshotsStatus: vi.fn(),
 }));
 // The store takes a repeated message into the toast already shown, so the calls are what tell a
@@ -257,5 +258,34 @@ describe('GameScreenshots: reloads', () => {
     lastSavedShot.set(saved('a.png'));
 
     await vi.waitFor(() => expect(listShots).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('GameScreenshots: the folder', () => {
+  afterEach(() => vi.mocked(openShotsFolder).mockReset());
+
+  // OpenFolder answers no_shots for a game with no folder yet: a state, said alone, not a failure.
+  it('of a game with no screenshots yet says so alone, as information', async () => {
+    vi.mocked(listShots).mockResolvedValue([]);
+    vi.mocked(openShotsFolder).mockRejectedValue(new Error('typhon:screenshots.no_shots: no folder'));
+    const { user } = renderDom(GameScreenshots, { gameId: 'g1', title: 'Hades' });
+
+    await user.click(await screen.findByRole('button', { name: msg('screenshots.openFolder') }));
+
+    const words = msg('screenshots.no_shots');
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledWith(words.charAt(0).toLocaleUpperCase() + words.slice(1), 'info'));
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it('that fails says what failed, then the reason', async () => {
+    vi.mocked(listShots).mockResolvedValue([]);
+    vi.mocked(openShotsFolder).mockRejectedValue(new Error('typhon:screenshots.bad_name: x'));
+    const { user } = renderDom(GameScreenshots, { gameId: 'g1', title: 'Hades' });
+
+    await user.click(await screen.findByRole('button', { name: msg('screenshots.openFolder') }));
+
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(msg('common.failedReason', { action: msg('screenshots.actionError'), reason: msg('screenshots.bad_name') }), 'danger'),
+    );
   });
 });
