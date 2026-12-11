@@ -64,6 +64,8 @@ export const ui: Record<UiKey, Message> = {
   'ui.imageUnavailable': 'Image unavailable',
   'ui.previous': 'Previous',
   'ui.next': 'Next',
+  'ui.pageFirst': 'This is the first page',
+  'ui.pageLast': 'This is the last page',
 
   'ui.hideEmail': 'Hide email',
   'ui.showEmail': 'Show email',

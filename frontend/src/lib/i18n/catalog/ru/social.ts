@@ -267,6 +267,7 @@ export const social = {
   'social.chatSending': 'Отправляется…',
   'social.chatReconnecting': 'Переподключение…',
   'social.chatSend': 'Отправить',
+  'social.chatSendEmpty': 'Напишите сообщение или прикрепите изображение',
   'social.chatNewConversation': 'Новый диалог',
   'social.chatSevenDayNote': 'История сообщений хранится 7 дней.',
   'social.chatImageLabel': 'Изображение',

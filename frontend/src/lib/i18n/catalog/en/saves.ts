@@ -13,6 +13,7 @@ export const saves: Record<SavesKey, Message> = {
   'saves.change': 'Change',
   'saves.pickFolder': 'Choose folder',
   'saves.createBackup': 'Back up now',
+  'saves.createNoFolder': 'The save folder is not set',
   'saves.creating': 'Copying…',
   'saves.listTitle': 'Backups',
   'saves.empty': 'No backups yet',

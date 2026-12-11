@@ -269,6 +269,7 @@ export const social: Record<SocialKey, Message> = {
   'social.chatSending': 'Sending…',
   'social.chatReconnecting': 'Reconnecting…',
   'social.chatSend': 'Send',
+  'social.chatSendEmpty': 'Write a message or attach an image',
   'social.chatNewConversation': 'New conversation',
   'social.chatSevenDayNote': 'Messages are kept for 7 days.',
   'social.chatImageLabel': 'Image',

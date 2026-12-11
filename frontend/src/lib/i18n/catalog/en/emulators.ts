@@ -44,6 +44,7 @@ export const emulators: Record<EmulatorsKey, Message> = {
   'emul.addNoConsole': 'The "{ext}" format does not fit any console. Supported: {list}.',
   'emul.addGameFileHint': 'PS3, PS4 and PS Vita games are chosen by their EBOOT.BIN (eboot.bin) file in the game folder. A PS3 .pkg can be added as it is: RPCS3 installs it at the first launch. PS4 and PS Vita .pkg files have to be installed in the emulator by hand.',
   'emul.addTitleHint': 'The image stays where it is; the launcher does not copy it.',
+  'emul.addNeedsTitle': 'Enter the game title',
   'emul.addFindCover': 'Find a cover by title',
   'emul.addFindCoverHint': 'Only the title you typed above is sent to the cover search. Nothing is sent without the checkbox.',
   'emul.imagesFilter': 'Game images',

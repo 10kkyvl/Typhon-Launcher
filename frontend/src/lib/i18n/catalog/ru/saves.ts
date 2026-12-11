@@ -10,6 +10,7 @@ export const saves = {
   'saves.change': 'Изменить',
   'saves.pickFolder': 'Выбрать папку',
   'saves.createBackup': 'Сделать копию',
+  'saves.createNoFolder': 'Папка сохранений не задана',
   'saves.creating': 'Копирование…',
   'saves.listTitle': 'Резервные копии',
   'saves.empty': 'Копий пока нет',

@@ -62,6 +62,8 @@ export const ui = {
   'ui.imageUnavailable': 'Изображение недоступно',
   'ui.previous': 'Предыдущее',
   'ui.next': 'Следующее',
+  'ui.pageFirst': 'Это первая страница',
+  'ui.pageLast': 'Это последняя страница',
 
   'ui.hideEmail': 'Скрыть email',
   'ui.showEmail': 'Показать email',
