@@ -89,9 +89,12 @@ const SITES: Record<string, { calls: string[]; why: string }> = {
 const INLINE_EXEMPT = /^\.\.\/(?:i18n|account)\/|^\.\/errors\.ts$/;
 const TABLE = "a key read from the domain's own table, the reason said in its own row or sentence";
 const INLINE: Record<string, { count: number; why: string }> = {
-  '../savebackup/messages.ts': { count: 1, why: 'saveBackupCodeText: a backup row says its kind beside the reason; not re-checked in fix-9' },
+  '../savebackup/messages.ts': {
+    count: 1,
+    why: "saveBackupCodeText: savebackup codes are whole sentences, and backupNotice puts any reason after its action; open: a library clause it passes is said alone in GameSaves' list, folder and backup errors (not reached in fix-10)",
+  },
   '../redist/messages.ts': { count: 2, why: "the redist result row names the component; crashReasonText reads the crash table's key" },
-  '../cloudsaves/messages.ts': { count: 1, why: 'cloud codes, said in the cloud saves row; not re-checked in fix-9' },
+  '../cloudsaves/messages.ts': { count: 1, why: 'cloudCodeText: only cloud codes, whole sentences that name the sync they are about' },
   '../diskusage/usage.ts': { count: 2, why: TABLE },
   '../gamemode/gamemode.ts': { count: 1, why: 'gamemode codes open with "Game mode:" themselves' },
   '../network/networkText.ts': { count: 1, why: "settings codes said as the network row's notice" },
@@ -101,7 +104,10 @@ const INLINE: Record<string, { count: number; why: string }> = {
   '../components/GameStatusModal.svelte': { count: 1, why: 'composes the reason after its action' },
   '../components/SocialConsentScreen.svelte': { count: 1, why: 'the reason put into "Failed to enable sync: {reason}"' },
   '../components/EmulatorNeededModal.svelte': { count: 1, why: "the reason under the dialog's title, which names the emulator that is needed" },
-  '../components/GamePropertiesModal.svelte': { count: 1, why: "open: another stage's file (the properties dialog), not re-checked in fix-9" },
+  '../components/GamePropertiesModal.svelte': {
+    count: 1,
+    why: 'the reason of a game-mode row in the late toast "«{title}»: not saved — {row} ({reason})", where the title and the row name what failed',
+  },
   '../../routes/settings/EmulatorsCard.svelte': { count: 1, why: "an unavailable emulator's reason, said in its platform's row" },
   '../../routes/stats/Stats.svelte': { count: 1, why: 'the reason put into "Could not load statistics: {reason}"' },
 };
