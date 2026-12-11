@@ -180,7 +180,7 @@
       {msg('common.cancel')}
     </Button>
     {#if found}
-      <Button disabled={sending} onclick={openProfile}>{msg('social.friendsOpenProfile')}</Button>
+      <Button disabled={sending} reason={sending ? msg('modals.actionRunning') : ''} onclick={openProfile}>{msg('social.friendsOpenProfile')}</Button>
     {/if}
     {#if canSend}
       <Button variant="primary" busy={sending} onclick={send}>{msg('social.friendsSendRequest')}</Button>

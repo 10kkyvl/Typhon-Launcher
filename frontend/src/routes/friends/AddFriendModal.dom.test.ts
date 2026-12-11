@@ -215,6 +215,12 @@ describe('AddFriendModal', () => {
     const cancel = within(dialog).getByRole('button', { name: msg('common.cancel') });
     expect(tabbable(cancel)).toBe(true);
     expect(description(cancel)).toBe(msg('modals.actionRunning'));
+    const openProfile = within(dialog).getByRole('button', { name: msg('social.friendsOpenProfile') });
+    expect(tabbable(openProfile)).toBe(true);
+    expect(openProfile.getAttribute('aria-disabled')).toBe('true');
+    expect(description(openProfile)).toBe(msg('modals.actionRunning'));
+    await keys.click(openProfile);
+    expect(screen.getByRole('dialog')).toBe(dialog);
     sent({ accepted: false } as SendResult);
   });
 });

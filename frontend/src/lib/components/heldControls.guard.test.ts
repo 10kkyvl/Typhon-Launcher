@@ -34,7 +34,6 @@ const PINNED: Record<string, Pin> = {
   'routes/auth/AuthScreen.svelte': { count: 2, why: PART_B_C },
   'routes/catalog/CatalogNotes.svelte': { count: 1, why: PART_B_C },
   'routes/catalog/CatalogResults.svelte': { count: 1, why: PART_B_C },
-  'routes/friends/AddFriendModal.svelte': { count: 1, why: PART_B_C },
   'routes/friends/FriendCodeCard.svelte': { count: 2, why: PART_B_C },
   'routes/game/LeadAction.svelte': { count: 1, why: PART_B_C },
   'routes/history/History.svelte': { count: 1, why: PART_B_C },
