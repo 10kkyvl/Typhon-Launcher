@@ -161,6 +161,7 @@ export const themeTokens: Record<ThemeTokensKey, Message> = {
   'settings.themeCustomRevert': 'Discard edits',
   'settings.themeCustomRevertSub': 'Restore the saved values of this theme and discard unsaved edits',
   'settings.themeRevertButton': 'Reset',
+  'settings.themeRevertNothing': 'Nothing to reset: the theme has no unsaved changes',
   'settings.themeDiscardTitle': 'Discard the theme edits?',
   'settings.themeDiscardText': 'Unsaved edits of the "{name}" theme will be lost.',
   'settings.themeDiscardStay': 'Stay',

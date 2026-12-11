@@ -158,6 +158,7 @@ export const themeTokens = {
   'settings.themeCustomRevert': 'Отменить правки',
   'settings.themeCustomRevertSub': 'Вернуть сохранённые значения этой темы и отменить несохранённые правки',
   'settings.themeRevertButton': 'Сбросить',
+  'settings.themeRevertNothing': 'Сбрасывать нечего: несохранённых изменений в теме нет',
   'settings.themeDiscardTitle': 'Отменить правки темы?',
   'settings.themeDiscardText': 'Несохранённые правки темы «{name}» будут потеряны.',
   'settings.themeDiscardStay': 'Остаться',
