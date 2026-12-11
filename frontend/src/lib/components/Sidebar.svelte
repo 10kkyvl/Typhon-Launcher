@@ -70,6 +70,17 @@
     if (sidebar) plate?.observe(partsThatMove(sidebar), activeItem);
   });
 
+  // In a short window the nav's ends fade, and its scroll-padding-block is the fade: the active item is
+  // brought clear of both, not merely inside the view.
+  function reveal(active: HTMLElement | null) {
+    if (!nav || active?.offsetParent !== nav) return;
+    const style = getComputedStyle(nav);
+    const top = parseFloat(style.scrollPaddingTop) || 0;
+    const bottom = parseFloat(style.scrollPaddingBottom) || 0;
+    const to = scrollToShow(active.offsetTop - top, active.offsetHeight + top + bottom, nav.scrollTop, nav.clientHeight);
+    if (to !== nav.scrollTop) nav.scrollTop = Math.max(0, to);
+  }
+
   $effect(() => {
     void $route.name;
     void $settings?.lanSharing;
@@ -77,11 +88,17 @@
     // After the active class lands in the DOM.
     queueMicrotask(() => {
       const active = activeItem();
-      if (nav && active?.offsetParent === nav) {
-        nav.scrollTop = scrollToShow(active.offsetTop, active.offsetHeight, nav.scrollTop, nav.clientHeight);
-      }
+      reveal(active);
       plate?.to(active);
     });
+  });
+
+  // A shorter window shrinks the nav's view under the active item.
+  $effect(() => {
+    if (!nav || typeof ResizeObserver !== 'function') return;
+    const ro = new ResizeObserver(() => reveal(activeItem()));
+    ro.observe(nav);
+    return () => ro.disconnect();
   });
 </script>
 
@@ -369,12 +386,14 @@
   }
 
   /* Under 75rem of window height (750 px at the default scale) the default list no longer fits the
-     island and the nav scrolls (shellFloor.test.ts): its ends fade where items go on. The top fade lies over the brand's margin
-     and the last item scrolls clear of the bottom one, so at either end nothing is dimmed. */
+     island and the nav scrolls (shellFloor.test.ts): its ends fade where items go on. The top fade lies over the brand's margin,
+     the padding keeping the first item where it was, and the last item scrolls clear of the bottom one,
+     so at either end nothing is dimmed. */
   @container window (height < 75rem) {
     nav {
       --nav-fade: var(--space-6);
       margin-top: calc(-1 * var(--nav-fade));
+      padding-top: var(--nav-fade);
       padding-bottom: var(--nav-fade);
       scroll-padding-block: var(--nav-fade);
       -webkit-mask-image: linear-gradient(180deg, transparent 0, var(--mask-some) calc(var(--nav-fade) * 0.34), var(--mask-most) calc(var(--nav-fade) * 0.7), var(--mask-solid) var(--nav-fade), var(--mask-solid) calc(100% - var(--nav-fade)), var(--mask-most) calc(100% - var(--nav-fade) * 0.7), var(--mask-some) calc(100% - var(--nav-fade) * 0.34), transparent 100%);

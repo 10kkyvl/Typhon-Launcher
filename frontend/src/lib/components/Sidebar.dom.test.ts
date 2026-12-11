@@ -1,5 +1,5 @@
 import { tick } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import { resetHistory } from '../stores/router';
 import { unreadReplies } from '../stores/support';
@@ -67,6 +67,108 @@ describe('Sidebar plate in a DOM', () => {
     await tick();
 
     expect(nav.scrollTop).toBe(100);
+  });
+});
+
+describe('Sidebar in a short window: the active item clear of the nav’s fades', () => {
+  // Under the short-window step the nav's ends fade over 24px and its scroll-padding-block says so;
+  // jsdom applies no container query, so the nav's computed style is given that padding here.
+  const FADE = 24;
+  let resized: (() => void)[] = [];
+
+  beforeEach(() => {
+    resized = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly callback: () => void;
+        constructor(callback: () => void) {
+          this.callback = callback;
+        }
+        observe() {
+          resized.push(this.callback);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function short() {
+    const view = sidebar();
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = real(element, pseudo);
+      if (element !== view.nav) return style;
+      return new Proxy(style, {
+        get: (target, key) => (key === 'scrollPaddingTop' || key === 'scrollPaddingBottom' ? `${FADE}px` : Reflect.get(target, key, target)),
+      });
+    });
+    return view;
+  }
+
+  it('an active item below the view comes up clear of the bottom fade', async () => {
+    const { user, nav, item } = short();
+    const history = item(msg('ui.history'), 400);
+
+    await user.click(history);
+    await tick();
+
+    expect(nav.scrollTop).toBe(400 + 40 + FADE - 200);
+  });
+
+  it('an active item above the view comes down clear of the top fade', async () => {
+    const { user, nav, item } = short();
+    nav.scrollTop = 300;
+    const catalog = item(msg('ui.allGames'), 72);
+
+    await user.click(catalog);
+    await tick();
+
+    expect(nav.scrollTop).toBe(72 - FADE);
+  });
+
+  it('an active item in view but under a fade is brought clear of it', async () => {
+    const { user, nav, item } = short();
+    nav.scrollTop = 100;
+    const friends = item(msg('ui.friends'), 110);
+
+    await user.click(friends);
+    await tick();
+
+    expect(nav.scrollTop).toBe(110 - FADE);
+  });
+
+  it('an active item already clear of both fades does not move the nav', async () => {
+    const { user, nav, item } = short();
+    nav.scrollTop = 100;
+    const friends = item(msg('ui.friends'), 100 + FADE);
+
+    await user.click(friends);
+    await tick();
+
+    expect(nav.scrollTop).toBe(100);
+  });
+
+  it('the window getting shorter brings the active item back clear of the bottom fade, and only when it has to', async () => {
+    const { user, nav, item } = short();
+    const friends = item(msg('ui.friends'), 120);
+    await user.click(friends);
+    await tick();
+    expect(nav.scrollTop).toBe(0);
+
+    layout(nav, { clientHeight: 120 + 40 + FADE });
+    for (const callback of resized) callback();
+    expect(nav.scrollTop).toBe(0);
+
+    layout(nav, { clientHeight: 150 });
+    for (const callback of resized) callback();
+    expect(nav.scrollTop).toBe(120 + 40 + FADE - 150);
   });
 });
 

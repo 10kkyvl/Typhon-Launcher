@@ -235,6 +235,7 @@ describe('the sidebar in a short window', () => {
 
     it('the top fade lies over the brand’s empty margin, rail or full width: at rest nothing moves or dims', () => {
       expect(declared(list(), 'margin-top')).toBe('calc(-1 * var(--nav-fade))');
+      expect(declared(list(), 'padding-top')).toBe('var(--nav-fade)');
       expect(len(fade())).toBeLessThanOrEqual(len(declared(railLogo, 'margin-bottom')));
       expect(len(fade())).toBeLessThanOrEqual(len(declared(body(sidebar, '.logo'), 'margin-bottom')));
     });
