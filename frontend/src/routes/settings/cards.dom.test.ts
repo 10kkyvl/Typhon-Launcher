@@ -113,6 +113,38 @@ describe('DiscordCard: unlinking', () => {
   });
 });
 
+describe('DiscordCard: a button whose own action runs', () => {
+  const UNLINKED = { linked: false, discordId: '', discordUsername: '', linkedAt: '' };
+  const LINKED = { linked: true, discordId: '1', discordUsername: 'player', linkedAt: '' };
+
+  it('keeps Link in focus and busy while the code is made, and asks for one code', async () => {
+    const createLinkCode = vi.fn<DiscordApi['createLinkCode']>().mockReturnValue(new Promise(() => {}));
+    const { user } = renderDom(DiscordCard, { api: { getLink: vi.fn().mockResolvedValue(UNLINKED), createLinkCode, unlink: vi.fn() } });
+    const link = (await screen.findByRole('button', { name: msg('discord.linkButton') })) as HTMLButtonElement;
+    link.focus();
+
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+    await user.click(link);
+
+    expect(link.textContent?.trim()).toBe(msg('discord.generating'));
+    expect([link.disabled, link.getAttribute('aria-busy'), document.activeElement === link]).toEqual([false, 'true', true]);
+    expect(createLinkCode).toHaveBeenCalledOnce();
+  });
+
+  it('keeps Unlink on screen and busy while the account is unlinked', async () => {
+    const unlink = vi.fn<DiscordApi['unlink']>().mockReturnValue(new Promise(() => {}));
+    const { user } = renderDom(DiscordCard, { api: { getLink: vi.fn().mockResolvedValue(LINKED), createLinkCode: vi.fn(), unlink } });
+    const button = (await screen.findByRole('button', { name: msg('discord.unlinkButton') })) as HTMLButtonElement;
+    await user.click(button);
+    const dialog = await screen.findByRole('dialog', { name: msg('discord.unlinkTitle') });
+    await user.click(within(dialog).getByRole('button', { name: msg('discord.unlinkConfirm') }));
+
+    await waitFor(() => expect(unlink).toHaveBeenCalledOnce());
+    expect([button.disabled, button.getAttribute('aria-busy')]).toEqual([false, 'true']);
+  });
+});
+
 describe('NetworkSettingsCard: the proxy', () => {
   const PROXY = { networkMode: 'proxy', proxyType: 'http', proxyHost: 'proxy.lan', proxyPort: 3128, proxyUsername: 'me' };
   beforeEach(() => {

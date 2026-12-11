@@ -113,7 +113,7 @@
           below={$view.errorCode ? linkError : undefined}
         >
           {#snippet children({ hintId })}
-            <Button size="sm" variant="danger" aria-describedby={hintId} disabled={$view.busy} onclick={askUnlink}>
+            <Button size="sm" variant="danger" aria-describedby={hintId} busy={$view.busy} onclick={askUnlink}>
               <Unlink size="1.5rem" strokeWidth={1.8} />
               {msg('discord.unlinkButton')}
             </Button>
@@ -171,7 +171,7 @@
         </div>
       </div>
       <div class="actions">
-        <Button variant="primary" size="sm" disabled={$view.busy} onclick={() => void flow.start()}>
+        <Button variant="primary" size="sm" busy={$view.busy} onclick={() => void flow.start()}>
           <Link2 size="1.5rem" strokeWidth={1.8} />
           {$view.busy ? msg('discord.generating') : msg('discord.linkButton')}
         </Button>
