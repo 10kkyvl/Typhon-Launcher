@@ -15,6 +15,7 @@
 
   const busy = $derived(Boolean(state?.running || state?.repairing));
   const verifyHeld = $derived(running ? msg('verify.gameRunningVerify') : msg('modals.actionRunning'));
+  const repairHeld = $derived(running ? msg('verify.gameRunningRepair') : msg('modals.actionRunning'));
   const unavailable = $derived(state?.method === 'unavailable');
   const checked = $derived(!unavailable && !busy && Boolean(state?.checkedAt));
   const pending = $derived(!unavailable && !busy && !state?.checkedAt);
@@ -118,7 +119,7 @@
         {msg('verify.verifyFiles')}
       </Button>
       {#if damaged && state?.repairable}
-        <Button variant="primary" disabled={busy || running} reason={verifyHeld} onclick={() => repair(gameId)}>
+        <Button variant="primary" disabled={busy || running} reason={repairHeld} onclick={() => repair(gameId)}>
           <Wrench size="1.5rem" strokeWidth={1.8} />
           {msg('verify.repair')}
         </Button>

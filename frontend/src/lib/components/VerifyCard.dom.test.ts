@@ -44,10 +44,10 @@ describe('VerifyCard held actions', () => {
     expect(verify).not.toHaveBeenCalled();
   });
 
-  it('holds Verify and Repair while the game runs, saying to close it', async () => {
+  it('holds Verify and Repair while the game runs, each saying to close it before its own action', async () => {
     renderDom(VerifyCard, { gameId: 'g', state: state(), running: true });
     await expectHeld(screen.getByRole('button', { name: msg('verify.verifyFiles') }), msg('verify.gameRunningVerify'));
-    await expectHeld(screen.getByRole('button', { name: msg('verify.repair') }), msg('verify.gameRunningVerify'));
+    await expectHeld(screen.getByRole('button', { name: msg('verify.repair') }), msg('verify.gameRunningRepair'));
     expect(verify).not.toHaveBeenCalled();
     expect(repair).not.toHaveBeenCalled();
   });
