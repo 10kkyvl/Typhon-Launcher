@@ -35,11 +35,21 @@ export async function isWindowFullSize(): Promise<boolean> {
 
 /**
  * The usable part of the window's own screen, without the taskbar or the Dock, in the same CSS px as
- * the minimum (Wails' Screen.WorkArea; PhysicalWorkArea is in device px). A browser preview has no
- * screen to ask.
+ * the minimum. A browser preview has no screen to ask.
+ *
+ * Wails v3.0.0 hands the window's screen on macOS straight from cScreenToScreen
+ * (screen_darwin.go:310-313), whose WorkArea is the point value times backingScaleFactor
+ * (screen_darwin.go:205-245): only the cached-screens path divides it back (applyDPIScaling). On
+ * Windows the window's screen is the cached one, WorkArea in DIP beside a larger PhysicalWorkArea
+ * (screen_windows.go:71-72, screenmanager.go:289-302). So a WorkArea as large as PhysicalWorkArea on a
+ * screen scaled above 1 is in device px, whatever the platform, and is divided here.
  */
 export async function windowWorkArea(): Promise<WorkArea | undefined> {
   if (!inWails) return undefined;
   const screen = await Window.GetScreen();
-  return { width: screen.WorkArea.Width, height: screen.WorkArea.Height };
+  const { WorkArea: area, PhysicalWorkArea: physical, ScaleFactor: factor } = screen;
+  const inDevicePx =
+    factor > 1 && physical !== undefined && area.Width === physical.Width && area.Height === physical.Height;
+  const divisor = inDevicePx ? factor : 1;
+  return { width: area.Width / divisor, height: area.Height / divisor };
 }
