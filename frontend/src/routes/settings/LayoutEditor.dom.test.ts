@@ -2,7 +2,8 @@ import { screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
 import { renderDom } from '../../lib/testing/dom';
-import { SEPARATOR } from '../../lib/theme/layout';
+import { description, tabbable } from '../../lib/testing/hints';
+import { MAX_SEPARATORS, SEPARATOR, SIDEBAR_ITEMS } from '../../lib/theme/layout';
 import LayoutEditor from './LayoutEditor.svelte';
 
 afterEach(() => {
@@ -81,7 +82,7 @@ describe('LayoutEditor: the row buttons', () => {
     const down = within(row).getByRole('button', { name: msg('settings.layoutMoveDown') });
     expect(up.classList.contains('icon-btn')).toBe(true);
     expect(down.classList.contains('icon-btn')).toBe(true);
-    expect((up as HTMLButtonElement).disabled).toBe(true);
+    expect(up.getAttribute('aria-disabled')).toBe('true');
 
     down.focus();
     await user.keyboard('{Enter}');
@@ -187,5 +188,51 @@ describe('LayoutEditor: the row buttons', () => {
     const eye = within(support).getByRole('button', { name: msg('settings.layoutHide') });
     expect(eye.classList.contains('icon-btn')).toBe(true);
     expect(eye.hasAttribute('aria-pressed')).toBe(false);
+  });
+});
+
+describe('LayoutEditor: a button that cannot act now', () => {
+  const held = (button: HTMLElement, reason: string) => {
+    expect(tabbable(button)).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(description(button)).toBe(reason);
+  };
+
+  it('holds the moves at the ends of a list, says why and moves nothing', async () => {
+    const { user } = renderDom(LayoutEditor, {});
+    const before = names();
+    const up = within(sidebarRows()[0]).getByRole('button', { name: msg('settings.layoutMoveUp') });
+    const down = within(sidebarRows().at(-1) as HTMLElement).getByRole('button', { name: msg('settings.layoutMoveDown') });
+    held(up, msg('settings.layoutAlreadyTop'));
+    held(down, msg('settings.layoutAlreadyBottom'));
+
+    for (const button of [up, down]) {
+      button.focus();
+      await user.keyboard('{Enter}');
+      await user.click(button);
+      expect(document.activeElement).toBe(button);
+    }
+
+    expect(names()).toEqual(before);
+  });
+
+  it('holds Reset while the layout is the standard one', () => {
+    renderDom(LayoutEditor, { layout: undefined });
+    held(screen.getByRole('button', { name: msg('settings.layoutReset') }), msg('settings.layoutResetNothing'));
+  });
+
+  it('holds adding a separator once the sidebar has as many as it may', async () => {
+    // Each separator between two items, so the sidebar keeps every one of them.
+    const order = SIDEBAR_ITEMS.flatMap((id, i) => (i > 0 && i <= MAX_SEPARATORS ? [SEPARATOR, id] : [id]));
+    const { user } = renderDom(LayoutEditor, { layout: { sidebar: { order } } });
+    const add = screen.getByRole('button', { name: msg('settings.layoutAddSeparator') });
+    const before = names();
+    held(add, msg('settings.layoutSeparatorLimit', { count: MAX_SEPARATORS }));
+
+    add.focus();
+    await user.keyboard('{Enter}');
+    await user.click(add);
+
+    expect(names()).toEqual(before);
   });
 });

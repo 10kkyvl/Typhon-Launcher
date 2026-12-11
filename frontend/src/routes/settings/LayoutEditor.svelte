@@ -5,7 +5,7 @@
   import IconButton from '../../lib/components/IconButton.svelte';
   import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
   import { msg } from '../../lib/i18n';
-  import { SEPARATOR, type ThemeLayout } from '../../lib/theme/layout';
+  import { MAX_SEPARATORS, SEPARATOR, type ThemeLayout } from '../../lib/theme/layout';
   import {
     addSeparator,
     canAddSeparator,
@@ -56,6 +56,9 @@
 
   let editor = $state<HTMLElement>();
 
+  // A move at the end of its list is held: still focusable, but not where focus should go next.
+  const canAct = (button: HTMLButtonElement) => !button.disabled && button.getAttribute('aria-disabled') !== 'true';
+
   // The moved row's node is moved or remade, and focus with it would fall to the page: it goes back to
   // the same action of that row, or to the opposite move where the row reached the end of its list. A
   // separator the move dropped (it ended the list or followed another) leaves no row: focus goes to
@@ -66,7 +69,7 @@
     const item = rows.find((el) => el.dataset.row === row) ?? (at === undefined ? undefined : rows[Math.min(at, rows.length - 1)]);
     const button = (name: string) => item?.querySelector<HTMLButtonElement>(`[data-action="${name}"]`);
     const wanted = button(action);
-    const target = wanted && !wanted.disabled ? wanted : button(action === 'up' ? 'down' : 'up');
+    const target = wanted && canAct(wanted) ? wanted : button(action === 'up' ? 'down' : 'up');
     target?.focus();
   }
 
@@ -89,7 +92,7 @@
     await tick();
     const rows = [...(editor?.querySelectorAll<HTMLElement>('[data-list="sidebar"] > [data-row]') ?? [])];
     const row = rows[index] ?? rows[index - 1];
-    const action = row ? [...row.querySelectorAll<HTMLButtonElement>('button')].find((button) => !button.disabled) : undefined;
+    const action = row ? [...row.querySelectorAll<HTMLButtonElement>('button')].find(canAct) : undefined;
     (action ?? editor?.querySelector<HTMLButtonElement>('[data-action="add-separator"]'))?.focus();
   }
 
@@ -203,6 +206,7 @@
               label={msg('settings.layoutMoveUp')}
               data-action="up"
               disabled={index === 0}
+              reason={index === 0 ? msg('settings.layoutAlreadyTop') : ''}
               onclick={() => stepRow(key, index, -1)}
             >
               <ChevronUp size={14} />
@@ -212,6 +216,7 @@
               label={msg('settings.layoutMoveDown')}
               data-action="down"
               disabled={index === list.length - 1}
+              reason={index === list.length - 1 ? msg('settings.layoutAlreadyBottom') : ''}
               onclick={() => stepRow(key, index, 1)}
             >
               <ChevronDown size={14} />
@@ -250,7 +255,7 @@
 <div class="layout-editor" bind:this={editor}>
   <div class="head">
     <span class="row-label">{msg('settings.layoutTitle')}</span>
-    <Button size="sm" variant="secondary" disabled={layout === undefined} onclick={resetLayout}>
+    <Button size="sm" variant="secondary" disabled={layout === undefined} reason={layout === undefined ? msg('settings.layoutResetNothing') : ''} onclick={resetLayout}>
       {msg('settings.layoutReset')}
     </Button>
   </div>
@@ -266,7 +271,10 @@
       />
       {@render rows('sidebar', '')}
       <div>
-        <Button size="sm" variant="secondary" data-action="add-separator" disabled={!canAddSeparator(st)} onclick={() => apply(addSeparator(st))}>
+        <Button size="sm" variant="secondary" data-action="add-separator"
+          disabled={!canAddSeparator(st)}
+          reason={canAddSeparator(st) ? '' : msg('settings.layoutSeparatorLimit', { count: MAX_SEPARATORS })}
+          onclick={() => apply(addSeparator(st))}>
           <Plus size={14} />{msg('settings.layoutAddSeparator')}
         </Button>
       </div>
