@@ -354,12 +354,14 @@
   }
 
   /* Under 750 px of height the square (37rem, the body's width) is taller than the dialog's body can
-     show (34.6rem at 600 px): it takes the height the window leaves, so the whole circle, the zoom row
-     and the hint show together. 28.8rem is the dialog's head, footer and body padding (17.4) and the
-     zoom row, the two-line hint and their gaps (11.4): shellFloor.test.ts. */
+     show (34.6rem at 600 px): it takes the height the dialog box leaves, so the whole circle, the zoom
+     row and the hint show together. The box is the one the step asks (the window less the title bar,
+     less the room a toast asks for); the panel is at most that less an edge on each side. 28.8rem is
+     the dialog's head, footer and body padding (17.4) and the zoom row, the two-line hint and their
+     gaps (11.4): shellFloor.test.ts. */
   @container dialog (height < 71rem) {
     .stage {
-      width: min(100%, calc(100vh - var(--titlebar-h) - 2 * var(--dialog-edge) - 28.8rem));
+      width: min(100%, calc(100cqh - 2 * var(--dialog-edge) - 28.8rem));
     }
   }
 </style>

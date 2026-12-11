@@ -343,11 +343,16 @@ describe('a dialog in a short window', () => {
     // The tallest window the step applies to with no toast asking for room, in px at the default scale:
     // the overlay's edge plus the title bar above it, less a pixel.
     const edgeWindow = () => (Number(SHORT_QUERY.exec(step?.query ?? '')?.[1]) + len('var(--titlebar-h)')) * 10 - 1;
-    const side = (height: number) => {
+    // The square is sized from the box its step asks: the overlay's content box, the window less the title
+    // bar while no toast asks for room (padding-bottom is then 0), less the room a toast takes when one does.
+    const side = (height: number, toastRoom = 0) => {
       const value = declared(body(short(), '.stage'), 'width');
       const capped = /^min\(100%, (calc\(.+\))\)$/.exec(value)?.[1];
       expect(capped, value).toBeTypeOf('string');
-      return Math.min(width, size((capped as string).replace('100vh', `${height / 10}rem`)));
+      expect(capped, 'sized from the dialog container, not the viewport').not.toContain('vh');
+      const edge = size('var(--dialog-edge)');
+      const box = height / 10 - len('var(--titlebar-h)') - Math.max(0, toastRoom - edge);
+      return Math.min(width, size((capped as string).replace('100cqh', `${box}rem`)));
     };
 
     it(`is a square wider than the body can show at ${FLOOR.height} px`, () => {
@@ -360,6 +365,17 @@ describe('a dialog in a short window', () => {
     it(`under 750 px of height shrinks so that the square, the zoom row and the hint show whole, at ${FLOOR.height} px and at the step’s edge`, () => {
       for (const height of [FLOOR.height, edgeWindow()]) expect(side(height) + under, `${height} px`).toBeLessThanOrEqual(inside(height) + 1e-9);
       expect(side(FLOOR.height) * 10).toBeGreaterThanOrEqual(190);
+    });
+
+    it('with no toast is the size it had when it was sized from the viewport: 192 px at 600 px, 341 px at 749 px', () => {
+      expect(side(FLOOR.height) * 10).toBeCloseTo(192, 5);
+      expect(side(edgeWindow()) * 10).toBeCloseTo(341, 5);
+    });
+
+    it('shrinks with the dialog while a toast asks for room, so the square, the zoom row and the hint still show whole', () => {
+      const room = 12;
+      expect(side(FLOOR.height, room)).toBeCloseTo(side(FLOOR.height) - (room - size('var(--dialog-edge)')), 5);
+      expect(side(FLOOR.height, room) + under).toBeLessThanOrEqual(inside(FLOOR.height) - (room - size('var(--dialog-edge)')) + 1e-9);
     });
 
     it('the step sits under the old floor (750 px at the default scale, 75rem at any), on the overlay’s height, and changes only the square’s width', () => {
