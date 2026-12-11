@@ -11,7 +11,7 @@
   import LanSettingsRow from './LanSettingsRow.svelte';
   import LibraryCard from './LibraryCard.svelte';
   import { msg } from '../../lib/i18n';
-  import { actionErrorText } from '../../lib/library/errors';
+  import { actionErrorText, sentence } from '../../lib/library/errors';
   import { SCREENSHOT_HOTKEYS } from '../../lib/services/screenshots';
   import { OVERLAY_HOTKEYS } from '../../lib/services/overlay';
   import type { GameMode, Settings } from '../../lib/services/settings';
@@ -73,7 +73,7 @@
     if (!page.overlayInfo) return '';
     if (!page.overlayInfo.supported) return msg('settings.overlayStatusUnsupported');
     // Status.Error comes from registering the hotkeys at startup, not from an apply: the reason alone.
-    if (page.overlayInfo.error) return overlayReason(page.overlayInfo.error) || msg('settings.overlaySaveErrorPlain');
+    if (page.overlayInfo.error) return sentence(overlayReason(page.overlayInfo.error)) || msg('settings.overlaySaveErrorPlain');
     if (page.overlayInfo.enabled) return msg('settings.overlayStatusOn', { hotkey: page.overlayInfo.hotkey });
     return msg('settings.overlayStatusOff');
   });

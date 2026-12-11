@@ -424,15 +424,18 @@ describe('the general tab: the overlay status', () => {
 
   // Status.Error comes from registering the hotkeys at startup (the overlay's and the screenshot's),
   // not from an apply: the row says the reason alone, under its own label.
-  it('says a coded status error alone, not as a setting that failed to apply', async () => {
+  it.each(['ru', 'en'] as const)('%s: says a coded status error alone, as a sentence, not as a setting that failed to apply', async (lang) => {
     vi.mocked(overlayStatus).mockResolvedValue({
       supported: true,
       enabled: true,
       hotkey: 'Alt+`',
       error: 'typhon:overlay.hotkey_unavailable: register Alt+`: taken',
     });
-    open();
-    await waitFor(() => expect(region().textContent?.trim()).toBe(msg('overlay.hotkey_unavailable')));
+    open({ language: lang });
+    // Go's words for a code are a clause: alone in the row they open a sentence.
+    const words = msg('overlay.hotkey_unavailable');
+    await waitFor(() => expect(region().textContent?.trim()).toBe(words.charAt(0).toLocaleUpperCase() + words.slice(1)));
+    expect(region().textContent?.trim()).toMatch(/^\p{Lu}/u);
     expect(region().textContent).not.toContain(msg('settings.overlaySaveErrorPlain'));
   });
 
