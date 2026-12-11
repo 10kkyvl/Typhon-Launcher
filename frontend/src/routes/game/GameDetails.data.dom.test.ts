@@ -38,6 +38,7 @@ import { settings } from '../../lib/stores/settings';
 import { sources } from '../../lib/stores/sources';
 import { toasts } from '../../lib/stores/toasts';
 import { renderDom } from '../../lib/testing/dom';
+import { description, tabbable } from '../../lib/testing/hints';
 import GameRouteHarness from '../../lib/testing/GameRouteHarness.svelte';
 import GameDetails from './GameDetails.svelte';
 
@@ -528,6 +529,13 @@ describe('GameDetails: the image of an emulated game', () => {
     expect(pick.getAttribute('aria-busy')).toBe('true');
     expect(pick.hasAttribute('disabled')).toBe(false);
     expect(document.activeElement).toBe(pick);
+    const find = screen.getByRole('button', { name: msg('emul.coverFind') });
+    expect(tabbable(find)).toBe(true);
+    expect(find.getAttribute('aria-disabled')).toBe('true');
+    expect(description(find)).toBe(msg('modals.actionRunning'));
+    await user.click(find);
+    expect(findEmulatedCover).not.toHaveBeenCalled();
+    pick.focus();
     picked.resolve('');
     await vi.waitFor(() => expect(pick.getAttribute('aria-busy')).toBeNull());
     expect(document.activeElement).toBe(pick);
@@ -567,6 +575,13 @@ describe('GameDetails: the image of an emulated game', () => {
     expect(find.getAttribute('aria-busy')).toBe('true');
     expect(find.hasAttribute('disabled')).toBe(false);
     expect(document.activeElement).toBe(find);
+    const pick = screen.getByRole('button', { name: msg('emul.pickImage') });
+    expect(tabbable(pick)).toBe(true);
+    expect(pick.getAttribute('aria-disabled')).toBe('true');
+    expect(description(pick)).toBe(msg('modals.actionRunning'));
+    await user.click(pick);
+    expect(selectImageFile).not.toHaveBeenCalled();
+    find.focus();
     search.resolve(image);
     await vi.waitFor(() => expect(find.getAttribute('aria-busy')).toBeNull());
     expect(document.activeElement).toBe(find);

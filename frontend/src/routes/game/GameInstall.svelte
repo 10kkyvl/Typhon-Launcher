@@ -60,7 +60,7 @@
     ]);
   });
 
-  // The pressed one of the two image actions is busy and keeps the focus; the other waits, disabled.
+  // The pressed one of the two image actions is busy and keeps the focus; the other waits, held.
   // A picked image takes Pick image away: the focus it held goes on to Find cover.
   let pressed = $state<'pick' | 'cover' | null>(null);
   const imageAction = $derived(data.imageBusy ? pressed : null);
@@ -121,10 +121,10 @@
   {#if emulated}
     <div class="redist-row">
       {#if imageMissing}
-        <Button size="sm" busy={imageAction === 'pick'} disabled={imageAction === 'cover'} onclick={pickImage}>{msg('emul.pickImage')}</Button>
+        <Button size="sm" busy={imageAction === 'pick'} disabled={imageAction === 'cover'} reason={imageAction === 'cover' ? msg('modals.actionRunning') : ''} onclick={pickImage}>{msg('emul.pickImage')}</Button>
       {/if}
       <span class="cover" bind:this={coverSlot}>
-        <Button size="sm" busy={imageAction === 'cover'} disabled={imageAction === 'pick'} onclick={findCover}>{msg('emul.coverFind')}</Button>
+        <Button size="sm" busy={imageAction === 'cover'} disabled={imageAction === 'pick'} reason={imageAction === 'pick' ? msg('modals.actionRunning') : ''} onclick={findCover}>{msg('emul.coverFind')}</Button>
       </span>
     </div>
   {:else}

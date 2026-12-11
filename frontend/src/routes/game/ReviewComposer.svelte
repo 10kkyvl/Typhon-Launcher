@@ -81,6 +81,14 @@
   const disabledPublish = $derived(
     recommended === null || !limits || runeCount < limits.minBodyRunes || runeCount > limits.maxBodyRunes,
   );
+  // Until the limits are read there is nothing to say yet: Publish waits, natively disabled.
+  const publishReason = $derived.by(() => {
+    if (!limits) return '';
+    if (recommended === null) return msg('reviews.composerChooseFirst');
+    if (runeCount < limits.minBodyRunes) return msg('reviews.errorTooShort', { min: limits.minBodyRunes });
+    if (runeCount > limits.maxBodyRunes) return msg('reviews.errorTooLong', { max: limits.maxBodyRunes });
+    return '';
+  });
 
   let loadToken = 0;
 
@@ -278,9 +286,9 @@
 
         <div class="actions">
           {#if isEdit}
-            <Button variant="ghost" disabled={saving} onclick={cancelEdit}>{msg('reviews.composerCancel')}</Button>
+            <Button variant="ghost" disabled={saving} reason={saving ? msg('modals.actionRunning') : ''} onclick={cancelEdit}>{msg('reviews.composerCancel')}</Button>
           {/if}
-          <Button variant="primary" disabled={disabledPublish} busy={saving} onclick={submit}>
+          <Button variant="primary" disabled={disabledPublish} reason={publishReason} busy={saving} onclick={submit}>
             {#if isEdit}
               {saving ? msg('reviews.composerSaving') : msg('reviews.composerSave')}
             {:else}

@@ -7,7 +7,7 @@ import { mine, remove, save } from '../../lib/services/reviews';
 import { toasts } from '../../lib/stores/toasts';
 import { authState } from '../../lib/stores/user';
 import { user } from '../../lib/testing/dom';
-import { description } from '../../lib/testing/hints';
+import { description, tabbable } from '../../lib/testing/hints';
 import ReviewComposer from './ReviewComposer.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).wailsRuntime());
@@ -244,6 +244,54 @@ describe('publishing a review', () => {
     published();
     const heading = await screen.findByRole('heading', { name: msg('reviews.composerMineTitle') });
     await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+});
+
+describe('Publish and Cancel that cannot act now', () => {
+  const held = (control: HTMLElement) => ({
+    tabbable: tabbable(control),
+    refused: control.getAttribute('aria-disabled'),
+    why: description(control),
+  });
+
+  it('Publish stays reachable and says what is missing: the verdict, then enough text, then less', async () => {
+    vi.mocked(mine).mockResolvedValueOnce(mineOf({ review: null, eligibility: { canPost: true } }));
+    render(ReviewComposer, { target: app, props: { canonicalGameId: 'g1' } });
+    const keys = user();
+    await screen.findByRole('radio', { name: msg('reviews.composerRecommend') });
+    const publish = screen.getByRole('button', { name: msg('reviews.composerPublish') });
+
+    expect(held(publish)).toEqual({ tabbable: true, refused: 'true', why: msg('reviews.composerChooseFirst') });
+    await keys.click(publish);
+    await keys.click(screen.getByRole('radio', { name: msg('reviews.composerRecommend') }));
+    await keys.type(screen.getByRole('textbox'), 'Short');
+    expect(held(publish)).toEqual({ tabbable: true, refused: 'true', why: msg('reviews.errorTooShort', { min: 10 }) });
+    publish.focus();
+    await keys.keyboard('{Enter}');
+    await keys.type(screen.getByRole('textbox'), 'x'.repeat(2000));
+    expect(held(publish)).toEqual({ tabbable: true, refused: 'true', why: msg('reviews.errorTooLong', { max: 2000 }) });
+    await keys.click(publish);
+
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('Cancel of an edit is held, saying why, while the edit is saved', async () => {
+    let saved!: () => void;
+    const original = { recommended: true, body: 'Great game, I liked it a lot.', hidden: false };
+    vi.mocked(mine).mockResolvedValue(mineOf({ review: original, eligibility: { canPost: true } }));
+    vi.mocked(save).mockReturnValueOnce(new Promise((resolve) => (saved = () => resolve(undefined as never))));
+    render(ReviewComposer, { target: app, props: { canonicalGameId: 'g1' } });
+    const keys = user();
+    await keys.click(await screen.findByRole('button', { name: msg('reviews.composerEdit') }));
+    await keys.click(screen.getByRole('button', { name: msg('reviews.composerSave') }));
+    const cancel = screen.getByRole('button', { name: msg('reviews.composerCancel') });
+
+    expect(held(cancel)).toEqual({ tabbable: true, refused: 'true', why: msg('modals.actionRunning') });
+    await keys.click(cancel);
+    expect(screen.getByRole('textbox')).toBeTruthy();
+
+    saved();
+    await screen.findByRole('heading', { name: msg('reviews.composerMineTitle') });
   });
 });
 
