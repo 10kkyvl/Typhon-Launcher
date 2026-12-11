@@ -130,7 +130,7 @@
                 </span>
               </div>
               {#if !folder.primary}
-                <Button size="sm" disabled={removing === folder.path} onclick={() => askRemove(folder.path)}>
+                <Button size="sm" busy={removing === folder.path} onclick={() => askRemove(folder.path)}>
                   {msg('settings.libraryFolderRemove')}
                 </Button>
               {/if}

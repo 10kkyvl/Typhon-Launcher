@@ -257,6 +257,41 @@ describe('the library rows: focus', () => {
     expect([move.disabled, move.getAttribute('aria-busy'), document.activeElement === move]).toEqual([false, 'true', true]);
   });
 
+  it("keeps a folder's Remove on screen and busy while that folder is removed", async () => {
+    const removed = deferred<SettingsData>();
+    vi.mocked(removeLibraryFolder).mockReturnValueOnce(removed.promise);
+    const { user } = renderDom(LibraryFoldersRow, {});
+    await screen.findByText('/extra');
+    const remove = within(screen.getByText('/extra').closest('li') as HTMLElement).getByRole('button', { name: msg('settings.libraryFolderRemove') }) as HTMLButtonElement;
+    await user.click(remove);
+    const dialog = await screen.findByRole('dialog', { name: msg('settings.libraryFolderRemoveTitle') });
+    await user.click(within(dialog).getByRole('button', { name: msg('settings.libraryFolderRemove') }));
+
+    await waitFor(() => expect(removeLibraryFolder).toHaveBeenCalledOnce());
+    expect([remove.disabled, remove.getAttribute('aria-busy')]).toEqual([false, 'true']);
+    removed.resolve(SETTINGS);
+    await waitFor(() => expect(remove.hasAttribute('aria-busy')).toBe(false));
+  });
+
+  it('keeps Cancel move in focus and busy while the move is cancelled, and cancels once', async () => {
+    moves.set([JOB]);
+    const cancelled = deferred<void>();
+    vi.mocked(cancelMove).mockReturnValueOnce(cancelled.promise);
+    const { user } = renderDom(LibraryLocationRow, {});
+    const cancel = screen.getByRole('button', { name: msg('settings.generalLibraryMoveCancelButton') }) as HTMLButtonElement;
+    cancel.focus();
+
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+    await user.click(cancel);
+
+    expect(cancel.textContent?.trim()).toBe(msg('settings.generalLibraryMoveCancellingEllipsis'));
+    expect([cancel.disabled, cancel.getAttribute('aria-busy'), document.activeElement === cancel]).toEqual([false, 'true', true]);
+    expect(cancelMove).toHaveBeenCalledOnce();
+    cancelled.resolve();
+    await waitFor(() => expect(cancel.hasAttribute('aria-busy')).toBe(false));
+  });
+
   async function removeThrough(path: string, left: LibraryFolder[]) {
     vi.mocked(removeLibraryFolder).mockResolvedValueOnce({ ...SETTINGS, extraLibraryPaths: left.filter((f) => !f.primary).map((f) => f.path) } as SettingsData);
     const { user } = renderDom(LibraryFoldersRow, {});

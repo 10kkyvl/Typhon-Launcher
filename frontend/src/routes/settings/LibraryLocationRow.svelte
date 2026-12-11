@@ -78,7 +78,7 @@
           <span>{progressLine(job)}</span>
           <span>{msg('settings.generalLibraryMoveCancelHint')}</span>
         </div>
-        <Button size="sm" variant="danger" disabled={cancelling} onclick={cancel}>
+        <Button size="sm" variant="danger" busy={cancelling} onclick={cancel}>
           {cancelling ? msg('settings.generalLibraryMoveCancellingEllipsis') : msg('settings.generalLibraryMoveCancelButton')}
         </Button>
       </div>

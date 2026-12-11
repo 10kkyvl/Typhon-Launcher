@@ -38,8 +38,7 @@ const PINNED: Record<string, Pin> = {
   'routes/settings/DownloadsTab.svelte': { count: 1, why: PART_B_C },
   'routes/settings/GeneralTab.svelte': { count: 2, why: PART_B_C },
   'routes/settings/LibraryCard.svelte': { count: 1, why: PART_B_C },
-  'routes/settings/LibraryFoldersRow.svelte': { count: 1, why: PART_B_C },
-  'routes/settings/LibraryLocationRow.svelte': { count: 2, why: PART_B_C },
+  'routes/settings/LibraryLocationRow.svelte': { count: 1, why: PART_B_C },
 };
 
 const OFF_PATH = (path: string) => path.startsWith('lib/bigpicture/') || path.startsWith('lib/testing/') || path.startsWith('routes/showcase/');
