@@ -9,7 +9,7 @@ import { toasts } from '../../lib/stores/toasts';
 import { authState } from '../../lib/stores/user';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
 import { renderDom } from '../../lib/testing/dom';
-import { description } from '../../lib/testing/hints';
+import { description, tabbable } from '../../lib/testing/hints';
 import { emitUpload, held, LIMITS, ticket, words } from '../../lib/testing/supportTesting';
 import NewTicket from './NewTicket.svelte';
 
@@ -401,6 +401,34 @@ describe('NewTicket: sending', () => {
     sent.reject(new AccountError('network_error'));
     await vi.waitFor(() => expect(bodyField().readOnly).toBe(false));
     expect(document.activeElement).toBe(bodyField());
+  });
+
+  it('holds Cancel, the topic, the game and the logs switch with a reason while the answer is on its way', async () => {
+    const sent = held<ReturnType<typeof ticket>>();
+    vi.mocked(createTicket).mockReturnValue(sent.promise);
+    const { user } = await filled();
+
+    await user.click(submit());
+    await vi.waitFor(() => expect(createTicket).toHaveBeenCalledTimes(1));
+
+    const controls = [
+      screen.getByRole('button', { name: msg('common.cancel') }),
+      screen.getByRole('combobox', { name: msg('tickets.topicLabel') }),
+      screen.getByRole('button', { name: msg('tickets.gameChoose') }),
+      logsSwitch(),
+    ];
+    for (const control of controls) {
+      expect(tabbable(control)).toBe(true);
+      expect(control.getAttribute('aria-disabled')).toBe('true');
+      expect(description(control)).toContain(msg('modals.actionRunning'));
+      await user.click(control);
+    }
+    expect(get(route)).toMatchObject({ name: 'support', params: { view: 'new' } });
+    expect(logsSwitch().getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('button', { name: msg('tickets.gameChoose') })).toBeTruthy();
+    sent.reject(new AccountError('network_error'));
+    await vi.waitFor(() => expect(submit().getAttribute('aria-busy')).toBeNull());
   });
 
   it('keeps a plain Enter in the text a new line', async () => {

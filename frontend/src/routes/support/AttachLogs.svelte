@@ -5,10 +5,13 @@
   let {
     checked = $bindable(false),
     disabled = false,
+    reason,
     onchange,
   }: {
     checked?: boolean;
     disabled?: boolean;
+    /** Why the switch is disabled, as on Toggle: with one it stays reachable and says it. */
+    reason?: string;
     onchange?: (checked: boolean) => void;
   } = $props();
 
@@ -19,6 +22,7 @@
   <Toggle
     {checked}
     {disabled}
+    {reason}
     labelledby="{uid}-label"
     describedby="{uid}-hint"
     onchange={(next) => {

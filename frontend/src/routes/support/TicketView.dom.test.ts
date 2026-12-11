@@ -11,7 +11,7 @@ import { authState } from '../../lib/stores/user';
 import { clockTime, longDate, shortDate } from '../../lib/utils/format';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
 import { renderDom } from '../../lib/testing/dom';
-import { description } from '../../lib/testing/hints';
+import { description, tabbable } from '../../lib/testing/hints';
 import { emitUpload, held, LIMITS, message, thread, ticket, words } from '../../lib/testing/supportTesting';
 import TicketView from './TicketView.svelte';
 
@@ -262,10 +262,14 @@ describe('TicketView: the reply is the base multi-line field', () => {
     // A click in the macOS WebKit view does not focus the button it presses.
     await fireEvent.click(replyButton());
     await vi.waitFor(() => expect(replyTicket).toHaveBeenCalledTimes(1));
-    expect({ held: (logs as HTMLButtonElement).disabled, focus: document.activeElement?.textContent?.trim() }).toEqual({
-      held: true,
+    expect({ held: logs.getAttribute('aria-disabled'), focus: document.activeElement?.textContent?.trim() }).toEqual({
+      held: 'true',
       focus: msg('tickets.replySending'),
     });
+    expect(tabbable(logs)).toBe(true);
+    expect(description(logs)).toContain(msg('modals.actionRunning'));
+    await user.click(logs);
+    expect(logs.getAttribute('aria-checked')).toBe('false');
     answer.resolve(message(4, 'user', 'Still closes.', '2026-11-02T09:00:00Z'));
     await vi.waitFor(() => expect(replyBox().value).toBe(''));
   });

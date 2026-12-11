@@ -282,8 +282,8 @@
       await focusInvalid();
       return;
     }
-    // Every control but Send is held while the request is on its way. One that has focus (a click on Send
-    // in the macOS WebKit view takes none) would drop it to the page as it turns disabled: Send keeps it.
+    // Every control but Send is held while the request is on its way. Focus on one of them (a click on
+    // Send in the macOS WebKit view takes none) goes to Send, which is busy and says it is sending.
     const focused = document.activeElement;
     const send = document.getElementById(`${uid}-send`);
     if (focused instanceof HTMLButtonElement && focused !== send && form?.contains(focused) && send) focusQuietly(send);
@@ -342,7 +342,7 @@
   <div class="form" bind:this={form}>
     {#each offers as offer (offer.id)}
       {#snippet restoreOffer()}
-        <Button size="sm" aria-describedby="{uid}-offer-{offer.id}" disabled={sending} onclick={() => restore(offer.id)}>{msg('tickets.draftRestore')}</Button>
+        <Button size="sm" aria-describedby="{uid}-offer-{offer.id}" disabled={sending} reason={sending ? msg('modals.actionRunning') : ''} onclick={() => restore(offer.id)}>{msg('tickets.draftRestore')}</Button>
       {/snippet}
       <Notice tone="info" announce={!quietOffers.includes(offer.id)} action={restoreOffer}>
         <span id="{uid}-offer-{offer.id}">
@@ -354,7 +354,7 @@
 
     <div class="field">
       <span class="label" id="{uid}-topic-label">{msg('tickets.topicLabel')}</span>
-      <Select options={topics} value={topic} width="100%" labelledby="{uid}-topic-label" disabled={sending} onchange={changeTopic} />
+      <Select options={topics} value={topic} width="100%" labelledby="{uid}-topic-label" disabled={sending} reason={sending ? msg('modals.actionRunning') : ''} onchange={changeTopic} />
     </div>
 
     <div class="field">
@@ -362,7 +362,7 @@
       {#if game}
         <div class="chosen">
           <span class="chosen-title" dir="auto">{game.title}</span>
-          <IconButton size="sm" label={msg('tickets.gameClear')} disabled={sending} onclick={clearGame}>
+          <IconButton size="sm" label={msg('tickets.gameClear')} disabled={sending} reason={sending ? msg('modals.actionRunning') : ''} onclick={clearGame}>
             <X size="1.5rem" strokeWidth={1.8} />
           </IconButton>
         </div>
@@ -370,7 +370,7 @@
         <p class="hint">{msg('tickets.gameNone')}</p>
       {/if}
       <div class="picker-toggle">
-        <Button id="{uid}-game-choose" size="sm" disabled={sending} onclick={() => (pickerOpen = !pickerOpen)}>
+        <Button id="{uid}-game-choose" size="sm" disabled={sending} reason={sending ? msg('modals.actionRunning') : ''} onclick={() => (pickerOpen = !pickerOpen)}>
           {pickerOpen ? msg('tickets.gameCollapse') : msg('tickets.gameChoose')}
         </Button>
       </div>
@@ -414,6 +414,7 @@
     <AttachLogs
       bind:checked={attachLogs}
       disabled={sending}
+      reason={sending ? msg('modals.actionRunning') : ''}
       onchange={setLogs}
     />
 
@@ -435,7 +436,7 @@
     {/if}
 
     <div class="actions">
-      <Button disabled={sending} onclick={cancel}>{msg('common.cancel')}</Button>
+      <Button disabled={sending} reason={sending ? msg('modals.actionRunning') : ''} onclick={cancel}>{msg('common.cancel')}</Button>
       <Button id="{uid}-send" variant="primary" busy={sending} onclick={submit}>
         {sending ? msg('tickets.submitting') : msg('tickets.submit')}
       </Button>

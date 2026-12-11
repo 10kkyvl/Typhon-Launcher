@@ -193,7 +193,7 @@
     // Focus in the reply form at the press (the box or Reply) goes to the cleared box once it is sent.
     const fromForm = Boolean(replyBox?.contains(document.activeElement));
     // The logs switch is held while the reply is on its way. Focus on it (a click on Reply in the macOS
-    // WebKit view takes none) would drop to the page as it turns disabled: Reply keeps it.
+    // WebKit view takes none) goes to Reply, which is busy and says the reply is on its way.
     const focused = document.activeElement;
     const send = document.getElementById(`${uid}-send`);
     if (focused instanceof HTMLButtonElement && focused !== send && replyBox?.contains(focused) && send) focusQuietly(send);
@@ -368,7 +368,7 @@
         onkeydown={sendOnShortcut}
       />
 
-      <AttachLogs bind:checked={attachLogs} disabled={sending} />
+      <AttachLogs bind:checked={attachLogs} disabled={sending} reason={sending ? msg('modals.actionRunning') : ''} />
 
       {#if replyFailure}
         <Notice tone="danger" compact action={replySignedOut ? signIn : undefined}>{replyFailure}</Notice>

@@ -643,7 +643,7 @@ describe('a new request on its way', () => {
     const meanwhile = {
       said: said(),
       offered: offer() !== null,
-      restoreHeld: (screen.getByRole('button', { name: msg('tickets.draftRestore') }) as HTMLButtonElement).disabled,
+      restoreHeld: screen.getByRole('button', { name: msg('tickets.draftRestore') }).getAttribute('aria-disabled') === 'true',
       subject: subjectField().value,
     };
     second.resolve(ticket(24, 'Another matter'));
@@ -770,7 +770,7 @@ describe('a new request on its way', () => {
 
   it('takes no topic meanwhile, so nothing puts its text back in the draft and it is not created twice', async () => {
     const { first, user } = await requestOnItsWay();
-    const held = (topicBox() as HTMLButtonElement).disabled;
+    const held = topicBox().getAttribute('aria-disabled') === 'true';
     await user.click(topicBox());
     const other = screen.queryByRole('option', { name: msg('tickets.topicOther') });
     if (other) await user.click(other);
@@ -813,7 +813,7 @@ describe('a new request on its way', () => {
     await fireEvent.click(screen.getByRole('button', { name: msg('tickets.submit') }));
     await vi.waitFor(() => expect(createTicket).toHaveBeenCalledTimes(1));
     await settled();
-    expect({ held: (topicBox() as HTMLButtonElement).disabled, focus: document.activeElement?.textContent?.trim() }).toEqual({
+    expect({ held: topicBox().getAttribute('aria-disabled') === 'true', focus: document.activeElement?.textContent?.trim() }).toEqual({
       held: true,
       focus: msg('tickets.submitting'),
     });
