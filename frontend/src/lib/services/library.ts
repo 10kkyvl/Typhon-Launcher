@@ -307,10 +307,13 @@ async function launchAfterEmulator(id: string, first: unknown, answered: Answere
   return await relaunch(id, new Set([...answered, 'emulator']));
 }
 
-// The player may check again as often as they like: each try only reads the
-// folder, and closing the prompt gives the launch up. The prompt stays on
-// screen while a check runs and says a BIOS still missing in place; it closes
-// before any other answer (a start, the next question, an error) is shown.
+// The player may check again as often as they like: each try is the whole
+// launch again, which goes on past the BIOS check (emulator, packages,
+// CrossOver) and has no cancel. Closing the prompt before a check gives the
+// launch up; closing it while a check runs only lets the player go, and a
+// "still missing" from that check asks again in a new prompt. An open prompt
+// says a BIOS still missing in place and closes before any other answer (a
+// start, the next question, an error) is shown.
 async function launchAfterBios(id: string, first: unknown, answered: Answered): Promise<boolean> {
   const platform = emulationPlatform((await getGames()).find((game) => game.id === id));
   if (!platform) throw first;

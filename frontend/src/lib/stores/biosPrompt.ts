@@ -1,20 +1,22 @@
 import { writable } from 'svelte/store';
 
 // BiosPrompt asks the player to put a BIOS dump in place. settle(true) means
-// "check again", settle(false) gives the launch up.
+// "check again", settle(false) gives the launch up; while a check runs it only
+// closes the prompt.
 export interface BiosPrompt {
   /** The same for one question and every check made from it; a new launch's question has another. */
   id: number;
   platform: string;
   stillMissing: boolean;
-  /** "Check again" was pressed: the launch is tried again and the prompt stays, deaf, until it answers. */
+  /** "Check again" was pressed: the launch is tried again and the prompt stays, busy, until it answers or is closed. */
   checking: boolean;
   settle: (retry: boolean) => void;
 }
 
 /**
  * The player pressed "Check again": the prompt stays on screen while the launch is tried again.
- * `done` closes it; asking again with this check (`askForBios(…, check)`) answers in the same prompt.
+ * `done` closes it; asking again with this check (`askForBios(…, check)`) answers in the same prompt,
+ * or in a new one when the player closed it meanwhile.
  */
 export interface BiosCheck {
   done: () => void;
@@ -57,7 +59,15 @@ export function askForBios(platform: string, stillMissing: boolean, check?: Bios
           resolve(null);
           return;
         }
-        biosPrompt.set({ ...view, checking: true, settle: () => {} });
+        // The launch goes on past the BIOS check and has no cancel: closing only lets the player go.
+        // A later "still missing" finds this question closed and is asked in a new prompt.
+        biosPrompt.set({
+          ...view,
+          checking: true,
+          settle(again) {
+            if (!again) close();
+          },
+        });
         const next: BiosCheck = { done: close };
         checks.set(next, question);
         resolve(next);

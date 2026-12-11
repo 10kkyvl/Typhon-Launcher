@@ -101,6 +101,53 @@ describe('a launch retried after a question', () => {
     expect(play).toHaveBeenCalledTimes(1);
   });
 
+  describe('the BIOS prompt closed while its check runs', () => {
+    function held() {
+      let settle!: { resolve: () => void; reject: (err: unknown) => void };
+      const promise = new Promise<void>((resolve, reject) => {
+        settle = { resolve, reject };
+      });
+      return { promise, ...settle };
+    }
+
+    async function closedWhileChecking() {
+      const check = held();
+      play.mockRejectedValueOnce(fails('emulators.bios_missing')).mockReturnValueOnce(check.promise);
+      const launched = launchGame('ps2');
+      const first = await shown(biosPrompt);
+      first.settle(true);
+      await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+      get(biosPrompt)!.settle(false);
+      expect(get(biosPrompt)).toBeNull();
+      return { check, launched, first };
+    }
+
+    it('lets the launch go on and asks again when it answers "still missing"', async () => {
+      const { check, launched, first } = await closedWhileChecking();
+
+      check.reject(fails('emulators.bios_missing'));
+
+      const again = await shown(biosPrompt);
+      expect(again.id).not.toBe(first.id);
+      expect(again.stillMissing).toBe(true);
+      expect(again.checking).toBe(false);
+      expect(play).toHaveBeenCalledTimes(2);
+      again.settle(false);
+      await expect(launched).resolves.toBe(false);
+      expect(play).toHaveBeenCalledTimes(2);
+    });
+
+    it('opens nothing when the launch then starts', async () => {
+      const { check, launched } = await closedWhileChecking();
+
+      check.resolve();
+
+      await expect(launched).resolves.toBe(true);
+      expect(get(biosPrompt)).toBeNull();
+      expect(play).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('shows any other failure of the retry as it is', async () => {
     const failure = fails('library.launch_failed');
     play.mockRejectedValueOnce(fails('emulators.bios_missing')).mockRejectedValueOnce(failure);

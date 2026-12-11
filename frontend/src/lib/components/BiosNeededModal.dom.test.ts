@@ -231,12 +231,6 @@ describe('BiosNeededModal: Check again', () => {
     expect(retry.getAttribute('aria-busy')).toBe('true');
     expect(document.activeElement).toBe(retry);
     expect(play).toHaveBeenCalledTimes(2);
-    const cancel = button(dialog, 'common.cancel');
-    expect(cancel.getAttribute('aria-disabled')).toBe('true');
-    await keys.keyboard('{Escape}');
-    await keys.click(cancel);
-    expect(screen.getByRole('dialog', { name: msg('emul.biosTitle') })).toBe(dialog);
-    retry.focus();
 
     checked.reject(missing());
 
@@ -250,6 +244,56 @@ describe('BiosNeededModal: Check again', () => {
     await expect(launched).resolves.toBe(false);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  // The launch goes on past the BIOS check and has no cancel: the player can always leave the dialog.
+  describe('closed while the check runs', () => {
+    type Close = (dialog: HTMLElement, keys: ReturnType<typeof user>) => Promise<void>;
+    const ways: [string, Close][] = [
+      ['Cancel', async (dialog, keys) => keys.click(button(dialog, 'common.cancel'))],
+      ['Escape', async (_dialog, keys) => keys.keyboard('{Escape}')],
+      ['the close button', async (dialog, keys) => keys.click(button(dialog, 'common.close'))],
+      ['the scrim', async (dialog, keys) => keys.click(dialog.parentElement as HTMLElement)],
+    ];
+
+    async function closedWhileChecking(close: Close) {
+      const checked = held<void>();
+      const { launched, dialog } = await launch();
+      play.mockReturnValueOnce(checked.promise);
+      const keys = user();
+      await keys.click(button(dialog, 'emul.biosRetry'));
+      expect(button(dialog, 'emul.biosRetry').getAttribute('aria-busy')).toBe('true');
+
+      await close(dialog, keys);
+
+      await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(play).toHaveBeenCalledTimes(2);
+      return { checked, launched, keys };
+    }
+
+    it.each(ways)('by %s: the launch goes on, and "still missing" asks again in a new prompt', async (_way, close) => {
+      const { checked, launched, keys } = await closedWhileChecking(close);
+
+      checked.reject(missing());
+
+      const again = await screen.findByRole('dialog', { name: msg('emul.biosTitle') });
+      expect((await within(again).findByRole('alert')).textContent?.trim()).toBe(msg('emul.biosStillMissing'));
+      expect(play).toHaveBeenCalledTimes(2);
+      await keys.click(button(again, 'common.cancel'));
+      await expect(launched).resolves.toBe(false);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(play).toHaveBeenCalledTimes(2);
+    });
+
+    it('by Cancel: a launch that then starts opens nothing', async () => {
+      const { checked, launched } = await closedWhileChecking(ways[0][1]);
+
+      checked.resolve();
+
+      await expect(launched).resolves.toBe(true);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(play).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('closes the dialog once the launch starts', async () => {
