@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
-import { ruleBody, styleOf } from '../testing/css';
+import { ruleBody, styleOf, topLevel } from '../testing/css';
 import { user } from '../testing/dom';
 import { description } from '../testing/hints';
 import MenuHarness from '../testing/MenuHarness.svelte';
@@ -137,6 +137,74 @@ describe('MenuList: an item held with a reason', () => {
   it('the reason wraps inside the width the labels give the menu, and never widens it', () => {
     const reason = ruleBody(styleOf(source, 'MenuList.svelte'), '.reason');
     expect({ contain: reason.contain, wrap: reason['white-space'] }).toEqual({ contain: 'inline-size', wrap: 'normal' });
+  });
+});
+
+describe('MenuList: one highlight, the keys’ or the pointer’s', () => {
+  // jsdom keeps no hover state: the item under the resting pointer is marked, and the component's own
+  // highlight rules are matched against the items with `:hover` read as that mark.
+  const RESTS = 'data-pointer-rests';
+  const css = styleOf(source, 'MenuList.svelte');
+  const highlight = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter(([, , body]) => /background:\s*var\(--(hover-strong|danger-subtle)\)/.test(body))
+    .flatMap(([, selectors]) => topLevel(selectors.trim()))
+    .map((selector) => selector.replaceAll(':hover', `[${RESTS}]`));
+  const lit = () => screen.getAllByRole('menuitem').filter((item) => highlight.some((selector) => item.matches(selector)));
+  // Painted by the pointer's rule alone, whatever focus does.
+  const hovered = () =>
+    screen.getAllByRole('menuitem').filter((item) => highlight.some((selector) => selector.includes(RESTS) && item.matches(selector)));
+  const ITEMS: MenuItem[] = ['One', 'Two', 'Three', 'Four'].map((label) => ({ id: label.toLowerCase(), label }));
+
+  function rest(item: HTMLElement) {
+    for (const other of screen.getAllByRole('menuitem')) other.removeAttribute(RESTS);
+    item.setAttribute(RESTS, '');
+  }
+
+  it('reads the highlight from rules that paint hover and focus', () => {
+    expect(highlight.some((selector) => selector.includes(RESTS))).toBe(true);
+    expect(highlight.some((selector) => selector.includes(':focus'))).toBe(true);
+  });
+
+  // The condition on the menu adds no weight: `.item[aria-disabled='true']`, written later with the
+  // weight `.item:hover` had, still clears a disabled item under the pointer.
+  it('the pointer’s highlight weighs what `.item:hover` weighed', () => {
+    const hover = highlight.filter((selector) => selector.includes(RESTS));
+    expect(hover.length).toBeGreaterThan(0);
+    for (const selector of hover) expect(selector).toMatch(/^:where\([^{]*\) \.item[^ ]*$/);
+  });
+
+  it('after the keys move under a resting pointer, only the focused item is highlighted; a pointer move gives it back', async () => {
+    render(MenuHarness, { target: app, props: { items: ITEMS } });
+    const keys = user();
+    await keys.click(screen.getByRole('button', { name: 'Sort' }));
+    const item = (name: string) => screen.getByRole('menuitem', { name });
+    await keys.hover(item('Two'));
+    rest(item('Two'));
+    expect(lit()).toEqual([item('Two')]);
+
+    await keys.keyboard('{ArrowDown}{ArrowDown}');
+
+    expect(document.activeElement).toBe(item('Four'));
+    expect(lit()).toEqual([item('Four')]);
+
+    await keys.hover(item('Three'));
+    rest(item('Three'));
+
+    expect(document.activeElement).toBe(item('Three'));
+    expect(lit()).toEqual([item('Three')]);
+    expect(hovered()).toEqual([item('Three')]);
+  });
+
+  it('opened from the keys with the pointer resting over it, only the focused item is highlighted', async () => {
+    render(MenuHarness, { target: app, props: { items: ITEMS } });
+    const keys = user();
+    screen.getByRole('button', { name: 'Sort' }).focus();
+    await keys.keyboard('{ArrowDown}');
+    const item = (name: string) => screen.getByRole('menuitem', { name });
+    rest(item('Three'));
+
+    expect(document.activeElement).toBe(item('One'));
+    expect(lit()).toEqual([item('One')]);
   });
 });
 

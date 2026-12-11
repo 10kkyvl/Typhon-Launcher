@@ -83,6 +83,10 @@
     };
   };
 
+  // Who drives the highlight: while the keys do, the item under a resting pointer (the keys scrolled it
+  // there) is not painted as hovered; a real pointer move hands it back. A scroll sends no move.
+  let byKeys = $state(untrack(() => initial !== 'menu'));
+
   const typeahead = createTypeahead();
   const uid = $props.id();
   const reasonId = (index: number) => `${uid}-reason-${index}`;
@@ -196,6 +200,7 @@
       next ?? (isTypeaheadKey(event) ? typeahead(event.key, items.map((item) => item.label), current, isDisabled) : null);
     if (found === null) return;
     event.preventDefault();
+    byKeys = true;
     elements[found]?.focus({ preventScroll: true });
     reveal(root, elements[found]);
   }
@@ -204,6 +209,7 @@
 <div
   bind:this={root}
   class="menu"
+  class:keys={byKeys}
   role="menu"
   tabindex="-1"
   data-part="menu"
@@ -242,6 +248,7 @@
       data-id={item.id}
       onclick={() => pick(item)}
       onpointermove={(event) => {
+        byKeys = false;
         if (!isDisabled(index) && document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
       }}
     >
@@ -296,7 +303,8 @@
       color var(--dur-fast) var(--ease);
   }
 
-  .item:hover,
+  /* :where keeps the hover rule as weak as before: a disabled item's own rule still clears it. */
+  :where(.menu:not(.keys)) .item:hover,
   .item:focus {
     background: var(--hover-strong);
     color: var(--text);
@@ -369,7 +377,7 @@
     color: var(--danger);
   }
 
-  .item.danger:not([aria-disabled='true']):hover,
+  :where(.menu:not(.keys)) .item.danger:not([aria-disabled='true']):hover,
   .item.danger:not([aria-disabled='true']):focus {
     background: var(--danger-subtle);
   }
