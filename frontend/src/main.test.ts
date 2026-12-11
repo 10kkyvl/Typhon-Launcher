@@ -114,4 +114,14 @@ describe('startup platform', () => {
     const { system } = await start();
     expect(system).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])('overlay %s: the settings hold the window’s minimum %s', async (isOverlay, holds) => {
+    overlay = isOverlay;
+    await start();
+    const { initSettings } = await import('./lib/stores/settings');
+    expect(vi.mocked(initSettings)).toHaveBeenCalledWith({ windowFloor: holds });
+  });
 });

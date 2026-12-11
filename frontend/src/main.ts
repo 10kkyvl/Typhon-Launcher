@@ -49,7 +49,7 @@ async function start() {
   if (handoff && boot && /^#[0-9a-f]{6}$/i.test(handoff.background)) boot.textContent = `html, body { background: ${handoff.background}; }`;
   let settingsFailed = false;
   try {
-    await initSettings();
+    await initSettings({ windowFloor: !overlay });
   } catch (err) {
     console.error('load settings', err);
     settingsFailed = true;

@@ -22,14 +22,16 @@ settings.subscribe((value) => {
 });
 
 // The shell's floor is in rem, so the window's least size grows with the scale: a smaller window would
-// cut the shell's far side, the navigation with it when the sidebar stands on the right. One request
-// at a time, so the window ends at the last scale's minimum; a refused one is asked again on the next
-// change of the settings.
+// cut the shell's far side, the navigation with it when the sidebar stands on the right. Only the
+// launcher's own window holds it (the overlay window loads the same settings). One request at a time,
+// so the window ends at the last scale's minimum; a refused one is asked again on the next change of
+// the settings.
+let holdsFloor = false;
 let floorScale: number | null = null;
 let floorRequests: Promise<void> = Promise.resolve();
 
 function holdWindowFloor(scale: number) {
-  if (scale === floorScale) return;
+  if (!holdsFloor || scale === floorScale) return;
   queueWindowFloor(scale);
 }
 
@@ -69,13 +71,14 @@ function leaveFullSize() {
   if (scale !== undefined) queueWindowFloor(scale);
 }
 
-export async function initSettings() {
+export async function initSettings(options: { windowFloor?: boolean } = {}) {
   const { on, load } = listenFirst();
+  holdsFloor = options.windowFloor === true;
   if (inWails) {
     on('settings:updated', (event) => {
       applyExternalSettings(event.data as Settings);
     });
-    watchFullSize();
+    if (holdsFloor) watchFullSize();
   }
   const loaded = await load(getSettings);
   settings.set(loaded);

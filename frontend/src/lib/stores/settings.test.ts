@@ -68,7 +68,7 @@ beforeEach(async () => {
   vi.mocked(saveSettingsPatch).mockReset();
   vi.mocked(saveSettingsPatch).mockImplementation(applyPatch);
   listeners.length = 0;
-  await initSettings();
+  await initSettings({ windowFloor: true });
 });
 
 function emitUpdated(data: Settings) {
@@ -99,11 +99,11 @@ describe('confirmed accent', () => {
     const { confirmedAccent } = await import('./confirmedAccent');
     confirmedAccent.set('');
     stored = makeSettings();
-    await initSettings();
+    await initSettings({ windowFloor: true });
     expect(get(confirmedAccent)).toBe('');
 
     stored = { ...makeSettings(), accentColor: '#ABCDEF' } as Settings;
-    await initSettings();
+    await initSettings({ windowFloor: true });
     expect(get(confirmedAccent)).toBe('#ABCDEF');
   });
 
@@ -386,10 +386,23 @@ describe('the window’s least size', () => {
     expect(minSize().mock.calls).toEqual([[960, 600]]);
   });
 
+  it('is not asked by the overlay window, which loads the same settings', async () => {
+    stored = { ...makeSettings(), uiScale: 1.25 };
+    listeners.length = 0;
+    await initSettings({ windowFloor: false });
+    emitWindow('common:WindowMaximise');
+    emitWindow('common:WindowUnMaximise');
+    await updateSettings({ uiScale: 1.1 });
+    await new Promise((settle) => setTimeout(settle, 0));
+
+    expect(minSize()).not.toHaveBeenCalled();
+    expect(listeners.map(({ name }) => name)).toEqual(['settings:updated']);
+  });
+
   it('asks again on the first leave of a window that started maximised', async () => {
     vi.mocked(isWindowFullSize).mockResolvedValueOnce(true);
     listeners.length = 0;
-    await initSettings();
+    await initSettings({ windowFloor: true });
     await vi.waitFor(() => expect(isWindowFullSize).toHaveBeenCalled());
     await new Promise((settle) => setTimeout(settle, 0));
     minSize().mockClear();
