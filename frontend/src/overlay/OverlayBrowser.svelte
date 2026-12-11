@@ -23,7 +23,7 @@
   let viewport = $state<HTMLElement | undefined>(undefined);
 
   function reason(err: unknown): string {
-    return codeText(err, err instanceof Error ? err.message : String(err));
+    return codeText(err, msg('overlay.browserFailed'));
   }
 
   async function run(action: () => Promise<void>): Promise<void> {

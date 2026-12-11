@@ -73,7 +73,7 @@ const SITES: Record<string, { calls: string[]; why: string }> = {
   },
   '../stores/screenshots.ts': { calls: ["codeText(failed.error, '')"], why: 'the reason put into "Could not save the screenshot: {reason}"' },
   '../../overlay/OverlayBrowser.svelte': {
-    calls: ["codeText(err, err instanceof Error ? err.message : String(err))"],
+    calls: ["codeText(err, msg('overlay.browserFailed'))"],
     why: 'the reason put into "Browser: {reason}"',
   },
   '../../routes/downloads/SpeedLimitControl.svelte': { calls: ["codeText(err, '')"], why: 'the reason put into "The limit was not saved: {reason}"' },
