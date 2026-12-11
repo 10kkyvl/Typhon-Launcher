@@ -66,4 +66,21 @@ describe('the overlay: while the game closes', () => {
     expect(screen.getByText(msg('overlay.closeGameNote'))).toBeTruthy();
     expect(screen.getByRole('button', { name: msg('overlay.closingGame') })).toBeTruthy();
   });
+
+  it('keeps the pressed close in focus and busy, under its own words, and closes once', async () => {
+    vi.mocked(stopGame).mockReturnValueOnce(new Promise(() => {}));
+    render(OverlayGame, { props: { active: true } });
+    const keys = user();
+    await keys.click(await screen.findByRole('button', { name: msg('overlay.closeGame') }));
+    const confirm = screen.getByRole('button', { name: msg('overlay.closeGameConfirm') }) as HTMLButtonElement;
+    confirm.focus();
+
+    await keys.keyboard('{Enter}');
+    await keys.keyboard('{Enter}');
+    await keys.click(confirm);
+
+    expect(confirm.textContent?.trim()).toBe(msg('overlay.closingGame'));
+    expect([confirm.disabled, confirm.getAttribute('aria-busy'), document.activeElement === confirm]).toEqual([false, 'true', true]);
+    expect(stopGame).toHaveBeenCalledTimes(1);
+  });
 });

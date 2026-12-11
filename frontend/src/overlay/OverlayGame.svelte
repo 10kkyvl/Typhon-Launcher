@@ -78,7 +78,7 @@
           reason={closing === row.id ? msg('modals.actionRunning') : ''}
           onclick={() => (confirming = '')}
         >{msg('common.cancel')}</Button>
-        <Button size="sm" variant="danger" disabled={closing === row.id} onclick={() => close(row.id)}>
+        <Button size="sm" variant="danger" busy={closing === row.id} onclick={() => close(row.id)}>
           {closing === row.id ? msg('overlay.closingGame') : msg('overlay.closeGameConfirm')}
         </Button>
       </div>
