@@ -52,11 +52,16 @@ export function restates(code: string, action: string): boolean {
   return (RESTATES[code] ?? []).some((key) => pattern(key).test(action.trim()));
 }
 
+/** Go's words for a code are a clause, lower case in Russian: said alone or after a full stop they open a sentence. */
+export function sentence(words: string): string {
+  return words.charAt(0).toLocaleUpperCase() + words.slice(1);
+}
+
 /** `reason` said after `action` by the rule `actionErrorText` gives a clause (also for a row named before its reason). */
 export function composed(action: string, reason: string): string {
   if (same(reason, action)) return action;
   if (readsOn(reason)) return msg('common.failedReason', { action: action.replace(/\.$/, ''), reason });
-  return msg('common.failedReasonSentence', { action: action.replace(/\.$/, ''), reason: reason.charAt(0).toLocaleUpperCase() + reason.slice(1) });
+  return msg('common.failedReasonSentence', { action: action.replace(/\.$/, ''), reason: sentence(reason) });
 }
 
 /**

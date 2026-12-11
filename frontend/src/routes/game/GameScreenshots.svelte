@@ -10,6 +10,7 @@
   import Notice from '../../lib/components/Notice.svelte';
   import Spinner from '../../lib/components/Spinner.svelte';
   import { deleteScreenshotPrompt } from '../../lib/confirm/prompts';
+  import { sentence } from '../../lib/library/errors';
   import {
     DEFAULT_SCREENSHOT_HOTKEY,
     deleteShot,
@@ -106,11 +107,6 @@
     seenShot = saved;
     if (saved.gameId === untrack(() => gameId)) void load();
   });
-
-  // Go's words for a code are a clause; said alone they open a sentence.
-  function sentence(words: string): string {
-    return words.charAt(0).toLocaleUpperCase() + words.slice(1);
-  }
 
   async function openFolder() {
     try {
