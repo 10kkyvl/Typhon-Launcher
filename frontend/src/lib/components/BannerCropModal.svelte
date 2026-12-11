@@ -90,9 +90,9 @@
       <span class="frame"></span>
     </div>
     <div class="zoom">
-      <IconButton size="sm" label={msg('modals.avatarCropZoomOut')} disabled={!ready || saving || zoom <= minZoom} reason={saving ? msg('modals.actionRunning') : ''} onclick={() => changeZoom(zoom - .25)}><Minus size="1.6rem" /></IconButton>
+      <IconButton size="sm" label={msg('modals.avatarCropZoomOut')} disabled={!ready || saving || zoom <= minZoom} reason={saving ? msg('modals.actionRunning') : ready && zoom <= minZoom ? msg('modals.avatarCropZoomAtMin') : ''} onclick={() => changeZoom(zoom - .25)}><Minus size="1.6rem" /></IconButton>
       <input class="zoom-slider" type="range" min={minZoom} max={maxZoom} step=".01" value={zoom} style:--zoom-progress={`${(zoom - minZoom) / (maxZoom - minZoom) * 100}%`} aria-label={msg('modals.avatarCropZoomLevel')} aria-valuetext={`${Math.round(zoom * 100)}%`} disabled={!ready || saving} oninput={(e) => changeZoom(Number(e.currentTarget.value))} />
-      <IconButton size="sm" label={msg('modals.avatarCropZoomIn')} disabled={!ready || saving || zoom >= maxZoom} reason={saving ? msg('modals.actionRunning') : ''} onclick={() => changeZoom(zoom + .25)}><Plus size="1.6rem" /></IconButton>
+      <IconButton size="sm" label={msg('modals.avatarCropZoomIn')} disabled={!ready || saving || zoom >= maxZoom} reason={saving ? msg('modals.actionRunning') : ready && zoom >= maxZoom ? msg('modals.avatarCropZoomAtMax') : ''} onclick={() => changeZoom(zoom + .25)}><Plus size="1.6rem" /></IconButton>
       <span>{Math.round(zoom * 100)}%</span>
     </div>
     {#if failed}

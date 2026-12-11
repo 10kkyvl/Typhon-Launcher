@@ -55,3 +55,18 @@ describe('BannerCropModal while the crop is saved', () => {
     expect(onsave).not.toHaveBeenCalled();
   });
 });
+
+describe('BannerCropModal at the ends of the zoom', () => {
+  it('holds Zoom out at the least zoom and says why, and zooming in frees it', async () => {
+    const { user } = renderDom(BannerCropModal, { open: true, src: 'data:image/png;base64,AA', onsave: vi.fn() });
+    await loadedPicture();
+
+    const out = screen.getByRole('button', { name: msg('modals.avatarCropZoomOut') });
+    expect(tabbable(out)).toBe(true);
+    expect(out.getAttribute('aria-disabled')).toBe('true');
+    expect(description(out)).toBe(msg('modals.avatarCropZoomAtMin'));
+
+    await user.click(screen.getByRole('button', { name: msg('modals.avatarCropZoomIn') }));
+    expect(out.hasAttribute('aria-disabled')).toBe(false);
+  });
+});
