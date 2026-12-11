@@ -209,7 +209,7 @@
 
 <Card title={msg('emul.cardTitle')}>
   {#snippet action()}
-    <Button size="sm" disabled={detecting || loading || retrying} reason={!detecting && (loading || retrying) ? msg('modals.actionRunning') : ''} onclick={detect}>
+    <Button size="sm" busy={detecting} disabled={loading || retrying} reason={loading || retrying ? msg('modals.actionRunning') : ''} onclick={detect}>
       <Search size="1.4rem" strokeWidth={1.8} />
       {detecting ? msg('emul.detecting') : msg('emul.detect')}
     </Button>

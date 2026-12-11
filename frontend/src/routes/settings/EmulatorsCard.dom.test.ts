@@ -282,6 +282,25 @@ async function openFound(found = FOUND) {
   };
 }
 
+describe('EmulatorsCard: the search while it runs', () => {
+  it('keeps focus, says busy and searches once however often it is pressed', async () => {
+    vi.mocked(listPlatforms).mockResolvedValue([PS2, PSP]);
+    const search = deferred<typeof FOUND>();
+    vi.mocked(detectEmulators).mockReturnValue(search.promise);
+    const { user } = renderDom(EmulatorsCard, {});
+    await screen.findByText('PlayStation 2 · PCSX2');
+    const detect = screen.getByRole('button', { name: msg('emul.detect') }) as HTMLButtonElement;
+    detect.focus();
+
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+
+    expect([detect.disabled, detect.getAttribute('aria-busy'), document.activeElement === detect]).toEqual([false, 'true', true]);
+    expect(detectEmulators).toHaveBeenCalledTimes(1);
+    search.resolve({ found: [], unreadable: 0 });
+  });
+});
+
 describe('EmulatorsCard: the found emulators', () => {
   it('ticks each found emulator for a later Apply, as a checkbox described by its path, the first one focused', async () => {
     const { box } = await openFound();
