@@ -32,6 +32,7 @@ import { settings } from '../../lib/stores/settings';
 import { activeTheme, selectTheme, themeList, themeMode, themeTrial } from '../../lib/stores/theme';
 import { accentPresets } from '../../lib/theme/accent';
 import { renderDom } from '../../lib/testing/dom';
+import { description, tabbable } from '../../lib/testing/hints';
 import AccentPicker from './AccentPicker.svelte';
 import AppearanceTab from './AppearanceTab.svelte';
 
@@ -100,6 +101,58 @@ describe('AccentPicker: the swatches', () => {
     finish({ accentColor: accentPresets[1] } as SettingsData);
     await waitFor(() => expect(second.hasAttribute('aria-disabled')).toBe(false));
     expect(document.activeElement).toBe(second);
+  });
+});
+
+describe('AccentPicker: a control that cannot act now', () => {
+  it('holds Done while the colour is incomplete and the logo tint while a colour is chosen, and says why', async () => {
+    const { user } = renderDom(AccentPicker, {});
+    await user.click(screen.getByRole('radio', { name: msg('settings.accentCustom') }));
+    const field = screen.getByRole('textbox', { name: `${msg('settings.accentTitle')} HEX` });
+    await user.clear(field);
+    await user.type(field, '#12');
+    const done = screen.getByRole('button', { name: msg('settings.accentDone') });
+    const tint = screen.getByRole('switch');
+
+    for (const [control, reason] of [[done, msg('settings.accentInvalid')], [tint, msg('settings.accentTintWhileEditing')]] as const) {
+      expect(tabbable(control)).toBe(true);
+      expect(control.getAttribute('aria-disabled')).toBe('true');
+      expect(description(control)).toContain(reason);
+      control.focus();
+      await user.keyboard('{Enter}');
+      await user.click(control);
+    }
+
+    expect(vi.mocked(saveSettingsPatch)).not.toHaveBeenCalled();
+  });
+});
+
+describe('AppearanceTab: a button that cannot act now', () => {
+  const held = (button: HTMLElement, reason: string) => {
+    expect(tabbable(button)).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(description(button)).toBe(reason);
+  };
+
+  it('holds Reset with nothing unsaved and Export with unsaved edits, and says why', async () => {
+    const { user } = renderDom(AppearanceTab, {});
+    const row = screen.getByText(msg('settings.themeUnsavedRevert')).closest('.row') as HTMLElement;
+    const reset = within(row).getByRole('button', { name: msg('settings.themeRevertButton') });
+    held(reset, msg('settings.themeRevertNothing'));
+    reset.focus();
+    await user.keyboard('{Enter}');
+
+    const name = screen.getByRole('textbox', { name: msg('settings.appearanceNameFieldLabel') }) as HTMLInputElement;
+    await user.click(name);
+    await user.keyboard('X');
+    const exportButton = screen.getByRole('button', { name: msg('settings.appearanceExportButton') });
+    held(exportButton, msg('settings.appearanceExportDirtyHint'));
+    exportButton.focus();
+    await user.keyboard('{Enter}');
+    await user.click(exportButton);
+
+    expect(name.value).toBe('DarkX');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

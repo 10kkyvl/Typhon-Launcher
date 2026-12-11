@@ -20,6 +20,7 @@ import { msg } from '../../lib/i18n';
 import type { Theme } from '../../lib/services/theme';
 import { activeTheme, selectTheme, themeList, themeMode } from '../../lib/stores/theme';
 import { renderDom } from '../../lib/testing/dom';
+import { description, tabbable } from '../../lib/testing/hints';
 import ThemeTiles from './ThemeTiles.svelte';
 
 const theme = (id: string, name: string, builtIn: boolean): Theme => ({
@@ -92,5 +93,20 @@ describe('ThemeTiles', () => {
     renderDom(ThemeTiles, { unsaved: false, name: '', deleting: false, onpick: () => {}, onremove: () => {} });
     const remove = screen.getByRole('button', { name: msg('settings.appearanceDeleteTile', { name: 'Mine' }) });
     expect(remove.classList.contains('icon-btn')).toBe(true);
+  });
+
+  it('holds the delete buttons while a theme is deleted, and says why', async () => {
+    const onremove = vi.fn();
+    const { user } = renderDom(ThemeTiles, { unsaved: false, name: '', deleting: true, onpick: () => {}, onremove });
+    const remove = screen.getByRole('button', { name: msg('settings.appearanceDeleteTile', { name: 'Mine' }) });
+    expect(tabbable(remove)).toBe(true);
+    expect(remove.getAttribute('aria-disabled')).toBe('true');
+    expect(description(remove)).toBe(msg('modals.actionRunning'));
+
+    remove.focus();
+    await user.keyboard('{Enter}');
+    await user.click(remove);
+
+    expect(onremove).not.toHaveBeenCalled();
   });
 });

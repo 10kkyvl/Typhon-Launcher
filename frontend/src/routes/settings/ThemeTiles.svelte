@@ -148,6 +148,7 @@
             size="sm"
             label={msg('settings.appearanceDeleteTile', { name: themeDisplayName(theme) })}
             disabled={deleting}
+            reason={deleting ? msg('modals.actionRunning') : ''}
             onclick={() => onremove(theme)}
           >
             <Trash2 size={14} />

@@ -265,7 +265,7 @@
           <span class="row-sub">{msg('settings.appearanceImportSub')}</span>
         </div>
         <div class="import-actions">
-          <Button size="sm" disabled={importing} onclick={() => (textImportOpen = true)}>
+          <Button size="sm" disabled={importing} reason={importing ? msg('modals.actionRunning') : ''} onclick={() => (textImportOpen = true)}>
             {msg('settings.appearanceImportTextButton')}
           </Button>
           <Button size="sm" disabled={importing} onclick={runImport}>
@@ -290,7 +290,7 @@
               {draft.builtIn ? msg('settings.themeUnsavedRevertSub') : msg('settings.themeCustomRevertSub')}
             </span>
           </div>
-          <Button size="sm" variant="secondary" disabled={!dirty} onclick={revertDraft}>
+          <Button size="sm" variant="secondary" disabled={!dirty} reason={dirty ? '' : msg('settings.themeRevertNothing')} onclick={revertDraft}>
             {msg('settings.themeRevertButton')}
           </Button>
         </div>
@@ -370,7 +370,13 @@
               <Button size="sm" disabled={saving} onclick={saveDraft}>
                 {saving ? msg('settings.appearanceSavingEllipsis') : msg('common.save')}
               </Button>
-              <Button size="sm" variant="secondary" disabled={exporting || dirty} onclick={runExport}>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={exporting || dirty}
+                reason={dirty ? msg('settings.appearanceExportDirtyHint') : ''}
+                onclick={runExport}
+              >
                 {exporting ? msg('settings.appearanceExportingEllipsis') : msg('settings.appearanceExportButton')}
               </Button>
               <Button size="sm" variant="secondary" onclick={tryDraft}>

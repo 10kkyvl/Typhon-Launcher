@@ -38,8 +38,7 @@ const PINNED: Record<string, Pin> = {
   'routes/history/History.svelte': { count: 1, why: PART_B_C },
   'routes/profile/ProfileAppearancePanel.svelte': { count: 1, why: PART_B_C },
   'routes/settings/AboutTab.svelte': { count: 1, why: PART_B_C },
-  'routes/settings/AccentPicker.svelte': { count: 1, why: PART_B_C },
-  'routes/settings/AppearanceTab.svelte': { count: 6, why: PART_B_C },
+  'routes/settings/AppearanceTab.svelte': { count: 3, why: PART_B_C },
   'routes/settings/DiscordCard.svelte': { count: 2, why: PART_B_C },
   'routes/settings/DownloadsTab.svelte': { count: 1, why: PART_B_C },
   'routes/settings/EmulatorsCard.svelte': { count: 3, why: PART_B_C },
@@ -47,7 +46,6 @@ const PINNED: Record<string, Pin> = {
   'routes/settings/LibraryCard.svelte': { count: 1, why: PART_B_C },
   'routes/settings/LibraryFoldersRow.svelte': { count: 1, why: PART_B_C },
   'routes/settings/LibraryLocationRow.svelte': { count: 2, why: PART_B_C },
-  'routes/settings/ThemeTiles.svelte': { count: 1, why: PART_B_C },
 };
 
 const OFF_PATH = (path: string) => path.startsWith('lib/bigpicture/') || path.startsWith('lib/testing/') || path.startsWith('routes/showcase/');
