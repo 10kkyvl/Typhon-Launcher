@@ -11,6 +11,9 @@ vi.mock('../../lib/services/settings', async (importOriginal) => ({
 vi.mock('../../lib/services/theme', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/theme')>()),
   saveTheme: vi.fn(),
+  deleteTheme: vi.fn(),
+  selectThemeFile: vi.fn(),
+  selectExportPath: vi.fn(),
 }));
 // The real store applies a theme through the backend; here choosing one only records the choice.
 vi.mock('../../lib/stores/theme', async (importOriginal) => {
@@ -27,7 +30,7 @@ vi.mock('../../lib/stores/theme', async (importOriginal) => {
 
 import { msg } from '../../lib/i18n';
 import { saveSettingsPatch, type Settings as SettingsData } from '../../lib/services/settings';
-import { saveTheme, type Theme } from '../../lib/services/theme';
+import { deleteTheme, saveTheme, selectExportPath, selectThemeFile, type Theme } from '../../lib/services/theme';
 import { settings } from '../../lib/stores/settings';
 import { activeTheme, selectTheme, themeList, themeMode, themeTrial } from '../../lib/stores/theme';
 import { accentPresets } from '../../lib/theme/accent';
@@ -64,6 +67,9 @@ afterEach(() => {
   vi.mocked(saveSettingsPatch).mockReset();
   vi.mocked(selectTheme).mockClear();
   vi.mocked(saveTheme).mockReset();
+  vi.mocked(deleteTheme).mockReset();
+  vi.mocked(selectThemeFile).mockReset();
+  vi.mocked(selectExportPath).mockReset();
 });
 
 describe('AccentPicker: the swatches', () => {
@@ -153,6 +159,53 @@ describe('AppearanceTab: a button that cannot act now', () => {
 
     expect(name.value).toBe('DarkX');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('AppearanceTab: a button whose own action runs', () => {
+  const state = (button: HTMLButtonElement) => [button.disabled, button.getAttribute('aria-busy'), document.activeElement === button];
+  const never = () => new Promise<never>(() => {});
+
+  async function pressTwice(user: ReturnType<typeof renderDom>['user'], button: HTMLButtonElement) {
+    button.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+    await user.click(button);
+  }
+
+  it('keeps Import, Save and Export in focus and busy while each runs, and runs each once', async () => {
+    activeTheme.set(MINE);
+    vi.mocked(selectThemeFile).mockImplementation(never);
+    vi.mocked(saveTheme).mockImplementation(never);
+    vi.mocked(selectExportPath).mockImplementation(never);
+    const { user } = renderDom(AppearanceTab, {});
+    const named = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+    const importButton = named(msg('settings.appearanceImportButton'));
+    const save = named(msg('common.save'));
+    const exportButton = named(msg('settings.appearanceExportButton'));
+
+    for (const [button, call] of [
+      [importButton, selectThemeFile],
+      [save, saveTheme],
+      [exportButton, selectExportPath],
+    ] as const) {
+      await pressTwice(user, button);
+      expect(state(button)).toEqual([false, 'true', true]);
+      expect(call).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('keeps Delete on screen and busy while the theme is deleted', async () => {
+    activeTheme.set(MINE);
+    vi.mocked(deleteTheme).mockImplementation(never);
+    const { user } = renderDom(AppearanceTab, {});
+    const remove = screen.getByRole('button', { name: msg('common.delete') }) as HTMLButtonElement;
+    await user.click(remove);
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: msg('common.delete') }));
+
+    await waitFor(() => expect(deleteTheme).toHaveBeenCalledOnce());
+    expect([remove.disabled, remove.getAttribute('aria-busy')]).toEqual([false, 'true']);
   });
 });
 

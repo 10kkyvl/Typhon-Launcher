@@ -34,7 +34,6 @@ const PINNED: Record<string, Pin> = {
   'routes/history/History.svelte': { count: 1, why: PART_B_C },
   'routes/profile/ProfileAppearancePanel.svelte': { count: 1, why: PART_B_C },
   'routes/settings/AboutTab.svelte': { count: 1, why: PART_B_C },
-  'routes/settings/AppearanceTab.svelte': { count: 3, why: PART_B_C },
   'routes/settings/DiscordCard.svelte': { count: 2, why: PART_B_C },
   'routes/settings/DownloadsTab.svelte': { count: 1, why: PART_B_C },
   'routes/settings/GeneralTab.svelte': { count: 2, why: PART_B_C },

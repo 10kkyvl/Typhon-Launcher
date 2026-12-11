@@ -268,7 +268,7 @@
           <Button size="sm" disabled={importing} reason={importing ? msg('modals.actionRunning') : ''} onclick={() => (textImportOpen = true)}>
             {msg('settings.appearanceImportTextButton')}
           </Button>
-          <Button size="sm" disabled={importing} onclick={runImport}>
+          <Button size="sm" busy={importing} onclick={runImport}>
             {importing ? msg('settings.appearanceImportingEllipsis') : msg('settings.appearanceImportButton')}
           </Button>
         </div>
@@ -367,13 +367,14 @@
             {/if}
 
             <div class="editor-actions">
-              <Button size="sm" disabled={saving} onclick={saveDraft}>
+              <Button size="sm" busy={saving} onclick={saveDraft}>
                 {saving ? msg('settings.appearanceSavingEllipsis') : msg('common.save')}
               </Button>
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={exporting || dirty}
+                busy={exporting}
+                disabled={dirty}
                 reason={dirty ? msg('settings.appearanceExportDirtyHint') : ''}
                 onclick={runExport}
               >
@@ -386,7 +387,7 @@
                 <span class="hint export-hint">{msg('settings.appearanceExportDirtyHint')}</span>
               {/if}
               {#if !draft.builtIn}
-                <Button size="sm" variant="danger" disabled={deleting} onclick={removeDraft}>
+                <Button size="sm" variant="danger" busy={deleting} onclick={removeDraft}>
                   {deleting ? msg('settings.appearanceDeletingEllipsis') : msg('common.delete')}
                 </Button>
               {/if}
