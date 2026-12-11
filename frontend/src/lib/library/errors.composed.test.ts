@@ -181,6 +181,7 @@ describe('actionErrorText over every clause code and every action its callers pa
         'games.blocks.statusDateFailedReason',
         'screenshots.loadError',
         'screenshots.actionError',
+        'screenshots.openFolderError',
       ]),
     );
     expect(clauses).toEqual(expect.arrayContaining(['emulators.save_failed', 'emulators.windows_program', 'library.no_executable']));

@@ -285,7 +285,7 @@ describe('GameScreenshots: the folder', () => {
     await user.click(await screen.findByRole('button', { name: msg('screenshots.openFolder') }));
 
     await vi.waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(msg('common.failedReason', { action: msg('screenshots.actionError'), reason: msg('screenshots.bad_name') }), 'danger'),
+      expect(toast).toHaveBeenCalledWith(msg('common.failedReason', { action: msg('screenshots.openFolderError'), reason: msg('screenshots.bad_name') }), 'danger'),
     );
   });
 });

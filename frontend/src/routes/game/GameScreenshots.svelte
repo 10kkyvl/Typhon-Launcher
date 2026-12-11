@@ -114,7 +114,7 @@
     } catch (err) {
       // A game with no screenshots has no folder yet: a state, said alone, not a failure.
       if (errorCode(err) === 'screenshots.no_shots') toast(sentence(msg('screenshots.no_shots')), 'info');
-      else toast(screenshotErrorText(err, msg('screenshots.actionError')), 'danger');
+      else toast(screenshotErrorText(err, msg('screenshots.openFolderError')), 'danger');
     }
   }
 
