@@ -107,7 +107,7 @@
       {#if $legalVersionFailed}
         <Button size="lg" variant="primary" onclick={loadLegalVersion}>{msg('modals.legalAcceptRetry')}</Button>
       {:else}
-        <Button size="lg" variant="primary" disabled={saving || $currentLegalVersion === null} onclick={accept}>
+        <Button size="lg" variant="primary" busy={saving} disabled={$currentLegalVersion === null} reason={msg('common.loading')} onclick={accept}>
           {saving ? msg('modals.legalAcceptSaving') : msg('modals.legalAcceptButton')}
         </Button>
       {/if}

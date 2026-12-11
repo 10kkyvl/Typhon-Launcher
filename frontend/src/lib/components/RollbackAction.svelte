@@ -20,7 +20,7 @@
 
 {#if shown}
   {#if info.available}
-    <Button variant={compact ? 'ghost' : 'secondary'} size="sm" disabled={$rollbackBusy} onclick={() => (confirmOpen = true)}>
+    <Button variant={compact ? 'ghost' : 'secondary'} size="sm" busy={$rollbackBusy} onclick={() => (confirmOpen = true)}>
       <Undo2 size="1.5rem" strokeWidth={1.8} />
       {$rollbackBusy ? msg('settings.aboutRollbackBusy') : label}
     </Button>

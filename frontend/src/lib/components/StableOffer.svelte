@@ -19,7 +19,7 @@
   <Notice announce={false}>
     {msg('ui.stableOfferText', { current: status.currentVersion, version })}
     {#snippet action()}
-      <Button size="sm" disabled={$stableBusy || $selfUpdateBusy} onclick={() => (confirmOpen = true)}>
+      <Button size="sm" busy={$stableBusy} disabled={$selfUpdateBusy} reason={msg('modals.actionRunning')} onclick={() => (confirmOpen = true)}>
         <Undo2 size="1.5rem" strokeWidth={1.8} />
         {$stableBusy ? msg('ui.stableOfferBusy') : msg('ui.stableOfferButton', { version })}
       </Button>

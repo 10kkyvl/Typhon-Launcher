@@ -4,9 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { msg } from '../i18n';
 import { installStable, SelfUpdateError } from '../services/selfupdate';
-import { requestDismiss, requestDownload, retryFailed, selfUpdateDownloading, selfUpdateStatus } from '../stores/selfupdate';
+import { requestDismiss, requestDownload, retryFailed, selfUpdateDownloading, selfUpdateStatus, stableBusy } from '../stores/selfupdate';
 import { toasts } from '../stores/toasts';
 import { renderDom } from '../testing/dom';
+import { description, tabbable } from '../testing/hints';
 import StableOffer from './StableOffer.svelte';
 import UpdateBanner from './UpdateBanner.svelte';
 
@@ -208,5 +209,26 @@ describe('StableOffer', () => {
     expect(dialog.isConnected).toBe(true);
     expect(get(toasts)).toEqual([]);
     expect(installStable).toHaveBeenCalledOnce();
+  });
+
+  it('is held with a reason while another update action runs, and busy while its own install runs', async () => {
+    selfUpdateStatus.set({ state: 'idle', currentVersion: '1.5.0-beta.2', stableOffer: '1.4.1' });
+    selfUpdateDownloading.set(true);
+    const { user } = renderDom(StableOffer);
+    const offer = screen.getByRole('button', { name: msg('ui.stableOfferButton', { version: '1.4.1' }) });
+
+    expect(tabbable(offer)).toBe(true);
+    expect(offer.getAttribute('aria-disabled')).toBe('true');
+    expect(description(offer)).toBe(msg('modals.actionRunning'));
+    await user.click(offer);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    selfUpdateDownloading.set(false);
+    stableBusy.set(true);
+    await tick();
+    const busy = screen.getByRole('button', { name: msg('ui.stableOfferBusy') });
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect((busy as HTMLButtonElement).disabled).toBe(false);
+    stableBusy.set(false);
   });
 });

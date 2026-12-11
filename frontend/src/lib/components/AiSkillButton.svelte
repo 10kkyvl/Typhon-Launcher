@@ -33,4 +33,4 @@
   }
 </script>
 
-<Button size="sm" disabled={saving} onclick={run}>{saving ? msg('settings.aiSkillSaving') : label}</Button>
+<Button size="sm" busy={saving} onclick={run}>{saving ? msg('settings.aiSkillSaving') : label}</Button>

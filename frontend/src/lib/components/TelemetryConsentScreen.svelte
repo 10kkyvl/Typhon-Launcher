@@ -157,10 +157,10 @@
     </div>
 
     <div class="foot">
-      <Button size="lg" disabled={saving} onclick={() => respond(false, false)}>
+      <Button size="lg" busy={saving} onclick={() => respond(false, false)}>
         {saving ? msg('modals.telemetryConsentSaving') : msg('modals.telemetryConsentDecline')}
       </Button>
-      <Button size="lg" disabled={saving} onclick={() => respond(usageStats, diagnostics)}>
+      <Button size="lg" busy={saving} onclick={() => respond(usageStats, diagnostics)}>
         {saving ? msg('modals.telemetryConsentSaving') : msg('modals.telemetryConsentAccept')}
       </Button>
     </div>
