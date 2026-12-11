@@ -104,7 +104,8 @@ describe('ReleaseList: each Download names its release', () => {
 
     expect(tabbable(download)).toBe(true);
     expect(download.getAttribute('aria-disabled')).toBe('true');
-    expect(description(download)).toBe(msg('release.unavailable'));
+    expect(description(download)).toBe(msg('release.removedFromSource'));
+    expect(screen.getByText(msg('release.unavailable')).closest('.release-badges')).toBeTruthy();
     await user().click(download);
 
     expect(ondownload).not.toHaveBeenCalled();
