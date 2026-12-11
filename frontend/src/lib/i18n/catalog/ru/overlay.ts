@@ -36,6 +36,7 @@ export const overlay = {
   'overlay.browserReload': 'Обновить',
   'overlay.browserClose': 'Закрыть браузер',
   'overlay.browserError': 'Браузер: {reason}',
+  'overlay.browserFailed': 'действие не выполнено, попробуйте ещё раз',
   'overlay.achievementLabel': 'Уведомление о достижении',
   'settings.overlayCardTitle': 'Игровой оверлей',
   'settings.overlayEnabledLabel': 'Оверлей поверх игры',

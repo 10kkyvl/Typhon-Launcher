@@ -40,6 +40,7 @@ export const overlay: Record<OverlayKey, Message> = {
   'overlay.browserClose': 'Close browser',
   'overlay.achievementLabel': 'Achievement notification',
   'overlay.browserError': 'Browser: {reason}',
+  'overlay.browserFailed': 'the action did not go through, try again',
   'settings.overlayCardTitle': 'Game overlay',
   'settings.overlayEnabledLabel': 'Overlay over the game',
   'settings.overlayEnabledSub': 'Chat, friends, music and a browser on a hotkey, without leaving the game',
