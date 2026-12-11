@@ -111,7 +111,7 @@
     try {
       await openShotsFolder(gameId);
     } catch (err) {
-      toast(screenshotErrorText(err), 'danger');
+      toast(screenshotErrorText(err, msg('screenshots.actionError')), 'danger');
     }
   }
 
@@ -128,7 +128,7 @@
           await deleteShot(gameId, shot.name);
           toast(msg('screenshots.deleted'), 'success');
         } catch (err) {
-          toast(screenshotErrorText(err), 'danger');
+          toast(screenshotErrorText(err, msg('screenshots.actionError')), 'danger');
         }
         await load();
       },
@@ -197,7 +197,7 @@
 />
 
 {#if pending}
-  <ConfirmModal prompt={deleteScreenshotPrompt(pending.shot.name)} onconfirm={pending.run} onclose={() => (pending = null)} errorText={(err) => screenshotErrorText(err)} />
+  <ConfirmModal prompt={deleteScreenshotPrompt(pending.shot.name)} onconfirm={pending.run} onclose={() => (pending = null)} errorText={(err) => screenshotErrorText(err, msg('screenshots.actionError'))} />
 {/if}
 
 <style>

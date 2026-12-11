@@ -15,7 +15,7 @@ describe('screenshotErrorText', () => {
       expect(text.toLocaleLowerCase()).toContain(msg('screenshots.no_library').toLocaleLowerCase());
     }
     locale.set('ru');
-    expect(screenshotErrorText(new Error('typhon:screenshots.no_library'))).toBe(
+    expect(screenshotErrorText(new Error('typhon:screenshots.no_library'), msg('screenshots.actionError'))).toBe(
       msg('common.failedReason', { action: msg('screenshots.actionError'), reason: msg('screenshots.no_library') }),
     );
   });

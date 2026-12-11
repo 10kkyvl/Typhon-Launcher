@@ -6,8 +6,9 @@ import { toast } from './toasts';
 
 export const lastSavedShot = writable<Saved | null>(null);
 
-export function screenshotErrorText(err: unknown, fallback: string = msg('screenshots.actionError')): string {
-  return actionErrorText(err, fallback);
+// Every call names its action with a literal key, so errors.composed.test.ts reads the pair.
+export function screenshotErrorText(err: unknown, action: string): string {
+  return actionErrorText(err, action);
 }
 
 export function initScreenshots(): () => void {
