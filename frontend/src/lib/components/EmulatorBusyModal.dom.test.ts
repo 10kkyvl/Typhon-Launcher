@@ -108,7 +108,7 @@ describe('EmulatorBusyModal: the question', () => {
 
     await keys.keyboard('{Escape}');
     const close = within(dialog).getByRole('button', { name: msg('common.close') });
-    expect(close).toHaveProperty('disabled', true);
+    expect(close.getAttribute('aria-disabled')).toBe('true');
     await keys.click(close);
     await Promise.resolve();
 

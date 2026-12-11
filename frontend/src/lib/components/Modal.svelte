@@ -75,7 +75,13 @@
       <div class="head">
         <h3 id={titleId}>{title}</h3>
         <span class="close" data-skip-autofocus>
-          <IconButton label={msg('common.close')} size="sm" disabled={!dismissible} onclick={dismiss}>
+          <IconButton
+            label={msg('common.close')}
+            size="sm"
+            disabled={!dismissible}
+            reason={dismissible ? '' : msg('modals.actionRunning')}
+            onclick={dismiss}
+          >
             <X size="1.7rem" strokeWidth={1.8} />
           </IconButton>
         </span>

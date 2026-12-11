@@ -202,7 +202,7 @@ describe('GamePropertiesModal while compatibility mode turns on', () => {
     await keys.keyboard('{Escape}');
 
     expect(dialog.isConnected).toBe(true);
-    expect(within(dialog).getByRole('button', { name: msg('common.close') })).toHaveProperty('disabled', true);
+    expect(within(dialog).getByRole('button', { name: msg('common.close') }).getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(toggle);
     expect(toggle.getAttribute('aria-disabled')).toBe('true');
     // Chromium drops the focus of a control that turns disabled; jsdom does not.

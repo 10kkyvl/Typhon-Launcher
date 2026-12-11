@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import { user } from '../testing/dom';
+import { description, tabbable } from '../testing/hints';
 import ModalHarness from '../testing/ModalHarness.svelte';
 import modalSource from './Modal.svelte?raw';
 
@@ -109,8 +110,26 @@ describe('Modal in a DOM', () => {
     await keys.click(dialog.parentElement as HTMLElement);
     await keys.click(close);
 
-    expect(close).toHaveProperty('disabled', true);
+    expect(close.getAttribute('aria-disabled')).toBe('true');
     expect(screen.queryByRole('dialog')).not.toBeNull();
+    expect(onclose).not.toHaveBeenCalled();
+  });
+
+  it('dismissible={false}: the close button stays in the Tab order, says why, and Enter on it does not close', async () => {
+    const onclose = vi.fn();
+    const { keys, openDialog } = page({ dismissible: false, onclose });
+    const dialog = await openDialog();
+    const close = screen.getByRole('button', { name: msg('common.close') });
+
+    expect(tabbable(close)).toBe(true);
+    expect(description(close)).toBe(msg('modals.actionRunning'));
+    for (let step = 0; step < 10 && document.activeElement !== close; step += 1) await keys.tab();
+    expect(document.activeElement).toBe(close);
+    await keys.keyboard('{Enter}');
+    await keys.keyboard(' ');
+
+    expect(dialog.isConnected).toBe(true);
+    expect(document.activeElement).toBe(close);
     expect(onclose).not.toHaveBeenCalled();
   });
 
