@@ -24,3 +24,10 @@ export async function setWindowMinSize(width: number, height: number): Promise<v
   if (!inWails) return;
   await Window.SetMinSize(width, height);
 }
+
+/** Whether the window is maximised or fullscreen: Wails lifts its minimum in both. */
+export async function isWindowFullSize(): Promise<boolean> {
+  if (!inWails) return false;
+  const [maximised, fullscreen] = await Promise.all([Window.IsMaximised(), Window.IsFullscreen()]);
+  return maximised || fullscreen;
+}

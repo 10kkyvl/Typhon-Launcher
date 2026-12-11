@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WINDOW_FLOOR, windowFloorAt } from '../utils/windowFloor';
 
 const SetMinSize = vi.fn(async (_width: number, _height: number) => {});
-vi.mock('@wailsio/runtime', () => ({ Window: { SetMinSize } }));
+const IsMaximised = vi.fn(async () => false);
+const IsFullscreen = vi.fn(async () => false);
+vi.mock('@wailsio/runtime', () => ({ Window: { SetMinSize, IsMaximised, IsFullscreen } }));
 
 async function service(inWails: boolean) {
   vi.resetModules();
@@ -12,6 +14,26 @@ async function service(inWails: boolean) {
 
 beforeEach(() => {
   SetMinSize.mockClear();
+  IsMaximised.mockClear();
+});
+
+describe('the window’s full size', () => {
+  it.each([
+    [false, false, false],
+    [true, false, true],
+    [false, true, true],
+  ])('maximised %s, fullscreen %s: full size %s', async (maximised, fullscreen, full) => {
+    IsMaximised.mockResolvedValueOnce(maximised);
+    IsFullscreen.mockResolvedValueOnce(fullscreen);
+    const { isWindowFullSize } = await service(true);
+    await expect(isWindowFullSize()).resolves.toBe(full);
+  });
+
+  it('is never full size in a browser preview', async () => {
+    const { isWindowFullSize } = await service(false);
+    await expect(isWindowFullSize()).resolves.toBe(false);
+    expect(IsMaximised).not.toHaveBeenCalled();
+  });
 });
 
 describe('the window’s least size', () => {

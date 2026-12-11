@@ -11,13 +11,17 @@ globalThis.document = {
   },
 } as unknown as Document;
 
-const listeners: ((event: { data: unknown }) => void)[] = [];
+const listeners: { name: string; fn: (event: { data: unknown }) => void }[] = [];
 vi.mock('@wailsio/runtime', () => ({
-  Events: { On: (_name: string, fn: (event: { data: unknown }) => void) => { listeners.push(fn); } },
+  Events: { On: (name: string, fn: (event: { data: unknown }) => void) => { listeners.push({ name, fn }); } },
 }));
 vi.mock('../services/backend', () => ({ inWails: true }));
 vi.mock('./toasts', () => ({ toast: vi.fn() }));
-vi.mock('../services/window', () => ({ setWindowMinSize: vi.fn(async () => {}) }));
+vi.mock('../services/window', () => ({
+  setWindowMinSize: vi.fn(async () => {}),
+  isWindowFullSize: vi.fn(async () => false),
+  windowWorkArea: vi.fn(async () => undefined),
+}));
 vi.mock('../services/settings', () => ({
   getSettings: vi.fn(),
   saveSettingsPatch: vi.fn(),
@@ -27,7 +31,7 @@ vi.mock('../services/settings', () => ({
 }));
 
 const { getSettings, saveSettingsPatch } = await import('../services/settings');
-const { setWindowMinSize } = await import('../services/window');
+const { setWindowMinSize, isWindowFullSize, windowWorkArea } = await import('../services/window');
 const { settings, initSettings, updateSettings, updateSettingsResult, updateSettingsReporting } = await import('./settings');
 
 function makeSettings(): Settings {
@@ -68,7 +72,11 @@ beforeEach(async () => {
 });
 
 function emitUpdated(data: Settings) {
-  for (const fn of listeners) fn({ data });
+  for (const { name, fn } of listeners) if (name === 'settings:updated') fn({ data });
+}
+
+function emitWindow(name: string) {
+  for (const listener of listeners) if (listener.name === name) listener.fn({ data: null });
 }
 
 describe('confirmed accent', () => {
@@ -301,7 +309,9 @@ describe('error callback', () => {
 describe('the window’s least size', () => {
   const minSize = () => vi.mocked(setWindowMinSize);
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // The outer setup's own request is still on its way through the queue.
+    await new Promise((settle) => setTimeout(settle, 0));
     minSize().mockReset();
     minSize().mockImplementation(async () => {});
   });
@@ -350,5 +360,41 @@ describe('the window’s least size', () => {
 
     first.resolve();
     await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 750], [1056, 660]]));
+  });
+
+  // Wails lifts the minimum on maximise and fullscreen and puts back the one it saved on the way out.
+  it.each([
+    ['maximise', 'common:WindowMaximise', 'common:WindowUnMaximise'],
+    ['fullscreen', 'common:WindowFullscreen', 'common:WindowUnFullscreen'],
+    ['a maximised window dragged out (Windows sends a restore only)', 'common:WindowMaximise', 'common:WindowRestore'],
+  ])('asks the current scale’s floor again when the window leaves %s', async (_case, enter, leave) => {
+    emitWindow(enter);
+    await updateSettings({ uiScale: 1.25 });
+    await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 750]]));
+
+    emitWindow(leave);
+    await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 750], [1200, 750]]));
+  });
+
+  it('asks once per leave: a restore on every step of a live resize sends nothing', async () => {
+    emitWindow('common:WindowMaximise');
+    emitWindow('common:WindowRestore');
+    emitWindow('common:WindowUnMaximise');
+    for (let step = 0; step < 5; step++) emitWindow('common:WindowRestore');
+    await new Promise((settle) => setTimeout(settle, 0));
+
+    expect(minSize().mock.calls).toEqual([[960, 600]]);
+  });
+
+  it('asks again on the first leave of a window that started maximised', async () => {
+    vi.mocked(isWindowFullSize).mockResolvedValueOnce(true);
+    listeners.length = 0;
+    await initSettings();
+    await vi.waitFor(() => expect(isWindowFullSize).toHaveBeenCalled());
+    await new Promise((settle) => setTimeout(settle, 0));
+    minSize().mockClear();
+
+    emitWindow('common:WindowUnMaximise');
+    await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[960, 600]]));
   });
 });

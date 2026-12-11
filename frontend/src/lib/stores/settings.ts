@@ -1,12 +1,13 @@
 import { applyPersonalAccent } from '../theme/apply';
 import { get, writable } from 'svelte/store';
+import { Events } from '@wailsio/runtime';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
 import { getSettings, saveSettingsPatch, setupLibrary, type Settings } from '../services/settings';
 import { toast } from './toasts';
 import { applyLanguage, msg } from '../i18n';
 import { confirmAccent } from './confirmedAccent';
-import { setWindowMinSize } from '../services/window';
+import { isWindowFullSize, setWindowMinSize } from '../services/window';
 import { windowFloorAt } from '../utils/windowFloor';
 
 export const settings = writable<Settings | null>(null);
@@ -29,6 +30,10 @@ let floorRequests: Promise<void> = Promise.resolve();
 
 function holdWindowFloor(scale: number) {
   if (scale === floorScale) return;
+  queueWindowFloor(scale);
+}
+
+function queueWindowFloor(scale: number) {
   floorScale = scale;
   const { width, height } = windowFloorAt(scale);
   floorRequests = floorRequests.then(() =>
@@ -39,12 +44,38 @@ function holdWindowFloor(scale: number) {
   );
 }
 
+// Wails lifts the minimum on maximise and fullscreen and, on the way out, puts back the one it saved on
+// the way in: one asked in between is lost, so the current one is asked again on every leave. Windows
+// sends only a restore for a maximised frameless window dragged out, and a restore on every step of a
+// live resize too, so a restore counts only after an entry.
+const FULL_SIZE_ENTERED = ['common:WindowMaximise', 'common:WindowFullscreen'] as const;
+const FULL_SIZE_LEFT = ['common:WindowUnMaximise', 'common:WindowUnFullscreen', 'common:WindowRestore'] as const;
+let fullSize = false;
+
+function watchFullSize() {
+  fullSize = false;
+  for (const name of FULL_SIZE_ENTERED) Events.On(name, () => { fullSize = true; });
+  for (const name of FULL_SIZE_LEFT) Events.On(name, leaveFullSize);
+  isWindowFullSize().then(
+    (full) => { if (full) fullSize = true; },
+    (err) => console.error('window state', err),
+  );
+}
+
+function leaveFullSize() {
+  if (!fullSize) return;
+  fullSize = false;
+  const scale = get(settings)?.uiScale;
+  if (scale !== undefined) queueWindowFloor(scale);
+}
+
 export async function initSettings() {
   const { on, load } = listenFirst();
   if (inWails) {
     on('settings:updated', (event) => {
       applyExternalSettings(event.data as Settings);
     });
+    watchFullSize();
   }
   const loaded = await load(getSettings);
   settings.set(loaded);
