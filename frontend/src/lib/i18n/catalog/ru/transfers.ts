@@ -112,6 +112,7 @@ export const transfers = {
   'transfers.historyTitle': 'История',
   'transfers.historySubtitle': 'Установки, обновления и удаления игр на этом устройстве',
   'transfers.historyClearAction': 'Очистить историю',
+  'transfers.historyClearNothing': 'Очищать нечего: история пуста',
   'transfers.historyDegradedBanner': 'История не сохраняется: {message}',
   'transfers.historySearchPlaceholder': 'Поиск по названию',
   'transfers.historyEmptyTitle': 'История пока пуста',

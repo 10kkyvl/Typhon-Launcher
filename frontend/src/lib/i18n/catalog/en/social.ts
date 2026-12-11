@@ -327,6 +327,7 @@ export const social: Record<SocialKey, Message> = {
   'social.friendsCodeRotated': 'New code ready',
   'social.friendsCodeRotateFailed': 'Could not change the code',
   'social.friendsCopyCode': 'Copy code',
+  'social.friendsCodeNotLoaded': 'The code has not loaded yet',
   'social.friendsYourCode': 'Your code',
   'social.friendsGenerateNew': 'Generate new',
   'social.friendsRotating': 'Changing…',

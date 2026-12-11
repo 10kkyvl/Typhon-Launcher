@@ -325,6 +325,7 @@ export const social = {
   'social.friendsCodeRotated': 'Новый код готов',
   'social.friendsCodeRotateFailed': 'Не удалось сменить код',
   'social.friendsCopyCode': 'Скопировать код',
+  'social.friendsCodeNotLoaded': 'Код ещё не получен',
   'social.friendsYourCode': 'Ваш код',
   'social.friendsGenerateNew': 'Сгенерировать новый',
   'social.friendsRotating': 'Смена…',

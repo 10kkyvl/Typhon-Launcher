@@ -115,6 +115,7 @@ export const transfers: Record<TransfersKey, Message> = {
   'transfers.historyTitle': 'History',
   'transfers.historySubtitle': 'Installs, updates, and removals of games on this device',
   'transfers.historyClearAction': 'Clear history',
+  'transfers.historyClearNothing': 'Nothing to clear: the history is empty',
   'transfers.historyDegradedBanner': 'History is not being saved: {message}',
   'transfers.historySearchPlaceholder': 'Search by title',
   'transfers.historyEmptyTitle': 'History is empty',
