@@ -63,13 +63,23 @@ describe('isClauseCode', () => {
     ]);
   });
 
-  it('calls every code Go declares for the settings, screenshots, overlay and achievements a clause, and its Russian words are one', () => {
+  it('calls every code Go declares for the settings, screenshots, overlay, achievements and external-library import a clause, and its Russian words are one', () => {
     const codes = new Set<string>();
     for (const text of Object.values(goSources)) {
-      for (const found of text.matchAll(/(?:uierr\.(?:New|Wrap)\(\s*|=\s*)"((?:settings|screenshots|overlay|achievements)\.[a-z0-9_]+)"/g)) codes.add(found[1]);
+      for (const found of text.matchAll(/(?:uierr\.(?:New|Wrap)\(\s*|=\s*)"((?:settings|screenshots|overlay|achievements|extlib)\.[a-z0-9_]+)"/g)) codes.add(found[1]);
     }
     const worded = [...codes].filter((code) => hasMessage(code));
-    expect(worded).toEqual(expect.arrayContaining(['settings.library_path_root', 'screenshots.no_library', 'overlay.hotkey_unavailable', 'achievements.store_broken']));
+    expect(worded).toEqual(
+      expect.arrayContaining([
+        'settings.library_path_root',
+        'screenshots.no_library',
+        'overlay.hotkey_unavailable',
+        'achievements.store_broken',
+        'extlib.busy',
+        'extlib.not_started',
+        'extlib.unsupported',
+      ]),
+    );
     expect(worded.filter((code) => !isClauseCode(code) || !opensLowerCase(msg(code as MessageKey)))).toEqual([]);
   });
 

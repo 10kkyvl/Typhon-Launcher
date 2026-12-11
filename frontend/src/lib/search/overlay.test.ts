@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SearchOverlay, rowsOf } from './overlay';
 import type { OverlayState } from './overlay';
 import type { GameHit, ReleaseHit, SearchResult } from '../services/search';
-import { locale } from '../i18n';
+import { locale, msg } from '../i18n';
 
 function makeResult(games: GameHit[], releases: ReleaseHit[], moreGames = 0, moreReleases = 0): SearchResult {
   return { query: '', games, releases, moreGames, moreReleases };
@@ -416,9 +416,14 @@ describe('SearchOverlay error path', () => {
     locale.set('ru');
   });
 
-  it('translates a known backend error code into the active locale instead of showing the raw message', async () => {
-    locale.set('en');
-    const search = vi.fn().mockRejectedValue(new Error('typhon:library.not_installed: игра не установлена'));
+  // Search answers the catalog's codes (BrowseGames): their words come from the catalog's table and are
+  // said after "Search unavailable".
+  it.each([
+    ['ru', 'Поиск недоступен: сервер каталога ещё не поддерживает этот запрос, попробуйте позже'],
+    ['en', 'Search unavailable. The catalog server does not support this request yet, try again later'],
+  ] as const)("%s: says the catalog's reason after the search that failed, never Go's text", async (lang, expected) => {
+    locale.set(lang);
+    const search = vi.fn().mockRejectedValue(new Error('typhon:catalog.backend_outdated: catalog backend needs an update'));
     const tracker = track();
     const { onState } = tracker;
     const overlay = new SearchOverlay({ search, onState, delay: 50 });
@@ -428,9 +433,22 @@ describe('SearchOverlay error path', () => {
 
     expect(tracker.state.loading).toBe(false);
     expect(tracker.state.searched).toBe(true);
-    expect(tracker.state.error).toBe('The game is not installed');
+    expect(tracker.state.error).toBe(expected);
+    expect(tracker.state.error).toContain(msg('search.unavailable'));
+    expect(tracker.state.error.toLocaleLowerCase()).toContain(msg('errMetadata.catalogBackendOutdated').toLocaleLowerCase());
     expect(tracker.state.games).toEqual([]);
     expect(tracker.state.releases).toEqual([]);
+  });
+
+  it("says the search alone for a code the catalog's table has no words for", async () => {
+    const search = vi.fn().mockRejectedValue(new Error('typhon:catalog.unknown_code: x'));
+    const tracker = track();
+    const overlay = new SearchOverlay({ search, onState: tracker.onState, delay: 50 });
+
+    overlay.setQuery('portal');
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(tracker.state.error).toBe(msg('search.unavailable'));
   });
 
   it('falls back to errorText instead of the raw backend message when the error carries no known code', async () => {

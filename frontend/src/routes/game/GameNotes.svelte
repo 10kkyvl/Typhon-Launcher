@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
   import { createAutosave, noteLength } from '../../lib/game/notes';
-  import { errorCode, hasMessage, msg } from '../../lib/i18n';
+  import { msg } from '../../lib/i18n';
+  import { actionErrorText, lateErrorText } from '../../lib/library/errors';
   import { notesLimit, setNotes } from '../../lib/services/library';
   import { toast } from '../../lib/stores/toasts';
 
@@ -56,7 +57,7 @@
     const id = gameId;
     untrack(() => {
       if (id === target) return;
-      autosave.flush().catch((err: unknown) => toast(describe(err), 'danger'));
+      autosave.flush().catch((err: unknown) => toast(describeLate(err), 'danger'));
       target = id;
       autosave = saverFor(id);
       text = stored;
@@ -69,8 +70,12 @@
   });
 
   function describe(err: unknown): string {
-    const code = errorCode(err);
-    return hasMessage(code) ? msg(code) : msg('games.notesSaveError');
+    return actionErrorText(err, msg('games.notesSaveError'));
+  }
+
+  // A save that ends after the block moved on is a toast with the save named, whatever the code.
+  function describeLate(err: unknown): string {
+    return lateErrorText(err, msg('games.notesSaveError'));
   }
 
   $effect(() => {
@@ -100,7 +105,7 @@
   });
 
   onDestroy(() => {
-    autosave.flush().catch((err: unknown) => toast(describe(err), 'danger'));
+    autosave.flush().catch((err: unknown) => toast(describeLate(err), 'danger'));
   });
 
   function oninput() {

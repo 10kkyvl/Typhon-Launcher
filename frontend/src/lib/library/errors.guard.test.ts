@@ -95,9 +95,7 @@ const INLINE: Record<string, { count: number; why: string }> = {
   '../diskusage/usage.ts': { count: 2, why: TABLE },
   '../gamemode/gamemode.ts': { count: 1, why: 'gamemode codes open with "Game mode:" themselves' },
   '../network/networkText.ts': { count: 1, why: "settings codes said as the network row's notice" },
-  './extlibSummary.ts': { count: 1, why: 'open: the import toast says the code alone; not reached in fix-9' },
   '../game/compatMode.ts': { count: 2, why: "a preset's label and a wrapper problem, read from their own tables in the compatibility panel" },
-  '../search/overlay.ts': { count: 1, why: 'open: the search panel says the code alone; not reached in fix-9' },
   '../game/propertiesErrors.ts': { count: 1, why: 'propertiesErrorText: chooses actionErrorText for a worded code' },
   '../social/chatErrors.ts': { count: 1, why: 'chat codes, whole sentences said in the chat' },
   '../components/GameStatusModal.svelte': { count: 1, why: 'composes the reason after its action' },
@@ -105,7 +103,6 @@ const INLINE: Record<string, { count: number; why: string }> = {
   '../components/EmulatorNeededModal.svelte': { count: 1, why: "the reason under the dialog's title, which names the emulator that is needed" },
   '../components/GamePropertiesModal.svelte': { count: 1, why: "open: another stage's file (the properties dialog), not re-checked in fix-9" },
   '../../routes/settings/EmulatorsCard.svelte': { count: 1, why: "an unavailable emulator's reason, said in its platform's row" },
-  '../../routes/game/GameNotes.svelte': { count: 1, why: 'open: the notes save says the code alone; not reached in fix-9' },
   '../../routes/stats/Stats.svelte': { count: 1, why: 'the reason put into "Could not load statistics: {reason}"' },
 };
 

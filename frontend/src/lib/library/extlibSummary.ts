@@ -1,5 +1,6 @@
-import { errorCode, hasMessage, msg } from '../i18n';
+import { msg } from '../i18n';
 import type { ExtlibSummary } from '../services/extlib';
+import { lateErrorText } from './errors';
 
 export type ToastKind = 'success' | 'info' | 'danger';
 
@@ -45,9 +46,7 @@ export function summarizeImport(summary: ExtlibSummary): ImportReport {
   return { text, kind: failed ? 'danger' : 'success', details };
 }
 
+// The import outlives the settings page that started it: its failure is said with the import named.
 export function importErrorText(err: unknown): string {
-  const code = errorCode(err);
-  if (hasMessage(code)) return msg(code);
-  const message = err instanceof Error ? err.message : '';
-  return message || msg('settings.extlibFailed');
+  return lateErrorText(err, msg('settings.extlibFailed'));
 }

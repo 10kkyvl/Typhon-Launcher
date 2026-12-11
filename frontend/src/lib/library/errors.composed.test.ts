@@ -57,9 +57,11 @@ const capitalAfterColon = (text: string) =>
 
 // The codes a caller's method can answer: the watch list's store calls the watch list, the settings callers
 // the settings (the general tab the overlay too), the achievements card and the screenshots store their own
-// service, every other caller the library or the emulators.
+// service, the external-library import its own and the library's that adds the games, every other caller
+// the library or the emulators.
 const ANSWERS: Record<string, RegExp> = {
   '../stores/watchlist.ts': /^watchlist\./,
+  './extlibSummary.ts': /^(extlib|library)\./,
   '../components/LibrarySetupModal.svelte': /^settings\./,
   '../components/SourcesNoticeModal.svelte': /^settings\./,
   '../../routes/settings/LibraryFoldersRow.svelte': /^settings\./,
@@ -106,7 +108,7 @@ describe('actionErrorText over every clause code and every action its callers pa
     expect(composes('../components/X.svelte', "import { libraryErrorText } from '../library/errors';")).toBe(false);
   });
 
-  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu, the library dialogs, the stores, the overlay and Big Picture', () => {
+  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu, the library dialogs, the stores, the external-library import, the search panel, the notes, the overlay and Big Picture', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
       '../bigpicture/components/GamePage.svelte',
       '../bigpicture/components/HomePage.svelte',
@@ -132,6 +134,9 @@ describe('actionErrorText over every clause code and every action its callers pa
       '../stores/pendingLaunch.ts',
       '../stores/screenshots.ts',
       '../stores/watchlist.ts',
+      './extlibSummary.ts',
+      '../search/overlay.ts',
+      '../../routes/game/GameNotes.svelte',
       '../../routes/catalog/CatalogResults.svelte',
       '../../routes/catalog/catalogPageData.svelte.ts',
       '../../routes/downloads/CompletedRow.svelte',
@@ -197,6 +202,7 @@ describe('actionErrorText over every clause code and every action its callers pa
         'games.installedAddFailedFor',
         'games.installedAddGameError',
         'games.installedChooseExeFailedFor',
+        'games.notesSaveError',
         'games.shortcutCreateFailedFor',
         'games.shortcutRemoveFailedFor',
         'games.steamAddFailedFor',
@@ -206,6 +212,7 @@ describe('actionErrorText over every clause code and every action its callers pa
         'modals.gameStatusDateFailedFor',
         'modals.gameStatusFailedFor',
         'modals.gameStatusUpdateFailed',
+        'settings.extlibFailed',
         'games.unwatchFailed',
         'games.unwatchFailedFor',
         'games.watchAlertDismissFailed',

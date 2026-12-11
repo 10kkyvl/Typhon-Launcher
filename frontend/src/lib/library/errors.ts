@@ -16,8 +16,9 @@ const SENTENCES = new Set([
 ]);
 
 // The domains whose Go reasons are clauses: the library and the emulators, and the settings, the
-// screenshots, the overlay and the achievements, whose every reason names only what is wrong.
-const CLAUSE_DOMAINS = /^(library|emulators|settings|screenshots|overlay|achievements)\./;
+// screenshots, the overlay, the achievements and the external-library import, whose every reason
+// names only what is wrong.
+const CLAUSE_DOMAINS = /^(library|emulators|settings|screenshots|overlay|achievements|extlib)\./;
 
 /** Whether Go's reason for a code is a clause, which alone does not say what failed. */
 export function isClauseCode(code: string): boolean {

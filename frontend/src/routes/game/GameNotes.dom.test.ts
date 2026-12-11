@@ -46,6 +46,34 @@ describe('GameNotes: a save that fails', () => {
     expect(description(field)).toContain(msg('games.notesSaveError'));
     expect(field.getAttribute('aria-invalid')).not.toBe('true');
   });
+
+  it("says Go's reason after the save that failed, never the reason alone", async () => {
+    vi.useFakeTimers();
+    vi.mocked(setNotes).mockRejectedValue(new Error('typhon:library.notes_invalid: bad runes'));
+    const { user } = renderDom(GameNotes, { gameId: 'g1', stored: '' });
+    await vi.advanceTimersByTimeAsync(0);
+
+    await user.type(screen.getByRole('textbox', { name: msg('games.notesHeading') }), 'abc');
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(screen.getByRole('alert').textContent?.trim()).toBe(
+      msg('common.failedReason', { action: msg('games.notesSaveError'), reason: msg('library.notes_invalid') }),
+    );
+  });
+
+  it('a save that fails after the page moved to another game says what failed in its toast, then the reason', async () => {
+    vi.mocked(setNotes).mockRejectedValue(new Error('typhon:library.state_unreadable: read'));
+    const { user, rerender } = renderDom(GameNotesHarness, { game: { id: 'game-a', notes: '' }, keyed: false });
+    await user.type(screen.getByRole('textbox', { name: msg('games.notesHeading') }), 'A-txt');
+
+    await rerender({ game: { id: 'game-b', notes: '' }, keyed: false });
+
+    await vi.waitFor(() =>
+      expect(get(toasts).map((item) => item.message)).toEqual([
+        msg('common.failedReason', { action: msg('games.notesSaveError'), reason: msg('library.state_unreadable') }),
+      ]),
+    );
+  });
 });
 
 describe('GameNotes: a note over the limit', () => {

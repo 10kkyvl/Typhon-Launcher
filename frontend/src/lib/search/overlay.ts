@@ -1,7 +1,16 @@
 import type { GameHit, ReleaseHit, SearchResult } from '../services/search';
-import { errorCode, hasMessage, msg } from '../i18n';
+import { errorCode, msg } from '../i18n';
+import { composed } from '../library/errors';
+import { REASONS as catalogReasons } from '../metadata/metadataErrors';
 
 export const debounceMs = 220;
+
+// Search answers the catalog's codes (BrowseGames): their words, read from the catalog's table, follow
+// the search's own failure; a code with none leaves that failure alone.
+function searchErrorText(err: unknown, action: string): string {
+  const key = catalogReasons[errorCode(err)];
+  return key ? composed(action, msg(key)) : action;
+}
 
 /**
  * What the keys walk through, top to bottom: a row per game, "more in the catalog" when the catalog
@@ -199,11 +208,10 @@ export class SearchOverlay {
       });
     } catch (err) {
       if (token !== this.token) return;
-      const code = errorCode(err);
       this.patch({
         loading: false,
         searched: true,
-        error: hasMessage(code) ? msg(code) : this.errorText,
+        error: searchErrorText(err, this.errorText),
         games: [],
         releases: [],
         moreGames: 0,
