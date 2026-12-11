@@ -11,9 +11,20 @@ const sources = import.meta.glob<string>(['../../**/*.svelte', '../../**/*.ts', 
   eager: true,
 });
 
-const ALONE = /\b(libraryErrorText|markError|codeText)\(/g;
+const ALONE = /\b(libraryErrorText|markError|codeText)\s*\(/g;
+// Under another name a call is not met at all: an aliased import of any of the three fails by itself.
+const ALIASED = /import\s*(?:type\s+)?\{[^}]*\b(?:libraryErrorText|markError|codeText)\s+as\s+\w+/;
 
-/** Every call of the three functions in `source`, as written with its whitespace folded; definitions are not calls. */
+/** A call with its formatting folded: one space for any whitespace, none after the name or an opening parenthesis, and no trailing comma. */
+function folded(call: string): string {
+  return call
+    .replace(/\s+/g, ' ')
+    .replace(/^(\w+) \(/, '$1(')
+    .replace(/\( /g, '(')
+    .replace(/,? \)|,\)/g, ')');
+}
+
+/** Every call of the three functions in `source`, as written with its formatting folded; definitions are not calls. */
 function callsIn(source: string): string[] {
   const calls: string[] = [];
   for (const found of source.matchAll(ALONE)) {
@@ -24,7 +35,7 @@ function callsIn(source: string): string[] {
       if (source[end] === '(') depth++;
       else if (source[end] === ')' && --depth === 0) break;
     }
-    calls.push(source.slice(found.index, end + 1).replace(/\s+/g, ' '));
+    calls.push(folded(source.slice(found.index, end + 1)));
   }
   return calls;
 }
@@ -123,6 +134,16 @@ describe("a code's words alone", () => {
     expect(callsIn("export function codeText(err: unknown) {}\nconst a = libraryErrorText(err,\n  msg('x', { a: f(1) }));")).toEqual([
       "libraryErrorText(err, msg('x', { a: f(1) }))",
     ]);
+  });
+
+  it('folds a space before the parenthesis and a trailing comma, so a reformat keeps the pin and a spaced call is met', () => {
+    expect(callsIn("codeText (err)\ntoast(\n  markError(\n    err,\n    msg('x'),\n  ),\n);")).toEqual(["codeText(err)", "markError(err, msg('x'))"]);
+  });
+
+  it('meets no aliased import of the three', () => {
+    expect(ALIASED.test("import { msg, codeText as say } from '../i18n';")).toBe(true);
+    expect(ALIASED.test("import { codeText, msg } from '../i18n';")).toBe(false);
+    expect(Object.entries(sources).filter(([, source]) => ALIASED.test(source)).map(([path]) => path)).toEqual([]);
   });
 
   it('are said only at the pinned calls, where the place names what failed or the code is a sentence', () => {
