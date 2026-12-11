@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import { renderDom } from '../testing/dom';
+import { description, tabbable } from '../testing/hints';
 import PlayProfileMenu from './PlayProfileMenu.svelte';
 
 vi.mock('../services/backend', () => ({ inWails: false }));
@@ -31,6 +32,20 @@ describe('PlayProfileMenu in a DOM', () => {
     const view = renderDom(PlayProfileMenu, { game, onpick: vi.fn(), disabled: true });
 
     await view.user.click(view.getByRole('button', { name: msg('games.playProfileChoose') }));
+
+    expect(view.queryByRole('menu')).toBeNull();
+  });
+
+  it('a chevron held with its caller\'s reason stays focusable, says why and opens nothing from a press or the arrows', async () => {
+    const view = renderDom(PlayProfileMenu, { game, onpick: vi.fn(), disabled: true, reason: 'The game is being installed' });
+    const chevron = view.getByRole('button', { name: msg('games.playProfileChoose') });
+
+    expect(tabbable(chevron)).toBe(true);
+    expect(chevron.getAttribute('aria-disabled')).toBe('true');
+    expect(description(chevron)).toBe('The game is being installed');
+    await view.user.click(chevron);
+    chevron.focus();
+    await view.user.keyboard('{ArrowDown}');
 
     expect(view.queryByRole('menu')).toBeNull();
   });

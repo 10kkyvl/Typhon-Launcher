@@ -9,10 +9,13 @@
   let {
     game,
     disabled = false,
+    reason,
     onpick,
   }: {
     game: Pick<LibraryGame, 'profiles' | 'lastProfile' | 'emulation'>;
     disabled?: boolean;
+    /** Why it is disabled, as on Button: the chevron then stays in the Tab order, held. */
+    reason?: string;
     onpick: (profileID: string) => void;
   } = $props();
 
@@ -24,7 +27,7 @@
 {#if choices.length > 1}
   <DropdownMenu {items} align="left" onselect={onpick}>
     {#snippet trigger({ props })}
-      <Button {...props} variant="play" size="lg" icon join="start" aria-label={msg('games.playProfileChoose')} {disabled}>
+      <Button {...props} variant="play" size="lg" icon join="start" aria-label={msg('games.playProfileChoose')} {disabled} {reason}>
         <ChevronDown size="1.8rem" strokeWidth={2} />
       </Button>
     {/snippet}
