@@ -46,6 +46,8 @@
     }
   }
 
+  const missing = $derived(code ? '' : msg('social.friendsCodeNotLoaded'));
+
   const rotatePrompt = {
     title: msg('social.friendsChangeCodeTitle'),
     text: msg('social.friendsChangeCodeWarning'),
@@ -84,7 +86,7 @@
       {/if}
     </div>
     <div class="actions">
-      <Button size="sm" disabled={!code} onclick={copy}>
+      <Button size="sm" disabled={!code} reason={missing} onclick={copy}>
         {#if copied === code && code}
           <span class="mark"><Check size="1.5rem" strokeWidth={2} /></span>
           {msg('social.copied')}
@@ -93,7 +95,7 @@
           {msg('social.friendsCopyCode')}
         {/if}
       </Button>
-      <Button variant="ghost" size="sm" disabled={!code} onclick={() => (confirmOpen = true)}>
+      <Button variant="ghost" size="sm" disabled={!code} reason={missing} onclick={() => (confirmOpen = true)}>
         {msg('social.friendsGenerateNew')}
       </Button>
     </div>
