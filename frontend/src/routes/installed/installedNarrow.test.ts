@@ -71,7 +71,6 @@ describe('the Installed screen from 960 px up to the old 1100 px floor', () => {
   const tokens = read('styles/tokens.css');
   const shell = read('styles/shell.css');
   const global = read('styles/global.css');
-  const appShell = read('lib/components/AppShell.svelte');
   const pageHeader = style(read('lib/components/PageHeader.svelte'));
   const button = style(read('lib/components/Button.svelte'));
   const iconButton = style(read('lib/components/IconButton.svelte'));
@@ -87,9 +86,8 @@ describe('the Installed screen from 960 px up to the old 1100 px floor', () => {
   for (const name of ['--sidebar-rail-w', '--control-border-w']) vars[name] = declared(shell, name);
   const len = (expr: string) => rem(expr, vars);
 
-  const railNow = len(/@media \(max-width: 1140px\) \{[\s\S]*?--sidebar-now:\s*([^;]+);/.exec(appShell)?.[1] ?? '');
   const scrollbar = len(declared(body(global, '::-webkit-scrollbar'), 'width'));
-  const inner = (px: number) => px / 10 - railNow - scrollbar - 2 * len('var(--page-x)');
+  const inner = (px: number) => geometry.pageAt(px) - scrollbar - 2 * len('var(--page-x)');
   const WINDOWS = [960, 1099];
 
   const small = body(button, '.sm');
@@ -102,7 +100,7 @@ describe('the Installed screen from 960 px up to the old 1100 px floor', () => {
     Math.max(...keys.map(letters)) * LETTER * len(declared(small, 'font-size'));
 
   it('reads a sane geometry', () => {
-    expect(railNow).toBeCloseTo(7.2);
+    expect(geometry.SIDEBAR_NOW.rail).toBeCloseTo(7.2);
     expect(scrollbar).toBe(1);
     expect(inner(960)).toBeCloseTo(81.4);
     expect(inner(1099)).toBeCloseTo(95.3);

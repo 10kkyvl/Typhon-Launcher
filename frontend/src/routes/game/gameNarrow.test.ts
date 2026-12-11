@@ -73,9 +73,9 @@ const shots = style(read('routes/game/GameShots.svelte'));
 const screenshots = style(read('routes/game/GameScreenshots.svelte'));
 
 const vars: Record<string, string> = {};
-for (const name of ['--space-3', '--space-4', '--space-5', '--space-6', '--space-8', '--space-10', '--space-12', '--page-x', '--sidebar-w', '--island-gap',
+for (const name of ['--space-3', '--space-4', '--space-5', '--space-6', '--space-8', '--space-10', '--space-12', '--page-x',
   '--topbar-h', '--font-xs', '--font-sm', '--control-lg', '--copy-fade-x']) vars[name] = declared(tokens, name);
-for (const name of ['--sidebar-rail-w', '--titlebar-h', '--stage-foot']) vars[name] = declared(shell, name);
+for (const name of ['--titlebar-h', '--stage-foot']) vars[name] = declared(shell, name);
 
 /**
  * rem of a length in a window of the given size: rem, px (10px to the rem), vw, vh, var() references,
@@ -100,12 +100,8 @@ function rem(expr: string, win = FLOOR): number {
   return Function('M', 'm', 'C', `return ${js}`)(Math.max, Math.min, clamp) as number;
 }
 
-const sidebarNow = {
-  expanded: rem(declared(appShell, '--sidebar-now')),
-  rail: rem(/@media \(max-width: 1140px\) \{[\s\S]*?--sidebar-now:\s*([^;]+);/.exec(appShell)?.[1] ?? ''),
-};
-/** The page's scroller in a window of `px` wide: the window less the sidebar and its gap. */
-const content = (px: number) => px / 10 - (px <= 1140 ? sidebarNow.rail : sidebarNow.expanded);
+/** The page's scroller in a window of `px` wide: the page column, by the sidebar's container step. */
+const content = (px: number) => geometry.pageAt(px);
 /** The page's row: the scroller less the page's side padding. */
 const inner = (px: number) => content(px) - 2 * rem('var(--page-x)');
 /** What the page's scroller shows of a window `px` high: below the title bar and the top bar. */
@@ -113,7 +109,7 @@ const visible = (px: number) => px / 10 - rem('var(--titlebar-h)') - rem('var(--
 
 describe('the game page at the smallest window', () => {
   it('reads a sane geometry', () => {
-    expect(sidebarNow.rail).toBeCloseTo(7.2);
+    expect(geometry.SIDEBAR_NOW.rail).toBeCloseTo(7.2);
     expect(content(FLOOR.width)).toBeCloseTo(88.8);
     expect(inner(FLOOR.width)).toBeCloseTo(82.4);
     expect(visible(FLOOR.height)).toBeCloseTo(49.6);

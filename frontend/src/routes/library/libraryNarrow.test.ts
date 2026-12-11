@@ -51,27 +51,20 @@ function blocks(css: string): { query: string; rules: string }[] {
 }
 
 const tokens = read('styles/tokens.css');
-const shell = read('styles/shell.css');
-const appShell = read('lib/components/AppShell.svelte');
 const grid = style(read('routes/library/LibraryGrid.svelte'));
 const toolbar = style(read('routes/library/LibraryToolbar.svelte'));
 const recent = style(read('routes/library/RecentRow.svelte'));
 
 const vars: Record<string, string> = {};
-for (const name of ['--space-2', '--space-4', '--space-5', '--page-x', '--sidebar-w', '--island-gap']) vars[name] = declared(tokens, name);
-vars['--sidebar-rail-w'] = declared(shell, '--sidebar-rail-w');
+for (const name of ['--space-2', '--space-4', '--space-5', '--page-x']) vars[name] = declared(tokens, name);
 const len = (expr: string) => rem(expr, vars);
 
-const sidebarNow = {
-  expanded: len(declared(appShell, '--sidebar-now')),
-  rail: len(/@media \(max-width: 1140px\) \{[\s\S]*?--sidebar-now:\s*([^;]+);/.exec(appShell)?.[1] ?? ''),
-};
-/** The page's row in a window of `px`: the window less the sidebar and its gap, less the page's side padding. */
-const inner = (px: number) => px / 10 - (px <= 1140 ? sidebarNow.rail : sidebarNow.expanded) - 2 * len('var(--page-x)');
+/** The page's row in a window of `px`: the page column (the sidebar's container step), less the page's side padding. */
+const inner = (px: number) => geometry.pageAt(px) - 2 * len('var(--page-x)');
 
 describe('the library at the smallest window', () => {
   it('reads a sane geometry', () => {
-    expect(sidebarNow.rail).toBeCloseTo(7.2);
+    expect(geometry.SIDEBAR_NOW.rail).toBeCloseTo(7.2);
     expect(inner(FLOOR.width)).toBeCloseTo(82.4);
   });
 

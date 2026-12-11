@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { pageAt, SIDEBAR_NOW } from '../testing/shellGeometry';
 
 /**
  * The top bar row never wraps or clips. As the main column narrows, the account chip drops its text
  * first (exactly where the search would otherwise start shrinking below its full width), then the search
  * pill shrinks down to its minimum. The widths are read from the styles, in rem at the default interface
- * scale (1rem = 10px); the window breakpoint of the sidebar rail is in px.
+ * scale (1rem = 10px); the page column follows the sidebar's container step (shellGeometry.ts).
  */
 
 type Fs = { readFileSync(path: URL, encoding: 'utf8'): string };
@@ -124,10 +125,6 @@ describe('top bar widths', () => {
     }
   });
 
-  const sidebarNow = {
-    expanded: len(declared(appShell, '--sidebar-now')),
-    rail: rem(/@media \(max-width: 1140px\) \{[\s\S]*?--sidebar-now:\s*([^;]+);/.exec(appShell)?.[1] ?? '', vars),
-  };
   const inner = (main: number) => main - 2 * len('var(--page-x)');
 
   // From the smallest window the launcher allows (960 px, main.go) up.
@@ -136,8 +133,7 @@ describe('top bar widths', () => {
     for (const side of ['left', 'right']) {
       for (const centred of [false, true]) {
         it(`fits at ${px}px, sidebar ${side}, search ${centred ? 'centred' : 'left'}`, () => {
-          const main = px / 10 - (px <= 1140 ? sidebarNow.rail : sidebarNow.expanded);
-          const width = inner(main);
+          const width = inner(pageAt(px));
           const compact = width <= (centred ? centredRule.at : leftRule.at);
           const chip = compact ? chipCompact : chipFull;
           const s = searchWidth(width, centred, chip);
@@ -168,17 +164,17 @@ describe('top bar widths', () => {
     const page = len('var(--page-x)');
     const pills = right(chipCompact);
     // At 960 px the chip has dropped its text in either search layout.
-    expect(inner(vw - sidebarNow.rail)).toBeLessThanOrEqual(Math.min(leftRule.at, centredRule.at));
+    expect(inner(vw - SIDEBAR_NOW.rail)).toBeLessThanOrEqual(Math.min(leftRule.at, centredRule.at));
     // Sidebar on the left, then on the right: the history pill ends before the island, the right one starts after it.
-    expect(from).toBeGreaterThan(sidebarNow.rail + page + history);
+    expect(from).toBeGreaterThan(SIDEBAR_NOW.rail + page + history);
     expect(to).toBeLessThan(vw - page - pills);
     expect(from).toBeGreaterThan(page + history);
-    expect(to).toBeLessThan(vw - sidebarNow.rail - page - pills);
+    expect(to).toBeLessThan(vw - SIDEBAR_NOW.rail - page - pills);
   });
 
   it('fits at the narrowest the shell allows at any interface scale', () => {
     const shellMin = len(declared(body(appShell, '.shell'), 'min-width'));
-    const width = inner(shellMin - sidebarNow.expanded);
+    const width = inner(shellMin - SIDEBAR_NOW.full);
     for (const centred of [false, true]) {
       expect(width).toBeLessThanOrEqual(centred ? centredRule.at : leftRule.at);
       expect(searchWidth(width, centred, chipCompact)).toBeGreaterThanOrEqual(searchMin);
