@@ -2,7 +2,7 @@ import { derived, get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
 import { getNetworkStatus, type NetworkState } from '../services/network';
-import { networkChecking, networkDownTitle, networkErrorText, networkIsDown } from '../network/networkText';
+import { networkActionErrorText, networkChecking, networkDownTitle, networkIsDown } from '../network/networkText';
 import { msg } from '../i18n';
 import { toast } from './toasts';
 
@@ -40,6 +40,6 @@ export async function initNetwork() {
       if (!networkChecking(initial)) settled = initial;
     }
   } catch (err) {
-    toast(networkErrorText(err), 'danger');
+    toast(networkActionErrorText(err, msg('settings.networkFallbackError')), 'danger');
   }
 }

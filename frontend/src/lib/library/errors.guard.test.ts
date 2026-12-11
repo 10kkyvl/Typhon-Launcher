@@ -11,9 +11,10 @@ const sources = import.meta.glob<string>(['../../**/*.svelte', '../../**/*.ts', 
   eager: true,
 });
 
-const ALONE = /\b(libraryErrorText|markError|codeText)\s*\(/g;
-// Under another name a call is not met at all: an aliased import of any of the three fails by itself.
-const ALIASED = /import\s*(?:type\s+)?\{[^}]*\b(?:libraryErrorText|markError|codeText)\s+as\s+\w+/;
+// overlayReason (routes/settings/settingsPage.svelte.ts) is codeText with no fallback under the settings' name.
+const ALONE = /\b(libraryErrorText|markError|codeText|overlayReason)\s*\(/g;
+// Under another name a call is not met at all: an aliased import of any of them fails by itself.
+const ALIASED = /import\s*(?:type\s+)?\{[^}]*\b(?:libraryErrorText|markError|codeText|overlayReason)\s+as\s+\w+/;
 
 /** A call with its formatting folded: one space for any whitespace, none after the name or an opening parenthesis, and no trailing comma. */
 function folded(call: string): string {
@@ -68,8 +69,12 @@ const SITES: Record<string, { calls: string[]; why: string }> = {
     why: "the default errorText, said under the dialog's question; ConfirmModal.callers.test.ts holds the callers that must pass their own",
   },
   '../../routes/settings/settingsPage.svelte.ts': {
-    calls: ["codeText(err, '')"],
-    why: "overlayReason: the reason of a failed overlay, screenshot or schedule save, said in that setting's row or sentence",
+    calls: ["codeText(err, '')", 'overlayReason(err)', 'overlayReason(err)'],
+    why: 'overlayReason, and the reasons put into "Could not apply the overlay setting: {reason}" and "Could not save the schedule: {reason}"',
+  },
+  '../../routes/settings/GeneralTab.svelte': {
+    calls: ['overlayReason(page.overlayInfo.error)', 'overlayReason(err)'],
+    why: 'the overlay\'s own status row, and the reason put into "Could not apply the screenshot setting: {reason}"',
   },
   '../stores/screenshots.ts': { calls: ["codeText(failed.error, '')"], why: 'the reason put into "Could not save the screenshot: {reason}"' },
   '../../overlay/OverlayBrowser.svelte': {
@@ -97,7 +102,10 @@ const INLINE: Record<string, { count: number; why: string }> = {
   '../cloudsaves/messages.ts': { count: 1, why: 'cloudCodeText: only cloud codes, whole sentences that name the sync they are about' },
   '../diskusage/usage.ts': { count: 2, why: TABLE },
   '../gamemode/gamemode.ts': { count: 1, why: 'gamemode codes open with "Game mode:" themselves' },
-  '../network/networkText.ts': { count: 1, why: "settings codes said as the network row's notice" },
+  '../network/networkText.ts': {
+    count: 1,
+    why: "rawCodeText: a settings code said alone in the network card's own places, each under what it is about (the route's notice, the interface list, the password field, the proxy check's result); the toasts and the save say it after their action through networkActionErrorText",
+  },
   '../game/compatMode.ts': { count: 2, why: "a preset's label and a wrapper problem, read from their own tables in the compatibility panel" },
   '../game/propertiesErrors.ts': { count: 1, why: 'propertiesErrorText: chooses actionErrorText for a worded code' },
   '../social/chatErrors.ts': { count: 1, why: 'chat codes, whole sentences said in the chat' },

@@ -10,6 +10,7 @@
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
   import { msg } from '../../lib/i18n';
   import {
+    networkActionErrorText,
     networkChecking,
     networkCodeText,
     networkErrorText,
@@ -123,7 +124,7 @@
       try {
         hasPassword = await hasProxyPassword();
       } catch (err) {
-        toast(networkErrorText(err), 'danger');
+        toast(networkActionErrorText(err, msg('settings.networkFallbackError')), 'danger');
       }
     })();
   });
@@ -204,7 +205,7 @@
         patch.proxyUsername = username.trim();
       }
       const ok = await updateSettingsReporting(patch, (err) => {
-        failure = networkErrorText(err);
+        failure = networkActionErrorText(err, msg('state.settingsSaveFailed'));
       });
       if (!ok) return;
       if (sentPassword) {

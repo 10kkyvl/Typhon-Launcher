@@ -422,6 +422,20 @@ describe('the general tab: the overlay status', () => {
     expect(region().querySelector('[data-tone="danger"]')).not.toBeNull();
   });
 
+  // Status.Error comes from registering the hotkeys at startup (the overlay's and the screenshot's),
+  // not from an apply: the row says the reason alone, under its own label.
+  it('says a coded status error alone, not as a setting that failed to apply', async () => {
+    vi.mocked(overlayStatus).mockResolvedValue({
+      supported: true,
+      enabled: true,
+      hotkey: 'Alt+`',
+      error: 'typhon:overlay.hotkey_unavailable: register Alt+`: taken',
+    });
+    open();
+    await waitFor(() => expect(region().textContent?.trim()).toBe(msg('overlay.hotkey_unavailable')));
+    expect(region().textContent).not.toContain(msg('settings.overlaySaveErrorPlain'));
+  });
+
   it('says an overlay change that failed without a code by the catalogued text', async () => {
     vi.mocked(saveSettingsPatch).mockRejectedValue(new Error('locked'));
     open();
@@ -435,16 +449,6 @@ describe('the general tab: the overlay status', () => {
     open();
     await user().click(sw('settings.screenshotsEnabledLabel'));
     await waitFor(() => expect(toastTexts()).toEqual([msg('settings.screenshotsSaveErrorPlain')]));
-  });
-
-  it('says a coded overlay failure as the failed overlay, then its message', async () => {
-    vi.mocked(overlayStatus).mockResolvedValue({ supported: true, enabled: true, hotkey: 'Alt+`', error: 'typhon:overlay.hotkey_unavailable: register Alt+`: taken' });
-    open();
-    await waitFor(() =>
-      expect(region().textContent?.trim()).toBe(
-        msg('common.failedReasonSentence', { action: msg('settings.overlaySaveErrorPlain'), reason: msg('overlay.hotkey_unavailable') }),
-      ),
-    );
   });
 
   it('says an overlay change that failed by its code on a notice', async () => {

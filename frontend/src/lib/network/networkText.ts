@@ -1,5 +1,6 @@
 import { errorCode, hasMessage, msg } from '../i18n';
 import { REASONS } from '../install/installErrors';
+import { actionErrorText } from '../library/errors';
 import type { NetworkState } from '../services/network';
 
 function capitalized(text: string): string {
@@ -20,6 +21,16 @@ export function networkCodeText(code: string): string {
 
 export function networkErrorText(err: unknown, fallback: string = msg('settings.networkFallbackError')): string {
   return networkCodeText(errorCode(err)) || fallback;
+}
+
+/**
+ * A failed network action said in a toast or after an apply: the download table's words alone (they say
+ * what failed, or are sentences), any other worded code by `actionErrorText` (Go's settings clause after
+ * the action); a code with no words falls to the action.
+ */
+export function networkActionErrorText(err: unknown, action: string): string {
+  const key = REASONS[errorCode(err)];
+  return key ? capitalized(msg(key)) : actionErrorText(err, action);
 }
 
 export function networkReasonText(state: NetworkState): string {

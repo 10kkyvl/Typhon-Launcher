@@ -88,6 +88,30 @@ describe('NetworkSettingsCard: the mode', () => {
     await waitFor(() => expect(toastTexts()).toContain(msg('settings.networkAppliedToast')));
   });
 
+  it("says a refused save with what failed, then Go's settings clause", async () => {
+    vi.mocked(saveSettingsPatch).mockRejectedValue(new Error('typhon:settings.network_interface_required: empty'));
+    const { user } = renderDom(NetworkSettingsCard, {});
+    await user.click(screen.getByRole('radio', { name: msg('settings.networkModeInterface') }));
+    await user.click(await screen.findByRole('combobox', { name: msg('settings.networkInterfaceLabel') }));
+    await user.click(await screen.findByRole('option', { name: 'eth0 · 10.0.0.2' }));
+
+    await user.click(screen.getByRole('button', { name: msg('settings.networkApply') }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent?.trim()).toBe(
+      msg('common.failedReasonSentence', { action: msg('state.settingsSaveFailed'), reason: msg('settings.network_interface_required') }),
+    );
+    expect(alert.textContent?.trim()).toBe('Failed to save settings. No network adapter selected');
+  });
+
+  // The download table's words already say what failed: they stand alone.
+  it('says the stored password that could not be read by its own words in a toast', async () => {
+    vi.mocked(hasProxyPassword).mockRejectedValue(new Error('typhon:download.proxy_credentials_failed: keychain'));
+    renderDom(NetworkSettingsCard, {});
+
+    await waitFor(() => expect(toastTexts()).toEqual([msg('errInstall.downloadProxyCredentialsFailed')]));
+  });
+
   it('says the interfaces could not be listed on a danger notice', async () => {
     vi.mocked(listNetworkInterfaces).mockRejectedValue(new Error('down'));
     const { user } = renderDom(NetworkSettingsCard, {});
