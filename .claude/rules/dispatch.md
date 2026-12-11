@@ -50,7 +50,10 @@ Fix-up commits are folded into the commits they repair, onto the agent's own bas
 moves), so every commit on the line type-checks. The orchestrator's own fix to a test in another folder
 that an incoming commit turns red is folded into that commit (`cherry-pick -n`, then amend) before the
 push, never added as a last commit: the commits between stay red for good. An agent stopped by a server
-error or a usage limit is resumed with a message; its worktree and context are intact. Before a stage starts, `git fetch` and
+error or a usage limit is resumed with a message; its worktree and context are intact. Agents with an
+isolated worktree are launched one per message (two at once failed at `git worktree add`). When the
+`typhon-*` agent types are missing from the session, run the role as a general-purpose agent on the
+role's model, first instruction: read `.claude/agents/typhon-<role>.md`. Before a stage starts, `git fetch` and
 read the remote `v2/…` branches that touch the same area: another session may have built it.
 
 On the 2.0 line, under the user's standing authorization for it: integrated work that builds and

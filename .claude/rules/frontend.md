@@ -122,3 +122,7 @@ Add a line when a mistake repeats; drop one a guard now enforces.
   heard while signed out is dropped.
 - A read dropped as "never used" is probed on the parent commit first (the startup friends read fed
   every screen that does not check `friendsLoaded`).
+- A desktop width or height step is an `@container` query in rem (`docs/PATTERNS.md` F11; guard
+  `styles/windowQueries.test.ts`): the interface scale changes rem, and the full sidebar narrows the
+  page at the same window width. Check a frame in a browser at the least window of every scale, not
+  only at 100 %.
