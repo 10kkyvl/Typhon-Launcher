@@ -33,7 +33,7 @@
   <div class="page-note">
     <Notice tone="success">
       {msg('games.recommendationDismissed', { title: data.lastDismissed.title })}
-      {#snippet action()}<Button size="sm" onclick={data.undoDismissal} busy={data.undoing} disabled={data.preferenceBusy && !data.undoing}>{msg('games.recommendationUndo')}</Button>{/snippet}
+      {#snippet action()}<Button size="sm" onclick={data.undoDismissal} busy={data.undoing} disabled={data.preferenceBusy && !data.undoing} reason={data.preferenceBusy && !data.undoing ? msg('modals.actionRunning') : ''}>{msg('games.recommendationUndo')}</Button>{/snippet}
     </Notice>
   </div>
 {/if}

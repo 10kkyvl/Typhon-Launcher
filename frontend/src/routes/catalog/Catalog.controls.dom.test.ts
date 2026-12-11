@@ -10,6 +10,7 @@ import { resetHistory } from '../../lib/stores/router';
 import { toasts } from '../../lib/stores/toasts';
 import { catalogView } from '../../lib/stores/ui';
 import { renderDom } from '../../lib/testing/dom';
+import { description, tabbable } from '../../lib/testing/hints';
 import Catalog from './Catalog.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).wailsRuntime());
@@ -93,7 +94,7 @@ describe('Catalog: messages about the page', () => {
     const notice = text.closest('.notice') as HTMLElement;
     expect(notice.getAttribute('data-tone')).toBe('success');
     const undo = within(notice).getByRole('button', { name: msg('games.recommendationUndo') });
-    await vi.waitFor(() => expect(undo.hasAttribute('disabled')).toBe(false));
+    await vi.waitFor(() => expect(undo.hasAttribute('aria-disabled')).toBe(false));
     undo.focus();
     await user.keyboard('{Enter}');
 
@@ -108,7 +109,7 @@ describe('Catalog: messages about the page', () => {
     await user.click(await screen.findByRole('button', { name: msg('games.recommendationNotInterested') }));
     const notice = (await screen.findByText(msg('games.recommendationDismissed', { title: 'Celeste' }))).closest('.notice') as HTMLElement;
     const undo = within(notice).getByRole('button', { name: msg('games.recommendationUndo') });
-    await vi.waitFor(() => expect(undo.hasAttribute('disabled')).toBe(false));
+    await vi.waitFor(() => expect(undo.hasAttribute('aria-disabled')).toBe(false));
     let answer!: () => void;
     vi.mocked(setNotInterested).mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
     undo.focus();
@@ -133,7 +134,7 @@ describe('Catalog: messages about the page', () => {
     await user.click(await screen.findByRole('button', { name: msg('games.recommendationNotInterested') }));
     const notice = (await screen.findByText(msg('games.recommendationDismissed', { title: 'Celeste' }))).closest('.notice') as HTMLElement;
     const undo = within(notice).getByRole('button', { name: msg('games.recommendationUndo') });
-    await vi.waitFor(() => expect(undo.hasAttribute('disabled')).toBe(false));
+    await vi.waitFor(() => expect(undo.hasAttribute('aria-disabled')).toBe(false));
     // The reload that follows the undo does not answer.
     vi.mocked(queryCatalogGames).mockReturnValue(new Promise(() => {}));
     undo.focus();
@@ -143,6 +144,37 @@ describe('Catalog: messages about the page', () => {
     await vi.waitFor(() => expect(notice.isConnected).toBe(false));
     await vi.waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(document.activeElement?.isConnected).toBe(true);
+  });
+});
+
+describe('Catalog: while a choice about a game is saved', () => {
+  it('holds every "not interested" and the last Undo, says why, and saves nothing more', async () => {
+    catalogView.set('list');
+    vi.mocked(queryCatalogGames).mockResolvedValue(page([{ id: 'c-celeste', title: 'Celeste' }, { id: 'c-hades', title: 'Hades' }]));
+    vi.mocked(setNotInterested).mockReset();
+    vi.mocked(setNotInterested).mockResolvedValueOnce(undefined);
+    const { user } = renderDom(Catalog);
+    const notInterested = async () => screen.findAllByRole('button', { name: msg('games.recommendationNotInterested') });
+    await user.click((await notInterested())[0]);
+    const notice = (await screen.findByText(msg('games.recommendationDismissed', { title: 'Celeste' }))).closest('.notice') as HTMLElement;
+    const undo = within(notice).getByRole('button', { name: msg('games.recommendationUndo') });
+    await vi.waitFor(() => expect(undo.hasAttribute('aria-disabled')).toBe(false));
+    vi.mocked(setNotInterested).mockReturnValueOnce(new Promise<void>(() => {}));
+    const [first] = await notInterested();
+    await user.click(first);
+
+    const held = [...(await notInterested()), ...screen.queryAllByRole('button', { name: msg('games.recommendationRestore') }), undo];
+    for (const button of held) {
+      expect(tabbable(button)).toBe(true);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(description(button)).toBe(msg('modals.actionRunning'));
+    }
+    for (const button of held) {
+      button.focus();
+      await user.keyboard('{Enter}');
+      await user.click(button);
+    }
+    expect(setNotInterested).toHaveBeenCalledTimes(2);
   });
 });
 
