@@ -9,8 +9,8 @@
   import StatusBadge from './StatusBadge.svelte';
   import Toggle from './Toggle.svelte';
   import { addToSteamPrompt, deleteProfilePrompt } from '../confirm/prompts';
-  import { errorCode, hasMessage, msg } from '../i18n';
-  import { installErrorText } from '../install/installErrors';
+  import { msg } from '../i18n';
+  import { propertiesErrorText } from '../game/propertiesErrors';
   import {
     addProfile,
     addProfileToSteam,
@@ -69,10 +69,8 @@
     JSON.stringify([game.id, game.profiles, game.lastProfile, game.executable, game.launchArgs, game.runAsAdmin, game.shortcutPath]),
   );
 
-  function errorText(err: unknown, fallback: string): string {
-    const code = errorCode(err);
-    if (hasMessage(code)) return msg(code);
-    return installErrorText(err, fallback);
+  function errorText(err: unknown, action: string): string {
+    return propertiesErrorText(err, action);
   }
 
   $effect(() => {

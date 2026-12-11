@@ -1,7 +1,8 @@
 <script lang="ts">
   import { Lock, RefreshCw, Trophy } from '@lucide/svelte';
   import { untrack } from 'svelte';
-  import { errorCode, hasMessage, msg, t } from '../i18n';
+  import { errorCode, msg, t } from '../i18n';
+  import { actionErrorText } from '../library/errors';
   import {
     CODE_NO_STEAM_ID,
     fetchAchievements,
@@ -43,11 +44,6 @@
         : $t('games.achievementsSchemaUnknown'),
   );
 
-  function failureText(err: unknown, fallback: string): string {
-    const code = errorCode(err);
-    return hasMessage(code) ? msg(code) : fallback;
-  }
-
   // A retry keeps the failure on screen until its answer: the notice and its focused button stay.
   async function load(id: string, retry = false) {
     const mine = ++seq;
@@ -66,7 +62,7 @@
       if (errorCode(err) === CODE_NO_STEAM_ID) {
         noSteam = true;
         loadError = '';
-      } else loadError = failureText(err, msg('games.achievementsLoadError'));
+      } else loadError = actionErrorText(err, msg('games.achievementsLoadError'));
     }
   }
 
@@ -89,7 +85,7 @@
       loadError = '';
     } catch (err) {
       if (mine !== seq) return;
-      toast(failureText(err, msg('games.achievementsRefreshError')), 'danger');
+      toast(actionErrorText(err, msg('games.achievementsRefreshError')), 'danger');
     } finally {
       if (run === refreshSeq) refreshing = false;
     }

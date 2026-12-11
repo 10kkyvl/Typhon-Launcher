@@ -103,6 +103,16 @@ describe('SourcesNoticeModal: continuing', () => {
     expect(onaccepted).toHaveBeenCalledTimes(1);
   });
 
+  it('a save refused by a code says the failed save, then the code\'s words', async () => {
+    vi.mocked(saveSettingsPatch).mockRejectedValueOnce(new Error('typhon:settings.proxy_port_invalid'));
+    const { dialog, keys } = openDialog();
+
+    await keys.click(within(dialog).getByRole('button', { name: msg('modals.sourcesNoticeContinue') }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent?.trim()).toBe(msg('common.failedReasonSentence', { action: msg('state.settingsSaveFailed'), reason: msg('settings.proxy_port_invalid') }));
+  });
+
   it('a failed save keeps the notice open with the reason in it, the focus on the reason, and its buttons work again', async () => {
     vi.mocked(saveSettingsPatch).mockRejectedValueOnce(new Error('disk full'));
     const { dialog, keys, onaccepted } = openDialog();

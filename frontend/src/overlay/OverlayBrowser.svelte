@@ -2,7 +2,7 @@
   import { ArrowLeft, ArrowRight, RotateCw, X } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import IconButton from '../lib/components/IconButton.svelte';
-  import { errorCode, hasMessage, msg } from '../lib/i18n';
+  import { codeText, msg } from '../lib/i18n';
   import {
     browserArea,
     browserBack,
@@ -23,9 +23,7 @@
   let viewport = $state<HTMLElement | undefined>(undefined);
 
   function reason(err: unknown): string {
-    const code = errorCode(err);
-    if (code && hasMessage(code)) return msg(code);
-    return err instanceof Error ? err.message : String(err);
+    return codeText(err, err instanceof Error ? err.message : String(err));
   }
 
   async function run(action: () => Promise<void>): Promise<void> {

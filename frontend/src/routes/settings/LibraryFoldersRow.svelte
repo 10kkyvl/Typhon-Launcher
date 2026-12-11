@@ -7,7 +7,8 @@
   import SettingsRow from '../../lib/components/SettingsRow.svelte';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
   import { removeLibraryFolderPrompt } from '../../lib/confirm/prompts';
-  import { errorCode, hasMessage, msg } from '../../lib/i18n';
+  import { msg } from '../../lib/i18n';
+  import { actionErrorText } from '../../lib/library/errors';
   import { gamesInFolder } from '../../lib/library/folders';
   import { inWails } from '../../lib/services/backend';
   import {
@@ -33,11 +34,6 @@
   const uid = $props.id();
   let seq = 0;
 
-  function errorText(err: unknown, fallback: string): string {
-    const code = errorCode(err);
-    return hasMessage(code) ? msg(code) : fallback;
-  }
-
   async function refresh() {
     const mine = ++seq;
     try {
@@ -48,7 +44,7 @@
     } catch (err) {
       if (mine !== seq) return;
       loadFailed = true;
-      toast(errorText(err, msg('settings.libraryFoldersLoadFailed')), 'danger');
+      toast(actionErrorText(err, msg('settings.libraryFoldersLoadFailed')), 'danger');
     }
   }
 
@@ -75,7 +71,7 @@
       settings.set(await addLibraryFolder(path));
       await refresh();
     } catch (err) {
-      toast(errorText(err, msg('settings.libraryFolderAddFailed')), 'danger');
+      toast(actionErrorText(err, msg('settings.libraryFolderAddFailed')), 'danger');
     } finally {
       adding = false;
     }
@@ -98,7 +94,7 @@
       settings.set(await removeLibraryFolder(path));
       await refresh();
     } catch (err) {
-      toast(errorText(err, msg('settings.libraryFolderRemoveFailed')), 'danger');
+      toast(actionErrorText(err, msg('settings.libraryFolderRemoveFailed')), 'danger');
     } finally {
       removing = null;
     }

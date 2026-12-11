@@ -178,12 +178,14 @@ describe('the general tab: every switch', () => {
     expect(stats.getAttribute('aria-checked')).toBe('false');
   });
 
-  it('says a launch-on-startup failure by its code, else the shared text', async () => {
-    vi.mocked(saveSettingsPatch).mockRejectedValueOnce(new Error('typhon:overlay.hotkey_unavailable'));
+  it('says a launch-on-startup failure as the failed save and its code, else the shared text', async () => {
+    vi.mocked(saveSettingsPatch).mockRejectedValueOnce(new Error('typhon:settings.proxy_port_invalid'));
     open();
     const startup = sw('settings.generalLaunchOnStartupLabel');
     await user().click(startup);
-    await waitFor(() => expect(toastTexts()).toEqual([msg('overlay.hotkey_unavailable')]));
+    await waitFor(() =>
+      expect(toastTexts()).toEqual([msg('common.failedReasonSentence', { action: msg('state.settingsSaveFailed'), reason: msg('settings.proxy_port_invalid') })]),
+    );
 
     vi.mocked(saveSettingsPatch).mockRejectedValueOnce(new Error('access denied'));
     await user().click(startup);
@@ -435,10 +437,14 @@ describe('the general tab: the overlay status', () => {
     await waitFor(() => expect(toastTexts()).toEqual([msg('settings.screenshotsSaveErrorPlain')]));
   });
 
-  it('says a coded overlay failure by its message', async () => {
+  it('says a coded overlay failure as the failed overlay, then its message', async () => {
     vi.mocked(overlayStatus).mockResolvedValue({ supported: true, enabled: true, hotkey: 'Alt+`', error: 'typhon:overlay.hotkey_unavailable: register Alt+`: taken' });
     open();
-    await waitFor(() => expect(region().textContent?.trim()).toBe(msg('overlay.hotkey_unavailable')));
+    await waitFor(() =>
+      expect(region().textContent?.trim()).toBe(
+        msg('common.failedReasonSentence', { action: msg('settings.overlaySaveErrorPlain'), reason: msg('overlay.hotkey_unavailable') }),
+      ),
+    );
   });
 
   it('says an overlay change that failed by its code on a notice', async () => {

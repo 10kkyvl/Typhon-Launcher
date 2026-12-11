@@ -9,7 +9,8 @@
   import Modal from './Modal.svelte';
   import Notice from './Notice.svelte';
   import PathField from './PathField.svelte';
-  import { errorCode, hasMessage, msg } from '../i18n';
+  import { msg } from '../i18n';
+  import { actionErrorText } from '../library/errors';
 
   let {
     open = $bindable(false),
@@ -46,11 +47,6 @@
     });
   });
 
-  function message(err: unknown, fallback: string): string {
-    const code = errorCode(err);
-    return hasMessage(code) ? msg(code) : fallback;
-  }
-
   async function pickFolder() {
     const at = opening;
     const heard = () => alive && at === opening;
@@ -75,7 +71,7 @@
       proposed = '';
       parent = '';
       info = null;
-      failure = message(err, msg('modals.librarySetupFolderUnsuitable'));
+      failure = actionErrorText(err, msg('modals.librarySetupFolderUnsuitable'));
       return;
     }
     try {
@@ -84,7 +80,7 @@
     } catch (err) {
       if (!heard()) return;
       info = null;
-      failure = message(err, msg('modals.librarySetupFreeSpaceUnknown'));
+      failure = actionErrorText(err, msg('modals.librarySetupFreeSpaceUnknown'));
     }
   }
 
@@ -103,7 +99,7 @@
     } catch (err) {
       if (!heard()) return;
       busy = false;
-      failure = message(err, msg('modals.librarySetupCreateFailed'));
+      failure = actionErrorText(err, msg('modals.librarySetupCreateFailed'));
     }
   }
 

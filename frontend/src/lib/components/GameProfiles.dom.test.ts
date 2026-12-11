@@ -229,6 +229,19 @@ describe('GameProfiles: messages', () => {
     expect(alert.closest('[data-tone="danger"]')).not.toBeNull();
   });
 
+  it("says a save refused by a code as the failed save, then the code's words", async () => {
+    vi.mocked(getProfiles).mockResolvedValue([]);
+    vi.mocked(addProfile).mockRejectedValue(new Error('typhon:library.profile_name_taken: Safe'));
+    const { user } = renderDom(GameProfiles, { game, candidates: [], adminShown: false });
+    await user.click(await screen.findByRole('button', { name: msg('modals.profilesAdd') }));
+    await user.type(screen.getByRole('textbox', { name: msg('modals.profilesName') }), 'Safe');
+
+    await user.click(screen.getByRole('button', { name: msg('modals.profilesSave') }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent?.trim()).toBe(msg('common.failedReason', { action: msg('modals.profilesSaveFailed'), reason: msg('library.profile_name_taken') }));
+  });
+
   it('keeps the focus on the shortcut button, busy, while the shortcut is made', async () => {
     const made = deferred<void>();
     vi.mocked(getProfiles).mockResolvedValue([profile()]);

@@ -56,13 +56,14 @@ const SITES: Record<string, { calls: string[]; why: string }> = {
     calls: ['codeText(err)'],
     why: "the default errorText, said under the dialog's question; ConfirmModal.callers.test.ts holds the callers that must pass their own",
   },
-  '../components/SourcesNoticeModal.svelte': {
-    calls: ["codeText(err, msg('state.settingsSaveFailed'))"],
-    why: 'a settings save refused in the open notice dialog, said under its confirm',
-  },
   '../../routes/settings/settingsPage.svelte.ts': {
     calls: ["codeText(err, '')"],
     why: "overlayReason: the reason of a failed overlay, screenshot or schedule save, said in that setting's row or sentence",
+  },
+  '../stores/screenshots.ts': { calls: ["codeText(failed.error, '')"], why: 'the reason put into "Could not save the screenshot: {reason}"' },
+  '../../overlay/OverlayBrowser.svelte': {
+    calls: ["codeText(err, err instanceof Error ? err.message : String(err))"],
+    why: 'the reason put into "Browser: {reason}"',
   },
   '../../routes/downloads/SpeedLimitControl.svelte': { calls: ["codeText(err, '')"], why: 'the reason put into "The limit was not saved: {reason}"' },
   '../../routes/downloads/DownloadsActions.svelte': {
@@ -71,7 +72,53 @@ const SITES: Record<string, { calls: string[]; why: string }> = {
   },
 };
 
+// Outside the i18n module, this module and the account's own tables, an inline `hasMessage(code) ? msg(code)`
+// says a code's words alone just as the three functions do. Every file that asks hasMessage is pinned with
+// the number of its asks and why the words it says may stand there.
+const INLINE_EXEMPT = /^\.\.\/(?:i18n|account)\/|^\.\/errors\.ts$/;
+const TABLE = "a key read from the domain's own table, the reason said in its own row or sentence";
+const INLINE: Record<string, { count: number; why: string }> = {
+  '../savebackup/messages.ts': { count: 1, why: 'saveBackupCodeText: a backup row says its kind beside the reason; not re-checked in fix-9' },
+  '../redist/messages.ts': { count: 2, why: "the redist result row names the component; crashReasonText reads the crash table's key" },
+  '../cloudsaves/messages.ts': { count: 1, why: 'cloud codes, said in the cloud saves row; not re-checked in fix-9' },
+  '../diskusage/usage.ts': { count: 2, why: TABLE },
+  '../gamemode/gamemode.ts': { count: 1, why: 'gamemode codes open with "Game mode:" themselves' },
+  '../network/networkText.ts': { count: 1, why: "settings codes said as the network row's notice" },
+  './extlibSummary.ts': { count: 1, why: 'open: the import toast says the code alone; not reached in fix-9' },
+  '../game/compatMode.ts': { count: 2, why: "a preset's label and a wrapper problem, read from their own tables in the compatibility panel" },
+  '../search/overlay.ts': { count: 1, why: 'open: the search panel says the code alone; not reached in fix-9' },
+  '../game/propertiesErrors.ts': { count: 1, why: 'propertiesErrorText: chooses actionErrorText for a worded code' },
+  '../social/chatErrors.ts': { count: 1, why: 'chat codes, whole sentences said in the chat' },
+  '../components/GameStatusModal.svelte': { count: 1, why: 'composes the reason after its action' },
+  '../components/SocialConsentScreen.svelte': { count: 1, why: 'the reason put into "Failed to enable sync: {reason}"' },
+  '../components/EmulatorNeededModal.svelte': { count: 1, why: "the reason under the dialog's title, which names the emulator that is needed" },
+  '../components/GamePropertiesModal.svelte': { count: 1, why: "open: another stage's file (the properties dialog), not re-checked in fix-9" },
+  '../../routes/settings/EmulatorsCard.svelte': { count: 1, why: "an unavailable emulator's reason, said in its platform's row" },
+  '../../routes/game/GameNotes.svelte': { count: 1, why: 'open: the notes save says the code alone; not reached in fix-9' },
+  '../../routes/stats/Stats.svelte': { count: 1, why: 'the reason put into "Could not load statistics: {reason}"' },
+};
+
+/** The number of hasMessage asks in each source outside the exempt modules. */
+function inlineAsks(all: Record<string, string>): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(all)
+      .filter(([path]) => !INLINE_EXEMPT.test(path))
+      .map(([path, source]) => [path, (source.match(/\bhasMessage\(/g) ?? []).length] as const)
+      .filter(([, count]) => count > 0),
+  );
+}
+
 describe("a code's words alone", () => {
+  it('are not asked for inline outside the pinned files', () => {
+    expect(inlineAsks(sources)).toEqual(Object.fromEntries(Object.entries(INLINE).map(([path, { count }]) => [path, count])));
+  });
+
+  it('meets a new inline ask', () => {
+    const added = { ...sources, '../components/New.svelte': 'const text = hasMessage(code) ? msg(code) : fallback;' };
+    expect(inlineAsks(added)['../components/New.svelte']).toBe(1);
+  });
+
+
   it('finds every call and no definition', () => {
     expect(callsIn("export function codeText(err: unknown) {}\nconst a = libraryErrorText(err,\n  msg('x', { a: f(1) }));")).toEqual([
       "libraryErrorText(err, msg('x', { a: f(1) }))",

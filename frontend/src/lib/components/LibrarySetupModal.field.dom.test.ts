@@ -119,6 +119,19 @@ describe('LibrarySetupModal: the folder', () => {
     expect(get(toasts)).toEqual([]);
   });
 
+  it("says a refused folder as the unsuitable folder, then the code's words", async () => {
+    vi.mocked(selectFolder).mockResolvedValueOnce('D:/');
+    vi.mocked(proposeLibraryPath).mockRejectedValueOnce(new Error('typhon:settings.library_path_root'));
+    const { dialog, keys, browse } = open();
+
+    await keys.click(browse);
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent?.trim()).toBe(
+      msg('common.failedReason', { action: msg('modals.librarySetupFolderUnsuitable'), reason: msg('settings.library_path_root') }),
+    );
+  });
+
   it('says in the dialog that the picker could not open, not in a toast', async () => {
     vi.mocked(selectFolder).mockRejectedValueOnce(new Error('no dialog'));
     const { dialog, keys, browse, create } = open();

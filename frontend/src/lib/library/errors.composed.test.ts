@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { locale, msg, type MessageKey } from '../i18n';
+import { hasMessage, locale, msg, type MessageKey } from '../i18n';
 import { errEmulators } from '../i18n/catalog/ru/errEmulators';
 import { errLibrary } from '../i18n/catalog/ru/errLibrary';
+import { goSources } from '../testing/sources';
 import { actionErrorText, isClauseCode, lateErrorText, restates } from './errors';
 
 // Every caller that composes an action and a reason, and the actions it passes, read from its source, so
@@ -36,7 +37,14 @@ const keysPassedTo = (calls: RegExp[]) => [...new Set(callers.flatMap(([, source
 const actions = keysPassedTo(ACTION_CALLS);
 const lateActions = keysPassedTo(LATE_CALLS);
 
-const words: Record<string, string> = { ...errLibrary, ...errEmulators };
+// The codes Go declares for the settings, the screenshots, the overlay and the achievements, with their words.
+const OTHER_DOMAINS = /(?:uierr\.(?:New|Wrap)\(\s*|=\s*)"((?:settings|screenshots|overlay|achievements)\.[a-z0-9_]+)"/g;
+const otherCodes = [...new Set(Object.values(goSources).flatMap((text) => [...text.matchAll(OTHER_DOMAINS)].map((found) => found[1])))];
+const words: Record<string, string> = {
+  ...errLibrary,
+  ...errEmulators,
+  ...Object.fromEntries(otherCodes.filter((code) => hasMessage(code)).map((code) => [code, msg(code as MessageKey)])),
+};
 const clauses = Object.keys(words).filter(isClauseCode);
 const failure = (code: string) => new Error(`typhon:${code}: detail`);
 const normal = (text: string) => text.trim().replace(/\.$/, '').toLocaleLowerCase();
@@ -47,9 +55,18 @@ const PROPER = ['BIOS', 'CrossOver', 'Discord', 'IGDB', 'PCSX2', 'PS3', 'PS4', '
 const capitalAfterColon = (text: string) =>
   [...text.matchAll(/:\s+(\S+)/g)].some(([, word]) => /^\p{Lu}/u.test(word) && !PROPER.includes(word.replace(/[^\p{L}\p{N}]+$/u, '')));
 
-// The codes a caller's method can answer: the watch list's store calls the watch list, every other caller
-// the library or the emulators.
-const ANSWERS: Record<string, RegExp> = { '../stores/watchlist.ts': /^watchlist\./ };
+// The codes a caller's method can answer: the watch list's store calls the watch list, the settings callers
+// the settings (the general tab the overlay too), the achievements card and the screenshots store their own
+// service, every other caller the library or the emulators.
+const ANSWERS: Record<string, RegExp> = {
+  '../stores/watchlist.ts': /^watchlist\./,
+  '../components/LibrarySetupModal.svelte': /^settings\./,
+  '../components/SourcesNoticeModal.svelte': /^settings\./,
+  '../../routes/settings/LibraryFoldersRow.svelte': /^settings\./,
+  '../../routes/settings/GeneralTab.svelte': /^(settings|overlay)\./,
+  '../components/AchievementsCard.svelte': /^achievements\./,
+  '../stores/screenshots.ts': /^screenshots\./,
+};
 const answers = (path: string) => Object.keys(words).filter((code) => (ANSWERS[path] ?? /^(library|emulators)\./).test(code));
 const NAMES = { emulator: 'RPCS3', title: 'Okami' };
 
@@ -72,6 +89,7 @@ const APART: Record<string, string> = {
   'emul.biosOpenFailedFor emulators.bios_dir_unknown': 'says why the folder did not open: the emulator does not say where it keeps its BIOS',
   'emul.openDialogFailed library.executable_picker_failed': "SelectEmulator never answers it: only SelectGameExecutable runs CrossOver's picker",
   'games.installedOpenDialogError library.executable_picker_failed': "SelectImageFile never answers it: only SelectGameExecutable runs CrossOver's picker",
+  'modals.librarySetupFolderUnsuitable settings.library_create_failed': 'ProposeLibraryPath never answers it: only SetupLibrary creates the folder',
   'games.watchlistLoadFailed watchlist.save_failed': 'List, Alerts and StatusOf answer no error: only a transport failure reaches the load toast',
 };
 
@@ -93,21 +111,26 @@ describe('actionErrorText over every clause code and every action its callers pa
       '../bigpicture/components/GamePage.svelte',
       '../bigpicture/components/HomePage.svelte',
       '../bigpicture/components/RandomGamePicker.svelte',
+      '../components/AchievementsCard.svelte',
       '../components/AddImageModal.svelte',
       '../components/BiosNeededModal.svelte',
       '../components/CollectionModal.svelte',
       '../components/EmulatorBusyModal.svelte',
       '../components/EmulatorNeededModal.svelte',
+      '../components/GameProfiles.svelte',
       '../components/GameQuickMenu.svelte',
       '../components/GamePropertiesModal.svelte',
       '../components/GameStatusModal.svelte',
       '../components/GameTagsModal.svelte',
       '../components/RandomGameModal.svelte',
+      '../components/LibrarySetupModal.svelte',
+      '../components/SourcesNoticeModal.svelte',
       '../components/installDialog.svelte.ts',
       '../game/compatSwitch.svelte.ts',
       '../stores/collections.ts',
       '../stores/completionHints.ts',
       '../stores/pendingLaunch.ts',
+      '../stores/screenshots.ts',
       '../stores/watchlist.ts',
       '../../routes/catalog/CatalogResults.svelte',
       '../../routes/catalog/catalogPageData.svelte.ts',
@@ -120,6 +143,8 @@ describe('actionErrorText over every clause code and every action its callers pa
       '../../overlay/OverlayGame.svelte',
       '../../routes/library/Library.svelte',
       '../../routes/settings/EmulatorsCard.svelte',
+      '../../routes/settings/GeneralTab.svelte',
+      '../../routes/settings/LibraryFoldersRow.svelte',
     ].sort());
     expect(actions).toEqual(
       expect.arrayContaining([

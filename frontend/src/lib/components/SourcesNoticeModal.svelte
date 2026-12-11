@@ -4,7 +4,8 @@
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
   import Notice from './Notice.svelte';
-  import { codeText, msg } from '../i18n';
+  import { msg } from '../i18n';
+  import { actionErrorText } from '../library/errors';
 
   /**
    * The notice about sources, before the first one is added (`gate`) or read again from the settings
@@ -29,7 +30,7 @@
   let failure = $state('');
 
   const saveFailed = (err: unknown) => {
-    failure = codeText(err, msg('state.settingsSaveFailed'));
+    failure = actionErrorText(err, msg('state.settingsSaveFailed'));
   };
 
   async function confirm() {

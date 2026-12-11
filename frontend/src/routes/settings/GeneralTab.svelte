@@ -10,7 +10,8 @@
   import DiscordCard from './DiscordCard.svelte';
   import LanSettingsRow from './LanSettingsRow.svelte';
   import LibraryCard from './LibraryCard.svelte';
-  import { errorCode, hasMessage, msg } from '../../lib/i18n';
+  import { msg } from '../../lib/i18n';
+  import { actionErrorText } from '../../lib/library/errors';
   import { SCREENSHOT_HOTKEYS } from '../../lib/services/screenshots';
   import { OVERLAY_HOTKEYS } from '../../lib/services/overlay';
   import type { GameMode, Settings } from '../../lib/services/settings';
@@ -47,8 +48,7 @@
 
   async function setLaunchOnStartup(value: boolean) {
     await updateSettingsReporting({ launchOnStartup: value }, (err) => {
-      const code = errorCode(err);
-      toast(code && hasMessage(code) ? msg(code) : msg('state.settingsSaveFailed'), 'danger');
+      toast(actionErrorText(err, msg('state.settingsSaveFailed')), 'danger');
     });
   }
 
@@ -72,7 +72,7 @@
     if (page.overlayInfoFailed) return msg('settings.overlayStatusUnknown');
     if (!page.overlayInfo) return '';
     if (!page.overlayInfo.supported) return msg('settings.overlayStatusUnsupported');
-    if (page.overlayInfo.error) return overlayReason(page.overlayInfo.error) || msg('settings.overlaySaveErrorPlain');
+    if (page.overlayInfo.error) return actionErrorText(page.overlayInfo.error, msg('settings.overlaySaveErrorPlain'));
     if (page.overlayInfo.enabled) return msg('settings.overlayStatusOn', { hotkey: page.overlayInfo.hotkey });
     return msg('settings.overlayStatusOff');
   });

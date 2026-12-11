@@ -125,6 +125,18 @@ describe('the library folders row', () => {
     await waitFor(() => expect(toastTexts()).toEqual([msg('settings.libraryFolderAddFailed')]));
   });
 
+  it("says a folder refused by a code as the failed add, then the code's words", async () => {
+    vi.mocked(selectFolder).mockResolvedValueOnce('/new');
+    vi.mocked(addLibraryFolder).mockRejectedValueOnce(new Error('typhon:settings.extra_library_nested'));
+    const { user } = renderDom(LibraryFoldersRow, {});
+    await user.click(screen.getByRole('button', { name: msg('settings.libraryFolderAdd') }));
+    await waitFor(() =>
+      expect(toastTexts()).toEqual([
+        msg('common.failedReasonSentence', { action: msg('settings.libraryFolderAddFailed'), reason: msg('settings.extra_library_nested') }),
+      ]),
+    );
+  });
+
   it('asks before it removes a folder, then removes it', async () => {
     vi.mocked(removeLibraryFolder).mockResolvedValueOnce({ ...SETTINGS, extraLibraryPaths: ['/third'] } as SettingsData);
     const { user } = renderDom(LibraryFoldersRow, {});

@@ -5,7 +5,7 @@ export function libraryErrorText(err: unknown, fallback: string): string {
   return hasMessage(code) ? msg(code) : fallback;
 }
 
-// The emulator reasons that are whole sentences (they say what to do); the rest of the two domains'
+// The emulator reasons that are whole sentences (they say what to do); the rest of these domains'
 // are reasons that do not say what failed. errors.test.ts holds this list to the Russian words.
 const SENTENCES = new Set([
   'emulators.already_running',
@@ -15,9 +15,13 @@ const SENTENCES = new Set([
   'emulators.pkg_invalid',
 ]);
 
+// The domains whose Go reasons are clauses: the library and the emulators, and the settings, the
+// screenshots, the overlay and the achievements, whose every reason names only what is wrong.
+const CLAUSE_DOMAINS = /^(library|emulators|settings|screenshots|overlay|achievements)\./;
+
 /** Whether Go's reason for a code is a clause, which alone does not say what failed. */
 export function isClauseCode(code: string): boolean {
-  return /^(library|emulators)\./.test(code) && !SENTENCES.has(code);
+  return CLAUSE_DOMAINS.test(code) && !SENTENCES.has(code);
 }
 
 const same = (a: string, b: string) => a.trim().replace(/\.$/, '').toLocaleLowerCase() === b.trim().replace(/\.$/, '').toLocaleLowerCase();
@@ -32,6 +36,7 @@ const readsOn = (reason: string) => /^\p{Ll}/u.test(reason) && !reason.includes(
 // the pairs that need a row.
 const RESTATES: Record<string, readonly MessageKey[]> = {
   'library.launch_failed': ['games.errorPlayFailed', 'games.errorPlayFailedFor', 'bp.game.launchFailed'],
+  'settings.library_create_failed': ['modals.librarySetupCreateFailed'],
   'watchlist.save_failed': ['games.watchFailed', 'games.watchFailedFor', 'games.unwatchFailed', 'games.unwatchFailedFor'],
 };
 

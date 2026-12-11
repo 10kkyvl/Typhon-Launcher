@@ -186,13 +186,27 @@ describe('AchievementsCard: what a failure says', () => {
     expect(noticeText(retry)).toBe(msg('games.achievementsLoadError'));
   });
 
-  it('a load failure whose code has a text says that text', async () => {
+  it('a load failure whose code has a text says the failed load, then that text', async () => {
     vi.mocked(fetchAchievements).mockRejectedValue(new Error('typhon:achievements.store_broken: файл повреждён'));
     renderDom(AchievementsCard, { gameId: 'g1' });
 
     const retry = await screen.findByRole('button', { name: msg('common.retry') });
 
-    expect(noticeText(retry)).toBe(msg('achievements.store_broken'));
+    expect(noticeText(retry)).toBe(msg('common.failedReason', { action: msg('games.achievementsLoadError'), reason: msg('achievements.store_broken') }));
+  });
+
+  it('a refresh failure whose code has a text toasts the failed refresh, then that text', async () => {
+    vi.mocked(fetchAchievements).mockResolvedValue(view());
+    vi.mocked(rescanAchievements).mockRejectedValue(new Error('typhon:achievements.store_broken: файл повреждён'));
+    const { user } = renderDom(AchievementsCard, { gameId: 'g1' });
+
+    await user.click(await screen.findByRole('button', { name: msg('games.achievementsRefresh') }));
+
+    await vi.waitFor(() =>
+      expect(get(toasts).map((item) => item.message)).toEqual([
+        msg('common.failedReason', { action: msg('games.achievementsRefreshError'), reason: msg('achievements.store_broken') }),
+      ]),
+    );
   });
 
   it('a refresh failure whose code has no text toasts the fallback alone', async () => {
