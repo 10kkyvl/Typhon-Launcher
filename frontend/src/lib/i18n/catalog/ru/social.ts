@@ -54,7 +54,7 @@ export const social = {
   'social.feedReviewNo': 'Не рекомендует',
   'social.feedPrivacyTitle': 'Что попадает в ленту',
   'social.feedPrivacySub': 'Выключенное скрыто у других, в том числе то, что уже было',
-  'social.feedPrivacyNeedsActivity': 'Сначала включите «Недавняя активность»',
+  'social.feedPrivacyNeedsActivity': 'Сначала включите пункт «Недавняя активность»',
   'social.feedKindCompleted': 'Пройденные игры',
   'social.feedKindStarted': 'Новые игры',
   'social.feedKindFavorited': 'Любимые',
