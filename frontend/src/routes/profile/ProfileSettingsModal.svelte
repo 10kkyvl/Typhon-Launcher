@@ -86,7 +86,7 @@
           <span class="row-label" id="{uid}-visibility-label">{msg('social.whoSeesProfile')}</span>
           <span class="row-sub">{msg('social.friendsSeeMore')}</span>
         </div>
-        <SegmentedControl options={visibilityOptions} labelledby="{uid}-visibility-label" bind:value={visibility} disabled={$isOffline} />
+        <SegmentedControl options={visibilityOptions} labelledby="{uid}-visibility-label" bind:value={visibility} disabled={$isOffline} reason={$isOffline ? msg('social.settingsRequireConnection') : ''} />
       </div>
       {#each flags as flag (flag.key)}
         <div class="row">
@@ -99,6 +99,7 @@
             labelledby="{uid}-{flag.key}-label"
             describedby="{uid}-{flag.key}-sub"
             disabled={$isOffline}
+            reason={$isOffline ? msg('social.settingsRequireConnection') : ''}
             onchange={(v) => (draft[flag.key] = v)}
           />
         </div>
@@ -122,6 +123,7 @@
             labelledby="{uid}-feed-{kind}-label"
             describedby={kind === 'played' ? `${uid}-feed-${kind}-sub` : undefined}
             disabled={$isOffline || !draft.showActivity}
+            reason={$isOffline ? msg('social.settingsRequireConnection') : !draft.showActivity ? msg('social.feedPrivacyNeedsActivity') : ''}
             onchange={(v) => {
               draft.feedHidden = withFeedKind(draft.feedHidden, kind, v);
             }}

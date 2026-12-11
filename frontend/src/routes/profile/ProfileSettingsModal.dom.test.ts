@@ -7,7 +7,7 @@ import { accountErrorText } from '../../lib/services/accountMessages';
 import { toasts } from '../../lib/stores/toasts';
 import { authState, currentUser, savingProfile } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
-import { description } from '../../lib/testing/hints';
+import { description, tabbable } from '../../lib/testing/hints';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
 import ProfileSettingsModal from './ProfileSettingsModal.svelte';
 import { player } from './profileFixtures';
@@ -120,6 +120,39 @@ describe('the privacy dialog', () => {
     await user.click(save);
 
     expect(updateProfile).not.toHaveBeenCalled();
+  });
+
+  it('offline, the visibility and every switch stay reachable, say why, and change nothing', async () => {
+    authState.set('offline');
+    const { user } = open();
+    const group = within(dialog()).getByRole('radiogroup');
+    const switches = within(dialog()).getAllByRole('switch');
+
+    expect(group.getAttribute('aria-disabled')).toBe('true');
+    expect(description(group)).toBe(msg('social.settingsRequireConnection'));
+    expect(within(group).getAllByRole('radio').some(tabbable)).toBe(true);
+    for (const control of switches) {
+      expect(tabbable(control)).toBe(true);
+      expect(control.getAttribute('aria-disabled')).toBe('true');
+      expect(description(control)).toContain(msg('social.settingsRequireConnection'));
+    }
+    const before = switches.map((control) => control.getAttribute('aria-checked'));
+    for (const control of switches) await user.click(control);
+    expect(switches.map((control) => control.getAttribute('aria-checked'))).toEqual(before);
+  });
+
+  it('with recent activity hidden, the feed switches stay reachable and say to turn it on first', async () => {
+    const { user } = open();
+    const activity = within(dialog()).getByRole('switch', { name: msg('social.recentActivityTitle') });
+    if (activity.getAttribute('aria-checked') === 'true') await user.click(activity);
+    const feed = within(dialog()).getByRole('switch', { name: msg('social.feedKindCompleted') });
+
+    expect(tabbable(feed)).toBe(true);
+    expect(feed.getAttribute('aria-disabled')).toBe('true');
+    expect(description(feed)).toBe(msg('social.feedPrivacyNeedsActivity'));
+    const before = feed.getAttribute('aria-checked');
+    await user.click(feed);
+    expect(feed.getAttribute('aria-checked')).toBe(before);
   });
 
   it('"Delete account" focused when the connection goes keeps the focus, refused with its reason, and opens nothing', async () => {
