@@ -10,7 +10,7 @@ import { savesHeldBack } from '../cloudsaves/hold';
 import { emulationPlatform, emulatorAlreadyOpen, installingPackage, needsBios, needsEmulator } from '../library/emulation';
 import { libraryErrorText } from '../library/errors';
 import { toast } from '../stores/toasts';
-import { askForBios } from '../stores/biosPrompt';
+import { askForBios, type BiosCheck } from '../stores/biosPrompt';
 import { askToResolveConflict } from '../stores/cloudsaves';
 import { askToCloseEmulator } from '../stores/emulatorBusyPrompt';
 import { askForEmulator } from '../stores/emulatorPrompt';
@@ -308,19 +308,31 @@ async function launchAfterEmulator(id: string, first: unknown, answered: Answere
 }
 
 // The player may check again as often as they like: each try only reads the
-// folder, and closing the prompt gives the launch up.
+// folder, and closing the prompt gives the launch up. The prompt stays on
+// screen while a check runs and says a BIOS still missing in place; it closes
+// before any other answer (a start, the next question, an error) is shown.
 async function launchAfterBios(id: string, first: unknown, answered: Answered): Promise<boolean> {
   const platform = emulationPlatform((await getGames()).find((game) => game.id === id));
   if (!platform) throw first;
-  for (let stillMissing = false; ; stillMissing = true) {
-    if (!(await askForBios(platform, stillMissing))) return false;
-    let missing = false;
-    const started = await call(id, () => LibraryService.PlayGame(id), async (err) => {
-      if (!needsBios(err)) return await recoverLaunch(id, err, answered);
-      missing = true;
-      return false;
-    });
-    if (!missing) return started;
+  let check: BiosCheck | undefined;
+  try {
+    for (let stillMissing = false; ; stillMissing = true) {
+      const next = await askForBios(platform, stillMissing, check);
+      if (!next) return false;
+      check = next;
+      let missing = false;
+      const started = await call(id, () => LibraryService.PlayGame(id), async (err) => {
+        if (!needsBios(err)) {
+          next.done();
+          return await recoverLaunch(id, err, answered);
+        }
+        missing = true;
+        return false;
+      });
+      if (!missing) return started;
+    }
+  } finally {
+    check?.done();
   }
 }
 

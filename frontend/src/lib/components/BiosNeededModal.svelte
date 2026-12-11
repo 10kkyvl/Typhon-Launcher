@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { FolderOpen, RefreshCw } from '@lucide/svelte';
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
@@ -11,6 +11,9 @@
   import { toast } from '../stores/toasts';
 
   const prompt = $derived($biosPrompt);
+  // One question keeps its id across "Check again": the dialog, the folder read and a running open stay.
+  const question = $derived(prompt?.id ?? 0);
+  const checking = $derived(prompt?.checking ?? false);
 
   let platforms = $state<PlatformStatus[]>([]);
   let folder = $state('');
@@ -31,7 +34,8 @@
   });
 
   $effect(() => {
-    const current = prompt;
+    void question;
+    const current = untrack(() => prompt);
     asked += 1;
     failure = '';
     folder = '';
@@ -85,23 +89,24 @@
   }
 </script>
 
-<Modal open={Boolean(prompt)} title={msg('emul.biosTitle')} width="48rem" onclose={() => prompt?.settle(false)}>
+<Modal open={Boolean(prompt)} dismissible={!checking} busy={checking} title={msg('emul.biosTitle')} width="48rem" onclose={() => prompt?.settle(false)}>
   {#if prompt}
     <p class="text">
       {msg('emul.biosText', { emulator: info?.emulator ?? prompt.platform, console: info?.name ?? prompt.platform })}
     </p>
     {#if folder}<p class="folder">{folder}</p>{/if}
-    {#if prompt.stillMissing}<div class="reason"><Notice tone="danger" compact>{msg('emul.biosStillMissing')}</Notice></div>{/if}
+    <!-- Gone while a check runs, put back by its answer: each check that finds none is said again. -->
+    {#if prompt.stillMissing && !checking}<div class="reason"><Notice tone="danger" compact>{msg('emul.biosStillMissing')}</Notice></div>{/if}
     <p class="hint">{msg('emul.biosHint')}</p>
     {#if failure}<div class="failure"><Notice tone="danger" compact>{failure}</Notice></div>{/if}
   {/if}
   {#snippet footer()}
-    <Button onclick={() => prompt?.settle(false)}>{msg('common.cancel')}</Button>
+    <Button disabled={checking} reason={checking ? msg('modals.actionRunning') : ''} onclick={() => prompt?.settle(false)}>{msg('common.cancel')}</Button>
     <Button disabled={!!openHeld} reason={openHeld} busy={opening} onclick={openFolder}>
       <FolderOpen size="1.4rem" strokeWidth={1.8} />
       {msg('emul.biosOpenFolder')}
     </Button>
-    <Button variant="primary" onclick={() => prompt?.settle(true)}>
+    <Button variant="primary" busy={checking} onclick={() => prompt?.settle(true)}>
       <RefreshCw size="1.4rem" strokeWidth={1.8} />
       {msg('emul.biosRetry')}
     </Button>

@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
+import { launchGame } from '../services/library';
 import { biosFolder, listPlatforms, openBiosFolder, type PlatformStatus } from '../services/emulators';
 import { askForBios, biosPrompt } from '../stores/biosPrompt';
 import { toasts } from '../stores/toasts';
@@ -10,7 +11,12 @@ import { resetBindings } from '../testing/fakeBinding';
 import { held, sentToGo } from '../testing/gameDialogsTesting';
 import BiosNeededModal from './BiosNeededModal.svelte';
 
+const { play, games } = vi.hoisted(() => ({ play: vi.fn(), games: vi.fn() }));
 vi.mock('@wailsio/runtime', async () => (await import('../testing/gameDialogsTesting')).goRuntime());
+vi.mock('../../../bindings/typhon/internal/library', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../bindings/typhon/internal/library')>();
+  return { ...real, Service: { ...real.Service, PlayGame: play, GetGames: games } };
+});
 vi.mock('../services/backend', () => ({ inWails: true }));
 vi.mock('../services/emulators', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/emulators')>()),
@@ -63,7 +69,10 @@ describe('BiosNeededModal: the standing prompt', () => {
     expect(document.activeElement).toBe(button(dialog, 'common.cancel'));
 
     await keys.click(button(dialog, 'emul.biosRetry'));
-    await expect(answer).resolves.toBe(true);
+    const check = await answer;
+    expect(check).not.toBeNull();
+    check?.done();
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('opens the folder once per press, busy while it opens', async () => {
@@ -191,5 +200,81 @@ describe('BiosNeededModal: replaced by another launch while the folder opens', (
     await vi.waitFor(() =>
       expect(toastTexts()).toEqual([['danger', 'Не удалось открыть папку BIOS для PCSX2. Не удалось определить папку BIOS этого эмулятора']]),
     );
+  });
+});
+
+describe('BiosNeededModal: Check again', () => {
+  const missing = () => new Error('typhon:emulators.bios_missing: none');
+
+  async function launch() {
+    games.mockResolvedValue([{ id: 'g1', emulation: { platform: 'ps2' } }]);
+    play.mockRejectedValueOnce(missing());
+    render(BiosNeededModal, { target: app });
+    const launched = launchGame('g1');
+    const dialog = await screen.findByRole('dialog', { name: msg('emul.biosTitle') });
+    await within(dialog).findByText('/bios/ps2');
+    return { launched, dialog };
+  }
+
+  it('keeps the dialog, busy, with the focus on the button, and tries the launch once per press; a BIOS still missing is said in place', async () => {
+    const checked = held<void>();
+    const { launched, dialog } = await launch();
+    play.mockReturnValueOnce(checked.promise);
+    const keys = user();
+    const retry = button(dialog, 'emul.biosRetry');
+    retry.focus();
+
+    await keys.keyboard('{Enter}');
+    await keys.keyboard('{Enter}');
+
+    expect(screen.getByRole('dialog', { name: msg('emul.biosTitle') })).toBe(dialog);
+    expect(retry.getAttribute('aria-busy')).toBe('true');
+    expect(document.activeElement).toBe(retry);
+    expect(play).toHaveBeenCalledTimes(2);
+    const cancel = button(dialog, 'common.cancel');
+    expect(cancel.getAttribute('aria-disabled')).toBe('true');
+    await keys.keyboard('{Escape}');
+    await keys.click(cancel);
+    expect(screen.getByRole('dialog', { name: msg('emul.biosTitle') })).toBe(dialog);
+    retry.focus();
+
+    checked.reject(missing());
+
+    expect((await within(dialog).findByRole('alert')).textContent?.trim()).toBe(msg('emul.biosStillMissing'));
+    expect(screen.getByRole('dialog', { name: msg('emul.biosTitle') })).toBe(dialog);
+    expect(retry.getAttribute('aria-busy')).toBeNull();
+    expect(document.activeElement).toBe(retry);
+    expect(play).toHaveBeenCalledTimes(2);
+
+    await keys.click(button(dialog, 'common.cancel'));
+    await expect(launched).resolves.toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes the dialog once the launch starts', async () => {
+    const { launched, dialog } = await launch();
+    play.mockResolvedValueOnce(undefined);
+
+    await user().click(button(dialog, 'emul.biosRetry'));
+
+    await expect(launched).resolves.toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes the dialog before another failure of the check is shown', async () => {
+    const failure = new Error('typhon:library.launch_failed: x');
+    const { launched, dialog } = await launch();
+    play.mockRejectedValueOnce(failure);
+    const outcome = launched.then(
+      () => 'started',
+      (err: unknown) => err,
+    );
+
+    await user().click(button(dialog, 'emul.biosRetry'));
+
+    await expect(outcome).resolves.toBe(failure);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
