@@ -20,6 +20,7 @@ export const screenshots = {
   'screenshots.noLibrary': 'Папка снимков недоступна: сначала настройте библиотеку в настройках.',
   'screenshots.loadError': 'Не удалось загрузить снимки',
   'screenshots.actionError': 'Не удалось выполнить действие со снимком',
+  'screenshots.openFolderError': 'Не удалось открыть папку снимков',
   'screenshots.loading': 'Загружаем снимки',
 } as const;
 

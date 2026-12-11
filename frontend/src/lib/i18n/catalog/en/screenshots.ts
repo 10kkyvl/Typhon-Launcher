@@ -23,5 +23,6 @@ export const screenshots: Record<ScreenshotsKey, Message> = {
   'screenshots.noLibrary': 'The screenshots folder is unavailable: set up the library in settings first.',
   'screenshots.loadError': 'Could not load screenshots',
   'screenshots.actionError': 'Could not complete the screenshot action',
+  'screenshots.openFolderError': 'Could not open the screenshots folder',
   'screenshots.loading': 'Loading screenshots',
 };

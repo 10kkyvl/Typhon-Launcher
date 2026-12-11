@@ -134,6 +134,7 @@ export const ui = {
   'ui.alreadyHave': 'Уже есть',
   'ui.patches': 'Патчей',
   'ui.gameRunningBeforeUpdate': 'Игра запущена. Закройте её перед обновлением.',
+  'ui.gameMovingBeforeUpdate': 'Игра переносится, дождитесь окончания.',
   'ui.abort': 'Прервать',
   'ui.updateAction': 'Обновить',
   'ui.details': 'Подробности',

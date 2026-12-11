@@ -136,6 +136,7 @@ export const ui: Record<UiKey, Message> = {
   'ui.alreadyHave': 'Already have',
   'ui.patches': 'Patches',
   'ui.gameRunningBeforeUpdate': 'The game is running. Close it before updating.',
+  'ui.gameMovingBeforeUpdate': 'The game is being moved; wait until it finishes.',
   'ui.abort': 'Abort',
   'ui.updateAction': 'Update',
   'ui.details': 'Details',

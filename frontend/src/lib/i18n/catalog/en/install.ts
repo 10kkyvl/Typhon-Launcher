@@ -16,6 +16,7 @@ export const install: Record<InstallKey, Message> = {
   'release.new': 'New',
   'release.newRelease': 'New release',
   'release.unavailable': 'Unavailable',
+  'release.removedFromSource': 'This release is no longer in its source',
   'release.consoleHeading': 'Game images for consoles',
   'verify.missingFiles': { one: '{count} file', other: '{count} files' },
   'verify.corruptedBlocks': { one: '{count} block', other: '{count} blocks' },
@@ -46,5 +47,6 @@ export const install: Record<InstallKey, Message> = {
   'verify.verifyFiles': 'Verify files',
   'verify.repair': 'Repair',
   'verify.gameRunningVerify': 'The game is running. Close it before verifying files.',
+  'verify.gameRunningRepair': 'The game is running. Close it before repairing files.',
   'verify.stateReadFailed': 'Could not read the result of the last file check',
 };
