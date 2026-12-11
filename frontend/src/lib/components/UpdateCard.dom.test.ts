@@ -86,8 +86,8 @@ describe('UpdateCard', () => {
 
     const action = screen.getByRole('button', { name: msg('ui.updateAction') });
     expect(action.getAttribute('aria-disabled')).toBe('true');
-    expect(description(action)).toBe(msg('games.mainActionMoving'));
-    expect(screen.getAllByText(msg('games.mainActionMoving')).some((text) => text.closest('.notice'))).toBe(true);
+    expect(description(action)).toBe(msg('ui.gameMovingBeforeUpdate'));
+    expect(screen.getAllByText(msg('ui.gameMovingBeforeUpdate')).some((text) => text.closest('.notice'))).toBe(true);
     await user.click(action);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -96,7 +96,7 @@ describe('UpdateCard', () => {
     moves.set([move({ gameId: 'other' })]);
     renderDom(UpdateCard, { update: update({ plan } as Partial<Update>), running: false });
     expect(screen.getByRole('button', { name: msg('ui.updateAction') }).hasAttribute('aria-disabled')).toBe(false);
-    expect(screen.queryByText(msg('games.mainActionMoving'))).toBeNull();
+    expect(screen.queryByText(msg('ui.gameMovingBeforeUpdate'))).toBeNull();
   });
 
   it('keeps Update on once the game\'s move has failed', () => {
@@ -185,7 +185,7 @@ describe('UpdateCard: the update question', () => {
     moves.set([move()]);
     await vi.waitFor(() => expect(footerOf(dialog)[1].getAttribute('aria-disabled')).toBe('true'));
 
-    expect(reasonOf(footerOf(dialog)[1])).toContain(msg('games.mainActionMoving'));
+    expect(reasonOf(footerOf(dialog)[1])).toContain(msg('ui.gameMovingBeforeUpdate'));
     await user.click(footerOf(dialog)[1]);
     expect(vi.mocked(startUpdate)).not.toHaveBeenCalled();
   });

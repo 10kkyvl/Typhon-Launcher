@@ -109,7 +109,7 @@
 
   // Why the question's Update waits: the game started, moved or began updating while it was open.
   const confirmHeld = $derived(
-    running ? msg('ui.gameRunningBeforeUpdate') : moving ? msg('games.mainActionMoving') : busy ? msg('ui.updateInProgress') : '',
+    running ? msg('ui.gameRunningBeforeUpdate') : moving ? msg('ui.gameMovingBeforeUpdate') : busy ? msg('ui.updateInProgress') : '',
   );
 
   function confirm() {
@@ -219,7 +219,7 @@
   {#if running}
     <div class="reason"><Notice compact announce={false}>{msg('ui.gameRunningBeforeUpdate')}</Notice></div>
   {:else if moving}
-    <div class="reason"><Notice compact announce={false}>{msg('games.mainActionMoving')}</Notice></div>
+    <div class="reason"><Notice compact announce={false}>{msg('ui.gameMovingBeforeUpdate')}</Notice></div>
   {/if}
 
   <div class="actions">
@@ -229,7 +229,7 @@
         {msg('ui.abort')}
       </Button>
     {:else if plan}
-      <Button variant="primary" disabled={running || moving} reason={running ? msg('ui.gameRunningBeforeUpdate') : msg('games.mainActionMoving')} onclick={() => (confirmOpen = true)}>{msg('ui.updateAction')}</Button>
+      <Button variant="primary" disabled={running || moving} reason={running ? msg('ui.gameRunningBeforeUpdate') : msg('ui.gameMovingBeforeUpdate')} onclick={() => (confirmOpen = true)}>{msg('ui.updateAction')}</Button>
       <Button aria-expanded={detailsOpen} aria-controls={detailsOpen ? `${uid}-details` : undefined} onclick={() => (detailsOpen = !detailsOpen)}>
         {msg('ui.details')}
         <span class="chevron" class:open={detailsOpen}>
