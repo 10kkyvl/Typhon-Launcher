@@ -6,6 +6,7 @@ import { addProfile, createProfileShortcut, getProfiles, removeProfile, type Lib
 import { toasts } from '../stores/toasts';
 import { get } from 'svelte/store';
 import { renderDom } from '../testing/dom';
+import { description, tabbable } from '../testing/hints';
 import GameProfiles from './GameProfiles.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
@@ -167,7 +168,7 @@ describe('GameProfiles: "Add profile" while the list reloads after a save', () =
 
     const add = screen.getByRole('button', { name: msg('modals.profilesAdd') });
     await vi.waitFor(() => expect(document.activeElement).toBe(add));
-    expect(add).toHaveProperty('disabled', false);
+    expect(add.hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('keeps the focus though the library\'s update comes after the save\'s answer', async () => {
@@ -179,7 +180,7 @@ describe('GameProfiles: "Add profile" while the list reloads after a save', () =
 
     await rerender({ game: changed, candidates: [], adminShown: false });
 
-    expect(add).toHaveProperty('disabled', false);
+    expect(add.hasAttribute('aria-disabled')).toBe(false);
     expect(document.activeElement).toBe(add);
   });
 });
@@ -289,5 +290,62 @@ describe('GameProfiles: the executable of a profile', () => {
     expect(radios[1].getAttribute('aria-checked')).toBe('true');
     expect(document.activeElement).toBe(radios[1]);
     expect(screen.getByText('/games/hades/x64/Hades.exe', { selector: 'p' })).toBeTruthy();
+  });
+});
+
+describe('GameProfiles: actions that cannot run now are held with a reason', () => {
+  function expectHeld(button: HTMLElement, reason: string) {
+    expect(tabbable(button)).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(description(button)).toBe(reason);
+  }
+
+  it('holds Add, Edit and Delete while a shortcut is made, and a press opens nothing', async () => {
+    const made = deferred<void>();
+    vi.mocked(getProfiles).mockResolvedValue([profile()]);
+    vi.mocked(createProfileShortcut).mockReturnValueOnce(made.promise);
+    const { user } = renderDom(GameProfiles, { game, candidates: [], adminShown: false });
+    await user.click(await screen.findByRole('button', { name: msg('modals.profilesShortcut') }));
+
+    for (const name of [msg('modals.profilesAdd'), msg('modals.profilesEdit'), msg('modals.profilesDelete')]) {
+      const button = screen.getByRole('button', { name });
+      expectHeld(button, msg('modals.actionRunning'));
+      await user.click(button);
+    }
+    expect(screen.queryByRole('textbox', { name: msg('modals.profilesName') })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    made.resolve();
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: msg('modals.profilesAdd') }).hasAttribute('aria-disabled')).toBe(false));
+  });
+
+  it('holds Add and Edit while the editor is open, and Save until the profile has a name', async () => {
+    vi.mocked(getProfiles).mockResolvedValue([profile()]);
+    const { user } = renderDom(GameProfiles, { game, candidates: [], adminShown: false });
+    await user.click(await screen.findByRole('button', { name: msg('modals.profilesAdd') }));
+
+    expectHeld(screen.getByRole('button', { name: msg('modals.profilesAdd') }), msg('modals.profilesEditorOpen'));
+    expectHeld(screen.getByRole('button', { name: msg('modals.profilesEdit') }), msg('modals.profilesEditorOpen'));
+    const save = screen.getByRole('button', { name: msg('modals.profilesSave') });
+    expectHeld(save, msg('modals.profilesSaveIncomplete'));
+    await user.click(save);
+    expect(addProfile).not.toHaveBeenCalled();
+  });
+
+  it('holds Browse and Cancel of the editor while its save runs', async () => {
+    const saving = deferred<ProfileView>();
+    vi.mocked(getProfiles).mockResolvedValue([]);
+    vi.mocked(addProfile).mockReturnValueOnce(saving.promise);
+    const { user } = renderDom(GameProfiles, { game, candidates: [], adminShown: false });
+    await user.click(await screen.findByRole('button', { name: msg('modals.profilesAdd') }));
+    await user.type(screen.getByRole('textbox', { name: msg('modals.profilesName') }), 'Safe');
+    await user.click(screen.getByRole('button', { name: msg('modals.profilesSave') }));
+
+    expectHeld(screen.getByRole('button', { name: msg('modals.profilesExeBrowse') }), msg('modals.actionRunning'));
+    const cancel = screen.getByRole('button', { name: msg('common.cancel') });
+    expectHeld(cancel, msg('modals.actionRunning'));
+    await user.click(cancel);
+    expect(screen.getByRole('textbox', { name: msg('modals.profilesName') })).toBeTruthy();
+    saving.resolve(profile({ id: 'p9', name: 'Safe' }));
+    await vi.waitFor(() => expect(screen.queryByRole('textbox', { name: msg('modals.profilesName') })).toBeNull());
   });
 });

@@ -114,7 +114,8 @@
   // fallen, and goes into the editor's name.
   function openEditor(next: Editor, event: MouseEvent) {
     const pressed = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
-    const hand = focusHandOff(() => (pressed?.disabled ? pressed : null));
+    // The opener stays held while the editor is open: focus left on it goes on into the editor.
+    const hand = focusHandOff(() => (pressed?.getAttribute('aria-disabled') === 'true' ? pressed : null));
     editorError = '';
     editor = next;
     opener = next.id ?? '';
@@ -232,6 +233,7 @@
     }
   }
 
+  const editHeld = $derived(busy ? msg('modals.actionRunning') : msg('modals.profilesEditorOpen'));
   const canSave = $derived(Boolean(editor && editor.name.trim() !== '' && editor.executable !== ''));
 
   // The found files are a radio group: the arrows move the choice and the focus together.
@@ -251,7 +253,7 @@
 <section class="section" bind:this={section}>
   <div class="row spread">
     <h4>{msg('modals.profilesTitle')}</h4>
-    <Button size="sm" data-add-profile disabled={busy || editor !== null} onclick={startAdd}>
+    <Button size="sm" data-add-profile disabled={busy || editor !== null} reason={editHeld} onclick={startAdd}>
       <Plus size="1.5rem" strokeWidth={1.8} />
       {msg('modals.profilesAdd')}
     </Button>
@@ -275,10 +277,10 @@
           {#if p.runAsAdmin}<StatusBadge kind="accent" dot={false} label={msg('modals.propertiesAdminTitle')} />{/if}
           {#if !p.isDefault}
             <span class="grow"></span>
-            <IconButton size="sm" label={msg('modals.profilesEdit')} data-edit-profile={p.id} disabled={busy || editor !== null} onclick={(event) => startEdit(p, event)}>
+            <IconButton size="sm" label={msg('modals.profilesEdit')} data-edit-profile={p.id} disabled={busy || editor !== null} reason={editHeld} onclick={(event) => startEdit(p, event)}>
               <Pencil size="1.5rem" strokeWidth={1.8} />
             </IconButton>
-            <IconButton size="sm" label={msg('modals.profilesDelete')} disabled={busy} onclick={() => (deleting = p)}>
+            <IconButton size="sm" label={msg('modals.profilesDelete')} disabled={busy} reason={msg('modals.actionRunning')} onclick={() => (deleting = p)}>
               <Trash2 size="1.5rem" strokeWidth={1.8} />
             </IconButton>
           {/if}
@@ -290,7 +292,7 @@
           {#if p.shortcutPath}
             <span class="hint">{msg('modals.profilesShortcutDone')}</span>
           {:else}
-            <Button size="sm" variant="ghost" disabled={busy && acting !== `shortcut:${p.id}`} busy={acting === `shortcut:${p.id}`} onclick={() => shortcut(p)}>
+            <Button size="sm" variant="ghost" disabled={busy && acting !== `shortcut:${p.id}`} reason={msg('modals.actionRunning')} busy={acting === `shortcut:${p.id}`} onclick={() => shortcut(p)}>
               {msg('modals.profilesShortcut')}
             </Button>
           {/if}
@@ -299,6 +301,7 @@
               size="sm"
               variant="ghost"
               disabled={busy && acting !== `steam:${p.id}`}
+              reason={msg('modals.actionRunning')}
               busy={acting === `steam:${p.id}`}
               onclick={() => (status.added ? steamToggle(p, true) : (steamAdding = p.id))}
             >
@@ -349,7 +352,7 @@
           </div>
         {/if}
         <div>
-          <Button size="sm" disabled={busy} onclick={browse}>
+          <Button size="sm" disabled={busy} reason={msg('modals.actionRunning')} onclick={browse}>
             <FolderOpen size="1.5rem" strokeWidth={1.8} />
             {msg('modals.profilesExeBrowse')}
           </Button>
@@ -380,10 +383,10 @@
       {/if}
 
       <div class="row">
-        <Button size="sm" variant="primary" disabled={(busy && acting !== 'save') || !canSave} busy={acting === 'save'} onclick={save}>
+        <Button size="sm" variant="primary" disabled={(busy && acting !== 'save') || !canSave} reason={busy ? msg('modals.actionRunning') : msg('modals.profilesSaveIncomplete')} busy={acting === 'save'} onclick={save}>
           {msg('modals.profilesSave')}
         </Button>
-        <Button size="sm" variant="ghost" disabled={busy} onclick={() => closeEditor()}>
+        <Button size="sm" variant="ghost" disabled={busy} reason={msg('modals.actionRunning')} onclick={() => closeEditor()}>
           {msg('common.cancel')}
         </Button>
       </div>
