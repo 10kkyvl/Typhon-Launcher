@@ -170,6 +170,27 @@ describe('Sidebar in a short window: the active item clear of the nav’s fades'
     for (const callback of resized) callback();
     expect(nav.scrollTop).toBe(120 + 40 + FADE - 150);
   });
+
+  it('a nav scrolled by hand stays where it is when the nav grows taller or only changes width, and a shorter one still brings the item back', async () => {
+    const { user, nav, item } = short();
+    const friends = item(msg('ui.friends'), 120);
+    await user.click(friends);
+    await tick();
+    for (const callback of resized) callback();
+    expect(nav.scrollTop).toBe(0);
+
+    nav.scrollTop = 300;
+    layout(nav, { clientHeight: 260 });
+    for (const callback of resized) callback();
+    expect(nav.scrollTop).toBe(300);
+
+    for (const callback of resized) callback();
+    expect(nav.scrollTop).toBe(300);
+
+    layout(nav, { clientHeight: 150 });
+    for (const callback of resized) callback();
+    expect(nav.scrollTop).toBe(120 - FADE);
+  });
 });
 
 describe('Sidebar counts', () => {

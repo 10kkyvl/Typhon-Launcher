@@ -93,11 +93,18 @@
     });
   });
 
-  // A shorter window shrinks the nav's view under the active item.
+  // A shorter window shrinks the nav's view under the active item. Only a shorter one: a taller nav or a
+  // change of width (rail and full) leaves a nav the player scrolled by hand where it is.
   $effect(() => {
     if (!nav || typeof ResizeObserver !== 'function') return;
-    const ro = new ResizeObserver(() => reveal(activeItem()));
-    ro.observe(nav);
+    const view = nav;
+    let seen = view.clientHeight;
+    const ro = new ResizeObserver(() => {
+      const height = view.clientHeight;
+      if (height < seen) reveal(activeItem());
+      seen = height;
+    });
+    ro.observe(view);
     return () => ro.disconnect();
   });
 </script>
