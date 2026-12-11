@@ -6,6 +6,7 @@ import { accountErrorText } from '../../lib/services/accountMessages';
 import { profile, sendRequest, type PublicProfile, type SendResult } from '../../lib/services/social';
 import { toasts } from '../../lib/stores/toasts';
 import { user } from '../../lib/testing/dom';
+import { description, tabbable } from '../../lib/testing/hints';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
 import AddFriendModal from './AddFriendModal.svelte';
 
@@ -211,6 +212,9 @@ describe('AddFriendModal', () => {
     expect(send.getAttribute('aria-busy')).toBe('true');
     expect(send).toHaveProperty('disabled', false);
     expect(document.activeElement).toBe(send);
+    const cancel = within(dialog).getByRole('button', { name: msg('common.cancel') });
+    expect(tabbable(cancel)).toBe(true);
+    expect(description(cancel)).toBe(msg('modals.actionRunning'));
     sent({ accepted: false } as SendResult);
   });
 });

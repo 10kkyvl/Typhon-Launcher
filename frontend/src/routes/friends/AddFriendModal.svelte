@@ -171,6 +171,7 @@
   {#snippet footer()}
     <Button
       disabled={sending}
+      reason={sending ? msg('modals.actionRunning') : ''}
       onclick={() => {
         open = false;
         reset();

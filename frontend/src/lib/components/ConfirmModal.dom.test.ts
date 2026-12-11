@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfirmPrompt } from '../confirm/prompts';
 import { msg } from '../i18n';
 import { user } from '../testing/dom';
+import { description, tabbable } from '../testing/hints';
 import ConfirmModal from './ConfirmModal.svelte';
 
 let app: HTMLDivElement;
@@ -105,7 +106,11 @@ describe('ConfirmModal in a DOM', () => {
     expect(busy.getAttribute('aria-disabled')).toBe('true');
     busy.focus();
     expect(document.activeElement).toBe(busy);
-    expect(button(msg('common.cancel'))).toHaveProperty('disabled', true);
+    const cancel = button(msg('common.cancel'));
+    expect(tabbable(cancel)).toBe(true);
+    expect(cancel.getAttribute('aria-disabled')).toBe('true');
+    expect(description(cancel)).toBe(msg('modals.actionRunning'));
+    await keys.click(cancel);
     await keys.keyboard('{Escape}');
     await keys.click(button(msg('common.close')));
     await keys.click(dialog.parentElement as HTMLElement);
