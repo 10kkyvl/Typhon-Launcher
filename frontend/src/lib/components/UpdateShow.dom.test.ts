@@ -200,6 +200,10 @@ describe('the update show of a seamless restart', () => {
     expect(curtain()?.style.opacity).toBe('1');
 
     selfUpdateStatus.set({ ...READY, errorCode: 'handoff_failed' });
+    // The way home starts no earlier than the last frame drawn before the show's effect sees it
+    // (phaseClock). Without this tick the run's frames go on through the advance, and when one lands on
+    // its last millisecond (the 16 ms grid starts at the real clock) the way home has not begun.
+    await tick();
     await advance(225);
     expect(shown()?.dataset.stage).toBe('home');
     const lifting = Number(curtain()?.style.opacity);
