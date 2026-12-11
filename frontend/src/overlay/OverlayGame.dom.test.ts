@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { locale, msg } from '../lib/i18n';
 import { getGames, getRunningGames, stopGame, type LibraryGame } from '../lib/services/library';
 import { user } from '../lib/testing/dom';
+import { description, tabbable } from '../lib/testing/hints';
 import OverlayGame from './OverlayGame.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../lib/testing/dom')).wailsRuntime());
@@ -43,5 +44,26 @@ describe('the overlay: closing the running game', () => {
     const reason = msg('library.process_gone');
     const said = lang === 'ru' ? msg('common.failedReason', { action, reason }) : msg('common.failedReasonSentence', { action, reason });
     expect((await within(section).findByRole('alert')).textContent).toBe(said);
+  });
+});
+
+describe('the overlay: while the game closes', () => {
+  it('holds Cancel, says why and keeps the confirmation', async () => {
+    vi.mocked(stopGame).mockReturnValueOnce(new Promise(() => {}));
+    render(OverlayGame, { props: { active: true } });
+    const keys = user();
+    await keys.click(await screen.findByRole('button', { name: msg('overlay.closeGame') }));
+    await keys.click(screen.getByRole('button', { name: msg('overlay.closeGameConfirm') }));
+    const cancel = screen.getByRole('button', { name: msg('common.cancel') });
+
+    expect(tabbable(cancel)).toBe(true);
+    expect(cancel.getAttribute('aria-disabled')).toBe('true');
+    expect(description(cancel)).toBe(msg('modals.actionRunning'));
+    cancel.focus();
+    await keys.keyboard('{Enter}');
+    await keys.click(cancel);
+
+    expect(screen.getByText(msg('overlay.closeGameNote'))).toBeTruthy();
+    expect(screen.getByRole('button', { name: msg('overlay.closingGame') })).toBeTruthy();
   });
 });

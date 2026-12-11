@@ -74,7 +74,7 @@
     </div>
     {#if track}
       <div class="controls">
-        <IconButton tooltip={false} label={msg('overlay.musicPrevious')} size="sm" disabled={!track.canPrev} onclick={() => command(mediaPrevious)}>
+        <IconButton tooltip={false} label={msg('overlay.musicPrevious')} size="sm" disabled={!track.canPrev} reason={track.canPrev ? '' : msg('overlay.musicNotAllowed')} onclick={() => command(mediaPrevious)}>
           <SkipBack size="1.76rem" strokeWidth={1.8} />
         </IconButton>
         <IconButton
@@ -82,6 +82,7 @@
           label={track.playing ? msg('overlay.musicPause') : msg('overlay.musicPlay')}
           size="sm"
           disabled={!track.canPlayPause}
+          reason={track.canPlayPause ? '' : msg('overlay.musicNotAllowed')}
           onclick={() => command(mediaToggle)}
         >
           {#if track.playing}
@@ -90,7 +91,7 @@
             <Play size="1.76rem" strokeWidth={1.8} />
           {/if}
         </IconButton>
-        <IconButton tooltip={false} label={msg('overlay.musicNext')} size="sm" disabled={!track.canNext} onclick={() => command(mediaNext)}>
+        <IconButton tooltip={false} label={msg('overlay.musicNext')} size="sm" disabled={!track.canNext} reason={track.canNext ? '' : msg('overlay.musicNotAllowed')} onclick={() => command(mediaNext)}>
           <SkipForward size="1.76rem" strokeWidth={1.8} />
         </IconButton>
       </div>

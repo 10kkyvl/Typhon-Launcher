@@ -78,13 +78,13 @@
 
 <section class="browser" aria-label={msg('overlay.browserLabel')}>
   <div class="bar">
-    <IconButton tooltip={false} label={msg('overlay.browserBack')} size="sm" disabled={!loaded} onclick={() => run(browserBack)}>
+    <IconButton tooltip={false} label={msg('overlay.browserBack')} size="sm" disabled={!loaded} reason={loaded ? '' : msg('overlay.browserNoPage')} onclick={() => run(browserBack)}>
       <ArrowLeft size="1.76rem" strokeWidth={1.8} />
     </IconButton>
-    <IconButton tooltip={false} label={msg('overlay.browserForward')} size="sm" disabled={!loaded} onclick={() => run(browserForward)}>
+    <IconButton tooltip={false} label={msg('overlay.browserForward')} size="sm" disabled={!loaded} reason={loaded ? '' : msg('overlay.browserNoPage')} onclick={() => run(browserForward)}>
       <ArrowRight size="1.76rem" strokeWidth={1.8} />
     </IconButton>
-    <IconButton tooltip={false} label={msg('overlay.browserReload')} size="sm" disabled={!loaded} onclick={() => run(browserReload)}>
+    <IconButton tooltip={false} label={msg('overlay.browserReload')} size="sm" disabled={!loaded} reason={loaded ? '' : msg('overlay.browserNoPage')} onclick={() => run(browserReload)}>
       <RotateCw size="1.76rem" strokeWidth={1.8} />
     </IconButton>
     <form onsubmit={go}>

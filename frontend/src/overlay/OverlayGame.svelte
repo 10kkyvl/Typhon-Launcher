@@ -72,7 +72,12 @@
     {#if confirming === row.id}
       <p class="note">{msg('overlay.closeGameNote')}</p>
       <div class="confirm">
-        <Button size="sm" disabled={closing === row.id} onclick={() => (confirming = '')}>{msg('common.cancel')}</Button>
+        <Button
+          size="sm"
+          disabled={closing === row.id}
+          reason={closing === row.id ? msg('modals.actionRunning') : ''}
+          onclick={() => (confirming = '')}
+        >{msg('common.cancel')}</Button>
         <Button size="sm" variant="danger" disabled={closing === row.id} onclick={() => close(row.id)}>
           {closing === row.id ? msg('overlay.closingGame') : msg('overlay.closeGameConfirm')}
         </Button>

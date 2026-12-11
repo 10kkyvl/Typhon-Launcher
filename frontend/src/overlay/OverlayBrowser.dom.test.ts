@@ -1,8 +1,9 @@
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { locale, msg } from '../lib/i18n';
-import { closeBrowser } from '../lib/services/overlay';
+import { browserBack, browserForward, browserReload, closeBrowser } from '../lib/services/overlay';
 import { user } from '../lib/testing/dom';
+import { description, tabbable } from '../lib/testing/hints';
 import OverlayBrowser from './OverlayBrowser.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../lib/testing/dom')).wailsRuntime());
@@ -26,6 +27,7 @@ vi.stubGlobal('ResizeObserver', Observer);
 
 afterEach(() => {
   vi.mocked(closeBrowser).mockReset();
+  for (const fn of [browserBack, browserForward, browserReload]) vi.mocked(fn).mockClear();
   document.body.replaceChildren();
   locale.set('ru');
 });
@@ -51,5 +53,24 @@ describe('the overlay browser: a failure', () => {
     await user().click(screen.getByRole('button', { name: msg('overlay.browserClose') }));
 
     expect(await screen.findByText(msg('overlay.browserError', { reason: msg('overlay.browser_url') }))).toBeTruthy();
+  });
+});
+
+describe('the overlay browser bar', () => {
+  it('holds Back, Forward and Reload until a page is open, says why and sends nothing', async () => {
+    render(OverlayBrowser, { props: { shown: true, onclose: () => {} } });
+    const keys = user();
+
+    for (const name of ['overlay.browserBack', 'overlay.browserForward', 'overlay.browserReload'] as const) {
+      const button = screen.getByRole('button', { name: msg(name) });
+      expect(tabbable(button)).toBe(true);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(description(button)).toBe(msg('overlay.browserNoPage'));
+      button.focus();
+      await keys.keyboard('{Enter}');
+      await keys.click(button);
+    }
+
+    for (const fn of [browserBack, browserForward, browserReload]) expect(fn).not.toHaveBeenCalled();
   });
 });
