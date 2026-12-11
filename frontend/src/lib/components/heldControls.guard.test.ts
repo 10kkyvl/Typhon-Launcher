@@ -19,7 +19,7 @@ interface Pin {
   why: string;
 }
 
-const PART_B_C = 'held-10 part B/C';
+const SETTINGS_ROW = "inside a settings row held by its `disabledReason`: the row's contract, owner's decision pending";
 
 const PINNED: Record<string, Pin> = {
   'lib/components/BannerCropModal.svelte': { count: 1, why: 'Apply while the picture loads or failed to: nothing to wait for, the failure has its notice' },
@@ -27,12 +27,15 @@ const PINNED: Record<string, Pin> = {
     count: 2,
     why: 'a disabled settings row: its chips and time fields cannot take a reason yet (needs the kit), and no caller passes disabled',
   },
-  'routes/profile/ProfileAppearancePanel.svelte': { count: 1, why: PART_B_C },
-  'routes/settings/AboutTab.svelte': { count: 1, why: PART_B_C },
-  'routes/settings/DownloadsTab.svelte': { count: 1, why: PART_B_C },
-  'routes/settings/GeneralTab.svelte': { count: 2, why: PART_B_C },
-  'routes/settings/LibraryCard.svelte': { count: 1, why: PART_B_C },
-  'routes/settings/LibraryLocationRow.svelte': { count: 1, why: PART_B_C },
+  'routes/profile/ProfileAppearancePanel.svelte': {
+    count: 1,
+    why: 'the status emoji picker inside `<fieldset disabled={locked}>`, which natively disables every button in it whatever the button says: holding it needs the fieldset lock replaced, and its switches, sliders and colour fields need the kit',
+  },
+  'routes/settings/AboutTab.svelte': { count: 1, why: SETTINGS_ROW },
+  'routes/settings/DownloadsTab.svelte': { count: 1, why: SETTINGS_ROW },
+  'routes/settings/GeneralTab.svelte': { count: 2, why: SETTINGS_ROW },
+  'routes/settings/LibraryCard.svelte': { count: 1, why: SETTINGS_ROW },
+  'routes/settings/LibraryLocationRow.svelte': { count: 1, why: SETTINGS_ROW },
 };
 
 const OFF_PATH = (path: string) => path.startsWith('lib/bigpicture/') || path.startsWith('lib/testing/') || path.startsWith('routes/showcase/');
