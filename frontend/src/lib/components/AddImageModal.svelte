@@ -72,6 +72,9 @@
   ]);
   const ready = $derived(Boolean(image) && Boolean(platform) && Boolean(title.trim()));
   const canAdd = $derived(ready && !adding);
+  const missing = $derived(
+    !image ? msg('emul.addImageDialog') : !platform ? msg('emul.addConsoleChoose') : !title.trim() ? msg('emul.addNeedsTitle') : '',
+  );
 
   $effect(() => {
     if (!open) return;
@@ -265,7 +268,7 @@
   </div>
   {#snippet footer()}
     <Button disabled={adding} reason={held} onclick={() => (open = false)}>{msg('common.cancel')}</Button>
-    <Button variant="primary" disabled={!ready} busy={adding} onclick={submit}>
+    <Button variant="primary" disabled={!ready} reason={missing} busy={adding} onclick={submit}>
       {adding ? msg('games.installedAddingLabel') : msg('common.add')}
     </Button>
   {/snippet}

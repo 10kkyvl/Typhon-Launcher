@@ -14,6 +14,7 @@
     $props();
 
   const busy = $derived(Boolean(state?.running || state?.repairing));
+  const verifyHeld = $derived(running ? msg('verify.gameRunningVerify') : msg('modals.actionRunning'));
   const unavailable = $derived(state?.method === 'unavailable');
   const checked = $derived(!unavailable && !busy && Boolean(state?.checkedAt));
   const pending = $derived(!unavailable && !busy && !state?.checkedAt);
@@ -49,7 +50,7 @@
       {msg('verify.unavailableExplain')}
     </p>
     <div class="actions">
-      <Button disabled={busy || running} onclick={() => createManifest(gameId)}>
+      <Button disabled={busy || running} reason={running ? msg('verify.gameRunningManifest') : msg('modals.actionRunning')} onclick={() => createManifest(gameId)}>
         <FileCheck size="1.5rem" strokeWidth={1.8} />
         {msg('verify.createManifest')}
       </Button>
@@ -112,12 +113,12 @@
 
   {#if !unavailable}
     <div class="actions">
-      <Button disabled={busy || running} onclick={() => verify(gameId)}>
+      <Button disabled={busy || running} reason={verifyHeld} onclick={() => verify(gameId)}>
         <FileCheck size="1.5rem" strokeWidth={1.8} />
         {msg('verify.verifyFiles')}
       </Button>
       {#if damaged && state?.repairable}
-        <Button variant="primary" disabled={busy || running} onclick={() => repair(gameId)}>
+        <Button variant="primary" disabled={busy || running} reason={verifyHeld} onclick={() => repair(gameId)}>
           <Wrench size="1.5rem" strokeWidth={1.8} />
           {msg('verify.repair')}
         </Button>

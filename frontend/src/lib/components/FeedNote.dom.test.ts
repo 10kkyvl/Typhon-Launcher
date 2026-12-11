@@ -2,6 +2,7 @@ import { screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import { renderDom } from '../testing/dom';
+import { description, tabbable } from '../testing/hints';
 import FeedNote from './FeedNote.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
@@ -41,5 +42,29 @@ describe('FeedNote', () => {
   it('offers the edit of an own note as a muted text link', () => {
     renderDom(FeedNote, { note: 'Short', own: true });
     expect(screen.getByRole('button', { name: msg('social.noteEdit') }).classList.contains('text-link')).toBe(true);
+  });
+});
+
+describe('FeedNote while a note is saved', () => {
+  it('holds Save with a reason while nothing changed, and Remove and Save while a save runs', async () => {
+    const onsave = vi.fn();
+    const view = renderDom(FeedNote, { note: 'Short', own: true, onsave, saving: false });
+    await view.user.click(screen.getByRole('button', { name: msg('social.noteEdit') }));
+    const save = screen.getByRole('button', { name: msg('social.noteSave') });
+    expect(tabbable(save)).toBe(true);
+    expect(save.getAttribute('aria-disabled')).toBe('true');
+    expect(description(save)).toBe(msg('state.accountErrorNoChanges'));
+    await view.user.click(save);
+
+    await view.rerender({ note: 'Short', own: true, onsave, saving: true });
+
+    for (const name of [msg('social.noteRemove'), msg('social.noteSave')]) {
+      const button = screen.getByRole('button', { name });
+      expect(tabbable(button)).toBe(true);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(description(button)).toBe(msg('modals.actionRunning'));
+      await view.user.click(button);
+    }
+    expect(onsave).not.toHaveBeenCalled();
   });
 });

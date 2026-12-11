@@ -8,6 +8,7 @@ import { moves } from '../stores/relocate';
 import { toasts } from '../stores/toasts';
 import { renderDom } from '../testing/dom';
 import { resetBindings } from '../testing/fakeBinding';
+import { description, tabbable } from '../testing/hints';
 import { held, sentToGo } from '../testing/gameDialogsTesting';
 import UpdateCard from './UpdateCard.svelte';
 
@@ -84,8 +85,9 @@ describe('UpdateCard', () => {
     const { user } = renderDom(UpdateCard, { update: update({ plan } as Partial<Update>), running: false });
 
     const action = screen.getByRole('button', { name: msg('ui.updateAction') });
-    expect(action.hasAttribute('disabled')).toBe(true);
-    expect(screen.getByText(msg('games.mainActionMoving')).closest('.notice')).toBeTruthy();
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(description(action)).toBe(msg('games.mainActionMoving'));
+    expect(screen.getAllByText(msg('games.mainActionMoving')).some((text) => text.closest('.notice'))).toBe(true);
     await user.click(action);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -93,14 +95,14 @@ describe('UpdateCard', () => {
   it('keeps Update on while another game moves or the game\'s own move is over', () => {
     moves.set([move({ gameId: 'other' })]);
     renderDom(UpdateCard, { update: update({ plan } as Partial<Update>), running: false });
-    expect(screen.getByRole('button', { name: msg('ui.updateAction') }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: msg('ui.updateAction') }).hasAttribute('aria-disabled')).toBe(false);
     expect(screen.queryByText(msg('games.mainActionMoving'))).toBeNull();
   });
 
   it('keeps Update on once the game\'s move has failed', () => {
     moves.set([move({ stage: 'failed' })]);
     renderDom(UpdateCard, { update: update({ plan } as Partial<Update>), running: false });
-    expect(screen.getByRole('button', { name: msg('ui.updateAction') }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: msg('ui.updateAction') }).hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('says the history could not be loaded when it fails, and opens no empty dialog', async () => {
@@ -277,5 +279,26 @@ describe('UpdateCard: the history', () => {
 
     expect(get(toasts)).toEqual([]);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('UpdateCard actions that cannot run now', () => {
+  it('holds Update with a reason while the game runs, and a press asks nothing', async () => {
+    const { user } = renderDom(UpdateCard, { update: update({ plan } as Partial<Update>), running: true });
+    const action = screen.getByRole('button', { name: msg('ui.updateAction') });
+    expect(tabbable(action)).toBe(true);
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(description(action)).toBe(msg('ui.gameRunningBeforeUpdate'));
+
+    await user.click(action);
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps Calculate focused and busy while the size is calculated', () => {
+    renderDom(UpdateCard, { update: update({ planning: true }), running: false });
+    const calculate = screen.getByRole('button', { name: msg('ui.calculateUpdate') }) as HTMLButtonElement;
+    expect(calculate.disabled).toBe(false);
+    expect(calculate.getAttribute('aria-busy')).toBe('true');
   });
 });

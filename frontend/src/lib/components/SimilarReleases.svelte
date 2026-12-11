@@ -110,6 +110,8 @@
         {#each items as item (item.release.id)}
           {@const note = relativeCandidate(item, gameId)}
           {@const shown = item.release.title || item.release.rawTitle}
+          <!-- While another release links, the reason is this Link's one hint: the name waits. -->
+          {@const held = linking !== null && linking !== item.release.id}
           <div class="row" bind:this={rows[item.release.id]}>
             <div class="main">
               <span class="title">{shown}</span>
@@ -127,8 +129,8 @@
               <StatusBadge kind="warning" label={msg('modals.sourceDetailsStatusReview')} plain />
             {/if}
             <!-- The row's title is plain text: the full release name, when the row shows a shorter one, is the hint of its one control. -->
-            <Tooltip text={item.release.rawTitle !== shown ? item.release.rawTitle : ''}>
-              <Button size="sm" busy={linking === item.release.id} disabled={linking !== null && linking !== item.release.id} onclick={() => link(item)}>
+            <Tooltip text={item.release.rawTitle !== shown && !held ? item.release.rawTitle : ''}>
+              <Button size="sm" busy={linking === item.release.id} disabled={held} reason={msg('modals.actionRunning')} onclick={() => link(item)}>
                 <Link2 size="1.4rem" strokeWidth={1.8} />
                 {msg('games.similarLink')}
               </Button>

@@ -8,6 +8,7 @@ import { toasts } from '../stores/toasts';
 import { user } from '../testing/dom';
 import { resetBindings } from '../testing/fakeBinding';
 import { held, sentToGo } from '../testing/gameDialogsTesting';
+import { description, tabbable } from '../testing/hints';
 import AddImageModal from './AddImageModal.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/gameDialogsTesting')).goRuntime());
@@ -68,11 +69,29 @@ async function filled(onadded = vi.fn()) {
   await keys.type(image, 'C:/roms/okami.iso');
   await keys.type(title, 'Okami');
   const add = within(dialog).getByRole('button', { name: msg('common.add') });
-  await vi.waitFor(() => expect(add).toHaveProperty('disabled', false));
+  await vi.waitFor(() => expect(add.hasAttribute('aria-disabled')).toBe(false));
   return { view, dialog, keys, image, title, add, onadded };
 }
 
 describe('AddImageModal: the form', () => {
+  it('holds Add with what is missing, and a press adds nothing', async () => {
+    render(AddImageModal, { target: app, props: { open: true } });
+    const dialog = screen.getByRole('dialog', { name: msg('emul.addTitle') });
+    const keys = user();
+    await vi.waitFor(() => expect(vi.mocked(listPlatforms)).toHaveBeenCalled());
+    const add = within(dialog).getByRole('button', { name: msg('common.add') });
+
+    expect(tabbable(add)).toBe(true);
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(description(add)).toBe(msg('emul.addImageDialog'));
+
+    await keys.type(within(dialog).getByRole('textbox', { name: msg('emul.addImageLabel') }), 'C:/roms/okami.iso');
+    await vi.waitFor(() => expect(description(add)).toBe(msg('emul.addNeedsTitle')));
+    await keys.click(add);
+
+    expect(vi.mocked(addEmulatedGame)).not.toHaveBeenCalled();
+  });
+
   it('puts the image on the kit path field and the title on the kit text field, each described by its hint', async () => {
     const { image, title } = await filled();
 

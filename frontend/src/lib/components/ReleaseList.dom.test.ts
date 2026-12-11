@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import type { ReleaseGroup } from '../services/sources';
 import { user } from '../testing/dom';
-import { description } from '../testing/hints';
+import { description, tabbable } from '../testing/hints';
 import ReleaseList from './ReleaseList.svelte';
 import releaseListSource from './ReleaseList.svelte?raw';
 
@@ -93,6 +93,21 @@ describe('ReleaseList: each Download names its release', () => {
     await user().click(screen.getByRole('button', { name: msg('games.blocks.releaseDownload', { release: '1.3', source: 'Main feed' }) }));
 
     expect(ondownload).toHaveBeenCalledWith(groups[1]);
+  });
+
+  it('holds the Download of a removed release with a reason, and a press downloads nothing', async () => {
+    const ondownload = vi.fn();
+    const removed = group('a', { version: '1.2' });
+    removed.release.availability = 'removed';
+    render(ReleaseList, { target: app, props: { groups: [removed], ondownload } });
+    const download = downloads()[0];
+
+    expect(tabbable(download)).toBe(true);
+    expect(download.getAttribute('aria-disabled')).toBe('true');
+    expect(description(download)).toBe(msg('release.unavailable'));
+    await user().click(download);
+
+    expect(ondownload).not.toHaveBeenCalled();
   });
 });
 

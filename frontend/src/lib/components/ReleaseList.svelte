@@ -118,8 +118,8 @@
             <StatusBadge kind="danger" label={msg('release.unavailable')} plain />
           {/if}
         </div>
-        <Tooltip text={release.rawTitle}>
-          <Button size="sm" disabled={removed} aria-label={downloadNames.get(release.id)} onclick={() => ondownload(group)}>
+        <Tooltip text={removed ? '' : release.rawTitle}>
+          <Button size="sm" disabled={removed} reason={msg('release.unavailable')} aria-label={downloadNames.get(release.id)} onclick={() => ondownload(group)}>
             <Download size="1.4rem" strokeWidth={1.8} />
             {msg('ui.download')}
           </Button>

@@ -6,7 +6,7 @@ import { confirmMatch, similarReleases, type Release, type SimilarRelease } from
 import { toasts } from '../stores/toasts';
 import { focusableIn } from '../layers/focus';
 import { user } from '../testing/dom';
-import { description } from '../testing/hints';
+import { description, tabbable } from '../testing/hints';
 import SimilarReleases from './SimilarReleases.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
@@ -134,6 +134,23 @@ describe('SimilarReleases: Link while it runs', () => {
     expect((link as HTMLButtonElement).disabled).toBe(false);
     expect(document.activeElement).toBe(link);
     await keys.keyboard('{Enter}');
+    expect(confirmMatch).toHaveBeenCalledTimes(1);
+    linking.resolve();
+  });
+
+  it('holds the other releases\' Link with a reason, and a press links nothing', async () => {
+    vi.mocked(similarReleases).mockResolvedValue([similar('r1', 'Hades'), similar('r2', 'Hades II')]);
+    const linking = deferred<void>();
+    vi.mocked(confirmMatch).mockReturnValue(linking.promise);
+    renderBlock();
+    const keys = user();
+    const [first, other] = await screen.findAllByRole('button', linkName);
+    await keys.click(first);
+
+    expect(tabbable(other)).toBe(true);
+    expect(other.getAttribute('aria-disabled')).toBe('true');
+    expect(description(other)).toBe(msg('modals.actionRunning'));
+    await keys.click(other);
     expect(confirmMatch).toHaveBeenCalledTimes(1);
     linking.resolve();
   });

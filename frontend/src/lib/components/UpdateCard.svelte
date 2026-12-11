@@ -229,7 +229,7 @@
         {msg('ui.abort')}
       </Button>
     {:else if plan}
-      <Button variant="primary" disabled={running || moving} onclick={() => (confirmOpen = true)}>{msg('ui.updateAction')}</Button>
+      <Button variant="primary" disabled={running || moving} reason={running ? msg('ui.gameRunningBeforeUpdate') : msg('games.mainActionMoving')} onclick={() => (confirmOpen = true)}>{msg('ui.updateAction')}</Button>
       <Button aria-expanded={detailsOpen} aria-controls={detailsOpen ? `${uid}-details` : undefined} onclick={() => (detailsOpen = !detailsOpen)}>
         {msg('ui.details')}
         <span class="chevron" class:open={detailsOpen}>
@@ -237,7 +237,7 @@
         </span>
       </Button>
     {:else if !noRelease}
-      <Button variant="primary" disabled={update.planning} onclick={() => preparePlan(update.gameId)}>
+      <Button variant="primary" busy={update.planning} onclick={() => preparePlan(update.gameId)}>
         {msg('ui.calculateUpdate')}
       </Button>
     {/if}
