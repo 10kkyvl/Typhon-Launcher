@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { fs, read, SCALES, SRC, windowFloorAt } from '../lib/testing/shellGeometry';
 
 /**
- * No window query that no window of the launcher reaches. The window's least size follows the
- * interface scale (stores/settings.ts): at the least scale, 0.9, it is 864 × 540 px, and no window is
- * smaller, so a `@media (max-width | max-height)` under that never applies and only misleads the
- * reader. The browser preview (`?server`) is a development tool, not a target. A `@container` query
- * asks a box, not the window, and stays. Big Picture is out of this guard: it runs full screen with
- * its own steps and is not changed by the narrow-window work.
+ * No window query under the shell's floor. The window's least size follows the interface scale
+ * (stores/settings.ts): at the least scale, 0.9, the floor is 864 × 540 px. A window is smaller only
+ * on a screen whose work area is under the floor (the minimum is capped by it), and there the shell
+ * does not reflow, its edge is cut: a `@media (max-width | max-height)` under the floor styles a
+ * layout that is never whole and only misleads the reader. The browser preview (`?server`) is a
+ * development tool, not a target. A `@container` query asks a box, not the window, and stays. Big
+ * Picture is out of this guard: it runs full screen with its own steps and is not changed by the
+ * narrow-window work.
  */
 
 const BIG_PICTURE = [/^lib\/bigpicture\//, /^lib\/components\/BigPictureShell\.svelte$/];
