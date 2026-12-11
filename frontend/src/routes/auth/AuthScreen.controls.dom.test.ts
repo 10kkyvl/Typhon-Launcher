@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
 import { authState, authView } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
+import { description, tabbable } from '../../lib/testing/hints';
 import AuthScreen from './AuthScreen.svelte';
 
 // The whole account service is a stub: no call from this file reaches a backend; a method a test does
@@ -72,6 +73,12 @@ describe('AuthScreen: links and buttons', () => {
     expect(submit.hasAttribute('disabled')).toBe(false);
     expect(document.activeElement).toBe(submit);
     expect(submit.textContent).toContain(msg('transfers.authSigningIn'));
+    const guest = screen.getByRole('button', { name: msg('transfers.authGuestAction') });
+    expect(tabbable(guest)).toBe(true);
+    expect(guest.getAttribute('aria-disabled')).toBe('true');
+    expect(description(guest)).toBe(msg('modals.actionRunning'));
+    await user.click(guest);
+    expect(account.ContinueAsGuest).not.toHaveBeenCalled();
     settle(new Error('invalid_password'));
     await vi.waitFor(() => expect(submit.hasAttribute('aria-busy')).toBe(false));
   });
@@ -124,6 +131,11 @@ describe('AuthScreen: while a request runs and between the two forms', () => {
     expect(document.activeElement).toBe(guest);
     expect(submit.hasAttribute('aria-busy')).toBe(false);
     expect(submit.textContent).not.toContain(msg('transfers.authSigningIn'));
+    expect(tabbable(submit)).toBe(true);
+    expect(submit.getAttribute('aria-disabled')).toBe('true');
+    expect(description(submit)).toBe(msg('modals.actionRunning'));
+    await user.click(submit);
+    expect(account.Login).not.toHaveBeenCalled();
     settle(new Error('server_error'));
     await vi.waitFor(() => expect(guest.hasAttribute('aria-busy')).toBe(false));
   });

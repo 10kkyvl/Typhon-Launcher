@@ -31,7 +31,6 @@ const PINNED: Record<string, Pin> = {
   'overlay/OverlayBrowser.svelte': { count: 3, why: PART_B_C },
   'overlay/OverlayGame.svelte': { count: 2, why: PART_B_C },
   'overlay/OverlayMusic.svelte': { count: 3, why: PART_B_C },
-  'routes/auth/AuthScreen.svelte': { count: 2, why: PART_B_C },
   'routes/catalog/CatalogNotes.svelte': { count: 1, why: PART_B_C },
   'routes/catalog/CatalogResults.svelte': { count: 1, why: PART_B_C },
   'routes/friends/FriendCodeCard.svelte': { count: 2, why: PART_B_C },

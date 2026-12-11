@@ -246,7 +246,7 @@
         {/if}
 
         <div class="submit">
-          <Button variant="primary" size="lg" type="submit" block busy={submitting} disabled={guesting}>
+          <Button variant="primary" size="lg" type="submit" block busy={submitting} disabled={guesting} reason={guesting ? msg('modals.actionRunning') : ''}>
             {#if submitting}
               {isRegister ? msg('transfers.authRegistering') : msg('transfers.authSigningIn')}
             {:else}
@@ -271,7 +271,7 @@
       <div class="guest">
         <span class="guest-divider"><span>{msg('transfers.authOrDivider')}</span></span>
         <div class="guest-action">
-          <Button block busy={guesting} disabled={submitting} onclick={onGuest}>{msg('transfers.authGuestAction')}</Button>
+          <Button block busy={guesting} disabled={submitting} reason={submitting ? msg('modals.actionRunning') : ''} onclick={onGuest}>{msg('transfers.authGuestAction')}</Button>
         </div>
         <p class="guest-hint">{msg('transfers.authGuestHint')}</p>
       </div>
