@@ -216,6 +216,7 @@ export function createCatalogPageData() {
   let pageRetrying = $state(false);
   const pageFailed = $derived(pages.failed && pages.items.length === 0 && (!pages.loading || pageRetrying));
   let results = $state<HTMLElement>();
+  let shelf = $state<{ focusAt(place: number): HTMLElement | undefined }>();
 
   // The notice's retry: it worked when the catalog came back, online.
   async function retryFirstPage(): Promise<boolean> {
@@ -299,7 +300,8 @@ export function createCatalogPageData() {
   }
 
   // No page is asked for again: the choice is saved, and the list and the shelf show it from the
-  // preferences. A pick that left the shelf has its place taken by the next answer. The undo is offered
+  // preferences. A pick that left the shelf has its place taken by the next answer; focus that was on
+  // it goes to the pick in its place, again when that answer comes and drops it. The undo is offered
   // by a toast, which is in reach wherever the list is scrolled to; `undo` is that offer taken.
   function dismiss(game: CatalogGame, on = true, undo = false) {
     const land = focusHandOff();
@@ -307,7 +309,7 @@ export function createCatalogPageData() {
     return preferenceWrites(async () => {
       // Read when its turn comes: a write queued ahead of it may have taken games off the list or the shelf.
       const place = displayedItems.findIndex((item) => item.id === game.id);
-      const pick = on && shownDiscovery.some((item) => item.game.id === game.id);
+      const pick = on ? shownDiscovery.findIndex((item) => item.game.id === game.id) : -1;
       try {
         await setNotInterested(game.id, on);
         preferences = await getRecommendationPreferences();
@@ -318,7 +320,11 @@ export function createCatalogPageData() {
           undoOffer = undefined;
         }
         if (place >= 0) void land(() => gameAt(place));
-        if (pick) void refreshDiscovery(reloadToken, { keep: true });
+        if (pick >= 0) {
+          const onShelf = () => shelf?.focusAt(pick);
+          void land(onShelf);
+          void refreshDiscovery(reloadToken, { keep: true }).then(() => land(onShelf));
+        }
       } catch {
         toast(msg('games.recommendationError'), 'danger');
         // The toast went when its undo was pressed: the undo that failed is offered again.
@@ -507,6 +513,8 @@ export function createCatalogPageData() {
     get pageFailed() { return pageFailed; },
     get results() { return results; },
     set results(node: HTMLElement | undefined) { results = node; },
+    get shelf() { return shelf; },
+    set shelf(node: { focusAt(place: number): HTMLElement | undefined } | undefined) { shelf = node; },
     get moreSlot() { return moreSlot; },
     set moreSlot(node: HTMLElement | undefined) { moreSlot = node; },
     get moreRetrying() { return moreRetrying; },

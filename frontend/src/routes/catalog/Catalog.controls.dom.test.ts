@@ -394,6 +394,101 @@ describe('Catalog: a game put away, at the edges', () => {
   });
 });
 
+describe('Catalog: a pick put away from the keyboard', () => {
+  type Discovery = Awaited<ReturnType<typeof getDiscovery>>;
+
+  // A shelf of `names` under a profile of its own (the shelf's answers stay cached by profile from one
+  // test to the next); the refill after a pick leaves waits for `answer`.
+  async function shelfOf(names: string[], confidence: number) {
+    const forYou = { ...emptyProfile(), defaultSort: 'for-you' as const, confidence };
+    vi.mocked(getRecommendationProfile).mockResolvedValue(forYou);
+    const picks = names.map((name) => pick(`p-${name}`, `Pick ${name}`));
+    vi.mocked(getDiscovery).mockResolvedValue({ items: picks, fallback: false, profile: forYou });
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
+    vi.mocked(setNotInterested).mockResolvedValue(undefined);
+    const { user } = renderDom(Catalog);
+    await vi.waitFor(() => expect(shelfTitles()).toEqual(names.map((name) => `Pick ${name}`)));
+    const refill = { answer: undefined as ((result: Discovery) => void) | undefined };
+    vi.mocked(getDiscovery).mockReturnValue(new Promise((resolve) => (refill.answer = resolve)));
+    const shelf = document.querySelector('.recommendations') as HTMLElement;
+    const press = async (index: number) => {
+      within(shelf).getAllByRole('button', { name: msg('games.recommendationNotInterested') })[index].focus();
+      await user.keyboard('{Enter}');
+    };
+    const answer = async (rest: string[]) => {
+      await vi.waitFor(() => expect(refill.answer).toBeTypeOf('function'));
+      refill.answer?.({ items: rest.map((name) => pick(`p-${name}`, `Pick ${name}`)), fallback: false, profile: forYou });
+    };
+    return { shelf, press, answer };
+  }
+
+  const focusedPick = () => document.activeElement?.closest('.recommendations .pick')?.textContent?.match(/Pick \w/)?.[0];
+
+  it('hands the focus to the pick that takes its place, and keeps it there when the refill comes', async () => {
+    const { press, answer } = await shelfOf(['A', 'B', 'C', 'D', 'E'], 0.8);
+    putAway(['p-B']);
+
+    await press(1);
+
+    await vi.waitFor(() => expect(shelfTitles()).toEqual(['Pick A', 'Pick C', 'Pick D', 'Pick E']));
+    await vi.waitFor(() => expect(focusedPick()).toBe('Pick C'));
+    await answer(['A', 'C', 'D', 'E', 'F']);
+    await vi.waitFor(() => expect(shelfTitles()).toEqual(['Pick A', 'Pick C', 'Pick D', 'Pick E', 'Pick F']));
+    expect(focusedPick()).toBe('Pick C');
+  });
+
+  it('moves the focus on to the pick in the same place when the refill drops the focused one', async () => {
+    const { press, answer } = await shelfOf(['A', 'B', 'C', 'D', 'E'], 0.75);
+    putAway(['p-B']);
+    await press(1);
+    await vi.waitFor(() => expect(focusedPick()).toBe('Pick C'));
+
+    await answer(['A', 'D', 'E', 'F', 'G']);
+
+    await vi.waitFor(() => expect(shelfTitles()).toEqual(['Pick A', 'Pick D', 'Pick E', 'Pick F', 'Pick G']));
+    await vi.waitFor(() => expect(focusedPick()).toBe('Pick D'));
+  });
+
+  it('hands the focus on from a pick put away behind another by the shelf as it stands when its turn comes', async () => {
+    const { press } = await shelfOf(['A', 'B', 'C', 'D', 'E'], 0.6);
+    let saved!: () => void;
+    vi.mocked(setNotInterested).mockReturnValueOnce(new Promise<void>((resolve) => (saved = resolve)));
+    await press(1);
+    await press(2);
+    putAway(['p-B', 'p-C']);
+    vi.mocked(getRecommendationPreferences).mockResolvedValueOnce({ ...defaultPreferences(), hideNotInterested: true, notInterested: ['p-B'] });
+
+    saved();
+
+    await vi.waitFor(() => expect(shelfTitles()).toEqual(['Pick A', 'Pick D', 'Pick E']));
+    await vi.waitFor(() => expect(focusedPick()).toBeTruthy());
+    expect(focusedPick()).toBe('Pick D');
+  });
+
+  it('hands the focus to the pick before it when the last one goes', async () => {
+    const { press } = await shelfOf(['A', 'B', 'C'], 0.7);
+    putAway(['p-C']);
+
+    await press(2);
+
+    await vi.waitFor(() => expect(shelfTitles()).toEqual(['Pick A', 'Pick B']));
+    await vi.waitFor(() => expect(focusedPick()).toBe('Pick B'));
+  });
+
+  it("hands the focus to the shelf's Refresh when no pick is left", async () => {
+    const { shelf, press, answer } = await shelfOf(['A'], 0.65);
+    putAway(['p-A']);
+
+    await press(0);
+
+    const refresh = within(shelf).getByRole('button', { name: msg('games.recommendationRefresh') });
+    await vi.waitFor(() => expect(document.activeElement).toBe(refresh));
+    await answer(['B', 'C']);
+    await vi.waitFor(() => expect(shelfTitles()).toEqual(['Pick B', 'Pick C']));
+    expect(document.activeElement).toBe(refresh);
+  });
+});
+
 describe('Catalog: while a choice about a game is saved', () => {
   const idle = (button: HTMLElement) => !button.hasAttribute('aria-busy') && !button.hasAttribute('aria-disabled') && tabbable(button);
 

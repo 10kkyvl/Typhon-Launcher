@@ -40,7 +40,7 @@
 
   <CatalogNotes {data} />
   {#if data.discoveryVisible}
-    <RecommendationShelf title={msg('games.discoveryTitle')} items={data.discovery} loading={data.discoveryLoading || data.preferenceBusy}
+    <RecommendationShelf bind:this={data.shelf} title={msg('games.discoveryTitle')} items={data.discovery} loading={data.discoveryLoading || data.preferenceBusy}
       saving={(item) => data.saving(item.game.id)} emptyText={msg('games.recommendationEmpty')} onrefresh={data.refreshPicks} ondismiss={(item) => void data.dismiss(item.game)} />
   {/if}
 
