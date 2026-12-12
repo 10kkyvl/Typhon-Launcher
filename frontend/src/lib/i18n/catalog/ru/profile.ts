@@ -3,6 +3,8 @@ export const profile = {
   'profile.cropTitle': 'Выберите кадр обложки',
   'profile.cropHint': 'Перетащите изображение и настройте масштаб. В баннер попадёт область 4:1; двигать кадр можно и стрелками.',
   'profile.applyCrop': 'Применить кадр',
+  'profile.cropLoading': 'Изображение ещё загружается',
+  'profile.cropLoadFailed': 'Изображение не загрузилось',
   'profile.editCrop': 'Изменить кадр',
 
   'profile.theme': 'Тема профиля',

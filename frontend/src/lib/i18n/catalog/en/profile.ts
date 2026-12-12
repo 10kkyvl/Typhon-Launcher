@@ -6,6 +6,8 @@ export const profile: Record<ProfileKey, Message> = {
   'profile.cropTitle': 'Choose your cover crop',
   'profile.cropHint': 'Drag the image and adjust the zoom. The 4:1 area becomes your banner; arrow keys also move the image.',
   'profile.applyCrop': 'Apply crop',
+  'profile.cropLoading': 'The picture is still loading',
+  'profile.cropLoadFailed': 'The picture did not load',
   'profile.editCrop': 'Adjust crop',
 
   'profile.theme': 'Profile theme',
