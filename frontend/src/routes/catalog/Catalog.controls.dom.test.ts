@@ -3,7 +3,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
 import { playGame, setFavorite, stopGame, type LibraryGame } from '../../lib/services/library';
-import { setNotInterested } from '../../lib/services/recommendations';
+import { defaultPreferences, getRecommendationPreferences, setNotInterested } from '../../lib/services/recommendations';
 import { queryCatalogGames, type CatalogGame } from '../../lib/services/sources';
 import { libraryGames, runningGames } from '../../lib/stores/library';
 import { resetHistory } from '../../lib/stores/router';
@@ -18,6 +18,7 @@ vi.mock('../../lib/services/backend', () => ({ inWails: false }));
 vi.mock('../../lib/services/recommendations', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/recommendations')>()),
   setNotInterested: vi.fn(),
+  getRecommendationPreferences: vi.fn(),
 }));
 vi.mock('../../lib/services/library', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/library')>()),
@@ -52,14 +53,28 @@ async function nameOf(title: string): Promise<string> {
 
 const times = (text: string, word: string) => text.split(word).length - 1;
 
+const games = [{ id: 'c-celeste', title: 'Celeste' }, { id: 'c-hades', title: 'Hades' }, { id: 'c-tunic', title: 'Tunic' }];
+
+// What the saved preferences answer from now on: the games put away, and whether the catalog hides them.
+function putAway(ids: string[], hideNotInterested = true) {
+  vi.mocked(getRecommendationPreferences).mockResolvedValue({ ...defaultPreferences(), hideNotInterested, notInterested: ids });
+}
+
+const notInterestedButtons = () => screen.findAllByRole('button', { name: msg('games.recommendationNotInterested') });
+const offers = () => get(toasts).filter((item) => item.action);
+const rowTitles = () => [...document.querySelectorAll('.list-title')].map((node) => node.textContent);
+
 beforeEach(() => {
   // The page keeps its state for the way back; each test starts on a fresh history.
   resetHistory();
   vi.mocked(queryCatalogGames).mockReset();
+  vi.mocked(setNotInterested).mockReset();
+  putAway([]);
 });
 
 afterEach(() => {
   catalogView.set('grid');
+  toasts.set([]);
   document.body.replaceChildren();
   vi.restoreAllMocks();
 });
@@ -83,87 +98,132 @@ describe('Catalog: messages about the page', () => {
     expect(notice?.querySelector('[role="status"]')?.textContent).toContain(msg('games.recommendationFallback'));
   });
 
-  it('a game put away is said on the base notice, with its undo as the action', async () => {
+});
+
+describe('Catalog: a game put away', () => {
+  it('leaves the list in place: the game goes, the rest stay as they are, and no page is asked for again', async () => {
     catalogView.set('list');
-    vi.mocked(queryCatalogGames).mockResolvedValue(page([{ id: 'c-celeste', title: 'Celeste' }]));
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
     vi.mocked(setNotInterested).mockResolvedValue(undefined);
     const { user } = renderDom(Catalog);
-    await user.click(await screen.findByRole('button', { name: msg('games.recommendationNotInterested') }));
+    const [first] = await notInterestedButtons();
+    const hades = screen.getByText('Hades');
+    const asked = vi.mocked(queryCatalogGames).mock.calls.length;
+    putAway(['c-celeste']);
 
-    const text = await screen.findByText(msg('games.recommendationDismissed', { title: 'Celeste' }));
-    const notice = text.closest('.notice') as HTMLElement;
-    expect(notice.getAttribute('data-tone')).toBe('success');
-    const undo = within(notice).getByRole('button', { name: msg('games.recommendationUndo') });
-    await vi.waitFor(() => expect(undo.hasAttribute('aria-disabled')).toBe(false));
-    undo.focus();
-    await user.keyboard('{Enter}');
+    await user.click(first);
 
-    await vi.waitFor(() => expect(setNotInterested).toHaveBeenLastCalledWith('c-celeste', false));
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Hades', 'Tunic']));
+    expect(hades.isConnected).toBe(true);
+    expect(vi.mocked(queryCatalogGames).mock.calls.length).toBe(asked);
+    expect(screen.getByText(msg('games.catalogShownOf', { shown: 2, total: 2 }))).toBeTruthy();
+    expect(screen.getByText(msg('games.catalogTotalCount', { count: 2 }))).toBeTruthy();
   });
 
-  it('Undo is busy and keeps the focus while it runs; when the notice goes the focus moves on, not to the page', async () => {
+  it('is said by a toast, whose Undo puts the game back where it was', async () => {
     catalogView.set('list');
-    vi.mocked(queryCatalogGames).mockResolvedValue(page([{ id: 'c-celeste', title: 'Celeste' }]));
-    vi.mocked(setNotInterested).mockResolvedValueOnce(undefined);
-    const { user } = renderDom(Catalog);
-    await user.click(await screen.findByRole('button', { name: msg('games.recommendationNotInterested') }));
-    const notice = (await screen.findByText(msg('games.recommendationDismissed', { title: 'Celeste' }))).closest('.notice') as HTMLElement;
-    const undo = within(notice).getByRole('button', { name: msg('games.recommendationUndo') });
-    await vi.waitFor(() => expect(undo.hasAttribute('aria-disabled')).toBe(false));
-    let answer!: () => void;
-    vi.mocked(setNotInterested).mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
-    undo.focus();
-
-    await user.keyboard('{Enter}');
-
-    expect(undo.getAttribute('aria-busy')).toBe('true');
-    expect(undo.hasAttribute('disabled')).toBe(false);
-    expect(document.activeElement).toBe(undo);
-
-    answer();
-    await vi.waitFor(() => expect(notice.isConnected).toBe(false));
-    await vi.waitFor(() => expect(document.activeElement).not.toBe(document.body));
-    expect(document.activeElement?.isConnected).toBe(true);
-  });
-
-  it('when Undo is saved the focus moves on at once, not after the catalog has reloaded', async () => {
-    catalogView.set('list');
-    vi.mocked(queryCatalogGames).mockResolvedValue(page([{ id: 'c-celeste', title: 'Celeste' }]));
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
     vi.mocked(setNotInterested).mockResolvedValue(undefined);
     const { user } = renderDom(Catalog);
-    await user.click(await screen.findByRole('button', { name: msg('games.recommendationNotInterested') }));
-    const notice = (await screen.findByText(msg('games.recommendationDismissed', { title: 'Celeste' }))).closest('.notice') as HTMLElement;
-    const undo = within(notice).getByRole('button', { name: msg('games.recommendationUndo') });
-    await vi.waitFor(() => expect(undo.hasAttribute('aria-disabled')).toBe(false));
-    // The reload that follows the undo does not answer.
-    vi.mocked(queryCatalogGames).mockReturnValue(new Promise(() => {}));
-    undo.focus();
+    const buttons = await notInterestedButtons();
+    const asked = vi.mocked(queryCatalogGames).mock.calls.length;
+    putAway(['c-hades']);
+    await user.click(buttons[1]);
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Celeste', 'Tunic']));
+
+    const [offer] = offers();
+    expect(offers()).toHaveLength(1);
+    expect(offer.message).toBe(msg('games.recommendationDismissed', { title: 'Hades' }));
+    expect(offer.kind).toBe('success');
+    expect(offer.action?.label).toBe(msg('games.recommendationUndo'));
+    expect(screen.queryByText(offer.message)).toBeNull();
+
+    putAway([]);
+    offer.action?.run();
+
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Celeste', 'Hades', 'Tunic']));
+    expect(setNotInterested).toHaveBeenLastCalledWith('c-hades', false);
+    expect(vi.mocked(queryCatalogGames).mock.calls.length).toBe(asked);
+    expect(offers()).toHaveLength(0);
+  });
+
+  it('offers to undo the last one only', async () => {
+    catalogView.set('list');
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
+    vi.mocked(setNotInterested).mockResolvedValue(undefined);
+    const { user } = renderDom(Catalog);
+    putAway(['c-celeste']);
+    await user.click((await notInterestedButtons())[0]);
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Hades', 'Tunic']));
+    putAway(['c-celeste', 'c-hades']);
+    await vi.waitFor(async () => expect((await notInterestedButtons())[0].hasAttribute('aria-disabled')).toBe(false));
+
+    await user.click((await notInterestedButtons())[0]);
+
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Tunic']));
+    expect(offers().map((item) => item.message)).toEqual([msg('games.recommendationDismissed', { title: 'Hades' })]);
+  });
+
+  it('stays on the list as put away when the catalog shows such games, and nothing is asked for again', async () => {
+    catalogView.set('list');
+    putAway([], false);
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
+    vi.mocked(setNotInterested).mockResolvedValue(undefined);
+    const { user } = renderDom(Catalog);
+    const [first] = await notInterestedButtons();
+    const asked = vi.mocked(queryCatalogGames).mock.calls.length;
+    putAway(['c-celeste'], false);
+
+    await user.click(first);
+
+    await screen.findByRole('button', { name: msg('games.recommendationRestore') });
+    expect(rowTitles()).toEqual(['Celeste', 'Hades', 'Tunic']);
+    expect(vi.mocked(queryCatalogGames).mock.calls.length).toBe(asked);
+    expect(screen.getByText(msg('games.catalogShownOf', { shown: 3, total: 3 }))).toBeTruthy();
+  });
+
+  it('hands the focus of the pressed button to the game that took its place', async () => {
+    catalogView.set('list');
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
+    vi.mocked(setNotInterested).mockResolvedValue(undefined);
+    const { user } = renderDom(Catalog);
+    const [first] = await notInterestedButtons();
+    putAway(['c-celeste']);
+    first.focus();
 
     await user.keyboard('{Enter}');
 
-    await vi.waitFor(() => expect(notice.isConnected).toBe(false));
-    await vi.waitFor(() => expect(document.activeElement).not.toBe(document.body));
-    expect(document.activeElement?.isConnected).toBe(true);
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Hades', 'Tunic']));
+    await vi.waitFor(() => expect(document.activeElement?.closest('.list-entry')?.textContent).toContain('Hades'));
+  });
+
+  it('hands the focus to the game before it when the last one on the list goes', async () => {
+    catalogView.set('list');
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
+    vi.mocked(setNotInterested).mockResolvedValue(undefined);
+    const { user } = renderDom(Catalog);
+    const last = (await notInterestedButtons())[2];
+    putAway(['c-tunic']);
+    last.focus();
+
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Celeste', 'Hades']));
+    await vi.waitFor(() => expect(document.activeElement?.closest('.list-entry')?.textContent).toContain('Hades'));
   });
 });
 
 describe('Catalog: while a choice about a game is saved', () => {
-  it('holds every "not interested" and the last Undo, says why, and saves nothing more', async () => {
+  it('holds every "not interested", says why, and saves nothing more', async () => {
     catalogView.set('list');
-    vi.mocked(queryCatalogGames).mockResolvedValue(page([{ id: 'c-celeste', title: 'Celeste' }, { id: 'c-hades', title: 'Hades' }]));
-    vi.mocked(setNotInterested).mockReset();
-    vi.mocked(setNotInterested).mockResolvedValueOnce(undefined);
-    const { user } = renderDom(Catalog);
-    const notInterested = async () => screen.findAllByRole('button', { name: msg('games.recommendationNotInterested') });
-    await user.click((await notInterested())[0]);
-    const notice = (await screen.findByText(msg('games.recommendationDismissed', { title: 'Celeste' }))).closest('.notice') as HTMLElement;
-    const undo = within(notice).getByRole('button', { name: msg('games.recommendationUndo') });
-    await vi.waitFor(() => expect(undo.hasAttribute('aria-disabled')).toBe(false));
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
     vi.mocked(setNotInterested).mockReturnValueOnce(new Promise<void>(() => {}));
-    const [first] = await notInterested();
+    const { user } = renderDom(Catalog);
+    const [first] = await notInterestedButtons();
     await user.click(first);
 
-    const held = [...(await notInterested()), ...screen.queryAllByRole('button', { name: msg('games.recommendationRestore') }), undo];
+    const held = await notInterestedButtons();
+    expect(held).toHaveLength(3);
     for (const button of held) {
       expect(tabbable(button)).toBe(true);
       expect(button.getAttribute('aria-disabled')).toBe('true');
@@ -174,7 +234,7 @@ describe('Catalog: while a choice about a game is saved', () => {
       await user.keyboard('{Enter}');
       await user.click(button);
     }
-    expect(setNotInterested).toHaveBeenCalledTimes(2);
+    expect(setNotInterested).toHaveBeenCalledTimes(1);
   });
 });
 

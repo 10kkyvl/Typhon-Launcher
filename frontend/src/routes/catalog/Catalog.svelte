@@ -33,7 +33,7 @@
 <Page>
   <PageHeader
     title={msg('games.allGamesTitle')}
-    count={data.pages.total > 0 ? msg('games.catalogTotalCount', { count: data.pages.total }) : undefined}
+    count={data.total > 0 ? msg('games.catalogTotalCount', { count: data.total }) : undefined}
   />
 
   <CatalogToolbar {data} />
@@ -66,7 +66,7 @@
       {:else if data.hasMore && data.pages.appending}
         <Spinner label={msg('games.catalogLoadingMore')} />
       {/if}
-      <span class="muted">{msg('games.catalogShownOf', { shown: data.pages.items.length, total: data.pages.total })}</span>
+      <span class="muted">{msg('games.catalogShownOf', { shown: data.shown, total: data.total })}</span>
     </div>
   {/if}
 </Page>

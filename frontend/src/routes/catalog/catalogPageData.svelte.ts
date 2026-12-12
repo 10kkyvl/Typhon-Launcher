@@ -16,10 +16,11 @@ import { getAppInfo } from '../../lib/services/system';
 import type { MetadataView } from '../../lib/services/metadata';
 import { libraryGames } from '../../lib/stores/library';
 import { currentRouteKey, recallRoute, route, stashRoute } from '../../lib/stores/router';
-import { toast } from '../../lib/stores/toasts';
+import { dismissToast, toast } from '../../lib/stores/toasts';
 import { msg } from '../../lib/i18n';
 import { actionErrorText } from '../../lib/library/errors';
 import { focusableIn, focusQuietly } from '../../lib/layers/focus';
+import { focusHandOff } from '../../lib/utils/focusHandOff';
 import { createCatalogPages, type CatalogPagesSnapshot } from './catalogPages.svelte';
 
 export type Sort = CatalogSort;
@@ -44,7 +45,7 @@ export type CatalogPageData = ReturnType<typeof createCatalogPageData>;
 
 /**
  * The catalog page's data: the search and the filters, the saved preferences and the profile, the
- * recommendation shelf, the dismissals and their undo, the retries and the paging, with the page's
+ * recommendation shelf, the games put away and their undo, the retries and the paging, with the page's
  * subscriptions and its state kept for the way back; the loaded pages are `pages`. Called once while
  * the page initialises: its effects are the page's, created in the page's order.
  */
@@ -96,14 +97,25 @@ export function createCatalogPageData() {
   });
 
   const personalizationFallback = $derived(pages.catalogFallback || (discoveryFallback && !discoveryStale));
-  let lastDismissed = $state<{ id: string; title: string } | null>(null);
+  let undoOffer: { id: string; toast: number } | undefined;
   let preferenceBusy = $state(false);
   let ready = $state(false);
   let reloadToken = 0;
   let favoriteSeq = 0;
   const effectiveSort = $derived(sort === 'auto' ? profile.defaultSort : sort);
   const discoveryVisible = $derived(effectiveSort === 'for-you' && !search.trim());
-  const displayedItems = $derived(catalogWithoutDiscovery(pages.items, discoveryVisible ? discovery : []));
+  // A game put away goes from the list where it stands. The loaded pages keep it: they are the server's
+  // frozen sequence, which the next page continues, and asking for them again would drop the reader to
+  // the top. The shelf never shows such a game; the list does when the catalog is told not to hide them.
+  const putAwayIds = $derived(new Set(preferences.notInterested));
+  const shownDiscovery = $derived(discovery.filter((item) => !isDismissed(item.game)));
+  const hiddenHere = $derived(hideNotInterested ? pages.items.filter(isDismissed).length : 0);
+  const shown = $derived(pages.items.length - hiddenHere);
+  const total = $derived(pages.total - hiddenHere);
+  const displayedItems = $derived.by(() => {
+    const items = catalogWithoutDiscovery(pages.items, discoveryVisible ? shownDiscovery : []);
+    return hideNotInterested ? items.filter((game) => !isDismissed(game)) : items;
+  });
 
   function favoriteViewKey(): string {
     return JSON.stringify({ search, genre, platform, kind, sort, compatOnly });
@@ -268,49 +280,36 @@ export function createCatalogPageData() {
   }
 
   function isDismissed(game: CatalogGame) {
-    return [game.id, game.serverId, ...(game.aliasIds ?? [])].some((id) => id && preferences.notInterested.includes(id));
+    return [game.id, game.serverId, ...(game.aliasIds ?? [])].some((id) => id && putAwayIds.has(id));
   }
 
-  // `changed` runs once the choice is saved and shown, before the catalog reloads with it.
-  function dismiss(game: CatalogGame, on = true, changed?: () => void) {
+  // Nothing is asked for again: the choice is saved, and the list and the shelf show it from the
+  // preferences. The undo is offered by a toast, which is in reach wherever the list is scrolled to.
+  function dismiss(game: CatalogGame, on = true) {
+    const land = focusHandOff();
+    const place = displayedItems.findIndex((item) => item.id === game.id);
     return preferenceWrites(async () => {
       preferenceBusy = true;
       try {
         await setNotInterested(game.id, on);
         preferences = await getRecommendationPreferences();
-        lastDismissed = on ? { id: game.id, title: game.title } : null;
-        changed?.();
-        await reload();
+        preferenceKey = JSON.stringify({ preferences, profile });
+        if (undoOffer) dismissToast(undoOffer.toast);
+        undoOffer = on ? {
+          id: game.id,
+          toast: toast(msg('games.recommendationDismissed', { title: game.title }), 'success',
+            { label: msg('games.recommendationUndo'), run: () => void dismiss(game, false) }),
+        } : undefined;
+        if (place >= 0) void land(() => gameAt(place));
       } catch { toast(msg('games.recommendationError'), 'danger'); }
       finally { preferenceBusy = false; }
     });
   }
 
-  let undoing = $state(false);
-  // Where the put-away notice sat: the control after it takes the focus when the notice goes, else the
-  // one before it (the list after it may be reloading, with nothing to focus yet).
-  let dismissalEnd = $state<HTMLElement>();
-
-  async function undoDismissal() {
-    if (!lastDismissed || undoing) return;
-    undoing = true;
-    try {
-      await dismiss({ id: lastDismissed.id, title: lastDismissed.title } as CatalogGame, false, () => void focusPastDismissal());
-    } finally {
-      undoing = false;
-    }
-  }
-
-  async function focusPastDismissal() {
-    await tick();
-    const active = document.activeElement;
-    const end = dismissalEnd;
-    if (!end || (active && active !== document.body && active.isConnected)) return;
-    const all = focusableIn(document.body);
-    const after = all.find((el) => end.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-    const before = all.findLast((el) => end.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
-    const next = after ?? before;
-    if (next) focusQuietly(next);
+  // The game that stands where a game left the list, or the last one when it was the last.
+  function gameAt(place: number): HTMLElement | undefined {
+    const node = results?.children[Math.min(place, (results?.children.length ?? 0) - 1)];
+    return node instanceof HTMLElement ? focusableIn(node)[0] : undefined;
   }
 
   function onSearch() {
@@ -451,11 +450,10 @@ export function createCatalogPageData() {
     get profile() { return profile; },
     get hideLibrary() { return hideLibrary; },
     get hideNotInterested() { return hideNotInterested; },
-    get discovery() { return discovery; },
+    get discovery() { return shownDiscovery; },
     get discoveryLoading() { return discoveryLoading; },
     get discoveryStale() { return discoveryStale; },
     get personalizationFallback() { return personalizationFallback; },
-    get lastDismissed() { return lastDismissed; },
     get preferenceBusy() { return preferenceBusy; },
     get ready() { return ready; },
     get effectiveSort() { return effectiveSort; },
@@ -471,9 +469,8 @@ export function createCatalogPageData() {
     set moreSlot(node: HTMLElement | undefined) { moreSlot = node; },
     get moreRetrying() { return moreRetrying; },
     set moreRetrying(on: boolean) { moreRetrying = on; },
-    get undoing() { return undoing; },
-    get dismissalEnd() { return dismissalEnd; },
-    set dismissalEnd(node: HTMLElement | undefined) { dismissalEnd = node; },
+    get shown() { return shown; },
+    get total() { return total; },
     get hasMore() { return hasMore; },
     autoLoad,
     get showMoreButton() { return showMoreButton; },
@@ -484,7 +481,6 @@ export function createCatalogPageData() {
     refreshPicks,
     isDismissed,
     dismiss,
-    undoDismissal,
     onSearch,
     onSort,
     onGenre,

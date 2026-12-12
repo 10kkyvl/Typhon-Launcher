@@ -249,11 +249,9 @@ const SITES: Record<string, Site[]> = {
   ],
   'routes/auth/AuthScreen.svelte': [['danger', true]],
   // The catalog page, in its parts. The page fell back to a cached copy or its first page failed (one
-  // notice, warning or danger); a game just put away from the recommendations, with its undo; the
-  // picks that fell back or went stale.
+  // notice, warning or danger); the picks that fell back or went stale.
   'routes/catalog/CatalogNotes.svelte': [
     ['dynamic', true],
-    ['success', true],
     ['info', true],
     ['warning', true],
   ],
