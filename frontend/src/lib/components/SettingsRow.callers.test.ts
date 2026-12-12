@@ -146,6 +146,55 @@ function refusals(path: string, text: string): string[] {
   return out;
 }
 
+/** The base controls that can say why they are held (`reason`: focusable, aria-disabled, described by it). */
+const SAYS_WHY = ['Toggle', 'Select', 'Button', 'IconButton', 'Checkbox', 'SegmentedControl'];
+/**
+ * The base controls that cannot say a reason yet: natively disabled in a held row, they hear it only
+ * through `hintId`. One that learns to say it moves to SAYS_WHY.
+ */
+const CANNOT_SAY_WHY = ['Slider', 'IntegerInput', 'RateLimitInput', 'ScheduleEditor'];
+const OFF_PATH = (path: string) => path.startsWith('lib/bigpicture/') || path.startsWith('lib/testing/') || path.startsWith('routes/showcase/');
+
+/**
+ * In a held row's `children` and `below`, a control of SAYS_WHY that takes the row's `disabled` takes
+ * its `reason` too (`{reason}`, or one side of an or: `reason={own || reason}`), so it stays reachable
+ * and says why, and is not described by `hintId`, which holds the reason as well: it would be heard
+ * twice (`detailIds` is the hint without it). A control of CANNOT_SAY_WHY is not described by
+ * `detailIds`: it would never hear the reason. A row nested in a held row's part is judged as its own.
+ * One line per control that does not hold, empty when none.
+ */
+function unsaid(path: string, text: string): string[] {
+  const { elements: all, snippets } = markup(text);
+  const inside = (start: number, end: number, range: { start: number; end: number }) => start >= range.start && end <= range.end;
+  const rowOf = (start: number, end: number) => all.filter((element) => element.name === 'SettingsRow' && element.start < start && element.end >= end).sort((a, b) => b.start - a.start)[0];
+  const out: string[] = [];
+  for (const row of all.filter((element) => element.name === 'SettingsRow')) {
+    const open = text.slice(row.start, tagEnd(text, row.start));
+    if (!attributes(open).has('disabledReason')) continue;
+    const body = { start: tagEnd(text, row.start), end: row.end };
+    const parts = snippets.filter((block) => (block.name === 'children' || block.name === 'below') && inside(block.start, block.end, body) && rowOf(block.start, block.end) === row);
+    const where = `${path}:${lineOf(text, row.start)}`;
+    for (const part of parts) {
+      const bound = destructured(part.params);
+      for (const element of all) {
+        if (!inside(element.start, element.end, part) || rowOf(element.start, element.end) !== row) continue;
+        const tag = text.slice(element.start, tagEnd(text, element.start));
+        const props = attributes(tag);
+        const by = props.get('describedby') ?? props.get('aria-describedby');
+        if (SAYS_WHY.includes(element.name)) {
+          if (!takesFlag(props.get('disabled'), bound.disabled)) continue;
+          const reason = props.get('reason') ?? (/\{\s*reason\s*\}/.test(tag) ? '{reason}' : undefined);
+          if (!takesFlag(reason, bound.reason)) out.push(`${where}: ${tag} does not say the row's reason`);
+          if (by !== undefined && bound.hintId !== undefined && by === `{${bound.hintId}}`) out.push(`${where}: ${tag} hears the reason twice: described by hintId`);
+        } else if (CANNOT_SAY_WHY.includes(element.name) && by !== undefined && bound.detailIds !== undefined && by === `{${bound.detailIds}}`) {
+          out.push(`${where}: ${tag} cannot say a reason and never hears it: described by detailIds`);
+        }
+      }
+    }
+  }
+  return out;
+}
+
 const sources = Object.entries(frontendSources).filter(([path]) => path.endsWith('.svelte'));
 const refused = (text: string) => refusals('x.svelte', text).length > 0;
 const row = (snippet: string, body: string, reason = ' disabledReason={why}') => `<SettingsRow label="L"${reason}>{#snippet children(${snippet})}${body}{/snippet}</SettingsRow>`;
@@ -243,6 +292,48 @@ describe('SettingsRow call sites', () => {
         expect(refused(text)).toBe(true);
       });
     }
+  });
+
+  it("holds a control that can say why to the row's reason, heard once", () => {
+    const said = (snippet: string, body: string) => unsaid('x.svelte', row(snippet, body));
+    expect(said('{ detailIds, disabled, reason }', '<Button aria-describedby={detailIds} {disabled} {reason}>Go</Button>')).toEqual([]);
+    expect(said('{ detailIds, disabled, reason: why }', '<Toggle describedby={detailIds} {disabled} reason={why} />')).toEqual([]);
+    expect(said('{ hintId, disabled, reason }', '<Toggle describedby={busy ? hintId : detailIds} disabled={disabled || busy} reason={busy || reason} />')).toEqual([]);
+    expect(said('ids', '<Button disabled={ids.disabled} reason={ids.reason}>Go</Button>')).toEqual([]);
+    expect(said('{ disabled }', '<Slider {disabled} />')).toEqual([]);
+    expect(said('{ disabled }', '<Button {disabled}>Go</Button>')).toEqual(["x.svelte:1: <Button {disabled}> does not say the row's reason"]);
+    expect(said('{ disabled, reason }', '<Button {disabled} reason="">Go</Button>')).toHaveLength(1);
+    expect(said('{ disabled, reason }', '<Button {disabled} reason={other}>Go</Button>')).toHaveLength(1);
+    expect(said('{ hintId, disabled, reason }', '<Button aria-describedby={hintId} {disabled} {reason}>Go</Button>')).toEqual([
+      'x.svelte:1: <Button aria-describedby={hintId} {disabled} {reason}> hears the reason twice: described by hintId',
+    ]);
+    expect(said('{ hintId, disabled, reason }', '<Toggle describedby={hintId} {disabled} {reason} />')).toHaveLength(1);
+    // Not asked: a row that is never held.
+    expect(unsaid('x.svelte', row('{ disabled }', '<Button {disabled}>Go</Button>', ''))).toEqual([]);
+  });
+
+  it("holds a held row's part below to the same: a control it turns off says the reason", () => {
+    const below = (params: string, body: string) => unsaid('x.svelte', `<SettingsRow label="L" disabledReason={why}>{#snippet below(${params})}${body}{/snippet}</SettingsRow>`);
+    expect(below('{ disabled }', '<Toggle {disabled} />')).toEqual(["x.svelte:1: <Toggle {disabled} /> does not say the row's reason"]);
+    expect(below('{ disabled, reason }', '<Button {disabled} {reason}>Retry</Button>')).toEqual([]);
+    expect(below('{ hintId, disabled, reason }', '<Toggle describedby={hintId} {disabled} {reason} />')).toHaveLength(1);
+    // The caller's own: a control below that the row does not turn off, a link that says why.
+    expect(below('', '<Button onclick={fix}>Fix</Button><TextLink onclick={go}>Why</TextLink>')).toEqual([]);
+    // A row of its own inside the part below is judged as its own.
+    expect(below('', row('{ disabled }', '<Button {disabled}>Go</Button>', ''))).toEqual([]);
+  });
+
+  it('refuses a control that cannot say a reason described by the hint without it', () => {
+    expect(unsaid('x.svelte', row('{ labelId, hintId, disabled }', '<Slider labelledby={labelId} describedby={hintId} {disabled} />'))).toEqual([]);
+    for (const name of ['Slider', 'IntegerInput', 'RateLimitInput', 'ScheduleEditor']) {
+      expect(unsaid('x.svelte', row('{ detailIds, disabled }', `<${name} describedby={detailIds} {disabled} />`)), name).toHaveLength(1);
+    }
+    const below = `<SettingsRow label="L" disabledReason={why}>{#snippet below({ detailIds, disabled })}<ScheduleEditor describedby={detailIds} {disabled} />{/snippet}</SettingsRow>`;
+    expect(unsaid('x.svelte', below)).toHaveLength(1);
+  });
+
+  it('finds no control in a held row of the main window that does not say why, or says it twice', () => {
+    expect(sources.filter(([path]) => !OFF_PATH(path)).flatMap(([path, text]) => unsaid(path, text))).toEqual([]);
   });
 
   it('finds nothing to refuse in the call sites', () => {
