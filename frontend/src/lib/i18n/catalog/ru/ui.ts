@@ -159,7 +159,6 @@ export const ui = {
   'ui.updateHistoryStatusRunning': 'Идёт',
   'ui.updateHistoryStatusCompleted': 'Завершено',
   'ui.updateHistoryStatusFailed': 'Не удалось',
-  'ui.updateHistoryStatusRolledBack': 'Откачено к прежней версии',
   'ui.updateHistoryStatusUnknown': 'Состояние неизвестно',
 
   'ui.desktopOnly': 'Доступно только в desktop-сборке',

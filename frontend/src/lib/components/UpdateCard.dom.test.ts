@@ -232,7 +232,7 @@ describe('UpdateCard: the history', () => {
       [msg('state.updatesStrategyFullRelease'), msg('ui.updateHistoryStatusCompleted')],
       [msg('state.updatesStrategyPatchChain'), msg('ui.updateHistoryStatusFailed')],
       [msg('state.updatesStrategyTorrentReuse'), msg('ui.updateHistoryStatusRunning')],
-      [msg('state.updatesStrategyFullRelease'), msg('ui.updateHistoryStatusRolledBack')],
+      [msg('state.updatesStrategyFullRelease'), msg('ui.updateHistoryStatusUnknown')],
       [msg('state.updatesStrategyUnknown'), msg('ui.updateHistoryStatusUnknown')],
     ]);
     for (const code of ['completed', 'failed', 'running', 'rolled_back', 'someday_new', 'someday_strategy']) expect(dialog.textContent).not.toContain(code);

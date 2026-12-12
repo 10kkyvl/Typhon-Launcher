@@ -191,10 +191,9 @@ type UpdateHistory struct {
 }
 
 const (
-	HistoryRunning    = "running"
-	HistoryCompleted  = "completed"
-	HistoryFailed     = "failed"
-	HistoryRolledBack = "rolled_back"
+	HistoryRunning   = "running"
+	HistoryCompleted = "completed"
+	HistoryFailed    = "failed"
 )
 
 type FileManifestEntry = hashdir.Entry

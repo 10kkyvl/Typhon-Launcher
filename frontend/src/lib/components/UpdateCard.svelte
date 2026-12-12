@@ -102,7 +102,6 @@
     running: 'ui.updateHistoryStatusRunning',
     completed: 'ui.updateHistoryStatusCompleted',
     failed: 'ui.updateHistoryStatusFailed',
-    rolled_back: 'ui.updateHistoryStatusRolledBack',
   };
   const historyStatus = (status: string) => msg(Object.hasOwn(HISTORY_STATUS, status) ? HISTORY_STATUS[status] : 'ui.updateHistoryStatusUnknown');
   const historyStrategy = (strategy: string) => strategyLabels(strategy as StrategyType) ?? strategyLabels('');
