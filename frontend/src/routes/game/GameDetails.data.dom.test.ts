@@ -411,6 +411,79 @@ describe('GameDetails: a catalog game that failed to load', () => {
   });
 });
 
+describe('GameDetails: a page held by its own download whose catalog read failed', () => {
+  const own = { id: 'd1', name: 'Hades', status: 'downloading', progress: 0.4, error: '', addedAt: '', completedAt: null, files: [], origin: { gameId: 'c9' } } as unknown as DownloadItem;
+  const catalogNotice = async () => (await screen.findByText(msg('games.detailCatalogLoadError'))).closest('.notice') as HTMLElement;
+
+  beforeEach(() => {
+    libraryGames.set([]);
+    downloads.set([own]);
+  });
+
+  afterEach(() => downloads.set([]));
+
+  it('keeps the page and says the failure in a notice with Retry, in the words of the full-page failure', async () => {
+    vi.mocked(getCatalogGame).mockRejectedValue(new Error('typhon:catalog.save_failed: disk'));
+    renderDom(GameDetails, { id: 'c9' });
+
+    const notice = await catalogNotice();
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Hades' })).toBeTruthy();
+    expect(within(notice).getByRole('alert').textContent).toContain(msg('errMetadata.catalogSaveFailed'));
+    expect(within(notice).getByRole('button', { name: msg('common.retry') })).toBeTruthy();
+    expect(toastsOf('danger')).toEqual([]);
+  });
+
+  it('leaves when the retry brings the game, focus on its title', async () => {
+    vi.mocked(getCatalogGame)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ id: 'c9', title: 'Hades' } as CatalogGame);
+    const { user } = renderDom(GameDetails, { id: 'c9' });
+    const notice = await catalogNotice();
+    within(notice).getByRole('button', { name: msg('common.retry') }).focus();
+
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(notice.isConnected).toBe(false));
+    expect(getCatalogGame).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Hades' })));
+  });
+
+  it("leaves the metadata notice's Retry its own answer: a refresh that works moves the focus to the title", async () => {
+    metadataAvailable.set(true);
+    vi.mocked(getCatalogGame).mockRejectedValue(new Error('offline'));
+    vi.mocked(getMetadataView).mockResolvedValue(view({ game: { id: 'c9', title: 'Hades' } as CatalogGame, resolved: false, match: 'failed' }));
+    vi.mocked(refreshMetadata).mockResolvedValueOnce(view({ game: { id: 'c9', title: 'Hades' } as CatalogGame, resolved: true, match: 'idle' }));
+    const { user } = renderDom(GameDetails, { id: 'c9' });
+    const catalog = await catalogNotice();
+    const meta = await metaNotice();
+    within(meta).getByRole('button', { name: msg('common.retry') }).focus();
+
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(meta.isConnected).toBe(false));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Hades' })));
+    expect(catalog.isConnected).toBe(true);
+  });
+
+  it('stays, with its Retry focused, when the retry fails again', async () => {
+    vi.mocked(getCatalogGame).mockRejectedValue(new Error('offline'));
+    const { user } = renderDom(GameDetails, { id: 'c9' });
+    const notice = await catalogNotice();
+    const retry = within(notice).getByRole('button', { name: msg('common.retry') });
+    const said = notice.querySelector('.message') as HTMLElement;
+    retry.focus();
+
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(getCatalogGame).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(said.isConnected).toBe(false));
+    expect(notice.isConnected).toBe(true);
+    expect(document.activeElement).toBe(retry);
+    expect(toastsOf('danger')).toEqual([]);
+  });
+});
+
 describe('GameDetails: the state of the last file check that could not be read', () => {
   it('is said in a danger toast, with no rejection left unhandled', async () => {
     vi.mocked(getVerifyState).mockRejectedValueOnce(new Error('typhon:updates.not_tracked'));

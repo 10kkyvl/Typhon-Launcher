@@ -284,6 +284,8 @@ const SITES: Record<string, Site[]> = {
   // The game page, in its parts. The downloads and the other versions failed to load (just happened).
   'routes/game/GameSections.svelte': [['danger', true]],
   'routes/game/GameOtherVersions.svelte': [['danger', true]],
+  // The catalog read failed under a page its own download holds (just happened).
+  'routes/game/GameDetails.svelte': [['danger', true]],
   // The stored error of the last download and the uninstalled game, shown on every opening.
   'routes/game/GameActions.svelte': [
     ['danger', false],

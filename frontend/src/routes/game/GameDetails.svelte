@@ -5,6 +5,7 @@
   import Button from '../../lib/components/Button.svelte';
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
   import Tabs from '../../lib/components/Tabs.svelte';
   import { gameScope } from '../../lib/stores/gameTone';
   import { tabPanel } from '../../lib/components/tabs';
@@ -412,7 +413,9 @@
       hasOwnDownload: Boolean(anyOwnDownload),
     }),
   );
-  const loadFailed = $derived((data.catalogFailed || data.catalogRetrying) && !localGame && !catalogGame && !anyOwnDownload);
+  const catalogDown = $derived((data.catalogFailed || data.catalogRetrying) && !localGame && !catalogGame);
+  // A page its own download holds stays, and says the failure in a notice instead.
+  const loadFailed = $derived(catalogDown && !anyOwnDownload);
   const gameShown = $derived(!missing && !loadFailed);
   const ambientId = $derived(pageAmbient(localGame?.id, canonicalId, gameShown));
   $effect(() => claimAmbient(ambientId));
@@ -485,6 +488,19 @@
 
     <CloudConflictBanner gameId={localGame?.id} fallbackFocus={() => titleHeading} />
 
+    {#if catalogDown}
+      <div class="catalog-note">
+        <Notice
+          tone="danger"
+          title={msg('games.detailCatalogLoadError')}
+          bind:retrying={data.catalogRetrying}
+          retry={{ label: msg('common.retry'), run: data.reloadCatalog, focus: () => titleHeading }}
+        >
+          {data.catalogFailure}
+        </Notice>
+      </div>
+    {/if}
+
     {#if tabs.length > 1}
       <div class="tabs-wrap" data-part="game-tabs" {@attach gameScope(ambientId)}>
         <Tabs {tabs} idPrefix="{uid}-game" label={title} bind:value={activeTab} marker="var(--game-accent)" />
@@ -532,6 +548,11 @@
 
   .tabs-wrap {
     margin-bottom: var(--space-8);
+  }
+
+  .catalog-note {
+    max-width: var(--prose-max);
+    margin-bottom: var(--space-6);
   }
 
   .body {

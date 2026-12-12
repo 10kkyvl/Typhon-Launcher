@@ -320,6 +320,13 @@ export function createGamePageData(page: GamePageInputs) {
     if (page.titleHeading?.isConnected) focusQuietly(page.titleHeading);
   }
 
+  // The notice's Retry on a page its own download holds: the notice binds `catalogRetrying` and moves
+  // the focus itself.
+  async function reloadCatalog(): Promise<boolean> {
+    await loadCatalogGame(page.id);
+    return !catalogFailed;
+  }
+
   // Skipping keeps its notice, with Skip busy, until the answer; the notice then goes with the focused
   // Skip, and the focus goes to the game's title instead of the page.
   async function skipMeta() {
@@ -552,6 +559,7 @@ export function createGamePageData(page: GamePageInputs) {
     get catalogLoading() { return catalogLoading; },
     get catalogFailed() { return catalogFailed; },
     get catalogRetrying() { return catalogRetrying; },
+    set catalogRetrying(on: boolean) { catalogRetrying = on; },
     get catalogFailure() { return catalogFailure; },
     get metaView() { return metaView; },
     set metaView(view: MetadataView | null) {
@@ -575,6 +583,7 @@ export function createGamePageData(page: GamePageInputs) {
     retryReleases,
     retryRelated,
     retryCatalog,
+    reloadCatalog,
     retryMetaRead,
     refreshMeta,
     skipMeta,
