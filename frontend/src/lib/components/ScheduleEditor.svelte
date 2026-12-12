@@ -7,12 +7,14 @@
   import EmptyState from './EmptyState.svelte';
   import Chip from './Chip.svelte';
   import IconButton from './IconButton.svelte';
+  import Tooltip from './Tooltip.svelte';
 
   let {
     windows,
     labelledby,
     describedby,
     disabled = false,
+    reason,
     onchange,
   }: {
     windows: ScheduleWindow[];
@@ -22,6 +24,12 @@
     describedby?: string;
     /** Out of reach, the windows still shown and read (a disabled settings row). */
     disabled?: boolean;
+    /**
+     * Why it is disabled, one for the whole editor (a settings row holds all of it), handed to every
+     * control: as on Button, each stays in the Tab order (the time fields read-only), is aria-disabled,
+     * is described by the reason, shows it as its hint and changes nothing. Pass '' while there is none.
+     */
+    reason?: string;
     onchange: (next: ScheduleWindow[]) => void;
   } = $props();
 
@@ -34,6 +42,8 @@
     { value: 6, label: 'settings.downloadsScheduleSat' },
     { value: 0, label: 'settings.downloadsScheduleSun' },
   ] as const;
+
+  const held = $derived(disabled && Boolean(reason));
 
   // A rejected save must not take the half-edited row away from the user, so
   // the rows live here and the parent only learns of each change.
@@ -49,8 +59,12 @@
     emit();
   }
 
-  function setTime(index: number, field: 'from' | 'to', value: string) {
-    draft[index][field] = value;
+  function setTime(index: number, field: 'from' | 'to', input: HTMLInputElement) {
+    if (disabled) {
+      input.value = draft[index][field];
+      return;
+    }
+    draft[index][field] = input.value;
     emit();
   }
 
@@ -65,6 +79,27 @@
   }
 </script>
 
+{#snippet field(index: number, which: 'from' | 'to', label: string)}
+  <input
+    class="input time"
+    type="time"
+    aria-label={label}
+    disabled={disabled && !held}
+    readonly={held}
+    aria-disabled={held ? 'true' : undefined}
+    value={draft[index][which]}
+    onchange={(e) => setTime(index, which, e.currentTarget)}
+  />
+{/snippet}
+
+{#snippet time(index: number, which: 'from' | 'to', label: string)}
+  {#if reason !== undefined}
+    <Tooltip text={held ? (reason ?? '') : ''}>{@render field(index, which, label)}</Tooltip>
+  {:else}
+    {@render field(index, which, label)}
+  {/if}
+{/snippet}
+
 <div class="schedule" role={labelledby ? 'group' : undefined} aria-labelledby={labelledby} aria-describedby={describedby}>
   {#if draft.length === 0}
     <EmptyState size="inline" title={msg('settings.downloadsScheduleEmpty')} />
@@ -73,30 +108,16 @@
       <div class="row">
         <div class="days" role="group" aria-label={msg('settings.downloadsScheduleDays')}>
           {#each weekdays as day (day.value)}
-            <Chip selected={item.days.includes(day.value)} {disabled} onclick={() => toggleDay(i, day.value)}>
+            <Chip selected={item.days.includes(day.value)} {disabled} {reason} onclick={() => toggleDay(i, day.value)}>
               {msg(day.label)}
             </Chip>
           {/each}
         </div>
         <div class="times">
-          <input
-            class="input time"
-            type="time"
-            aria-label={msg('settings.downloadsScheduleFrom')}
-            {disabled}
-            value={item.from}
-            onchange={(e) => setTime(i, 'from', e.currentTarget.value)}
-          />
+          {@render time(i, 'from', msg('settings.downloadsScheduleFrom'))}
           <span class="dash" aria-hidden="true">—</span>
-          <input
-            class="input time"
-            type="time"
-            aria-label={msg('settings.downloadsScheduleTo')}
-            {disabled}
-            value={item.to}
-            onchange={(e) => setTime(i, 'to', e.currentTarget.value)}
-          />
-          <IconButton label={msg('settings.downloadsScheduleRemove')} size="sm" {disabled} onclick={() => remove(i)}>
+          {@render time(i, 'to', msg('settings.downloadsScheduleTo'))}
+          <IconButton label={msg('settings.downloadsScheduleRemove')} size="sm" {disabled} {reason} onclick={() => remove(i)}>
             <Trash2 size="1.5rem" strokeWidth={1.8} />
           </IconButton>
         </div>
@@ -105,7 +126,7 @@
     <p class="hint">{msg('settings.downloadsScheduleOvernight')}</p>
   {/if}
   <div class="actions">
-    <Button size="sm" {disabled} onclick={add}>
+    <Button size="sm" {disabled} {reason} onclick={add}>
       <Plus size="1.4rem" strokeWidth={2} />
       {msg('settings.downloadsScheduleAdd')}
     </Button>

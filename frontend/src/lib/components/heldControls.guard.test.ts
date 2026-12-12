@@ -23,10 +23,6 @@ const SETTINGS_ROW = "inside a settings row held by its `disabledReason`: the ro
 
 const PINNED: Record<string, Pin> = {
   'lib/components/BannerCropModal.svelte': { count: 1, why: 'Apply while the picture loads or failed to: nothing to wait for, the failure has its notice' },
-  'lib/components/ScheduleEditor.svelte': {
-    count: 2,
-    why: 'a disabled settings row: its chips and time fields cannot take a reason yet (needs the kit), and no caller passes disabled',
-  },
   'routes/profile/ProfileAppearancePanel.svelte': {
     count: 1,
     why: 'the status emoji picker inside `<fieldset disabled={locked}>`, which natively disables every button in it whatever the button says: holding it needs the fieldset lock replaced, and its switches, sliders and colour fields need the kit',

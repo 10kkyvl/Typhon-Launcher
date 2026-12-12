@@ -1,7 +1,8 @@
+import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import { renderDom } from '../testing/dom';
-import { description } from '../testing/hints';
+import { description, hintOnFocus } from '../testing/hints';
 import ScheduleEditor from './ScheduleEditor.svelte';
 
 const NIGHTS = [{ days: [1, 2], from: '01:00', to: '07:00' }];
@@ -57,5 +58,59 @@ describe('ScheduleEditor', () => {
 
     await user.click(getByRole('button', { name: msg('settings.downloadsScheduleAdd') }));
     expect(onchange).not.toHaveBeenCalled();
+  });
+});
+
+describe('ScheduleEditor held with a reason', () => {
+  const REASON = 'Pause the downloads first';
+
+  it('keeps every control in the Tab order, each saying why, and neither a press, a key nor a time changes anything', async () => {
+    words();
+    const onchange = vi.fn();
+    const { getByRole, user } = renderDom(ScheduleEditor, { windows: NIGHTS, labelledby: 'schedule-label', disabled: true, reason: REASON, onchange });
+    const group = getByRole('group', { name: 'Schedule' });
+    const all = controls(group);
+    expect(all.length).toBe(7 + 2 + 1 + 1);
+    for (const control of all) {
+      expect(control.disabled).toBe(false);
+      expect(control.getAttribute('aria-disabled')).toBe('true');
+      expect(description(control)).toContain(REASON);
+    }
+    const times = all.filter((control): control is HTMLInputElement => control instanceof HTMLInputElement);
+    expect(times.map((time) => time.readOnly)).toEqual([true, true]);
+
+    for (let step = 0; step < all.length; step += 1) {
+      await user.tab();
+      expect(document.activeElement).toBe(all[step]);
+    }
+
+    const buttons = all.filter((control) => control instanceof HTMLButtonElement);
+    for (const button of buttons) {
+      await user.click(button);
+      button.focus();
+      await user.keyboard('{Enter}');
+      await user.keyboard(' ');
+    }
+    times[0].value = '03:00';
+    await fireEvent.change(times[0]);
+
+    expect(onchange).not.toHaveBeenCalled();
+    expect(group.querySelectorAll('.row').length).toBe(1);
+  });
+
+  it('shows the reason as the hint of a day, a time and the add button on keyboard focus', async () => {
+    const { getByRole, getByLabelText } = renderDom(ScheduleEditor, { windows: NIGHTS, disabled: true, reason: REASON, onchange: vi.fn() });
+    expect(await hintOnFocus(getByRole('button', { name: msg('settings.downloadsScheduleMon') }))).toBe(REASON);
+    expect(await hintOnFocus(getByLabelText(msg('settings.downloadsScheduleFrom')))).toBe(REASON);
+    expect(await hintOnFocus(getByRole('button', { name: msg('settings.downloadsScheduleAdd') }))).toBe(REASON);
+  });
+
+  it('with an empty reason while not disabled, every control is live and says nothing more', async () => {
+    const onchange = vi.fn();
+    const { container, getByRole, user } = renderDom(ScheduleEditor, { windows: NIGHTS, reason: '', onchange });
+    const root = container.querySelector('.schedule') as HTMLElement;
+    expect(controls(root).filter((control) => control.disabled || control.hasAttribute('aria-disabled'))).toEqual([]);
+    await user.click(getByRole('button', { name: msg('settings.downloadsScheduleAdd') }));
+    expect(onchange).toHaveBeenCalledOnce();
   });
 });
