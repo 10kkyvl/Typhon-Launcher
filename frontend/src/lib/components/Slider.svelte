@@ -2,6 +2,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { on } from 'svelte/events';
   import Reading from './Reading.svelte';
+  import Tooltip from './Tooltip.svelte';
 
   /**
    * One value on a track of discrete steps (WAI-ARIA slider): the positions 0…`max`, which the caller
@@ -21,6 +22,8 @@
    * visible label beside it (a settings row's), and the slider draws no label of its own; `valueText`
    * is the value in words, shown above the track and read by assistive tech. `startText` and `endText` mark the ends of the
    * scale under the track. `disabled` and `busy` (a commit under way) take no input and keep focus.
+   * `reason`, as on Button: while disabled with one the slider is described by it and shows it as its
+   * hint over the whole slider; pass '' while there is none, so the slider stays one element.
    * A slider has no width of its own: `fill` makes it take the whole width of the place it is put in
    * (a stacked settings row's measure).
    * Sizes: `--slider-track` (track height), `--slider-thumb` (thumb side).
@@ -40,6 +43,7 @@
     page = 3,
     describedby,
     disabled = false,
+    reason,
     busy = false,
     fill = false,
     oninput,
@@ -60,6 +64,8 @@
     /** Id of the text that says what the slider sets. */
     describedby?: string;
     disabled?: boolean;
+    /** Why it is disabled; see above. */
+    reason?: string;
     busy?: boolean;
     /** Takes the whole width of its place. */
     fill?: boolean;
@@ -181,41 +187,49 @@
   };
 </script>
 
-<div class="slider" class:disabled class:busy class:fills={fill}>
-  <div class="head" class:sr-only={hideLabel}>
-    {#if label !== undefined}<span class="label" id="{uid}-label">{label}</span>{/if}
-    <span class="value" aria-hidden="true"><Reading text={valueText} /></span>
-  </div>
-  <div class="bar" {@attach pointer}>
-    <div class="track" bind:this={track}>
-      <div class="fill" style:--at={at}></div>
-      <div
-        bind:this={thumb}
-        class="thumb"
-        role="slider"
-        tabindex="0"
-        aria-labelledby={labelledby ?? `${uid}-label`}
-        aria-describedby={describedby}
-        aria-orientation="horizontal"
-        aria-valuemin={0}
-        aria-valuemax={max}
-        aria-valuenow={shown}
-        aria-valuetext={valueText}
-        aria-disabled={disabled || undefined}
-        aria-busy={busy || undefined}
-        data-testid={testid}
-        style:--at={at}
-        onkeydown={key}
-      ></div>
+{#snippet slider()}
+  <div class="slider" class:disabled class:busy class:fills={fill}>
+    <div class="head" class:sr-only={hideLabel}>
+      {#if label !== undefined}<span class="label" id="{uid}-label">{label}</span>{/if}
+      <span class="value" aria-hidden="true"><Reading text={valueText} /></span>
     </div>
-  </div>
-  {#if startText || endText}
-    <div class="scale" aria-hidden="true">
-      <span>{startText ?? ''}</span>
-      <span>{endText ?? ''}</span>
+    <div class="bar" {@attach pointer}>
+      <div class="track" bind:this={track}>
+        <div class="fill" style:--at={at}></div>
+        <div
+          bind:this={thumb}
+          class="thumb"
+          role="slider"
+          tabindex="0"
+          aria-labelledby={labelledby ?? `${uid}-label`}
+          aria-describedby={describedby}
+          aria-orientation="horizontal"
+          aria-valuemin={0}
+          aria-valuemax={max}
+          aria-valuenow={shown}
+          aria-valuetext={valueText}
+          aria-disabled={disabled || undefined}
+          aria-busy={busy || undefined}
+          data-testid={testid}
+          style:--at={at}
+          onkeydown={key}
+        ></div>
+      </div>
     </div>
-  {/if}
-</div>
+    {#if startText || endText}
+      <div class="scale" aria-hidden="true">
+        <span>{startText ?? ''}</span>
+        <span>{endText ?? ''}</span>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#if reason !== undefined}
+  <Tooltip text={disabled ? reason : ''}>{@render slider()}</Tooltip>
+{:else}
+  {@render slider()}
+{/if}
 
 <style>
   .slider {

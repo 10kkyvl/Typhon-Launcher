@@ -1,6 +1,7 @@
 import { fireEvent, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { renderDom } from '../testing/dom';
+import { description, hintOnFocus } from '../testing/hints';
 import Slider from './Slider.svelte';
 import source from './Slider.svelte?raw';
 
@@ -18,6 +19,8 @@ type Props = {
   valueText?: string;
   page?: number;
   disabled?: boolean;
+  reason?: string;
+  describedby?: string;
   busy?: boolean;
   startText?: string;
   endText?: string;
@@ -294,6 +297,46 @@ describe('Slider: disabled and busy', () => {
     const { slider } = setup({ position: 7 });
     expect(slider.hasAttribute('aria-disabled')).toBe(false);
     expect(slider.hasAttribute('aria-busy')).toBe(false);
+  });
+});
+
+describe('Slider held with a reason', () => {
+  const REASON = 'Stop the download first';
+
+  it('stays in the Tab order, says why, and takes no key and no drag', async () => {
+    const { slider, bar, onchange, oninput, user } = setup({ position: 7, disabled: true, reason: REASON });
+
+    await user.tab();
+    expect(document.activeElement).toBe(slider);
+    expect(slider.getAttribute('aria-disabled')).toBe('true');
+    expect(description(slider)).toBe(REASON);
+
+    await user.keyboard('{ArrowRight}{End}{Home}');
+    await fireEvent.pointerDown(bar, { pointerId: 1, button: 0, clientX: xOf(12) });
+    await fireEvent.pointerUp(bar, { pointerId: 1, clientX: xOf(12) });
+
+    expect(onchange).not.toHaveBeenCalled();
+    expect(oninput).not.toHaveBeenCalled();
+    expect(slider.getAttribute('aria-valuenow')).toBe('7');
+  });
+
+  it('shows the reason as its hint on keyboard focus, after the description it already has', async () => {
+    const { slider, container } = setup({ position: 7, disabled: true, reason: REASON, describedby: 'what' });
+    const what = document.createElement('p');
+    what.id = 'what';
+    what.textContent = 'Caps every download';
+    container.append(what);
+
+    expect(description(slider)).toBe(`Caps every download ${REASON}`);
+    expect(await hintOnFocus(slider)).toBe(REASON);
+  });
+
+  it('says no reason while it is not disabled, and moves as usual', async () => {
+    const { slider, onchange } = setup({ position: 7, reason: '' });
+    expect(slider.hasAttribute('aria-disabled')).toBe(false);
+    expect(description(slider)).toBe('');
+    press(slider, 'ArrowRight');
+    expect(onchange.mock.calls).toEqual([[8]]);
   });
 });
 
