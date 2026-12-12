@@ -33,6 +33,7 @@
 
 <style>
   .pinned {
+    container: pinned / inline-size;
     display: flex;
     flex-direction: column;
     border: 1px solid var(--border);
@@ -105,6 +106,21 @@
   .meta {
     font-size: var(--font-xs);
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Under every half-width block, viewing or editing (29.4rem at the least), over every third-width
+     one in a grid with columns: the picture is too short for the long fade and a title in two lines,
+     which left none of it to see. The whole title stays in the text. */
+  @container pinned (width < 29rem) {
+    .info {
+      --plate-fade: var(--space-4);
+    }
+
+    .title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 
   .caption {
