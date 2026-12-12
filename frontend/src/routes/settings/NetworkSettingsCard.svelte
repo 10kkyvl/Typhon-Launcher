@@ -8,6 +8,7 @@
   import Select from '../../lib/components/Select.svelte';
   import SettingsRow from '../../lib/components/SettingsRow.svelte';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
+  import TextField from '../../lib/components/TextField.svelte';
   import { msg } from '../../lib/i18n';
   import {
     networkActionErrorText,
@@ -324,16 +325,18 @@
       {/snippet}
     </SettingsRow>
     <SettingsRow label={msg('settings.networkProxyPasswordLabel')} hint={msg('settings.networkProxyPasswordSub')} labelFor="{uid}-password">
-      {#snippet children({ hintId })}
-        <input
-          id="{uid}-password"
-          class="input field"
-          type="password"
-          autocomplete="new-password"
-          aria-describedby={hintId}
-          placeholder={hasPassword ? msg('settings.networkProxyPasswordSaved') : msg('settings.networkProxyPasswordLabel')}
-          bind:value={password}
-        />
+      {#snippet children({ labelId, hintId })}
+        <div class="field">
+          <TextField
+            id="{uid}-password"
+            labelledby={labelId}
+            describedby={hintId}
+            type="password"
+            autocomplete="new-password"
+            placeholder={hasPassword ? msg('settings.networkProxyPasswordSaved') : msg('settings.networkProxyPasswordLabel')}
+            bind:value={password}
+          />
+        </div>
         {#if hasPassword}
           <Button size="sm" variant="danger" busy={passwordBusy} onclick={removePassword}>
             {msg('settings.networkProxyPasswordDelete')}
