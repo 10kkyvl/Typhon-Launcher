@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import Select from './Select.svelte';
+  import Tooltip from './Tooltip.svelte';
   import { rateLimitLabel, rateMbText } from '../utils/format';
   import { msg } from '../i18n';
 
@@ -12,6 +13,7 @@
     labelledby,
     describedby,
     disabled = false,
+    reason,
     onchange,
   }: {
     value: number;
@@ -24,8 +26,16 @@
     describedby?: string;
     /** Out of reach, the limit still shown and read (a disabled settings row). */
     disabled?: boolean;
+    /**
+     * Why it is disabled, as on Button: while disabled with a reason the list and the number field stay
+     * in the Tab order (the field read-only), are aria-disabled, are described by the reason, show it as
+     * their hint and change nothing. Pass '' while there is none.
+     */
+    reason?: string;
     onchange: (bytes: number) => void;
   } = $props();
+
+  const held = $derived(disabled && Boolean(reason));
 
   const MB = 1024 * 1024;
   const minMb = 0.1;
@@ -73,6 +83,11 @@
 
   function commit() {
     editing = false;
+    if (disabled) {
+      error = '';
+      draft = value > 0 ? rateMbText(value) : '';
+      return;
+    }
     const raw = draft.trim().replace(',', '.');
     if (raw === '') {
       error = '';
@@ -105,9 +120,9 @@
 </script>
 
 <div class="limit" style:width>
-  <Select value={mode} {options} width="100%" {labelledby} {describedby} {disabled} onchange={select} />
+  <Select value={mode} {options} width="100%" {labelledby} {describedby} {disabled} {reason} onchange={select} />
   {#if mode === 'custom'}
-    <div class="custom">
+    {#snippet custom()}
       <input
         bind:this={field}
         class="input"
@@ -117,7 +132,9 @@
         aria-label={msg('ui.speedMbps')}
         aria-describedby={describedby}
         aria-invalid={error !== ''}
-        {disabled}
+        disabled={disabled && !held}
+        readonly={held}
+        aria-disabled={held ? 'true' : undefined}
         value={draft}
         oninput={(event) => {
           editing = true;
@@ -127,6 +144,13 @@
         onblur={commit}
         onkeydown={keydown}
       />
+    {/snippet}
+    <div class="custom">
+      {#if reason !== undefined}
+        <Tooltip text={held ? (reason ?? '') : ''}>{@render custom()}</Tooltip>
+      {:else}
+        {@render custom()}
+      {/if}
       <span class="unit">{msg('units.mbs')}</span>
     </div>
     {#if error}
