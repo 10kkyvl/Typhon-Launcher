@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const Version = "2026-11-14"
+const Version = "2026-12-12"
 
 type Meta struct {
 	ID    string
