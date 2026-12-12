@@ -4,6 +4,12 @@ export interface TabItem {
   label: string;
   count?: number;
   disabled?: boolean;
+  /**
+   * Why the tab is disabled, as on Button: a disabled tab with a reason is reached by the arrows (it
+   * takes focus, is aria-disabled, is described by the reason and shows it as its hint) but is never
+   * chosen. Without one a disabled tab is skipped, natively disabled.
+   */
+  reason?: string;
 }
 
 /** The DOM id of a tab; `prefix` is the id the page gave its Tabs (`idPrefix`). */

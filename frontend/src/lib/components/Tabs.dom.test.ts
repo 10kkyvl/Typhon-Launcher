@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { tick } from 'svelte';
+import { describe, expect, it, vi } from 'vitest';
 import { renderDom } from '../testing/dom';
+import { description } from '../testing/hints';
 import TabsHarness from '../testing/TabsHarness.svelte';
+import { HOVER_DELAY } from './hoverIntent';
 import type { TabItem } from './tabs';
 
 const TABS: TabItem[] = [
@@ -93,5 +96,94 @@ describe('Tabs', () => {
     expect(list.scrollLeft).toBe(190);
     await user.click(getByRole('tab', { name: 'Downloads 4' }));
     expect(list.scrollLeft).toBe(100);
+  });
+});
+
+describe('Tabs with a tab held by a reason', () => {
+  const REASON = 'Sign in to see it';
+  const HELD: TabItem[] = TABS.map((tab) => (tab.id === 'beta' ? { ...tab, reason: REASON } : tab));
+
+  it('the held tab is reached by the arrows and says why, but never becomes the chosen one', async () => {
+    const { getByRole, user } = renderDom(TabsHarness, { tabs: HELD, start: 'downloads' });
+    const tab = (name: string) => getByRole('tab', { name });
+    const beta = tab('Beta');
+    expect(beta.hasAttribute('disabled')).toBe(false);
+    expect(beta.getAttribute('aria-disabled')).toBe('true');
+    expect(beta.tabIndex).toBe(-1);
+    expect(description(beta)).toBe(REASON);
+    tab('Downloads 4').focus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(beta);
+    expect(selected(beta)).toBe('false');
+    expect(selected(tab('Downloads 4'))).toBe('true');
+    expect(getByRole('tabpanel', { name: 'Downloads 4' })).toBeTruthy();
+
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    await user.click(beta);
+    expect(selected(beta)).toBe('false');
+    expect(selected(tab('Downloads 4'))).toBe('true');
+
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(tab('About'));
+    expect(selected(tab('About'))).toBe('true');
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(beta);
+    expect(selected(tab('About'))).toBe('true');
+  });
+
+  // jsdom does not count focus moved by the arrows as keyboard focus (:focus-visible), so the hint is
+  // asked of the pointer here; the arrows' hint is a headless-browser check.
+  it('shows the reason as the held tab’s hint when the pointer rests on it', async () => {
+    vi.useFakeTimers();
+    try {
+      const { getByRole, user } = renderDom(TabsHarness, { tabs: HELD, start: 'downloads' });
+      await user.hover(getByRole('tab', { name: 'Beta' }));
+      vi.advanceTimersByTime(HOVER_DELAY);
+      await tick();
+      expect(document.querySelector('[data-part="tooltip"]')?.textContent?.trim()).toBe(REASON);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // WAI-ARIA tabs: Tab from inside the tablist leaves it, whichever tab holds focus.
+  it('Tab from a held tab before the chosen one leaves the strip, and the stop goes back to the chosen tab', async () => {
+    const { getByRole, user } = renderDom(TabsHarness, { tabs: HELD, start: 'about' });
+    const tab = (name: string) => getByRole('tab', { name });
+    tab('About').focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(tab('Beta'));
+
+    await user.tab();
+
+    expect(document.activeElement).toBe(getByRole('tabpanel'));
+    expect(tab('About').tabIndex).toBe(0);
+    expect(tab('Beta').tabIndex).toBe(-1);
+  });
+
+  it('Shift+Tab from a held tab after the chosen one leaves the strip, and the stop goes back to the chosen tab', async () => {
+    const { getByRole, user } = renderDom(TabsHarness, { tabs: HELD, start: 'downloads' });
+    const tab = (name: string) => getByRole('tab', { name });
+    tab('Downloads 4').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(tab('Beta'));
+
+    await user.tab({ shift: true });
+
+    expect(document.activeElement).toBe(getByRole('button', { name: 'Before' }));
+    expect(tab('Downloads 4').tabIndex).toBe(0);
+    expect(tab('Beta').tabIndex).toBe(-1);
+  });
+
+  it('a tab with an empty reason that is not disabled is chosen as usual', async () => {
+    const open: TabItem[] = TABS.map((tab) => (tab.id === 'beta' ? { ...tab, disabled: false, reason: '' } : tab));
+    const { getByRole, user } = renderDom(TabsHarness, { tabs: open, start: 'downloads' });
+    const beta = getByRole('tab', { name: 'Beta' });
+    expect(beta.hasAttribute('aria-disabled')).toBe(false);
+    expect(description(beta)).toBe('');
+    await user.click(beta);
+    expect(selected(beta)).toBe('true');
   });
 });

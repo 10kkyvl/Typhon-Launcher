@@ -2,6 +2,7 @@
   import { Plate, scrollToShow } from '../motion/plate';
   import { nextIndex } from '../utils/roving';
   import { panelId, tabId, type TabItem } from './tabs';
+  import Tooltip from './Tooltip.svelte';
 
   /**
    * Tabs that switch what is shown under them (WAI-ARIA tabs). The page gives the strip an `idPrefix`
@@ -9,6 +10,8 @@
    * so the tab and its panel name each other. Left and right arrows move to the next tab and show it,
    * wrapping at the ends; Tab goes from the chosen tab into its panel. A strip wider than its room
    * scrolls and keeps the chosen tab in view. The marker is the shared sliding plate (motion/plate.ts).
+   * A disabled tab is skipped; one held with a `reason` (TabItem) is reached by the arrows, says why
+   * and is never chosen.
    *
    * A single choice that filters or sorts a list is not tabs: that is SegmentedControl.
    */
@@ -41,9 +44,18 @@
   let plateEl = $state<HTMLElement>();
   let plate: Plate | undefined;
 
-  const off = (index: number) => tabs[index]?.disabled === true;
+  const held = (tab: TabItem | undefined) => tab?.disabled === true && Boolean(tab.reason);
+  // Out of the arrows' reach: disabled with no words for why.
+  const off = (index: number) => tabs[index]?.disabled === true && !held(tabs[index]);
   const chosen = $derived(tabs.findIndex((tab) => tab.id === value));
-  const stop = $derived(chosen >= 0 && !off(chosen) ? chosen : tabs.findIndex((_, index) => !off(index)));
+  // A held tab the arrows brought focus to is the Tab stop while it holds focus, so Tab and Shift+Tab
+  // leave the strip from there; once focus leaves the strip the stop is the chosen tab again. Kept by
+  // id: the list may change under it.
+  let heldFocus = $state<string | null>(null);
+  const focusedHeld = $derived(heldFocus === null ? -1 : tabs.findIndex((tab) => tab.id === heldFocus && held(tab)));
+  const stop = $derived(
+    focusedHeld >= 0 ? focusedHeld : chosen >= 0 && !off(chosen) ? chosen : tabs.findIndex((_, index) => !off(index)),
+  );
 
   const buttons = () => [...(strip?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])];
   const chosenTab = () => strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null;
@@ -54,7 +66,7 @@
     const next = nextIndex(all.indexOf(document.activeElement as HTMLButtonElement), tabs.length, event.key, { orientation: 'horizontal', isDisabled: off });
     if (next === null) return;
     event.preventDefault();
-    value = tabs[next].id;
+    if (!held(tabs[next])) value = tabs[next].id;
     all[next]?.focus();
   }
 
@@ -82,27 +94,47 @@
 </script>
 
 <div class="tabs {variant}" class:divider style:--tab-marker={marker}>
-  <div class="strip" role="tablist" aria-label={label} aria-labelledby={label ? undefined : labelledby} bind:this={strip}>
+  <div
+    class="strip"
+    role="tablist"
+    aria-label={label}
+    aria-labelledby={label ? undefined : labelledby}
+    bind:this={strip}
+    onfocusout={(event) => {
+      if (!(event.relatedTarget instanceof Node && strip?.contains(event.relatedTarget))) heldFocus = null;
+    }}
+  >
     <span class="plate" aria-hidden="true" bind:this={plateEl}></span>
     {#each tabs as tab, index (tab.id)}
-      <button
-        type="button"
-        role="tab"
-        id={tabId(idPrefix, tab.id)}
-        aria-selected={value === tab.id}
-        aria-controls={value === tab.id ? panelId(idPrefix, tab.id) : undefined}
-        tabindex={index === stop ? 0 : -1}
-        class="tab"
-        class:selected={value === tab.id}
-        disabled={tab.disabled}
-        onclick={() => (value = tab.id)}
-        {onkeydown}
-      >
-        {tab.label}
-        {#if tab.count !== undefined}
-          <span class="count">{tab.count}</span>
-        {/if}
-      </button>
+      {#snippet button()}
+        <button
+          type="button"
+          role="tab"
+          id={tabId(idPrefix, tab.id)}
+          aria-selected={value === tab.id}
+          aria-controls={value === tab.id ? panelId(idPrefix, tab.id) : undefined}
+          aria-disabled={held(tab) ? 'true' : undefined}
+          tabindex={index === stop ? 0 : -1}
+          class="tab"
+          class:selected={value === tab.id}
+          disabled={off(index)}
+          onclick={() => {
+            if (!held(tab)) value = tab.id;
+          }}
+          onfocus={() => (heldFocus = held(tab) ? tab.id : null)}
+          {onkeydown}
+        >
+          {tab.label}
+          {#if tab.count !== undefined}
+            <span class="count">{tab.count}</span>
+          {/if}
+        </button>
+      {/snippet}
+      {#if tab.reason !== undefined}
+        <Tooltip text={held(tab) ? (tab.reason ?? '') : ''}>{@render button()}</Tooltip>
+      {:else}
+        {@render button()}
+      {/if}
     {/each}
   </div>
 </div>
@@ -157,12 +189,12 @@
     color: var(--text);
   }
 
-  .tab:disabled {
+  .tab:is(:disabled, [aria-disabled='true']) {
     cursor: default;
     opacity: 0.5;
   }
 
-  .tab:disabled:hover {
+  .tab:is(:disabled, [aria-disabled='true']):hover {
     color: var(--text-3);
   }
 
