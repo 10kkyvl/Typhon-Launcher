@@ -6,6 +6,7 @@
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
   import Notice from './Notice.svelte';
+  import Tooltip from './Tooltip.svelte';
   import { msg } from '../i18n';
   import { minZoom, maxZoom } from '../utils/crop';
   import { bannerScale, clampBanner, zoomBanner, bannerCrop, type BannerView } from '../utils/bannerCrop';
@@ -34,6 +35,11 @@
   const view = $derived<BannerView>({ viewport, ...natural, zoom, offsetX: offset.x, offsetY: offset.y });
   const scale = $derived(bannerScale(view));
   const ready = $derived(scale > 0 && !failed);
+  // Why the picture cannot be worked on yet: every control held by it says so.
+  const notReady = $derived(failed ? msg('profile.cropLoadFailed') : msg('profile.cropLoading'));
+  const zoomHeld = $derived(saving ? msg('modals.actionRunning') : ready ? '' : notReady);
+  // A range moves on its own: a held one keeps its keys and puts back a value dragged off it.
+  const ZOOM_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
   $effect(() => { src; natural = { width: 0, height: 0 }; zoom = 1; offset = { x: 0, y: 0 }; failed = false; error = ''; });
   $effect(() => {
     const width = viewport;
@@ -90,9 +96,13 @@
       <span class="frame"></span>
     </div>
     <div class="zoom">
-      <IconButton size="sm" label={msg('modals.avatarCropZoomOut')} disabled={!ready || saving || zoom <= minZoom} reason={saving ? msg('modals.actionRunning') : ready && zoom <= minZoom ? msg('modals.avatarCropZoomAtMin') : ''} onclick={() => changeZoom(zoom - .25)}><Minus size="1.6rem" /></IconButton>
-      <input class="zoom-slider" type="range" min={minZoom} max={maxZoom} step=".01" value={zoom} style:--zoom-progress={`${(zoom - minZoom) / (maxZoom - minZoom) * 100}%`} aria-label={msg('modals.avatarCropZoomLevel')} aria-valuetext={`${Math.round(zoom * 100)}%`} disabled={!ready || saving} oninput={(e) => changeZoom(Number(e.currentTarget.value))} />
-      <IconButton size="sm" label={msg('modals.avatarCropZoomIn')} disabled={!ready || saving || zoom >= maxZoom} reason={saving ? msg('modals.actionRunning') : ready && zoom >= maxZoom ? msg('modals.avatarCropZoomAtMax') : ''} onclick={() => changeZoom(zoom + .25)}><Plus size="1.6rem" /></IconButton>
+      <IconButton size="sm" label={msg('modals.avatarCropZoomOut')} disabled={!ready || saving || zoom <= minZoom} reason={saving ? msg('modals.actionRunning') : !ready ? notReady : zoom <= minZoom ? msg('modals.avatarCropZoomAtMin') : ''} onclick={() => changeZoom(zoom - .25)}><Minus size="1.6rem" /></IconButton>
+      <Tooltip text={zoomHeld}>
+        <input class="zoom-slider" type="range" min={minZoom} max={maxZoom} step=".01" value={zoom} style:--zoom-progress={`${(zoom - minZoom) / (maxZoom - minZoom) * 100}%`} aria-label={msg('modals.avatarCropZoomLevel')} aria-valuetext={`${Math.round(zoom * 100)}%`} aria-disabled={zoomHeld ? 'true' : undefined}
+          onkeydown={(e) => { if (zoomHeld && ZOOM_KEYS.has(e.key)) e.preventDefault(); }}
+          oninput={(e) => { if (zoomHeld) e.currentTarget.value = String(zoom); else changeZoom(Number(e.currentTarget.value)); }} />
+      </Tooltip>
+      <IconButton size="sm" label={msg('modals.avatarCropZoomIn')} disabled={!ready || saving || zoom >= maxZoom} reason={saving ? msg('modals.actionRunning') : !ready ? notReady : zoom >= maxZoom ? msg('modals.avatarCropZoomAtMax') : ''} onclick={() => changeZoom(zoom + .25)}><Plus size="1.6rem" /></IconButton>
       <span>{Math.round(zoom * 100)}%</span>
     </div>
     {#if failed}
@@ -104,7 +114,7 @@
   {#snippet footer()}
     {#if error}<div class="foot-error"><Notice tone="danger" compact>{error}</Notice></div>{/if}
     <Button variant="ghost" disabled={saving} reason={msg('modals.actionRunning')} onclick={() => (open = false)}>{msg('common.cancel')}</Button>
-    <Button variant="primary" disabled={!ready && !saving} busy={saving} onclick={save}>{saving ? msg('social.saving') : msg('profile.applyCrop')}</Button>
+    <Button variant="primary" disabled={!ready && !saving} reason={notReady} busy={saving} onclick={save}>{saving ? msg('social.saving') : msg('profile.applyCrop')}</Button>
   {/snippet}
 </Modal>
 <style>
