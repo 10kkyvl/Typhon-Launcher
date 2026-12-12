@@ -189,6 +189,8 @@ export const ui: Record<UiKey, Message> = {
   'ui.minimize': 'Minimize',
   'ui.maximize': 'Maximize',
   'ui.restore': 'Restore',
+  'ui.fullscreenEnter': 'Full screen',
+  'ui.fullscreenExit': 'Exit full screen',
   'ui.windowActionFailed': 'Could not change the window',
 
   'ui.installingUpdateTitle': 'Installing update',

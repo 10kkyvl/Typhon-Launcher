@@ -34,9 +34,21 @@ export async function initPlatform(): Promise<void> {
   }
 }
 
+export type WindowGrow = 'maximise' | 'fullscreen';
+
+/**
+ * What the caption's middle button does. On macOS it fills the screen, the green button's job there
+ * (a double-click on the caption still zooms); elsewhere it maximises.
+ */
+export const windowGrow: Readable<WindowGrow> = derived(platform, ($platform) => ($platform === 'darwin' ? 'fullscreen' : 'maximise'));
+
 const maximised = writable(false);
 
 export const windowMaximised: Readable<boolean> = { subscribe: maximised.subscribe };
+
+const fullscreen = writable(false);
+
+export const windowFullscreen: Readable<boolean> = { subscribe: fullscreen.subscribe };
 
 export function initWindowState(): () => void {
   if (!inWails) return () => {};
@@ -63,17 +75,14 @@ export function initWindowState(): () => void {
       [Common.WindowUnMaximise, Common.WindowRestore, Windows.WindowUnMaximise, Windows.WindowRestore, Mac.WindowUnMaximise],
       () => set(false),
     ),
-    ...listen(
-      [
-        Common.WindowFullscreen,
-        Common.WindowUnFullscreen,
-        Windows.WindowFullscreen,
-        Windows.WindowUnFullscreen,
-        Mac.WindowDidEnterFullScreen,
-        Mac.WindowDidExitFullScreen,
-      ],
-      refresh,
-    ),
+    ...listen([Common.WindowFullscreen, Windows.WindowFullscreen, Mac.WindowDidEnterFullScreen], () => {
+      fullscreen.set(true);
+      refresh();
+    }),
+    ...listen([Common.WindowUnFullscreen, Windows.WindowUnFullscreen, Mac.WindowDidExitFullScreen], () => {
+      fullscreen.set(false);
+      refresh();
+    }),
   ];
   refresh();
   return () => {

@@ -5,7 +5,9 @@ const SetMinSize = vi.fn(async (_width: number, _height: number) => {});
 const IsMaximised = vi.fn(async () => false);
 const IsFullscreen = vi.fn(async () => false);
 const GetScreen = vi.fn(async (): Promise<unknown> => ({}));
-vi.mock('@wailsio/runtime', () => ({ Window: { SetMinSize, IsMaximised, IsFullscreen, GetScreen } }));
+const ToggleFullscreen = vi.fn(async () => {});
+const ToggleMaximise = vi.fn(async () => {});
+vi.mock('@wailsio/runtime', () => ({ Window: { SetMinSize, IsMaximised, IsFullscreen, GetScreen, ToggleFullscreen, ToggleMaximise } }));
 
 async function service(inWails: boolean) {
   vi.resetModules();
@@ -17,6 +19,17 @@ beforeEach(() => {
   SetMinSize.mockClear();
   IsMaximised.mockClear();
   GetScreen.mockClear();
+});
+
+describe('window actions', () => {
+  it('fills the screen and leaves it through the window’s own toggle, not through maximise', async () => {
+    ToggleFullscreen.mockClear();
+    ToggleMaximise.mockClear();
+    const { windowAction } = await service(true);
+    await windowAction('toggleFullscreen');
+    expect(ToggleFullscreen).toHaveBeenCalledTimes(1);
+    expect(ToggleMaximise).not.toHaveBeenCalled();
+  });
 });
 
 describe('the window’s full size', () => {

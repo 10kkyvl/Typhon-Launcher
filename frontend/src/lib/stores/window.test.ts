@@ -194,6 +194,36 @@ describe('window maximised state', () => {
   });
 });
 
+describe('window fullscreen state', () => {
+  it.each([
+    ['mac:WindowDidEnterFullScreen', 'mac:WindowDidExitFullScreen'],
+    ['common:WindowFullscreen', 'common:WindowUnFullscreen'],
+    ['windows:WindowFullscreen', 'windows:WindowUnFullscreen'],
+  ])('follows %s and %s', async (entered, left) => {
+    const { store } = await load();
+    store.initWindowState();
+    expect(get(store.windowFullscreen)).toBe(false);
+    fire(entered);
+    expect(get(store.windowFullscreen)).toBe(true);
+    fire(left);
+    expect(get(store.windowFullscreen)).toBe(false);
+  });
+
+  it('gives the caption’s middle button to fullscreen on macOS and to maximise elsewhere', async () => {
+    for (const [platform, grow] of [['darwin', 'fullscreen'], ['windows', 'maximise'], ['linux', 'maximise'], ['browser', 'maximise']]) {
+      info = Promise.resolve(appInfoFor(platform));
+      const { store } = await load();
+      await store.initPlatform();
+      expect(get(store.windowGrow), platform).toBe(grow);
+    }
+  });
+
+  it('keeps maximise until the platform is known', async () => {
+    const { store } = await load();
+    expect(get(store.windowGrow)).toBe('maximise');
+  });
+});
+
 describe('window actions', () => {
   it('toggles maximise on a double-click of the caption but not of a caption button', async () => {
     const { store } = await load();

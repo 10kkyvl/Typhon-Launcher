@@ -2,12 +2,13 @@ import { Window } from '@wailsio/runtime';
 import { inWails } from './backend';
 import type { WorkArea } from '../utils/windowFloor';
 
-export type WindowAction = 'minimise' | 'toggleMaximise' | 'close';
+export type WindowAction = 'minimise' | 'toggleMaximise' | 'toggleFullscreen' | 'close';
 
 export async function windowAction(action: WindowAction): Promise<void> {
   if (!inWails) throw new Error('unavailable in browser');
   if (action === 'minimise') await Window.Minimise();
   else if (action === 'toggleMaximise') await Window.ToggleMaximise();
+  else if (action === 'toggleFullscreen') await Window.ToggleFullscreen();
   else await Window.Close();
 }
 

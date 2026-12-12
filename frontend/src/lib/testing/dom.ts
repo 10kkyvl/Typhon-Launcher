@@ -40,6 +40,7 @@ export function wailsRuntime() {
     Window: {
       Minimise: vi.fn(async () => {}),
       ToggleMaximise: vi.fn(async () => {}),
+      ToggleFullscreen: vi.fn(async () => {}),
       Close: vi.fn(async () => {}),
       IsMaximised: vi.fn(async () => false),
     },

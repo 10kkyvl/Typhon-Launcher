@@ -187,6 +187,8 @@ export const ui = {
   'ui.minimize': 'Свернуть',
   'ui.maximize': 'Развернуть',
   'ui.restore': 'Восстановить',
+  'ui.fullscreenEnter': 'Во весь экран',
+  'ui.fullscreenExit': 'Выйти из полноэкранного режима',
   'ui.windowActionFailed': 'Не удалось изменить окно',
 
   'ui.installingUpdateTitle': 'Установка обновления',

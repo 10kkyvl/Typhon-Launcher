@@ -1035,6 +1035,9 @@ func main() {
 			InvisibleTitleBarHeight: 55,
 			Backdrop:                application.MacBackdropTranslucent,
 			TitleBar:                application.MacTitleBarHiddenInset,
+			// Escape closes menus and dialogs in the page; AppKit would also take it
+			// as "leave fullscreen" whenever the page had nothing to close.
+			DisableEscapeExitsFullscreen: true,
 		},
 		URL: "/",
 	})

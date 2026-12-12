@@ -1,13 +1,17 @@
 import { Window } from '@wailsio/runtime';
 import { render } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import { openLayer } from '../layers';
+import type { AppInfo } from '../services/system';
+import { initPlatform } from '../stores/window';
 import { renderDom, user } from '../testing/dom';
 import TitleBar from './TitleBar.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
 vi.mock('../services/backend', () => ({ inWails: true }));
+let platform = 'windows';
+vi.mock('../services/system', () => ({ appInfo: vi.fn(async () => ({ platform }) as AppInfo) }));
 
 const actions = () => ({
   minimise: vi.mocked(Window.Minimise).mock.calls.length,
@@ -32,6 +36,11 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+afterEach(async () => {
+  platform = 'windows';
+  await initPlatform();
+});
+
 describe('TitleBar in a DOM', () => {
   it.each([
     ['minimise', { minimise: 1, toggleMaximise: 0, close: 0 }],
@@ -43,6 +52,17 @@ describe('TitleBar in a DOM', () => {
     await view.user.click(view[button]);
 
     expect(actions()).toEqual(expected);
+  });
+
+  it('on macOS the middle button fills the screen, as the green button does there', async () => {
+    platform = 'darwin';
+    await initPlatform();
+    const view = renderDom(TitleBar);
+
+    await view.user.click(view.getByRole('button', { name: msg('ui.fullscreenEnter') }));
+
+    expect(vi.mocked(Window.ToggleFullscreen)).toHaveBeenCalledTimes(1);
+    expect(actions()).toEqual({ minimise: 0, toggleMaximise: 0, close: 0 });
   });
 
   it('a double-click on the empty caption toggles maximise once', async () => {

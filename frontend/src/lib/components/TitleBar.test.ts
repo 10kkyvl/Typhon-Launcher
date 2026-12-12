@@ -11,7 +11,7 @@ vi.mock('@wailsio/runtime', () => ({
     Types: {
       Common: {},
       Windows: { WindowMaximise: 'windows:WindowMaximise', WindowRestore: 'windows:WindowRestore' },
-      Mac: {},
+      Mac: { WindowDidEnterFullScreen: 'mac:WindowDidEnterFullScreen', WindowDidExitFullScreen: 'mac:WindowDidExitFullScreen' },
     },
     On: vi.fn((name: string | undefined, cb: () => void) => {
       if (name) handlers.set(name, cb);
@@ -64,7 +64,12 @@ beforeEach(() => {
 });
 
 describe('TitleBar', () => {
-  it.each(['windows', 'linux', 'browser', 'darwin'])('draws the window buttons on %s', async (name) => {
+  it.each([
+    ['windows', 'ui.maximize'],
+    ['linux', 'ui.maximize'],
+    ['browser', 'ui.maximize'],
+    ['darwin', 'ui.fullscreenEnter'],
+  ] as const)('draws the window buttons on %s', async (name, middle) => {
     platform = name;
     const { html, msg } = await bar();
     const body = html();
@@ -73,7 +78,7 @@ describe('TitleBar', () => {
     expect(tags).toHaveLength(3);
     expect(tags.map((tag) => /aria-label="([^"]*)"/.exec(tag)?.[1])).toEqual([
       msg('ui.minimize'),
-      msg('ui.maximize'),
+      msg(middle),
       msg('common.close'),
     ]);
     for (const tag of tags) expect(tag).toMatch(/class="[^"]*\bno-drag\b/);
@@ -102,6 +107,23 @@ describe('TitleBar', () => {
     handlers.get('windows:WindowRestore')?.();
     expect(buttons(html())[1]).toContain('data-maximised="false"');
     expect(html()).toContain('lucide-square');
+  });
+
+  it('on macOS names the middle button by the way out while the window fills the screen', async () => {
+    platform = 'darwin';
+    const { html, msg } = await bar();
+    const windowed = buttons(html())[1];
+    expect(windowed).toContain('data-fullscreen="false"');
+    expect(html()).toContain('lucide-maximize-2');
+
+    handlers.get('mac:WindowDidEnterFullScreen')?.();
+    const full = buttons(html())[1];
+    expect(full).toContain('data-fullscreen="true"');
+    expect(full).toContain(`aria-label="${msg('ui.fullscreenExit')}"`);
+    expect(html()).toContain('lucide-minimize-2');
+
+    handlers.get('mac:WindowDidExitFullScreen')?.();
+    expect(buttons(html())[1]).toContain(`aria-label="${msg('ui.fullscreenEnter')}"`);
   });
 
   it('leaves room for the native traffic lights and draws no buttons in the native variant', async () => {

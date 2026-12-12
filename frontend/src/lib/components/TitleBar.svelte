@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Copy, Minus, Square, X } from '@lucide/svelte';
+  import { Copy, Maximize2, Minimize2, Minus, Square, X } from '@lucide/svelte';
   import { msg } from '../i18n';
-  import { captionDoubleClick, runWindowAction, windowControls, windowMaximised } from '../stores/window';
+  import { captionDoubleClick, runWindowAction, windowControls, windowFullscreen, windowGrow, windowMaximised } from '../stores/window';
 </script>
 
 <!-- The frameless window's caption: the band drags the window, double-click toggles maximise. It stays usable
@@ -15,16 +15,29 @@
       <button type="button" class="wb no-drag" tabindex="-1" aria-label={msg('ui.minimize')} onclick={() => runWindowAction('minimise')}>
         <Minus aria-hidden="true" />
       </button>
-      <button
-        type="button"
-        class="wb no-drag"
-        tabindex="-1"
-        aria-label={msg($windowMaximised ? 'ui.restore' : 'ui.maximize')}
-        data-maximised={$windowMaximised}
-        onclick={() => runWindowAction('toggleMaximise')}
-      >
-        {#if $windowMaximised}<Copy aria-hidden="true" />{:else}<Square aria-hidden="true" />{/if}
-      </button>
+      {#if $windowGrow === 'fullscreen'}
+        <button
+          type="button"
+          class="wb no-drag"
+          tabindex="-1"
+          aria-label={msg($windowFullscreen ? 'ui.fullscreenExit' : 'ui.fullscreenEnter')}
+          data-fullscreen={$windowFullscreen}
+          onclick={() => runWindowAction('toggleFullscreen')}
+        >
+          {#if $windowFullscreen}<Minimize2 aria-hidden="true" />{:else}<Maximize2 aria-hidden="true" />{/if}
+        </button>
+      {:else}
+        <button
+          type="button"
+          class="wb no-drag"
+          tabindex="-1"
+          aria-label={msg($windowMaximised ? 'ui.restore' : 'ui.maximize')}
+          data-maximised={$windowMaximised}
+          onclick={() => runWindowAction('toggleMaximise')}
+        >
+          {#if $windowMaximised}<Copy aria-hidden="true" />{:else}<Square aria-hidden="true" />{/if}
+        </button>
+      {/if}
       <button type="button" class="wb close no-drag" tabindex="-1" aria-label={msg('common.close')} onclick={() => runWindowAction('close')}>
         <X aria-hidden="true" />
       </button>
