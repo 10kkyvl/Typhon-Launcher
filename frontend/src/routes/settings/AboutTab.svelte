@@ -121,8 +121,8 @@
         hint={msg('settings.aboutHistoryHasNotes')}
         disabledReason={$releaseNotesHistory.length > 0 ? undefined : msg('settings.aboutHistoryEmpty')}
       >
-        {#snippet children({ hintId, disabled })}
-          <Button size="sm" aria-describedby={hintId} {disabled} onclick={() => (page.historyOpen = true)}>
+        {#snippet children({ detailIds, disabled, reason })}
+          <Button size="sm" aria-describedby={detailIds} {disabled} {reason} onclick={() => (page.historyOpen = true)}>
             <ScrollText size="1.5rem" strokeWidth={1.8} />
             {msg('settings.aboutHistoryButtonLabel')}
           </Button>

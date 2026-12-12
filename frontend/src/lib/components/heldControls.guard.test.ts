@@ -26,7 +26,6 @@ const PINNED: Record<string, Pin> = {
     count: 1,
     why: 'the status emoji picker inside `<fieldset disabled={locked}>`, which natively disables every button in it whatever the button says: holding it needs the fieldset lock replaced, and its switches, sliders and colour fields need the kit',
   },
-  'routes/settings/AboutTab.svelte': { count: 1, why: SETTINGS_ROW },
   'routes/settings/DownloadsTab.svelte': { count: 1, why: SETTINGS_ROW },
   'routes/settings/GeneralTab.svelte': { count: 2, why: SETTINGS_ROW },
   'routes/settings/LibraryCard.svelte': { count: 1, why: SETTINGS_ROW },

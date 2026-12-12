@@ -66,7 +66,7 @@ import { navigate } from '../../lib/stores/router';
 import { releaseNotes, rollbackInfo, selfUpdateChecking, selfUpdateStatus } from '../../lib/stores/selfupdate';
 import { toasts } from '../../lib/stores/toasts';
 import { user } from '../../lib/testing/dom';
-import { description } from '../../lib/testing/hints';
+import { description, tabbable } from '../../lib/testing/hints';
 import { bytesLabel } from '../../lib/utils/format';
 import about from './AboutTab.svelte?raw';
 import Settings from './Settings.svelte';
@@ -329,10 +329,10 @@ describe('the about tab: the launcher update rows', () => {
   it('keeps the update history shut until there are notes, and opens it once there are', async () => {
     open();
     const history = button(msg('settings.aboutHistoryButtonLabel'));
-    expect(history.disabled).toBe(true);
+    expect(history.getAttribute('aria-disabled')).toBe('true');
     expect(await said('settings.aboutHistoryLabel')).toBe(`${msg('settings.aboutHistoryEmpty')} ${msg('settings.aboutHistoryHasNotes')}`);
     releaseNotes.set({ currentVersion: '1.4.2', unseen: [], history: [{ version: '1.4.2', publishedAt: '2026-11-01', changes: [] }] });
-    await waitFor(() => expect(history.disabled).toBe(false));
+    await waitFor(() => expect(history.hasAttribute('aria-disabled')).toBe(false));
     expect(await said('settings.aboutHistoryLabel')).toBe(msg('settings.aboutHistoryHasNotes'));
     await user().click(history);
     expect(await screen.findByRole('dialog', { name: msg('settings.aboutHistoryLabel') })).toBeTruthy();
@@ -516,7 +516,7 @@ describe('the about tab: each control described by its row', () => {
     open();
     await screen.findByText('Terms of use');
     expect(description(button(msg('settings.aboutCheckButtonLabel')))).toBe(msg('settings.aboutInstalledVersion', { version: '1.4.2' }));
-    expect(description(button(msg('settings.aboutHistoryButtonLabel')))).toBe(`${msg('settings.aboutHistoryEmpty')} ${msg('settings.aboutHistoryHasNotes')}`);
+    expect(description(button(msg('settings.aboutHistoryButtonLabel')))).toBe(`${msg('settings.aboutHistoryHasNotes')} ${msg('settings.aboutHistoryEmpty')}`);
     expect(description(button(msg('settings.aboutLogsDownloadButton')))).toBe(msg('settings.aboutLogsSaveHint'));
     expect(description(button(msg('settings.aboutLogsSendButton')))).toBe(msg('settings.aboutLogsSendConfirmNote'));
     expect(description(button(msg('tickets.writeSupport')))).toBe(msg('tickets.settingsHint'));
@@ -593,8 +593,8 @@ describe('the about tab: markup', () => {
   });
 });
 
-// A button its own press puts to work keeps focus: busy, not disabled. A button that is off says why,
-// the reason first.
+// A button its own press puts to work keeps focus: busy, not disabled. A button that is off is held:
+// still reached by Tab, it says why once, after its row's hint, and a press does nothing.
 describe('the about tab: buttons at work and buttons that are off', () => {
   const atWork = (target: HTMLButtonElement) => [target.disabled, target.getAttribute('aria-busy'), document.activeElement === target];
 
@@ -648,13 +648,19 @@ describe('the about tab: buttons at work and buttons that are off', () => {
     expect(sendLogs).toHaveBeenCalledOnce();
   });
 
-  it('says why the update history is off, the reason first', async () => {
+  it('holds the update history while it is empty: reached by Tab, the reason said once, a press opens nothing', async () => {
     open();
     const history = button(msg('settings.aboutHistoryButtonLabel'));
-    expect(history.disabled).toBe(true);
-    expect(description(history)).toBe(`${msg('settings.aboutHistoryEmpty')} ${msg('settings.aboutHistoryHasNotes')}`);
+    expect(tabbable(history)).toBe(true);
+    expect(history.getAttribute('aria-disabled')).toBe('true');
+    expect(description(history)).toBe(`${msg('settings.aboutHistoryHasNotes')} ${msg('settings.aboutHistoryEmpty')}`);
+    await user().click(history);
+    history.focus();
+    await user().keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(history);
     releaseNotes.set({ currentVersion: '1.4.2', unseen: [], history: [{ version: '1.4.2', publishedAt: '2026-11-01', changes: [] }] });
-    await waitFor(() => expect(history.disabled).toBe(false));
+    await waitFor(() => expect(history.hasAttribute('aria-disabled')).toBe(false));
     expect(description(history)).toBe(msg('settings.aboutHistoryHasNotes'));
   });
 });
