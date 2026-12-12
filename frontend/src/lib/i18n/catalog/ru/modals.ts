@@ -435,6 +435,7 @@ export const modals = {
   'modals.legalAcceptPrivacyLink': 'Политика конфиденциальности',
   'modals.legalAcceptButton': 'Принимаю',
   'modals.legalAcceptSaving': 'Сохранение…',
+  'modals.legalAcceptWaitReason': 'Загружается актуальная редакция условий',
   'modals.legalAcceptVersionFailed': 'Не удалось получить версию условий. Проверьте, что приложение работает корректно, и повторите.',
   'modals.legalAcceptRetry': 'Повторить',
   'modals.legalAcceptSaveFailed': 'Не удалось сохранить принятие условий: нет доступа к папке настроек. Проверьте права и попробуйте ещё раз.',

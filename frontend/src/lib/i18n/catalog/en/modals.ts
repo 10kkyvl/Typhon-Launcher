@@ -437,6 +437,7 @@ export const modals: Record<ModalsKey, Message> = {
   'modals.legalAcceptPrivacyLink': 'Privacy Policy',
   'modals.legalAcceptButton': 'I Agree',
   'modals.legalAcceptSaving': 'Saving…',
+  'modals.legalAcceptWaitReason': 'The current edition of the terms is loading',
   'modals.legalAcceptVersionFailed': 'Could not get the terms version. Check that the app works correctly and try again.',
   'modals.legalAcceptRetry': 'Retry',
   'modals.legalAcceptSaveFailed': 'Could not save your acceptance: the settings folder is not writable. Check the permissions and try again.',
