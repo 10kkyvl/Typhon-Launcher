@@ -264,18 +264,27 @@ export function handleSessionLost() {
   onUnauthenticated(new AccountError('unauthenticated'));
 }
 
-export async function saveProfile(patch: ProfilePatch): Promise<boolean> {
-  if (get(savingProfile)) return false;
-  savingProfile.set(true);
+// A write to the signed-in user lands only for the account that sent it: an answer that arrives
+// after a sign-out or under another account is refused as a lost session, and only the sender's own
+// failure may sign the session out.
+async function writeUser(send: () => Promise<CurrentUser>): Promise<void> {
   const owner = get(currentUser)?.id;
   try {
-    const updated = await updateProfile(patch);
+    const updated = await send();
     if (get(currentUser)?.id !== owner) throw new AccountError('unauthenticated');
     currentUser.set(updated);
-    return true;
   } catch (err) {
     if (get(currentUser)?.id === owner) onUnauthenticated(err);
     throw err;
+  }
+}
+
+export async function saveProfile(patch: ProfilePatch): Promise<boolean> {
+  if (get(savingProfile)) return false;
+  savingProfile.set(true);
+  try {
+    await writeUser(() => updateProfile(patch));
+    return true;
   } finally {
     savingProfile.set(false);
   }
@@ -301,10 +310,7 @@ export async function saveAvatar(encoded: string, crop: CropRect): Promise<void>
   if (get(uploadingAvatar)) return;
   uploadingAvatar.set(true);
   try {
-    currentUser.set(await uploadAvatar(encoded, crop));
-  } catch (err) {
-    onUnauthenticated(err);
-    throw err;
+    await writeUser(() => uploadAvatar(encoded, crop));
   } finally {
     uploadingAvatar.set(false);
   }
@@ -314,10 +320,7 @@ export async function deleteAvatar(): Promise<void> {
   if (get(removingAvatar)) return;
   removingAvatar.set(true);
   try {
-    currentUser.set(await removeAvatar());
-  } catch (err) {
-    onUnauthenticated(err);
-    throw err;
+    await writeUser(() => removeAvatar());
   } finally {
     removingAvatar.set(false);
   }

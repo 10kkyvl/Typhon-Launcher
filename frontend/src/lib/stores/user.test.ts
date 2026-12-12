@@ -752,3 +752,74 @@ describe('profile customization session ownership', () => {
     expect(get(userStore.savingProfile)).toBe(false);
   });
 });
+
+describe('avatar session ownership', () => {
+  type Change = 'a sign-out' | 'another account signing in';
+  const CHANGES: Change[] = ['a sign-out', 'another account signing in'];
+  const second = makeUser({ id: 'u2', username: 'other' });
+  type Modules = Awaited<ReturnType<typeof loadModules>>;
+
+  async function inFlight(which: 'upload' | 'removal') {
+    const mods = await loadModules();
+    const { accountMock, userStore } = mods;
+    userStore.currentUser.set(makeUser({ avatarUrl: 'https://cdn/old.png' }));
+    userStore.authState.set('authenticated');
+    let answer!: { resolve: (user: ReturnType<typeof makeUser>) => void; reject: (err: unknown) => void };
+    const call = new Promise<ReturnType<typeof makeUser>>((resolve, reject) => (answer = { resolve, reject }));
+    if (which === 'upload') vi.mocked(accountMock.uploadAvatar).mockReturnValue(call as never);
+    else vi.mocked(accountMock.removeAvatar).mockReturnValue(call as never);
+    const pending = which === 'upload' ? userStore.saveAvatar('QUJD', { x: 0, y: 0, size: 240 }) : userStore.deleteAvatar();
+    return { ...mods, answer, pending };
+  }
+
+  function change(userStore: Modules['userStore'], how: Change) {
+    if (how === 'a sign-out') {
+      userStore.currentUser.set(null);
+      userStore.authState.set('unauthenticated');
+    } else {
+      userStore.currentUser.set(second);
+      userStore.authState.set('authenticated');
+    }
+  }
+
+  for (const which of ['upload', 'removal'] as const) {
+    const flag = which === 'upload' ? 'uploadingAvatar' : 'removingAvatar';
+    const call = which === 'upload' ? 'an upload' : 'a removal';
+
+    for (const how of CHANGES) {
+      it(`${call} answered after ${how} leaves the new session's user untouched`, async () => {
+        const { userStore, answer, pending } = await inFlight(which);
+        change(userStore, how);
+        const before = get(userStore.currentUser);
+
+        answer.resolve(makeUser({ avatarUrl: which === 'upload' ? 'https://cdn/new.webp' : '' }));
+
+        await expect(pending).rejects.toMatchObject({ code: 'unauthenticated' });
+        expect(get(userStore.currentUser)).toEqual(before);
+        expect(get(userStore[flag])).toBe(false);
+      });
+    }
+
+    it(`the old session's failed ${which} does not sign the new account out`, async () => {
+      const { accountMock, userStore, answer, pending } = await inFlight(which);
+      change(userStore, 'another account signing in');
+
+      answer.reject(new accountMock.AccountError('unauthenticated'));
+
+      await expect(pending).rejects.toMatchObject({ code: 'unauthenticated' });
+      expect(get(userStore.currentUser)).toEqual(second);
+      expect(get(userStore.authState)).toBe('authenticated');
+      expect(get(userStore[flag])).toBe(false);
+    });
+
+    it(`a failed ${which} that found the same account's session gone still signs it out`, async () => {
+      const { accountMock, userStore, answer, pending } = await inFlight(which);
+
+      answer.reject(new accountMock.AccountError('unauthenticated'));
+
+      await expect(pending).rejects.toMatchObject({ code: 'unauthenticated' });
+      expect(get(userStore.currentUser)).toBeNull();
+      expect(get(userStore.authState)).toBe('unauthenticated');
+    });
+  }
+});
