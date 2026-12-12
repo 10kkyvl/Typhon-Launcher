@@ -49,7 +49,7 @@ import { authState, currentUser } from '../../lib/stores/user';
 import type { CurrentUser } from '../../lib/services/account';
 import { user } from '../../lib/testing/dom';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
-import { description } from '../../lib/testing/hints';
+import { description, tabbable } from '../../lib/testing/hints';
 import Settings from './Settings.svelte';
 
 const MB = 1024 * 1024;
@@ -322,12 +322,21 @@ describe('the downloads tab: the schedule', () => {
 });
 
 describe('the downloads tab: cloud saves', () => {
-  it('is out of reach without an account, and says why in its description', () => {
+  it('is held without an account: reached by Tab, says why once after its hint, a press opens nothing', async () => {
     authState.set('unauthenticated');
-    open();
+    const keys = open();
     const cloud = screen.getByRole('switch', { name: msg('cloudsaves.settingsLabel') });
-    expect(cloud.hasAttribute('disabled')).toBe(true);
-    expect(description(cloud)).toBe(`${msg('cloudsaves.settingsNeedsAccount')} ${msg('cloudsaves.settingsSub')}`);
+    expect(tabbable(cloud)).toBe(true);
+    expect(cloud.getAttribute('aria-disabled')).toBe('true');
+    expect(description(cloud)).toBe(`${msg('cloudsaves.settingsSub')} ${msg('cloudsaves.settingsNeedsAccount')}`);
+
+    await keys.click(cloud);
+    cloud.focus();
+    await keys.keyboard(' ');
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(saveSettingsPatch).not.toHaveBeenCalled();
+    expect(cloud.getAttribute('aria-checked')).toBe('false');
   });
 
   it('stays in reach when on without an account, so it can be turned off, and says an account is needed', () => {
@@ -397,6 +406,57 @@ describe('the downloads tab: cloud saves', () => {
   });
 });
 
+// The switch hears what holds it, each sentence once: the cloud work while it runs, the row's reason
+// while the row is held, both when both hold.
+describe('the downloads tab: the cloud switch held by its work, its row, or both', () => {
+  const once = (text: string, part: string) => text.split(part).length - 1;
+
+  async function deleting() {
+    authState.set('authenticated');
+    settings.set({ ...SAVED, cloudSaves: true } as SettingsData);
+    let answer: () => void = () => {};
+    vi.mocked(cloudForget).mockImplementationOnce(() => new Promise<void>((resolve) => (answer = resolve)));
+    const keys = open();
+    const cloud = screen.getByRole('switch', { name: msg('cloudsaves.settingsLabel') });
+    await keys.click(cloud);
+    const dialog = await screen.findByRole('dialog', { name: msg('cloudsaves.disableTitle') });
+    await keys.click(within(dialog).getByRole('button', { name: msg('cloudsaves.disableDelete') }));
+    await vi.waitFor(() => expect(cloudForget).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(cloud.getAttribute('aria-disabled')).toBe('true'));
+    return { cloud, answer: () => answer() };
+  }
+
+  it('neither: the hint alone', () => {
+    authState.set('authenticated');
+    open();
+    const cloud = screen.getByRole('switch', { name: msg('cloudsaves.settingsLabel') });
+    expect([cloud.hasAttribute('aria-disabled'), description(cloud)]).toEqual([false, msg('cloudsaves.settingsSub')]);
+  });
+
+  it('the row only: the hint, then the reason once', () => {
+    authState.set('unauthenticated');
+    open();
+    const cloud = screen.getByRole('switch', { name: msg('cloudsaves.settingsLabel') });
+    expect(description(cloud)).toBe(`${msg('cloudsaves.settingsSub')} ${msg('cloudsaves.settingsNeedsAccount')}`);
+  });
+
+  it('the work only: the hint, then the work once', async () => {
+    const { cloud, answer } = await deleting();
+    expect(description(cloud)).toBe(`${msg('cloudsaves.settingsSub')} ${msg('cloudsaves.heldDeleting')}`);
+    answer();
+  });
+
+  it('both: the row reason and the work, each once', async () => {
+    const { cloud, answer } = await deleting();
+    authState.set('unauthenticated');
+    await vi.waitFor(() => expect(cloud.closest('.settings-row')?.getAttribute('data-disabled')).toBe('true'));
+    const said = description(cloud);
+    expect([once(said, msg('cloudsaves.settingsNeedsAccount')), once(said, msg('cloudsaves.heldDeleting')), once(said, msg('cloudsaves.settingsSub'))]).toEqual([1, 1, 1]);
+    expect([tabbable(cloud), cloud.getAttribute('aria-disabled')]).toEqual([true, 'true']);
+    answer();
+  });
+});
+
 describe('the downloads tab: a retry of the cloud deletion that fails again', () => {
   it('keeps the retry and focus on it', async () => {
     authState.set('authenticated');
@@ -428,18 +488,25 @@ describe('the downloads tab: a failed cloud deletion after signing out', () => {
     const dialog = await screen.findByRole('dialog', { name: msg('cloudsaves.disableTitle') });
     await keys.click(within(dialog).getByRole('button', { name: msg('cloudsaves.disableDelete') }));
     const retry = (await screen.findByRole('button', { name: msg('cloudsaves.retryForget') })) as HTMLButtonElement;
-    expect(retry.disabled).toBe(false);
+    expect(retry.hasAttribute('aria-disabled')).toBe(false);
 
     authState.set('unauthenticated');
 
-    await vi.waitFor(() => expect(retry.disabled).toBe(true));
-    expect(screen.getByRole('switch', { name: msg('cloudsaves.settingsLabel') }).hasAttribute('disabled')).toBe(true);
+    await vi.waitFor(() => expect(retry.getAttribute('aria-disabled')).toBe('true'));
+    expect(tabbable(retry)).toBe(true);
+    expect(description(retry)).toBe(msg('cloudsaves.settingsNeedsAccount'));
+    const cloud = screen.getByRole('switch', { name: msg('cloudsaves.settingsLabel') });
+    expect([tabbable(cloud), cloud.getAttribute('aria-disabled')]).toEqual([true, 'true']);
+    expect(description(cloud)).toBe(`${msg('cloudsaves.settingsSub')} ${msg('cloudsaves.retryForgetHint')} ${msg('cloudsaves.settingsNeedsAccount')}`);
     await keys.click(retry);
+    retry.focus();
+    await keys.keyboard('{Enter}');
     expect(cloudForget).toHaveBeenCalledTimes(1);
 
     authState.set('authenticated');
 
-    await vi.waitFor(() => expect(retry.disabled).toBe(false));
+    await vi.waitFor(() => expect(retry.hasAttribute('aria-disabled')).toBe(false));
+    expect(retry.disabled).toBe(false);
   });
 });
 

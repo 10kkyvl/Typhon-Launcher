@@ -244,12 +244,14 @@ export function usesIn(path: string, text: string, name: string): Use[] {
  * A control inside a SettingsRow's snippet, at any depth, takes the ids the row hands it
  * (`{#snippet children({ labelId, hintId })}`): the row draws its label and hint with them. True when
  * the snippet that holds the use takes `key`, and `by` is the name it took it under. For `hintId` the
- * row's `detailIds` count too: the same hint without the reason, for a control that says it itself.
+ * row's `detailIds` count too: the same hint without the reason, for a control that says it itself;
+ * so does a choice between the two (`{cond ? hintId : detailIds}`).
  */
 export function fromSettingsRow(snippet: RowSnippet | null, key: 'labelId' | 'hintId', by: string): boolean {
-  const keys = key === 'hintId' ? ['hintId', 'detailIds'] : [key];
-  return keys.some((name) => {
-    const local = snippet?.bound[name];
-    return local !== undefined && by === `{${local}}`;
-  });
+  const names = (key === 'hintId' ? ['hintId', 'detailIds'] : [key]).map((name) => snippet?.bound[name]).filter((local) => local !== undefined);
+  const inner = /^\{([\s\S]*)\}$/.exec(by)?.[1].trim();
+  if (inner === undefined) return false;
+  if (names.includes(inner)) return true;
+  const choice = key === 'hintId' ? /^[^?:]+\?\s*([\w$.]+)\s*:\s*([\w$.]+)$/.exec(inner) : null;
+  return !!choice && names.includes(choice[1]) && names.includes(choice[2]);
 }

@@ -277,21 +277,23 @@
           disabledReason={cloudOff ? msg('cloudsaves.settingsNeedsAccount') : undefined}
           note={!accountReady && !cloudOff ? msg('cloudsaves.settingsNeedsAccount') : forgetLeft ? msg('cloudsaves.retryForgetHint') : undefined}
         >
-          {#snippet children({ labelId, hintId, disabled })}
+          <!-- The work that runs, while it runs, is what the switch says itself; the row's reason, if it is
+               held too, is then heard through the whole hint line. -->
+          {#snippet children({ labelId, hintId, detailIds, disabled, reason })}
             <Toggle
               id="{fieldId}-cloud"
               checked={current?.cloudSaves ?? false}
               labelledby={labelId}
-              describedby={hintId}
+              describedby={cloudHeld && reason ? hintId : detailIds}
               disabled={disabled || cloudHeld !== ''}
-              reason={cloudHeld}
+              reason={cloudHeld || reason}
               onchange={page.changeCloudSaves}
             />
           {/snippet}
-          {#snippet below({ disabled })}
+          {#snippet below({ disabled, reason })}
             {#if accountReady && cloudLine}<p class="cloud-line">{cloudLine}</p>{/if}
             {#if forgetLeft}
-              <Button size="sm" variant="danger" {disabled} busy={retrying || page.cloudBusy} onclick={retryForget}>{msg('cloudsaves.retryForget')}</Button>
+              <Button size="sm" variant="danger" {disabled} {reason} busy={retrying || page.cloudBusy} onclick={retryForget}>{msg('cloudsaves.retryForget')}</Button>
             {/if}
           {/snippet}
         </SettingsRow>
