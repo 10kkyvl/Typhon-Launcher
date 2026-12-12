@@ -112,8 +112,8 @@ export function createCatalogPageData() {
   // A game put away goes from the list where it stands. The loaded pages keep it: they are the server's
   // frozen sequence, which the next page continues, and asking for them again would drop the reader to
   // the top. The shelf never shows such a game; the list does when the catalog is told not to hide them.
-  // Hidden is the game itself, as the server leaves it out of a new first page; `isDismissed` is wider
-  // (an edition is marked with its base game) and only marks a card.
+  // Hidden and marked is the game itself, as the server leaves it out of a new first page: an edition
+  // carries its base game among its aliases, and is neither hidden nor marked with it.
   const putAwayIds = $derived(new Set(preferences.notInterested));
   const putAway = (game: CatalogGame) => putAwayIds.has(game.id) || Boolean(game.serverId && putAwayIds.has(game.serverId));
   const shownDiscovery = $derived(discovery.filter((item) => !putAway(item.game)));
@@ -293,10 +293,6 @@ export function createCatalogPageData() {
 
   function saving(id: string) {
     return pending.has(id);
-  }
-
-  function isDismissed(game: CatalogGame) {
-    return [game.id, game.serverId, ...(game.aliasIds ?? [])].some((id) => id && putAwayIds.has(id));
   }
 
   // No page is asked for again: the choice is saved, and the list and the shelf show it from the
@@ -530,7 +526,7 @@ export function createCatalogPageData() {
     firstFresh,
     refreshPicks,
     saving,
-    isDismissed,
+    isDismissed: putAway,
     dismiss,
     onSearch,
     onSort,

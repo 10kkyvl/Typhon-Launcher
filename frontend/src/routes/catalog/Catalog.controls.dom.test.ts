@@ -285,6 +285,28 @@ describe('Catalog: a game put away, at the edges', () => {
     expect(screen.getByText(msg('games.catalogShownOf', { shown: 2, total: 2 }))).toBeTruthy();
   });
 
+  // The mark follows the hide: the game itself, by its id or its server id. An edition carries its base
+  // game among its aliases, and a Return on it would restore nothing of its own.
+  for (const view of ['list', 'grid'] as const) {
+    it(`${view}: marks as put away the game itself, by its id or its server id, and not an edition of a game put away`, async () => {
+      catalogView.set(view);
+      putAway(['c-witcher', 's-hades'], false);
+      vi.mocked(queryCatalogGames).mockResolvedValue(page([
+        { id: 'c-witcher', title: 'Witcher 3' },
+        { id: 'c-witcher-goty', title: 'Witcher 3 GOTY', aliasIds: ['c-witcher'] },
+        { id: 'c-hades', serverId: 's-hades', title: 'Hades' },
+      ]));
+      renderDom(Catalog);
+
+      const names = [msg('games.recommendationRestore'), msg('games.recommendationNotInterested')];
+      const choices = await screen.findAllByRole('button', { name: (name) => names.includes(name) });
+      // The name of the put-away choice on each game, in the order of the games.
+      expect(choices.map((button) => button.getAttribute('aria-label'))).toEqual([
+        msg('games.recommendationRestore'), msg('games.recommendationNotInterested'), msg('games.recommendationRestore'),
+      ]);
+    });
+  }
+
   it('offers the undo again when it could not be saved', async () => {
     catalogView.set('list');
     vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
