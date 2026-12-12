@@ -16,6 +16,11 @@
 
   let stuck = $state(false);
 
+  // Until the saved choices are read, a change would be written over them: each control is held, stays
+  // reachable and says why.
+  const held = $derived(!data.ready);
+  const why = msg('games.catalogLoadingLabel');
+
   function watchStuck(dock: HTMLElement) {
     const chipsRow = dock.nextElementSibling;
     if (!chipsRow || typeof IntersectionObserver === 'undefined' || typeof ResizeObserver === 'undefined') return;
@@ -47,10 +52,10 @@
     <div class="search-wrap">
       <SearchInput bind:value={data.search} label={msg('games.catalogSearchPlaceholder')} placeholder={msg('games.catalogSearchPlaceholder')} loading={data.pages.loading && !data.pages.appending} oninput={data.onSearch} />
     </div>
-    <fieldset class="controls" disabled={!data.ready}>
-      <Select value={data.platform} width="20rem" label={msg('games.catalogPlatform')} onchange={data.onPlatform}
+    <div class="controls">
+      <Select value={data.platform} width="20rem" label={msg('games.catalogPlatform')} disabled={held} reason={why} onchange={data.onPlatform}
         options={[{id:'',label:msg('games.catalogAllPlatforms')}, ...data.pages.platforms.map((p) => ({id:p.label,label:p.label}))]} />
-      <Select value={data.kind} width="13rem" label={msg('games.catalogKind')} onchange={data.onKind}
+      <Select value={data.kind} width="13rem" label={msg('games.catalogKind')} disabled={held} reason={why} onchange={data.onKind}
         options={[{id:'',label:msg('games.catalogGames')},{id:'all',label:msg('games.catalogAllContent')},{id:'dlc',label:'DLC'},{id:'demo',label:msg('games.catalogDemos')},{id:'soundtrack',label:msg('games.catalogSoundtracks')},{id:'Bundle',label:msg('games.catalogBundles')},{id:'Edition',label:msg('games.catalogEditions')}]} />
       <DropdownMenu
         items={(['auto', 'for-you', 'popular', 'rating', 'year', 'title'] as Sort[]).map((id) => ({
@@ -61,7 +66,7 @@
         onselect={(id) => data.onSort(id as Sort)}
       >
         {#snippet trigger({ props })}
-          <Chip {...props}>
+          <Chip {...props} disabled={held} reason={why}>
             <ArrowDownUp size="1.4rem" strokeWidth={1.8} />
             {data.sortLabels[(data.effectiveSort || 'popular') as Sort]}
             <ChevronDown size="1.4rem" strokeWidth={1.8} />
@@ -71,6 +76,8 @@
       <SegmentedControl
         label={msg('games.viewLabel')}
         bind:value={$catalogView}
+        disabled={held}
+        reason={why}
         options={[
           { id: 'grid', label: msg('games.viewGrid') },
           { id: 'list', label: msg('games.viewList') },
@@ -84,29 +91,31 @@
           {/if}
         {/snippet}
       </SegmentedControl>
-    </fieldset>
+    </div>
   </div>
 </div>
-<fieldset class="chips" disabled={!data.ready}>
+<div class="chips">
   {#each data.chips as label (label)}
-    <Chip variant="outline" selected={(label === data.allGenres ? '' : label) === data.genre} onclick={() => data.onGenre(label)}>
+    <Chip variant="outline" selected={(label === data.allGenres ? '' : label) === data.genre} disabled={held} reason={why} onclick={() => data.onGenre(label)}>
       {label === data.allGenres ? label : genreLabel(label)}
     </Chip>
   {/each}
   <span class="chips-sep" aria-hidden="true"></span>
-  <Chip variant="outline" selected={data.hideLibrary} onclick={data.onHideLibrary}>{msg('games.catalogHideLibrary')}</Chip>
-  <Chip variant="outline" selected={data.hideNotInterested} onclick={data.onHideNotInterested}>{msg('games.catalogHideDismissed')}</Chip>
+  <Chip variant="outline" selected={data.hideLibrary} disabled={held} reason={why} onclick={data.onHideLibrary}>{msg('games.catalogHideLibrary')}</Chip>
+  <Chip variant="outline" selected={data.hideNotInterested} disabled={held} reason={why} onclick={data.onHideNotInterested}>{msg('games.catalogHideDismissed')}</Chip>
   {#if data.compatRelevant}
     <Chip
       variant="outline"
       selected={data.compatOnly}
+      disabled={held}
+      reason={why}
       hint={msg('games.compatFilterHint')}
       onclick={data.onCompatOnly}
     >
       {msg('games.compatFilterLabel')}
     </Chip>
   {/if}
-</fieldset>
+</div>
 
 <style>
   .toolbar-dock {
@@ -166,8 +175,6 @@
 
   .controls {
     gap: var(--space-2);
-    padding: 0;
-    border: 0;
   }
 
   .chips {

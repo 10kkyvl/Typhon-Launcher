@@ -10,7 +10,7 @@ import { resetHistory } from '../../lib/stores/router';
 import { dismissToast, toasts } from '../../lib/stores/toasts';
 import { catalogView } from '../../lib/stores/ui';
 import { renderDom } from '../../lib/testing/dom';
-import { tabbable } from '../../lib/testing/hints';
+import { description, tabbable } from '../../lib/testing/hints';
 import Catalog from './Catalog.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).wailsRuntime());
@@ -99,6 +99,53 @@ describe('Catalog: loading', () => {
     renderDom(Catalog);
 
     expect((await screen.findByText(msg('games.catalogLoadingLabel'))).closest('.spinner[role="status"]')).not.toBeNull();
+  });
+});
+
+describe('Catalog: the toolbar while the catalog loads', () => {
+  it('holds every filter, the sorting and the view: each stays reachable, says why, and a press does nothing; then lets them go', async () => {
+    let read!: (preferences: ReturnType<typeof defaultPreferences>) => void;
+    vi.mocked(getRecommendationPreferences).mockReturnValue(new Promise((resolve) => (read = resolve)));
+    vi.mocked(queryCatalogGames).mockReturnValue(new Promise(() => {}));
+    const { user } = renderDom(Catalog);
+    const why = msg('games.catalogLoadingLabel');
+    const group = await screen.findByRole('radiogroup', { name: msg('games.viewLabel') });
+    const held = [...document.querySelectorAll<HTMLButtonElement>('.controls button, .chips button')];
+    const radios = within(group).getAllByRole('radio');
+    const others = held.filter((button) => !radios.includes(button));
+    expect(others.map((button) => button.textContent?.trim() || button.getAttribute('aria-label'))).toEqual(expect.arrayContaining([
+      msg('games.filterAll'), msg('games.catalogHideLibrary'), msg('games.catalogHideDismissed'),
+    ]));
+    expect(others.length).toBeGreaterThanOrEqual(6);
+
+    for (const button of held) {
+      expect(button.matches(':disabled')).toBe(false);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+    }
+    for (const button of others) {
+      expect(tabbable(button)).toBe(true);
+      expect(description(button)).toBe(why);
+    }
+    expect(description(group)).toBe(why);
+    expect(tabbable(within(group).getByRole('radio', { checked: true }))).toBe(true);
+
+    const pressed = (button: HTMLElement) => button.getAttribute('aria-pressed');
+    const before = others.map(pressed);
+    for (const button of [...others, ...radios]) {
+      button.focus();
+      await user.keyboard('{Enter}');
+      await user.click(button);
+      await user.keyboard('{Escape}');
+    }
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(others.map(pressed)).toEqual(before);
+    expect(get(catalogView)).toBe('grid');
+
+    read(defaultPreferences());
+
+    await vi.waitFor(() => expect(held.filter((button) => button.hasAttribute('aria-disabled'))).toEqual([]));
+    expect(held.every((button) => button.isConnected && description(button) === '')).toBe(true);
   });
 });
 
