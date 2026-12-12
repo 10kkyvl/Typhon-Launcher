@@ -95,10 +95,10 @@
   disabledReason={libraryPath ? undefined : msg('settings.generalLibraryMoveEmptySub')}
   below={job || failure ? progress : undefined}
 >
-  {#snippet children({ hintId, disabled })}
+  {#snippet children({ detailIds, disabled, reason })}
     <!-- Busy from the press while the move starts, and while any library move runs, also one that was
          running when the tab opened: one move at a time, and the button keeps focus all along. -->
-    <Button size="sm" aria-describedby={hintId} {disabled} busy={starting || !!job} onclick={start}>
+    <Button size="sm" aria-describedby={detailIds} {disabled} {reason} busy={starting || !!job} onclick={start}>
       <FolderInput size="1.5rem" strokeWidth={1.8} />
       {starting ? msg('settings.generalLibraryMoveStartingEllipsis') : msg('settings.generalLibraryMoveButtonLabel')}
     </Button>

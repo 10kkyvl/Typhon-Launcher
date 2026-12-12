@@ -34,7 +34,7 @@ import { moves } from '../../lib/stores/relocate';
 import { settings } from '../../lib/stores/settings';
 import { toasts } from '../../lib/stores/toasts';
 import { renderDom } from '../../lib/testing/dom';
-import { description } from '../../lib/testing/hints';
+import { description, tabbable } from '../../lib/testing/hints';
 import LibraryCard from './LibraryCard.svelte';
 import LibraryFoldersRow from './LibraryFoldersRow.svelte';
 import LibraryLocationRow from './LibraryLocationRow.svelte';
@@ -170,12 +170,18 @@ describe('the library card: the import row', () => {
 });
 
 describe('the library move row', () => {
-  it('is off without a library', () => {
+  it('is held without a library: reached by Tab, says why once, a press picks no folder', async () => {
     settings.set({ libraryPath: '' } as unknown as SettingsData);
-    renderDom(LibraryLocationRow, {});
+    const { user } = renderDom(LibraryLocationRow, {});
     const move = screen.getByRole('button', { name: msg('settings.generalLibraryMoveButtonLabel') }) as HTMLButtonElement;
-    expect(move.disabled).toBe(true);
+    expect([tabbable(move), move.getAttribute('aria-disabled')]).toEqual([true, 'true']);
     expect(description(move)).toBe(msg('settings.generalLibraryMoveEmptySub'));
+    await user.click(move);
+    move.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(selectMoveTargetFolder).not.toHaveBeenCalled();
+    expect(moveLibrary).not.toHaveBeenCalled();
   });
 
   it('marks Move with an icon a screen reader does not read', () => {
