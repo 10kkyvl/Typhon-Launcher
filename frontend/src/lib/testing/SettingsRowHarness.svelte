@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '../components/Button.svelte';
   import IntegerInput from '../components/IntegerInput.svelte';
   import Select from '../components/Select.svelte';
   import SettingsRow from '../components/SettingsRow.svelte';
@@ -7,7 +8,7 @@
 
   // Every base control a settings row holds, each wired through the ids the row hands it, and `many`
   // more rows to count ids over.
-  let { many = 0, reason }: { many?: number; reason?: string } = $props();
+  let { many = 0, reason, onpress = () => {} }: { many?: number; reason?: string; onpress?: () => void } = $props();
 
   const OPTIONS = [
     { id: 'ru', label: 'Русский' },
@@ -65,6 +66,15 @@
   {#snippet below({ labelId })}
     <button type="button" aria-labelledby={labelId}>Папка записей</button>
     <a href="#why">Почему недоступно</a>
+  {/snippet}
+</SettingsRow>
+
+<!-- A held row whose controls say the reason themselves: described by the hint and the note, the reason
+     their own. -->
+<SettingsRow label="Синхронизация" hint="Прогресс в облаке" note="Последняя попытка не удалась" disabledReason={reason}>
+  {#snippet children({ labelId, detailIds, disabled, reason: why })}
+    <Toggle labelledby={labelId} describedby={detailIds} {disabled} reason={why} onchange={onpress} />
+    <Button size="sm" aria-describedby={detailIds} {disabled} reason={why} onclick={onpress}>Синхронизировать</Button>
   {/snippet}
 </SettingsRow>
 

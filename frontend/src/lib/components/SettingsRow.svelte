@@ -1,10 +1,17 @@
 <script lang="ts" module>
-  /** What a row hands its control: the ids that name and describe it, and whether it is disabled. */
+  /** What a row hands its control: the ids that name and describe it, and whether and why it is held. */
   export interface SettingsRowIds {
     labelId: string;
-    /** Absent when the row has no hint, note or reason. */
+    /** The whole line under the label, the reason first. Absent when the row has no hint, note or reason. */
     hintId: string | undefined;
+    /**
+     * The hint and the note without the reason, absent when neither: the description of a control
+     * given `reason`, which says the reason itself, so that it is heard once.
+     */
+    detailIds: string | undefined;
     disabled: boolean;
+    /** `disabledReason`, '' while there is none: a control that takes `reason` stays one element as it flips. */
+    reason: string;
   }
 </script>
 
@@ -22,7 +29,10 @@
    * why the setting cannot be changed now: it leads the hint, and the snippets get `disabled`. Passing
    * it to every base control in `children` is the contract (`{disabled}`; SettingsRow.callers.test.ts
    * holds every caller to it): the control stays in the accessibility tree, its state or value still
-   * read, only out of reach. The row makes nothing inert. `below` is the caller's: it gets `disabled`
+   * read. A control that takes `reason` (Button, Toggle, Select...) is given the row's too and is
+   * described by `detailIds`: it stays in the Tab order, refuses every press and says the reason once,
+   * after the hint. One that cannot say a reason is natively disabled and described by `hintId`, the
+   * reason first. The row makes nothing inert. `below` is the caller's: it gets `disabled`
    * too and may keep a link that says why or how to fix it.
    *
    * Settings mounts well over a hundred of these: a row is one box, its words and its control. A row
@@ -54,10 +64,14 @@
 
   const uid = $props.id();
   const labelId = `${uid}-label`;
+  const hintTextId = `${uid}-hint-text`;
+  const noteId = `${uid}-note`;
   const ids = $derived<SettingsRowIds>({
     labelId,
     hintId: hint || note || disabledReason ? `${uid}-hint` : undefined,
+    detailIds: [hint ? hintTextId : '', note ? noteId : ''].filter(Boolean).join(' ') || undefined,
     disabled: !!disabledReason,
+    reason: disabledReason ?? '',
   });
 </script>
 
@@ -70,7 +84,7 @@
     {/if}
     {#if ids.hintId}
       <!-- Spaces between the parts: read as one description, they must not run together. -->
-      <p class="hint" id={ids.hintId}>{#if disabledReason}<span class="reason">{disabledReason}</span>{' '}{/if}{#if hint}<span>{hint}</span>{' '}{/if}{#if note}<span class="note">{note}</span>{/if}</p>
+      <p class="hint" id={ids.hintId}>{#if disabledReason}<span class="reason">{disabledReason}</span>{' '}{/if}{#if hint}<span id={hintTextId}>{hint}</span>{' '}{/if}{#if note}<span class="note" id={noteId}>{note}</span>{/if}</p>
     {/if}
   </div>
   {#if children}

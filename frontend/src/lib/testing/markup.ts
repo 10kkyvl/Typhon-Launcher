@@ -210,7 +210,7 @@ export function attributeValues(text: string, name: string): string[] {
  *  `ids: SettingsRowIds`) gives each as `ids.<name>`. */
 export function destructured(params: string): Record<string, string> {
   const whole = /^\s*([\w$]+)\s*(?::[\s\S]*)?$/.exec(params)?.[1];
-  if (whole) return Object.fromEntries(['labelId', 'hintId', 'disabled'].map((name) => [name, `${whole}.${name}`]));
+  if (whole) return Object.fromEntries(['labelId', 'hintId', 'detailIds', 'disabled', 'reason'].map((name) => [name, `${whole}.${name}`]));
   const pattern = /^\s*\{([^{}]*)\}/.exec(params)?.[1];
   const bound: Record<string, string> = {};
   for (const entry of pattern?.split(',') ?? []) {
@@ -243,9 +243,13 @@ export function usesIn(path: string, text: string, name: string): Use[] {
 /**
  * A control inside a SettingsRow's snippet, at any depth, takes the ids the row hands it
  * (`{#snippet children({ labelId, hintId })}`): the row draws its label and hint with them. True when
- * the snippet that holds the use takes `key`, and `by` is the name it took it under.
+ * the snippet that holds the use takes `key`, and `by` is the name it took it under. For `hintId` the
+ * row's `detailIds` count too: the same hint without the reason, for a control that says it itself.
  */
 export function fromSettingsRow(snippet: RowSnippet | null, key: 'labelId' | 'hintId', by: string): boolean {
-  const local = snippet?.bound[key];
-  return local !== undefined && by === `{${local}}`;
+  const keys = key === 'hintId' ? ['hintId', 'detailIds'] : [key];
+  return keys.some((name) => {
+    const local = snippet?.bound[name];
+    return local !== undefined && by === `{${local}}`;
+  });
 }

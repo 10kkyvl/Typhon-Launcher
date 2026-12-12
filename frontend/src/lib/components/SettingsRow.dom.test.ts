@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderDom } from '../testing/dom';
+import { description, tabbable } from '../testing/hints';
 import SettingsRowHarness from '../testing/SettingsRowHarness.svelte';
 import SettingsRow from './SettingsRow.svelte';
 
@@ -35,6 +36,36 @@ describe('SettingsRow', () => {
     const overlay = getByRole('switch', { name: 'Оверлей', description: /Недоступно в портативной версии/ });
     expect(overlay).toHaveProperty('disabled', true);
     expect(overlay.closest('.settings-row')?.getAttribute('data-disabled')).toBe('true');
+  });
+
+  // A control that says a reason itself is held the kit's way: reachable, aria-disabled, and its reason
+  // heard once, after the hint and the note the row hands it without the reason.
+  it('hands its reason to a control that says it: in the Tab order, held, the reason heard once', async () => {
+    const why = 'Нужен вход в аккаунт';
+    const onpress = vi.fn();
+    const { getByRole, user } = renderDom(SettingsRowHarness, { reason: why, onpress });
+    const held = [getByRole('switch', { name: 'Синхронизация' }), getByRole('button', { name: 'Синхронизировать' })];
+    for (const control of held) {
+      expect(tabbable(control)).toBe(true);
+      expect(control.getAttribute('aria-disabled')).toBe('true');
+      expect(description(control)).toBe(`Прогресс в облаке Последняя попытка не удалась ${why}`);
+      await user.click(control);
+      control.focus();
+      await user.keyboard('{Enter}');
+      await user.keyboard(' ');
+    }
+    expect(onpress).not.toHaveBeenCalled();
+    expect(held[0].closest('.settings-row')?.querySelector('.hint')?.textContent).toBe(`${why} Прогресс в облаке Последняя попытка не удалась`);
+  });
+
+  it('hands no reason while the row is not held: the same controls act and say the hint and the note', async () => {
+    const onpress = vi.fn();
+    const { getByRole, user } = renderDom(SettingsRowHarness, { onpress });
+    const button = getByRole('button', { name: 'Синхронизировать' });
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    expect(description(button)).toBe('Прогресс в облаке Последняя попытка не удалась');
+    await user.click(button);
+    expect(onpress).toHaveBeenCalledOnce();
   });
 
   it('leaves an enabled row and its control enabled', () => {
