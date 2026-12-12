@@ -9,10 +9,13 @@
   import { gameArt } from '../stores/metadata';
   import { installedGames, runningGames } from '../stores/library';
 
-  let { title, items, loading = false, emptyText, onrefresh, ondismiss, onplay }: {
+  let { title, items, loading = false, saving, emptyText, onrefresh, ondismiss, onplay }: {
     title: string;
     items: Recommendation[];
+    /** The shelf asks for its picks: Refresh and every pick's Not interested are busy. */
     loading?: boolean;
+    /** The choice about this pick waits on its answer: its own Not interested is busy, no other. */
+    saving?: (item: Recommendation) => boolean;
     emptyText: string;
     onrefresh?: () => void;
     ondismiss: (item: Recommendation) => void;
@@ -40,7 +43,7 @@
               id: 'dismiss',
               label: msg('games.recommendationNotInterested'),
               icon: ThumbsDown,
-              busy: loading,
+              busy: loading || Boolean(saving?.(item)),
               onclick: () => ondismiss(item),
             }]}
             onplay={item.libraryId && onplay ? () => onplay?.(item.libraryId!) : undefined}>

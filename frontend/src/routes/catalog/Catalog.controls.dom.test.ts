@@ -10,7 +10,7 @@ import { resetHistory } from '../../lib/stores/router';
 import { dismissToast, toasts } from '../../lib/stores/toasts';
 import { catalogView } from '../../lib/stores/ui';
 import { renderDom } from '../../lib/testing/dom';
-import { description, tabbable } from '../../lib/testing/hints';
+import { tabbable } from '../../lib/testing/hints';
 import Catalog from './Catalog.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).wailsRuntime());
@@ -225,6 +225,46 @@ describe('Catalog: a game put away', () => {
     await vi.waitFor(() => expect(rowTitles()).toEqual(['Celeste', 'Hades']));
     await vi.waitFor(() => expect(document.activeElement?.closest('.list-entry')?.textContent).toContain('Hades'));
   });
+
+  // Celeste, then Hades while Celeste's choice is still saved; the saved choices answer one, then both.
+  async function twoInARow() {
+    catalogView.set('list');
+    vi.mocked(queryCatalogGames).mockResolvedValue(page([...games, { id: 'c-inside', title: 'Inside' }]));
+    let answer!: () => void;
+    vi.mocked(setNotInterested).mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve))).mockResolvedValue(undefined);
+    const { user } = renderDom(Catalog);
+    const [celeste, hades] = await notInterestedButtons();
+    celeste.focus();
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(celeste.getAttribute('aria-busy')).toBe('true'));
+    hades.focus();
+    await user.keyboard('{Enter}');
+    putAway(['c-celeste', 'c-hades']);
+    vi.mocked(getRecommendationPreferences).mockResolvedValueOnce({ ...defaultPreferences(), hideNotInterested: true, notInterested: ['c-celeste'] });
+    return { answer };
+  }
+
+  it('hands the focus on from a game put away behind another by the list as it stands when its turn comes', async () => {
+    const { answer } = await twoInARow();
+
+    answer();
+
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Tunic', 'Inside']));
+    await vi.waitFor(() => expect(document.activeElement?.closest('.list-entry')?.textContent).toBeTruthy());
+    expect(document.activeElement?.closest('.list-entry')?.textContent).toContain('Tunic');
+  });
+
+  it('leaves the focus where the player moved it while the choice waited its turn', async () => {
+    const { answer } = await twoInARow();
+    const search = screen.getByRole('textbox', { name: msg('games.catalogSearchPlaceholder') });
+    search.focus();
+
+    answer();
+
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Tunic', 'Inside']));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(search);
+  });
 });
 
 describe('Catalog: a game put away, at the edges', () => {
@@ -355,27 +395,62 @@ describe('Catalog: a game put away, at the edges', () => {
 });
 
 describe('Catalog: while a choice about a game is saved', () => {
-  it('holds every "not interested", says why, and saves nothing more', async () => {
-    catalogView.set('list');
+  const idle = (button: HTMLElement) => !button.hasAttribute('aria-busy') && !button.hasAttribute('aria-disabled') && tabbable(button);
+
+  for (const view of ['list', 'grid'] as const) {
+    it(`${view}: only that game's control is busy; another game's press waits its turn and is saved after it`, async () => {
+      catalogView.set(view);
+      vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
+      let answer!: () => void;
+      vi.mocked(setNotInterested).mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve))).mockResolvedValue(undefined);
+      const { user } = renderDom(Catalog);
+      const [celeste, hades, tunic] = await notInterestedButtons();
+
+      await user.click(celeste);
+
+      await vi.waitFor(() => expect(celeste.getAttribute('aria-busy')).toBe('true'));
+      expect(idle(hades)).toBe(true);
+      expect(idle(tunic)).toBe(true);
+      celeste.focus();
+      await user.keyboard('{Enter}');
+      await user.click(hades);
+      await vi.waitFor(() => expect(hades.getAttribute('aria-busy')).toBe('true'));
+      expect(idle(tunic)).toBe(true);
+      expect(setNotInterested).toHaveBeenCalledTimes(1);
+
+      putAway(['c-celeste', 'c-hades']);
+      answer();
+
+      await vi.waitFor(() => expect(vi.mocked(setNotInterested).mock.calls).toEqual([['c-celeste', true], ['c-hades', true]]));
+      await vi.waitFor(() => expect(screen.queryAllByText('Hades')).toHaveLength(0));
+      expect(screen.queryAllByText('Celeste')).toHaveLength(0);
+      expect(screen.queryAllByText('Tunic').length).toBeGreaterThan(0);
+      await vi.waitFor(async () => expect(idle((await notInterestedButtons())[0])).toBe(true));
+    });
+  }
+
+  it("on the shelf: only that pick's control is busy, the other picks and the list stay usable", async () => {
+    // A profile of its own: the shelf's answers stay cached by profile from one test to the next.
+    const forYou = { ...emptyProfile(), defaultSort: 'for-you' as const, confidence: 0.9 };
+    vi.mocked(getRecommendationProfile).mockResolvedValue(forYou);
+    const picks = ['A', 'B', 'C'].map((name) => pick(`p-${name}`, `Pick ${name}`));
+    vi.mocked(getDiscovery).mockResolvedValue({ items: picks, fallback: false, profile: forYou });
     vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
     vi.mocked(setNotInterested).mockReturnValueOnce(new Promise<void>(() => {}));
     const { user } = renderDom(Catalog);
-    const [first] = await notInterestedButtons();
-    await user.click(first);
+    await vi.waitFor(() => expect(shelfTitles()).toEqual(['Pick A', 'Pick B', 'Pick C']));
+    const shelf = document.querySelector('.recommendations') as HTMLElement;
+    const onShelf = () => within(shelf).getAllByRole('button', { name: msg('games.recommendationNotInterested') });
+    await vi.waitFor(() => expect(onShelf().every(idle)).toBe(true));
 
-    const held = await notInterestedButtons();
-    expect(held).toHaveLength(3);
-    for (const button of held) {
-      expect(tabbable(button)).toBe(true);
-      expect(button.getAttribute('aria-disabled')).toBe('true');
-      expect(description(button)).toBe(msg('modals.actionRunning'));
-    }
-    for (const button of held) {
-      button.focus();
-      await user.keyboard('{Enter}');
-      await user.click(button);
-    }
-    expect(setNotInterested).toHaveBeenCalledTimes(1);
+    await user.click(onShelf()[1]);
+
+    await vi.waitFor(() => expect(onShelf()[1].getAttribute('aria-busy')).toBe('true'));
+    expect(idle(onShelf()[0])).toBe(true);
+    expect(idle(onShelf()[2])).toBe(true);
+    const inList = (await notInterestedButtons()).filter((button) => !shelf.contains(button));
+    expect(inList).toHaveLength(3);
+    expect(inList.every(idle)).toBe(true);
   });
 });
 

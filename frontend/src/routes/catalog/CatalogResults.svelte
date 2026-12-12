@@ -74,7 +74,7 @@
       icon: dismissed ? Undo2 : ThumbsDown,
       active: dismissed,
       pinned: dismissed,
-      busy: data.preferenceBusy,
+      busy: data.saving(game.id),
       onclick: () => void data.dismiss(game, !dismissed),
     };
     if (!libId) return [dismissAction];
@@ -186,7 +186,7 @@
       </button>
       <span class="list-action" class:pinned={data.isDismissed(game)}>
         <IconButton label={data.isDismissed(game) ? msg('games.recommendationRestore') : msg('games.recommendationNotInterested')}
-          lit={data.isDismissed(game)} disabled={data.preferenceBusy} reason={data.preferenceBusy ? msg('modals.actionRunning') : ''} onclick={() => void data.dismiss(game, !data.isDismissed(game))}>
+          lit={data.isDismissed(game)} busy={data.saving(game.id)} onclick={() => void data.dismiss(game, !data.isDismissed(game))}>
           {#if data.isDismissed(game)}<Undo2 size="1.4rem" />{:else}<ThumbsDown size="1.4rem" />{/if}
         </IconButton>
       </span></div>

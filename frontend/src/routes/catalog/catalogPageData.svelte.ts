@@ -1,5 +1,6 @@
 import { onDestroy, onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
+import { SvelteMap } from 'svelte/reactivity';
 import { Events } from '@wailsio/runtime';
 import { catalogWithoutDiscovery } from '../../lib/catalog/display';
 import { nextGenre } from '../../lib/catalog/filters';
@@ -98,7 +99,11 @@ export function createCatalogPageData() {
 
   const personalizationFallback = $derived(pages.catalogFallback || (discoveryFallback && !discoveryStale));
   let undoOffer: { id: string; toast: number } | undefined;
+  // A write of the filters and the sorting; a choice about one game is `saving` that game.
   let preferenceBusy = $state(false);
+  // The games whose choice waits on Go, by id, from the press: their control shows busy, the others stay
+  // usable, and their writes queue behind it.
+  const pending = new SvelteMap<string, number>();
   let ready = $state(false);
   let reloadToken = 0;
   let favoriteSeq = 0;
@@ -285,6 +290,10 @@ export function createCatalogPageData() {
     return applyPreferences();
   }
 
+  function saving(id: string) {
+    return pending.has(id);
+  }
+
   function isDismissed(game: CatalogGame) {
     return [game.id, game.serverId, ...(game.aliasIds ?? [])].some((id) => id && putAwayIds.has(id));
   }
@@ -294,10 +303,11 @@ export function createCatalogPageData() {
   // by a toast, which is in reach wherever the list is scrolled to; `undo` is that offer taken.
   function dismiss(game: CatalogGame, on = true, undo = false) {
     const land = focusHandOff();
-    const place = displayedItems.findIndex((item) => item.id === game.id);
-    const pick = on && shownDiscovery.some((item) => item.game.id === game.id);
+    pending.set(game.id, (pending.get(game.id) ?? 0) + 1);
     return preferenceWrites(async () => {
-      preferenceBusy = true;
+      // Read when its turn comes: a write queued ahead of it may have taken games off the list or the shelf.
+      const place = displayedItems.findIndex((item) => item.id === game.id);
+      const pick = on && shownDiscovery.some((item) => item.game.id === game.id);
       try {
         await setNotInterested(game.id, on);
         preferences = await getRecommendationPreferences();
@@ -313,7 +323,11 @@ export function createCatalogPageData() {
         toast(msg('games.recommendationError'), 'danger');
         // The toast went when its undo was pressed: the undo that failed is offered again.
         if (undo && undoOffer?.id === game.id) offerUndo(game);
-      } finally { preferenceBusy = false; }
+      } finally {
+        const left = (pending.get(game.id) ?? 1) - 1;
+        if (left > 0) pending.set(game.id, left);
+        else pending.delete(game.id);
+      }
     });
   }
 
@@ -507,6 +521,7 @@ export function createCatalogPageData() {
     retryNextPage,
     firstFresh,
     refreshPicks,
+    saving,
     isDismissed,
     dismiss,
     onSearch,

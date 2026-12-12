@@ -41,7 +41,7 @@
   <CatalogNotes {data} />
   {#if data.discoveryVisible}
     <RecommendationShelf title={msg('games.discoveryTitle')} items={data.discovery} loading={data.discoveryLoading || data.preferenceBusy}
-      emptyText={msg('games.recommendationEmpty')} onrefresh={data.refreshPicks} ondismiss={(item) => void data.dismiss(item.game)} />
+      saving={(item) => data.saving(item.game.id)} emptyText={msg('games.recommendationEmpty')} onrefresh={data.refreshPicks} ondismiss={(item) => void data.dismiss(item.game)} />
   {/if}
 
   <CatalogResults {data} {viewSwitched} {endViewSwitch} />
