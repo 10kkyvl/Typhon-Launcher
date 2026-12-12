@@ -16,6 +16,16 @@
   );
 </script>
 
+{#snippet content(row: (typeof rows)[number])}
+  <span class="icon"><Gamepad2 size="1.7rem" strokeWidth={1.8} /></span>
+  <span class="text">
+    <span class="title">{row.entry.game.title}</span>
+    <span class="sub">{msg('social.playedFor', { value: playtime(row.entry.seconds) })}</span>
+    {#if row.entry.game.archived}<span class="sub">{msg('diskusage.leftLibrary')}</span>{/if}
+  </span>
+  <span class="when">{dayLabel(row.date)}</span>
+{/snippet}
+
 {#if rows.length > 0}
   <Card title={msg('social.recentActivityTitle')}>
     {#snippet action()}
@@ -24,14 +34,12 @@
     <ul class="list">
       {#each rows as row (`${row.date}:${row.entry.game.id}`)}
         <li>
-          <button class="row" type="button" disabled={row.entry.game.archived} onclick={() => navigate('game', { id: row.entry.game.id })}>
-            <span class="icon"><Gamepad2 size="1.7rem" strokeWidth={1.8} /></span>
-            <span class="text">
-              <span class="title">{row.entry.game.title}</span>
-              <span class="sub">{msg('social.playedFor', { value: playtime(row.entry.seconds) })}</span>
-            </span>
-            <span class="when">{dayLabel(row.date)}</span>
-          </button>
+          <!-- A game gone from the library has no page: its row is no control, and says so. -->
+          {#if row.entry.game.archived}
+            <div class="row">{@render content(row)}</div>
+          {:else}
+            <button class="row" type="button" onclick={() => navigate('game', { id: row.entry.game.id })}>{@render content(row)}</button>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -63,11 +71,14 @@
     color: inherit;
     font: inherit;
     text-align: left;
+  }
+
+  button.row {
     cursor: pointer;
     transition: background var(--dur) var(--ease);
   }
 
-  .row:hover {
+  button.row:hover {
     background: var(--hover);
   }
 

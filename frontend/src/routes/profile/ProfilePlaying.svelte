@@ -9,31 +9,39 @@
     title,
     art,
     hidden = false,
-    disabled = false,
+    archived = false,
     onopen,
   }: {
     title: string;
     art: string;
     hidden?: boolean;
-    disabled?: boolean;
+    // Gone from the library: the game has no page to open.
+    archived?: boolean;
     onopen: () => void;
   } = $props();
 </script>
 
-<section class="playing" aria-label={msg('social.nowPlayingTitle')}>
-  <button class="open" type="button" {disabled} onclick={onopen}>
-    <span class="cover">
-      <Artwork src={art} alt="" label={title} ratio="16 / 9" radius="var(--radius-md)" />
-    </span>
-    <span class="text">
-      <span class="eyebrow">{msg('social.nowPlayingTitle')}</span>
-      <span class="title">{title}</span>
-      <StatusBadge kind="success" label={msg('social.playing')} plain />
-    </span>
-    {#if !disabled}
+{#snippet content()}
+  <span class="cover">
+    <Artwork src={art} alt="" label={title} ratio="16 / 9" radius="var(--radius-md)" />
+  </span>
+  <span class="text">
+    <span class="eyebrow">{msg('social.nowPlayingTitle')}</span>
+    <span class="title">{title}</span>
+    <StatusBadge kind="success" label={msg('social.playing')} plain />
+    {#if archived}<span class="eyebrow">{msg('diskusage.leftLibrary')}</span>{/if}
+  </span>
+{/snippet}
+
+<section class="playing" class:still={archived} aria-label={msg('social.nowPlayingTitle')}>
+  {#if archived}
+    <div class="open">{@render content()}</div>
+  {:else}
+    <button class="open" type="button" onclick={onopen}>
+      {@render content()}
       <span class="go"><ChevronRight size="2rem" strokeWidth={1.8} /></span>
-    {/if}
-  </button>
+    </button>
+  {/if}
   {#if hidden}
     <span class="flag"><HiddenBadge text={msg('social.hiddenGenericHint')} /></span>
   {/if}
@@ -50,7 +58,7 @@
     transition: border-color var(--dur) var(--ease);
   }
 
-  .playing:hover,
+  .playing:not(.still):hover,
   .playing:focus-within {
     border-color: var(--border-strong);
   }
@@ -66,10 +74,6 @@
     text-align: left;
   }
 
-  .open:disabled {
-    cursor: default;
-  }
-
   .cover {
     display: block;
     flex-shrink: 0;
@@ -82,7 +86,7 @@
     transition: transform var(--dur-slow) var(--ease);
   }
 
-  .open:hover:not(:disabled) .cover :global(img) {
+  button.open:hover .cover :global(img) {
     transform: scale(1.04);
   }
 

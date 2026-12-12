@@ -113,7 +113,7 @@ describe('Profile: the bodies of the page’s own blocks', () => {
     expect(blockCard(msg('profile.blockAbout'))?.querySelector('.bio')?.textContent).toBe('Hello there');
   });
 
-  it('opening the game being played goes to that game; an archived one cannot be opened', async () => {
+  it('opening the game being played goes to that game; one gone from the library is no control and says why', async () => {
     signIn();
     const { user } = renderDom(Profile);
     const playing = await screen.findByRole('region', { name: msg('social.nowPlayingTitle') });
@@ -123,7 +123,32 @@ describe('Profile: the bodies of the page’s own blocks', () => {
     expect(get(route)).toMatchObject({ name: 'game', params: { id: 'g1' } });
     profileSnapshot.set({ ...SNAPSHOT, running: [ref('g1', 'Hades', { archived: true })] });
     await tick();
-    expect((within(playing).getByRole('button') as HTMLButtonElement).disabled).toBe(true);
+    expect(within(playing).queryByRole('button')).toBeNull();
+    expect(playing.querySelector('[disabled]')).toBeNull();
+    expect(within(playing).getByText('Hades')).toBeTruthy();
+    expect(within(playing).getByText(msg('diskusage.leftLibrary'))).toBeTruthy();
+  });
+
+  it('an activity row opens its game; a row of a game gone from the library is no control and says why', async () => {
+    signIn();
+    profileSnapshot.set({
+      ...SNAPSHOT,
+      activity: [{ date: '2026-11-20', entries: [{ game: ref('g2', 'Celeste'), seconds: 3600 }, { game: ref('g4', 'Limbo', { archived: true }), seconds: 600 }] }],
+    });
+    const { user } = renderDom(Profile);
+    const card = await vi.waitFor(() => blockCard(msg('social.recentActivityTitle')) as HTMLElement);
+    const rows = [...card.querySelectorAll('li')];
+    expect(rows).toHaveLength(2);
+
+    const gone = rows[1] as HTMLElement;
+    expect(within(gone).queryByRole('button')).toBeNull();
+    expect(gone.querySelector('[disabled]')).toBeNull();
+    expect(within(gone).getByText('Limbo')).toBeTruthy();
+    expect(within(gone).getByText(msg('diskusage.leftLibrary'))).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).queryByText(msg('diskusage.leftLibrary'))).toBeNull();
+
+    await user.click(within(rows[0] as HTMLElement).getByRole('button'));
+    expect(get(route)).toMatchObject({ name: 'game', params: { id: 'g2' } });
   });
 
   it('a block hidden from others carries the badge: the page works the hidden types out, the body shows them', async () => {

@@ -38,7 +38,7 @@
     title={playingNow.title}
     art={coverOf(playingNow, art)}
     hidden={hiddenTypes.has('playing')}
-    disabled={playingNow.archived}
+    archived={playingNow.archived}
     onopen={() => navigate('game', { id: playingNow.id })}
   />
 {:else if type === 'recent'}
