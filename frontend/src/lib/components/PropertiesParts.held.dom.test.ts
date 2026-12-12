@@ -218,3 +218,14 @@ describe('PropertiesCompat: a switch with nothing to wrap, while a write or the 
     expect(toggle.disabled).toBe(true);
   });
 });
+
+describe('PropertiesCompat: the wrapper’s progress', () => {
+  it('with the amount unknown, the bar says what runs and claims no number', () => {
+    const text = msg('modals.compatExtractingUnknown');
+    renderDom(PropertiesCompat, compat({ busy: true, view: { text, fraction: null } }));
+    const bar = screen.getByRole('progressbar', { name: msg('modals.compatTitle') });
+    expect(bar.getAttribute('aria-busy')).toBe('true');
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar.getAttribute('aria-valuetext')).toBe(text);
+  });
+});

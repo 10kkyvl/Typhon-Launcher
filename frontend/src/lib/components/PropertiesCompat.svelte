@@ -149,7 +149,7 @@
     {/if}
     {#if view}
       <p class="hint">{view.text}</p>
-      <ProgressBar value={view.fraction ?? 0} max={1} indeterminate={view.fraction === null} label={msg('modals.compatTitle')} valueText={view.text} />
+      <ProgressBar value={view.fraction ?? 0} max={1} indeterminate={view.fraction === null} label={msg('modals.compatTitle')} valueText={view.text} pendingText={view.text} />
     {/if}
     {#if running}
       <p class="hint">{msg('modals.compatRunning')}</p>

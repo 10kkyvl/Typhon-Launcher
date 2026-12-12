@@ -240,6 +240,7 @@
           height={3}
           label={lead.name}
           valueText={valueText(lead)}
+          pendingText={lead.status}
         />
       </span>
     {/if}

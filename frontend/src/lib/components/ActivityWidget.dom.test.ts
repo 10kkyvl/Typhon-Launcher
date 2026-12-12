@@ -11,7 +11,7 @@ import type { LibraryGame } from '../services/library';
 import type { MoveJob } from '../services/relocate';
 import type { VerifyState } from '../services/updates';
 import { downloads } from '../stores/downloads';
-import { installations } from '../stores/install';
+import { installations, installStatusLabels } from '../stores/install';
 import { activeTheme } from '../stores/theme';
 import { libraryGames, runningGames, sessionStarts } from '../stores/library';
 import { moves } from '../stores/relocate';
@@ -192,6 +192,19 @@ describe('ActivityWidget: one download', () => {
     expect(screen.getByRole('progressbar', { name: 'Hades' }).getAttribute('aria-valuetext')).toBe(
       msg('ui.activityPausedValue', { status: paused, percent: 42 }),
     );
+  });
+});
+
+describe('ActivityWidget: an amount not known', () => {
+  it('says the item’s state in the bar, on the line too, and claims no number', () => {
+    installations.set([install({ status: 'verifying', progress: 0.3 })]);
+    const { head } = mount();
+    const state = installStatusLabels('verifying');
+    expect(head()?.textContent?.replace(/\s+/g, ' ').trim()).toBe(`Celeste ${state}`);
+    const bar = screen.getByRole('progressbar', { name: 'Celeste' });
+    expect(bar.getAttribute('aria-busy')).toBe('true');
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar.getAttribute('aria-valuetext')).toBe(state);
   });
 });
 
