@@ -8,6 +8,7 @@ vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).
 import { msg } from '../../lib/i18n';
 import { dismissToast, queuedToasts, toasts } from '../../lib/stores/toasts';
 import { renderDom } from '../../lib/testing/dom';
+import { description, tabbable } from '../../lib/testing/hints';
 import { endUpdateShow, updateShow } from '../../lib/stores/updateShow';
 import Showcase from './Showcase.svelte';
 import { RETRY_MS } from './ShowcaseNotices.svelte';
@@ -142,6 +143,24 @@ describe('the component showcase', () => {
 
 // The show covers the window while it runs (lib/components/UpdateShow.svelte, mounted by the app, not
 // here): each play has to end on its own, and the motion-off play gives the setting back.
+// The kit's held rows show the contract they teach (SettingsRow.svelte): a switch that can say why is
+// reached by Tab, held, and hears the hint, then the row's reason once.
+describe("the showcase's held settings rows", () => {
+  it('hold their switches the way the rows of the settings do', async () => {
+    const { user } = renderDom(Showcase);
+    for (const [id, hint, reason] of [
+      ['kit-row-disabled', 'A panel over the running game', 'Not available in the portable build'],
+      ['kit-row-disabled-link', 'Saves a video of the game', 'The recorder is not installed'],
+    ]) {
+      const toggle = within(screen.getByTestId(id)).getByRole('switch');
+      expect([tabbable(toggle), toggle.getAttribute('aria-disabled'), description(toggle)], id).toEqual([true, 'true', `${hint} ${reason}`]);
+      const checked = toggle.getAttribute('aria-checked');
+      await user.click(toggle);
+      expect(toggle.getAttribute('aria-checked'), id).toBe(checked);
+    }
+  });
+});
+
 describe('the launcher update plays of the showcase', () => {
   afterEach(() => {
     endUpdateShow();

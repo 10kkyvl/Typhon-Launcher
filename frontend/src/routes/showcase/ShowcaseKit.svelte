@@ -244,13 +244,13 @@
         {/snippet}
       </SettingsRow>
       <SettingsRow label="In-game overlay" hint="A panel over the running game" disabledReason="Not available in the portable build" testid="kit-row-disabled">
-        {#snippet children({ labelId, hintId, disabled })}
-          <Toggle checked={false} labelledby={labelId} describedby={hintId} {disabled} onchange={() => {}} />
+        {#snippet children({ labelId, detailIds, disabled, reason })}
+          <Toggle checked={false} labelledby={labelId} describedby={detailIds} {disabled} {reason} onchange={() => {}} />
         {/snippet}
       </SettingsRow>
       <SettingsRow label="Record gameplay" hint="Saves a video of the game" disabledReason="The recorder is not installed" testid="kit-row-disabled-link">
-        {#snippet children({ labelId, hintId, disabled })}
-          <Toggle checked labelledby={labelId} describedby={hintId} {disabled} onchange={() => {}} />
+        {#snippet children({ labelId, detailIds, disabled, reason })}
+          <Toggle checked labelledby={labelId} describedby={detailIds} {disabled} {reason} onchange={() => {}} />
         {/snippet}
         {#snippet below()}
           <TextLink tone="muted" onclick={() => (why = !why)}>How to install the recorder</TextLink>
