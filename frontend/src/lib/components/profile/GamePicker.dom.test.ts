@@ -7,6 +7,7 @@ import { igdbIdsOf } from '../../services/profile';
 import { locale, msg } from '../../i18n';
 import { calls, resetBindings } from '../../testing/fakeBinding';
 import { renderDom, user } from '../../testing/dom';
+import { description, hintOnFocus } from '../../testing/hints';
 import { libraryGame } from './blocksTesting';
 import GamePicker from './GamePicker.svelte';
 
@@ -29,9 +30,9 @@ const GAMES = [
 ];
 const IDS = { 'canon-a': '1', 'canon-b': '2', 'canon-c': '3' };
 
-function mount(props: { chosen?: number[]; disabled?: boolean } = {}) {
+function mount(props: { chosen?: number[]; disabled?: boolean; reason?: string } = {}) {
   const onpick = vi.fn();
-  const rendered = renderDom(GamePicker, { chosen: props.chosen ?? [], disabled: props.disabled, onpick });
+  const rendered = renderDom(GamePicker, { chosen: props.chosen ?? [], disabled: props.disabled, reason: props.reason, onpick });
   return { ...rendered, onpick };
 }
 
@@ -154,6 +155,35 @@ describe('the game picker', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Hades' }));
     expect(onpick).not.toHaveBeenCalled();
+  });
+
+  it('held with a reason, every row stays reachable and says why, after its own note, and none is picked', async () => {
+    const REASON = 'Wait until the message is sent';
+    const { user, onpick } = mount({ chosen: [2], disabled: true, reason: REASON });
+    const hades = await screen.findByRole('button', { name: /Hades/ });
+    const elden = screen.getByRole('button', { name: 'Elden Ring' });
+
+    expect(elden.getAttribute('aria-disabled')).toBe('true');
+    expect(description(elden)).toBe(REASON);
+    expect(description(hades)).toBe(`${msg('profile.pickerTaken')} ${REASON}`);
+
+    elden.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    await user.click(elden);
+    expect(onpick).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(elden);
+  });
+
+  it('held with a reason, shows it as a row’s hint on keyboard focus', async () => {
+    mount({ disabled: true, reason: 'Wait until the message is sent' });
+    expect(await hintOnFocus(await screen.findByRole('button', { name: 'Elden Ring' }))).toBe('Wait until the message is sent');
+  });
+
+  it('with an empty reason, a held row says only its own note', async () => {
+    mount({ chosen: [2], disabled: true, reason: '' });
+    expect(description(await screen.findByRole('button', { name: /Hades/ }))).toBe(msg('profile.pickerTaken'));
+    expect(description(screen.getByRole('button', { name: 'Elden Ring' }))).toBe('');
   });
 
   it('says it is loading while the catalog ids are on their way', async () => {

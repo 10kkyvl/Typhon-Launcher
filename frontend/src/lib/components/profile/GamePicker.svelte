@@ -4,6 +4,7 @@
   import Notice from '../Notice.svelte';
   import SearchInput from '../SearchInput.svelte';
   import Spinner from '../Spinner.svelte';
+  import Tooltip from '../Tooltip.svelte';
   import { msg } from '../../i18n';
   import { libraryErrorText } from '../../library/errors';
   import { refOfLibrary } from '../../profile/layoutView';
@@ -17,11 +18,18 @@
   let {
     chosen,
     disabled = false,
+    reason,
     onpick,
     returnFocus,
   }: {
     chosen: number[];
     disabled?: boolean;
+    /**
+     * Why it is disabled, as on Button: while disabled with a reason every row says it (after its own
+     * note) and shows it as its hint. Rows are held either way: focusable, aria-disabled, picking
+     * nothing. Pass '' while there is none.
+     */
+    reason?: string;
     onpick: (pick: { igdbId: number; game: GameRef }) => void;
     /**
      * Where focus goes when a pick the caller answers by taking the picker away dropped it (the support
@@ -138,7 +146,7 @@
         {@const taken = igdbId > 0 && chosen.includes(igdbId)}
         {@const held = disabled || igdbId === 0 || taken}
         {@const noteId = `${uid}-${game.id}-note`}
-        <li>
+        {#snippet row()}
           <button
             class="row"
             type="button"
@@ -154,6 +162,13 @@
               <span class="note" id={noteId}>{msg('profile.pickerNoCatalog')}</span>
             {/if}
           </button>
+        {/snippet}
+        <li>
+          {#if reason !== undefined}
+            <Tooltip text={disabled ? reason : ''}>{@render row()}</Tooltip>
+          {:else}
+            {@render row()}
+          {/if}
         </li>
       {/each}
     </ul>
