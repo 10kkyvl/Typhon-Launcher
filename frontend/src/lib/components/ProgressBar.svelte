@@ -22,6 +22,7 @@
     label,
     labelledby,
     valueText,
+    pendingText,
     stretch = false,
     decorative = false,
     active = false,
@@ -36,6 +37,11 @@
     labelledby?: string;
     /** The value in words, when a percentage of the range is not how the page says it. */
     valueText?: string;
+    /**
+     * The words while the amount is unknown (`indeterminate`): what the bar waits on ("Preparing the
+     * logs"). `valueText` is not said then, since it may still hold the last number.
+     */
+    pendingText?: string;
     /** Takes the free room of the row it sits in. */
     stretch?: boolean;
     /**
@@ -83,7 +89,7 @@
     aria-valuemin={0}
     aria-valuemax={max}
     aria-valuenow={indeterminate ? undefined : exposed}
-    aria-valuetext={indeterminate ? undefined : valueText}
+    aria-valuetext={indeterminate ? pendingText : valueText}
     aria-busy={indeterminate ? 'true' : undefined}
     style:height="{height / 10}rem"
   >

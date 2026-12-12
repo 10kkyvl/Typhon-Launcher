@@ -62,6 +62,23 @@ describe('ProgressBar in a DOM', () => {
     expect(bar.querySelector('.fill')?.classList.contains('indeterminate')).toBe(true);
   });
 
+  it('with the amount unknown it says the caller’s words for what it waits on', async () => {
+    const { getByRole, rerender } = renderDom(ProgressBar, { value: 0, indeterminate: true, label: 'Logs', valueText: '40%', pendingText: 'Preparing the logs' });
+    const bar = getByRole('progressbar', { name: 'Logs' });
+    expect(bar.getAttribute('aria-valuetext')).toBe('Preparing the logs');
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+
+    await rerender({ value: 40, indeterminate: false, label: 'Logs', valueText: '40%', pendingText: 'Preparing the logs' });
+    expect(bar.getAttribute('aria-valuetext')).toBe('40%');
+  });
+
+  // A caller's valueText may still hold the last number (a source's "Fetching, 0%"), so with the
+  // amount unknown it is not said: only words given for that state are.
+  it('with the amount unknown it does not say the words for a known value', () => {
+    const { getByRole } = renderDom(ProgressBar, { value: 0, indeterminate: true, label: 'Source', valueText: 'Fetching, 0%' });
+    expect(getByRole('progressbar', { name: 'Source' }).hasAttribute('aria-valuetext')).toBe(false);
+  });
+
   it('says its state through a named tone, accent by default', () => {
     const plain = renderDom(ProgressBar, { value: 10, label: 'Plain' });
     expect(plain.getByRole('progressbar', { name: 'Plain' }).dataset.tone).toBe('accent');
