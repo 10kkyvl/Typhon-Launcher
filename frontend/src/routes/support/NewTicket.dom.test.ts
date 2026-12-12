@@ -228,10 +228,12 @@ describe('NewTicket: attaching logs', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: msg('tickets.logsConfirmButton') }));
     await vi.waitFor(() => expect(createTicket).toHaveBeenCalled());
 
-    // A stage of unknown length is said beside the bar: ProgressBar claims no value while indeterminate.
+    // A stage of unknown length is said by the bar as well as beside it; the bar claims no number.
     emitUpload({ state: 'preparing' });
     const bar = await screen.findByRole('progressbar', { name: msg('settings.aboutLogsLabel') });
     expect(bar.getAttribute('aria-busy')).toBe('true');
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar.getAttribute('aria-valuetext')).toBe(msg('settings.aboutLogsPreparingEllipsis'));
     expect(screen.getByText(msg('settings.aboutLogsPreparingEllipsis'))).toBeTruthy();
     emitUpload({ state: 'sending', sentBytes: 256, totalBytes: 1024 });
     await vi.waitFor(() => expect(bar.getAttribute('aria-valuetext')).toBe(msg('settings.aboutLogsSendingProgress', { percent: 25 })));

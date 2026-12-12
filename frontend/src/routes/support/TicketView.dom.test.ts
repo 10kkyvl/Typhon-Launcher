@@ -207,9 +207,13 @@ describe('TicketView: a reply', () => {
     await user.keyboard('{Control>}{Enter}{/Control}');
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: msg('tickets.logsConfirmButton') }));
     await vi.waitFor(() => expect(replyTicket).toHaveBeenCalledWith(7, 'Still closes.', true));
-    emitUpload({ state: 'sending', sentBytes: 768, totalBytes: 1024 });
+    // A stage of unknown length is said by the bar as well as beside it.
+    emitUpload({ state: 'preparing' });
     const bar = await screen.findByRole('progressbar', { name: msg('settings.aboutLogsLabel') });
-    expect(bar.getAttribute('aria-valuetext')).toBe(msg('settings.aboutLogsSendingProgress', { percent: 75 }));
+    expect(bar.getAttribute('aria-busy')).toBe('true');
+    expect(bar.getAttribute('aria-valuetext')).toBe(msg('settings.aboutLogsPreparingEllipsis'));
+    emitUpload({ state: 'sending', sentBytes: 768, totalBytes: 1024 });
+    await vi.waitFor(() => expect(bar.getAttribute('aria-valuetext')).toBe(msg('settings.aboutLogsSendingProgress', { percent: 75 })));
     sent.resolve(message(4, 'user', 'Still closes.', '2026-11-02T09:00:00Z'));
     await vi.waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
   });

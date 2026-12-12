@@ -431,6 +431,7 @@
           height={5}
           label={msg('settings.aboutLogsLabel')}
           valueText={stage}
+          pendingText={stage}
         />
       </div>
     {/if}
