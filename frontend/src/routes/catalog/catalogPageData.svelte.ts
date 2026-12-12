@@ -107,14 +107,17 @@ export function createCatalogPageData() {
   // A game put away goes from the list where it stands. The loaded pages keep it: they are the server's
   // frozen sequence, which the next page continues, and asking for them again would drop the reader to
   // the top. The shelf never shows such a game; the list does when the catalog is told not to hide them.
+  // Hidden is the game itself, as the server leaves it out of a new first page; `isDismissed` is wider
+  // (an edition is marked with its base game) and only marks a card.
   const putAwayIds = $derived(new Set(preferences.notInterested));
-  const shownDiscovery = $derived(discovery.filter((item) => !isDismissed(item.game)));
-  const hiddenHere = $derived(hideNotInterested ? pages.items.filter(isDismissed).length : 0);
+  const putAway = (game: CatalogGame) => putAwayIds.has(game.id) || Boolean(game.serverId && putAwayIds.has(game.serverId));
+  const shownDiscovery = $derived(discovery.filter((item) => !putAway(item.game)));
+  const hiddenHere = $derived(hideNotInterested ? pages.items.filter(putAway).length : 0);
   const shown = $derived(pages.items.length - hiddenHere);
   const total = $derived(pages.total - hiddenHere);
   const displayedItems = $derived.by(() => {
     const items = catalogWithoutDiscovery(pages.items, discoveryVisible ? shownDiscovery : []);
-    return hideNotInterested ? items.filter((game) => !isDismissed(game)) : items;
+    return hideNotInterested ? items.filter((game) => !putAway(game)) : items;
   });
 
   function favoriteViewKey(): string {
@@ -153,7 +156,8 @@ export function createCatalogPageData() {
     await Promise.all([pages.fetchPage(1), refreshDiscovery(active, { refreshProfile })]);
   }
 
-  async function refreshDiscovery(active: number, { rotate = false, refreshProfile = false } = {}) {
+  // `keep`: the shelf shows what it has until the answer comes, when nothing is cached for the query.
+  async function refreshDiscovery(active: number, { rotate = false, refreshProfile = false, keep = false } = {}) {
     const query = { search, genre, platform, kind, sort, compat: compatOnly ? compatOnlyWorking : '' };
     const previousIDs = rotate ? discovery.map((item) => item.game.id) : [];
     discoveryLoading = true;
@@ -173,8 +177,10 @@ export function createCatalogPageData() {
         game.id, game.canonicalGameId, game.favorite, game.status, game.uninstalled, game.playtimeSeconds, game.lastPlayed,
       ]) });
       const { cached, refreshed } = discoveryCache.get(key, () => getDiscovery(query, previousIDs), rotate);
-      discovery = cached?.items ?? [];
-      discoveryFallback = cached?.fallback ?? false;
+      if (cached || !keep) {
+        discovery = cached?.items ?? [];
+        discoveryFallback = cached?.fallback ?? false;
+      }
       discoveryStale = false;
       try {
         if (refreshed) {
@@ -283,27 +289,42 @@ export function createCatalogPageData() {
     return [game.id, game.serverId, ...(game.aliasIds ?? [])].some((id) => id && putAwayIds.has(id));
   }
 
-  // Nothing is asked for again: the choice is saved, and the list and the shelf show it from the
-  // preferences. The undo is offered by a toast, which is in reach wherever the list is scrolled to.
-  function dismiss(game: CatalogGame, on = true) {
+  // No page is asked for again: the choice is saved, and the list and the shelf show it from the
+  // preferences. A pick that left the shelf has its place taken by the next answer. The undo is offered
+  // by a toast, which is in reach wherever the list is scrolled to; `undo` is that offer taken.
+  function dismiss(game: CatalogGame, on = true, undo = false) {
     const land = focusHandOff();
     const place = displayedItems.findIndex((item) => item.id === game.id);
+    const pick = on && shownDiscovery.some((item) => item.game.id === game.id);
     return preferenceWrites(async () => {
       preferenceBusy = true;
       try {
         await setNotInterested(game.id, on);
         preferences = await getRecommendationPreferences();
         preferenceKey = JSON.stringify({ preferences, profile });
-        if (undoOffer) dismissToast(undoOffer.toast);
-        undoOffer = on ? {
-          id: game.id,
-          toast: toast(msg('games.recommendationDismissed', { title: game.title }), 'success',
-            { label: msg('games.recommendationUndo'), run: () => void dismiss(game, false) }),
-        } : undefined;
+        if (on) offerUndo(game);
+        else if (undoOffer?.id === game.id) {
+          dismissToast(undoOffer.toast);
+          undoOffer = undefined;
+        }
         if (place >= 0) void land(() => gameAt(place));
-      } catch { toast(msg('games.recommendationError'), 'danger'); }
-      finally { preferenceBusy = false; }
+        if (pick) void refreshDiscovery(reloadToken, { keep: true });
+      } catch {
+        toast(msg('games.recommendationError'), 'danger');
+        // The toast went when its undo was pressed: the undo that failed is offered again.
+        if (undo && undoOffer?.id === game.id) offerUndo(game);
+      } finally { preferenceBusy = false; }
     });
+  }
+
+  // One offer at a time, for the last game put away.
+  function offerUndo(game: CatalogGame) {
+    if (undoOffer) dismissToast(undoOffer.toast);
+    undoOffer = {
+      id: game.id,
+      toast: toast(msg('games.recommendationDismissed', { title: game.title }), 'success',
+        { label: msg('games.recommendationUndo'), run: () => void dismiss(game, false, true) }),
+    };
   }
 
   // The game that stands where a game left the list, or the last one when it was the last.
@@ -399,6 +420,13 @@ export function createCatalogPageData() {
   const hasMore = $derived(pages.items.length < pages.total);
   const autoLoad = observerAvailable();
   const showMoreButton = $derived(hasMore && (!autoLoad || pages.failed || pages.autoPages >= maxAutoPages));
+
+  // Every loaded game is put away or on the shelf, and more are to come: the next page is asked for,
+  // so the list does not say it is empty while it is not.
+  $effect(() => {
+    if (!ready || displayedItems.length > 0 || !hasMore || pages.loading || pages.failed) return;
+    void pages.fetchPage(pages.page + 1);
+  });
 
   $effect(() => {
     if (!sentinel || !autoLoad) return;

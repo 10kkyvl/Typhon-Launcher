@@ -3,11 +3,11 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
 import { playGame, setFavorite, stopGame, type LibraryGame } from '../../lib/services/library';
-import { defaultPreferences, getRecommendationPreferences, setNotInterested } from '../../lib/services/recommendations';
+import { defaultPreferences, emptyProfile, getDiscovery, getRecommendationPreferences, getRecommendationProfile, setNotInterested } from '../../lib/services/recommendations';
 import { queryCatalogGames, type CatalogGame } from '../../lib/services/sources';
 import { libraryGames, runningGames } from '../../lib/stores/library';
 import { resetHistory } from '../../lib/stores/router';
-import { toasts } from '../../lib/stores/toasts';
+import { dismissToast, toasts } from '../../lib/stores/toasts';
 import { catalogView } from '../../lib/stores/ui';
 import { renderDom } from '../../lib/testing/dom';
 import { description, tabbable } from '../../lib/testing/hints';
@@ -19,6 +19,8 @@ vi.mock('../../lib/services/recommendations', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/recommendations')>()),
   setNotInterested: vi.fn(),
   getRecommendationPreferences: vi.fn(),
+  getRecommendationProfile: vi.fn(),
+  getDiscovery: vi.fn(),
 }));
 vi.mock('../../lib/services/library', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/library')>()),
@@ -64,11 +66,23 @@ const notInterestedButtons = () => screen.findAllByRole('button', { name: msg('g
 const offers = () => get(toasts).filter((item) => item.action);
 const rowTitles = () => [...document.querySelectorAll('.list-title')].map((node) => node.textContent);
 
+// The host's part of a toast's action: the toast goes, then its action runs.
+function take(offer: { id: number; action?: { run: () => void } }) {
+  dismissToast(offer.id);
+  offer.action?.run();
+}
+
+const pick = (id: string, title: string) => ({ game: { id, title } as CatalogGame, reason: 'popular' });
+const shelfTitles = () => [...document.querySelectorAll('.recommendations .pick')].map((node) => node.textContent?.match(/Pick \w/)?.[0]);
+
 beforeEach(() => {
   // The page keeps its state for the way back; each test starts on a fresh history.
   resetHistory();
   vi.mocked(queryCatalogGames).mockReset();
   vi.mocked(setNotInterested).mockReset();
+  vi.mocked(getRecommendationProfile).mockResolvedValue(emptyProfile());
+  vi.mocked(getDiscovery).mockReset();
+  vi.mocked(getDiscovery).mockResolvedValue({ items: [], fallback: false, profile: emptyProfile() });
   putAway([]);
 });
 
@@ -210,6 +224,133 @@ describe('Catalog: a game put away', () => {
 
     await vi.waitFor(() => expect(rowTitles()).toEqual(['Celeste', 'Hades']));
     await vi.waitFor(() => expect(document.activeElement?.closest('.list-entry')?.textContent).toContain('Hades'));
+  });
+});
+
+describe('Catalog: a game put away, at the edges', () => {
+  it('hides the game itself and not an edition of it: the list hides what the server leaves out, no more', async () => {
+    catalogView.set('list');
+    const base = { id: 'c-witcher', title: 'Witcher 3' };
+    const edition = { id: 'c-witcher-goty', title: 'Witcher 3 GOTY', aliasIds: ['c-witcher'] };
+    vi.mocked(queryCatalogGames).mockResolvedValue(page([base, edition, { id: 'c-tunic', title: 'Tunic' }]));
+    vi.mocked(setNotInterested).mockResolvedValue(undefined);
+    const { user } = renderDom(Catalog);
+    const [first] = await notInterestedButtons();
+    putAway(['c-witcher']);
+
+    await user.click(first);
+
+    await vi.waitFor(() => expect(rowTitles()).not.toContain('Witcher 3'));
+    expect(rowTitles()).toEqual(['Witcher 3 GOTY', 'Tunic']);
+    expect(screen.getByText(msg('games.catalogShownOf', { shown: 2, total: 2 }))).toBeTruthy();
+  });
+
+  it('offers the undo again when it could not be saved', async () => {
+    catalogView.set('list');
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
+    vi.mocked(setNotInterested).mockResolvedValueOnce(undefined);
+    const { user } = renderDom(Catalog);
+    putAway(['c-hades']);
+    await user.click((await notInterestedButtons())[1]);
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Celeste', 'Tunic']));
+    vi.mocked(setNotInterested).mockRejectedValueOnce(new Error('typhon:catalog.recommendation_save_failed: disk'));
+
+    take(offers()[0]);
+
+    await vi.waitFor(() => expect(get(toasts).some((item) => item.kind === 'danger')).toBe(true));
+    expect(rowTitles()).toEqual(['Celeste', 'Tunic']);
+    expect(offers().map((item) => item.message)).toEqual([msg('games.recommendationDismissed', { title: 'Hades' })]);
+
+    vi.mocked(setNotInterested).mockResolvedValueOnce(undefined);
+    putAway([]);
+    take(offers()[0]);
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Celeste', 'Hades', 'Tunic']));
+  });
+
+  it('keeps the offer of the last game when the undo of an earlier one is taken meanwhile', async () => {
+    catalogView.set('list');
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
+    vi.mocked(setNotInterested).mockResolvedValueOnce(undefined);
+    const { user } = renderDom(Catalog);
+    putAway(['c-celeste']);
+    await user.click((await notInterestedButtons())[0]);
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Hades', 'Tunic']));
+    const [earlier] = offers();
+    await vi.waitFor(async () => expect((await notInterestedButtons())[0].hasAttribute('aria-disabled')).toBe(false));
+    let answer!: () => void;
+    vi.mocked(setNotInterested).mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
+    vi.mocked(setNotInterested).mockResolvedValue(undefined);
+    putAway(['c-celeste', 'c-hades']);
+    await user.click((await notInterestedButtons())[0]);
+
+    take(earlier);
+    answer();
+
+    await vi.waitFor(() => expect(setNotInterested).toHaveBeenLastCalledWith('c-celeste', false));
+    await vi.waitFor(async () => expect((await notInterestedButtons())[0].hasAttribute('aria-disabled')).toBe(false));
+    expect(offers().map((item) => item.message)).toEqual([msg('games.recommendationDismissed', { title: 'Hades' })]);
+  });
+
+  it('asks for the next page when every loaded game is put away, and does not say the catalog is empty', async () => {
+    catalogView.set('list');
+    vi.mocked(queryCatalogGames).mockImplementation(async (query) => (query.page ?? 1) === 1
+      ? page([games[0]], 2)
+      : { ...page([{ id: 'c-ori', title: 'Ori' }], 2), page: 2 });
+    vi.mocked(setNotInterested).mockResolvedValue(undefined);
+    const { user } = renderDom(Catalog);
+    const [only] = await notInterestedButtons();
+    putAway(['c-celeste']);
+
+    await user.click(only);
+
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Ori']));
+    expect(screen.queryByText(msg('games.catalogEmptyTitle'))).toBeNull();
+    expect(vi.mocked(queryCatalogGames).mock.calls.map(([query]) => query.page)).toEqual([1, 2]);
+  });
+
+  it('a pick put away leaves the shelf at once and another takes its place; the shelf is never emptied, the list not asked for again', async () => {
+    const forYou = { ...emptyProfile(), defaultSort: 'for-you' as const, confidence: 1 };
+    vi.mocked(getRecommendationProfile).mockResolvedValue(forYou);
+    const first = ['A', 'B', 'C', 'D', 'E'].map((name) => pick(`p-${name}`, `Pick ${name}`));
+    vi.mocked(getDiscovery).mockResolvedValue({ items: first, fallback: false, profile: forYou });
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
+    vi.mocked(setNotInterested).mockResolvedValue(undefined);
+    const { user } = renderDom(Catalog);
+    await vi.waitFor(() => expect(shelfTitles()).toEqual(['Pick A', 'Pick B', 'Pick C', 'Pick D', 'Pick E']));
+    const asked = vi.mocked(queryCatalogGames).mock.calls.length;
+    let answer!: (result: Awaited<ReturnType<typeof getDiscovery>>) => void;
+    vi.mocked(getDiscovery).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    putAway(['p-B']);
+    const shelf = document.querySelector('.recommendations') as HTMLElement;
+
+    await user.click(within(shelf).getAllByRole('button', { name: msg('games.recommendationNotInterested') })[1]);
+
+    await vi.waitFor(() => expect(shelfTitles()).toEqual(['Pick A', 'Pick C', 'Pick D', 'Pick E']));
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+    expect(within(shelf).queryByText(msg('games.recommendationLoading'))).toBeNull();
+    answer({ items: [...first.filter((item) => item.game.id !== 'p-B'), pick('p-F', 'Pick F')], fallback: false, profile: forYou });
+
+    await vi.waitFor(() => expect(shelfTitles()).toEqual(['Pick A', 'Pick C', 'Pick D', 'Pick E', 'Pick F']));
+    expect(vi.mocked(queryCatalogGames).mock.calls.length).toBe(asked);
+  });
+
+  it('the way back to the catalog shows the loaded pages without the game, and asks for nothing', async () => {
+    catalogView.set('list');
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
+    vi.mocked(setNotInterested).mockResolvedValue(undefined);
+    const { user, unmount } = renderDom(Catalog);
+    putAway(['c-celeste']);
+    await user.click((await notInterestedButtons())[0]);
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Hades', 'Tunic']));
+    await vi.waitFor(async () => expect((await notInterestedButtons())[0].hasAttribute('aria-disabled')).toBe(false));
+    const asked = vi.mocked(queryCatalogGames).mock.calls.length;
+    unmount();
+
+    renderDom(Catalog);
+
+    await vi.waitFor(() => expect(rowTitles()).toEqual(['Hades', 'Tunic']));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(vi.mocked(queryCatalogGames).mock.calls.length).toBe(asked);
   });
 });
 

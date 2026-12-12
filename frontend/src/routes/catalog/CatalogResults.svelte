@@ -118,7 +118,7 @@
 {#if data.pageFailed}
   <!-- Said by the notice above the list. -->
 {:else if data.displayedItems.length === 0}
-  {#if data.pages.loading}
+  {#if data.pages.loading || (data.hasMore && !data.pages.failed)}
     <Spinner label={msg('games.catalogLoadingLabel')} />
     <div class="catalog-skeleton" class:grid={$catalogView === 'grid'} class:loading-list={$catalogView !== 'grid'} aria-hidden="true">
       {#each Array(12) as _}
@@ -131,6 +131,8 @@
         </div>
       {/each}
     </div>
+  {:else if data.hasMore}
+    <!-- The next page failed: said by the notice under the list. -->
   {:else if data.discoveryVisible && data.discovery.length > 0}
     <p class="muted" role="status">{msg('games.catalogAllInDiscovery')}</p>
   {:else if data.search.trim() || data.genre || data.platform || data.kind || data.compatOnly}
