@@ -335,13 +335,15 @@ describe('the general tab: disabled rows', () => {
     expect(sw('settings.gameModeHideLabel')).toBeTruthy();
   });
 
-  it('turns the import from other launchers off outside Windows and says so', async () => {
+  it('holds the import from other launchers outside Windows and says so', async () => {
     vi.mocked(getAppInfo).mockResolvedValue({ ...APP, platform: 'darwin' });
     open();
-    await screen.findByText(msg('settings.extlibWindowsOnly'));
     const find = button('settings.extlibLabel');
-    expect(find.disabled).toBe(true);
-    expect(description(find)).toBe(said('settings.extlibWindowsOnly', 'settings.extlibSub'));
+    await waitFor(() => expect(description(find)).toBe(said('settings.extlibSub', 'settings.extlibWindowsOnly')));
+    held(find, 'settings.extlibSub', 'settings.extlibWindowsOnly');
+    await pressAll(find);
+    expect(importExternalGames).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(find);
   });
 });
 
@@ -354,9 +356,7 @@ describe('the general tab: rows that depend on the platform', () => {
     vi.mocked(getAppInfo).mockReturnValue(new Promise(() => {}));
     open();
     expect(windowsRows()).toEqual([null, null]);
-    const find = button('settings.extlibLabel');
-    expect(find.disabled).toBe(true);
-    expect(description(find)).toBe(said('common.loading', 'settings.extlibSub'));
+    held(button('settings.extlibLabel'), 'settings.extlibSub', 'common.loading');
     expect(screen.queryByText(msg('settings.extlibWindowsOnly'))).toBeNull();
     expect(sw('settings.gameModeHideLabel')).toBeTruthy();
   });
@@ -367,8 +367,8 @@ describe('the general tab: rows that depend on the platform', () => {
     await waitFor(() => expect(console.warn).toHaveBeenCalled());
     expect(windowsRows()).toEqual([null, null]);
     const find = button('settings.extlibLabel');
-    expect(find.disabled).toBe(true);
-    await waitFor(() => expect(description(find)).toBe(said('settings.aboutSystemFailed', 'settings.extlibSub')));
+    await waitFor(() => expect(description(find)).toBe(said('settings.extlibSub', 'settings.aboutSystemFailed')));
+    held(find, 'settings.extlibSub', 'settings.aboutSystemFailed');
     expect(screen.queryByText(msg('settings.extlibWindowsOnly'))).toBeNull();
   });
 
@@ -401,8 +401,8 @@ describe('the general tab: rows that depend on the platform', () => {
     vi.mocked(getAppInfo).mockResolvedValue({ ...APP, platform: 'darwin' });
     open();
     const find = button('settings.extlibLabel');
-    await waitFor(() => expect(description(find)).toBe(said('settings.extlibWindowsOnly', 'settings.extlibSub')));
-    expect(find.disabled).toBe(true);
+    await waitFor(() => expect(description(find)).toBe(said('settings.extlibSub', 'settings.extlibWindowsOnly')));
+    held(find, 'settings.extlibSub', 'settings.extlibWindowsOnly');
     expect(windowsRows()).toEqual([null, null]);
   });
 
@@ -413,7 +413,7 @@ describe('the general tab: rows that depend on the platform', () => {
     );
     expect([power.hasAttribute('disabled'), priority.hasAttribute('disabled')]).toEqual([false, false]);
     const find = button('settings.extlibLabel');
-    expect(find.disabled).toBe(false);
+    expect([find.disabled, find.hasAttribute('aria-disabled')]).toEqual([false, false]);
     expect(description(find)).toBe(msg('settings.extlibSub'));
   });
 });
@@ -706,7 +706,7 @@ describe('the general tab: buttons at work', () => {
     );
     open();
     const find = await screen.findByRole('button', { name: msg('settings.extlibLabel') }) as HTMLButtonElement;
-    await waitFor(() => expect(find.disabled).toBe(false));
+    await waitFor(() => expect(find.hasAttribute('aria-disabled')).toBe(false));
     find.focus();
     await user().keyboard('{Enter}');
     await waitFor(() => expect(importExternalGames).toHaveBeenCalledOnce());

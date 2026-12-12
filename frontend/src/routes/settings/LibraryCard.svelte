@@ -127,8 +127,8 @@
     below={page.importDetails.length > 0 ? importDetails : undefined}
     stack
   >
-    {#snippet children({ hintId, disabled })}
-      <Button size="sm" aria-describedby={hintId} {disabled} busy={page.importing} onclick={page.runImportExternal}>
+    {#snippet children({ detailIds, disabled, reason })}
+      <Button size="sm" aria-describedby={detailIds} {disabled} {reason} busy={page.importing} onclick={page.runImportExternal}>
         <RefreshCw size="1.5rem" strokeWidth={1.8} />
         {page.importing ? msg('settings.extlibRunning') : msg('settings.extlibLabel')}
       </Button>
