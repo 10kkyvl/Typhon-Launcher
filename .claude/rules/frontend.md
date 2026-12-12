@@ -132,3 +132,7 @@ Add a line when a mistake repeats; drop one a guard now enforces.
 - A screen's dom test speaks the language its settings fixture resolves (`language: 'system'` is
   English in jsdom, though the setup file sets `ru`): ask a claim about words in ru and en through the
   fixture, or a lower-case Russian clause passes unseen.
+- Guards read component sources from other folders (`styles/theme-contrast.test.ts` reads `TextLink`'s
+  selector; `lib/components/pageHeadings.test.ts` reads every `svelte:element` heading). After changing
+  a kit component's selector or element, run `grep -rl '<Name>.svelte' src --include='*.test.ts'` and
+  `pageHeadings.test.ts`.
