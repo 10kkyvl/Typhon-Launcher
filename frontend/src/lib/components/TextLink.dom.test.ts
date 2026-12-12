@@ -3,6 +3,7 @@ import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { ruleBody, styleOf } from '../testing/css';
 import { renderDom } from '../testing/dom';
+import { description, hintOnFocus } from '../testing/hints';
 import TextLinkHarness from '../testing/TextLinkHarness.svelte';
 import TextLink from './TextLink.svelte';
 import source from './TextLink.svelte?raw';
@@ -70,6 +71,51 @@ describe('TextLink given an action', () => {
   });
 });
 
+describe('TextLink held with a reason', () => {
+  const REASON = 'Sign in first';
+  const label = createRawSnippet(() => ({ render: () => '<span>Reset it</span>' }));
+
+  it('stays in the Tab order, says why, and neither a press, Enter nor Space runs the action', async () => {
+    const onclick = vi.fn();
+    const onkeydown = vi.fn();
+    const { user } = renderDom(TextLink, { onclick, onkeydown, disabled: true, reason: REASON, children: label });
+    const action = screen.getByRole('button', { name: 'Reset it' });
+
+    await user.tab();
+    expect(document.activeElement).toBe(action);
+    expect(action.hasAttribute('disabled')).toBe(false);
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(description(action)).toBe(REASON);
+
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    await user.click(action);
+
+    expect(onclick).not.toHaveBeenCalled();
+    expect(onkeydown).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(action);
+  });
+
+  it('shows the reason as its hint on keyboard focus', async () => {
+    renderDom(TextLink, { onclick: vi.fn(), disabled: true, reason: REASON, children: label });
+    expect(await hintOnFocus(screen.getByRole('button', { name: 'Reset it' }))).toBe(REASON);
+  });
+
+  it('with an empty reason or not disabled, it runs as usual and says nothing more', async () => {
+    const onclick = vi.fn();
+    const { user, rerender } = renderDom(TextLink, { onclick, disabled: false, reason: '', children: label });
+    const action = screen.getByRole('button', { name: 'Reset it' });
+    expect(action.hasAttribute('aria-disabled')).toBe(false);
+    expect(description(action)).toBe('');
+
+    await user.click(action);
+    expect(onclick).toHaveBeenCalledOnce();
+
+    await rerender({ onclick, disabled: true, reason: '', children: label });
+    expect((action as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe('TextLink with a mark beside its text', () => {
   it('draws the mark the caller passes on the side it names, hidden from the name', () => {
     renderDom(TextLinkHarness, { onforgot: vi.fn() });
@@ -114,7 +160,7 @@ describe('TextLink in a line of text', () => {
     expect(ruleBody(css, '.text-link.muted').color).toBe('var(--text-2)');
     // Muted is a colour only: it keeps the underline, so even in a sentence it is told by more than colour.
     expect(Object.keys(ruleBody(css, '.text-link.muted'))).toEqual(['color']);
-    expect(css.indexOf('.text-link.muted')).toBeLessThan(css.indexOf('.text-link:hover:not(:disabled)'));
+    expect(css.indexOf('.text-link.muted')).toBeLessThan(css.indexOf(".text-link:hover:not(:disabled, [aria-disabled='true'])"));
   });
 
   // A browser lays a <button> out as one box, whatever its display: the action form cannot break
@@ -125,8 +171,8 @@ describe('TextLink in a line of text', () => {
   });
 
   it('has a hover and a disabled look, and a disabled one does not change on hover', () => {
-    expect(ruleBody(css, '.text-link:hover:not(:disabled)').color).toBe('var(--text)');
-    expect(ruleBody(css, '.text-link:disabled')).toMatchObject({ cursor: 'default' });
+    expect(ruleBody(css, ".text-link:hover:not(:disabled, [aria-disabled='true'])").color).toBe('var(--text)');
+    expect(ruleBody(css, ".text-link:is(:disabled, [aria-disabled='true'])")).toMatchObject({ cursor: 'default' });
   });
 });
 
@@ -175,7 +221,7 @@ describe('TextLink as a title that is itself the link', () => {
   // sentence, so the underline shows under the pointer only.
   it('takes the colour of the text around it, at rest and hovered, and shows its underline on hover only', () => {
     expect(ruleBody(css, '.text-link.plain')).toEqual({ color: 'inherit', 'text-decoration-line': 'none' });
-    expect(ruleBody(css, '.text-link.plain:hover:not(:disabled)')).toEqual({ color: 'inherit', 'text-decoration-line': 'underline' });
-    expect(css.indexOf('.text-link.plain:hover:not(:disabled)')).toBeGreaterThan(css.indexOf('.text-link:hover:not(:disabled)'));
+    expect(ruleBody(css, ".text-link.plain:hover:not(:disabled, [aria-disabled='true'])")).toEqual({ color: 'inherit', 'text-decoration-line': 'underline' });
+    expect(css.indexOf(".text-link.plain:hover:not(:disabled, [aria-disabled='true'])")).toBeGreaterThan(css.indexOf(".text-link:hover:not(:disabled, [aria-disabled='true'])"));
   });
 });

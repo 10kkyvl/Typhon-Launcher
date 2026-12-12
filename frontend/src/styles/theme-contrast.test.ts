@@ -270,7 +270,7 @@ describe('the muted text link is measured where it stands', () => {
 
   it('at rest and hovered', () => {
     const rest = token(ruleBody(link, '.text-link.muted').color);
-    const hover = token(ruleBody(link, '.text-link:hover:not(:disabled)').color);
+    const hover = token(ruleBody(link, ".text-link:hover:not(:disabled, [aria-disabled='true'])").color);
     expect(rest).toBe('--text-2');
     for (const fg of [rest, hover]) {
       expect(onEveryPage(fg), `${fg} on every page surface`).toBe(true);

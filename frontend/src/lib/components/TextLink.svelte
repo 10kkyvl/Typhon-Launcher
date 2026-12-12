@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { HTMLAnchorAttributes, HTMLAttributes } from 'svelte/elements';
+  import { refuseWhile } from './refuse';
+  import Tooltip from './Tooltip.svelte';
 
   /**
    * An action that reads as a link inside a sentence or a list ("Forgot your password?", "Show all", a
@@ -50,6 +52,7 @@
     rel?: HTMLAnchorAttributes['rel'];
     onclick?: (e: MouseEvent) => void;
     disabled?: undefined;
+    reason?: undefined;
   };
   type AsButton = Shared & {
     href?: undefined;
@@ -57,9 +60,18 @@
     rel?: undefined;
     onclick: (e: MouseEvent) => void;
     disabled?: boolean;
+    /**
+     * Why the action is disabled, as on Button: while disabled with a reason it stays in the Tab order
+     * (aria-disabled), is described by the reason, shows it as its hint and ignores a press, Enter and
+     * Space. Pass '' while there is none, so it stays one element, and keeps focus, as the state flips.
+     */
+    reason?: string;
   };
 
-  let { href, disabled = false, tone = 'accent', truncate = false, start, end, children, ...rest }: AsLink | AsButton = $props();
+  let { href, disabled = false, reason, tone = 'accent', truncate = false, start, end, children, ...rest }: AsLink | AsButton = $props();
+
+  const refused = $derived(disabled && Boolean(reason));
+  const guard = refuseWhile(() => refused);
 </script>
 
 {#snippet content()}
@@ -69,7 +81,24 @@
 {#if href !== undefined}
   <a {...rest} class="text-link" class:muted={tone === 'muted'} class:plain={tone === 'plain'} class:truncate {href}>{@render content()}</a>
 {:else}
-  <button {...rest} class="text-link" class:muted={tone === 'muted'} class:plain={tone === 'plain'} class:truncate type="button" {disabled}>{@render content()}</button>
+  {#snippet action()}
+    <button
+      {...rest}
+      class="text-link"
+      class:muted={tone === 'muted'}
+      class:plain={tone === 'plain'}
+      class:truncate
+      type="button"
+      disabled={disabled && !refused}
+      aria-disabled={refused ? 'true' : rest['aria-disabled']}
+      {@attach reason !== undefined ? guard : undefined}>{@render content()}</button
+    >
+  {/snippet}
+  {#if reason !== undefined}
+    <Tooltip text={refused ? (reason ?? '') : ''}>{@render action()}</Tooltip>
+  {:else}
+    {@render action()}
+  {/if}
 {/if}
 
 <style>
@@ -116,7 +145,7 @@
     color: var(--text-2);
   }
 
-  .text-link:hover:not(:disabled) {
+  .text-link:hover:not(:disabled, [aria-disabled='true']) {
     color: var(--text);
     text-decoration-color: currentColor;
   }
@@ -126,7 +155,7 @@
     text-decoration-line: none;
   }
 
-  .text-link.plain:hover:not(:disabled) {
+  .text-link.plain:hover:not(:disabled, [aria-disabled='true']) {
     color: inherit;
     text-decoration-line: underline;
   }
@@ -150,7 +179,7 @@
     margin-inline-start: var(--link-icon-gap);
   }
 
-  .text-link:disabled {
+  .text-link:is(:disabled, [aria-disabled='true']) {
     opacity: 0.45;
     cursor: default;
   }
