@@ -103,12 +103,13 @@
         hint={msg('settings.generalLaunchOnStartupSub')}
         disabledReason={startupReason}
       >
-        {#snippet children({ labelId, hintId, disabled })}
+        {#snippet children({ labelId, detailIds, disabled, reason })}
           <Toggle
             checked={!portable && (current?.launchOnStartup ?? false)}
             {disabled}
+            {reason}
             labelledby={labelId}
-            describedby={hintId}
+            describedby={detailIds}
             onchange={(v) => void setLaunchOnStartup(v)}
           />
         {/snippet}
@@ -144,12 +145,13 @@
         hint={msg('settings.gameModeHideSub')}
         disabledReason={trayEnabled ? undefined : msg('settings.gameModeHideNeedsTray')}
       >
-        {#snippet children({ labelId, hintId, disabled })}
+        {#snippet children({ labelId, detailIds, disabled, reason })}
           <Toggle
             checked={trayEnabled && (current?.gameMode?.hideLauncher ?? false)}
             {disabled}
+            {reason}
             labelledby={labelId}
-            describedby={hintId}
+            describedby={detailIds}
             onchange={(v) => setGameMode({ hideLauncher: v })}
           />
         {/snippet}
@@ -319,24 +321,25 @@
 
     <Card title={msg('settings.generalSyncCardTitle')}>
       <SettingsRow label={msg('settings.generalSyncEnableLabel')} hint={msg('settings.generalSyncEnableSub')} disabledReason={needsAccount}>
-        {#snippet children({ labelId, hintId, disabled })}
-          <Toggle checked={syncOn} labelledby={labelId} describedby={hintId} {disabled} onchange={(v) => set({ accountSync: v })} />
+        {#snippet children({ labelId, detailIds, disabled, reason })}
+          <Toggle checked={syncOn} labelledby={labelId} describedby={detailIds} {disabled} {reason} onchange={(v) => set({ accountSync: v })} />
         {/snippet}
       </SettingsRow>
       <SettingsRow label={msg('settings.generalAutoAwayLabel')} hint={msg('settings.generalAutoAwaySub')} disabledReason={needsSync}>
-        {#snippet children({ labelId, hintId, disabled })}
+        {#snippet children({ labelId, detailIds, disabled, reason })}
           <Toggle
             checked={current?.presenceAutoAway ?? true}
             labelledby={labelId}
-            describedby={hintId}
+            describedby={detailIds}
             {disabled}
+            {reason}
             onchange={(v) => set({ presenceAutoAway: v })}
           />
         {/snippet}
       </SettingsRow>
       <SettingsRow label={msg('settings.generalSyncNowLabel')} hint={msg('settings.generalSyncNowSub')} disabledReason={needsSync}>
-        {#snippet children({ hintId, disabled })}
-          <Button size="sm" aria-describedby={hintId} {disabled} busy={page.syncingNow} onclick={page.runSyncNow}>
+        {#snippet children({ detailIds, disabled, reason })}
+          <Button size="sm" aria-describedby={detailIds} {disabled} {reason} busy={page.syncingNow} onclick={page.runSyncNow}>
             <RefreshCw size="1.5rem" strokeWidth={1.8} />
             {page.syncingNow ? msg('settings.generalSyncNowRunning') : msg('settings.generalSyncNowLabel')}
           </Button>
@@ -344,8 +347,8 @@
       </SettingsRow>
       <div class="danger-zone">
         <SettingsRow label={msg('settings.generalSyncForgetLabel')} hint={msg('settings.generalSyncForgetSub')} disabledReason={needsAccount}>
-          {#snippet children({ hintId, disabled })}
-            <Button size="sm" variant="danger" aria-describedby={hintId} {disabled} busy={page.forgettingRemote} onclick={page.askForgetRemote}>
+          {#snippet children({ detailIds, disabled, reason })}
+            <Button size="sm" variant="danger" aria-describedby={detailIds} {disabled} {reason} busy={page.forgettingRemote} onclick={page.askForgetRemote}>
               <Trash2 size="1.5rem" strokeWidth={1.8} />
               {page.forgettingRemote ? msg('settings.generalSyncForgetRunning') : msg('settings.generalSyncForgetLabel')}
             </Button>

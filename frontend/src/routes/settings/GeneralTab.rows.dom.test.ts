@@ -55,7 +55,7 @@ import { settings } from '../../lib/stores/settings';
 import { toasts } from '../../lib/stores/toasts';
 import { authState } from '../../lib/stores/user';
 import { user } from '../../lib/testing/dom';
-import { description } from '../../lib/testing/hints';
+import { description, tabbable } from '../../lib/testing/hints';
 import Settings from './Settings.svelte';
 
 const GAME_MODE = { highPerformance: false, hideLauncher: false, raisePriority: false };
@@ -249,51 +249,82 @@ describe('the general tab: every select', () => {
   }
 });
 
+// A control of a held row stays in the Tab order, aria-disabled, and says the reason once, after its
+// row's hint; a press, Enter and Space do nothing.
+function held(control: HTMLElement, hint: MessageKey, reason: MessageKey) {
+  expect([tabbable(control), control.getAttribute('aria-disabled'), description(control)]).toEqual([true, 'true', said(hint, reason)]);
+}
+
+async function pressAll(...controls: HTMLElement[]) {
+  for (const control of controls) {
+    await user().click(control);
+    control.focus();
+    await user().keyboard('{Enter}');
+    await user().keyboard(' ');
+  }
+}
+
 describe('the general tab: disabled rows', () => {
-  it('turns launch on startup off in the portable build and says so', async () => {
+  it('holds launch on startup in the portable build and says so', async () => {
     vi.mocked(getAppInfo).mockResolvedValue({ ...APP, portable: true });
     open({ launchOnStartup: true });
     const startup = sw('settings.generalLaunchOnStartupLabel');
-    await waitFor(() => expect(startup.hasAttribute('disabled')).toBe(true));
+    await waitFor(() => expect(startup.getAttribute('aria-disabled')).toBe('true'));
     expect(startup.getAttribute('aria-checked')).toBe('false');
-    expect(description(startup)).toBe(said('settings.generalLaunchOnStartupPortable', 'settings.generalLaunchOnStartupSub'));
+    held(startup, 'settings.generalLaunchOnStartupSub', 'settings.generalLaunchOnStartupPortable');
+    await pressAll(startup);
+    expect(saveSettingsPatch).not.toHaveBeenCalled();
   });
 
-  it('turns hiding during a game off without the tray', () => {
+  it('holds hiding during a game without the tray', async () => {
     open({ minimizeToTray: false, gameMode: { ...GAME_MODE, hideLauncher: true } });
     const hide = sw('settings.gameModeHideLabel');
-    expect(hide.hasAttribute('disabled')).toBe(true);
     expect(hide.getAttribute('aria-checked')).toBe('false');
-    expect(description(hide)).toBe(said('settings.gameModeHideNeedsTray', 'settings.gameModeHideSub'));
+    held(hide, 'settings.gameModeHideSub', 'settings.gameModeHideNeedsTray');
+    await pressAll(hide);
+    expect(saveSettingsPatch).not.toHaveBeenCalled();
   });
 
-  it('turns the account rows off without an account', () => {
+  it('holds the account rows without an account', async () => {
     authState.set('unauthenticated');
     open();
     const account = 'settings.generalSyncNeedsAccountSub';
     const sync = sw('settings.generalSyncEnableLabel');
-    expect(sync.hasAttribute('disabled')).toBe(true);
-    expect(description(sync)).toBe(said(account, 'settings.generalSyncEnableSub'));
+    held(sync, 'settings.generalSyncEnableSub', account);
     const away = sw('settings.generalAutoAwayLabel');
-    expect(away.hasAttribute('disabled')).toBe(true);
-    expect(description(away)).toBe(said(account, 'settings.generalAutoAwaySub'));
-    expect(button('settings.generalSyncNowLabel').disabled).toBe(true);
-    expect(description(button('settings.generalSyncNowLabel'))).toBe(said(account, 'settings.generalSyncNowSub'));
-    expect(button('settings.generalSyncForgetLabel').disabled).toBe(true);
-    expect(description(button('settings.generalSyncForgetLabel'))).toBe(said(account, 'settings.generalSyncForgetSub'));
+    held(away, 'settings.generalAutoAwaySub', account);
+    const now = button('settings.generalSyncNowLabel');
+    held(now, 'settings.generalSyncNowSub', account);
+    const forget = button('settings.generalSyncForgetLabel');
+    held(forget, 'settings.generalSyncForgetSub', account);
     expect(screen.queryByText(msg('discord.cardTitle'))).toBeNull();
+
+    await pressAll(sync, away, now, forget);
+
+    expect(saveSettingsPatch).not.toHaveBeenCalled();
+    expect(syncNow).not.toHaveBeenCalled();
+    expect(forgetRemote).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(forget);
   });
 
-  it('turns auto-away and Sync now off while sync is off', () => {
+  it('holds auto-away and Sync now while sync is off', async () => {
     open({ accountSync: false });
-    expect(sw('settings.generalSyncEnableLabel').hasAttribute('disabled')).toBe(false);
+    const sync = sw('settings.generalSyncEnableLabel');
+    expect([sync.hasAttribute('disabled'), sync.hasAttribute('aria-disabled')]).toEqual([false, false]);
+    expect(description(sync)).toBe(msg('settings.generalSyncEnableSub'));
     const away = sw('settings.generalAutoAwayLabel');
-    expect(away.hasAttribute('disabled')).toBe(true);
-    expect(description(away)).toBe(said('settings.generalSyncOffReason', 'settings.generalAutoAwaySub'));
-    expect(button('settings.generalSyncNowLabel').disabled).toBe(true);
-    expect(description(button('settings.generalSyncNowLabel'))).toBe(said('settings.generalSyncOffReason', 'settings.generalSyncNowSub'));
-    expect(button('settings.generalSyncForgetLabel').disabled).toBe(false);
-    expect(description(button('settings.generalSyncForgetLabel'))).toBe(msg('settings.generalSyncForgetSub'));
+    held(away, 'settings.generalAutoAwaySub', 'settings.generalSyncOffReason');
+    const now = button('settings.generalSyncNowLabel');
+    held(now, 'settings.generalSyncNowSub', 'settings.generalSyncOffReason');
+    const forget = button('settings.generalSyncForgetLabel');
+    expect([forget.disabled, forget.hasAttribute('aria-disabled')]).toEqual([false, false]);
+    expect(description(forget)).toBe(msg('settings.generalSyncForgetSub'));
+
+    await pressAll(away, now);
+
+    expect(saveSettingsPatch).not.toHaveBeenCalled();
+    expect(syncNow).not.toHaveBeenCalled();
   });
 
   it('hides the power and priority rows on a Mac', async () => {
@@ -346,23 +377,23 @@ describe('the general tab: rows that depend on the platform', () => {
     vi.mocked(getAppInfo).mockReturnValue(new Promise(() => {}));
     open({ launchOnStartup: true });
     const startup = sw('settings.generalLaunchOnStartupLabel');
-    expect(startup.hasAttribute('disabled')).toBe(true);
     expect(startup.getAttribute('aria-checked')).toBe('true');
-    expect(description(startup)).toBe(said('common.loading', 'settings.generalLaunchOnStartupSub'));
+    held(startup, 'settings.generalLaunchOnStartupSub', 'common.loading');
   });
 
   it('holds launch on startup when the app facts could not be read, saying so', async () => {
     vi.mocked(getAppInfo).mockRejectedValue(new Error('app info down'));
     open();
     const startup = sw('settings.generalLaunchOnStartupLabel');
-    await waitFor(() => expect(description(startup)).toBe(said('settings.aboutSystemFailed', 'settings.generalLaunchOnStartupSub')));
-    expect(startup.hasAttribute('disabled')).toBe(true);
+    await waitFor(() => expect(description(startup)).toBe(said('settings.generalLaunchOnStartupSub', 'settings.aboutSystemFailed')));
+    held(startup, 'settings.generalLaunchOnStartupSub', 'settings.aboutSystemFailed');
   });
 
   it('lets launch on startup be switched once the app facts say the build is installed', async () => {
     open();
     const startup = sw('settings.generalLaunchOnStartupLabel');
-    await waitFor(() => expect(startup.hasAttribute('disabled')).toBe(false));
+    await waitFor(() => expect(startup.hasAttribute('aria-disabled')).toBe(false));
+    expect(startup.hasAttribute('disabled')).toBe(false);
     expect(description(startup)).toBe(msg('settings.generalLaunchOnStartupSub'));
   });
 
@@ -607,7 +638,7 @@ describe('the settings page: its first reads', () => {
     expect(getWineStatus).toHaveBeenCalledOnce();
     expect(console.warn).toHaveBeenCalledWith(expect.any(String), down);
     // A build that cannot say whether it is portable holds the launch switch.
-    expect(sw('settings.generalLaunchOnStartupLabel').hasAttribute('disabled')).toBe(true);
+    expect(sw('settings.generalLaunchOnStartupLabel').getAttribute('aria-disabled')).toBe('true');
     await user().click(screen.getByRole('tab', { name: msg('settings.aboutTab') }));
     expect(await screen.findByText('Terms of use')).toBeTruthy();
   });
