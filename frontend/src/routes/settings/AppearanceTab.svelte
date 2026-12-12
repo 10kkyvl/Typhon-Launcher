@@ -13,6 +13,7 @@
   import Card from '../../lib/components/Card.svelte';
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
   import ThemeTextImportModal from '../../lib/components/ThemeTextImportModal.svelte';
+  import TextField from '../../lib/components/TextField.svelte';
   import ThemeContrast from '../../lib/components/ThemeContrast.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { get } from 'svelte/store';
@@ -321,10 +322,10 @@
           </div>
 
           <div class="editor-fields">
-            <label class="field">
-              <span class="row-label">{msg('settings.appearanceNameFieldLabel')}</span>
-              <input class="input" type="text" bind:value={draftName} />
-            </label>
+            <div class="field">
+              <label class="row-label" id="{uid}-name-label" for="{uid}-name">{msg('settings.appearanceNameFieldLabel')}</label>
+              <TextField id="{uid}-name" labelledby="{uid}-name-label" bind:value={draftName} />
+            </div>
 
             <p class="hint">{msg('settings.themeTokensIntro')}</p>
             <TokenGroups tokens={draft.tokens} onchange={setToken} />
