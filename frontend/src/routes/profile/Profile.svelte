@@ -2,8 +2,6 @@
   import Page from '../../lib/components/Page.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { RotateCcw } from '@lucide/svelte';
-  import Button from '../../lib/components/Button.svelte';
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
   import Notice from '../../lib/components/Notice.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
@@ -48,6 +46,7 @@
   import { authState, currentUser, isOffline, saveProfile } from '../../lib/stores/user';
   import HiddenBadge from './HiddenBadge.svelte';
   import ProfileAppearancePanel from './ProfileAppearancePanel.svelte';
+  import ProfileEditBar from './ProfileEditBar.svelte';
   import ProfileExternalBlock from './ProfileExternalBlock.svelte';
   import ProfileHeader from './ProfileHeader.svelte';
   import ProfileSettingsModal from './ProfileSettingsModal.svelte';
@@ -111,20 +110,6 @@
   );
   const statusProblem = $derived(editing ? statusIssue(draft.statusText) : null);
   const canSave = $derived(dirty && issues.length === 0 && statusProblem === null && !saving && !$isOffline);
-  // Why Save is refused, in the words the bar shows for it; '' while it is free or busy.
-  const saveRefusal = $derived(
-    saving
-      ? ''
-      : $isOffline
-        ? msg('social.editRequiresConnection')
-        : !dirty
-          ? msg('state.accountErrorNoChanges')
-          : statusProblem
-            ? layoutErrorText(statusProblem)
-            : issues.length > 0
-              ? msg('profile.fillBlocks')
-              : '',
-  );
 
   function empty(type: string): boolean {
     const snapshot = $profileSnapshot;
@@ -424,38 +409,17 @@
     <div class="profile">
       <ProfileCanvas {appearance} {autoArt}>
         {#if editing}
-          <div class="topbar">
-            <div class="topbar-text">
-              <strong>{msg('profile.editingTitle')}</strong>
-              {#if saveError || layoutError}
-                <span class="topbar-sub error" role="alert">{saveError || layoutError}</span>
-              {:else if statusProblem}
-                <span class="topbar-sub error">{layoutErrorText(statusProblem)}</span>
-              {:else if issues.length > 0}
-                <span class="topbar-sub">{msg('profile.fillBlocks')}</span>
-              {:else}
-                <span class="topbar-sub">{msg('profile.editingHint')}</span>
-              {/if}
-            </div>
-            <!-- Refused, never disabled, while the save runs: a pointer press on Save moves no focus in
-                 the macOS view, so either may still hold it. -->
-            <Button size="sm" variant="ghost" disabled={saving} reason={saving ? msg('social.saving') : ''} onclick={askReset}>
-              <RotateCcw size="1.4rem" strokeWidth={1.8} />{msg('profile.resetLayout')}
-            </Button>
-            <Button variant="ghost" disabled={saving} reason={saving ? msg('social.saving') : ''} onclick={cancel}>{msg('common.cancel')}</Button>
-            <!-- Busy, not disabled, while it waits: it keeps the focus it was pressed with. Refused, it
-                 stays in the Tab order and says why: the reason changes under a focus it holds (the
-                 connection coming back to an unchanged draft), it never turns disabled. -->
-            <Button
-              variant="primary"
-              busy={saving}
-              disabled={saveRefusal !== ''}
-              reason={saveRefusal}
-              onclick={save}
-            >
-              {saving ? msg('social.saving') : msg('common.save')}
-            </Button>
-          </div>
+          <ProfileEditBar
+            {saving}
+            {dirty}
+            {saveError}
+            {layoutError}
+            {statusProblem}
+            unfilled={issues.length > 0}
+            onreset={askReset}
+            oncancel={cancel}
+            onsave={save}
+          />
         {/if}
         <ProfileCover {appearance} {autoArt} />
         <ProfileHeader
@@ -569,63 +533,10 @@
     padding: var(--space-1);
   }
 
-  /* sticks over: profile canvas. The canvas sets its own surfaces and ink, so the bar wears them. */
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: var(--z-sticky);
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    margin: var(--space-4) 0;
-    padding: var(--space-3) var(--space-4);
-    background: var(--surface-2);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-pop);
-  }
-
-  .topbar-text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-  }
-
-  .topbar-text strong {
-    font-size: var(--font-md);
-    font-weight: 600;
-  }
-
-  .topbar-sub {
-    font-size: var(--font-xs);
-    color: var(--text-3);
-    overflow-wrap: anywhere;
-  }
-
-  .topbar-sub.error {
-    color: var(--danger);
-  }
-
   .blocks {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
     min-width: 0;
-  }
-
-  /* On a page narrower than the old 1100 px floor gave (102.8rem, AppShell.svelte) the bar's text would
-     keep a sliver beside its three buttons: the text takes the bar's whole line and the buttons follow
-     under it, at the end. The panel stays beside the canvas. */
-  @container page (width < 102.8rem) {
-    .topbar {
-      flex-wrap: wrap;
-      justify-content: flex-end;
-    }
-
-    .topbar-text {
-      flex-basis: 100%;
-    }
   }
 </style>

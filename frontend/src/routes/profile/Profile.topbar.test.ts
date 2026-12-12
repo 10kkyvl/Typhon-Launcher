@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../lib/services/backend', () => ({ inWails: false }));
-import profile from './Profile.svelte?raw';
+import profile from './ProfileEditBar.svelte?raw';
 import canvas from '../../lib/components/ProfileCanvas.svelte?raw';
 import { goSources } from '../../lib/testing/sources';
 import { luminance, rgb } from '../../lib/theme/accent';

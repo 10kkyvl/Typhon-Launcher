@@ -13,7 +13,8 @@ import { blocks, body, declared, LEAST_WINDOWS, pageAt, pageStepApplies, read, r
 
 describe('the own profile on a page narrower than the old 1100 px floor gave', () => {
   const tokens = read('styles/tokens.css');
-  const page = style(read('routes/profile/Profile.svelte'));
+  // The page and its editing bar, one stylesheet as the screen wears it.
+  const page = style(read('routes/profile/Profile.svelte')) + style(read('routes/profile/ProfileEditBar.svelte'));
   const header = style(read('routes/profile/ProfileHeader.svelte'));
   const canvas = style(read('lib/components/ProfileCanvas.svelte'));
   const grid = style(read('lib/components/profile/BlockGrid.svelte'));

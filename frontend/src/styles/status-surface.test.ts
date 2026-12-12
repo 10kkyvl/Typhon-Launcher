@@ -201,7 +201,7 @@ const AREAS: [RegExp, string][] = [
 const ON_SURFACE: Record<string, [surface: string, ...rules: string[]]> = {
   'routes/diskusage/UsageRow.svelte': ['the fill of a row (.row, held opaque there)', ".reason[data-tone='warning']"],
   'routes/game/ReviewComposer.svelte': ["the plate of one's own review", '.recommend.negative'],
-  'routes/profile/Profile.svelte': ['the editing bar', '.topbar-sub.error'],
+  'routes/profile/ProfileEditBar.svelte': ['the editing bar', '.topbar-sub.error'],
   'routes/history/HistoryDay.svelte': ["the plate of a day's list", '.row.failed .mark', '.row.failed .detail'],
   'routes/sources/Sources.svelte': ['the plate of the list the rows of SourceRow.svelte sit on'],
   // No status text of its own: the settings tab strip sticks over the scrolled cards, whose words
@@ -262,7 +262,7 @@ const ON_SURFACE: Record<string, [surface: string, ...rules: string[]]> = {
 // Where the surface named above is a rule of the same component, that rule has to stay opaque.
 const LOCAL_SURFACE: Record<string, string> = {
   'routes/game/ReviewComposer.svelte': '.mine',
-  'routes/profile/Profile.svelte': '.topbar',
+  'routes/profile/ProfileEditBar.svelte': '.topbar',
   'routes/history/HistoryDay.svelte': '.rows',
   'routes/diskusage/UsageRow.svelte': '.row',
   'routes/sources/Sources.svelte': '.list',

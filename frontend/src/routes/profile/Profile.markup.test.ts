@@ -39,8 +39,8 @@ describe("the own profile's parts", () => {
   it('hold a rule by the page’s width only for the editor beside the page, none by the window, and hide nothing by it', () => {
     expect(screens.filter(([, source]) => /@media/.test(style(source))).map(([path]) => path)).toEqual([]);
     const paged = screens.filter(([, source]) => /@container page\b/.test(style(source))).map(([path]) => path);
-    expect(paged).toEqual(['routes/profile/Profile.svelte']);
-    const rule = /@container page[^{]*\{([\s\S]*)\}\s*$/.exec(style(screens.find(([path]) => path === 'routes/profile/Profile.svelte')?.[1] ?? ''))?.[1] ?? '';
+    expect(paged).toEqual(['routes/profile/ProfileEditBar.svelte']);
+    const rule = /@container page[^{]*\{([\s\S]*)\}\s*$/.exec(style(screens.find(([path]) => path === 'routes/profile/ProfileEditBar.svelte')?.[1] ?? ''))?.[1] ?? '';
     expect(rule).toContain('.topbar');
     expect(rule).not.toMatch(/display\s*:\s*none|visibility\s*:\s*hidden/);
   });
