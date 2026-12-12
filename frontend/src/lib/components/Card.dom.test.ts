@@ -18,4 +18,11 @@ describe('Card in a DOM', () => {
     expect(getByRole('heading', { level: 3, name: 'About' })).toBeTruthy();
     expect(container.querySelector('.card')?.classList.contains('panel')).toBe(true);
   });
+
+  it('puts its title at the heading level its place needs', () => {
+    const { getByRole } = renderDom(Card, { title: 'Downloads', level: 2 });
+    const heading = getByRole('heading', { level: 2, name: 'Downloads' });
+    expect(heading.tagName).toBe('H2');
+    expect(heading.classList.contains('title')).toBe(true);
+  });
 });

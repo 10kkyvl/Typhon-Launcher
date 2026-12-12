@@ -19,12 +19,15 @@ describe('every page heading can take focus', () => {
   });
 
   // A component that draws its title at a level it is given (EmptyState, Notice) is a page's h1
-  // when a page passes 1: at that level its heading must be focusable by script too.
+  // when a page passes 1: at that level its heading must be focusable by script too. A card's title
+  // is never the page title: its level starts at 2.
   it('a heading drawn at a given level is focusable by script when it is the page title', () => {
+    const NEVER_THE_PAGE_TITLE = ['lib/components/Card.svelte'];
     const tags = Object.entries(frontendSources)
       .filter(([path]) => path.endsWith('.svelte') && !path.startsWith('lib/bigpicture/') && !path.startsWith('overlay/'))
       .flatMap(([path, text]) => [...text.matchAll(/<svelte:element\s+this=\{`h\$\{[^}]+\}`\}[^>]*>/g)].map((m) => ({ path, tag: m[0] })));
-    expect(tags.map(({ path }) => path).sort()).toEqual(['lib/components/EmptyState.svelte', 'lib/components/Notice.svelte']);
-    expect(tags.filter(({ tag }) => !/\btabindex=\{level === 1 \? -1 : undefined\}/.test(tag)).map(({ path }) => path)).toEqual([]);
+    expect(tags.map(({ path }) => path).sort()).toEqual(['lib/components/Card.svelte', 'lib/components/EmptyState.svelte', 'lib/components/Notice.svelte']);
+    for (const path of NEVER_THE_PAGE_TITLE) expect(frontendSources[path], path).toMatch(/level\?: 2 \| 3 \| 4 \| 5 \| 6;/);
+    expect(tags.filter(({ path, tag }) => !NEVER_THE_PAGE_TITLE.includes(path) && !/\btabindex=\{level === 1 \? -1 : undefined\}/.test(tag)).map(({ path }) => path)).toEqual([]);
   });
 });
