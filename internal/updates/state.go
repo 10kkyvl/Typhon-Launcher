@@ -58,6 +58,10 @@ type VerifyState struct {
 	InstallDir      string          `json:"installDir,omitempty"`
 	CheckedAt       *time.Time      `json:"checkedAt"`
 	Error           string          `json:"error,omitempty"`
+	// Stopped marks the verify:completed or repair:completed of a run the
+	// player stopped: the rest of the payload is the verdict from before it.
+	// It is never kept in memory or on disk.
+	Stopped bool `json:"stopped"`
 }
 
 // boundTo reports whether a stored result still describes the installation on

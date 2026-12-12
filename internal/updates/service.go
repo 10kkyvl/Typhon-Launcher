@@ -113,9 +113,19 @@ type installer interface {
 	Start(downloadID string, opts install.StartOptions) (install.Installation, error)
 }
 
+// jobKind separates a file check or a repair, which CancelVerify stops, from
+// the jobs only CancelUpdate and shutdown stop.
+type jobKind int
+
+const (
+	jobOther jobKind = iota
+	jobVerify
+)
+
 type job struct {
 	cancel context.CancelFunc
 	done   chan struct{}
+	kind   jobKind
 }
 
 type Service struct {
@@ -216,7 +226,9 @@ func (s *Service) config() settings.Settings {
 	return s.settings.GetSettings()
 }
 
-func emit(name string, data any) {
+// emit is a var, as in the download package, so a test can record what the
+// window is sent: application.Get() is nil outside a live wails app.
+var emit = func(name string, data any) {
 	if app := application.Get(); app != nil {
 		app.Event.Emit(name, data)
 	}
@@ -1136,6 +1148,10 @@ func (s *Service) sweepPrevious() {
 // invariant 20 forbids substituting context.Background() here, so a job that
 // cannot be tied to the service's lifecycle simply does not start.
 func (s *Service) beginJob(gameID string) (context.Context, bool) {
+	return s.beginJobOf(gameID, jobOther)
+}
+
+func (s *Service) beginJobOf(gameID string, kind jobKind) (context.Context, bool) {
 	s.mu.Lock()
 	pending := s.journals[gameID]
 	if s.closing || s.ctx == nil || s.jobs[gameID] != nil || s.rollbackActive[gameID] || (pending != nil && pending.Kind != JournalCleanup) {
@@ -1143,7 +1159,7 @@ func (s *Service) beginJob(gameID string) (context.Context, bool) {
 		return nil, false
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	s.jobs[gameID] = &job{cancel: cancel, done: make(chan struct{})}
+	s.jobs[gameID] = &job{cancel: cancel, done: make(chan struct{}), kind: kind}
 	s.mu.Unlock()
 	if pending != nil {
 		// Reserve the job while retrying cleanup so no other transaction can
@@ -1170,6 +1186,24 @@ func (s *Service) endJob(gameID string) {
 	}
 	j.cancel()
 	close(j.done)
+}
+
+// CancelVerify stops the file check or the repair running for gameID. It
+// returns once the stop is asked; the run ends with verify:completed or
+// repair:completed marked Stopped and carrying the verdict from before it.
+// Any other job in the slot is refused: an update is stopped by CancelUpdate.
+func (s *Service) CancelVerify(gameID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j := s.jobs[gameID]
+	switch {
+	case j == nil && !s.rollbackActive[gameID]:
+		return errNotTracked
+	case j == nil || j.kind != jobVerify:
+		return errBusy
+	}
+	j.cancel()
+	return nil
 }
 
 func (s *Service) cancelJob(gameID string) {
