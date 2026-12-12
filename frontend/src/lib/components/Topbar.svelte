@@ -30,7 +30,7 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
+<!-- svelte-ignore a11y_no_static_element_interactions (a pointer convenience of the frameless window's caption: double-click toggles maximise; the window buttons are the controls) -->
 <header
   class="topbar"
   class:centered={$themeLayout.search === 'center'}
