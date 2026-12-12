@@ -83,6 +83,7 @@ const ALLOWED: Record<string, Record<string, Kind>> = {
   'routes/game/GameScreenshots.svelte': { thumb: 'thumbnail' },
   'routes/game/ReviewCard.svelte': { who: 'row' },
   'routes/game/ReviewComposer.svelte': { toggle: 'radio tile' },
+  // The score opens the reviews block; with none on the page it is a plain block, not a held button.
   'routes/game/ReviewSummary.svelte': { score: 'row' },
   // A whole row or card that opens its game, as another player's page draws them (GameLink is a title
   // or a cover alone); ProfilePlaying is shared with that page, its props held. The kit has no radio

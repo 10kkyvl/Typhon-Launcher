@@ -158,3 +158,27 @@ describe('ReviewSummary: the game changes under the card', () => {
     await screen.findByText(scoreLine(4, 25));
   });
 });
+
+describe('ReviewSummary: the score with and without the reviews to open', () => {
+  it('is not a button when there are no reviews on the page to open', async () => {
+    vi.mocked(list).mockResolvedValueOnce(answer(10, 9));
+    renderDom(ReviewSummary, { canonicalGameId: 'c1' });
+
+    const line = await screen.findByText(scoreLine(10, 90));
+
+    expect(line.closest('button')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('is a button that opens the reviews when there are some', async () => {
+    const onopen = vi.fn();
+    vi.mocked(list).mockResolvedValueOnce(answer(10, 9));
+    const { user } = renderDom(ReviewSummary, { canonicalGameId: 'c1', onopen });
+
+    const score = (await screen.findByText(scoreLine(10, 90))).closest('button') as HTMLButtonElement;
+    expect(score.disabled).toBe(false);
+    await user.click(score);
+
+    expect(onopen).toHaveBeenCalledTimes(1);
+  });
+});

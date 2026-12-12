@@ -96,12 +96,18 @@
     {:else if loading && !summary}
       <Spinner size="sm" label={msg('reviews.summaryLoading')} />
     {:else if score}
-      <button class="score" type="button" disabled={!onopen} onclick={() => onopen?.()} bind:this={scoreButton}>
+      {#snippet shown()}
         <StatusBadge kind={reviewScoreBadgeKind(score.tone)} label={score.label} />
         {#if summary && summary.total > 0}
           <span class="line">{line}</span>
         {/if}
-      </button>
+      {/snippet}
+      <!-- With no reviews on the page to open, the score is only said. -->
+      {#if onopen}
+        <button class="score" type="button" onclick={onopen} bind:this={scoreButton}>{@render shown()}</button>
+      {:else}
+        <div class="score">{@render shown()}</div>
+      {/if}
     {/if}
   </Card>
 {/if}
@@ -117,12 +123,8 @@
     border-radius: var(--radius-md);
   }
 
-  .score:hover:not(:disabled) .line {
+  button.score:hover .line {
     color: var(--text);
-  }
-
-  .score:disabled {
-    cursor: default;
   }
 
   .line {
