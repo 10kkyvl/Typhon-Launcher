@@ -2,7 +2,26 @@
   import { untrack } from 'svelte';
   import { msg } from '../i18n';
   import { hexToHsv, hsvToHex, clampUnit } from '../theme/colorPicker';
-  let { value, onchange, disabled = false }: { value: string; onchange: (color: string) => void; disabled?: boolean } = $props();
+  import Tooltip from './Tooltip.svelte';
+  let {
+    value,
+    onchange,
+    disabled = false,
+    reason,
+  }: {
+    value: string;
+    onchange: (color: string) => void;
+    disabled?: boolean;
+    /**
+     * Why it is disabled, as on Button: while disabled with a reason both the shade field and the hue
+     * stay in the Tab order (aria-disabled), are described by the reason, show it as their hint and
+     * pick no colour. Pass '' while there is none, so they stay the same elements as the state flips.
+     */
+    reason?: string;
+  } = $props();
+  const held = $derived(disabled && Boolean(reason));
+  // A range input moves on its own: a held one keeps its keys and puts back a value dragged off it.
+  const HUE_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
   let hsv = $state(untrack(() => hexToHsv(value)));
   let lastColor = untrack(() => value);
   $effect(() => {
@@ -43,20 +62,40 @@
   }
 </script>
 
+{#snippet field()}
+  <div class="saturation" style:--hue={`hsl(${hsv.h} 100% 50%)`}
+    role="slider" tabindex={disabled && !held ? -1 : 0} aria-disabled={disabled} aria-label={msg('settings.accentShade')}
+    aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(hsv.s * 100)}
+    aria-valuetext={msg('settings.accentShadeValue', { saturation: Math.round(hsv.s * 100), brightness: Math.round(hsv.v * 100) })}
+    onpointerdown={start} onpointermove={move} onkeydown={key}>
+    <span class="cursor" style:left={`${hsv.s * 100}%`} style:top={`${(1 - hsv.v) * 100}%`}></span>
+  </div>
+{/snippet}
+
+{#snippet hue()}
+  <input class="hue" disabled={disabled && !held} aria-disabled={held ? 'true' : undefined} type="range" min="0" max="360" step="1" value={hsv.h}
+    aria-label={msg('settings.accentHue')}
+    onkeydown={event => { if (held && HUE_KEYS.has(event.key)) event.preventDefault(); }}
+    oninput={event => {
+      if (disabled) { event.currentTarget.value = String(hsv.h); return; }
+      hsv = { ...hsv, h: Number(event.currentTarget.value) }; emit();
+    }} />
+{/snippet}
+
 <div class="palette">
   <div class="color-field">
     <div class="sample" style:background={value} aria-hidden="true"></div>
-    <div class="saturation" style:--hue={`hsl(${hsv.h} 100% 50%)`}
-      role="slider" tabindex={disabled ? -1 : 0} aria-disabled={disabled} aria-label={msg('settings.accentShade')}
-      aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(hsv.s * 100)}
-      aria-valuetext={msg('settings.accentShadeValue', { saturation: Math.round(hsv.s * 100), brightness: Math.round(hsv.v * 100) })}
-      onpointerdown={start} onpointermove={move} onkeydown={key}>
-      <span class="cursor" style:left={`${hsv.s * 100}%`} style:top={`${(1 - hsv.v) * 100}%`}></span>
-    </div>
+    {#if reason !== undefined}
+      <Tooltip text={held ? (reason ?? '') : ''}>{@render field()}</Tooltip>
+    {:else}
+      {@render field()}
+    {/if}
   </div>
-  <input class="hue" {disabled} type="range" min="0" max="360" step="1" value={hsv.h}
-    aria-label={msg('settings.accentHue')}
-    oninput={event => { hsv = { ...hsv, h: Number(event.currentTarget.value) }; emit(); }} />
+  {#if reason !== undefined}
+    <Tooltip text={held ? (reason ?? '') : ''}>{@render hue()}</Tooltip>
+  {:else}
+    {@render hue()}
+  {/if}
 </div>
 
 <style>
