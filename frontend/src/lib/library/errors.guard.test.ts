@@ -88,10 +88,10 @@ const SITES: Record<string, { calls: string[]; why: string }> = {
   },
 };
 
-// Outside the i18n module, this module and the account's own tables, an inline `hasMessage(code) ? msg(code)`
+// Outside the i18n module and this module, an inline `hasMessage(code) ? msg(code)`
 // says a code's words alone just as the three functions do. Every file that asks hasMessage is pinned with
 // the number of its asks and why the words it says may stand there.
-const INLINE_EXEMPT = /^\.\.\/(?:i18n|account)\/|^\.\/errors\.ts$/;
+const INLINE_EXEMPT = /^\.\.\/i18n\/|^\.\/errors\.ts$/;
 const TABLE = "a key read from the domain's own table, the reason said in its own row or sentence";
 const INLINE: Record<string, { count: number; why: string }> = {
   '../savebackup/messages.ts': {
