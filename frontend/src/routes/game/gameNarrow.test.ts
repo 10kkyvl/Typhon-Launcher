@@ -133,7 +133,11 @@ describe('the game page at the smallest window', () => {
     });
 
     it('keeps the words on the stage inside the row; only the tail of their plate passes the scroller, which clips it', () => {
-      const words = rem(declared(body(hero, '.words.stage-copy'), 'max-width'));
+      // The block is as wide as its widest row. The words are held to a reading measure, so under them
+      // the plate ends as reckoned here; a longer action row takes the block and its plate on towards
+      // the page's edge, where the scroller clips it too.
+      expect(body(hero, '.words.stage-copy')).not.toMatch(/max-width/);
+      const words = rem(declared(body(hero, '.stage-copy :is(.breadcrumb, .state, .metaline)'), 'max-width'));
       expect(declared(body(hero, '.hero'), 'padding')).toBe('var(--space-4) var(--page-inset) var(--space-5)');
       // --page-inset is the page's side padding while the page is narrower than --page-max.
       const inset = rem('var(--page-x)');
@@ -148,10 +152,10 @@ describe('the game page at the smallest window', () => {
       expect(declared(body(appShell, '.content'), 'overflow-x')).toBe('hidden');
     });
 
-    it('wraps the action row, whose widest control is narrower than the words', () => {
+    it('wraps the action row, whose widest control is narrower than the page’s row', () => {
       expect(declared(body(actions, '.cta'), 'flex-wrap')).toBe('wrap');
       const play = rem(/minWidth="([\d.]+rem)"/.exec(lead)?.[1] ?? '');
-      expect(play).toBeLessThanOrEqual(rem(declared(body(hero, '.words.stage-copy'), 'max-width')));
+      expect(play).toBeLessThanOrEqual(inner(FLOOR.width));
     });
 
     it('lays the store’s pictures two to a row and the player’s own at 24rem or more at 960 px', () => {

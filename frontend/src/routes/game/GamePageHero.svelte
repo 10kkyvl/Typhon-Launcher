@@ -197,6 +197,11 @@
     --copy-lead: var(--page-inset);
     display: block;
     align-self: flex-start;
+  }
+
+  /* The words keep a reading measure; the action row is as wide as its buttons, so the last of them
+     stays on the row while the page has room. */
+  .stage-copy :is(.breadcrumb, .state, .metaline) {
     max-width: 64rem;
   }
 

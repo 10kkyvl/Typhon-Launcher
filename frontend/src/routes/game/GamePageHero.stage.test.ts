@@ -11,4 +11,15 @@ describe('the game page header on the stage', () => {
     const raised = /\.stage-copy :is\(([^)]*)\)\s*\{\s*color:\s*var\(--text\);\s*\}/.exec(css)?.[1].split(',').map((s) => s.trim()) ?? [];
     expect(quiet.filter((selector) => !raised.includes(selector))).toEqual([]);
   });
+
+  // jsdom lays nothing out, so the rule is pinned by its text. The block is as wide as its widest row:
+  // a cap on the block itself sent the row's last button to a line of its own on a page with room.
+  it('keeps the words to a reading measure and leaves the action row its own width', () => {
+    const css = (frontendSources['routes/game/GamePageHero.svelte'].split('<style>')[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+    const block = /\.words\.stage-copy\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(block).toContain('align-self: flex-start');
+    expect(block).not.toMatch(/max-width|(?<!-)width:/);
+    const measured = /\.stage-copy :is\(([^)]*)\)\s*\{\s*max-width:\s*64rem;\s*\}/.exec(css)?.[1].split(',').map((s) => s.trim());
+    expect(measured).toEqual(['.breadcrumb', '.state', '.metaline']);
+  });
 });
