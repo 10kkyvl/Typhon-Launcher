@@ -51,6 +51,8 @@ const emit = async (name: string, data: unknown) => {
 };
 const heroRegion = () => screen.getByRole('region', { name: msg('library.carousel.label') });
 const slideTitles = () => [...heroRegion().querySelectorAll('[data-picture] .title')].map((el) => el.textContent?.trim());
+/** The title of the slide on screen (the others are hidden from assistive technology). */
+const shownTitle = () => heroRegion().querySelector('[data-picture]:not([aria-hidden="true"]) .title')?.textContent?.trim();
 const recentTitles = () =>
   [...(screen.getAllByRole('heading', { level: 2, name: msg('games.recentLabel') })[0].closest('section')?.querySelectorAll('.recent-item .title') ?? [])].map(
     (el) => el.textContent?.trim(),
@@ -101,13 +103,13 @@ describe('Library: the carousel slide of a running game that stops', () => {
     const { user } = renderDom(Library);
     await emit('game:started', { gameId: 'g-hades', sessionSeconds: 0, playtimeSeconds: 0 });
     await user.click(within(heroRegion()).getByRole('button', { name: msg('library.carousel.pick', { index: '1', total: '3', title: 'Hades' }) }));
-    expect(within(heroRegion()).getByRole('heading', { level: 2 }).textContent).toBe('Hades');
+    expect(shownTitle()).toBe('Hades');
     const control = within(heroRegion()).getByRole('button', { name: msg('ui.stop') });
     control.focus();
 
     for (const [name, data] of events) {
       await emit(name, data);
-      expect(within(heroRegion()).getByRole('heading', { level: 2 }).textContent).toBe('Hades');
+      expect(shownTitle()).toBe('Hades');
       expect(document.activeElement).toBe(control);
     }
 

@@ -83,5 +83,5 @@
 </script>
 
 <div class="carousel" {@attach slideMenus}>
-  <HeroCarousel {slides} bind:shown ambient stage onopen={(id) => navigate('game', { id })} {onplay} {onstop} />
+  <HeroCarousel {slides} bind:shown ambient stage level={false} onopen={(id) => navigate('game', { id })} {onplay} {onstop} />
 </div>

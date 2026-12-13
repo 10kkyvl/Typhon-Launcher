@@ -77,8 +77,12 @@
     ambient?: boolean;
     /** The game on screen claims the stage. Default: off. */
     stage?: boolean;
-    /** The heading level of a slide's title, under the page's own heading. */
-    level?: 2 | 3 | 4;
+    /**
+     * The heading level of a slide's title, under the page's own heading. `false`: the title is no
+     * heading, for a carousel that stands above that heading (the library's), so the page's outline
+     * starts with its h1; the carousel stays a named region.
+     */
+    level?: 2 | 3 | 4 | false;
     /** Read only: the id of the slide on screen, for what the page does with that game (its menu). */
     shown?: string;
   } = $props();
@@ -226,7 +230,9 @@
             {/if}
             <div class="stand" class:stage-copy={slide.staged}>
               {#snippet titleLink()}<TextLink tone="plain" onclick={() => onopen(slide.id)}>{slide.title}</TextLink>{/snippet}
-              {#if level === 4}
+              {#if level === false}
+                <p class="title">{@render titleLink()}</p>
+              {:else if level === 4}
                 <h4 class="title">{@render titleLink()}</h4>
               {:else if level === 3}
                 <h3 class="title">{@render titleLink()}</h3>

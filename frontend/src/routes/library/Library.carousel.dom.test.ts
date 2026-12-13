@@ -191,6 +191,19 @@ describe('Library: the carousel on the page', () => {
     expect(recentTitles()).toEqual(['Fifth One']);
   });
 
+  // A reader that goes by headings meets the page's name first, not a game's: the carousel above it is
+  // a region of its own, its slide titles are no headings. They keep their look and still open the game.
+  it('starts the page\'s heading outline with its h1, though the carousel stands above it', () => {
+    renderDom(Library);
+
+    const outline = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')];
+    expect(outline[0]?.tagName).toBe('H1');
+    expect(outline[0]?.textContent?.trim()).toBe(msg('games.libraryWord'));
+    expect(within(carousel() as HTMLElement).queryAllByRole('heading')).toEqual([]);
+    const title = blockOf('Wide One').querySelector('.title') as HTMLElement;
+    expect(within(title).getByRole('button', { name: 'Wide One' })).toBeTruthy();
+  });
+
   // Decision В11: the carousel is the page's stage and stays while there are slides.
   it('cannot be put away: everything above the page\'s heading is the carousel itself', () => {
     renderDom(Library);
