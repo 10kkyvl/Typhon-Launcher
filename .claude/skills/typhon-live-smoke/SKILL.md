@@ -38,7 +38,9 @@ Its fixtures carry Go's real values: full codes (`diskusage.reason.only_copy`), 
 destructures, totals that add up; a wrong fixture reads as a product bug. The test server has no
 library folder and no account: patch the setting in the page's `GetSettings` answer (never in Go); a
 signed-in scene answers every call of the backend-bound packages in the page. Toasts are drawn by the
-live island (`.live-island .head .text`).
+live island (`.live-island .head .text`). A choice the page keeps in `localStorage` is stored
+JSON-encoded (`JSON.stringify('compact')`): a raw string is dropped and the run shows the defaults.
+Scroll keys scroll the nearest scrollable ancestor of the focused region: measure its `scrollTop`.
 
 ## Do not
 

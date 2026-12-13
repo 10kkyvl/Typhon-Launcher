@@ -32,7 +32,7 @@ triggers runs on the diff range only, a "full" keeper run is the user's request;
 is re-read in the code before it is applied. A reviewer's mutation checks run in a scratch
 worktree of its own, never in the tree being integrated: a mutation left in place for a minute
 makes the orchestrator's own run lie (`.claude/agents/typhon-reviewer.md`). After each stage the
-orchestrator stops hung agents and background shells and removes the worktrees of merged or abandoned agent branches; a process this
+orchestrator stops hung agents and background shells and removes the worktrees of merged or abandoned agent branches (an agent's worktree is locked: `git worktree unlock` first); a process this
 session did not start is never killed, only listed for the owner. An implementer's worktree gets
 its own `frontend/node_modules`: `npm ci`, or a clone of the integration worktree's (`cp -Rc`, same lock
 file); never a symlink (an install or a `wails3 task` run through it empties the target for every
