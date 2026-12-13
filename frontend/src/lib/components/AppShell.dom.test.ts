@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { toasts } from '../stores/toasts';
 import { user } from '../testing/dom';
 import ToastHarness from '../testing/ToastHarness.svelte';
+import { toastGap } from './toastSpot';
 import appShellSource from './AppShell.svelte?raw';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
@@ -184,6 +185,43 @@ describe('toasts raised from an open dialog', () => {
       expect(root('Install').classList.contains('overlay')).toBe(true);
       expect(region().style.maxWidth).toBe('');
       expect(region().classList.contains('at-top')).toBe(false);
+    });
+
+    // jsdom resolves no var(): the lane's gap as a browser resolves `--space-2` in each density is given here.
+    function laneGap(px: string): HTMLStyleElement {
+      const style = document.createElement('style');
+      style.textContent = `.toasts .lane { row-gap: ${px}; }`;
+      document.head.append(style);
+      onTestFinished(() => style.remove());
+      return style;
+    }
+
+    it('keep the gap the lane really has: in compact density the room and the gutter take 6.8, and a change of density is followed', async () => {
+      const gap = laneGap('6.8px');
+      boxes.panel = WIDE;
+      render(ToastHarness, { target: app, props: { onretry: vi.fn() } });
+      await tick();
+      expect(roomOf('Install')).toBe('90.8px');
+
+      gap.textContent = '.toasts .lane { row-gap: 8px; }';
+      resized(stack());
+      await frame();
+      expect(roomOf('Install')).toBe('92px');
+    });
+
+    it('narrow into the gutter less the lane’s own gap', async () => {
+      laneGap('6.8px');
+      boxes.panel = TALL_FROM_TOP;
+      render(ToastHarness, { target: app, props: { onretry: vi.fn() } });
+      await tick();
+
+      expect(region().style.maxWidth).toBe('249.2px');
+    });
+
+    it('fall back to the regular gap while there is no lane to read it from', () => {
+      expect(toastGap(null, 10)).toBe(8);
+      expect(toastGap(document.createElement('div'), 10)).toBe(8);
+      expect(toastGap(undefined, 12)).toBeCloseTo(9.6);
     });
 
     it('the room follows the stack, is not given up because the dialog now ends above it, and goes with the last toast', async () => {

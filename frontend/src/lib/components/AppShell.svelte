@@ -20,7 +20,7 @@
   import Sidebar from './Sidebar.svelte';
   import GameQuickMenu from './GameQuickMenu.svelte';
   import LiveIsland from './LiveIsland.svelte';
-  import { TOAST_GAP_REM, TOAST_MIN_WIDTH_REM, toastSpot, type ToastEnd } from './toastSpot';
+  import { TOAST_MIN_WIDTH_REM, toastGap, toastSpot, type ToastEnd } from './toastSpot';
   import Toasts from './Toasts.svelte';
   import Topbar from './Topbar.svelte';
 
@@ -87,7 +87,7 @@
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
       const spot = toastSpot(panel.getBoundingClientRect(), region.getBoundingClientRect(), stack.getBoundingClientRect(), {
         minWidth: TOAST_MIN_WIDTH_REM * rem,
-        gap: TOAST_GAP_REM * rem,
+        gap: toastGap(stack.querySelector(':scope > [role="status"]'), rem),
         floor: root.getBoundingClientRect().bottom,
         reserved: root.style.getPropertyValue(ROOM) !== '',
       });

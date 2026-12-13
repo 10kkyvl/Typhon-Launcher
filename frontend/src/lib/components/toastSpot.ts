@@ -1,4 +1,4 @@
-import type { Rect, Size } from '../utils/position';
+import { lengthPx, type Rect, type Size } from '../utils/position';
 
 export type ToastEnd = 'bottom' | 'top';
 
@@ -14,7 +14,7 @@ export interface ToastSpot {
 export interface ToastSpace {
   /** The least width a toast can be read in, px (`TOAST_MIN_WIDTH_REM`). */
   minWidth: number;
-  /** What is kept between the stack and the panel when one of them gives way, px (`TOAST_GAP_REM`). */
+  /** What is kept between the stack and the panel when one of them gives way, px: the lane's own gap (`toastGap`). */
   gap: number;
   /** The bottom of the area the dialog lies in: the window's bottom edge. */
   floor: number;
@@ -39,8 +39,20 @@ export const TOAST_FIXED_REM = 8.2;
  * own row (toast-tokens.test.ts holds the sum against the styles).
  */
 export const TOAST_MIN_WIDTH_REM = TOAST_FIXED_REM + TOAST_MEASURE_REM;
-/** `--space-2`, the gap between two toasts. */
+/**
+ * `--space-2` at the regular density: the gap `toastGap` falls back to while no lane is in the
+ * document or its gap cannot be read. The lane's own gap is the one placed by.
+ */
 export const TOAST_GAP_REM = 0.8;
+
+/**
+ * The gap between two toasts as the lane lays it out now, px: `--space-2` resolved, so the density and
+ * the interface scale in force at this moment are in it.
+ */
+export function toastGap(lane: Element | null | undefined, remPx: number): number {
+  const fallback = TOAST_GAP_REM * remPx;
+  return lane ? lengthPx(getComputedStyle(lane).rowGap, remPx, fallback) : fallback;
+}
 
 function overlap(a: Rect, b: Rect): boolean {
   return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
