@@ -17,9 +17,12 @@ import (
 )
 
 type fakeLookup struct {
-	games map[string]GameRef
-	err   error
+	games  map[string]GameRef
+	titles map[string]string
+	err    error
 }
+
+func (f fakeLookup) Titles([]string) map[string]string { return f.titles }
 
 func (f fakeLookup) Lookup(id string) (GameRef, bool, error) {
 	if f.err != nil {

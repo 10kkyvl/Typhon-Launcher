@@ -46,9 +46,11 @@ type GameRef struct {
 }
 
 // GameLookup resolves a library game id. The bool is false for an id the
-// library does not hold; every other failure is the error.
+// library does not hold; every other failure is the error. Titles names the
+// games it knows, removed ones included, and leaves the others out.
 type GameLookup interface {
 	Lookup(gameID string) (GameRef, bool, error)
+	Titles(gameIDs []string) map[string]string
 }
 
 type SchemaItem struct {

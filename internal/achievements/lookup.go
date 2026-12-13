@@ -13,6 +13,7 @@ import (
 
 type libraryPort interface {
 	Find(id string) (library.Game, error)
+	GetHistoryGames() []library.Game
 }
 
 type catalogPort interface {
@@ -53,6 +54,22 @@ func (l lookup) Lookup(gameID string) (GameRef, bool, error) {
 		}
 	}
 	return ref, true, nil
+}
+
+// Titles reads the library's history, which keeps a removed game's title in
+// its archive: the store keeps that game's unlocks.
+func (l lookup) Titles(gameIDs []string) map[string]string {
+	wanted := make(map[string]bool, len(gameIDs))
+	for _, id := range gameIDs {
+		wanted[id] = true
+	}
+	titles := make(map[string]string, len(gameIDs))
+	for _, game := range l.lib.GetHistoryGames() {
+		if wanted[game.ID] {
+			titles[game.ID] = game.Title
+		}
+	}
+	return titles
 }
 
 func steamID(g catalog.Game) string {
