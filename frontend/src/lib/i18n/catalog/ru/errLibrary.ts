@@ -31,6 +31,7 @@ export const errLibrary = {
   'library.process_identity_unknown': 'время запуска процесса неизвестно, подтверждение невозможно',
   'library.already_running': 'игра уже запущена',
   'library.relocating': 'игра переносится на другой диск, запуск недоступен',
+  'library.updating': 'файлы игры сейчас обновляются или восстанавливаются, дождитесь окончания',
   'library.executable_outside': 'исполняемый файл лежит вне папки игры, перенос невозможен',
   'library.not_installed': 'игра не установлена',
   'library.executable_missing': 'исполняемый файл больше не существует',

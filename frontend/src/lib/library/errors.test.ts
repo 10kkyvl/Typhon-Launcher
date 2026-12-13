@@ -216,6 +216,14 @@ describe('lateGameErrorText', () => {
     expect(lateGameErrorText(new Error('disk'), title, 'modals.gameStatusFailedFor', 'modals.gameStatusUpdateFailed')).toBe(msg('modals.gameStatusUpdateFailed'));
   });
 
+  it.each([
+    ['ru', 'Не удалось запустить «Okami»: файлы игры сейчас обновляются или восстанавливаются, дождитесь окончания'],
+    ['en', 'Could not launch "Okami". The game files are being updated or repaired. Wait until that finishes'],
+  ] as const)('%s: says a launch refused while an update or a repair holds the game', (lang, expected) => {
+    locale.set(lang);
+    expect(lateGameErrorText(failure('library.updating'), 'Okami', 'games.errorPlayFailedFor', 'games.errorPlayFailed')).toBe(expected);
+  });
+
   it('says the title as it is written, trimmed', () => {
     expect(lateGameErrorText(new Error('disk'), '  Okami ', 'games.errorPlayFailedFor', 'games.errorPlayFailed')).toBe(msg('games.errorPlayFailedFor', { title: 'Okami' }));
   });

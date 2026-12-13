@@ -237,6 +237,9 @@ func (s *Service) play(id, profileID string, explicit bool) error {
 	if err := s.reservedLocked(id); err != nil {
 		return err
 	}
+	if s.updating[id] > 0 {
+		return errLaunchUpdating
+	}
 	if _, ok := s.running[id]; ok || s.starting[id] != nil {
 		return uierr.New("library.already_running", "игра уже запущена")
 	}

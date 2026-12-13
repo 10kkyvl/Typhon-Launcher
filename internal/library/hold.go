@@ -19,6 +19,8 @@ var (
 	// ErrGameUpdating refuses a move of a game an update or a repair writes;
 	// the move service answers it with its own code.
 	ErrGameUpdating = errors.New("game folder is being updated")
+	// errLaunchUpdating refuses a launch of a game an update or a repair writes.
+	errLaunchUpdating = uierr.New("library.updating", "файлы игры обновляются или восстанавливаются, запуск недоступен")
 	// ErrFolderChanged: the card names another folder than the one the caller
 	// decided on, and no move holds it now (a move ended, or an install or a
 	// scan gave the card another folder). Asking again sees the new folder.
@@ -224,8 +226,9 @@ func (s *Service) reservedLocked(id string) error {
 
 // BeginUpdate reserves a game for an update or a repair, which writes its
 // folder from start to end: it fails while the game moves, its move is
-// recovered or it is being removed, and until release no move or move
-// recovery of the game is granted (ErrGameUpdating). The check and the
+// recovered or it is being removed, and until release no launch
+// (library.updating), move or move recovery of the game is granted
+// (ErrGameUpdating). The check and the
 // reservation are one critical section of s.mu.
 //
 //wails:ignore
