@@ -217,6 +217,9 @@ export const state: Record<StateKey, Message> = {
   'state.selfupdateHandoffUndoFailed': 'The update could not be finished without a restart. Close the launcher and start it again: it will settle the update.',
 
   'state.stateSaveFailed': 'Could not save state to disk: {message}',
+  'state.downloadsListUnread':
+    'Could not read the list of downloads. So as not to overwrite the file, the launcher saves no changes to downloads until it restarts.',
+  'state.downloadsListSaveFailed': 'Could not save the list of downloads: {message}. Until a save goes through, changes to downloads are not kept.',
 
   'state.themeFallbackName': 'Dark',
   'state.uiLoadFailed': 'Could not load the interface. Restart Typhon.',
