@@ -251,6 +251,10 @@ func TestErrorCodesMatchTheFrontendTable(t *testing.T) {
 		for code := range codes {
 			if !inGo[code] {
 				t.Errorf("код %q переводится в %s, но Go его не возвращает", code, name)
+				continue
+			}
+			if table := tableOf(code); table != name {
+				t.Errorf("код %q записан в %s, а его экран читает %s", code, name, table)
 			}
 		}
 	}

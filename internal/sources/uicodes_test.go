@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -33,16 +34,29 @@ func codesIn(t *testing.T, pattern *regexp.Regexp, paths ...string) []string {
 	return out
 }
 
+// Every non-test file of the package and of its feed reader: a code declared in
+// a file added later is held to the table as well.
+func goSources(t *testing.T, dirs ...string) []string {
+	t.Helper()
+	var out []string
+	for _, dir := range dirs {
+		all, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil {
+			t.Fatalf("glob %s: %v", dir, err)
+		}
+		for _, name := range all {
+			if !strings.HasSuffix(name, "_test.go") {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
 // Коды ошибок — контракт между Go и интерфейсом: переименование с одной
 // стороны не ломает сборку, а тихо возвращает пользователю запасной текст.
 func TestErrorCodesMatchTheFrontendTable(t *testing.T) {
-	goCodes := codesIn(t, goCodePattern,
-		"service.go", "releases.go",
-		filepath.Join("feed", "feed.go"),
-		filepath.Join("feed", "file.go"),
-		filepath.Join("feed", "fetch.go"),
-		filepath.Join("feed", "guard.go"),
-	)
+	goCodes := codesIn(t, goCodePattern, goSources(t, ".", "feed")...)
 	if len(goCodes) < 20 {
 		t.Fatalf("в пакете найдено %d кодов, ожидалось не меньше 20", len(goCodes))
 	}
