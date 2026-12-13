@@ -37,7 +37,7 @@
   import { addGame, selectExecutable } from '../../services/library';
   import { openFolder, openGameFolder, selectFolder } from '../../services/settings';
   import { appInfo, elevationSupported, type AppInfo } from '../../services/system';
-  import { installErrorText, needsInteractiveInstall } from '../../install/installErrors';
+  import { canRetryInstall, installErrorText, needsInteractiveInstall } from '../../install/installErrors';
   import { installIndeterminate, installTotalUnknown } from '../../install/progress';
   import { active, completed, downloads, downloadsById, queue, requestDownloadAction, statusLabels } from '../../stores/downloads';
   import { installStatusLabels, installTypeLabels, installations, installationsByDownload, upsertInstallation } from '../../stores/install';
@@ -913,9 +913,13 @@
                   <button class="bp-button" data-bp-focus={`download:${item.id}:install-progress`} onclick={() => openInstall(item.id)}>
                     <RefreshCw size={20} />{$t('bp.transfers.installProgress')}
                   </button>
-                {:else if stage === 'install-error'}
+                {:else if stage === 'install-error' && canRetryInstall(installation?.error)}
                   <button class="bp-button bp-primary" data-bp-focus={`download:${item.id}:retry-install`} onclick={() => openInstall(item.id)}>
                     <RefreshCw size={20} />{$t('bp.transfers.retryInstall')}
+                  </button>
+                {:else if stage === 'install-error'}
+                  <button class="bp-button" data-bp-focus={`download:${item.id}:open-install`} onclick={() => openInstall(item.id)}>
+                    {$t('bp.transfers.installProgress')}
                   </button>
                 {:else if stage === 'library' && installation?.gameId}
                   <button class="bp-button bp-primary" data-bp-focus={`download:${item.id}:open-library`} onclick={() => routeCompletedInstall(installation)}>
@@ -1216,12 +1220,15 @@
           </div>
           {@const retryKey = actionKey('install', selectedInstallation.id, 'retry')}
           {@const dismissKey = actionKey('install', selectedInstallation.id, 'dismiss')}
+          {@const retryable = needsInteractiveInstall(selectedInstallation.error) || canRetryInstall(selectedInstallation.error)}
           {#if actionError(retryKey)}<div class="bp-error" role="alert"><span>{actionError(retryKey)}</span><button data-bp-focus="install:retry-action" onclick={() => retryAction(retryKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
           {#if actionError(dismissKey)}<div class="bp-error" role="alert"><span>{actionError(dismissKey)}</span><button data-bp-focus="install:dismiss-action" onclick={() => retryAction(dismissKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
           <div class="bp-actions dialog-actions">
-            <button class="bp-button" data-bp-focus="install:error-close" onclick={closeDialog}>{$t('bp.transfers.close')}</button>
+            <button class="bp-button" data-bp-focus="install:error-close" data-bp-default={!retryable || undefined} onclick={closeDialog}>{$t('bp.transfers.close')}</button>
             <button class="bp-button" data-bp-focus="install:dismiss" disabled={actionPending(dismissKey)} onclick={() => askConfirmation({ kind: 'dismiss-install', installId: selectedInstallation.id })}>{$t('bp.transfers.dismissInstall')}</button>
-            <button class="bp-button bp-primary" data-bp-focus="install:retry" data-bp-default disabled={actionPending(retryKey)} onclick={needsInteractiveInstall(selectedInstallation.error) ? retryInstallationManually : retryInstallation}><RefreshCw size={20} />{needsInteractiveInstall(selectedInstallation.error) ? $t('bp.transfers.installManually') : $t('bp.transfers.retryInstall')}</button>
+            {#if retryable}
+              <button class="bp-button bp-primary" data-bp-focus="install:retry" data-bp-default disabled={actionPending(retryKey)} onclick={needsInteractiveInstall(selectedInstallation.error) ? retryInstallationManually : retryInstallation}><RefreshCw size={20} />{needsInteractiveInstall(selectedInstallation.error) ? $t('bp.transfers.installManually') : $t('bp.transfers.retryInstall')}</button>
+            {/if}
           </div>
         {/if}
       {:else if dialog === 'confirm' && confirmation}
