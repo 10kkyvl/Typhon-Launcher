@@ -36,6 +36,9 @@ var (
 	errImageDestination = uierr.New("install.image_destination", "образ игры ставится только в папку Consoles каталога игр")
 	errImageUpdateOnly  = uierr.New("install.image_update_only", "в загрузке только обновление игры, самой игры нет")
 	errImageAddonOnly   = uierr.New("install.image_addon_only", "в загрузке только дополнение к игре, самой игры нет")
+	// errImageReleaseMismatch is a request that names a game or console its
+	// release does not belong to: the card would be recorded under that game.
+	errImageReleaseMismatch = uierr.New("install.image_release_mismatch", "the release belongs to another game or console")
 )
 
 // Seams: a mismatch of two hashes and a refused rename of one file cannot be

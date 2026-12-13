@@ -495,6 +495,17 @@ func main() {
 	if err != nil {
 		fatal("start sources service", err)
 	}
+	installService.SetReleaseIdentity(func(releaseID string) (install.ReleaseIdentity, bool) {
+		release, ok := sourcesService.FindRelease(releaseID)
+		if !ok {
+			return install.ReleaseIdentity{}, false
+		}
+		identity := install.ReleaseIdentity{SourceID: release.SourceID, Platform: release.Platform}
+		if release.CanonicalGameID != nil {
+			identity.GameID = *release.CanonicalGameID
+		}
+		return identity, true
+	}, catalogService.SameGame)
 	watchlistService, err := watchlist.NewService(sourcesService, catalogService)
 	if err != nil {
 		fatal("start watchlist service", err)

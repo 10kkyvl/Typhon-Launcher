@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { msg } from '../i18n';
+import { locale, msg } from '../i18n';
 import { canRetryInstall, installErrorText, needsInteractiveInstall } from './installErrors';
 
 describe('installer refusals', () => {
@@ -104,6 +104,22 @@ describe('image install records', () => {
     const err = 'typhon:install.image_unreadable: x';
     expect(canRetryInstall(err)).toBe(true);
     expect(installErrorText(err)).toBe('не удалось прочитать список файлов образа игры (.cue или .m3u), файл повреждён');
+  });
+
+  it('names a release of another game and the way to add a downloaded image, without a retry', () => {
+    const err = 'typhon:install.image_release_mismatch: release r-b is of game game-b, the request names game-a';
+    expect(canRetryInstall(err)).toBe(false);
+    try {
+      for (const language of ['ru', 'en'] as const) {
+        locale.set(language);
+        const text = installErrorText(err);
+        expect(text).toBe(msg('errInstall.installImageReleaseMismatch'));
+        expect(text).toContain(msg('ui.installed'));
+        expect(text).toContain(msg('emul.addButton'));
+      }
+    } finally {
+      locale.set('ru');
+    }
   });
 
   it('keeps the retry for ordinary failures', () => {

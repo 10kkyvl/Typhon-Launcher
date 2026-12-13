@@ -168,6 +168,8 @@ type Service struct {
 	onFinished func(Installation)
 	busy       func(gameID string) bool
 	title      func(origin download.Origin) string
+	release    func(releaseID string) (ReleaseIdentity, bool)
+	sameGame   func(a, b string) bool
 	repacker   func(releaseID string) string
 	usage      func(usagestats.Event)
 
@@ -199,7 +201,7 @@ func NewService(settingsService *settings.Service, downloads *download.Manager, 
 	}
 	if downloads != nil {
 		s.downloads = downloads
-		downloads.SetOriginCheck(checkImageOrigin)
+		downloads.SetOriginCheck(s.checkDownloadOrigin)
 	}
 	if lib != nil {
 		s.library = lib
@@ -1057,6 +1059,9 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 	if err := checkImageOptions(opts); err != nil {
 		return Installation{}, err
 	}
+	if err := s.checkImageInstall(d.Origin, opts.Platform); err != nil {
+		return Installation{}, err
+	}
 
 	s.mu.Lock()
 	for _, item := range s.items {
@@ -1448,6 +1453,9 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 	refused := snapshotOf(item)
 	s.mu.Unlock()
 
+	if err := s.checkImageInstall(refused.Origin, console); err != nil {
+		return err
+	}
 	d, err := s.completedDownload(downloadID)
 	if err != nil {
 		return err

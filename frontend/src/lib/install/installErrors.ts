@@ -40,6 +40,7 @@ export const REASONS: Record<string, MessageKey> = {
   'install.image_unreadable': 'errInstall.installImageUnreadable',
   'install.image_update_only': 'errInstall.installImageUpdateOnly',
   'install.image_addon_only': 'errInstall.installImageAddonOnly',
+  'install.image_release_mismatch': 'errInstall.installImageReleaseMismatch',
   'install.incomplete_source': 'errInstall.installIncompleteSource',
   'install.installer_busy': 'errInstall.installInstallerBusy',
   'install.installer_changed': 'errInstall.installInstallerChanged',
@@ -212,8 +213,11 @@ export function installErrorText(err: unknown, fallback: string = msg('errInstal
   return key ? msg(key) : fallback;
 }
 
+// A retry of these is refused again for as long as the record lasts.
+const final = new Set(['library.already_added', 'install.image_release_mismatch']);
+
 export function canRetryInstall(err: unknown): boolean {
-  return errorCode(err) !== 'library.already_added';
+  return !final.has(errorCode(err));
 }
 
 export function needsInteractiveInstall(err: unknown): boolean {
