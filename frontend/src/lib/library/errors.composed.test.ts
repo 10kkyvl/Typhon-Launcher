@@ -57,8 +57,8 @@ const capitalAfterColon = (text: string) =>
   [...text.matchAll(/:\s+(\S+)/g)].some(([, word]) => /^\p{Lu}/u.test(word) && !PROPER.includes(word.replace(/[^\p{L}\p{N}]+$/u, '')));
 
 // The codes a caller's method can answer: the watch list's store calls the watch list, the settings callers
-// the settings (the general tab the overlay too), the achievements card and the screenshots store their own
-// service, the external-library import its own and the library's that adds the games, every other caller
+// the settings (the general tab the overlay too), the achievements card, the statistics lists and the
+// screenshots store their own service, the external-library import its own and the library's that adds the games, every other caller
 // the library or the emulators.
 const ANSWERS: Record<string, RegExp> = {
   '../stores/watchlist.ts': /^watchlist\./,
@@ -68,6 +68,8 @@ const ANSWERS: Record<string, RegExp> = {
   '../../routes/settings/LibraryFoldersRow.svelte': /^settings\./,
   '../../routes/settings/GeneralTab.svelte': /^(settings|overlay)\./,
   '../components/AchievementsCard.svelte': /^achievements\./,
+  '../../routes/stats/StatsUnlocks.svelte': /^achievements\./,
+  '../../routes/stats/StatsSessions.svelte': /^playlog\./,
   '../stores/screenshots.ts': /^screenshots\./,
   '../../routes/game/GameScreenshots.svelte': /^screenshots\./,
   '../stores/network.ts': /^settings\./,
@@ -112,7 +114,7 @@ describe('actionErrorText over every clause code and every action its callers pa
     expect(composes('../components/X.svelte', "import { libraryErrorText } from '../library/errors';")).toBe(false);
   });
 
-  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu, the library dialogs, the stores, the external-library import, the search panel, the notes, the overlay and Big Picture', () => {
+  it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu, the library dialogs, the stores, the external-library import, the search panel, the notes, the overlay, the statistics lists and Big Picture', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
       '../bigpicture/components/GamePage.svelte',
       '../bigpicture/components/HomePage.svelte',
@@ -145,6 +147,8 @@ describe('actionErrorText over every clause code and every action its callers pa
       '../../routes/game/GameScreenshots.svelte',
       '../stores/network.ts',
       '../../routes/settings/NetworkSettingsCard.svelte',
+      '../../routes/stats/StatsSessions.svelte',
+      '../../routes/stats/StatsUnlocks.svelte',
       '../../routes/catalog/CatalogResults.svelte',
       '../../routes/catalog/catalogPageData.svelte.ts',
       '../../routes/downloads/CompletedRow.svelte',

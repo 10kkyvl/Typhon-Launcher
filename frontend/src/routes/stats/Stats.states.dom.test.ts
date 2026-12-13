@@ -7,7 +7,12 @@ vi.mock('../../lib/services/backend', () => ({ inWails: false }));
 vi.mock('../../lib/services/playlog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/playlog')>()),
   getStats: vi.fn(),
+  getSessions: vi.fn(async () => ({ period: 'week', from: '', to: '', count: 0, sessions: [], olderNotKept: false })),
   onPlaylogRecorded: vi.fn(() => () => {}),
+}));
+vi.mock('../../lib/services/achievements', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/services/achievements')>()),
+  recentUnlocks: vi.fn(async () => []),
 }));
 
 import { locale, msg } from '../../lib/i18n';
@@ -262,7 +267,7 @@ describe('Stats: the chart in words', () => {
 });
 
 describe('Stats: the sections', () => {
-  it('the chart and the most played are sections named by level-2 headings, the list with its count', async () => {
+  it('the chart, the most played, the sessions and the new achievements are sections named by level-2 headings, the lists with their counts', async () => {
     vi.mocked(getStats).mockResolvedValueOnce(week({ top: [
       { gameId: 'g1', title: 'Hades', seconds: 3000, sessions: 2 },
       { gameId: 'g2', title: 'Celeste', seconds: 2400, sessions: 1 },
@@ -270,8 +275,10 @@ describe('Stats: the sections', () => {
     renderDom(Stats);
     await chartWords(msg('stats.chartTitle'));
 
+    await screen.findByText(msg('stats.sessionsEmpty'));
+    await screen.findByText(msg('stats.unlocksEmpty'));
     const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent?.replace(/\s+/g, ' ').trim());
-    expect(headings).toEqual([msg('stats.chartTitle'), `${msg('stats.topTitle')} 2`]);
+    expect(headings).toEqual([msg('stats.chartTitle'), `${msg('stats.topTitle')} 2`, `${msg('stats.sessionsTitle')} 0`, msg('stats.unlocksTitle')]);
     const chart = screen.getByRole('region', { name: msg('stats.chartTitle') });
     expect(within(chart).getByRole('radiogroup', { name: msg('stats.chartTitle') })).toBeTruthy();
     const top = screen.getByRole('region', { name: `${msg('stats.topTitle')} 2` });

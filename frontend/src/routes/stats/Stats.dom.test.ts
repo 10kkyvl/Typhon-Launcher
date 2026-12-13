@@ -19,6 +19,11 @@ vi.mock('../../lib/services/playlog', async (importOriginal) => ({
     ],
     longest: null,
   })),
+  getSessions: vi.fn(async () => ({ period: 'week', from: '2026-11-05', to: '2026-11-11', count: 0, sessions: [], olderNotKept: false })),
+}));
+vi.mock('../../lib/services/achievements', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/services/achievements')>()),
+  recentUnlocks: vi.fn(async () => []),
 }));
 vi.mock('../../lib/stores/router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/stores/router')>()),

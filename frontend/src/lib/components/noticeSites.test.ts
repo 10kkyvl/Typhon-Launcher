@@ -349,6 +349,15 @@ const SITES: Record<string, Site[]> = {
     ['danger', true],
     ['danger', true],
   ],
+  // A failed first read of the section, with Retry; a failed reread over the list still shown.
+  'routes/stats/StatsSessions.svelte': [
+    ['danger', true],
+    ['danger', true],
+  ],
+  'routes/stats/StatsUnlocks.svelte': [
+    ['danger', true],
+    ['danger', true],
+  ],
   // The art of the auto theme failed; the cover was refused; the worn frame was revoked before this visit.
   'routes/profile/ProfileAppearancePanel.svelte': [
     ['warning', true],

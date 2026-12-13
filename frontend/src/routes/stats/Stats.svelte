@@ -14,6 +14,8 @@
   import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
   import Spinner from '../../lib/components/Spinner.svelte';
   import StatTile from '../../lib/components/StatTile.svelte';
+  import StatsSessions from './StatsSessions.svelte';
+  import StatsUnlocks from './StatsUnlocks.svelte';
   import { coverOf } from '../../lib/profile/view';
   import { getStats, onPlaylogRecorded, STATS_PERIODS, type Stats, type StatsPeriod } from '../../lib/services/playlog';
   import { bestSeconds, chartBuckets, currentKey, labelEvery, type ChartBucket } from '../../lib/stats/buckets';
@@ -39,6 +41,8 @@
   let failed = $state(false);
   let failure = $state('');
   let requestId = 0;
+  // Counts the sessions recorded while the page is open: the sessions section reads its list again.
+  let recorded = $state(0);
   // The chart's chosen bar, by its key: none at first and after a change of period.
   let chosenBar = $state<string | null>(null);
 
@@ -124,7 +128,10 @@
 
   onMount(() => {
     void load(period);
-    return onPlaylogRecorded(() => void load(period));
+    return onPlaylogRecorded(() => {
+      recorded += 1;
+      void load(period);
+    });
   });
 </script>
 
@@ -215,6 +222,12 @@
       </div>
     {/if}
   {/if}
+
+  <!-- Each section loads, fails and retries on its own: neither depends on the figures above. -->
+  <div class="lists">
+    <StatsSessions {period} {recorded} />
+    <StatsUnlocks />
+  </div>
 </Page>
 
 <style>
@@ -281,6 +294,14 @@
     font-size: var(--font-xs);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
+  }
+
+  .lists {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    max-width: 110rem;
+    margin-top: var(--space-8);
   }
 
   .load-error {
