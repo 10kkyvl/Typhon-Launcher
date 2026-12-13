@@ -41,6 +41,8 @@ const preview = (patch: Partial<SourcePreview> = {}): SourcePreview => ({
   ...patch,
 });
 const goError = (code: string) => new Error(`typhon:${code}: GO TEXT`);
+// Go's answer to an add that saved its source and then failed the first refresh.
+const addedFailed = (code: string) => new Error(`typhon:sources.added_refresh_failed: typhon:${code}: GO TEXT`);
 const goText = () => document.body.textContent?.includes('GO TEXT') || get(toasts).some((toast) => toast.message.includes('GO TEXT'));
 
 let app: HTMLDivElement;
@@ -314,7 +316,7 @@ describe('AddSourceModal: a source saved whose first refresh failed', () => {
     opener.focus();
     vi.mocked(addSource).mockImplementationOnce(async () => {
       vi.mocked(listSources).mockResolvedValue([saved]);
-      throw goError('sources.feed_bad_status: status 503');
+      throw addedFailed('sources.feed_bad_status: status 503');
     });
     const { dialog, keys } = await checked(async () => preview());
 
@@ -336,7 +338,7 @@ describe('AddSourceModal: a source saved whose first refresh failed', () => {
     await keys.click(within(dialog).getByRole('button', { name: msg('modals.addSourceMinimize') }));
 
     vi.mocked(listSources).mockResolvedValue([saved]);
-    adding.reject(goError('sources.feed_bad_status: status 503'));
+    adding.reject(addedFailed('sources.feed_bad_status: status 503'));
 
     await vi.waitFor(() => expect(get(toasts).map((toast) => [toast.message, toast.kind])).toEqual([told()]));
   });
@@ -356,10 +358,11 @@ describe('AddSourceModal: a source saved whose first refresh failed', () => {
 
     // An id of its own: the store outlives the tests of this file and remembers the adds before.
     const mine = { ...saved, id: 'heard-late' };
-    const failed = goError('sources.feed_bad_status: status 503');
+    const failed = addedFailed('sources.feed_bad_status: status 503');
+    const event = goError('sources.feed_bad_status: status 503');
     heard['source:updated']({ data: { ...mine, status: 'updating' } });
     heard['source:updated']({ data: mine });
-    heard['source:error']({ data: { sourceId: mine.id, name: 'feed.test', message: failed.message, scheduled: false } });
+    heard['source:error']({ data: { sourceId: mine.id, name: 'feed.test', message: event.message, scheduled: false } });
     vi.mocked(listSources).mockRejectedValue(new Error('list failed'));
     adding.reject(failed);
 
@@ -367,6 +370,58 @@ describe('AddSourceModal: a source saved whose first refresh failed', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(get(toasts).map((toast) => [toast.message, toast.kind])).toEqual([told()]);
     expect(get(sources).map((item) => item.id)).toEqual([mine.id]);
+  });
+
+  it('says it once when the refresh’s error event comes after the answer in other words than the add’s', async () => {
+    const heard: Record<string, (event: { data: unknown }) => void> = {};
+    vi.mocked(Events.On).mockImplementation((name, cb) => {
+      heard[name] = cb as (event: { data: unknown }) => void;
+      return () => {};
+    });
+    await initSources();
+    const mine = { ...saved, id: 'worded-otherwise' };
+    vi.mocked(addSource).mockImplementationOnce(async () => {
+      vi.mocked(listSources).mockResolvedValue([mine]);
+      throw addedFailed('sources.feed_bad_status: status 503');
+    });
+    const { dialog, keys } = await checked(async () => preview());
+
+    await keys.click(await within(dialog).findByRole('button', { name: msg('common.add') }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    heard['source:updated']({ data: mine });
+    heard['source:error']({ data: { sourceId: mine.id, name: 'feed.test', message: 'typhon:sources.feed_bad_status: HTTP 503 Service Unavailable', scheduled: false } });
+
+    expect(get(toasts).map((toast) => [toast.message, toast.kind])).toEqual([told()]);
+  });
+
+  it('says it was added in one warning toast and closes when Go answered with no code and the list shows the source', async () => {
+    vi.mocked(addSource).mockImplementationOnce(async () => {
+      vi.mocked(listSources).mockResolvedValue([saved]);
+      throw new Error('sources.Service.AddSource: panic: GO TEXT');
+    });
+    const { dialog, keys } = await checked(async () => preview());
+
+    await keys.click(await within(dialog).findByRole('button', { name: msg('common.add') }));
+
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(get(toasts).map((toast) => [toast.message, toast.kind])).toEqual([
+      [msg('modals.addSourceAddedRefreshFailed', { name: 'feed.test', reason: msg('errSources.fallback') }), 'warning'],
+    ]);
+    expect(goText()).toBe(false);
+  });
+
+  it('keeps an answer with no code at the field in the dialog’s own words when the list shows nothing new', async () => {
+    vi.mocked(addSource).mockRejectedValueOnce(new Error('save sources: GO TEXT'));
+    const { dialog, keys } = await checked(async () => preview());
+    const reads = vi.mocked(listSources).mock.calls.length;
+
+    await keys.click(await within(dialog).findByRole('button', { name: msg('common.add') }));
+
+    const field = await within(dialog).findByRole('textbox', { name: msg('modals.addSourceUrlLabel') });
+    await vi.waitFor(() => expect(describedBy(field)).toContain(msg('modals.addSourceAddFailed')));
+    expect(vi.mocked(listSources).mock.calls.length).toBe(reads + 1);
+    expect(get(toasts)).toEqual([]);
+    expect(goText()).toBe(false);
   });
 
   it('finds the source saved in Go’s spelling of a Cyrillic URL, by the place Go named at Check, beside another new one', async () => {
@@ -378,7 +433,7 @@ describe('AddSourceModal: a source saved whose first refresh failed', () => {
         { ...saved, id: 'x', name: 'elsewhere', url: 'https://elsewhere.test/feed.json' },
         { ...saved, url: goPlace },
       ]);
-      throw goError('sources.feed_bad_status: status 503');
+      throw addedFailed('sources.feed_bad_status: status 503');
     });
     const { dialog, keys, field } = openDialog();
     await keys.type(field, typed);

@@ -34,6 +34,9 @@ function source(id: string, name = id): Source {
   return { id, name } as Source;
 }
 
+// Go's answer to an add that saved its source and then failed the first refresh: that refresh's error, wrapped.
+const added = (cause: Error) => new Error(`typhon:sources.added_refresh_failed: ${cause.message}`);
+
 async function load() {
   vi.resetModules();
   for (const key of Object.keys(handlers)) delete handlers[key];
@@ -272,19 +275,20 @@ describe('an add whose first refresh failed', () => {
   const FEED = 'https://feed.example/feed.json';
   const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'error', ...patch }) as Source;
   const refreshFailed = new Error('typhon:sources.feed_bad_status: GET https://feed.example/feed.json: status 503');
+  const answer = added(refreshFailed);
 
   it('answers the saved source with the failure, from the list read again, and sends the add once', async () => {
     const { store } = await load();
     api.addSource.mockImplementationOnce(async () => {
       seeded = [saved()];
-      throw refreshFailed;
+      throw answer;
     });
 
     const result = await store.add(`  ${FEED}  `);
 
     expect(api.addSource.mock.calls).toEqual([[`  ${FEED}  `]]);
     expect(result.source.id).toBe('n');
-    expect(result.failure).toBe(refreshFailed);
+    expect(result.failure).toEqual(refreshFailed);
     expect(get(store.sources).map((item) => item.id)).toEqual(['n']);
   });
 
@@ -292,24 +296,24 @@ describe('an add whose first refresh failed', () => {
     const { store } = await load();
     api.addSourceFile.mockImplementationOnce(async () => {
       seeded = [saved({ id: 'f', type: 'file', url: '', path: 'C:\\Feeds\\mine.json' })];
-      throw refreshFailed;
+      throw answer;
     });
     api.addSource.mockImplementationOnce(async () => {
       seeded = [...seeded, saved({ id: 'u', url: 'https://feed.example/Feed.json' })];
-      throw refreshFailed;
+      throw answer;
     });
 
     expect((await store.addFile('C:\\Feeds\\mine.json')).source.id).toBe('f');
     expect((await store.add('HTTPS://FEED.EXAMPLE/Feed.json')).source.id).toBe('u');
   });
 
-  it('rejects a refusal that saved nothing, after reading the list again', async () => {
+  it('rejects a refusal that saved nothing by its code, without reading the list again', async () => {
     const { store } = await load();
     const reads = api.listSources.mock.calls.length;
     api.addSource.mockRejectedValueOnce(new Error('typhon:sources.feed_invalid_url: bad'));
 
     await expect(store.add('nonsense')).rejects.toThrow('sources.feed_invalid_url');
-    expect(api.listSources.mock.calls.length).toBe(reads + 1);
+    expect(api.listSources.mock.calls.length).toBe(reads);
     expect(api.addSource).toHaveBeenCalledTimes(1);
   });
 
@@ -334,10 +338,10 @@ describe('an add whose first refresh failed', () => {
 
   it('rejects with the add’s own reason when the list cannot be read again', async () => {
     const { store } = await load();
-    api.addSource.mockRejectedValueOnce(refreshFailed);
+    api.addSource.mockRejectedValueOnce(answer);
     api.listSources.mockRejectedValueOnce(new Error('list failed'));
 
-    await expect(store.add(FEED)).rejects.toBe(refreshFailed);
+    await expect(store.add(FEED)).rejects.toBe(answer);
   });
 
   it('leaves the first refresh’s error to the add, so the player is told once', async () => {
@@ -346,7 +350,7 @@ describe('an add whose first refresh failed', () => {
       handlers['source:updated']({ data: saved({ status: 'updating' }) });
       handlers['source:error']({ data: { sourceId: 'n', name: 'feed.example', message: refreshFailed.message, scheduled: false } });
       seeded = [saved()];
-      throw refreshFailed;
+      throw answer;
     });
 
     await store.add(FEED);
@@ -365,6 +369,7 @@ describe('an add whose list read after it fails', () => {
   const FEED = 'https://feed.example/feed.json';
   const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'active', ...patch }) as Source;
   const refreshFailed = new Error('typhon:sources.feed_bad_status: GET https://feed.example/feed.json: status 503');
+  const answer = added(refreshFailed);
 
   it('answers the source Go added, listed from its events', async () => {
     const { store } = await load();
@@ -420,14 +425,14 @@ describe('an add whose list read after it fails', () => {
       handlers['source:updated']({ data: saved({ status: 'updating' }) });
       handlers['source:updated']({ data: saved({ status: 'error' }) });
       handlers['source:error']({ data: { sourceId: 'n', name: 'feed.example', message: refreshFailed.message, scheduled: false } });
-      throw refreshFailed;
+      throw answer;
     });
     api.listSources.mockRejectedValueOnce(new Error('list failed'));
 
     const result = await store.add(FEED);
 
     expect(result.source.id).toBe('n');
-    expect(result.failure).toBe(refreshFailed);
+    expect(result.failure).toEqual(refreshFailed);
     expect(toast).not.toHaveBeenCalled();
   });
 });
@@ -438,13 +443,14 @@ describe('the first refresh’s error, said once whatever the order', () => {
   const FEED = 'https://feed.example/feed.json';
   const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'error', ...patch }) as Source;
   const refreshFailed = new Error('typhon:sources.feed_bad_status: GET https://feed.example/feed.json: status 503');
+  const answer = added(refreshFailed);
   const errorOf = (sourceId: string, message = refreshFailed.message) => ({ data: { sourceId, name: sourceId, message, scheduled: false } });
 
   it('says a held error once when the add ends without saying it: the list unreadable, the dialog gone', async () => {
     const { store, toast } = await load();
     api.addSource.mockImplementationOnce(async () => {
       handlers['source:error'](errorOf('n'));
-      throw refreshFailed;
+      throw answer;
     });
     api.listSources.mockRejectedValueOnce(new Error('list failed'));
 
@@ -494,11 +500,11 @@ describe('the first refresh’s error, said once whatever the order', () => {
     const { store, toast } = await load();
     api.addSource.mockImplementationOnce(async () => {
       seeded = [saved()];
-      throw refreshFailed;
+      throw answer;
     });
 
     const result = await store.add(FEED);
-    expect(result.failure).toBe(refreshFailed);
+    expect(result.failure).toEqual(refreshFailed);
 
     handlers['source:updated']({ data: saved({ status: 'updating' }) });
     handlers['source:updated']({ data: saved() });
@@ -511,7 +517,7 @@ describe('the first refresh’s error, said once whatever the order', () => {
     const { store, toast } = await load();
     api.addSource.mockImplementationOnce(async () => {
       seeded = [saved()];
-      throw refreshFailed;
+      throw answer;
     });
     await store.add(FEED);
     handlers['source:updated']({ data: saved() });
@@ -528,7 +534,7 @@ describe('the first refresh’s error, said once whatever the order', () => {
     const { store, toast } = await load();
     api.addSource.mockImplementationOnce(async () => {
       seeded = [saved({ status: 'active' })];
-      throw refreshFailed;
+      throw answer;
     });
     await store.add(FEED);
     // Go settles the source without an error event, then a later refresh fails the same way.
@@ -540,29 +546,132 @@ describe('the first refresh’s error, said once whatever the order', () => {
     expect(toast).toHaveBeenCalledTimes(1);
   });
 
-  it('says a different failure of that source that comes after the answer', async () => {
-    const { store, toast } = await load();
-    api.addSource.mockImplementationOnce(async () => {
-      seeded = [saved()];
-      throw refreshFailed;
-    });
-    await store.add(FEED);
-
-    handlers['source:error'](errorOf('n', 'typhon:sources.source_busy: refresh already running'));
-
-    expect(toast).toHaveBeenCalledTimes(1);
-  });
-
   it('swallows no error of another source after the answer', async () => {
     seeded = [saved({ id: 'o', url: 'https://other.example/feed.json', status: 'active' })];
     const { store, toast } = await load();
     api.addSource.mockImplementationOnce(async () => {
       seeded = [...seeded, saved()];
-      throw refreshFailed;
+      throw answer;
     });
     await store.add(FEED);
 
     handlers['source:error'](errorOf('o'));
+
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Go says "saved, but the first refresh failed" by the code sources.added_refresh_failed, wrapping the
+// refresh's own error; its error event carries that refresh error alone, in words that need not match.
+describe('an add that saved its source is known by its code, not by its words', () => {
+  const FEED = 'https://feed.example/feed.json';
+  const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'error', ...patch }) as Source;
+  const addedFailed = new Error('typhon:sources.added_refresh_failed: typhon:sources.feed_bad_status: GET https://feed.example/feed.json: status 503');
+  const eventOf = (message: string) => ({ data: { sourceId: 'n', name: 'feed.example', message, scheduled: false } });
+
+  it('says the first refresh’s failure once when its event, after the answer, words it otherwise', async () => {
+    const { store, toast } = await load();
+    api.addSource.mockImplementationOnce(async () => {
+      seeded = [saved()];
+      throw addedFailed;
+    });
+
+    const result = await store.add(FEED);
+    handlers['source:updated']({ data: saved() });
+    handlers['source:error'](eventOf('typhon:sources.feed_bad_status: сервер вернул статус 503'));
+
+    expect(result.source.id).toBe('n');
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('says it once when the event, worded otherwise, came before the answer', async () => {
+    const { store, toast } = await load();
+    api.addSource.mockImplementationOnce(async () => {
+      handlers['source:updated']({ data: saved({ status: 'updating' }) });
+      handlers['source:updated']({ data: saved() });
+      handlers['source:error'](eventOf('typhon:sources.feed_bad_status: другие слова'));
+      seeded = [saved()];
+      throw addedFailed;
+    });
+
+    const result = await store.add(FEED);
+
+    expect(result.source.id).toBe('n');
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('hands the dialog the refresh’s own failure, so it says the reason once', async () => {
+    const { store } = await load();
+    api.addSource.mockImplementationOnce(async () => {
+      seeded = [saved()];
+      throw addedFailed;
+    });
+
+    const { failure } = await store.add(FEED);
+
+    const { errorCode, msg } = await import('../i18n');
+    expect(errorCode(failure)).toBe('sources.feed_bad_status');
+    expect(store.sourceErrorText(failure)).toBe(msg('errSources.srcFeedHttpStatus', { status: '503' }));
+  });
+
+  it('takes a refusal by its code for one that saved nothing, whatever new source is listed at its place', async () => {
+    const { store } = await load();
+    api.addSource.mockImplementationOnce(async () => {
+      seeded = [saved()];
+      throw new Error('typhon:sources.feed_bad_status: GET https://feed.example/feed.json: status 503');
+    });
+
+    await expect(store.add(FEED, FEED)).rejects.toThrow('sources.feed_bad_status');
+  });
+
+  it('takes an answer with no code, as a panic Wails recovered after the save, for a saved source the list shows', async () => {
+    const { store, toast } = await load();
+    const reads = api.listSources.mock.calls.length;
+    const panicked = new Error('sources.Service.AddSource: panic: runtime error: invalid memory address');
+    api.addSource.mockImplementationOnce(async () => {
+      seeded = [saved()];
+      throw panicked;
+    });
+
+    const result = await store.add(FEED, FEED);
+
+    expect(api.listSources.mock.calls.length).toBe(reads + 1);
+    expect(result.source.id).toBe('n');
+    expect(result.failure).toBe(panicked);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('rejects an answer with no code when the list read again shows nothing new', async () => {
+    const { store } = await load();
+    const reads = api.listSources.mock.calls.length;
+    const failed = new Error('save sources: rename: access denied');
+    api.addSource.mockRejectedValueOnce(failed);
+
+    await expect(store.add(FEED, FEED)).rejects.toBe(failed);
+    expect(api.listSources.mock.calls.length).toBe(reads + 1);
+  });
+
+  it('reads no list for a refusal Go named by its code', async () => {
+    const { store } = await load();
+    const reads = api.listSources.mock.calls.length;
+    api.addSource.mockRejectedValueOnce(new Error('typhon:sources.source_exists: GO'));
+
+    await expect(store.add(FEED, FEED)).rejects.toThrow('sources.source_exists');
+    expect(api.listSources.mock.calls.length).toBe(reads);
+  });
+
+  it('says a later refresh’s failure of that source, once the later refresh began', async () => {
+    const { store, toast } = await load();
+    api.addSource.mockImplementationOnce(async () => {
+      seeded = [saved()];
+      throw addedFailed;
+    });
+    await store.add(FEED);
+
+    handlers['source:updated']({ data: saved() });
+    handlers['source:updated']({ data: saved({ status: 'updating' }) });
+    handlers['source:updated']({ data: saved() });
+    handlers['source:error'](eventOf('typhon:sources.feed_bad_status: сервер вернул статус 500'));
 
     expect(toast).toHaveBeenCalledTimes(1);
   });
@@ -593,7 +702,7 @@ describe('an add finds the source it saved by id', () => {
         handlers['source:updated']({ data: urlSource('n', stored, { status: 'updating' }) });
         handlers['source:error']({ data: { sourceId: 'n', name: 'n', message: err.message, scheduled: false } });
         seeded = [urlSource('n', stored)];
-        throw err;
+        throw added(err);
       });
 
       const outcome = await store.add(typed).then(
@@ -640,7 +749,7 @@ describe('an add finds the source it saved by id', () => {
     const { store } = await load();
     api.addSourceFile.mockImplementationOnce(async () => {
       seeded = [...seeded, fileSource('n', '/feeds/feed.json', { status: 'error' })];
-      throw new Error('typhon:sources.feed_invalid_json: bad');
+      throw added(new Error('typhon:sources.feed_invalid_json: bad'));
     });
 
     expect((await store.addFile('/feeds/feed.json')).source.id).toBe('n');
@@ -651,7 +760,7 @@ describe('an add finds the source it saved by id', () => {
     const { store } = await load();
     api.addSource.mockImplementationOnce(async () => {
       seeded = [urlSource('x', 'https://elsewhere.example/feed.json'), urlSource('n', goPlace)];
-      throw failedAt(goPlace);
+      throw added(failedAt(goPlace));
     });
 
     expect((await store.add('https://раздачи.рф/feed.json', goPlace)).source.id).toBe('n');
@@ -666,7 +775,7 @@ describe('an add finds the source it saved by id', () => {
     const lower = store.addFile('/feeds/feed.json', '/feeds/feed.json');
 
     seeded = [fileSource('u', '/feeds/Feed.json', { status: 'error' }), fileSource('l', '/feeds/feed.json', { status: 'error' })];
-    for (const reject of answers) reject(new Error('typhon:sources.feed_invalid_json: bad'));
+    for (const reject of answers) reject(added(new Error('typhon:sources.feed_invalid_json: bad')));
 
     expect(answers).toHaveLength(2);
     expect((await upper).source.id).toBe('u');
@@ -675,7 +784,7 @@ describe('an add finds the source it saved by id', () => {
 
   it('rejects when the one new source is at another place than Go named: it is another add’s', async () => {
     const { store } = await load();
-    const refused = new Error('typhon:sources.feed_invalid_url: bad');
+    const refused = added(new Error('typhon:sources.feed_bad_status: status 503'));
     api.addSource.mockImplementationOnce(async () => {
       seeded = [urlSource('x', 'https://elsewhere.example/feed.json')];
       throw refused;
@@ -686,7 +795,7 @@ describe('an add finds the source it saved by id', () => {
 
   it('does not take a new source of the other kind for the one it saved', async () => {
     const { store } = await load();
-    const refused = new Error('typhon:sources.feed_invalid_url: bad');
+    const refused = added(new Error('typhon:sources.feed_bad_status: status 503'));
     api.addSource.mockImplementationOnce(async () => {
       seeded = [fileSource('f', '/feeds/feed.json')];
       throw refused;
@@ -698,7 +807,7 @@ describe('an add finds the source it saved by id', () => {
   it('rejects a refusal when the list was never read before the add, whatever the list holds after', async () => {
     api.listSources.mockRejectedValueOnce(new Error('list failed'));
     const { store } = await load();
-    const refused = new Error('typhon:sources.feed_invalid_url: bad');
+    const refused = added(new Error('typhon:sources.feed_bad_status: status 503'));
     api.addSource.mockImplementationOnce(async () => {
       seeded = [urlSource('o', 'https://other.example/feed.json', { status: 'active' })];
       throw refused;

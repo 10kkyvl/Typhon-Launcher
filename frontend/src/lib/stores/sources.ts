@@ -12,7 +12,7 @@ import {
   type Source,
   type SourceType,
 } from '../services/sources';
-import { sourceErrorText } from '../sources/sourceErrors';
+import { addedRefreshFailure, sourceErrorText } from '../sources/sourceErrors';
 import { errorCode } from '../i18n/errors';
 import { errorMessage } from '../utils/errors';
 import { msg } from '../i18n';
@@ -73,11 +73,14 @@ const heldErrors = new Map<string, string>();
 const holdsError = (id: string) => [...adding].some((item) => !item.before.has(id));
 const locationOf = (item: Source) => (item.type === 'file' ? (item.path ?? '') : item.url);
 
-// A failure an add said whose error event had not come by its answer: that event, when it comes, is
-// swallowed once. Go sends a refresh as `updating`, then the settled source, then the error, so an
-// `updating` after a settled state starts another refresh and ends the wait; a different message
-// is another failure and is said.
-const saidByAdd = new Map<string, { message: string; settled: boolean }>();
+// One toast for a first refresh that failed: the add's answer speaks, the error event does not. The
+// answer is the reply to the player's press, says by its code that the source was saved, and the
+// dialog closes on it with the source's name; the event knows only that a refresh failed. Its words
+// are never compared: the add's error wraps the refresh's, and either may be worded anew.
+// The event of an add that said its failure before the event came is swallowed once, whatever its
+// words. Go sends a refresh as `updating`, then the settled source, then the error, so an `updating`
+// after a settled state starts another refresh and ends the wait.
+const saidByAdd = new Map<string, { settled: boolean }>();
 
 function noteStatus(item: Source) {
   const settled = item.status !== 'updating';
@@ -88,17 +91,14 @@ function noteStatus(item: Source) {
   else if (settled) said.settled = true;
 }
 
-function swallowed(sourceId: string, message: string) {
-  const said = saidByAdd.get(sourceId);
-  if (!said) return false;
-  saidByAdd.delete(sourceId);
-  return said.message.includes(message);
+function swallowed(sourceId: string) {
+  return saidByAdd.delete(sourceId);
 }
 
-function settleAdd(run: Adding, said?: { id: string; failure: unknown }) {
+function settleAdd(run: Adding, saidFor?: string) {
   adding.delete(run);
-  if (said && !heldErrors.delete(said.id)) {
-    saidByAdd.set(said.id, { message: errorMessage(said.failure), settled: run.settled.has(said.id) });
+  if (saidFor !== undefined && !heldErrors.delete(saidFor)) {
+    saidByAdd.set(saidFor, { settled: run.settled.has(saidFor) });
   }
   for (const [id, text] of heldErrors) {
     if (holdsError(id)) continue;
@@ -184,7 +184,7 @@ export async function initSources(): Promise<void> {
     const { sourceId, name, message, scheduled } = event.data as SourceErrorEvent;
     if (scheduled) return;
     announce(message);
-    if (swallowed(sourceId, message)) return;
+    if (swallowed(sourceId)) return;
     const text = msg('state.sourcesErrorToast', { name, message: sourceErrorText(new Error(message)) });
     if (holdsError(sourceId)) heldErrors.set(sourceId, text);
     else toast(text, 'danger');
@@ -253,33 +253,36 @@ export async function remove(id: string) {
   sources.update((list) => list.filter((s) => s.id !== id));
 }
 
-/** What an add did: the source Go saved and, when its first refresh failed, why. */
+/** What an add did: the source Go saved and, when its first refresh failed, that refresh's own error. */
 export interface AddResult {
   source: Source;
   failure?: unknown;
 }
 
 /**
- * Go's add saves the source and then answers its first refresh's error: an error does not say that
- * nothing was saved. The list read again tells: a source of that kind whose id was not listed at the
- * press is this add's, saved, with the failure; otherwise the add was refused and rejects. `place` is
- * Go's own spelling of the location, from the check's preview: it tells this add's source from one
- * that arrived meanwhile, and is compared as it is, never re-derived.
+ * Go's add saves the source and then answers its first refresh's error under the code
+ * `sources.added_refresh_failed`; a refusal before the save carries a code of its own, saved nothing
+ * and rejects. An answer with no code at all (a panic Wails recovered, a failed save) may come before
+ * or after the save, so the list tells. Go's answer carries no source, so the list read again finds
+ * it: a source of that kind whose id was not listed at the press. `place` is Go's own spelling of the
+ * location, from the check's preview: it tells this add's source from one that arrived meanwhile, and
+ * is compared as it is, never re-derived. A saved source the list cannot name rejects with Go's error.
  */
 async function addAt(kind: SourceType, place: string | undefined, send: () => Promise<Source>): Promise<AddResult> {
   const whole = get(sourcesLoaded);
   const run: Adding = { before: new Set(get(sources).map((s) => s.id)), settled: new Set() };
   adding.add(run);
-  let said: { id: string; failure: unknown } | undefined;
+  let said: string | undefined;
   try {
     let source: Source;
     try {
       source = await send();
     } catch (err) {
-      const saved = await savedBy(kind, place, whole, run.before, err);
+      const failure = addedRefreshFailure(err) ?? (errorCode(err) === '' ? err : undefined);
+      const saved = failure !== undefined ? await savedBy(kind, place, whole, run.before) : undefined;
       if (!saved) throw err;
-      said = { id: saved.id, failure: err };
-      return { source: saved, failure: err };
+      said = saved.id;
+      return { source: saved, failure };
     }
     // Go answered with the source: a list that cannot be read now is the list's trouble, and the
     // source is shown from its events or, when none came yet, from the answer.
@@ -290,8 +293,7 @@ async function addAt(kind: SourceType, place: string | undefined, send: () => Pr
   }
 }
 
-async function savedBy(kind: SourceType, place: string | undefined, whole: boolean, before: Set<string>, err: unknown) {
-  if (errorCode(err) === 'sources.source_exists') return undefined;
+async function savedBy(kind: SourceType, place: string | undefined, whole: boolean, before: Set<string>) {
   // A list that cannot be read leaves the one the events built: a source they brought is still Go's
   // word that it was saved; without one the add's own reason stands.
   await readList(listSources);

@@ -61,6 +61,11 @@ var (
 	errServiceNotStarted = errors.New("sources: service not started")
 )
 
+// codeAddedRefreshFailed is AddSource's answer once the source is saved and
+// its first refresh failed: an error alone would read as a refusal, though
+// the source stays. The refresh's own error, code included, is wrapped.
+const codeAddedRefreshFailed = "sources.added_refresh_failed"
+
 // degradedStatus is the source:degraded event payload. It stays unexported
 // with no accessor method: adding either would change the wails bindings
 // generated for Service, which is not allowed here.
@@ -533,10 +538,11 @@ func (s *Service) addSource(kind Type, location string) (Source, error) {
 	emit(eventUpdated, snapshot)
 
 	if _, err := s.RefreshSource(id); err != nil {
+		failed := uierr.Wrap(codeAddedRefreshFailed, err)
 		if current, getErr := s.GetSource(id); getErr == nil {
-			return current, err
+			return current, failed
 		}
-		return snapshot, err
+		return snapshot, failed
 	}
 	return s.GetSource(id)
 }

@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	goCodePattern = regexp.MustCompile(`uierr\.(?:New|Wrap)\(\s*"([^"]+)"`)
+	goCodePattern = regexp.MustCompile(`(?:uierr\.(?:New|Wrap)\(|\bcode[A-Z]\w*\s*=)\s*"([^"]+)"`)
 	tsCodePattern = regexp.MustCompile(`'(sources\.[a-z0-9_]+)':`)
 )
 

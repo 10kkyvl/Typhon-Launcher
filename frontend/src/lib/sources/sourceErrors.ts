@@ -1,11 +1,13 @@
 import { errorCode, msg } from '../i18n';
 import type { MessageKey } from '../i18n';
+import { readsOn, sentence } from '../library/errors';
 
 export const REASONS: Record<string, MessageKey> = {
   'sources.source_not_found': 'errSources.srcSourceNotFound',
   'sources.source_busy': 'errSources.srcSourceBusy',
   'sources.source_disabled': 'errSources.srcSourceDisabled',
   'sources.source_exists': 'errSources.srcSourceExists',
+  'sources.added_refresh_failed': 'errSources.srcAddedRefreshFailed',
   'sources.dialog_unavailable': 'errSources.srcDialogUnavailable',
   'sources.release_not_found': 'errSources.srcReleaseNotFound',
   'sources.no_uri': 'errSources.srcNoUri',
@@ -58,7 +60,30 @@ export const REASONS: Record<string, MessageKey> = {
   'link.too_many': 'errSources.linkTooMany',
 };
 
+const ADDED_REFRESH_FAILED = 'sources.added_refresh_failed';
+
+/**
+ * The first refresh's own failure behind Go's answer to an add that saved its source
+ * (`typhon:sources.added_refresh_failed: <the refresh's error>`); undefined for any other error.
+ */
+export function addedRefreshFailure(err: unknown): Error | undefined {
+  if (errorCode(err) !== ADDED_REFRESH_FAILED) return undefined;
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const head = `typhon:${ADDED_REFRESH_FAILED}:`;
+  return new Error(raw.slice(raw.indexOf(head) + head.length).trim());
+}
+
+// The refresh's reason follows the head as library/errors.ts says a reason after its action.
+function addedWithReason(reason: string): string {
+  const action = msg('errSources.srcAddedRefreshFailed');
+  if (!reason) return action;
+  if (readsOn(reason)) return msg('common.failedReason', { action, reason });
+  return msg('common.failedReasonSentence', { action, reason: sentence(reason) });
+}
+
 export function sourceErrorText(err: unknown, fallback: string = msg('errSources.fallback')): string {
+  const cause = addedRefreshFailure(err);
+  if (cause) return addedWithReason(sourceErrorText(cause, ''));
   const code = errorCode(err);
   if (code === 'sources.feed_bad_status') {
     const raw = err instanceof Error ? err.message : String(err ?? '');

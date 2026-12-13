@@ -28,7 +28,7 @@ export function isClauseCode(code: string): boolean {
 const same = (a: string, b: string) => a.trim().replace(/\.$/, '').toLocaleLowerCase() === b.trim().replace(/\.$/, '').toLocaleLowerCase();
 
 // Words that read on after a colon: they open lower-case and hold no colon and no sentence end of their own.
-const readsOn = (reason: string) => /^\p{Ll}/u.test(reason) && !reason.includes(':') && !/[.!?]\s/.test(reason.trim());
+export const readsOn = (reason: string) => /^\p{Ll}/u.test(reason) && !reason.includes(':') && !/[.!?]\s/.test(reason.trim());
 
 // Go's words for these codes only say again what the listed actions say ("не удалось запустить игру" after
 // "Не удалось запустить «Okami»"): after one of them the action is said alone. A table rather than a
