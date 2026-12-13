@@ -93,6 +93,9 @@ func TestFinishedImageOfAnotherGameIsNotAutoInstalled(t *testing.T) {
 	if got := items[0]; got.Status != StatusFailed || got.Destination != "" || !strings.Contains(got.Error, "install.image_release_mismatch") {
 		t.Fatalf("record = %+v", viewOf(got))
 	}
+	if got := items[0]; got.Name != "Game" || got.Cover != "" {
+		t.Fatalf("the refusal is shown as %q with cover %q, the name and cover of the game it does not belong to", got.Name, got.Cover)
+	}
 	if !r.current("d1").ImageAttempted {
 		t.Fatal("the refusal would repeat at every start")
 	}

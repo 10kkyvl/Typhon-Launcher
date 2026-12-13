@@ -176,11 +176,16 @@ func (s *Service) markImageAttempted(downloadID string) {
 }
 
 // recordImageRefusal leaves the record empty of a destination: nothing was
-// chosen yet, and Retry chooses it.
+// chosen yet, and Retry chooses it. A release sent under another game is shown
+// by the download's own name: the title and cover of the request are that
+// other game's.
 func (s *Service) recordImageRefusal(d download.Download, cause error) error {
 	name, cover := strings.TrimSpace(d.Origin.Title), d.Origin.Cover
 	if checkImageOptions(imageOptions(d.Origin)) != nil {
 		name, cover = "", ""
+	}
+	if errors.Is(cause, errImageReleaseMismatch) {
+		name, cover = gameTitle(d.Name), ""
 	}
 	if name == "" {
 		name = s.nameFor(d)
