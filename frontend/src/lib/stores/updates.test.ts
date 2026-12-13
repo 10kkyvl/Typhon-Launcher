@@ -140,6 +140,21 @@ describe('update error toasts', () => {
   });
 });
 
+describe('an update error said alone', () => {
+  it.each(['verify', 'stopVerify'] as const)('opens a sentence in Russian when a refused %s is all the toast says', async (action) => {
+    const { store, i18n, toastsModule } = await load();
+    i18n.locale.set('ru');
+    const api = await import('../services/updates');
+    const refused = new Error('typhon:updates.busy: операция уже выполняется');
+    vi.mocked(api.verifyGame).mockRejectedValueOnce(refused);
+    vi.mocked(api.cancelVerify).mockRejectedValueOnce(refused);
+
+    await store[action]('g');
+
+    expect(get(toastsModule.toasts).map((t) => t.message)).toEqual(['Операция уже выполняется']);
+  });
+});
+
 describe('a stopped check or repair', () => {
   async function said(event: string, patch: Partial<VerifyState>) {
     const { i18n, toastsModule } = await load();

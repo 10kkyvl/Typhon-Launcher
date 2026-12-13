@@ -2,6 +2,7 @@ import { cleanup, screen } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
+import { sentence } from '../library/errors';
 import { cancelVerify, repairGame, verifyGame, type VerifyState } from '../services/updates';
 import { initUpdates, stopping, verifications } from '../stores/updates';
 import { toasts } from '../stores/toasts';
@@ -132,7 +133,7 @@ describe('VerifyCard Stop', () => {
     const stop = stopButton(msg('verify.stopVerify'));
     await user().click(stop);
     await vi.waitFor(() => expect(stop.getAttribute('aria-busy')).toBeNull());
-    expect(said()).toEqual(words ? [{ message: msg(words), kind: 'danger' }] : []);
+    expect(said()).toEqual(words ? [{ message: sentence(msg(words)), kind: 'danger' }] : []);
 
     await user().click(stop);
     expect(cancelVerify).toHaveBeenCalledTimes(2);

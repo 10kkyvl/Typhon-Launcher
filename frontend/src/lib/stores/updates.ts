@@ -18,6 +18,7 @@ import {
   type VerifyState,
 } from '../services/updates';
 import { errorCode, msg } from '../i18n';
+import { sentence } from '../library/errors';
 import { updateErrorText } from '../updates/updateErrors';
 import { toast } from './toasts';
 
@@ -174,7 +175,7 @@ async function run(action: () => Promise<void>) {
   try {
     await action();
   } catch (err) {
-    toast(updateErrorText(err), 'danger');
+    toast(sentence(updateErrorText(err)), 'danger');
   }
 }
 
@@ -212,7 +213,7 @@ export async function stopVerify(gameId: string): Promise<void> {
     settleStop(gameId);
     // The run ended on its own between the frame and the press; its completed event draws the result.
     if (errorCode(err) === 'updates.not_tracked') return;
-    toast(updateErrorText(err), 'danger');
+    toast(sentence(updateErrorText(err)), 'danger');
   }
 }
 
