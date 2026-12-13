@@ -207,11 +207,9 @@ func TestInterfaceTypesAreCoveredByWhatGoSends(t *testing.T) {
 }
 
 // unregisteredEvents names the package's events main.go does not register,
-// with the reason; the frontend still has to listen to each of them.
-var unregisteredEvents = map[string]string{
-	"download:degraded":       "the frontend types its payload by hand",
-	"downloads:play-throttle": "the frontend types its payload by hand",
-}
+// with the reason; the frontend still has to listen to each of them. It is
+// empty: a new entry needs the reason the event cannot be registered.
+var unregisteredEvents = map[string]string{}
 
 var registeredEventPattern = regexp.MustCompile(`RegisterEvent\[.+?\]\(\s*(?:"([^"]+)"|download\.(\w+))\s*\)`)
 

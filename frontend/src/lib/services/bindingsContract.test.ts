@@ -274,27 +274,9 @@ describe('runtime events', () => {
       import.meta.glob<string>('../../../bindings/events/index.ts', { query: '?raw', import: 'default', eager: true }),
     ).flatMap((text) => [...text.matchAll(/export const \w+ = "([^"]+)"/g)].map((match) => match[1])),
   );
-  // Subscribed here, never passed to RegisterEvent in main.go: no payload type and no generated
-  // constant, so nothing compares what Go sends with what the handler reads. Shrink, never grow.
-  const UNREGISTERED = new Set([
-    'diagnostics:logs_status',
-    'download:degraded',
-    'downloads:play-throttle',
-    'gamemode:error',
-    'launcher:release_notes',
-    'move:degraded',
-    'presence:status',
-    'source:degraded',
-    'sources:progress',
-    'update:degraded',
-    'wrappers:progress',
-  ]);
-
-  it('are registered in main.go, apart from the known gaps', () => {
-    expect(registered.size).toBeGreaterThan(70);
-    const names = new Set(subscribedEvents().map(({ name }) => name));
-    expect([...UNREGISTERED].filter((name) => !names.has(name) || registered.has(name))).toEqual([]);
-    const loose = subscribedEvents().filter(({ name }) => !registered.has(name) && !UNREGISTERED.has(name));
+  it('are registered in main.go', () => {
+    expect(registered.size).toBeGreaterThan(80);
+    const loose = subscribedEvents().filter(({ name }) => !registered.has(name));
     expect(loose.map(({ file, name }) => `${file}: ${name}`)).toEqual([]);
   });
 
