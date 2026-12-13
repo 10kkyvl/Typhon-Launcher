@@ -307,7 +307,7 @@ describe('Library: a game that merely updates', () => {
     libraryView.set('list');
     libraryGames.set([alpha, { ...bravo, executable: '' }, charlie]);
     renderDom(Library);
-    const more = within((results() as HTMLElement).children[1] as HTMLElement).getByRole('button', { name: msg('library.row.more') });
+    const more = within((results() as HTMLElement).children[1] as HTMLElement).getByRole('button', { name: msg('games.installedMenuFor', { title: 'Bravo' }) });
     more.focus();
 
     libraryGames.set([alpha, bravo, charlie]);

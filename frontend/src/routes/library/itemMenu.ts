@@ -1,6 +1,7 @@
 import type { Attachment } from 'svelte/attachments';
 import { on } from 'svelte/events';
-import { openGameMenu } from '../../lib/stores/gameMenu';
+import type { MenuTriggerProps } from '../../lib/components/menu';
+import { gameMenuButton, openGameMenu, type GameMenuState } from '../../lib/stores/gameMenu';
 import { contextMenuTrigger } from '../../lib/utils/contextmenu';
 
 /** The item of `list` (one of its children) that holds `target`, or null. */
@@ -19,6 +20,21 @@ export const noBrowserMenu: Attachment<HTMLElement> = (list) =>
   on(list, 'contextmenu', (event) => {
     if (!event.defaultPrevented && itemOf(list, event.target)) event.preventDefault();
   });
+
+/**
+ * The "…" of a game's card or row in the grid or the list: the game menu's button (`gameMenuButton`),
+ * opened for its item, where focus goes after a dialog of the menu or near it when the game leaves.
+ * Up and Down stay the list's (roving.ts): Enter, Space and a press open the menu.
+ */
+export function itemMenuButton(gameId: string, id: string, state: GameMenuState | null): MenuTriggerProps {
+  const props = gameMenuButton(gameId, id, state, (button) => button?.closest<HTMLElement>('[data-results] > *') ?? button);
+  return {
+    ...props,
+    onkeydown: (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') props.onkeydown(event);
+    },
+  };
+}
 
 /**
  * On a list whose items carry no menu of their own (the list view's rows): a right click on an item

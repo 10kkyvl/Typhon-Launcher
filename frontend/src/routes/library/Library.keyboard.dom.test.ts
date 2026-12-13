@@ -2,10 +2,12 @@
 import { libraryGames, libraryLoaded, runningGames } from '../../lib/stores/library';
 import { fireEvent, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
 import { focusableIn } from '../../lib/layers/focus';
 import { playGame, stopGame } from '../../lib/services/library';
+import { closeGameMenu, gameMenu } from '../../lib/stores/gameMenu';
 import { DEFAULT_CHOICES, libraryChoices } from '../../lib/stores/libraryPrefs';
 import { libraryView } from '../../lib/stores/ui';
 import { renderDom } from '../../lib/testing/dom';
@@ -53,6 +55,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  closeGameMenu();
   runningGames.set(new Set());
   vi.mocked(stopGame).mockClear();
   libraryGames.set([]);
@@ -78,7 +81,27 @@ describe('Library: the grid by keyboard', () => {
     expect(focusedTitle()).toBe('Alpha');
 
     await user.tab();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(msg('games.installedMenuFor', { title: 'Alpha' }));
+    expect(document.activeElement?.getAttribute('aria-haspopup')).toBe('menu');
+    expect(focusedTitle()).toBe('Alpha');
+
+    await user.tab();
     expect(list.contains(document.activeElement)).toBe(false);
+  });
+
+  it('moves on from a card\'s "…" with the arrows, as from its other controls', async () => {
+    const { user } = renderDom(Library);
+    layOut();
+    beforeList().focus();
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(msg('games.installedMenuFor', { title: 'Alpha' }));
+
+    await user.keyboard('{ArrowDown}');
+    expect(focusedTitle()).toBe('Delta');
+    expect(document.activeElement?.textContent).toContain('Delta');
+    expect(get(gameMenu)).toBeNull();
   });
 
   it('moves by the rows on screen with the arrows, to the ends with Home and End', async () => {
@@ -159,9 +182,23 @@ describe('Library: the list by keyboard', () => {
     await user.tab();
     expect(document.activeElement?.getAttribute('aria-label')).toBe(msg('ui.play'));
     await user.tab();
-    expect(document.activeElement?.getAttribute('aria-label')).toBe(msg('library.row.more'));
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(msg('games.installedMenuFor', { title: 'Alpha' }));
     await user.tab();
     expect((results() as HTMLElement).contains(document.activeElement)).toBe(false);
+  });
+
+  it('moves on from a row\'s "…" with the arrows, as from its other controls', async () => {
+    const { user } = renderDom(Library);
+    beforeList().focus();
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(msg('games.installedMenuFor', { title: 'Alpha' }));
+
+    await user.keyboard('{ArrowDown}');
+    expect(focusedTitle()).toBe('Bravo');
+    expect(document.activeElement?.textContent).toBe('Bravo');
+    expect(get(gameMenu)).toBeNull();
   });
 
   it('plays the focused game with Ctrl+Enter, once, and not again while its launch is in flight', async () => {

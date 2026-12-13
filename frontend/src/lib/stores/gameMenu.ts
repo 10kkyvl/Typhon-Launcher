@@ -49,9 +49,15 @@ export function gameContextMenu(gameId: string): Attachment<HTMLElement> {
 /**
  * Props of a menu button that opens the game menu next to itself (a Catalog card's "…"): spread them
  * on the button. `id` must be unique in the page; `state` is the current `$gameMenu`, so the button
- * shows whether its menu is open.
+ * shows whether its menu is open. `source` names the game's element for the opening (its card or row
+ * in a list); the button itself by default.
  */
-export function gameMenuButton(gameId: string, id: string, state: GameMenuState | null): MenuTriggerProps {
+export function gameMenuButton(
+  gameId: string,
+  id: string,
+  state: GameMenuState | null,
+  source: (button: HTMLElement | null) => HTMLElement | null = (button) => button,
+): MenuTriggerProps {
   const open = state?.trigger === id;
   const button = () => document.getElementById(id);
   return {
@@ -62,7 +68,7 @@ export function gameMenuButton(gameId: string, id: string, state: GameMenuState 
     ...menuButtonHandlers({
       open: () => get(gameMenu)?.trigger === id,
       show: (focus) => {
-        openGameMenu(gameId, { at: { anchor: button }, focus, trigger: id, source: button() });
+        openGameMenu(gameId, { at: { anchor: button }, focus, trigger: id, source: source(button()) });
       },
       // Only from the button's handlers: unmounted now, focus is back on the button when this returns.
       close: () => {

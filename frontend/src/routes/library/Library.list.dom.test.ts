@@ -119,7 +119,7 @@ describe('Library: the list view', () => {
   it('opens the game menu from "More" next to it, and gives focus back there on Escape', async () => {
     const { user } = renderDom(Library);
     render(GameQuickMenu);
-    const more = within(row('Hades')).getByRole('button', { name: msg('library.row.more') });
+    const more = within(row('Hades')).getByRole('button', { name: msg('games.installedMenuFor', { title: 'Hades' }) });
     more.focus();
 
     await user.keyboard('{Enter}');

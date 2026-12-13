@@ -15,6 +15,7 @@
   import { toast } from '../../lib/stores/toasts';
   import ShowcaseRow from './ShowcaseRow.svelte';
   import ShowcaseSection from './ShowcaseSection.svelte';
+  import { menuButtonHandlers, type MenuTriggerProps } from '../../lib/components/menu';
 
   const LAUNCH_MS = 2000;
 
@@ -26,6 +27,18 @@
   let launching = $state(false);
 
   const said = (what: string) => (id: string) => toast(`${what}: ${id}`, 'info');
+
+  // A row's "…" as the library draws it, a menu button; here it says it was pressed instead of opening a menu.
+  function moreMenu(id: string, title: string, key: string): MenuTriggerProps & { label: string } {
+    return {
+      id: `showcase-more-${key}`,
+      'aria-haspopup': 'menu',
+      'aria-expanded': false,
+      'aria-controls': undefined,
+      ...menuButtonHandlers({ open: () => false, show: () => said('More')(id), close: () => {} }),
+      label: `Actions for ${title}`,
+    };
+  }
 
   // A row's own action that runs for two seconds, as Unwatch waits on Go.
   let unwatching = $state(false);
@@ -133,19 +146,19 @@
 
   <ShowcaseRow caption="List rows: idle with marks, one that launches when pressed, running, launching, favourite with no art" stack>
     <ul class="list">
-      <GameListRow id="sample-hades" title="Hades" details={['Played yesterday', '42 h']} size="14.2 GB" onopen={said('Open')} onplay={said('Play')} onstop={said('Stop')} onmore={said('More')}>
+      <GameListRow id="sample-hades" title="Hades" details={['Played yesterday', '42 h']} size="14.2 GB" onopen={said('Open')} onplay={said('Play')} onstop={said('Stop')} menu={moreMenu('sample-hades', 'Hades', 'hades')}>
         {#snippet marks()}<StatusBadge kind="neutral" label="Steam" dot={false} />{/snippet}
       </GameListRow>
-      <GameListRow id="sample-celeste" title="Celeste" details={['Press Play: it launches for two seconds, then runs']} size="1.2 GB" {running} {launching} onopen={said('Open')} onplay={launch} onstop={() => (running = false)} onmore={said('More')} />
-      <GameListRow id="sample-outer-wilds" title="Outer Wilds" details={['Playing now']} running onopen={said('Open')} onplay={said('Play')} onstop={said('Stop')} onmore={said('More')} />
-      <GameListRow id="sample-tunic" title="Tunic" details={['Starting…']} size="2.8 GB" launching onopen={said('Open')} onplay={said('Play')} onstop={said('Stop')} onmore={said('More')} />
-      <GameListRow id="sample-disco" title="Disco Elysium – The Final Cut, a title long enough to be cut" details={['Never played']} size="21 GB" favorite onopen={said('Open')} onmore={said('More')} />
+      <GameListRow id="sample-celeste" title="Celeste" details={['Press Play: it launches for two seconds, then runs']} size="1.2 GB" {running} {launching} onopen={said('Open')} onplay={launch} onstop={() => (running = false)} menu={moreMenu('sample-celeste', 'Celeste', 'celeste')} />
+      <GameListRow id="sample-outer-wilds" title="Outer Wilds" details={['Playing now']} running onopen={said('Open')} onplay={said('Play')} onstop={said('Stop')} menu={moreMenu('sample-outer-wilds', 'Outer Wilds', 'outer-wilds')} />
+      <GameListRow id="sample-tunic" title="Tunic" details={['Starting…']} size="2.8 GB" launching onopen={said('Open')} onplay={said('Play')} onstop={said('Stop')} menu={moreMenu('sample-tunic', 'Tunic', 'tunic')} />
+      <GameListRow id="sample-disco" title="Disco Elysium – The Final Cut, a title long enough to be cut" details={['Never played']} size="21 GB" favorite onopen={said('Open')} menu={moreMenu('sample-disco', 'Disco Elysium', 'disco')} />
     </ul>
   </ShowcaseRow>
 
   <ShowcaseRow caption="List rows as the library draws them: plain titles, the backdrop follows the row, a watched game with Unwatch (busy for two seconds when pressed)" stack>
     <ul class="list">
-      <GameListRow id="sample-hades" title="Hades" details={['Played yesterday', '42 h']} size="14.2 GB" titleTone="plain" ambient onopen={said('Open')} onplay={said('Play')} onstop={said('Stop')} onmore={said('More')} />
+      <GameListRow id="sample-hades" title="Hades" details={['Played yesterday', '42 h']} size="14.2 GB" titleTone="plain" ambient onopen={said('Open')} onplay={said('Play')} onstop={said('Stop')} menu={moreMenu('sample-hades', 'Hades', 'hades-library')} />
       <GameListRow
         id="sample-silksong"
         title="Hollow Knight: Silksong"

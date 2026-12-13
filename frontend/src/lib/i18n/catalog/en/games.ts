@@ -537,7 +537,6 @@ export const games: Record<GamesKey, Message> = {
   'library.carousel.position': '{index} of {total}',
   'library.carousel.picker': 'Choose a slide',
   'library.carousel.pick': 'Slide {index} of {total}: {title}',
-  'library.row.more': 'More actions',
   'library.row.favorite': 'Favorite',
   'library.filterLabel': 'Which games to show',
   'library.shownCount': { one: '{count} game shown', other: '{count} games shown' },

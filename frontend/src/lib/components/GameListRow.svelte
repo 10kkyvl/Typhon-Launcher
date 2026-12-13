@@ -9,6 +9,7 @@
   import StatusBadge from './StatusBadge.svelte';
   import TextLink from './TextLink.svelte';
   import type { GameCardAction } from './GameCard.svelte';
+  import type { MenuTriggerProps } from './menu';
   import { ambientHover } from '../utils/ambientHover';
 
   /** One of the page's own actions on a row (Unwatch): busy while its request runs, as on a card. */
@@ -18,8 +19,8 @@
    * One game in a list: an `<li>`, so the page puts it in a `<ul>` or `<ol>`. Its main action is the
    * title, which opens the game; a press anywhere else on the row that is not one of its controls
    * opens it too. Play or Stop (when the page gives `onplay` / `onstop`), busy while the launch is in
-   * flight: focused and not disabled, a second press sends nothing. "More" asks the page for the
-   * game's menu (`onmore`); the row owns no menu. The page passes its own secondary texts, the size
+   * flight: focused and not disabled, a second press sends nothing. "…" is the button of the page's
+   * game menu (`menu`); the row owns no menu. The page passes its own secondary texts, the size
    * (shown once) and its marks (status, source). `actions`: the page's own controls, after Play.
    * `titleTone`: the title link's tone (TextLink); `ambient`: the window backdrop follows the game
    * while the pointer rests on the row (the library).
@@ -43,7 +44,7 @@
     onopen,
     onplay,
     onstop,
-    onmore,
+    menu,
   }: {
     id: string;
     title: string;
@@ -70,8 +71,8 @@
     onopen: (id: string) => void;
     onplay?: (id: string) => void;
     onstop?: (id: string) => void;
-    /** Asks the page to open the game's menu at `anchor`. */
-    onmore?: (id: string, anchor: HTMLElement) => void;
+    /** The "…" of the game's menu: the menu button's props (`gameMenuButton`) and its name. */
+    menu?: MenuTriggerProps & { label: string };
   } = $props();
 
   const uid = $props.id();
@@ -120,8 +121,9 @@
         <action.icon size="1.6rem" strokeWidth={1.8} />
       </IconButton>
     {/each}
-    {#if onmore}
-      <IconButton label={msg('library.row.more')} aria-describedby="{uid}-title" onclick={(event) => onmore(id, event.currentTarget as HTMLElement)}>
+    {#if menu}
+      {@const { label, ...trigger } = menu}
+      <IconButton {...trigger} {label}>
         <Ellipsis size="1.8rem" />
       </IconButton>
     {/if}

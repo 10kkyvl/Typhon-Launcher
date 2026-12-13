@@ -3,13 +3,14 @@
   import GameListRow, { type GameListRowAction } from '../../lib/components/GameListRow.svelte';
   import SourceBadge from '../../lib/components/SourceBadge.svelte';
   import type { GameArt } from '../../lib/services/metadata';
-  import { openGameMenu } from '../../lib/stores/gameMenu';
+  import { msg } from '../../lib/i18n';
+  import { gameMenu } from '../../lib/stores/gameMenu';
   import { navigate } from '../../lib/stores/router';
   import { bytesSize } from '../../lib/utils/format';
   import { entryCover, type LibraryEntry } from '../../lib/library/entries';
   import { rowDetails } from './entryText';
   import { createRoving } from './roving';
-  import { noBrowserMenu, rowMenus } from './itemMenu';
+  import { itemMenuButton, noBrowserMenu, rowMenus } from './itemMenu';
 
   let {
     entries,
@@ -69,9 +70,7 @@
 
   const open = (id: string) => navigate('game', { id });
 
-  function more(id: string, anchor: HTMLElement) {
-    openGameMenu(id, { at: { anchor }, focus: 'first', trigger: null, source: anchor.closest('li') });
-  }
+  const uid = $props.id();
 </script>
 
 <ul
@@ -104,7 +103,9 @@
       onopen={open}
       onplay={entry.playable ? onplay : undefined}
       onstop={entry.playable ? onplay : undefined}
-      onmore={entry.kind === 'game' ? more : undefined}
+      menu={entry.kind === 'game'
+        ? { ...itemMenuButton(entry.id, `${uid}-more-${entry.id}`, $gameMenu), label: msg('games.installedMenuFor', { title: entry.title }) }
+        : undefined}
     >
       {#snippet marks()}
         {#if entry.platform}

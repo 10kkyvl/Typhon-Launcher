@@ -7,9 +7,21 @@ import GameListRow from './GameListRow.svelte';
 
 type Props = ComponentProps<typeof GameListRow>;
 
+const MENU_LABEL = 'Actions for Hades';
+
 function setup(patch: Partial<Props> = {}) {
-  const props: Props = { id: 'g1', title: 'Hades', details: ['Played yesterday', '12 h'], size: '14.2 GB', onopen: vi.fn(), onplay: vi.fn(), onstop: vi.fn(), onmore: vi.fn(), ...patch };
-  return { props, ...renderDom(GameListRow, props) };
+  const menu = {
+    id: 'g1-more',
+    'aria-haspopup': 'menu' as const,
+    'aria-expanded': false,
+    'aria-controls': undefined,
+    onclick: vi.fn(),
+    onkeydown: vi.fn(),
+    onkeyup: vi.fn(),
+    label: MENU_LABEL,
+  };
+  const props: Props = { id: 'g1', title: 'Hades', details: ['Played yesterday', '12 h'], size: '14.2 GB', onopen: vi.fn(), onplay: vi.fn(), onstop: vi.fn(), menu, ...patch };
+  return { props, menu, ...renderDom(GameListRow, props) };
 }
 
 const row = () => screen.getByRole('listitem');
@@ -29,14 +41,14 @@ describe('GameListRow: one game of a list', () => {
     expect(props.onopen).toHaveBeenNthCalledWith(2, 'g1');
   });
 
-  it('is reached by Tab: the title, then Play, then "more"; a press on those does not open the game too', async () => {
+  it('is reached by Tab: the title, then Play, then "…"; a press on those does not open the game too', async () => {
     const { user, props } = setup();
     const stops: string[] = [];
     for (let i = 0; i < 3; i += 1) {
       await user.tab();
       stops.push((document.activeElement as HTMLElement).getAttribute('aria-label') ?? document.activeElement?.textContent?.trim() ?? '');
     }
-    expect(stops).toEqual(['Hades', msg('ui.play'), msg('library.row.more')]);
+    expect(stops).toEqual(['Hades', msg('ui.play'), MENU_LABEL]);
 
     await user.click(screen.getByRole('button', { name: msg('ui.play') }));
     expect(props.onplay).toHaveBeenCalledWith('g1');
@@ -50,14 +62,23 @@ describe('GameListRow: one game of a list', () => {
     expect(within(row()).getByText('Played yesterday')).toBeTruthy();
   });
 
-  it('asks the page for the menu with the game id and the control to anchor it to', async () => {
-    const { user, props } = setup();
-    const more = screen.getByRole('button', { name: msg('library.row.more') });
+  it('draws "…" as the page\'s menu button: its id and state, its press the page\'s, not an opening of the game', async () => {
+    const { user, props, menu } = setup();
+    const more = screen.getByRole('button', { name: MENU_LABEL });
+    expect(more.id).toBe('g1-more');
+    expect(more.getAttribute('aria-haspopup')).toBe('menu');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
 
     await user.click(more);
 
-    expect(props.onmore).toHaveBeenCalledWith('g1', more);
+    expect(menu.onclick).toHaveBeenCalledTimes(1);
     expect(props.onopen).not.toHaveBeenCalled();
+  });
+
+  it('has no "…" when the page gives no menu (a watched game)', () => {
+    setup({ menu: undefined });
+    expect(within(row()).queryByRole('button', { name: MENU_LABEL })).toBeNull();
+    expect(row().querySelector('[aria-haspopup]')).toBeNull();
   });
 });
 

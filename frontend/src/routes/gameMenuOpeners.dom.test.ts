@@ -5,7 +5,8 @@ import GameQuickMenu from '../lib/components/GameQuickMenu.svelte';
 import { msg } from '../lib/i18n';
 import type { LibraryGame } from '../lib/services/library';
 import type { CatalogGame } from '../lib/services/sources';
-import { closeGameMenu, GAME_MENU_ID } from '../lib/stores/gameMenu';
+import { get } from 'svelte/store';
+import { closeGameMenu, GAME_MENU_ID, gameMenu } from '../lib/stores/gameMenu';
 import { libraryGames, libraryLoaded } from '../lib/stores/library';
 import { installedView, libraryView } from '../lib/stores/ui';
 import { user } from '../lib/testing/dom';
@@ -145,6 +146,37 @@ describe('the game menu from the Library page', () => {
     const title = within(list).getByRole('button', { name: 'Celeste' });
 
     await opensByPointerAndKeyboard(keys, title, 'Celeste');
+  });
+
+  // The way to a game's menu a Mac keyboard surely has: Shift+F10 and the ContextMenu key are not on it.
+  it.each(['grid', 'list'] as const)('the "…" of a game in the %s opens its menu, says so while it is open and takes focus back', async (view) => {
+    libraryView.set(view);
+    const keys = mount(Library);
+    const list = screen.getByRole('list', { name: msg('games.allGamesTitle') });
+    const more = within(list).getByRole('button', { name: menuFor('Celeste') });
+    const item = [...list.children].find((child) => child.contains(more)) as HTMLElement;
+    expect(more.getAttribute('aria-haspopup')).toBe('menu');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+
+    await keys.click(more);
+    const opened = gameMenuOf('Celeste');
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(more.getAttribute('aria-controls')).toBe(opened.id);
+    // Where focus goes after a dialog of the menu, or near it when the game leaves: its card or row.
+    expect(get(gameMenu)?.source).toBe(item);
+
+    await keys.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(more.getAttribute('aria-controls')).toBeNull();
+    expect(document.activeElement).toBe(more);
+
+    await keys.keyboard('{Enter}');
+    gameMenuOf('Celeste');
+    expect(document.activeElement).toBe(screen.getAllByRole('menuitem')[0]);
+    expect(within(list).getByRole('button', { name: menuFor('Hades') }).getAttribute('aria-expanded')).toBe('false');
+    await keys.keyboard('{Escape}');
+    expect(document.activeElement).toBe(more);
   });
 });
 

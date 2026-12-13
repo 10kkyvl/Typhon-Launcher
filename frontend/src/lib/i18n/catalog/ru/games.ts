@@ -535,7 +535,6 @@ export const games = {
   'library.carousel.position': '{index} из {total}',
   'library.carousel.picker': 'Выбор слайда',
   'library.carousel.pick': 'Слайд {index} из {total}: {title}',
-  'library.row.more': 'Ещё действия',
   'library.row.favorite': 'В избранном',
   'library.filterLabel': 'Какие игры показать',
   'library.shownCount': { one: 'Показана {count} игра', few: 'Показаны {count} игры', many: 'Показано {count} игр', other: 'Показано {count} игры' },

@@ -3,8 +3,11 @@
   import type { GameArt } from '../../lib/services/metadata';
   import { entryCover, type LibraryEntry } from '../../lib/library/entries';
   import { entryMeta, entrySubtitle } from './entryText';
+  import { Ellipsis } from '@lucide/svelte';
+  import { msg } from '../../lib/i18n';
+  import { gameMenu } from '../../lib/stores/gameMenu';
   import { createRoving } from './roving';
-  import { noBrowserMenu } from './itemMenu';
+  import { itemMenuButton, noBrowserMenu } from './itemMenu';
 
   let {
     entries,
@@ -53,6 +56,21 @@
   function endViewSwitch(event: AnimationEvent) {
     if (event.target === event.currentTarget) switched = false;
   }
+
+  const uid = $props.id();
+
+  // A game's card ends on its menu's "…" after the page's own actions; a watched game has no menu.
+  function cardActions(entry: LibraryEntry): GameCardAction[] | undefined {
+    const own = actions(entry);
+    if (entry.kind !== 'game') return own;
+    const more: GameCardAction = {
+      id: 'more',
+      label: msg('games.installedMenuFor', { title: entry.title }),
+      icon: Ellipsis,
+      menu: itemMenuButton(entry.id, `${uid}-more-${entry.id}`, $gameMenu),
+    };
+    return [...(own ?? []), more];
+  }
 </script>
 
 <ul
@@ -82,7 +100,7 @@
         source={entry.source}
         platform={entry.platform}
         meta={entry.kind === 'watched' ? entrySubtitle(entry) : entryMeta(entry)}
-        actions={actions(entry)}
+        actions={cardActions(entry)}
         onplay={entry.playable ? () => onplay(entry.id) : undefined}
       />
     </li>

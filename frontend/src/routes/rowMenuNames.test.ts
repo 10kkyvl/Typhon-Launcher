@@ -7,12 +7,14 @@ vi.mock('../lib/services/backend', () => ({ inWails: false }));
 import Downloads from './downloads/Downloads.svelte';
 import Friends from './friends/Friends.svelte';
 import Installed from './installed/Installed.svelte';
+import Library from './library/Library.svelte';
 import Sources from './sources/Sources.svelte';
 import { msg } from '../lib/i18n';
 import { downloads } from '../lib/stores/downloads';
 import { libraryGames, libraryLoaded } from '../lib/stores/library';
 import { friendsLoaded, friendsPage } from '../lib/stores/social';
 import { sources, sourcesLoaded } from '../lib/stores/sources';
+import { libraryView } from '../lib/stores/ui';
 import { authState } from '../lib/stores/user';
 import type { Download } from '../lib/services/downloads';
 import type { LibraryGame } from '../lib/services/library';
@@ -41,6 +43,7 @@ afterEach(() => {
   downloads.set([]);
   libraryGames.set([]);
   libraryLoaded.set(false);
+  libraryView.set('grid');
   friendsPage.set({ friends: [], incoming: [], outgoing: [] });
   friendsLoaded.set(false);
   sources.set([]);
@@ -84,6 +87,20 @@ describe('row menu buttons name their row', () => {
     );
 
     const names = menuButtonNames(render(Installed, { props: {} }).body).map(unescape);
+
+    expectNamed(names, (title) => msg('games.installedMenuFor', { title }), ['Hollow Knight', 'Celeste']);
+  });
+
+  it.each(['grid', 'list'] as const)('Library (%s): each game', (view) => {
+    libraryView.set(view);
+    libraryLoaded.set(true);
+    libraryGames.set(
+      ['Hollow Knight', 'Celeste'].map(
+        (title, i) => ({ id: `g${i}`, title, installDir: `C:\\Games\\${i}`, executable: 'game.exe', sizeBytes: 0, lastPlayed: null, uninstalled: false, tags: [] }) as unknown as LibraryGame,
+      ),
+    );
+
+    const names = menuButtonNames(render(Library, { props: {} }).body).map(unescape);
 
     expectNamed(names, (title) => msg('games.installedMenuFor', { title }), ['Hollow Knight', 'Celeste']);
   });
