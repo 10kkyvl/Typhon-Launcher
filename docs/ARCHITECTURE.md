@@ -92,6 +92,7 @@ Order of construction matters only where a constructor takes another service; ca
 | stored credential → cloud saves launch check | `cloudsaves.NewService(..., accountService.DurableAccountID, ...)` (`storedAccount`: finds a recorded conflict before the backend confirms the session) |
 | everything → history / usagestats | `Set{History,Usage}Recorder` on library, download, install, updates, lan, relocate |
 | titles for installs | `install.SetTitleResolver`, `install.SetRepackerResolver`, `library.SyncTitles` (catalog title else release title) |
+| release identity → install | `install.SetReleaseIdentity(find, sameGame)`: `find` closes over `sources.FindRelease` (source, console, matched game), `sameGame` is `catalog.SameGame`; until it is set the release check lets every request through |
 | catalog ↔ compat | `catalog.SetCompatLookup(compatStats.Game)` — called under catalog mutex, must not call back into catalog |
 | catalog ↔ metadata provider | `provider.(catalog.RemoteCatalog)` → `catalog.SetRemoteCatalog` (uncommitted) |
 | settings → autostart/tray | `settings.AddApplier` (runs before persist, error aborts save); `settings.Subscribe` for presence/usagestats/diagnostics/online (after persist) |
@@ -158,6 +159,7 @@ Full table of files with owners: `DEBUGGING.md` §State on disk. Format details 
 | `lan` | announce / receive loops, transfer watchers | announce 10 s, peer TTL 35 s | disable on setting off, `ServiceShutdown` |
 | `titlesdict` | remote dictionary refresh | 24 h | `ServiceShutdown` |
 | `discord` | IPC connection | on enable | `ServiceShutdown` |
+| main (`catalog_trim.go`) | one trim of the catalog | once per start, after `ApplicationStarted` and `handoffgate.Settled` | `wails.OnShutdown` hook: `waitBounded("catalog trim", shutdownWaitLimit, Stop)` |
 
 Rules: every goroutine is in an owner `wg` and observes `ctx`; `context.Background()` only in `main` and tests (forbidigo); blocking functions take `ctx` first.
 
