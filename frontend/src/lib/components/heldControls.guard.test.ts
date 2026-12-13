@@ -19,12 +19,7 @@ interface Pin {
   why: string;
 }
 
-const PINNED: Record<string, Pin> = {
-  'routes/profile/ProfileAppearancePanel.svelte': {
-    count: 1,
-    why: 'the status emoji picker inside `<fieldset disabled={locked}>`, which natively disables every button in it whatever the button says: holding it needs the fieldset lock replaced, and its switches, sliders and colour fields need the kit',
-  },
-};
+const PINNED: Record<string, Pin> = {};
 
 const OFF_PATH = (path: string) => path.startsWith('lib/bigpicture/') || path.startsWith('lib/testing/') || path.startsWith('routes/showcase/');
 

@@ -13,10 +13,12 @@
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import Notice from '../../lib/components/Notice.svelte';
+  import { refuseWhile } from '../../lib/components/refuse';
   import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
   import Slider from '../../lib/components/Slider.svelte';
   import Spinner from '../../lib/components/Spinner.svelte';
   import TextField from '../../lib/components/TextField.svelte';
+  import Tooltip from '../../lib/components/Tooltip.svelte';
   import { removeCoverPrompt, resetProfileAppearancePrompt, type ConfirmPrompt } from '../../lib/confirm/prompts';
   import Toggle from '../../lib/components/Toggle.svelte';
   import {
@@ -122,6 +124,15 @@
   const cropOpener = () => (via === 'crop' ? panel?.querySelector<HTMLElement>('[data-cover-recrop]') : uploadControl());
   const locked = $derived(disabled || reading || uploading || cropOpen);
   const working = $derived(reading || uploading);
+  // While locked every control stays where it is, focus included, and says why: the kit controls take
+  // `disabled` + `why`; the plain radios, swatches and colour toggles below are aria-disabled, refuse
+  // their press, are described by `heldId` once per group, and show `why` as their hint (a Tooltip that
+  // does not describe, as the kit's held radio group does; empty while nothing holds them).
+  const why = $derived(disabled ? msg('social.saving') : locked ? msg('modals.actionRunning') : '');
+  const heldId = `${uid}-held`;
+  const heldGroup = $derived(locked ? { 'aria-disabled': 'true' as const, 'aria-describedby': heldId } : {});
+  const heldCell = $derived(locked ? { 'aria-disabled': 'true' as const } : {});
+  const hold = refuseWhile(() => locked);
   onDestroy(() => { alive = false; sequence++; });
 
   function patch(changes: Partial<ProfileAppearance>) {
@@ -169,6 +180,8 @@
     const next = nextIndex(all.indexOf(radio), all.length, event.key, { orientation: 'both' });
     if (next === null) return;
     event.preventDefault();
+    // Held, as the kit's radio group is: focus and the choice move together, and nothing can be chosen.
+    if (locked) return;
     choose(all[next], next);
     all[next].focus();
   }
@@ -238,104 +251,105 @@
 </script>
 
 <div class="panel" style={accentStyle} bind:this={panel}>
-  <fieldset disabled={locked}>
-    <section>
-      <h3 id="{uid}-theme-label">{msg('profile.theme')}</h3>
-      <div class="themes" role="radiogroup" aria-labelledby="{uid}-theme-label">
-        {#each PROFILE_THEMES as theme}
-          <button type="button" role="radio" class="theme" class:selected={a.theme === theme.id} aria-checked={a.theme === theme.id} tabindex={themeStop === theme.id ? 0 : -1} onkeydown={(e) => roam(e)} onclick={() => patch({ theme: theme.id })}>
-            <span class="theme-swatch" style:background={theme.banner}></span><span>{msg(`profile.${theme.id}`)}</span>
-          </button>
-        {/each}
-        <button type="button" role="radio" class="theme" class:selected={a.theme === CUSTOM_THEME} aria-checked={a.theme === CUSTOM_THEME} tabindex={themeStop === CUSTOM_THEME ? 0 : -1} onkeydown={(e) => roam(e)} onclick={() => patch({ theme: CUSTOM_THEME })}>
-          <span class="theme-swatch" style:background={customBanner(a)}></span><span>{msg('profileStyle.themeCustom')}</span>
-        </button>
-        <button type="button" role="radio" class="theme" class:selected={a.theme === AUTO_THEME} aria-checked={a.theme === AUTO_THEME} tabindex={themeStop === AUTO_THEME ? 0 : -1} onkeydown={(e) => roam(e)} onclick={() => patch({ theme: AUTO_THEME })}>
-          <span class="theme-swatch auto"></span><span>{msg('profileStyle.themeAuto')}</span>
-        </button>
-      </div>
+  <span id={heldId} hidden>{why}</span>
+  <section>
+    <h3 id="{uid}-theme-label">{msg('profile.theme')}</h3>
+    <div class="themes" role="radiogroup" aria-labelledby="{uid}-theme-label" {...heldGroup}>
+      {#each PROFILE_THEMES as theme}
+        <Tooltip text={why} describe={false}><button type="button" role="radio" class="theme" class:selected={a.theme === theme.id} aria-checked={a.theme === theme.id} tabindex={themeStop === theme.id ? 0 : -1} {...heldCell} {@attach hold} onkeydown={(e) => roam(e)} onclick={() => patch({ theme: theme.id })}>
+          <span class="theme-swatch" style:background={theme.banner}></span><span>{msg(`profile.${theme.id}`)}</span>
+        </button></Tooltip>
+      {/each}
+      <Tooltip text={why} describe={false}><button type="button" role="radio" class="theme" class:selected={a.theme === CUSTOM_THEME} aria-checked={a.theme === CUSTOM_THEME} tabindex={themeStop === CUSTOM_THEME ? 0 : -1} {...heldCell} {@attach hold} onkeydown={(e) => roam(e)} onclick={() => patch({ theme: CUSTOM_THEME })}>
+        <span class="theme-swatch" style:background={customBanner(a)}></span><span>{msg('profileStyle.themeCustom')}</span>
+      </button></Tooltip>
+      <Tooltip text={why} describe={false}><button type="button" role="radio" class="theme" class:selected={a.theme === AUTO_THEME} aria-checked={a.theme === AUTO_THEME} tabindex={themeStop === AUTO_THEME ? 0 : -1} {...heldCell} {@attach hold} onkeydown={(e) => roam(e)} onclick={() => patch({ theme: AUTO_THEME })}>
+        <span class="theme-swatch auto"></span><span>{msg('profileStyle.themeAuto')}</span>
+      </button></Tooltip>
+    </div>
 
-      <div class="preview" aria-hidden="true">
-        <div class="preview-scale">
-          <ProfileCanvas appearance={preview} {autoArt} quiet>
-            <ProfileCover appearance={preview} />
-            <span class="preview-card" style:background="var(--surface-2)" style:color="var(--text)">{previewName}</span>
-          </ProfileCanvas>
-        </div>
+    <div class="preview" aria-hidden="true">
+      <div class="preview-scale">
+        <ProfileCanvas appearance={preview} {autoArt} quiet>
+          <ProfileCover appearance={preview} />
+          <span class="preview-card" style:background="var(--surface-2)" style:color="var(--text)">{previewName}</span>
+        </ProfileCanvas>
       </div>
+    </div>
 
-      <div class="custom">
+    <div class="custom">
+      <div class="pick">
+        <span class="pick-label">{fromLabel}</span>
+        <Tooltip text={why} describe={false}><button type="button" class="color" style:background={a.customFrom} aria-label={fromLabel} aria-expanded={palette === 'from'} aria-controls={palette === 'from' ? paletteId('from') : undefined} {...heldGroup} {@attach hold} onclick={() => togglePalette('from')}></button></Tooltip>
+        <HexColorField label={fromLabel} describedby={fromBad ? hexError('from') : undefined} value={fromText} onchange={(v) => setColor('customFrom', v)} disabled={locked} reason={why} />
+      </div>
+      {#if palette === 'from'}<div id={paletteId('from')}><ColorPalette value={a.customFrom} onchange={(v) => setColor('customFrom', v)} disabled={locked} reason={why} /></div>{/if}
+      {#if fromBad}<p class="hint danger" id={hexError('from')} role="alert">{msg('settings.accentInvalid')}</p>{/if}
+      {#if a.theme === CUSTOM_THEME}
         <div class="pick">
-          <span class="pick-label">{fromLabel}</span>
-          <button type="button" class="color" style:background={a.customFrom} aria-label={fromLabel} aria-expanded={palette === 'from'} aria-controls={palette === 'from' ? paletteId('from') : undefined} onclick={() => togglePalette('from')}></button>
-          <HexColorField label={fromLabel} describedby={fromBad ? hexError('from') : undefined} value={fromText} onchange={(v) => setColor('customFrom', v)} disabled={locked} />
+          <span class="pick-label">{msg('profileStyle.colorTo')}</span>
+          <Tooltip text={why} describe={false}><button type="button" class="color" style:background={a.customTo} aria-label={msg('profileStyle.colorTo')} aria-expanded={palette === 'to'} aria-controls={palette === 'to' ? paletteId('to') : undefined} {...heldGroup} {@attach hold} onclick={() => togglePalette('to')}></button></Tooltip>
+          <HexColorField label={msg('profileStyle.colorTo')} describedby={toBad ? hexError('to') : undefined} value={toText} onchange={(v) => setColor('customTo', v)} disabled={locked} reason={why} />
+          {#if a.customTo !== a.customFrom}<Button size="sm" variant="ghost" disabled={locked} reason={why} onclick={() => patch({ customTo: a.customFrom })}>{msg('profileStyle.singleColor')}</Button>{/if}
         </div>
-        {#if palette === 'from'}<div id={paletteId('from')}><ColorPalette value={a.customFrom} onchange={(v) => setColor('customFrom', v)} disabled={locked} /></div>{/if}
-        {#if fromBad}<p class="hint danger" id={hexError('from')} role="alert">{msg('settings.accentInvalid')}</p>{/if}
-        {#if a.theme === CUSTOM_THEME}
-          <div class="pick">
-            <span class="pick-label">{msg('profileStyle.colorTo')}</span>
-            <button type="button" class="color" style:background={a.customTo} aria-label={msg('profileStyle.colorTo')} aria-expanded={palette === 'to'} aria-controls={palette === 'to' ? paletteId('to') : undefined} onclick={() => togglePalette('to')}></button>
-            <HexColorField label={msg('profileStyle.colorTo')} describedby={toBad ? hexError('to') : undefined} value={toText} onchange={(v) => setColor('customTo', v)} disabled={locked} />
-            {#if a.customTo !== a.customFrom}<Button size="sm" variant="ghost" onclick={() => patch({ customTo: a.customFrom })}>{msg('profileStyle.singleColor')}</Button>{/if}
-          </div>
-          {#if palette === 'to'}<div id={paletteId('to')}><ColorPalette value={a.customTo} onchange={(v) => setColor('customTo', v)} disabled={locked} /></div>{/if}
-          {#if toBad}<p class="hint danger" id={hexError('to')} role="alert">{msg('settings.accentInvalid')}</p>{/if}
-          <div class="slider">
-            <Slider
-              label={msg('profileStyle.angle')}
-              valueText={`${a.customAngle}°`}
-              position={a.customAngle}
-              max={360}
-              page={15}
-              fill
-              disabled={locked}
-              oninput={(at) => at !== null && patch({ customAngle: at })}
-              onchange={(at) => patch({ customAngle: at })}
-            />
-          </div>
-          <div class="toggle-row">
-            <div>
-              <span class="pick-label" id="{uid}-custom-pure-label">{msg('profileStyle.customPure')}</span>
-              <p class="hint" id="{uid}-custom-pure-sub">{msg('profileStyle.customPureHint')}</p>
-            </div>
-            <Toggle labelledby="{uid}-custom-pure-label" describedby="{uid}-custom-pure-sub" checked={a.customPure} disabled={locked} onchange={(value) => patch({ customPure: value })} />
-          </div>
-        {/if}
-      </div>
-      {#if a.theme === AUTO_THEME}
-        <div class="custom">
-          <p class="hint">{msg('profileStyle.autoHint')}</p>
-          <SegmentedControl
-            options={autoSources}
-            label={msg('profileStyle.autoSource')}
+        {#if palette === 'to'}<div id={paletteId('to')}><ColorPalette value={a.customTo} onchange={(v) => setColor('customTo', v)} disabled={locked} reason={why} /></div>{/if}
+        {#if toBad}<p class="hint danger" id={hexError('to')} role="alert">{msg('settings.accentInvalid')}</p>{/if}
+        <div class="slider">
+          <Slider
+            label={msg('profileStyle.angle')}
+            valueText={`${a.customAngle}°`}
+            position={a.customAngle}
+            max={360}
+            page={15}
+            fill
             disabled={locked}
-            bind:value={() => a.autoSource, (source) => patch({ autoSource: source as ProfileAppearance['autoSource'] })}
+            reason={why}
+            oninput={(at) => at !== null && patch({ customAngle: at })}
+            onchange={(at) => patch({ customAngle: at })}
           />
-          {#if $artStatus === 'failed'}<Notice tone="warning" compact>{msg('profileStyle.autoFailed')}</Notice>{/if}
+        </div>
+        <div class="toggle-row">
+          <div>
+            <span class="pick-label" id="{uid}-custom-pure-label">{msg('profileStyle.customPure')}</span>
+            <p class="hint" id="{uid}-custom-pure-sub">{msg('profileStyle.customPureHint')}</p>
+          </div>
+          <Toggle labelledby="{uid}-custom-pure-label" describedby="{uid}-custom-pure-sub" checked={a.customPure} disabled={locked} reason={why} onchange={(value) => patch({ customPure: value })} />
         </div>
       {/if}
-    </section>
-
-    <section>
-      <h3 id="{uid}-accent-label">{msg('profile.accent')}</h3>
-      <SegmentedControl options={accentSources} labelledby="{uid}-accent-label" disabled={locked} bind:value={() => a.accentSource, chooseAccentSource} />
-      {#if a.accentSource === 'theme'}<p class="hint">{msg('profileStyle.accentThemeHint')}</p>{/if}
-      <div class="accents">
-        <div class="swatches" role="radiogroup" aria-label={msg('profileStyle.accentOwn')}>
-          {#each PROFILE_ACCENTS as color}
-            <button type="button" role="radio" class="color" style:background={color} class:selected={ownAccent === color} aria-label={`${msg('profile.accent')} ${color}`} aria-checked={ownAccent === color} tabindex={accentStop === color ? 0 : -1} onkeydown={(e) => roam(e)} onclick={() => setColor('accent', color)}></button>
-          {/each}
-        </div>
-        <Button size="sm" aria-expanded={palette === 'accent'} aria-controls={palette === 'accent' ? paletteId('accent') : undefined} onclick={() => togglePalette('accent')}>{msg('settings.accentCustom')}</Button>
+    </div>
+    {#if a.theme === AUTO_THEME}
+      <div class="custom">
+        <p class="hint">{msg('profileStyle.autoHint')}</p>
+        <SegmentedControl
+          options={autoSources}
+          label={msg('profileStyle.autoSource')}
+          disabled={locked}
+          reason={why}
+          bind:value={() => a.autoSource, (source) => patch({ autoSource: source as ProfileAppearance['autoSource'] })}
+        />
+        {#if $artStatus === 'failed'}<Notice tone="warning" compact>{msg('profileStyle.autoFailed')}</Notice>{/if}
       </div>
-      {#if palette === 'accent'}<div id={paletteId('accent')}><ColorPalette value={a.accent} onchange={(v) => setColor('accent', v)} disabled={locked} /></div>{/if}
-      <div class="hex"><HexColorField label={msg('profile.accent')} describedby={accentBad ? hexError('accent') : undefined} value={accentText} onchange={(v) => setColor('accent', v)} disabled={locked} /></div>
-      {#if accentBad}<p class="hint danger" id={hexError('accent')} role="alert">{msg('settings.accentInvalid')}</p>{/if}
-    </section>
-  </fieldset>
-  <!-- Out of the fieldsets: the control that started a read or an upload is busy, not disabled, so it
-       keeps the focus it was pressed with; the others refuse by their own state. -->
+    {/if}
+  </section>
+
+  <section>
+    <h3 id="{uid}-accent-label">{msg('profile.accent')}</h3>
+    <SegmentedControl options={accentSources} labelledby="{uid}-accent-label" disabled={locked} reason={why} bind:value={() => a.accentSource, chooseAccentSource} />
+    {#if a.accentSource === 'theme'}<p class="hint">{msg('profileStyle.accentThemeHint')}</p>{/if}
+    <div class="accents">
+      <div class="swatches" role="radiogroup" aria-label={msg('profileStyle.accentOwn')} {...heldGroup}>
+        {#each PROFILE_ACCENTS as color}
+          <Tooltip text={why} describe={false}><button type="button" role="radio" class="color" style:background={color} class:selected={ownAccent === color} aria-label={`${msg('profile.accent')} ${color}`} aria-checked={ownAccent === color} tabindex={accentStop === color ? 0 : -1} {...heldCell} {@attach hold} onkeydown={(e) => roam(e)} onclick={() => setColor('accent', color)}></button></Tooltip>
+        {/each}
+      </div>
+      <Button size="sm" aria-expanded={palette === 'accent'} aria-controls={palette === 'accent' ? paletteId('accent') : undefined} disabled={locked} reason={why} onclick={() => togglePalette('accent')}>{msg('settings.accentCustom')}</Button>
+    </div>
+    {#if palette === 'accent'}<div id={paletteId('accent')}><ColorPalette value={a.accent} onchange={(v) => setColor('accent', v)} disabled={locked} reason={why} /></div>{/if}
+    <div class="hex"><HexColorField label={msg('profile.accent')} describedby={accentBad ? hexError('accent') : undefined} value={accentText} onchange={(v) => setColor('accent', v)} disabled={locked} reason={why} /></div>
+    {#if accentBad}<p class="hint danger" id={hexError('accent')} role="alert">{msg('settings.accentInvalid')}</p>{/if}
+  </section>
+  <!-- The control that started a read or an upload is busy, not disabled, so it keeps the focus it was
+       pressed with; the others refuse by their own state. -->
   <section>
     <h3>{msg('profile.cover')}</h3>
     <input class="file" bind:this={input} type="file" accept={COVER_TYPES.join(',')} disabled={locked} onchange={() => { void choose(input?.files?.[0]); if (input) input.value = ''; }} />
@@ -343,7 +357,7 @@
       data-cover-upload
       busy={working && via === 'upload'}
       disabled={disabled || (working && via !== 'upload')}
-      reason={disabled || (working && via !== 'upload') ? msg('modals.actionRunning') : ''}
+      reason={disabled || (working && via !== 'upload') ? why : ''}
       onclick={() => { via = 'upload'; input?.click(); }}
     ><Upload size="1.5rem" />{msg('profile.upload')}</Button>
     <p class="hint">{msg('profileStyle.coverHint')}</p>
@@ -355,11 +369,11 @@
           variant="ghost"
           busy={uploading && via === 'crop'}
           disabled={disabled || (working && via !== 'crop')}
-          reason={disabled || (working && via !== 'crop') ? msg('modals.actionRunning') : ''}
+          reason={disabled || (working && via !== 'crop') ? why : ''}
           onclick={() => { via = 'crop'; cropSource = originalSource; cropOpen = true; }}
         >{msg('profile.editCrop')}</Button>
       {/if}
-      <Button size="sm" variant="ghost" disabled={disabled || working} reason={disabled || working ? msg('modals.actionRunning') : ''} onclick={() => (pending = { prompt: removeCoverPrompt(), run: removeCover, returnFocus: uploadControl })}>{msg('profile.removeCover')}</Button>
+      <Button size="sm" variant="ghost" disabled={disabled || working} reason={disabled || working ? why : ''} onclick={() => (pending = { prompt: removeCoverPrompt(), run: removeCover, returnFocus: uploadControl })}>{msg('profile.removeCover')}</Button>
     {/if}
     <div class="slider">
       <Slider
@@ -370,6 +384,7 @@
         page={10}
         fill
         disabled={locked}
+        reason={why}
         oninput={(at) => at !== null && patch({ coverDim: at })}
         onchange={(at) => patch({ coverDim: at })}
       />
@@ -377,116 +392,117 @@
     {#if working}<div class="message"><Spinner size="sm" label={msg('profile.uploading')} /></div>{/if}
     {#if error}<div class="message"><Notice tone="danger" compact>{error}</Notice></div>{/if}
   </section>
-  <fieldset disabled={locked}>
-    <section>
-      <h3 id="{uid}-frame-label">{msg('profileStyle.frame')}</h3>
-      <div class="frame-choices" role="radiogroup" aria-labelledby="{uid}-frame-label">
-        <div class="frames">
-          {#each AVATAR_FRAMES as frame}
-            {@const picked = frame === 'none' ? a.avatarFrame === 'none' || frameRevoked : a.avatarFrame === frame}
-            <button type="button" role="radio" class="pick-card" class:selected={picked} aria-checked={picked} tabindex={frameStop === frame ? 0 : -1} onkeydown={(e) => roam(e)} onclick={() => patch({ avatarFrame: frame })}>
-              <span class="sample" aria-hidden="true"><Avatar size="sm" name={previewName} src={$currentUser?.avatarUrl} {frame} frameColor={a.frameColor} /></span>
-              <span>{msg(`profileStyle.frame.${frame}`)}</span>
-            </button>
-          {/each}
-        </div>
-        {#if ownedFrames.length > 0}
-          <h4 class="sub">{msg('profileStyle.frameOwned')}</h4>
-          <div class="frames owned">
-            {#each ownedFrames as owned (owned.id)}
-              {@const picked = activeFrame?.id === owned.id}
-              <button type="button" role="radio" class="pick-card" class:selected={picked} aria-checked={picked} tabindex={frameStop === `custom:${owned.id}` ? 0 : -1} onkeydown={(e) => roam(e)} onclick={() => patch({ avatarFrame: `custom:${owned.id}` })}>
-                <span class="checker"><img src={owned.url} alt="" draggable="false" loading="lazy" decoding="async" /></span>
-                <span class="owned-name">{owned.name}</span>
-              </button>
-            {/each}
-          </div>
-        {/if}
-      </div>
-      {#if frameRevoked}<div class="message"><Notice tone="warning" compact announce={false}>{msg('profileStyle.frameRevoked')}</Notice></div>{/if}
-      {#if !activeFrame}
-      <div class="pick">
-        <span class="pick-label">{msg('profileStyle.frameColor')}</span>
-        <button type="button" class="color" style:background={a.frameColor || a.accent} aria-label={msg('profileStyle.frameColor')} aria-expanded={palette === 'frame'} aria-controls={palette === 'frame' ? paletteId('frame') : undefined} onclick={() => togglePalette('frame')}></button>
-        <HexColorField label={msg('profileStyle.frameColor')} describedby={frameBad ? hexError('frame') : undefined} optional value={frameText} onchange={(v) => setOptionalColor('frameColor', v)} disabled={locked} />
-        {#if a.frameColor}<Button size="sm" variant="ghost" onclick={() => setOptionalColor('frameColor', '')}>{msg('profileStyle.colorAsAccent')}</Button>{/if}
-      </div>
-      {#if palette === 'frame'}<div id={paletteId('frame')}><ColorPalette value={a.frameColor || a.accent} onchange={(v) => setOptionalColor('frameColor', v)} disabled={locked} /></div>{/if}
-      {#if frameBad}<p class="hint danger" id={hexError('frame')} role="alert">{msg('settings.accentInvalid')}</p>{/if}
-      {/if}
-    </section>
-
-    <section>
-      <h3 id="{uid}-name-label">{msg('profileStyle.nameStyle')}</h3>
-      <div class="names" role="radiogroup" aria-labelledby="{uid}-name-label">
-        {#each NAME_STYLES as style}
-          <button type="button" role="radio" class="pick-card name-card" class:selected={a.nameStyle === style} aria-checked={a.nameStyle === style} tabindex={nameStop === style ? 0 : -1} onkeydown={(e) => roam(e)} onclick={() => patch({ nameStyle: style })}>
-            <span class="sample" aria-hidden="true"><StyledName name={previewName} styleName={style} nameColor={a.nameColor} /></span>
-            <small>{msg(`profileStyle.nameStyle.${style}`)}</small>
-          </button>
+  <section>
+    <h3 id="{uid}-frame-label">{msg('profileStyle.frame')}</h3>
+    <div class="frame-choices" role="radiogroup" aria-labelledby="{uid}-frame-label" {...heldGroup}>
+      <div class="frames">
+        {#each AVATAR_FRAMES as frame}
+          {@const picked = frame === 'none' ? a.avatarFrame === 'none' || frameRevoked : a.avatarFrame === frame}
+          <Tooltip text={why} describe={false}><button type="button" role="radio" class="pick-card" class:selected={picked} aria-checked={picked} tabindex={frameStop === frame ? 0 : -1} {...heldCell} {@attach hold} onkeydown={(e) => roam(e)} onclick={() => patch({ avatarFrame: frame })}>
+            <span class="sample" aria-hidden="true"><Avatar size="sm" name={previewName} src={$currentUser?.avatarUrl} {frame} frameColor={a.frameColor} /></span>
+            <span>{msg(`profileStyle.frame.${frame}`)}</span>
+          </button></Tooltip>
         {/each}
       </div>
-      <div class="pick">
-        <span class="pick-label">{msg('profileStyle.nameColor')}</span>
-        <button type="button" class="color" style:background={a.nameColor || a.accent} aria-label={msg('profileStyle.nameColor')} aria-expanded={palette === 'name'} aria-controls={palette === 'name' ? paletteId('name') : undefined} onclick={() => togglePalette('name')}></button>
-        <HexColorField label={msg('profileStyle.nameColor')} describedby={nameBad ? hexError('name') : undefined} optional value={nameText} onchange={(v) => setOptionalColor('nameColor', v)} disabled={locked} />
-        {#if a.nameColor}<Button size="sm" variant="ghost" onclick={() => setOptionalColor('nameColor', '')}>{msg('profileStyle.colorAsAccent')}</Button>{/if}
-      </div>
-      {#if palette === 'name'}<div id={paletteId('name')}><ColorPalette value={a.nameColor || a.accent} onchange={(v) => setOptionalColor('nameColor', v)} disabled={locked} /></div>{/if}
-      {#if nameBad}<p class="hint danger" id={hexError('name')} role="alert">{msg('settings.accentInvalid')}</p>{/if}
-    </section>
-
-    <section>
-      <div class="toggle-row">
-        <div>
-          <h3 id="{uid}-parallax-label">{msg('profileStyle.parallax')}</h3>
-          <p class="hint" id="{uid}-parallax-sub">{msg('profileStyle.parallaxHint')}</p>
-        </div>
-        <Toggle labelledby="{uid}-parallax-label" describedby="{uid}-parallax-sub" checked={a.parallax} disabled={locked} onchange={(value) => patch({ parallax: value })} />
-      </div>
-    </section>
-
-    <section>
-      <h3 id="{uid}-status-label">{msg('profileStyle.status')}</h3>
-      <div class="status-row">
-        <IconButton
-          id={emojiId}
-          variant="secondary"
-          label={msg('profileStyle.emojiPick')}
-          disabled={locked}
-          aria-expanded={emojiOpen}
-          aria-controls={emojiOpen ? emojiGridId : undefined}
-          onclick={() => (emojiOpen = !emojiOpen)}
-        >
-          {#if draft.statusEmoji}<span class="emoji">{draft.statusEmoji}</span>{:else}<Smile size="1.8rem" />{/if}
-        </IconButton>
-        <!-- The text is cut to its limit in characters by setStatusText: maxlength counts UTF-16 units. -->
-        <div class="text">
-          <TextField
-            labelledby="{uid}-status-label"
-            autocomplete="off"
-            placeholder={msg('profileStyle.statusPlaceholder')}
-            error={statusError ? layoutErrorText(statusError) : undefined}
-            value={draft.statusText ?? ''}
-            oninput={setStatusText}
-          />
-        </div>
-        <span class="counter" class:full={statusLength >= MAX_STATUS_TEXT}>{statusLength}/{MAX_STATUS_TEXT}</span>
-      </div>
-      {#if emojiOpen}
-        <div class="emoji-grid" id={emojiGridId} role="radiogroup" aria-label={msg('profileStyle.emojiPick')}>
-          {#each STATUS_EMOJI as emoji}
-            <button type="button" role="radio" class="emoji-cell" class:selected={draft.statusEmoji === emoji} aria-checked={draft.statusEmoji === emoji} tabindex={emojiStop === emoji ? 0 : -1} onkeydown={(e) => roam(e, (_, index) => (draft.statusEmoji = STATUS_EMOJI[index]))} onclick={() => pickEmoji(emoji)}>{emoji}</button>
+      {#if ownedFrames.length > 0}
+        <h4 class="sub">{msg('profileStyle.frameOwned')}</h4>
+        <div class="frames owned">
+          {#each ownedFrames as owned (owned.id)}
+            {@const picked = activeFrame?.id === owned.id}
+            <Tooltip text={why} describe={false}><button type="button" role="radio" class="pick-card" class:selected={picked} aria-checked={picked} tabindex={frameStop === `custom:${owned.id}` ? 0 : -1} {...heldCell} {@attach hold} onkeydown={(e) => roam(e)} onclick={() => patch({ avatarFrame: `custom:${owned.id}` })}>
+              <span class="checker"><img src={owned.url} alt="" draggable="false" loading="lazy" decoding="async" /></span>
+              <span class="owned-name">{owned.name}</span>
+            </button></Tooltip>
           {/each}
         </div>
       {/if}
-      {#if draft.statusEmoji}
-        <Button size="sm" variant="ghost" onclick={() => (draft.statusEmoji = '')}><X size="1.4rem" />{msg('profileStyle.emojiClear')}</Button>
-      {/if}
-    </section>
+    </div>
+    {#if frameRevoked}<div class="message"><Notice tone="warning" compact announce={false}>{msg('profileStyle.frameRevoked')}</Notice></div>{/if}
+    {#if !activeFrame}
+    <div class="pick">
+      <span class="pick-label">{msg('profileStyle.frameColor')}</span>
+      <Tooltip text={why} describe={false}><button type="button" class="color" style:background={a.frameColor || a.accent} aria-label={msg('profileStyle.frameColor')} aria-expanded={palette === 'frame'} aria-controls={palette === 'frame' ? paletteId('frame') : undefined} {...heldGroup} {@attach hold} onclick={() => togglePalette('frame')}></button></Tooltip>
+      <HexColorField label={msg('profileStyle.frameColor')} describedby={frameBad ? hexError('frame') : undefined} optional value={frameText} onchange={(v) => setOptionalColor('frameColor', v)} disabled={locked} reason={why} />
+      {#if a.frameColor}<Button size="sm" variant="ghost" disabled={locked} reason={why} onclick={() => setOptionalColor('frameColor', '')}>{msg('profileStyle.colorAsAccent')}</Button>{/if}
+    </div>
+    {#if palette === 'frame'}<div id={paletteId('frame')}><ColorPalette value={a.frameColor || a.accent} onchange={(v) => setOptionalColor('frameColor', v)} disabled={locked} reason={why} /></div>{/if}
+    {#if frameBad}<p class="hint danger" id={hexError('frame')} role="alert">{msg('settings.accentInvalid')}</p>{/if}
+    {/if}
+  </section>
 
-    <Button size="sm" variant="ghost" onclick={() => (pending = { prompt: resetProfileAppearancePrompt(), run: reset })}><RotateCcw size="1.4rem" />{msg('profile.reset')}</Button>
-  </fieldset>
+  <section>
+    <h3 id="{uid}-name-label">{msg('profileStyle.nameStyle')}</h3>
+    <div class="names" role="radiogroup" aria-labelledby="{uid}-name-label" {...heldGroup}>
+      {#each NAME_STYLES as style}
+        <Tooltip text={why} describe={false}><button type="button" role="radio" class="pick-card name-card" class:selected={a.nameStyle === style} aria-checked={a.nameStyle === style} tabindex={nameStop === style ? 0 : -1} {...heldCell} {@attach hold} onkeydown={(e) => roam(e)} onclick={() => patch({ nameStyle: style })}>
+          <span class="sample" aria-hidden="true"><StyledName name={previewName} styleName={style} nameColor={a.nameColor} /></span>
+          <small>{msg(`profileStyle.nameStyle.${style}`)}</small>
+        </button></Tooltip>
+      {/each}
+    </div>
+    <div class="pick">
+      <span class="pick-label">{msg('profileStyle.nameColor')}</span>
+      <Tooltip text={why} describe={false}><button type="button" class="color" style:background={a.nameColor || a.accent} aria-label={msg('profileStyle.nameColor')} aria-expanded={palette === 'name'} aria-controls={palette === 'name' ? paletteId('name') : undefined} {...heldGroup} {@attach hold} onclick={() => togglePalette('name')}></button></Tooltip>
+      <HexColorField label={msg('profileStyle.nameColor')} describedby={nameBad ? hexError('name') : undefined} optional value={nameText} onchange={(v) => setOptionalColor('nameColor', v)} disabled={locked} reason={why} />
+      {#if a.nameColor}<Button size="sm" variant="ghost" disabled={locked} reason={why} onclick={() => setOptionalColor('nameColor', '')}>{msg('profileStyle.colorAsAccent')}</Button>{/if}
+    </div>
+    {#if palette === 'name'}<div id={paletteId('name')}><ColorPalette value={a.nameColor || a.accent} onchange={(v) => setOptionalColor('nameColor', v)} disabled={locked} reason={why} /></div>{/if}
+    {#if nameBad}<p class="hint danger" id={hexError('name')} role="alert">{msg('settings.accentInvalid')}</p>{/if}
+  </section>
+
+  <section>
+    <div class="toggle-row">
+      <div>
+        <h3 id="{uid}-parallax-label">{msg('profileStyle.parallax')}</h3>
+        <p class="hint" id="{uid}-parallax-sub">{msg('profileStyle.parallaxHint')}</p>
+      </div>
+      <Toggle labelledby="{uid}-parallax-label" describedby="{uid}-parallax-sub" checked={a.parallax} disabled={locked} reason={why} onchange={(value) => patch({ parallax: value })} />
+    </div>
+  </section>
+
+  <section>
+    <h3 id="{uid}-status-label">{msg('profileStyle.status')}</h3>
+    <div class="status-row">
+      <IconButton
+        id={emojiId}
+        variant="secondary"
+        label={msg('profileStyle.emojiPick')}
+        disabled={locked}
+        reason={why}
+        aria-expanded={emojiOpen}
+        aria-controls={emojiOpen ? emojiGridId : undefined}
+        onclick={() => (emojiOpen = !emojiOpen)}
+      >
+        {#if draft.statusEmoji}<span class="emoji">{draft.statusEmoji}</span>{:else}<Smile size="1.8rem" />{/if}
+      </IconButton>
+      <!-- The text is cut to its limit in characters by setStatusText: maxlength counts UTF-16 units. -->
+      <div class="text">
+        <TextField
+          labelledby="{uid}-status-label"
+          autocomplete="off"
+          placeholder={msg('profileStyle.statusPlaceholder')}
+          error={statusError ? layoutErrorText(statusError) : undefined}
+          value={draft.statusText ?? ''}
+          readonly={locked}
+          describedby={locked ? heldId : undefined}
+          oninput={setStatusText}
+        />
+      </div>
+      <span class="counter" class:full={statusLength >= MAX_STATUS_TEXT}>{statusLength}/{MAX_STATUS_TEXT}</span>
+    </div>
+    {#if emojiOpen}
+      <div class="emoji-grid" id={emojiGridId} role="radiogroup" aria-label={msg('profileStyle.emojiPick')} {...heldGroup}>
+        {#each STATUS_EMOJI as emoji}
+          <Tooltip text={why} describe={false}><button type="button" role="radio" class="emoji-cell" class:selected={draft.statusEmoji === emoji} aria-checked={draft.statusEmoji === emoji} tabindex={emojiStop === emoji ? 0 : -1} {...heldCell} {@attach hold} onkeydown={(e) => roam(e, (_, index) => (draft.statusEmoji = STATUS_EMOJI[index]))} onclick={() => pickEmoji(emoji)}>{emoji}</button></Tooltip>
+        {/each}
+      </div>
+    {/if}
+    {#if draft.statusEmoji}
+      <Button size="sm" variant="ghost" disabled={locked} reason={why} onclick={() => (draft.statusEmoji = '')}><X size="1.4rem" />{msg('profileStyle.emojiClear')}</Button>
+    {/if}
+  </section>
+
+  <Button size="sm" variant="ghost" disabled={locked} reason={why} onclick={() => (pending = { prompt: resetProfileAppearancePrompt(), run: reset })}><RotateCcw size="1.4rem" />{msg('profile.reset')}</Button>
 </div>
 {#if cropOpen}
   <BannerCropModal bind:open={cropOpen} src={cropSource} onsave={applyCrop} returnFocus={cropOpener} />
@@ -497,7 +513,6 @@
 <style>
   .panel { min-width: 0; }
   h3 { font-size: var(--font-sm); font-weight: 600; margin-bottom: var(--space-3); }
-  fieldset { border: 0; padding: 0; min-width: 0; } fieldset:disabled { opacity: .65; }
   section { padding: var(--space-4) 0; border-bottom: 1px solid var(--border); }
   .hint { color: var(--text-3); font-size: var(--font-xs); line-height: 1.5; margin-top: var(--space-2); }
   .danger { width: fit-content; padding: 0 var(--space-1); border-radius: var(--radius-xs); background: var(--surface-2); color: var(--danger); }
@@ -536,7 +551,10 @@
   .counter { flex-shrink: 0; padding: 0 var(--space-1); border-radius: var(--radius-xs); font-size: var(--font-xs); color: var(--text-3); font-variant-numeric: tabular-nums; } .counter.full { background: var(--surface-2); color: var(--danger); }
   .emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--space-1); margin: var(--space-2) 0; padding: var(--space-1); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
   .emoji-cell { aspect-ratio: 1; background: transparent; border: 0; border-radius: var(--radius-sm); font-size: 1.8rem; line-height: 1; cursor: pointer; }
-  .emoji-cell:hover { background: var(--hover); }
+  .emoji-cell:hover:not([aria-disabled='true']) { background: var(--hover); }
+  /* Held (aria-disabled): the plain radios, swatches and colour toggles dim as the kit's controls do,
+     each once, and press nothing. */
+  .theme[aria-disabled='true'], .color[aria-disabled='true'], .pick-card[aria-disabled='true'], .emoji-cell[aria-disabled='true'] { opacity: .5; cursor: default; }
   /* The chosen option's mark is its edge in the accent, not an outline: the shared focus ring, drawn a
      step further out, shows apart from it. A chosen colour swatch is often the accent itself, so its
      accent edge is parted from its colour by a ring of the window's ground. Last: it wins over each
