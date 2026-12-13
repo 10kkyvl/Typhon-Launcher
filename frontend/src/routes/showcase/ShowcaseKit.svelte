@@ -318,13 +318,13 @@
         {/snippet}
       </SettingsRow>
       <SettingsRow label="Schedule (locked)" hint="The same editor in a row with a reason" disabledReason="Managed by your organisation" testid="kit-row-schedule-disabled">
-        {#snippet below({ labelId, hintId, disabled })}
-          <ScheduleEditor {windows} labelledby={labelId} describedby={hintId} {disabled} onchange={() => {}} />
+        {#snippet below({ labelId, detailIds, disabled, reason })}
+          <ScheduleEditor {windows} labelledby={labelId} describedby={detailIds} {disabled} {reason} onchange={() => {}} />
         {/snippet}
       </SettingsRow>
       <SettingsRow label="Upload speed limit" hint="Maximum outgoing traffic speed" disabledReason="Set by the play mode while a game runs" testid="kit-row-limit-disabled">
-        {#snippet children({ labelId, hintId, disabled })}
-          <RateLimitInput value={3 * 1024 * 1024} presets={[1, 5, 10]} labelledby={labelId} describedby={hintId} {disabled} onchange={() => {}} />
+        {#snippet children({ labelId, detailIds, disabled, reason })}
+          <RateLimitInput value={3 * 1024 * 1024} presets={[1, 5, 10]} labelledby={labelId} describedby={detailIds} {disabled} {reason} onchange={() => {}} />
         {/snippet}
       </SettingsRow>
     </div>

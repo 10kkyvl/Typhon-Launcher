@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { msg } from '../i18n';
 import { renderDom } from '../testing/dom';
 import { description, tabbable } from '../testing/hints';
 import SettingsRowHarness from '../testing/SettingsRowHarness.svelte';
@@ -58,6 +59,71 @@ describe('SettingsRow', () => {
     expect(held[0].closest('.settings-row')?.querySelector('.hint')?.textContent).toBe(`${why} Прогресс в облаке Последняя попытка не удалась`);
   });
 
+  // The slider, the number field, the speed limit and the schedule say the reason the way Button does.
+  describe('a held row of a control that holds a value', () => {
+    const why = 'Задано игровым режимом';
+    const heldOnce = (control: HTMLElement, hint: string) => ({
+      tabbable: tabbable(control),
+      ariaDisabled: control.getAttribute('aria-disabled'),
+      said: description(control),
+      expected: { tabbable: true, ariaDisabled: 'true', said: `${hint} ${why}` },
+    });
+    const each = (rows: ReturnType<typeof heldOnce>[]) => rows.map(({ expected: _expected, ...seen }) => seen);
+    const wanted = (rows: ReturnType<typeof heldOnce>[]) => rows.map(({ expected }) => expected);
+
+    it('the slider is reachable, held, says the reason once and moves on no key', async () => {
+      const onpress = vi.fn();
+      const { getByRole, user } = renderDom(SettingsRowHarness, { reason: why, onpress });
+      const slider = getByRole('slider', { name: 'Предел скорости' });
+      const seen = [heldOnce(slider, 'Входящий трафик')];
+      expect(each(seen)).toEqual(wanted(seen));
+      slider.focus();
+      await user.keyboard('{ArrowRight}{End}{Home}{PageUp}');
+      expect(onpress).not.toHaveBeenCalled();
+      expect(slider.getAttribute('aria-valuenow')).toBe('2');
+    });
+
+    it('the number field is reachable, held, says the reason once and takes no number', async () => {
+      const onpress = vi.fn();
+      const { getByRole, user } = renderDom(SettingsRowHarness, { reason: why, onpress });
+      const field = getByRole('textbox', { name: 'Кадров в секунду' }) as HTMLInputElement;
+      const seen = [heldOnce(field, 'Предел частоты кадров')];
+      expect(each(seen)).toEqual(wanted(seen));
+      await user.type(field, '99{Enter}');
+      field.blur();
+      expect(onpress).not.toHaveBeenCalled();
+      expect(field.value).toBe('60');
+    });
+
+    it('the speed limit, its list and its number, are reachable, held, say the reason once and change nothing', async () => {
+      const onpress = vi.fn();
+      const { getByRole, user } = renderDom(SettingsRowHarness, { reason: why, onpress });
+      const list = getByRole('combobox', { name: 'Отдача' });
+      const field = getByRole('textbox', { name: msg('ui.speedMbps') }) as HTMLInputElement;
+      const seen = [heldOnce(list, 'Исходящий трафик'), heldOnce(field, 'Исходящий трафик')];
+      expect(each(seen)).toEqual(wanted(seen));
+      list.focus();
+      await user.keyboard('{ArrowDown}{Enter}');
+      await user.type(field, '7{Enter}');
+      field.blur();
+      expect(onpress).not.toHaveBeenCalled();
+      expect(field.value).toBe('3');
+    });
+
+    it('the schedule is described by the hint as a group, and each of its controls is reachable, held and says the reason once', async () => {
+      const onpress = vi.fn();
+      const { getByRole, user } = renderDom(SettingsRowHarness, { reason: why, onpress });
+      const schedule = getByRole('group', { name: 'Расписание' });
+      expect(description(schedule)).toBe('Вне окон загрузки стоят');
+      const controls = [...schedule.querySelectorAll<HTMLElement>('button, input')];
+      expect(controls.length).toBeGreaterThan(8);
+      const seen = controls.map((control) => ({ ...heldOnce(control, ''), expected: { tabbable: true, ariaDisabled: 'true', said: why } }));
+      expect(each(seen)).toEqual(wanted(seen));
+      for (const control of controls.filter((element) => element.tagName === 'BUTTON')) await user.click(control);
+      expect(onpress).not.toHaveBeenCalled();
+    });
+  });
+
   it('hands no reason while the row is not held: the same controls act and say the hint and the note', async () => {
     const onpress = vi.fn();
     const { getByRole, user } = renderDom(SettingsRowHarness, { onpress });
@@ -102,7 +168,7 @@ describe('SettingsRow', () => {
 
   it('puts the control under the text with `stack`', () => {
     const { getByRole } = renderDom(SettingsRowHarness);
-    expect(getByRole('slider').closest('.settings-row')?.classList.contains('stack')).toBe(true);
+    expect(getByRole('slider', { name: 'Масштаб' }).closest('.settings-row')?.classList.contains('stack')).toBe(true);
     expect(getByRole('switch', { name: 'Запускать с системой' }).closest('.settings-row')?.classList.contains('stack')).toBe(false);
   });
 

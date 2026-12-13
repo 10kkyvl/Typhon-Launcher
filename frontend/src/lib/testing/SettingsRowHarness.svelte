@@ -1,6 +1,8 @@
 <script lang="ts">
   import Button from '../components/Button.svelte';
   import IntegerInput from '../components/IntegerInput.svelte';
+  import RateLimitInput from '../components/RateLimitInput.svelte';
+  import ScheduleEditor from '../components/ScheduleEditor.svelte';
   import Select from '../components/Select.svelte';
   import SettingsRow from '../components/SettingsRow.svelte';
   import Slider from '../components/Slider.svelte';
@@ -75,6 +77,32 @@
   {#snippet children({ labelId, detailIds, disabled, reason: why })}
     <Toggle labelledby={labelId} describedby={detailIds} {disabled} reason={why} onchange={onpress} />
     <Button size="sm" aria-describedby={detailIds} {disabled} reason={why} onclick={onpress}>Синхронизировать</Button>
+  {/snippet}
+</SettingsRow>
+
+<!-- Held rows of the controls that hold a value: each says the row's reason itself and is described by
+     the hint the row hands it without the reason. -->
+<SettingsRow label="Предел скорости" hint="Входящий трафик" disabledReason={reason} stack>
+  {#snippet children({ labelId, detailIds, disabled, reason: why })}
+    <Slider position={2} max={4} labelledby={labelId} fill valueText="20 МБ/с" describedby={detailIds} {disabled} reason={why} onchange={onpress} />
+  {/snippet}
+</SettingsRow>
+
+<SettingsRow label="Кадров в секунду" hint="Предел частоты кадров" labelFor="fps" disabledReason={reason}>
+  {#snippet children({ detailIds, disabled, reason: why })}
+    <IntegerInput id="fps" value={60} min={10} max={240} describedby={detailIds} {disabled} reason={why} onchange={onpress} />
+  {/snippet}
+</SettingsRow>
+
+<SettingsRow label="Отдача" hint="Исходящий трафик" disabledReason={reason}>
+  {#snippet children({ labelId, detailIds, disabled, reason: why })}
+    <RateLimitInput value={3 * 1024 * 1024} presets={[1, 5, 10]} labelledby={labelId} describedby={detailIds} {disabled} reason={why} onchange={onpress} />
+  {/snippet}
+</SettingsRow>
+
+<SettingsRow label="Расписание" hint="Вне окон загрузки стоят" disabledReason={reason}>
+  {#snippet below({ labelId, detailIds, disabled, reason: why })}
+    <ScheduleEditor windows={[{ days: [1, 2], from: '01:00', to: '07:00' }]} labelledby={labelId} describedby={detailIds} {disabled} reason={why} onchange={onpress} />
   {/snippet}
 </SettingsRow>
 

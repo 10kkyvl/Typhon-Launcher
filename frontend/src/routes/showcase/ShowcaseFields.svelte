@@ -349,7 +349,7 @@
     <HexColorField label="Held color" value="#22AA66" disabled reason="Saving the profile" onchange={() => {}} />
   </ShowcaseRow>
 
-  <ShowcaseRow caption="Sliders: the speed limit from a stored 12 MB/s, off the steps (1000 MB/s is refused); disabled" stack>
+  <ShowcaseRow caption="Sliders: the speed limit from a stored 12 MB/s, off the steps (1000 MB/s is refused); held with a reason" stack>
     <span class="slider">
       <Slider
         position={limitShown}
@@ -364,7 +364,7 @@
       />
     </span>
     <span class="slider">
-      <Slider position={7} max={SPEED_LIMIT_NO_LIMIT} label="Locked limit" valueText={rateLimitLabel(speedLimitAt(7))} disabled onchange={() => {}} />
+      <Slider position={7} max={SPEED_LIMIT_NO_LIMIT} label="Locked limit" valueText={rateLimitLabel(speedLimitAt(7))} disabled reason="Set by the play mode while a game runs" onchange={() => {}} />
     </span>
   </ShowcaseRow>
 

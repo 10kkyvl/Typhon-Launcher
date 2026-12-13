@@ -29,11 +29,12 @@
    * why the setting cannot be changed now: it leads the hint, and the snippets get `disabled`. Passing
    * it to every base control in `children` is the contract (`{disabled}`; SettingsRow.callers.test.ts
    * holds every caller to it): the control stays in the accessibility tree, its state or value still
-   * read. A control that takes `reason` (Button, Toggle, Select...) is given the row's too and is
-   * described by `detailIds`: it stays in the Tab order, refuses every press and says the reason once,
-   * after the hint. One that cannot say a reason is natively disabled and described by `hintId`, the
-   * reason first. The row makes nothing inert. `below` is the caller's: it gets `disabled`
-   * too and may keep a link that says why or how to fix it.
+   * read. Every base control takes `reason` (Button, Toggle, Select, Slider, IntegerInput,
+   * RateLimitInput, ScheduleEditor...): it is given the row's too (`{disabled} {reason}`) and is
+   * described by `detailIds`, never `hintId`, which holds the reason as well: it stays in the Tab
+   * order, refuses every press and key that would change it, and says the reason once, after the hint.
+   * The row makes nothing inert. `below` is the caller's: it gets `disabled` and `reason` too and may
+   * keep a link that says why or how to fix it.
    *
    * Settings mounts well over a hundred of these: a row is one box, its words and its control. A row
    * stands on a card: the note's warning colour is text only on a surface, never on the page backdrop
