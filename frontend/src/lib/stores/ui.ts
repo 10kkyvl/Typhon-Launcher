@@ -1,6 +1,6 @@
 import { derived, writable, type Readable } from 'svelte/store';
 import { DENSITY_PAGE, DENSITY_SPACE } from '../theme/validate';
-import { oneOf, storedValue } from './libraryPrefs';
+import { oneOf, storedValue } from '../utils/storedValue';
 
 export const libraryView = storedValue<'grid' | 'list'>('localStorage', 'typhon:library:view', (raw) => (raw === 'list' ? 'list' : 'grid'));
 export const catalogView = writable<'grid' | 'list'>('grid');

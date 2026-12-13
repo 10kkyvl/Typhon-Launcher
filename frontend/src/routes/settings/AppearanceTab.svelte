@@ -40,7 +40,7 @@
     tryTheme,
   } from '../../lib/stores/theme';
   import { toast } from '../../lib/stores/toasts';
-  import { oneOf } from '../../lib/stores/libraryPrefs';
+  import { oneOf } from '../../lib/utils/storedValue';
   import { COVER_SIZES, coverSize, DENSITIES, density } from '../../lib/stores/ui';
   import { themeErrorText } from '../../lib/theme/themeErrors';
   import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
