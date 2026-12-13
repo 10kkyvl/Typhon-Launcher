@@ -27,6 +27,7 @@
   import { profileIdFromItem, withProfileItems } from '../game/profiles';
   import { openMoveGame } from '../game/actions/move';
   import { chooseSavesDir } from '../game/actions/saves';
+  import { fileWriteHeld, fileWrites } from '../game/fileWrites.svelte';
   import { share as shareLan, shares, unshare as unshareLan } from '../stores/lan';
   import { settings } from '../stores/settings';
   import { closeGameMenu, GAME_MENU_ID, gameMenu, type GameMenuState } from '../stores/gameMenu';
@@ -334,21 +335,40 @@
     await pickSaves(current);
   }
 
+  // Setting the saves folder is one of the game's file writes (lib/game/fileWrites); opening it is not.
+  // While another surface writes that game's files, a pick or a candidate is refused and the toast
+  // says which write it waits for.
+  const byMenu = {};
+
+  async function writingSaves(current: LibraryGame, run: () => Promise<void>) {
+    const end = fileWrites.start(current.id, { kind: 'saves', how: 'browse' }, byMenu);
+    if (!end) {
+      const running = fileWrites.of(current.id);
+      if (running) toast(msg(fileWriteHeld[running.kind]));
+      return;
+    }
+    try {
+      await guard(run, (err) => lateErrorText(err, msg('library.menuSavesFailedFor', { title: current.title })));
+    } finally {
+      end();
+    }
+  }
+
   async function pickSaves(current: LibraryGame) {
-    await guard(async () => {
+    await writingSaves(current, async () => {
       const dir = await chooseSavesDir(current.id, current.title);
       if (dir) await openFolder(dir);
-    }, (err) => lateErrorText(err, msg('library.menuSavesFailedFor', { title: current.title })));
+    });
   }
 
   async function useCandidate(dir: string) {
     if (!target) return;
     const current = target;
     savesOpen = false;
-    await guard(async () => {
+    await writingSaves(current, async () => {
       await setSavesDir(current.id, dir);
       await openFolder(dir);
-    }, (err) => lateErrorText(err, msg('library.menuSavesFailedFor', { title: current.title })));
+    });
   }
 
   // Bound to the game and the opening while the menu is shown: the menu closes, and the store with it,

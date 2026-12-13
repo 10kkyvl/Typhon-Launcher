@@ -7,6 +7,7 @@
   import SavesCandidatesModal from './SavesCandidatesModal.svelte';
   import { deleteCloudSavesPrompt, pullCloudSavesPrompt, deleteSaveBackupPrompt, restoreSavesPrompt } from '../confirm/prompts';
   import { chooseSavesDir } from '../game/actions/saves';
+  import { fileWriteHeld, fileWrites } from '../game/fileWrites.svelte';
   import { cloudErrorText } from '../cloudsaves/messages';
   import { errorCode, msg } from '../i18n';
   import { saveBackupErrorText, snapshotWhen } from '../savebackup/messages';
@@ -111,6 +112,13 @@
   $effect(() => {
     busy = working;
   });
+
+  // The saves folder is one of the game's file writes (lib/game/fileWrites), with the properties
+  // dialog and the game menu: while another of them writes this game's files, Change and Choose
+  // folder are held, saying which write they wait for.
+  const writer = {};
+  const fileWrite = $derived(fileWrites.of(gameId));
+  const folderHeld = $derived(fileWrite && fileWrite.by !== writer ? msg(fileWriteHeld[fileWrite.kind]) : '');
 
   let alive = true;
   onDestroy(() => {
@@ -222,16 +230,20 @@
     }
   }
 
+  // A failure this view no longer shows (it went, or moved to another game) is said in a toast.
   async function perform(action: () => Promise<void>, fallback: (err: unknown) => string, by: '' | 'open' | 'folder' = '') {
     if (working) return;
     const mine = turn;
+    const { title } = target;
     folderBusy = true;
     acting = by;
     failure = '';
     try {
       await action();
     } catch (err) {
-      if (mine === turn) failure = saveBackupErrorText(err, fallback(err));
+      const text = saveBackupErrorText(err, fallback(err));
+      if (alive && mine === turn) failure = text;
+      else toast(msg('saves.failedFor', { title, reason: text }), 'danger');
     } finally {
       if (mine === turn) {
         folderBusy = false;
@@ -378,14 +390,36 @@
     return perform(() => openFolder(path), () => msg('saves.openFailed'), 'open');
   }
 
+  // Holds the game's file write slot for `run`. A write that began elsewhere while the candidates
+  // dialog covered the held controls refuses its pick or its "another folder", and says which write
+  // it waits for.
+  async function writingFolder(gameId: string, run: () => Promise<void>) {
+    const end = fileWrites.start(gameId, { kind: 'saves', how: 'browse' }, writer);
+    if (!end) {
+      const other = fileWrites.of(gameId);
+      if (other) toast(msg(fileWriteHeld[other.kind]));
+      return;
+    }
+    try {
+      await run();
+    } finally {
+      end();
+    }
+  }
+
   // A chosen folder replaces "Choose folder" with the folder and its Change: focus moves on to it.
   async function changeFolder() {
     const { gameId, title } = target;
     const handOff = focusHandOff();
-    await perform(async () => {
-      const dir = await chooseSavesDir(gameId, title);
-      if (dir) await loadSaves(gameId);
-    }, folderNotSet, 'folder');
+    await perform(
+      () =>
+        writingFolder(gameId, async () => {
+          const dir = await chooseSavesDir(gameId, title);
+          if (dir) await loadSaves(gameId);
+        }),
+      folderNotSet,
+      'folder',
+    );
     await handOff(() => document.getElementById(changeId));
   }
 
@@ -393,10 +427,14 @@
     const { gameId } = target;
     const handOff = focusHandOff();
     candidatesOpen = false;
-    await perform(async () => {
-      await setSavesDir(gameId, dir);
-      await loadSaves(gameId);
-    }, folderNotSet);
+    await perform(
+      () =>
+        writingFolder(gameId, async () => {
+          await setSavesDir(gameId, dir);
+          await loadSaves(gameId);
+        }),
+      folderNotSet,
+    );
     await handOff(() => document.getElementById(changeId));
   }
 
@@ -429,6 +467,7 @@
       title={target.title}
       {busy}
       {acting}
+      held={folderHeld}
       {changeId}
       onopen={openSaves}
       onchange={changeFolder}

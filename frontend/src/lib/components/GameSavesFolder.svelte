@@ -20,6 +20,7 @@
     title,
     busy = false,
     acting = '',
+    held = '',
     changeId,
     onopen,
     onchange,
@@ -33,6 +34,8 @@
     title: string;
     busy?: boolean;
     acting?: '' | 'open' | 'folder';
+    /** Why the folder cannot be changed now: another write of the game's files runs (lib/game/fileWrites). */
+    held?: string;
     /** The id of Change, where focus goes once a chosen folder replaces "Choose folder". */
     changeId?: string;
     onopen: () => void;
@@ -42,6 +45,9 @@
   } = $props();
 
   const attribution = $derived(saveAttribution(saves?.hint));
+  // Change and Choose folder: held by another write of the game's files, or waiting for this view's own action.
+  const writeOff = $derived(Boolean(held) || (busy && acting !== 'folder'));
+  const writeReason = $derived(held || msg('modals.actionRunning'));
 </script>
 
 {#snippet source()}
@@ -65,18 +71,18 @@
     {@render source()}
     <div class="actions">
       <Button size="sm" disabled={busy && acting !== 'open'} reason={msg('modals.actionRunning')} busy={acting === 'open'} onclick={onopen}>{msg('saves.open')}</Button>
-      <Button id={changeId} size="sm" disabled={busy && acting !== 'folder'} reason={msg('modals.actionRunning')} busy={acting === 'folder'} onclick={onchange}>{msg('saves.change')}</Button>
+      <Button id={changeId} size="sm" disabled={writeOff} reason={writeReason} busy={acting === 'folder'} onclick={onchange}>{msg('saves.change')}</Button>
     </div>
   {:else if error}
     <Notice tone="danger" compact>{error}</Notice>
     <div class="actions">
-      <Button size="sm" disabled={busy && acting !== 'folder'} reason={msg('modals.actionRunning')} busy={acting === 'folder'} onclick={onchange}>{msg('saves.pickFolder')}</Button>
+      <Button size="sm" disabled={writeOff} reason={writeReason} busy={acting === 'folder'} onclick={onchange}>{msg('saves.pickFolder')}</Button>
     </div>
   {:else if saves?.candidates && saves.candidates.length > 0}
     <p class="hint">{msg('ui.savesMultipleCandidates', { title })}</p>
     {@render source()}
     <div class="actions">
-      <Button size="sm" disabled={busy} reason={msg('modals.actionRunning')} onclick={onpick}>
+      <Button size="sm" disabled={Boolean(held) || busy} reason={writeReason} onclick={onpick}>
         {msg('saves.pickFolder')}
       </Button>
     </div>
@@ -86,7 +92,7 @@
       <p class="hint">{msg('saves.hintsFailed')}</p>
     {/if}
     <div class="actions">
-      <Button size="sm" disabled={busy && acting !== 'folder'} reason={msg('modals.actionRunning')} busy={acting === 'folder'} onclick={onchange}>{msg('saves.pickFolder')}</Button>
+      <Button size="sm" disabled={writeOff} reason={writeReason} busy={acting === 'folder'} onclick={onchange}>{msg('saves.pickFolder')}</Button>
     </div>
   {/if}
 </div>
