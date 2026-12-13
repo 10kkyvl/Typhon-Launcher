@@ -225,11 +225,12 @@ func (s *Service) reservedLocked(id string) error {
 }
 
 // BeginUpdate reserves a game for an update or a repair, which writes its
-// folder from start to end: it fails while the game moves, its move is
-// recovered or it is being removed, and until release no launch
-// (library.updating), move or move recovery of the game is granted
-// (ErrGameUpdating). The check and the
-// reservation are one critical section of s.mu.
+// folder from start to end: it fails while the game moves, its move
+// is recovered or it is being removed, and with ErrRelocateGameRunning while
+// it runs or starts; until release no launch (library.updating), move or move
+// recovery of the game is granted (ErrGameUpdating). The checks and the
+// reservation are one critical section of s.mu, so no launch can slip in
+// between a caller's own "is it running" and the hold.
 //
 //wails:ignore
 func (s *Service) BeginUpdate(id string) (func(), error) {
@@ -240,6 +241,9 @@ func (s *Service) BeginUpdate(id string) (func(), error) {
 	}
 	if err := s.reservedLocked(id); err != nil {
 		return nil, err
+	}
+	if _, ok := s.running[id]; ok || s.starting[id] != nil {
+		return nil, ErrRelocateGameRunning
 	}
 	if s.updating == nil {
 		s.updating = map[string]int{}

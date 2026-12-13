@@ -9,6 +9,7 @@ import (
 
 	"typhon/internal/download"
 	"typhon/internal/library"
+	"typhon/internal/uierr"
 )
 
 // An update of a game being moved would read the folder the move deletes and
@@ -52,6 +53,72 @@ func TestRepairRefusesAGameBeingMoved(t *testing.T) {
 	}
 	if h.service.Busy("local-1") || len(h.downloads.requests) != 0 {
 		t.Fatalf("repair started: busy = %v, downloads %+v", h.service.Busy("local-1"), h.downloads.requests)
+	}
+}
+
+// launchesBeforeTheHold starts the game after the updates service asked
+// whether it runs and before the library is asked for the hold: the launch the
+// two separate checks used to let through.
+type launchesBeforeTheHold struct {
+	*fakeLibrary
+	asked int
+}
+
+func (l *launchesBeforeTheHold) BeginUpdate(id string) (func(), error) {
+	l.mu.Lock()
+	l.asked++
+	l.running = append(l.running, id)
+	l.mu.Unlock()
+	return l.fakeLibrary.BeginUpdate(id)
+}
+
+// A launch that lands between the job's own "is it running" and the hold is
+// refused by the hold with the words of the job's own check, and the refused
+// job leaves no hold, no journal and no download behind. A check only reads
+// and asks for no hold.
+func TestUpdateAndRepairRefuseAGameLaunchedBeforeTheHold(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, h *harness)
+		start func(h *harness) error
+	}{
+		{"update", func(t *testing.T, h *harness) { h.plan(t) }, func(h *harness) error { return h.service.StartUpdate("local-1") }},
+		{"repair", func(t *testing.T, h *harness) {
+			h.withTorrent(damagedTorrentReport())
+			if err := h.service.VerifyGame("local-1"); err != nil {
+				t.Fatal(err)
+			}
+			h.awaitJob(t, "local-1")
+		}, func(h *harness) error { return h.service.RepairGame("local-1") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			launcher := &launchesBeforeTheHold{fakeLibrary: h.library}
+			h.service.library = launcher
+			tc.setup(t, h)
+			if launcher.asked != 0 {
+				t.Fatalf("a check asked the library for %d hold(s)", launcher.asked)
+			}
+
+			err := tc.start(h)
+
+			if launcher.asked != 1 {
+				t.Fatalf("library asked for %d hold(s), want the job's one", launcher.asked)
+			}
+			if !errors.Is(err, errGameRunning) || uierr.Code(err) != "updates.game_running" {
+				t.Fatalf("%s of a game launched before the hold = %v, want updates.game_running", tc.name, err)
+			}
+			if left := h.library.holdsLeft(); left != 0 {
+				t.Fatalf("%d library holds left", left)
+			}
+			noJournal(t, h)
+			if len(h.downloads.requests) != 0 {
+				t.Fatalf("downloads started: %+v", h.downloads.requests)
+			}
+			if h.service.Busy("local-1") {
+				t.Fatal("the refused job left the game busy")
+			}
+		})
 	}
 }
 

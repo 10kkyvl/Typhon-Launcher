@@ -25,7 +25,8 @@ type fakeLibrary struct {
 	saves    string
 	savesErr error
 	// moving refuses BeginUpdate as the library refuses a game held by a
-	// move; held counts the holds not released yet.
+	// move, running as it refuses a game that runs or starts; held counts
+	// the holds not released yet.
 	moving map[string]bool
 	held   int
 }
@@ -35,6 +36,9 @@ func (f *fakeLibrary) BeginUpdate(id string) (func(), error) {
 	defer f.mu.Unlock()
 	if f.moving[id] {
 		return nil, library.ErrGameRelocating
+	}
+	if slices.Contains(f.running, id) {
+		return nil, library.ErrRelocateGameRunning
 	}
 	f.held++
 	var once sync.Once

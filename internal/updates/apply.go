@@ -232,9 +232,14 @@ func (s *Service) StartUpdate(gameID string) error {
 // folder (an update, a repair), after the job slot: until release no move or
 // move recovery of the game is granted, and a game a move holds is refused
 // here, in the library's lock, so neither can start between the other's check
-// and its start.
+// and its start. The library also refuses a game that runs or is starting, in
+// the lock that grants the hold; the player reads the same words as for the
+// job's own earlier "is it running" check.
 func (s *Service) holdGameFolder(gameID string) (func(), error) {
 	release, err := s.library.BeginUpdate(gameID)
+	if errors.Is(err, library.ErrRelocateGameRunning) {
+		return nil, fmt.Errorf("%w: %w", errGameRunning, err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errBusy, err)
 	}
