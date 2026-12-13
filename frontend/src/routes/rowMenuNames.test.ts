@@ -14,7 +14,7 @@ import { downloads } from '../lib/stores/downloads';
 import { libraryGames, libraryLoaded } from '../lib/stores/library';
 import { friendsLoaded, friendsPage } from '../lib/stores/social';
 import { sources, sourcesLoaded } from '../lib/stores/sources';
-import { libraryView } from '../lib/stores/ui';
+import { installedView, libraryView } from '../lib/stores/ui';
 import { authState } from '../lib/stores/user';
 import type { Download } from '../lib/services/downloads';
 import type { LibraryGame } from '../lib/services/library';
@@ -31,6 +31,20 @@ function menuButtonNames(html: string): string[] {
 
 const unescape = (text: string) => text.replaceAll('&quot;', '"').replaceAll('&amp;', '&').replaceAll('&lt;', '<');
 
+/**
+ * The named region a page renders for `name` (a <section> named by its heading) and the page without
+ * it: a game can have a menu button in each, and a screen reader tells the two apart by the region.
+ */
+function splitRegion(html: string, name: string): { region: string; rest: string } {
+  const heading = new RegExp(`<h2[^>]*id="([^"]+)"[^>]*>${name}</h2>`).exec(html);
+  expect(heading, `a heading "${name}" with an id`).not.toBeNull();
+  const open = new RegExp(`<section[^>]*aria-labelledby="${heading?.[1]}"[^>]*>`).exec(html);
+  expect(open, `a section named by "${name}"`).not.toBeNull();
+  const start = open?.index ?? 0;
+  const end = html.indexOf('</section>', start) + '</section>'.length;
+  return { region: html.slice(start, end), rest: html.slice(0, start) + html.slice(end) };
+}
+
 // One menu button per subject, its name the row's own message with the subject in it.
 function expectNamed(names: string[], message: (subject: string) => string, subjects: string[]) {
   for (const subject of subjects) {
@@ -44,6 +58,7 @@ afterEach(() => {
   libraryGames.set([]);
   libraryLoaded.set(false);
   libraryView.set('grid');
+  installedView.set('list');
   friendsPage.set({ friends: [], incoming: [], outgoing: [] });
   friendsLoaded.set(false);
   sources.set([]);
@@ -78,7 +93,8 @@ describe('row menu buttons name their row', () => {
     expectNamed(names, (name) => msg('transfers.sourcesMenuFor', { name }), ['Main feed', 'Mirror']);
   });
 
-  it('Installed: each installed game', () => {
+  it.each(['list', 'grid'] as const)('Installed (%s): each installed game', (view) => {
+    installedView.set(view);
     libraryLoaded.set(true);
     libraryGames.set(
       ['Hollow Knight', 'Celeste'].map(
@@ -103,6 +119,26 @@ describe('row menu buttons name their row', () => {
     const names = menuButtonNames(render(Library, { props: {} }).body).map(unescape);
 
     expectNamed(names, (title) => msg('games.installedMenuFor', { title }), ['Hollow Knight', 'Celeste']);
+  });
+
+  // A game played lately has a capsule in the "Recent" row and a card or row in the list below, each
+  // with its menu button: one per game in each named region, not two in one.
+  it.each(['grid', 'list'] as const)('Library (%s) with recent games: each game once in "Recent" and once in the list', (view) => {
+    libraryView.set(view);
+    libraryLoaded.set(true);
+    // The carousel shows the three played last; the row the rest.
+    const titles = ['Hollow Knight', 'Celeste', 'Ori', 'Tunic', 'Hades'];
+    libraryGames.set(
+      titles.map(
+        (title, i) => ({ id: `g${i}`, title, installDir: `C:\\Games\\${i}`, executable: 'game.exe', sizeBytes: 0, lastPlayed: `2026-11-0${9 - i}T10:00:00Z`, uninstalled: false, tags: [] }) as unknown as LibraryGame,
+      ),
+    );
+
+    const { region, rest } = splitRegion(render(Library, { props: {} }).body, msg('games.recentLabel'));
+    const menuFor = (title: string) => msg('games.installedMenuFor', { title });
+
+    expectNamed(menuButtonNames(region).map(unescape), menuFor, ['Tunic', 'Hades']);
+    expectNamed(menuButtonNames(rest).map(unescape), menuFor, titles);
   });
 
   it('Friends: each friend', () => {

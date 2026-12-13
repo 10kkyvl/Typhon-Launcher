@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Play, Square } from '@lucide/svelte';
+  import { Ellipsis, Play, Square } from '@lucide/svelte';
   import Artwork from '../../lib/components/Artwork.svelte';
   import ConsoleTag from '../../lib/components/ConsoleTag.svelte';
   import GameLink from '../../lib/components/GameLink.svelte';
@@ -12,7 +12,7 @@
   import { missingImages } from '../../lib/stores/missingImages';
   import { isLaunchable } from '../../lib/library/external';
   import { gameArt } from '../../lib/stores/metadata';
-  import { gameContextMenu } from '../../lib/stores/gameMenu';
+  import { gameContextMenu, gameMenu, gameMenuButton } from '../../lib/stores/gameMenu';
   import { updatesByGame } from '../../lib/stores/updates';
   import { msg } from '../../lib/i18n';
   import { coverFor, play, sizeLabel, stop, updateLabel } from './installedGame';
@@ -31,6 +31,12 @@
     busy: (id: string) => boolean;
     act: (id: string, run: () => Promise<void>) => void;
   } = $props();
+
+  // The game's menu, the one its right click opens, from a button for the pointer and the keyboard
+  // (a Mac keyboard has no ContextMenu key). Its source is the card: focus goes to the next card when
+  // a pick removes the game.
+  const moreId = (id: string) => `${uid}-${id}-more`;
+  const moreMenu = (id: string) => gameMenuButton(id, moreId(id), $gameMenu, (button) => button?.closest<HTMLElement>('[data-game-row]') ?? button);
 </script>
 
 <div class="grid">
@@ -68,6 +74,11 @@
             </IconButton>
           </span>
         {/if}
+        <span class="card-more" class:open={$gameMenu?.trigger === moreId(game.id)}>
+          <IconButton variant="secondary" size="sm" label={msg('games.installedMenuFor', { title: game.title })} {...moreMenu(game.id)}>
+            <Ellipsis size="1.6rem" strokeWidth={1.8} />
+          </IconButton>
+        </span>
       </div>
       <div class="card-info">
         <span class="card-title" id="{uid}-{game.id}-title">{game.title}</span>
@@ -173,6 +184,27 @@
   .card-media:hover .card-play,
   .card-play:focus-within,
   .card-play.running {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  /* The bottom right, across from Play: the top left holds the update badge, which needs the cover's
+     whole width at the least cover size. */
+  .card-more {
+    position: absolute;
+    right: 1rem;
+    bottom: 1rem;
+    display: flex;
+    opacity: 0;
+    transform: translateY(0.4rem) scale(0.9);
+    transition:
+      opacity var(--dur) var(--ease),
+      transform var(--dur-panel) var(--ease-spring);
+  }
+
+  .card-media:hover .card-more,
+  .card-more:focus-within,
+  .card-more.open {
     opacity: 1;
     transform: translateY(0) scale(1);
   }

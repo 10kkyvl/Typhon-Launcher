@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { ChevronRight } from '@lucide/svelte';
-  import GameCard from '../../lib/components/GameCard.svelte';
+  import { ChevronRight, Ellipsis } from '@lucide/svelte';
+  import GameCard, { type GameCardAction } from '../../lib/components/GameCard.svelte';
   import TextLink from '../../lib/components/TextLink.svelte';
   import { msg } from '../../lib/i18n';
+  import { gameMenu, gameMenuButton } from '../../lib/stores/gameMenu';
   import { playtime, relativeDate } from '../../lib/utils/format';
   import { focusableIn } from '../../lib/layers/focus';
   import { focusHandOff } from '../../lib/utils/focusHandOff';
@@ -26,6 +27,7 @@
     onplay: (id: string) => void;
   } = $props();
 
+  const uid = $props.id();
   let section = $state<HTMLElement>();
 
   // A game started from its capsule can leave the row for the carousel: focus that was on the capsule
@@ -48,14 +50,21 @@
     );
   });
 
+  // The game's menu, as on its card in the grid: opened next to the "…", the capsule its source.
+  function capsuleActions(entry: LibraryEntry): GameCardAction[] | undefined {
+    if (entry.kind !== 'game') return undefined;
+    const menu = gameMenuButton(entry.id, `${uid}-more-${entry.id}`, $gameMenu, (button) => button?.closest<HTMLElement>('.recent-item') ?? button);
+    return [{ id: 'more', label: msg('games.installedMenuFor', { title: entry.title }), icon: Ellipsis, menu }];
+  }
+
   function recentMeta(entry: LibraryEntry) {
     return `${playtime(entry.playtimeSeconds)} · ${relativeDate(entry.lastPlayed)}`;
   }
 </script>
 
-<section class="section" bind:this={section}>
+<section class="section" aria-labelledby="{uid}-heading" bind:this={section}>
   <div class="section-head">
-    <h2>{msg('games.recentLabel')}</h2>
+    <h2 id="{uid}-heading">{msg('games.recentLabel')}</h2>
     <span class="show-all">
       <TextLink tone="muted" onclick={onshowall}>
         {msg('games.libraryShowAllButton')}
@@ -80,6 +89,7 @@
           source={entry.source}
           platform={entry.platform}
           onplay={entry.playable ? () => onplay(entry.id) : undefined}
+          actions={capsuleActions(entry)}
         >
           {#snippet footer()}
             <span class="recent-meta">

@@ -91,6 +91,32 @@ async function opensByPointerAndKeyboard(keys: ReturnType<typeof user>, control:
   expect(document.activeElement).toBe(control);
 }
 
+// A game's "…": a menu button that opens its game's menu next to itself, says so while it is open,
+// names `item` (its card or capsule) as the menu's source, and takes focus back on Escape; Enter
+// opens it on its first item.
+async function opensFromItsButton(keys: ReturnType<typeof user>, more: HTMLElement, item: HTMLElement, title: string) {
+  expect(more.getAttribute('aria-haspopup')).toBe('menu');
+  expect(more.getAttribute('aria-expanded')).toBe('false');
+
+  await keys.click(more);
+  const opened = gameMenuOf(title);
+  expect(more.getAttribute('aria-expanded')).toBe('true');
+  expect(more.getAttribute('aria-controls')).toBe(opened.id);
+  expect(get(gameMenu)?.source).toBe(item);
+
+  await keys.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(more.getAttribute('aria-expanded')).toBe('false');
+  expect(more.getAttribute('aria-controls')).toBeNull();
+  expect(document.activeElement).toBe(more);
+
+  await keys.keyboard('{Enter}');
+  gameMenuOf(title);
+  expect(document.activeElement).toBe(screen.getAllByRole('menuitem')[0]);
+  await keys.keyboard('{Escape}');
+  expect(document.activeElement).toBe(more);
+}
+
 describe('the game menu from the Installed page', () => {
   it('a row: right-click and Shift+F10 open the menu of that row’s game', async () => {
     const keys = mount(Installed);
@@ -104,6 +130,30 @@ describe('the game menu from the Installed page', () => {
     const keys = mount(Installed);
 
     await opensByPointerAndKeyboard(keys, screen.getByRole('button', { name: 'Celeste' }), 'Celeste');
+  });
+
+  it('a card’s "…" opens the menu of that card’s game, after the cover and Play in the Tab order', async () => {
+    installedView.set('grid');
+    const keys = mount(Installed);
+    const more = screen.getByRole('button', { name: menuFor('Celeste') });
+    const card = more.closest('[data-game-row]') as HTMLElement;
+    expect(card.dataset.gameRow).toBe('g-celeste');
+    // The cover's link, its Play, then the "…": nothing else of the card is a Tab stop before it.
+    const stops = [...card.querySelectorAll<HTMLElement>('a[href], button:not([tabindex="-1"])')];
+    expect(stops.map((stop) => stop.getAttribute('aria-label') ?? stop.textContent?.trim())).toEqual(['Celeste', msg('games.play'), menuFor('Celeste')]);
+
+    await opensFromItsButton(keys, more, card, 'Celeste');
+  });
+
+  it('a right-click on a card that has a "…" opens one menu, the game menu', async () => {
+    installedView.set('grid');
+    mount(Installed);
+    const more = screen.getByRole('button', { name: menuFor('Celeste') });
+
+    await fireEvent.contextMenu(more.closest('[data-game-row]') as HTMLElement, RIGHT_CLICK);
+
+    gameMenuOf('Celeste');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('a right-click on a row’s own "…" while its menu is open leaves one menu open: the game menu, holding focus', async () => {
@@ -177,6 +227,38 @@ describe('the game menu from the Library page', () => {
     expect(within(list).getByRole('button', { name: menuFor('Hades') }).getAttribute('aria-expanded')).toBe('false');
     await keys.keyboard('{Escape}');
     expect(document.activeElement).toBe(more);
+  });
+});
+
+describe('the game menu from the Library’s "Recent" row', () => {
+  // Three played games fill the carousel; the fourth, played longest ago, is the row's capsule.
+  const played = (id: string, title: string, day: number) =>
+    ({ id, title, lastPlayed: `2026-11-0${day}T10:00:00Z`, installDir: `C:\\Games\\${id}`, executable: 'game.exe', sizeBytes: 0, uninstalled: false, tags: [] }) as unknown as LibraryGame;
+
+  beforeEach(() => {
+    libraryGames.set([played('g-hades', 'Hades', 4), played('g-celeste', 'Celeste', 3), played('g-ori', 'Ori', 2), played('g-tunic', 'Tunic', 1)]);
+  });
+
+  it('a capsule’s "…" opens the menu of its game, from a row named by its heading', async () => {
+    const keys = mount(Library);
+    const row = screen.getByRole('region', { name: msg('games.recentLabel') });
+    const more = within(row).getByRole('button', { name: menuFor('Tunic') });
+    const capsule = more.closest('.recent-item') as HTMLElement;
+    expect(row.contains(capsule)).toBe(true);
+
+    await opensFromItsButton(keys, more, capsule, 'Tunic');
+  });
+
+  it('a right-click on a capsule that has a "…" opens one menu, the game menu', async () => {
+    mount(Library);
+    const row = screen.getByRole('region', { name: msg('games.recentLabel') });
+    const more = within(row).getByRole('button', { name: menuFor('Tunic') });
+
+    // On the cover, the capsule's pointer target.
+    await fireEvent.contextMenu((more.closest('.recent-item') as HTMLElement).querySelector('button.cover') as HTMLElement, RIGHT_CLICK);
+
+    gameMenuOf('Tunic');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
   });
 });
 
