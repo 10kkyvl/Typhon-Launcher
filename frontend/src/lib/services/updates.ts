@@ -130,6 +130,8 @@ export interface VerifyState {
   stopped: boolean;
 }
 
+export type HistoryStatus = 'running' | 'completed' | 'failed';
+
 export interface UpdateHistory {
   id: string;
   gameId: string;
@@ -139,7 +141,7 @@ export interface UpdateHistory {
   downloadBytes: number;
   startedAt: string;
   completedAt: string | null;
-  status: string;
+  status: HistoryStatus;
   error?: string;
 }
 

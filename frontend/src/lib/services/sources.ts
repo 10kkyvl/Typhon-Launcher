@@ -152,12 +152,14 @@ export interface SourceDetails {
   ignored: number;
 }
 
+export type MatchMethod = 'external_id' | 'override' | 'exact_title' | 'alias' | 'fuzzy' | 'provisional' | 'none' | 'server_title';
+
 export interface MatchCandidate {
   gameId: string;
   title: string;
   year?: number;
   score: number;
-  method: string;
+  method: MatchMethod;
   platforms?: string[] | null;
   source?: 'server' | 'local';
   inCatalog?: boolean;

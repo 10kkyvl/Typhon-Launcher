@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('./backend', () => ({ inWails: false }));
 vi.mock('@wailsio/runtime', () => ({ Events: { On: vi.fn(() => vi.fn()) } }));
 
-import { bindingSources, frontendSources } from '../testing/sources';
+import { bindingSources, frontendSources, goSources } from '../testing/sources';
 import { installStatusLabels, installTypeLabels } from '../stores/install';
 import { statusLabels } from '../stores/downloads';
 import { historyLabel } from '../history/historyText';
@@ -55,6 +55,7 @@ const PAIRS: Array<[file: string, type: string, pkg: string, enumName: string]> 
   ['lib/services/sources.ts', 'SourceHealth', 'sources', 'Health'],
   ['lib/services/sources.ts', 'Availability', 'sources', 'Availability'],
   ['lib/services/sources.ts', 'MatchStatus', 'catalog', 'Status'],
+  ['lib/services/sources.ts', 'MatchMethod', 'catalog', 'Method'],
   ['lib/services/metadata.ts', 'MetadataMatch', 'metadata', 'MatchState'],
   ['lib/services/compat.ts', 'CompatState', 'compat', 'State'],
   ['lib/services/selfupdate.ts', 'ReleaseChangeKind', 'selfupdate', 'ChangeKind'],
@@ -64,6 +65,16 @@ const PAIRS: Array<[file: string, type: string, pkg: string, enumName: string]> 
 describe('string types that mirror Go enums', () => {
   it.each(PAIRS)('%s: %s lists exactly the values of %s.%s', (file, type, pkg, enumName) => {
     expect(declaredUnion(file, type).sort()).toEqual(generatedEnum(pkg, enumName).sort());
+  });
+});
+
+describe('string types that mirror untyped Go constants', () => {
+  it('lib/services/updates.ts: HistoryStatus lists exactly the updates.History* constants', () => {
+    const source = goSources['internal/updates/model.go'];
+    expect(source, 'internal/updates/model.go').toBeTypeOf('string');
+    const values = [...source.matchAll(/^\s*History[A-Z]\w*\s*=\s*"([^"]+)"/gm)].map((match) => match[1]);
+    expect(values.length).toBeGreaterThan(0);
+    expect(declaredUnion('lib/services/updates.ts', 'HistoryStatus').sort()).toEqual(values.sort());
   });
 });
 

@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg, type MessageKey } from '../i18n';
-import { confirmMatch, getMatchCandidates, ignoreRelease, searchGames, type CatalogGame, type MatchCandidate, type ReleaseView } from '../services/sources';
+import { confirmMatch, getMatchCandidates, ignoreRelease, searchGames, type CatalogGame, type MatchCandidate, type MatchMethod, type ReleaseView } from '../services/sources';
 import { toasts } from '../stores/toasts';
 import { user } from '../testing/dom';
 import { resetBindings } from '../testing/fakeBinding';
@@ -155,7 +155,7 @@ describe('ReleaseMatchModal: how a candidate was found', () => {
     ['none', 'modals.releaseMatchMethodUnknown'],
     ['someday_new', 'modals.releaseMatchMethodUnknown'],
   ])('says %s in words with the score, never the code', async (method, words) => {
-    vi.mocked(getMatchCandidates).mockResolvedValue([candidate('a', 'Hades', { method, score: 0.72, year: 2020 })]);
+    vi.mocked(getMatchCandidates).mockResolvedValue([candidate('a', 'Hades', { method: method as MatchMethod, score: 0.72, year: 2020 })]);
     const { dialog } = openDialog();
 
     const row = await within(dialog).findByRole('radio', { name: /^Hades/ });

@@ -7,6 +7,7 @@
     searchGames,
     type CatalogGame,
     type MatchCandidate,
+    type MatchMethod,
     type ReleaseView,
   } from '../services/sources';
   import { sourceErrorText } from '../sources/sourceErrors';
@@ -244,7 +245,7 @@
 
   // How Go found a candidate (`catalog.Method`), in the player's words; a method this table does not
   // know yet gets the neutral word, never the code.
-  const METHOD_WORDS: Record<string, MessageKey> = {
+  const METHOD_WORDS: Record<MatchMethod, MessageKey> = {
     external_id: 'modals.releaseMatchMethodExternalId',
     override: 'modals.releaseMatchMethodOverride',
     exact_title: 'modals.releaseMatchMethodExactTitle',
@@ -252,8 +253,9 @@
     fuzzy: 'modals.releaseMatchMethodFuzzy',
     provisional: 'modals.releaseMatchMethodProvisional',
     server_title: 'modals.releaseMatchMethodServerTitle',
+    none: 'modals.releaseMatchMethodUnknown',
   };
-  const methodWords = (method: string) => msg(Object.hasOwn(METHOD_WORDS, method) ? METHOD_WORDS[method] : 'modals.releaseMatchMethodUnknown');
+  const methodWords = (method: string) => msg(Object.hasOwn(METHOD_WORDS, method) ? METHOD_WORDS[method as MatchMethod] : 'modals.releaseMatchMethodUnknown');
 
   const candidateRows = $derived<OptionItem[]>(
     ordered.map((candidate) => ({

@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
-import { getUpdateHistory, startUpdate, type Update, type UpdateHistory } from '../services/updates';
+import { getUpdateHistory, startUpdate, type HistoryStatus, type Update, type UpdateHistory } from '../services/updates';
 import type { MoveJob } from '../services/relocate';
 import { moves } from '../stores/relocate';
 import { toasts } from '../stores/toasts';
@@ -214,7 +214,7 @@ describe('UpdateCard: the history', () => {
   });
 
   it('says each row’s status and method in words, never Go’s codes', async () => {
-    const row = (status: string, strategy = 'full_release') => ({ ...entry, id: `${status}-${strategy}`, status, strategy });
+    const row = (status: string, strategy = 'full_release') => ({ ...entry, id: `${status}-${strategy}`, status: status as HistoryStatus, strategy });
     vi.mocked(getUpdateHistory).mockResolvedValueOnce([
       row('completed'),
       row('failed', 'patch_chain'),

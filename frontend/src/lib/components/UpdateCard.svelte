@@ -9,7 +9,7 @@
   import Spinner from './Spinner.svelte';
   import StatusBadge from './StatusBadge.svelte';
   import Modal from './Modal.svelte';
-  import type { StrategyType, Update } from '../services/updates';
+  import type { HistoryStatus, StrategyType, Update } from '../services/updates';
   import { getUpdateHistory, type UpdateHistory } from '../services/updates';
   import {
     abortUpdate,
@@ -98,12 +98,12 @@
 
   // A history row's status (`updates.History*` in Go) and method in words; one Go adds later is
   // said as unknown, never by its code.
-  const HISTORY_STATUS: Record<string, MessageKey> = {
+  const HISTORY_STATUS: Record<HistoryStatus, MessageKey> = {
     running: 'ui.updateHistoryStatusRunning',
     completed: 'ui.updateHistoryStatusCompleted',
     failed: 'ui.updateHistoryStatusFailed',
   };
-  const historyStatus = (status: string) => msg(Object.hasOwn(HISTORY_STATUS, status) ? HISTORY_STATUS[status] : 'ui.updateHistoryStatusUnknown');
+  const historyStatus = (status: string) => msg(Object.hasOwn(HISTORY_STATUS, status) ? HISTORY_STATUS[status as HistoryStatus] : 'ui.updateHistoryStatusUnknown');
   const historyStrategy = (strategy: string) => strategyLabels(strategy as StrategyType) ?? strategyLabels('');
 
   // Why the question's Update waits: the game started, moved or began updating while it was open.
