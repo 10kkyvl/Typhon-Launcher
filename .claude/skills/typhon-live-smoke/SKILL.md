@@ -41,6 +41,10 @@ signed-in scene answers every call of the backend-bound packages in the page. To
 live island (`.live-island .head .text`). A choice the page keeps in `localStorage` is stored
 JSON-encoded (`JSON.stringify('compact')`): a raw string is dropped and the run shows the defaults.
 Scroll keys scroll the nearest scrollable ancestor of the focused region: measure its `scrollTop`.
+A probe of a hover-less screen needs a Playwright context with `hasTouch` and `isMobile`: CDP
+`Emulation.setEmulatedMedia` accepts `hover: none` without error and changes nothing. Log
+`matchMedia('(hover: none)').matches` first, or the frames show the mouse layout. With motion on the
+live island shows the toasts and the stack is empty: a probe of the stack sets `reducedMotion: 'reduce'`.
 
 ## Do not
 
