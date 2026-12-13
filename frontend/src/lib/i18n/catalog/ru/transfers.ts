@@ -240,6 +240,13 @@ export const transfers = {
   'transfers.moveErrDialogUnavailable': 'Диалог выбора папки недоступен',
   'transfers.moveErrShuttingDown': 'Лаунчер завершает работу, повторите позже',
   'transfers.moveErrNotReady': 'Служба переноса ещё не готова, повторите через момент',
+  'transfers.moveErrDownloadsSamePath': 'Папка загрузок уже находится в этом месте',
+  'transfers.moveErrDownloadsNested': 'Старая и новая папки загрузок не могут находиться одна внутри другой',
+  'transfers.moveErrDownloadsTargetIsFile': 'На месте новой папки загрузок лежит файл. Уберите его и повторите',
+  'transfers.moveErrDownloadsNotFolder': 'Папка загрузок повреждена: на её месте лежит файл',
+  'transfers.moveErrDownloadsUnsupportedFile': 'В папке загрузок есть файл неподдерживаемого типа. Загрузки остались на прежнем месте',
+  'transfers.moveErrDownloadsBusy': 'Папку загрузок нельзя перенести, пока идут загрузки или их проверка. Дождитесь их завершения или поставьте загрузки на паузу',
+  'transfers.moveErrDownloadsOldFolderLeft': 'Загрузки уже в новой папке, но старую удалить не удалось, и лаунчер пока ищет их на прежнем месте. Перенос не завершён и требует ручной проверки: опишите ситуацию в разделе «Поддержка»',
   // 7-H history
   'transfers.historyLoading': 'Загружаем историю…',
   'transfers.historyLoadFailed': 'Не удалось загрузить историю',

@@ -238,6 +238,13 @@ export const transfers: Record<TransfersKey, Message> = {
   'transfers.moveErrDialogUnavailable': 'Folder picker unavailable',
   'transfers.moveErrShuttingDown': 'The launcher is shutting down, try again later',
   'transfers.moveErrNotReady': 'The move service is not ready yet, try again in a moment',
+  'transfers.moveErrDownloadsSamePath': 'The downloads folder is already in this place',
+  'transfers.moveErrDownloadsNested': 'The old and new downloads folders cannot be inside one another',
+  'transfers.moveErrDownloadsTargetIsFile': 'A file is in the place of the new downloads folder. Move it away and try again',
+  'transfers.moveErrDownloadsNotFolder': 'The downloads folder is damaged: a file is in its place',
+  'transfers.moveErrDownloadsUnsupportedFile': 'The downloads folder holds a file of an unsupported type. The downloads remain in their original location',
+  'transfers.moveErrDownloadsBusy': 'The downloads folder cannot be moved while downloads are running or being checked. Wait for them to finish or pause the downloads',
+  'transfers.moveErrDownloadsOldFolderLeft': 'The downloads are already in the new folder, but the old one could not be deleted, and the launcher still looks for them in the old place. The move is not finished and needs manual review: describe what happened in the Support section',
   // 7-H history
   'transfers.historyLoading': 'Loading history…',
   'transfers.historyLoadFailed': 'Could not load the history',
