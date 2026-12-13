@@ -35,6 +35,8 @@ import { msg } from '../../lib/i18n';
 import { listLegalDocuments } from '../../lib/services/legal';
 import { sendLogs } from '../../lib/services/logsUpload';
 import { overlayStatus } from '../../lib/services/overlay';
+import { emptyReleaseNotes } from '../../lib/services/selfupdate';
+import { releaseNotes } from '../../lib/stores/selfupdate';
 import { user } from '../../lib/testing/dom';
 import Settings from './Settings.svelte';
 
@@ -55,6 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  releaseNotes.set(emptyReleaseNotes());
   document.body.replaceChildren();
   vi.mocked(sendLogs).mockReset();
   vi.mocked(listLegalDocuments).mockReset();
@@ -114,5 +117,37 @@ describe('Settings: the about tab in the app', () => {
       return found as HTMLElement;
     });
     expect(alert.closest('[data-tone]')?.getAttribute('data-tone')).toBe('danger');
+  });
+});
+
+describe('Settings: the update history window', () => {
+  const NOTES = [
+    { version: '1.5.0', publishedAt: '2026-11-20T12:00:00Z', changes: [{ kind: 'fixed' as const, text: 'fixed a thing' }] },
+    { version: '1.4.2', publishedAt: '2026-11-10T12:00:00Z', changes: [{ kind: 'added' as const, text: 'a new thing' }] },
+  ];
+
+  async function openHistory() {
+    releaseNotes.set({ currentVersion: '1.5.0', unseen: [], history: NOTES });
+    render(Settings, { target: app, props: { tab: 'about' } });
+    await user().click(await screen.findByRole('button', { name: msg('settings.aboutHistoryButtonLabel') }));
+    return screen.findByRole('dialog', { name: msg('settings.aboutHistoryLabel') });
+  }
+
+  it('holds the notes in a named region in the Tab order that takes the focus on opening, so the keys scroll them', async () => {
+    const dialog = await openHistory();
+    const region = within(dialog).getByRole('document', { name: msg('settings.aboutHistoryLabel') });
+    expect(region.tabIndex).toBe(0);
+    expect(within(region).getByText('fixed a thing')).toBeTruthy();
+    expect(within(region).getByText('a new thing')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(region));
+  });
+
+  // The store holds the history alone: a failed read is a toast at startup and leaves it empty, as
+  // having none does, so the window says what the About row says of an empty history.
+  it('says why it is empty instead of showing a blank window', async () => {
+    const dialog = await openHistory();
+    releaseNotes.set({ currentVersion: '1.5.0', unseen: [], history: [] });
+    const said = await within(dialog).findByText(msg('settings.aboutHistoryEmpty'));
+    expect(said.closest('[role="document"]')?.textContent?.trim()).toBe(msg('settings.aboutHistoryEmpty'));
   });
 });

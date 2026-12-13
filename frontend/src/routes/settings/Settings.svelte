@@ -112,7 +112,15 @@
   {/if}
 
   <Modal bind:open={page.historyOpen} title={msg('settings.aboutHistoryLabel')} width="104rem">
-    <ReleaseNotesList notes={$releaseNotesHistory} currentVersion={$selfUpdateStatus.currentVersion} />
+    <!-- The first Tab stop, so the keys scroll the notes from the opening (as ReleaseNotesModal). -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="history" role="document" aria-label={msg('settings.aboutHistoryLabel')} tabindex="0">
+      {#if $releaseNotesHistory.length > 0}
+        <ReleaseNotesList notes={$releaseNotesHistory} currentVersion={$selfUpdateStatus.currentVersion} />
+      {:else}
+        <p class="history-empty">{msg('settings.aboutHistoryEmpty')}</p>
+      {/if}
+    </div>
   </Modal>
 </Page>
 
@@ -135,5 +143,14 @@
 
   .tab-body {
     animation: rise-in var(--dur-panel) var(--ease) backwards;
+  }
+
+  .history {
+    border-radius: var(--radius-xs);
+  }
+
+  .history-empty {
+    color: var(--text-2);
+    font-size: var(--font-sm);
   }
 </style>
