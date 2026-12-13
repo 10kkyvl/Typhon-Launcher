@@ -1,7 +1,8 @@
 /**
  * The smallest window at the default interface scale, in CSS px: the shell's floor (96 × 60rem at
- * 10 px to the rem). main.go opens the window with the same numbers; the settings store moves the
- * minimum with the scale, and the narrow-window guards measure against it.
+ * 10 px to the rem). The start window's minimum is the same floor at the saved scale, capped by its
+ * screen's work area (`windowhandoff.StartSize` in Go); the settings store moves the minimum with
+ * the scale, and the narrow-window guards measure against it.
  */
 export const WINDOW_FLOOR = { width: 960, height: 600 } as const;
 

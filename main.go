@@ -1042,10 +1042,10 @@ func main() {
 	}
 	window := wails.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            windowTitle(),
-		Width:            1440,
-		Height:           900,
-		MinWidth:         960,
-		MinHeight:        600,
+		Width:            windowhandoff.StartWidth,
+		Height:           windowhandoff.StartHeight,
+		MinWidth:         windowhandoff.FloorWidth,
+		MinHeight:        windowhandoff.FloorHeight,
 		Frameless:        true,
 		BackgroundColour: windowBackground,
 		// Started from a game shortcut the launcher stays out of the way, but
@@ -1096,6 +1096,40 @@ func main() {
 		})
 		window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 			prepareHandoffWindow()
+		})
+	} else {
+		// Wails learns the screens and makes the native window inside wails.Run.
+		// On Windows the screens are known while the services start, before the
+		// window is made: the last service sizes its options there. Elsewhere,
+		// and as the check after it, the window is fitted from the first event
+		// that finds it and the screens. Wails shows the window once its first
+		// page has loaded: the macOS navigation hook runs before that show, the
+		// Windows one beside it, and the runtime-ready event is the last chance.
+		startFitter := windowhandoff.NewStartFitter(window, current.UIScale)
+		logStartFit := func(trigger string, fit windowhandoff.StartFit) {
+			slog.Info("start window measured against its screen", "trigger", trigger, "screen", fit.Screen,
+				"work", fit.Work, "from", fit.From, "to", fit.To, "least", fit.Least, "resized", fit.Resized)
+		}
+		wails.RegisterService(application.NewService(&beforeWindow{run: func() {
+			if fit, done := startFitter.BeforeNative(); done {
+				logStartFit("before the window", fit)
+			}
+		}}))
+		fitStartWindow := func(trigger string) {
+			if fit, done := startFitter.Try(); done {
+				logStartFit(trigger, fit)
+			}
+		}
+		wails.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+			fitStartWindow("application started")
+		})
+		for _, navigated := range []events.WindowEventType{events.Mac.WebViewDidFinishNavigation, events.Windows.WebViewNavigationCompleted} {
+			window.RegisterHook(navigated, func(*application.WindowEvent) {
+				fitStartWindow("navigation finished")
+			})
+		}
+		window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+			fitStartWindow("runtime ready")
 		})
 	}
 
