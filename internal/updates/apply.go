@@ -229,7 +229,7 @@ func (s *Service) StartUpdate(gameID string) error {
 }
 
 // holdGameFolder takes the library's hold for a job that writes the game's
-// folder (an update, a repair), after the job slot: until release no move or
+// folder (an update, a repair, a rollback), after the job slot: until release no move or
 // move recovery of the game is granted, and a game a move holds is refused
 // here, in the library's lock, so neither can start between the other's check
 // and its start. The library also refuses a game that runs or is starting, in
@@ -1100,6 +1100,16 @@ func (s *Service) Rollback(ctx context.Context, gameID string) error {
 	if entry.InstallDir == "" {
 		return errEmptyInstallDir
 	}
+	if s.library == nil {
+		return errNoLibrary
+	}
+	// The renames below swap the game's folder: the library refuses a launch,
+	// a move or a removal of the game until the rollback is over.
+	releaseFolder, err := s.holdGameFolder(gameID)
+	if err != nil {
+		return err
+	}
+	defer releaseFolder()
 	current, found := s.installedGame(gameID)
 	if !found || filepath.Clean(current.InstallDir) != filepath.Clean(entry.InstallDir) {
 		return fmt.Errorf("%w: installation location changed", errSwapFailed)
@@ -1117,6 +1127,8 @@ func (s *Service) Rollback(ctx context.Context, gameID string) error {
 	if err := s.finishRollback(ctx, j); err != nil {
 		return err
 	}
+	// The manifest below only reads the restored files, as a check does.
+	releaseFolder()
 	s.store.removeManifest(gameID)
 	s.mu.Lock()
 	started := s.ctx != nil

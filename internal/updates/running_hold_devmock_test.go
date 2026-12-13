@@ -69,6 +69,9 @@ func TestHoldOfTheRealLibraryRefusesARunningGame(t *testing.T) {
 	checked := time.Now()
 	s.updates[game.ID] = &Update{GameID: game.ID, Plan: &UpdatePlan{GameID: game.ID}}
 	s.verifications[game.ID] = &VerifyState{GameID: game.ID, Method: MethodTorrent, Repairable: true, InfoHash: "hash-r1", ReleaseID: "r1", Version: "1", InstallDir: current, CheckedAt: &checked}
+	previous := current + previousSuffix
+	mkTree(t, previous, "v0")
+	s.rollbacks[game.ID] = &Rollback{GameID: game.ID, Path: previous, InstallDir: current, Executable: filepath.Join(current, "game.exe"), Version: "0"}
 
 	for _, job := range []struct {
 		name  string
@@ -76,6 +79,7 @@ func TestHoldOfTheRealLibraryRefusesARunningGame(t *testing.T) {
 	}{
 		{"update", func() error { return s.StartUpdate(game.ID) }},
 		{"repair", func() error { return s.RepairGame(game.ID) }},
+		{"rollback", func() error { return s.Rollback(t.Context(), game.ID) }},
 	} {
 		err := job.start()
 		if code := uierr.Code(err); code != "updates.game_running" {

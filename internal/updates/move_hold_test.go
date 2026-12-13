@@ -62,12 +62,16 @@ func TestRepairRefusesAGameBeingMoved(t *testing.T) {
 type launchesBeforeTheHold struct {
 	*fakeLibrary
 	asked int
+	// skip is the number of holds granted before the launches start.
+	skip int
 }
 
 func (l *launchesBeforeTheHold) BeginUpdate(id string) (func(), error) {
 	l.mu.Lock()
 	l.asked++
-	l.running = append(l.running, id)
+	if l.asked > l.skip {
+		l.running = append(l.running, id)
+	}
 	l.mu.Unlock()
 	return l.fakeLibrary.BeginUpdate(id)
 }

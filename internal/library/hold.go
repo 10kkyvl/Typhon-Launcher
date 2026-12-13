@@ -16,10 +16,10 @@ var (
 	ErrFolderBusy   = uierr.New("library.folder_busy", "эту папку сейчас удаляют или переносят вместе с другой игрой")
 	ErrGameRemoving = uierr.New("library.removing", "игра удаляется")
 	ErrGameMoving   = uierr.New("library.moving", "игра переносится на другой диск, дождитесь конца переноса")
-	// ErrGameUpdating refuses a move of a game an update or a repair writes;
+	// ErrGameUpdating refuses a move of a game an update, a repair or a rollback writes;
 	// the move service answers it with its own code.
 	ErrGameUpdating = errors.New("game folder is being updated")
-	// errLaunchUpdating refuses a launch of a game an update or a repair writes.
+	// errLaunchUpdating refuses a launch of a game an update, a repair or a rollback writes.
 	errLaunchUpdating = uierr.New("library.updating", "файлы игры обновляются или восстанавливаются, запуск недоступен")
 	// ErrFolderChanged: the card names another folder than the one the caller
 	// decided on, and no move holds it now (a move ended, or an install or a
@@ -224,7 +224,7 @@ func (s *Service) reservedLocked(id string) error {
 	return nil
 }
 
-// BeginUpdate reserves a game for an update or a repair, which writes its
+// BeginUpdate reserves a game for an update, a repair or a rollback, which write its
 // folder from start to end: it fails while the game moves, its move
 // is recovered or it is being removed, and with ErrRelocateGameRunning while
 // it runs or starts; until release no launch (library.updating), move or move
@@ -485,7 +485,7 @@ func (s *Service) checkHoldsLocked() error {
 
 // FolderHeld says whether a folder at, inside or around dir is held right
 // now: by a removal, a move or a move's recovery, by a card being added, or
-// by an update or a repair writing its game's folder. It only looks, for the
+// by an update, a repair or a rollback writing its game's folder. It only looks, for the
 // disk usage screen to refuse deleting a leftover there.
 //
 //wails:ignore
