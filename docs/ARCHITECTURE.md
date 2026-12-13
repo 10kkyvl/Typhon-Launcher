@@ -106,9 +106,9 @@ Registered in `main.go::init` (typed) — families and their frontend consumers 
 |---|---|---|
 | settings | `settings:updated` | `settings.ts` |
 | library | `library:updated`, `library:collections`, `game:started`, `game:stopped`, `game:crash`, `library:profile-fallback` | `library.ts`, `collections.ts` (the two lists through `services/library.ts::onLibraryUpdated`/`onCollectionsChanged`) |
-| download | `download:{added,updated,progress,completed,failed,removed,reordered,degraded,network}` (`progress` is a slim `ProgressUpdate` every 250 ms; `removed` is `RemovedEvent{id}`; `reordered` is `ReorderedEvent{ids}`, every id in the manager's order, after `MoveUp/MoveDown/MoveTo`; `degraded` is `DegradedStatus{degraded,message,code}`, the code of the refused or failed write) | `downloads.ts` (`downloadEvents`; `reordered` → `order.ts::followOrder`), `degraded.ts`, `network.ts` |
+| download | `download:{added,updated,progress,completed,failed,removed,reordered,degraded,network}` (`progress` is a slim `ProgressUpdate` every 250 ms; `removed` is `RemovedEvent{id}`; `reordered` is `ReorderedEvent{ids}`, every id in the manager's order, after `MoveUp/MoveDown/MoveTo`; `degraded` is `DegradedStatus{degraded,message,code}`, the code of the refused or failed write), `downloads:play-throttle` (`PlayThrottleState`, sent when the game-time pause or limit or the schedule changes what downloads may do) | `downloads.ts` (`downloadEvents`; `reordered` → `order.ts::followOrder`), `degraded.ts`, `network.ts`, `playThrottle.ts` |
 | install | `install:{started,updated,completed,failed,cancelled,removed}` | `install.ts` |
-| sources | `source:{updated,error,degraded}`, `release:{added,removed,matched,needs-review}` | `sources.ts` |
+| sources | `source:{updated,error,degraded}`, `sources:progress` (`RefreshProgress{sourceId,stage,done,total}`), `release:{added,removed,matched,needs-review}` | `sources.ts`, `sourceProgress.ts` |
 | metadata | `metadata:updated` | `metadata.ts`, `routes/game/gamePageData.svelte.ts` (the desktop game page), `routes/catalog/catalogPageData.svelte.ts` (the desktop catalog page), `lib/bigpicture/components/GamePage.svelte` |
 | discovery | `discovery:{started,progress,completed}` | `discovery.ts` |
 | updates | `update:{available,started,updated,completed,failed,rollback,degraded}`, `verify:*`, `repair:*` | `updates.ts` |
@@ -121,9 +121,11 @@ Registered in `main.go::init` (typed) — families and their frontend consumers 
 | theme | `theme:{updated,list,reverted}` | `theme.ts` |
 | selfupdate | `launcher:update_status`, `launcher:update_progress`, `launcher:release_notes` | `selfupdate.ts` |
 | social/online | `social:friends`, `social:requests` (consts `social.EventFriends/EventRequests`), `presence:status` | `social.ts`, `presence.ts` |
-| diagnostics | log upload status (`diagnostics/logsupload.go::emitLogUploadStatus`) | `services/logsUpload.ts` |
+| diagnostics | `diagnostics:logs_status` (`diagnostics.LogUploadStatusEvent`, `LogUploadStatus`; `diagnostics/logsupload.go::emitLogUploadStatus`) | `services/logsUpload.ts` |
+| gamemode | `gamemode:error` (`gamemode.ErrorEvent`, `ErrorInfo`) | `stores/gamemode.ts` |
+| wrappers | `wrappers:progress` (`wrappers.ProgressEvent`, `Progress`) | `services/wrappers.ts` |
 
-`*:degraded` carries `{degraded, message}`: a store failed to persist, memory was rolled back, the service keeps running read-only-ish; the UI toasts once per subsystem (`degraded.ts`).
+`*:degraded` carries `{degraded, message}`, and from `download`, `updates`, `sources` and `relocate` also `code` (the first `uierr` code of the failed write; only `download` sets one today, the others send `""`): a store failed to persist, memory was rolled back, the service keeps running read-only-ish; the UI toasts once per subsystem, with the words `degraded.ts` keeps for a code and `state.stateSaveFailed` otherwise.
 
 ## 6. Persistent state
 
