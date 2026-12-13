@@ -283,7 +283,7 @@ Symptom → first suspects. Log lines are `slog` messages to grep in `typhon.log
 | Play is missing on the game page | `lib/game/view.ts::primaryAction`: Update in its place (`updateAvailable`), "Choose executable" when `lib/library/launch.ts::canPlay` is false (the entry has no `executable` and no `external.launchUri`: check it in `library.json`), a progress button while the game's files are installed, updated, repaired or moved or a launch is in flight, Stop while running; a download of an installed game no longer hides Play; Big Picture offers no Launch when `canPlay` is false and shows a note | — |
 | Test hangs ~10 min | forged `worker-<id>-state.json` without the `Run` token (`install/elevated.go::runElevated`), `t.Skip`/`t.Fatal` while holding a mutex whose cleanup needs it, real CrossOver bottle created because `prepareRuntime` was not stubbed | — |
 
-Error text reaching the UI is `typhon:<code>: <detail>` (`internal/uierr`); the code is what the frontend translates (`frontend/src/lib/i18n/errors.ts::errorCode`). An error without a code renders as generic text — that is a bug in the Go side, not in i18n.
+Error text reaching the UI is `typhon:<code>: <detail>` (`internal/uierr`); the code is what the frontend translates (`frontend/src/lib/i18n/errors.ts::errorCode`); where a code says so the detail is data, not prose (`errorDetail`: for `install.dest_not_empty` it is only the suggested folder). An error without a code renders as generic text — that is a bug in the Go side, not in i18n.
 
 ## 8. Where to look first, by area
 
