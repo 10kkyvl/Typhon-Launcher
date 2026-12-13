@@ -99,6 +99,7 @@ function makeVerify(overrides: Partial<VerifyState> = {}): VerifyState {
     unreadableFiles: 0,
     repairable: false,
     checkedAt: null,
+    stopped: false,
     ...overrides,
   };
 }

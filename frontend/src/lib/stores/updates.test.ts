@@ -18,6 +18,7 @@ vi.mock('../services/backend', () => ({ inWails: true }));
 vi.mock('../services/updates', () => ({
   buildManifest: vi.fn(),
   cancelUpdate: vi.fn(),
+  cancelVerify: vi.fn(),
   listUpdates: vi.fn(async () => []),
   prepareUpdatePlan: vi.fn(),
   repairGame: vi.fn(),
@@ -42,6 +43,7 @@ function makeVerify(gameId: string, patch: Partial<VerifyState> = {}): VerifySta
     unreadableFiles: 0,
     repairable: false,
     checkedAt: '2026-09-08T00:00:00Z',
+    stopped: false,
     ...patch,
   };
 }
@@ -135,5 +137,50 @@ describe('update error toasts', () => {
     const messages = get(toastsModule.toasts).map((t) => t.message);
     expect(messages).toContain('Failed to update "Game One": Could not complete the update');
     void store;
+  });
+});
+
+describe('a stopped check or repair', () => {
+  async function said(event: string, patch: Partial<VerifyState>) {
+    const { i18n, toastsModule } = await load();
+    i18n.locale.set('en');
+    handlers[event]({ data: makeVerify('g1', patch) });
+    return { i18n, shown: get(toastsModule.toasts).map((t) => ({ message: t.message, kind: t.kind, count: t.count ?? 1 })) };
+  }
+
+  it('says a stopped repair once, in a neutral tone, never as complete or incomplete', async () => {
+    const { i18n, shown } = await said('repair:completed', { stopped: true, missingFiles: 2, repairable: true });
+    expect(shown).toEqual([{ message: i18n.msg('state.updatesRepairStopped'), kind: 'info', count: 1 }]);
+  });
+
+  it("reads stopped first: a stopped repair carrying the earlier verdict's error is still said as stopped", async () => {
+    const { i18n, shown } = await said('repair:completed', { stopped: true, error: 'typhon:updates.swap_failed: old' });
+    expect(shown).toEqual([{ message: i18n.msg('state.updatesRepairStopped'), kind: 'info', count: 1 }]);
+  });
+
+  it('keeps calling a repair that ended with an error incomplete', async () => {
+    const { i18n, shown } = await said('repair:completed', { error: 'typhon:updates.swap_failed: put back failed' });
+    expect(shown).toEqual([
+      {
+        message: i18n.msg('state.updatesRepairIncomplete', { error: i18n.msg('errUpdates.updatesSwapFailed') }),
+        kind: 'danger',
+        count: 1,
+      },
+    ]);
+  });
+
+  it('keeps calling a repair that ended without an error complete', async () => {
+    const { i18n, shown } = await said('repair:completed', {});
+    expect(shown).toEqual([{ message: i18n.msg('state.updatesRepairComplete'), kind: 'success', count: 1 }]);
+  });
+
+  it('says a stopped check once', async () => {
+    const { i18n, shown } = await said('verify:completed', { stopped: true, missingFiles: 3 });
+    expect(shown).toEqual([{ message: i18n.msg('state.updatesVerifyStopped'), kind: 'info', count: 1 }]);
+  });
+
+  it('says nothing for a check that ran to its end', async () => {
+    const { shown } = await said('verify:completed', {});
+    expect(shown).toEqual([]);
   });
 });

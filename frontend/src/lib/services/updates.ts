@@ -126,6 +126,8 @@ export interface VerifyState {
   installDir?: string;
   checkedAt: string | null;
   error?: string;
+  /** On a completed event only: the player stopped the run and the rest is the verdict from before it. */
+  stopped: boolean;
 }
 
 export interface UpdateHistory {

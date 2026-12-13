@@ -108,6 +108,7 @@ const FULL_MIRRORS: Record<string, string[]> = {
   'lib/services/diskusage.ts: Warning (diskusage)': [],
   'lib/services/diskusage.ts: Totals (diskusage)': [],
   'lib/services/diskusage.ts: Report (diskusage)': [],
+  'lib/services/updates.ts: VerifyState (updates)': [],
 };
 
 // Fields the interface declares required while Go tags them omitempty: a reader trusting the type

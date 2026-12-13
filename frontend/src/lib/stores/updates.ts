@@ -132,13 +132,21 @@ export async function initUpdates() {
     toast(msg('state.updatesRollbackToast', { title: item.title }));
   });
 
-  for (const name of ['verify:started', 'verify:updated', 'verify:completed', 'repair:started', 'repair:updated']) {
+  for (const name of ['verify:started', 'verify:updated', 'repair:started', 'repair:updated']) {
     on(name, (event) => upsertVerify(event.data as VerifyState));
   }
+  on('verify:completed', (event) => {
+    const state = event.data as VerifyState;
+    upsertVerify(state);
+    if (state.stopped) toast(msg('state.updatesVerifyStopped'));
+  });
+  // A stopped repair carries the verdict from before it, that verdict's error included: stopped is
+  // read first.
   on('repair:completed', (event) => {
     const state = event.data as VerifyState;
     upsertVerify(state);
-    if (state.error) toast(msg('state.updatesRepairIncomplete', { error: updateErrorText(state.error) }), 'danger');
+    if (state.stopped) toast(msg('state.updatesRepairStopped'));
+    else if (state.error) toast(msg('state.updatesRepairIncomplete', { error: updateErrorText(state.error) }), 'danger');
     else toast(msg('state.updatesRepairComplete'), 'success');
   });
   updates.set(await load(listUpdates));
