@@ -167,7 +167,11 @@
           <ChevronRight size="2.4rem" strokeWidth={1.6} />
         </IconButton>
       </div>
-      <span class="counter" role="status">{index + 1} / {items.length}</span>
+      <span class="counter" role="status"
+        ><span aria-hidden="true">{index + 1} / {items.length}</span><span class="sr-only"
+          >{msg('ui.imagePosition', { index: index + 1, count: items.length })}</span
+        ></span
+      >
     {/if}
 
     {#if !broken}

@@ -96,11 +96,11 @@ describe('retrying a failed load', () => {
 });
 
 describe('choosing whether I recommend the game', () => {
-  it('is a named radio group the arrows move through, one Tab stop, nothing chosen at first', async () => {
+  it('is a radio group named by its own question, not the form\'s heading, the arrows move through it, one Tab stop, nothing chosen at first', async () => {
     vi.mocked(mine).mockResolvedValueOnce({ review: null, eligibility: { canPost: true } } as unknown as Awaited<ReturnType<typeof mine>>);
     render(ReviewComposer, { target: app, props: { canonicalGameId: 'g1' } });
     const keys = user();
-    const group = await screen.findByRole('radiogroup', { name: msg('reviews.composerMineTitle') });
+    const group = await screen.findByRole('radiogroup', { name: msg('reviews.composerVerdictLabel') });
     const yes = within(group).getByRole('radio', { name: msg('reviews.composerRecommend') });
     const no = within(group).getByRole('radio', { name: msg('reviews.composerNotRecommend') });
     expect([yes.getAttribute('aria-checked'), no.getAttribute('aria-checked')]).toEqual(['false', 'false']);

@@ -191,20 +191,26 @@ describe('Lightbox semantics', () => {
     }
   });
 
-  it('announces the position when the image changes, and Home/End jump to the first and last image', async () => {
+  it('announces the position in words when the image changes, shows it in figures, and Home/End jump to the first and last image', async () => {
     document.documentElement.classList.add('no-anim');
     render(LightboxHarness, { target: app, props: { items: three } });
     const keys = user();
     await keys.click(screen.getByRole('button', { name: 'Screenshot' }));
     const status = screen.getByRole('status');
     const image = () => document.querySelector('img')?.getAttribute('src');
-    expect(status.textContent?.trim()).toBe('1 / 3');
+    const spoken = () => {
+      const copy = status.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
+      return copy.textContent?.trim();
+    };
+    const shown = () => status.querySelector('[aria-hidden="true"]')?.textContent?.trim();
+    expect([spoken(), shown()]).toEqual([msg('ui.imagePosition', { index: 1, count: 3 }), '1 / 3']);
 
     await keys.keyboard('{ArrowRight}');
-    expect(status.textContent?.trim()).toBe('2 / 3');
+    expect([spoken(), shown()]).toEqual([msg('ui.imagePosition', { index: 2, count: 3 }), '2 / 3']);
     await keys.keyboard('{End}');
     expect(image()).toBe(three[2].url);
-    expect(status.textContent?.trim()).toBe('3 / 3');
+    expect([spoken(), shown()]).toEqual([msg('ui.imagePosition', { index: 3, count: 3 }), '3 / 3']);
     await keys.keyboard('{Home}');
     expect(image()).toBe(three[0].url);
   });

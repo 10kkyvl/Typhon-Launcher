@@ -234,7 +234,7 @@
         <div
           class="toggles"
           role="radiogroup"
-          aria-label={msg('reviews.composerMineTitle')}
+          aria-label={msg('reviews.composerVerdictLabel')}
           aria-describedby={recommended === null && !fieldError ? `${uid}-choose` : undefined}
           bind:this={verdictGroup}
         >
