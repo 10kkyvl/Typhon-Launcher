@@ -231,6 +231,91 @@ func TestRebindingOutOfItsFolderDropsTheOwnership(t *testing.T) {
 	}
 }
 
+// otherImage is a second install of a game titled like installedImage: another
+// release, download and folder.
+func otherImage(t *testing.T, catalogGameID string) InstalledImage {
+	t.Helper()
+	g := installedImage(t)
+	g.ReleaseID, g.SourceDownloadID, g.CatalogGameID = "r2", "d2", catalogGameID
+	return g
+}
+
+func TestEqualTitleDoesNotReviveACardOfAnotherGame(t *testing.T) {
+	s := newLibrary(t)
+	old := installedImage(t)
+	old.CatalogGameID = "game-b"
+	card, err := s.RegisterEmulated(t.Context(), old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkUninstalled(card.ID); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.Find(card.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	added, err := s.RegisterEmulated(t.Context(), otherImage(t, "game-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if added.ID == card.ID || len(s.GetGames()) != 2 {
+		t.Fatalf("the image of game-a landed on the card of game-b: %+v", s.GetGames())
+	}
+	after, err := s.Find(card.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.Uninstalled || after.Emulation.CatalogGameID != "game-b" || after.InstallDir != before.InstallDir || after.Title != before.Title {
+		t.Fatalf("card of game-b changed: before %+v, after %+v", before, after)
+	}
+	if added.Emulation.CatalogGameID != "game-a" {
+		t.Fatalf("new card = %+v", added)
+	}
+}
+
+func TestEqualTitleRevivesACardWithoutAContradiction(t *testing.T) {
+	cases := []struct {
+		name    string
+		oldLink string
+		newLink string
+		aliases bool
+	}{
+		{name: "the same game", oldLink: "game-b", newLink: "game-b"},
+		{name: "an alias of the same game", oldLink: "game-b", newLink: "game-b-alias", aliases: true},
+		{name: "a card without a link", newLink: "game-a"},
+		{name: "an image without a link", oldLink: "game-b"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newLibrary(t)
+			if tc.aliases {
+				s.SetCanonicalIdentity(func(a, b string) bool { return strings.TrimSuffix(a, "-alias") == strings.TrimSuffix(b, "-alias") })
+			}
+			old := installedImage(t)
+			old.CatalogGameID = tc.oldLink
+			card, err := s.RegisterEmulated(t.Context(), old)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.MarkUninstalled(card.ID); err != nil {
+				t.Fatal(err)
+			}
+
+			revived, err := s.RegisterEmulated(t.Context(), otherImage(t, tc.newLink))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if revived.ID != card.ID || revived.Uninstalled || len(s.GetGames()) != 1 {
+				t.Fatalf("the card did not come back: %+v", s.GetGames())
+			}
+		})
+	}
+}
+
 func TestCatalogLinkStaysLocal(t *testing.T) {
 	s := newLibrary(t)
 	game, err := s.RegisterEmulated(t.Context(), installedImage(t))

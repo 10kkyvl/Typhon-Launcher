@@ -314,7 +314,7 @@ func (s *Service) imageCardLocked(g InstalledImage, rom, dir, title, platformID 
 			continue
 		}
 		if game.Uninstalled {
-			if match < 0 && (sameImage || game.HoldsRelease("", "", g.SourceDownloadID) || strings.EqualFold(game.Title, title)) {
+			if match < 0 && (sameImage || game.HoldsRelease("", "", g.SourceDownloadID) || s.sameNameLocked(*game, title, g.CatalogGameID)) {
 				match = i
 			}
 			continue
@@ -327,6 +327,17 @@ func (s *Service) imageCardLocked(g InstalledImage, rom, dir, title, platformID 
 		}
 	}
 	return match, nil
+}
+
+// sameNameLocked lets an equal title bring a card back only when nothing says it
+// is another game: the title comes with the request, the link is what the card
+// was installed from.
+func (s *Service) sameNameLocked(game Game, title, catalogGameID string) bool {
+	if !strings.EqualFold(game.Title, title) {
+		return false
+	}
+	link := game.Emulation.CatalogGameID
+	return link == "" || catalogGameID == "" || s.sameCanonicalLocked(link, catalogGameID)
 }
 
 func fillImageCard(game *Game, g InstalledImage, title, rom, dir, platformID string, facts imageFacts) {
