@@ -44,6 +44,14 @@ type Stats struct {
 	Longest      *LongestSession `json:"longest"`
 }
 
+// window is the run of whole calendar days a period covers, ending today in
+// the clock's zone.
+func window(length int, now time.Time) (first, today time.Time) {
+	y, m, d := now.Date()
+	today = time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	return today.AddDate(0, 0, -(length - 1)), today
+}
+
 func (s *Service) Stats(period string) (Stats, error) {
 	length, ok := periodDays[period]
 	if !ok {
@@ -53,9 +61,7 @@ func (s *Service) Stats(period string) (Stats, error) {
 	s.mu.Lock()
 	now := s.now()
 	titleOf := s.titleOf
-	y, m, d := now.Date()
-	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
-	first := today.AddDate(0, 0, -(length - 1))
+	first, today := window(length, now)
 
 	result := Stats{
 		Period: period,
