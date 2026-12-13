@@ -42,6 +42,8 @@ export const transfers: Record<TransfersKey, Message> = {
   'transfers.sourcesStageFetch': 'Downloading feed',
   'transfers.sourcesStageParse': 'Parsing entries {done} of {total}',
   'transfers.sourcesStageMatch': 'Matching {done} of {total}',
+  'transfers.sourcesStageParseUncounted': 'Parsing entries',
+  'transfers.sourcesStageMatchUncounted': 'Matching',
   'transfers.sourcesStageApply': 'Applying',
   'transfers.sourcesStageSave': 'Saving',
   'transfers.sourcesRefreshAllProgress': 'Updating… {percent}%',

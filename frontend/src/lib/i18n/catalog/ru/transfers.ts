@@ -39,6 +39,8 @@ export const transfers = {
   'transfers.sourcesStageFetch': 'Загрузка фида',
   'transfers.sourcesStageParse': 'Разбор записей {done} из {total}',
   'transfers.sourcesStageMatch': 'Сопоставление {done} из {total}',
+  'transfers.sourcesStageParseUncounted': 'Разбор записей',
+  'transfers.sourcesStageMatchUncounted': 'Сопоставление',
   'transfers.sourcesStageApply': 'Применение',
   'transfers.sourcesStageSave': 'Сохранение',
   'transfers.sourcesRefreshAllProgress': 'Обновление… {percent}%',
