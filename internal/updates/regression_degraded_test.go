@@ -226,7 +226,7 @@ func TestStateChangesRollBackWhenTheStateFileRefusesTheWrite(t *testing.T) {
 				})
 			},
 			act: func(t *testing.T, f *persistFixture) {
-				snap := f.svc.emitVerify(f.game.ID, eventVerifyCompleted, func(v *VerifyState) {
+				snap := f.svc.emitVerify(f.game.ID, eventRepairStarted, func(v *VerifyState) {
 					v.Running = false
 					v.Error = "boom"
 				})

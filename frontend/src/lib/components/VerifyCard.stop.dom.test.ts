@@ -139,6 +139,27 @@ describe('VerifyCard Stop', () => {
     expect(cancelVerify).toHaveBeenCalledTimes(2);
   });
 
+  // Go ends a run whose end it could not save with the verdict it last saved and this code.
+  it.each([
+    ['check', 'verify:started', 'verify:completed', { running: true }, 'verify.stopVerify', []],
+    ['repair', 'repair:started', 'repair:completed', { repairing: true }, 'verify.stopRepair', ['state.updatesRepairIncomplete']],
+  ] as const)('ends a stopped %s whose end Go could not save, with the words of that', async (_, started, ended, run, stopName, toastKeys) => {
+    emit(started, verdict('g', run));
+    const view = renderDom(VerifyCard, { gameId: 'g', state: get(verifications).g, running: false });
+    await user().click(stopButton(msg(stopName)));
+    expect(get(stopping)).toEqual({ g: true });
+
+    const words = msg('errUpdates.updatesVerifyStateUnsaved');
+    emit(ended, verdict('g', { error: 'typhon:updates.verify_state_unsaved: the result of the file check could not be saved: save verifications: permission denied' }));
+    await view.rerender({ gameId: 'g', state: get(verifications).g, running: false });
+
+    expect(get(stopping)).toEqual({});
+    expect(screen.getByRole('button', { name: msg('verify.verifyFiles') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: msg('verify.repair') })).toBeTruthy();
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(said()).toEqual(toastKeys.map((key) => ({ message: msg(key, { error: words }), kind: 'danger' })));
+  });
+
   it('ends the busy Stop when another event says the run is no longer running', async () => {
     emit('verify:started', verdict('g', { running: true }));
     const view = renderDom(VerifyCard, { gameId: 'g', state: get(verifications).g, running: false });

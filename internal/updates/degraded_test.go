@@ -306,6 +306,8 @@ func TestFinishHistoryRollsBackOnPersistFailure(t *testing.T) {
 	}
 }
 
+// A step of a run that cannot be saved is rolled back and not sent; the end
+// of a run is the exception (verify_unsaved_test.go).
 func TestEmitVerifyRollsBackOnPersistFailure(t *testing.T) {
 	skipOnWindowsPermissions(t)
 	h := newHarness(t)
@@ -318,7 +320,7 @@ func TestEmitVerifyRollsBackOnPersistFailure(t *testing.T) {
 
 	makeDirUnwritable(t, h.service.store.dir)
 
-	snap := h.service.emitVerify("local-1", eventVerifyCompleted, func(v *VerifyState) {
+	snap := h.service.emitVerify("local-1", eventRepairStarted, func(v *VerifyState) {
 		v.Running = false
 		v.Error = "boom"
 	})

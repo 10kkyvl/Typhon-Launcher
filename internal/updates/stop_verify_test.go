@@ -259,9 +259,10 @@ func TestCancelVerifyKeepsThePreviousVerdict(t *testing.T) {
 	}
 }
 
-// A stop whose put-back of the verify state cannot be saved leaves memory as
-// the disk has it and sends no stopped event that the disk does not back.
-func TestStoppedCheckRollsBackOnPersistFailure(t *testing.T) {
+// A stop whose put-back of the verify state cannot be saved still ends the
+// run: the state file keeps what it had, memory holds what the next start
+// reads from it, and the window hears the end once, with the code.
+func TestStoppedCheckEndsWhenItsStateCannotBeSaved(t *testing.T) {
 	skipOnWindowsPermissions(t)
 	h := newHarness(t)
 	h.withTorrent(damagedTorrentReport())
@@ -272,29 +273,14 @@ func TestStoppedCheckRollsBackOnPersistFailure(t *testing.T) {
 	})
 	onDisk := h.verifyFile(t)
 	events := recordEmits(t, h)
-	makeDirUnwritable(t, h.service.store.dir)
+	open := closeStateDir(t, h)
 
 	h.service.settleStopped(h.library.games[0], eventVerifyCompleted, before)
 
-	state, err := h.service.GetVerifyState("local-1")
-	if err != nil {
-		t.Fatalf("verify state: %v", err)
-	}
-	if !state.Running || state.CheckedAt != nil {
-		t.Fatalf("memory = %+v after a failed save, want the state on disk", state)
-	}
 	if after := h.verifyFile(t); !bytes.Equal(after, onDisk) {
 		t.Fatalf("state file changed:\nbefore %s\nafter  %s", onDisk, after)
 	}
-	if sent := events.named(eventVerifyCompleted); len(sent) != 0 {
-		t.Fatalf("verify:completed sent without a saved state: %+v", sent)
-	}
-	events.mu.Lock()
-	degraded := append([]degradedStatus(nil), events.degraded...)
-	events.mu.Unlock()
-	if len(degraded) == 0 || !degraded[len(degraded)-1].Degraded {
-		t.Fatalf("update:degraded = %+v, want degraded", degraded)
-	}
+	endedUnsaved(t, h, events, eventVerifyCompleted, "updates.verify_state_unsaved", open, false)
 }
 
 func TestCancelVerifyLeavesANeverCheckedGameUnchecked(t *testing.T) {

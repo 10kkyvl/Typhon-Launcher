@@ -17,14 +17,18 @@ import (
 	"typhon/internal/usagestats"
 )
 
-var errRepairUnavailable = uierr.New("updates.repair_unavailable", "восстановление недоступно для этой установки")
+var (
+	errRepairUnavailable  = uierr.New("updates.repair_unavailable", "восстановление недоступно для этой установки")
+	errVerifyStateUnsaved = uierr.New("updates.verify_state_unsaved", "the result of the file check could not be saved")
+)
 
 // emitVerify applies apply to the tracked verify state for gameID and, for
 // every event but the transient progress ticks, persists it before emitting.
 // A persist failure rolls the entry back (removing it if this call created
 // it), marks the service degraded and skips the event entirely: emitting it
 // anyway would tell the frontend a step completed when the disk state
-// backing it never landed.
+// backing it never landed. The end of a run is the exception: it ends as
+// endUnsavedLocked says.
 func (s *Service) emitVerify(gameID, event string, apply func(*VerifyState)) VerifyState {
 	s.mu.Lock()
 	state, existed := s.verifications[gameID]
@@ -38,10 +42,19 @@ func (s *Service) emitVerify(gameID, event string, apply func(*VerifyState)) Ver
 	apply(state)
 	if event != eventVerifyUpdated && event != eventRepairUpdated {
 		if err := s.persistVerifyLocked(); err != nil {
+			ended := *state
 			if existed {
 				*state = before
 			} else {
 				delete(s.verifications, gameID)
+			}
+			if runEnds(event) {
+				payload := s.endUnsavedLocked(gameID, ended.Error, err)
+				s.mu.Unlock()
+				slog.Error("persist the end of a check", "game", gameID, "event", event, "runError", ended.Error, "error", err)
+				payload = s.shownAfterEnd(payload)
+				emit(event, payload)
+				return payload
 			}
 			s.markDegradedLocked(err)
 			s.mu.Unlock()
@@ -679,7 +692,7 @@ func (s *Service) verifyBefore(gameID string) verifyBefore {
 // settleStopped ends a stopped check or repair: the verify state goes back to
 // what it was before the run, in memory and on disk, and event tells the
 // window the run stopped, with that verdict as GetVerifyState would give it.
-// A persist failure is handled as emitVerify handles it.
+// A persist failure ends the run as endUnsavedLocked says.
 func (s *Service) settleStopped(game library.Game, event string, before verifyBefore) {
 	s.mu.Lock()
 	current, had := s.verifications[game.ID]
@@ -700,9 +713,10 @@ func (s *Service) settleStopped(game library.Game, event string, before verifyBe
 		} else {
 			delete(s.verifications, game.ID)
 		}
-		s.markDegradedLocked(err)
+		payload := s.endUnsavedLocked(game.ID, "", err)
 		s.mu.Unlock()
-		slog.Error("persist verify state", "game", game.ID, "error", err)
+		slog.Error("persist the end of a stopped check", "game", game.ID, "event", event, "error", err)
+		emit(event, s.shownAfterEnd(payload))
 		return
 	}
 	s.clearDegradedLocked()
@@ -713,6 +727,69 @@ func (s *Service) settleStopped(game library.Game, event string, before verifyBe
 	payload.Running, payload.Repairing, payload.Stopped = false, false, true
 	s.mu.Unlock()
 	emit(event, payload)
+}
+
+// runEnds says whether event ends a check or a repair: the window hears
+// nothing more of the run after it.
+func runEnds(event string) bool {
+	return event == eventVerifyCompleted || event == eventRepairCompleted
+}
+
+// endUnsavedLocked ends a check or a repair whose end could not be saved, and
+// returns the payload of the event that tells the window. The run is over, so
+// memory cannot keep it running until some later save: the window's Stop would
+// stay dead until a restart. The game's entry becomes what the next start reads
+// from the state file (the entry saved last, Running and Repairing cleared),
+// and the payload is that entry with the run's own error, if it had one,
+// joined before errVerifyStateUnsaved, so the player reads why the run failed
+// first. This is the
+// documented exception to I-1...I-3: memory and disk then differ only by the
+// Running or Repairing the file may still hold, which the next start clears
+// anyway. The file is read under s.mu, as it is written, so no other save
+// lands between the read and the reset. When it cannot be read, the start
+// fails on it too, and the entry as it stood before this end stands in.
+func (s *Service) endUnsavedLocked(gameID, runError string, cause error) VerifyState {
+	s.markDegradedLocked(cause)
+	saved, found := VerifyState{}, false
+	list, err := s.store.loadVerifications()
+	if err != nil {
+		slog.Error("read the saved verify state", "game", gameID, "error", err)
+		if current, ok := s.verifications[gameID]; ok {
+			saved, found = *current, true
+		}
+	}
+	for _, v := range list {
+		if v.GameID == gameID {
+			saved, found = v, true
+			break
+		}
+	}
+	payload := VerifyState{GameID: gameID, Method: MethodPending}
+	if found {
+		saved.Running, saved.Repairing, saved.Stopped = false, false, false
+		s.verifications[gameID] = &saved
+		payload = saved
+	} else {
+		delete(s.verifications, gameID)
+	}
+	var run error
+	if runError != "" {
+		run = errors.New(runError)
+	}
+	payload.Error = errors.Join(run, fmt.Errorf("%w: %w", errVerifyStateUnsaved, cause)).Error()
+	return payload
+}
+
+// shownAfterEnd is the payload of an unsaved end as GetVerifyState answers
+// for the game right after: a verdict for another installation reads as
+// pending, and only the error is the event's own. The library is asked outside
+// s.mu, as GetVerifyState asks it.
+func (s *Service) shownAfterEnd(payload VerifyState) VerifyState {
+	game, tracked := s.installedGame(payload.GameID)
+	if !tracked || !payload.boundTo(game) {
+		return VerifyState{GameID: payload.GameID, Method: MethodPending, Error: payload.Error}
+	}
+	return payload
 }
 
 // BuildManifest records hashes of a controlled installation so that it can be
