@@ -78,6 +78,7 @@ export const errInstall = {
   'errInstall.installUnknownType': 'тип пакета не распознан',
   'errInstall.installUnrecognizedSource': 'формат файла не распознан',
   'errInstall.installUnsafeRemoval': 'этот каталог нельзя удалять целиком',
+  'errInstall.installRemovedWithLeftovers': 'часть данных игры удалить не удалось',
   'errInstall.installFolderShared': 'в папке игры лежат файлы другой игры из библиотеки: уберите эту игру только из библиотеки или сначала уберите из библиотеки другую',
   'errInstall.installFolderSharedUninstaller': 'в папке игры лежат файлы другой игры из библиотеки, а деинсталлятор этой игры может удалить всю папку: сначала уберите из библиотеки другую игру',
   'errInstall.installFolderChanged': 'папка игры изменилась, пока готовилось удаление: откройте удаление ещё раз',

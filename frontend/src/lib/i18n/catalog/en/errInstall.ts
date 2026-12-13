@@ -81,6 +81,7 @@ export const errInstall: Record<ErrInstallKey, Message> = {
   'errInstall.installUnknownType': 'The package type was not recognized',
   'errInstall.installUnrecognizedSource': 'The file format was not recognized',
   'errInstall.installUnsafeRemoval': 'This folder cannot be removed entirely',
+  'errInstall.installRemovedWithLeftovers': "Some of the game's data could not be deleted",
   'errInstall.installFolderShared': "Another library game has files in this game's folder. Remove this game from the library only, or remove the other game from the library first",
   'errInstall.installFolderSharedUninstaller': "Another library game has files in this game's folder, and this game's uninstaller may delete the whole folder. Remove the other game from the library first",
   'errInstall.installFolderChanged': "The game's folder changed while the removal was being prepared. Open the removal again",
