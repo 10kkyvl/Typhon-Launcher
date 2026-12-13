@@ -136,3 +136,6 @@ Add a line when a mistake repeats; drop one a guard now enforces.
   `lib/components/pageHeadings.test.ts`, `lib/library/errors.composed.test.ts`), so a change in one
   folder can fail a test in another. All are in the `node` project: before reporting a frontend change
   run `npx vitest run --project node --maxWorkers=2` (about a minute), whatever folders it touched.
+- A dom test of a rule that must hold after pointer and focus have left (`.open` beside `:hover` and
+  `:focus-within`) first calls `user.hover(document.body)` and `blur()` and asserts both left: after
+  `user.click` jsdom keeps `:hover` on the target, so the test stays green without the rule.
