@@ -8,7 +8,7 @@
   import IconButton from '../../lib/components/IconButton.svelte';
   import type { MenuItem } from '../../lib/components/menu';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
-  import { selectGameExecutable, setExecutable, type LibraryGame } from '../../lib/services/library';
+  import { setExecutable, type LibraryGame } from '../../lib/services/library';
   import { openGameFolder } from '../../lib/services/settings';
   import { runningGames } from '../../lib/stores/library';
   import { emulationPlatform, isEmulated, isInstalledImage } from '../../lib/library/emulation';
@@ -23,6 +23,7 @@
   import { updatesByGame } from '../../lib/stores/updates';
   import { brokenStatus } from '../../lib/game/compat';
   import { fileWriteHeld, fileWrites, type FileWrite } from '../../lib/game/fileWrites.svelte';
+  import { pickExecutable } from '../../lib/game/actions/executable';
   import type { CompatStatus } from '../../lib/services/compat';
   import { relativeDate } from '../../lib/utils/format';
   import { msg, type MessageKey } from '../../lib/i18n';
@@ -145,20 +146,7 @@
   }
 
   function chooseExecutable(game: LibraryGame, by: object) {
-    return holdingFile(game, by, async () => {
-      try {
-        const path = await selectGameExecutable(
-          msg('games.installedChooseExeDialog', { title: game.title }),
-          game.installDir,
-          game.executable,
-        );
-        if (!path) return;
-        await setExecutable(game.id, path);
-        toast(msg('games.installedExeSavedToast', { title: game.title }), 'success');
-      } catch (err) {
-        toast(lateErrorText(err, msg('games.installedChooseExeFailedFor', { title: game.title })), 'danger');
-      }
-    });
+    return pickExecutable(game, by);
   }
 
   type Main = { kind: 'stop' | 'image' | 'file' | 'play'; label: string; run: () => Promise<void> };

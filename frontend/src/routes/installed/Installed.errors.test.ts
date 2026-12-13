@@ -3,6 +3,8 @@ import page from './Installed.svelte?raw';
 import addGame from './InstalledAddGame.svelte?raw';
 import list from './InstalledList.svelte?raw';
 import game from './installedGame.ts?raw';
+// The row's and the game page's executable pick (InstalledList's chooseExecutable calls it).
+import pick from '../../lib/game/actions/executable.ts?raw';
 
 const screen = import.meta.glob<string>(['./*.svelte', './*.ts', '!./*.test.ts'], { query: '?raw', import: 'default', eager: true });
 
@@ -40,6 +42,11 @@ describe('Installed error toasts', () => {
     {
       name: 'chooseExecutable',
       source: list,
+      snippet: 'return pickExecutable(game, by);',
+    },
+    {
+      name: 'pickExecutable',
+      source: pick,
       snippet: "toast(lateErrorText(err, msg('games.installedChooseExeFailedFor', { title: game.title })), 'danger');",
     },
   ];
