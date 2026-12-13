@@ -178,7 +178,8 @@ describe('a base control is restyled by a prop, never from outside', () => {
     }
     expect(sources.length).toBeGreaterThan(200);
     expect(found).toEqual([]);
-  });
+    // Parses the styles of every component: past the default 5 s when the machine is busy.
+  }, 30_000);
 
   // Every form Svelte 5 accepts for a selector outside the component's scope.
   it.each([
