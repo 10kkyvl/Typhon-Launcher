@@ -66,6 +66,21 @@ func TestEveryEmittedEventIsRegisteredAndEveryRegisteredOneEmitted(t *testing.T)
 	}
 }
 
+// Every type main.go registers is a value, and Wails compares the type
+// exactly: an address taken at the emitter silences the event.
+func TestEmittersSendValuesNotPointers(t *testing.T) {
+	tree := parseEventTree(t)
+	emitted, problems := tree.emittedEvents()
+	for _, p := range problems {
+		t.Error(p)
+	}
+	for _, name := range sortedKeys(emitted) {
+		for _, site := range emitted[name].pointers {
+			t.Errorf("%q is emitted with a pointer at %s; main.go registers a value", name, site)
+		}
+	}
+}
+
 type goFile struct {
 	path    string
 	syntax  *ast.File
@@ -94,7 +109,8 @@ type eventTree struct {
 }
 
 type eventUses struct {
-	sites []string
+	sites    []string
+	pointers []string
 }
 
 type sinkKey struct {
@@ -645,7 +661,7 @@ func (tree *eventTree) emittedEvents() (map[string]*eventUses, []string) {
 		for _, dir := range sortedKeys(tree.pkgs) {
 			pkg := tree.pkgs[dir]
 			tree.walk(pkg, func(file *goFile, stack []ast.Node, call *ast.CallExpr) {
-				index, _, ok := tree.sinkIndex(file, stack, call, derived)
+				index, base, ok := tree.sinkIndex(file, stack, call, derived)
 				if !ok || index >= len(call.Args) {
 					return
 				}
@@ -677,6 +693,11 @@ func (tree *eventTree) emittedEvents() (map[string]*eventUses, []string) {
 						emitted[name] = uses
 					}
 					uses.sites = append(uses.sites, site)
+					if base && len(call.Args) > 1 {
+						if u, ok := call.Args[1].(*ast.UnaryExpr); ok && u.Op == token.AND {
+							uses.pointers = append(uses.pointers, site)
+						}
+					}
 				}
 			})
 		}
