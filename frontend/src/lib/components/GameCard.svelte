@@ -154,7 +154,7 @@
 
 <div class="card" class:title-first={titleFirst} role="presentation" {@attach gameContextMenu(id)} {@attach launchKey} {@attach wantTone} use:ambientHover={ambient ? id : null}>
   {#if titleFirst}{@render info()}{/if}
-  <div class="cover-wrap" class:playable class:running={playable && running}>
+  <div class="cover-wrap" class:playable class:running={playable && running} class:has-actions={Boolean(actions?.length)}>
     <!-- A pointer target only: the title below opens the same page and carries the game's name, so the
          cover is out of the Tab order and of the accessibility tree. -->
     <button class="cover" tabindex="-1" aria-hidden="true" onclick={() => navigate('game', { id })} aria-label={title}>
@@ -455,6 +455,28 @@
 
   .quick-btn.pop :global(svg) {
     animation: pop-in var(--dur-slow) var(--ease-spring);
+  }
+
+  /* A screen whose pointer cannot hover (a touch screen alone): the cover's controls show and take a
+     tap from the start, or a tap would land on the cover under them. Play keeps its corner; the
+     verdict stands above it, and the source badge under the quick actions, which keep the top row. */
+  @media (hover: none) {
+    .play,
+    .quick-btn {
+      opacity: 1;
+      transform: none;
+      pointer-events: auto;
+    }
+
+    .cover-wrap.playable .compat,
+    .cover-wrap.playable:hover .compat {
+      bottom: calc(1rem + 3.2rem + 0.4rem);
+      opacity: 1;
+    }
+
+    .cover-wrap.has-actions .source {
+      top: calc(0.8rem + 3rem + 0.4rem);
+    }
   }
 
   .marks {

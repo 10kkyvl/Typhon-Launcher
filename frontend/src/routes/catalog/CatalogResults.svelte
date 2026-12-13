@@ -202,6 +202,8 @@
   .list-entry .list-row { flex: 1; min-width: 0; }
   .list-action { display: inline-flex; opacity: 0; pointer-events: none; transition: opacity var(--dur) var(--ease); }
   .list-entry:hover .list-action, .list-entry:focus-within .list-action, .list-action.pinned { opacity: 1; pointer-events: auto; }
+  /* A screen whose pointer cannot hover (a touch screen alone): the row's action shows and takes a tap from the start. */
+  @media (hover: none) { .list-action { opacity: 1; pointer-events: auto; } }
 
   .catalog-skeleton { margin-top: var(--space-4); }
   .loading-item { min-width: 0; }

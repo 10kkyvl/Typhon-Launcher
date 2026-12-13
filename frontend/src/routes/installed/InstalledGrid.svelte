@@ -209,6 +209,16 @@
     transform: translateY(0) scale(1);
   }
 
+  /* A screen whose pointer cannot hover (a touch screen alone): Play and the "…" show and take a tap
+     from the start, or a tap would open the game's page under them. */
+  @media (hover: none) {
+    .card-play,
+    .card-more {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
   .card-info {
     display: flex;
     flex-direction: column;

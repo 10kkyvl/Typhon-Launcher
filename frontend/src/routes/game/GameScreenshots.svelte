@@ -288,4 +288,11 @@
   .tile:focus-within .remove {
     opacity: 1;
   }
+
+  /* A screen whose pointer cannot hover (a touch screen alone): a tap must not press a remove it cannot see. */
+  @media (hover: none) {
+    .remove {
+      opacity: 1;
+    }
+  }
 </style>
