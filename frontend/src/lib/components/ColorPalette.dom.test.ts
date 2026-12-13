@@ -2,7 +2,9 @@ import { fireEvent } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { renderDom } from '../testing/dom';
 import { description, hintOnFocus } from '../testing/hints';
+import { applyStyles } from '../testing/styles';
 import ColorPalette from './ColorPalette.svelte';
+import source from './ColorPalette.svelte?raw';
 
 const REASON = 'Wait until the profile is saved';
 
@@ -59,6 +61,59 @@ describe('ColorPalette held with a reason', () => {
     await fireEvent.input(hue);
 
     expect(onchange).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ColorPalette held: the look and the pointer', () => {
+  // The look of a held control as Slider has it: dimmed once, the whole palette, and no cursor that
+  // offers a pick.
+  const look = (element: Element) => ({ opacity: getComputedStyle(element).opacity, cursor: getComputedStyle(element).cursor });
+
+  it('held, dims once as a whole and offers no pick to the pointer', () => {
+    const { container, field, hue } = setup({ disabled: true, reason: REASON });
+    const palette = container.querySelector('.palette') as HTMLElement;
+    applyStyles(palette, source);
+
+    expect({ palette: look(palette).opacity, field: look(field), hue: look(hue) }).toEqual({
+      palette: '0.5',
+      field: { opacity: '1', cursor: 'default' },
+      hue: { opacity: '1', cursor: 'default' },
+    });
+  });
+
+  it('not held, keeps its full colour and its pick cursors', () => {
+    const { container, field, hue } = setup({ disabled: false, reason: '' });
+    const palette = container.querySelector('.palette') as HTMLElement;
+    applyStyles(palette, source);
+
+    expect({ palette: look(palette).opacity, field: look(field).cursor, hue: look(hue).cursor }).toEqual({ palette: '1', field: 'crosshair', hue: 'pointer' });
+  });
+
+  // A range input moves its thumb on its own: a held one does not take the press that starts a drag,
+  // so its thumb never leaves the colour it holds; it keeps its focus by Tab and its hint.
+  it('held, the hue takes no press that would drag its thumb, and a drag on either part picks nothing', async () => {
+    const { onchange, field, hue } = setup({ disabled: true, reason: REASON });
+    const pressed = (type: 'pointerdown' | 'mousedown') => {
+      const event = type === 'pointerdown' ? new PointerEvent(type, { bubbles: true, cancelable: true, button: 0 }) : new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 });
+      hue.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect({ pointerdown: pressed('pointerdown'), mousedown: pressed('mousedown') }).toEqual({ pointerdown: true, mousedown: true });
+
+    await fireEvent.pointerDown(field, { pointerId: 1, button: 0, clientX: 10, clientY: 10 });
+    await fireEvent.pointerMove(field, { pointerId: 1, clientX: 40, clientY: 40 });
+    await fireEvent.pointerUp(field, { pointerId: 1 });
+    hue.value = '120';
+    await fireEvent.input(hue);
+
+    expect(onchange).not.toHaveBeenCalled();
+  });
+
+  it('not held, the hue takes its press as a range does', () => {
+    const { hue } = setup({ disabled: false, reason: '' });
+    const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+    hue.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 });
 
