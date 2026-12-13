@@ -195,6 +195,11 @@ export async function repairGame(gameId: string): Promise<void> {
   await UpdatesService.RepairGame(gameId);
 }
 
+export async function cancelVerify(gameId: string): Promise<void> {
+  if (!inWails) throw unavailable();
+  await UpdatesService.CancelVerify(gameId);
+}
+
 export async function buildManifest(gameId: string): Promise<void> {
   if (!inWails) throw unavailable();
   await UpdatesService.BuildManifest(gameId);

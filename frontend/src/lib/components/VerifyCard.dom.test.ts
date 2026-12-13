@@ -8,7 +8,13 @@ import { description, tabbable } from '../testing/hints';
 import VerifyCard from './VerifyCard.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
-vi.mock('../stores/updates', () => ({ createManifest: vi.fn(), repair: vi.fn(), verify: vi.fn() }));
+vi.mock('../stores/updates', async () => ({
+  createManifest: vi.fn(),
+  repair: vi.fn(),
+  verify: vi.fn(),
+  stopVerify: vi.fn(),
+  stopping: (await import('svelte/store')).writable({}),
+}));
 
 function state(patch: Partial<VerifyState> = {}): VerifyState {
   return {
@@ -38,10 +44,11 @@ async function expectHeld(button: HTMLElement, reason: string) {
 }
 
 describe('VerifyCard held actions', () => {
-  it('holds Verify and Repair while a check runs, and a press starts nothing', async () => {
+  it('offers only Stop while a run goes: Verify and Repair start nothing then', async () => {
     renderDom(VerifyCard, { gameId: 'g', state: state({ repairing: true }), running: false });
-    await expectHeld(screen.getByRole('button', { name: msg('verify.verifyFiles') }), msg('modals.actionRunning'));
+    expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([msg('verify.stopRepair')]);
     expect(verify).not.toHaveBeenCalled();
+    expect(repair).not.toHaveBeenCalled();
   });
 
   it('holds Verify and Repair while the game runs, each saying to close it before its own action', async () => {
@@ -50,6 +57,16 @@ describe('VerifyCard held actions', () => {
     await expectHeld(screen.getByRole('button', { name: msg('verify.repair') }), msg('verify.gameRunningRepair'));
     expect(verify).not.toHaveBeenCalled();
     expect(repair).not.toHaveBeenCalled();
+  });
+
+  it('says the game runs under the card only while Verify is what it offers, not under Stop', () => {
+    const view = renderDom(VerifyCard, { gameId: 'g', state: state({ running: true }), running: true });
+    expect(screen.getByRole('button', { name: msg('verify.stopVerify') })).toBeTruthy();
+    expect(screen.queryByText(msg('verify.gameRunningVerify'), { selector: 'p' })).toBeNull();
+
+    view.unmount();
+    renderDom(VerifyCard, { gameId: 'g', state: state(), running: true });
+    expect(screen.getByText(msg('verify.gameRunningVerify'), { selector: 'p' })).toBeTruthy();
   });
 
   it('holds the manifest record while the game runs', async () => {

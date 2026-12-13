@@ -265,6 +265,7 @@ const ACTIONS: ActionCase[] = [
   { module: 'updates', fn: 'rollbackUpdate', args: ['g'], binding: 'updates.Rollback', sent: ['g'] },
   { module: 'updates', fn: 'verifyGame', args: ['g'], binding: 'updates.VerifyGame', sent: ['g'] },
   { module: 'updates', fn: 'repairGame', args: ['g'], binding: 'updates.RepairGame', sent: ['g'] },
+  { module: 'updates', fn: 'cancelVerify', args: ['g'], binding: 'updates.CancelVerify', sent: ['g'] },
   { module: 'updates', fn: 'buildManifest', args: ['g'], binding: 'updates.BuildManifest', sent: ['g'] },
   { module: 'lan', fn: 'share', args: ['g'], binding: 'lan.Share', sent: ['g'] },
   { module: 'lan', fn: 'unshare', args: ['g'], binding: 'lan.Unshare', sent: ['g'] },

@@ -1,21 +1,22 @@
 <script lang="ts">
   import { updateErrorText } from '../updates/updateErrors';
-  import { FileCheck, Wrench } from '@lucide/svelte';
+  import { FileCheck, Wrench, X } from '@lucide/svelte';
   import Button from './Button.svelte';
   import Card from './Card.svelte';
   import ProgressBar from './ProgressBar.svelte';
   import StatusBadge from './StatusBadge.svelte';
   import type { VerifyState } from '../services/updates';
-  import { createManifest, repair, verify } from '../stores/updates';
+  import { createManifest, repair, stopping, stopVerify, verify } from '../stores/updates';
+  import { focusHandOff } from '../utils/focusHandOff';
   import { bytesSize, progressPercent, relativeDate, truncateMiddle } from '../utils/format';
   import { msg } from '../i18n';
 
   let { gameId, state, running }: { gameId: string; state: VerifyState | undefined; running: boolean } =
     $props();
+  const uid = $props.id();
 
   const busy = $derived(Boolean(state?.running || state?.repairing));
-  const verifyHeld = $derived(running ? msg('verify.gameRunningVerify') : msg('modals.actionRunning'));
-  const repairHeld = $derived(running ? msg('verify.gameRunningRepair') : msg('modals.actionRunning'));
+  const stopBusy = $derived(busy && gameId in $stopping);
   const unavailable = $derived(state?.method === 'unavailable');
   const checked = $derived(!unavailable && !busy && Boolean(state?.checkedAt));
   const pending = $derived(!unavailable && !busy && !state?.checkedAt);
@@ -27,6 +28,30 @@
   const methodLabel = $derived(
     state?.method === 'torrent' ? msg('verify.byTorrent') : msg('verify.byManifest'),
   );
+
+  // The actions swap when a run starts or ends, pressed or not, often long after a press: Verify and
+  // Repair give way to Stop and back. Focus one of them held goes to what replaced it, taken before
+  // the swap and handed after it; a turn to another game is not a swap.
+  let seenGame: string | undefined;
+  let seenBusy = false;
+  let hand: ReturnType<typeof focusHandOff> | null = null;
+
+  $effect.pre(() => {
+    const now = busy;
+    const game = gameId;
+    const actions = document.getElementById(`${uid}-actions`);
+    if (game === seenGame && now !== seenBusy && actions?.contains(document.activeElement)) hand = focusHandOff();
+    seenGame = game;
+    seenBusy = now;
+  });
+
+  $effect(() => {
+    const now = busy;
+    if (!hand) return;
+    const pending = hand;
+    hand = null;
+    void pending(() => document.getElementById(now ? `${uid}-stop` : `${uid}-verify`));
+  });
 </script>
 
 <div class="section">
@@ -113,19 +138,26 @@
   {/if}
 
   {#if !unavailable}
-    <div class="actions">
-      <Button disabled={busy || running} reason={verifyHeld} onclick={() => verify(gameId)}>
-        <FileCheck size="1.5rem" strokeWidth={1.8} />
-        {msg('verify.verifyFiles')}
-      </Button>
-      {#if damaged && state?.repairable}
-        <Button variant="primary" disabled={busy || running} reason={repairHeld} onclick={() => repair(gameId)}>
-          <Wrench size="1.5rem" strokeWidth={1.8} />
-          {msg('verify.repair')}
+    <div class="actions" id="{uid}-actions">
+      {#if busy}
+        <Button id="{uid}-stop" busy={stopBusy} onclick={() => stopVerify(gameId)}>
+          <X size="1.5rem" strokeWidth={1.8} />
+          {state?.repairing ? msg('verify.stopRepair') : msg('verify.stopVerify')}
         </Button>
+      {:else}
+        <Button id="{uid}-verify" disabled={running} reason={msg('verify.gameRunningVerify')} onclick={() => verify(gameId)}>
+          <FileCheck size="1.5rem" strokeWidth={1.8} />
+          {msg('verify.verifyFiles')}
+        </Button>
+        {#if damaged && state?.repairable}
+          <Button variant="primary" disabled={running} reason={msg('verify.gameRunningRepair')} onclick={() => repair(gameId)}>
+            <Wrench size="1.5rem" strokeWidth={1.8} />
+            {msg('verify.repair')}
+          </Button>
+        {/if}
       {/if}
     </div>
-    {#if running}
+    {#if running && !busy}
       <p class="muted">{msg('verify.gameRunningVerify')}</p>
     {/if}
   {/if}

@@ -1,6 +1,12 @@
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../stores/updates', () => ({ createManifest: vi.fn(), repair: vi.fn(), verify: vi.fn() }));
+vi.mock('../stores/updates', async () => ({
+  createManifest: vi.fn(),
+  repair: vi.fn(),
+  verify: vi.fn(),
+  stopVerify: vi.fn(),
+  stopping: (await import('svelte/store')).writable({}),
+}));
 import VerifyCard from './VerifyCard.svelte';
 import type { VerifyState } from '../services/updates';
 import { locale } from '../i18n';

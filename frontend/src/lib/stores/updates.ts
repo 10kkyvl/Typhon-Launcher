@@ -1,9 +1,10 @@
-import { derived, writable } from 'svelte/store';
+import { derived, get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
 import {
   buildManifest,
   cancelUpdate as cancelRequest,
+  cancelVerify,
   listUpdates,
   prepareUpdatePlan,
   repairGame,
@@ -16,7 +17,7 @@ import {
   type UpdateState,
   type VerifyState,
 } from '../services/updates';
-import { msg } from '../i18n';
+import { errorCode, msg } from '../i18n';
 import { updateErrorText } from '../updates/updateErrors';
 import { toast } from './toasts';
 
@@ -81,9 +82,26 @@ function upsert(item: Update) {
   });
 }
 
+/**
+ * Games whose check or repair the player asked to stop. A stop ends with the run: on any event that
+ * says the game's run no longer goes, the completed one or another (Go may fail to send the completed
+ * one), or on a refusal.
+ */
+export const stopping = writable<Record<string, true>>({});
+
+function settleStop(gameId: string) {
+  stopping.update((map) => {
+    if (!(gameId in map)) return map;
+    const next = { ...map };
+    delete next[gameId];
+    return next;
+  });
+}
+
 const MAX_VERIFY_ENTRIES = 50;
 
 function upsertVerify(state: VerifyState) {
+  if (!state.running && !state.repairing) settleStop(state.gameId);
   verifications.update((map) => {
     const next = { ...map, [state.gameId]: state };
     for (const key of Object.keys(next)) {
@@ -182,6 +200,20 @@ export function verify(gameId: string) {
 
 export function repair(gameId: string) {
   return run(() => repairGame(gameId));
+}
+
+/** A second press while the stop is pending asks nothing; the run's end is drawn by its event. */
+export async function stopVerify(gameId: string): Promise<void> {
+  if (gameId in get(stopping)) return;
+  stopping.update((map) => ({ ...map, [gameId]: true }));
+  try {
+    await cancelVerify(gameId);
+  } catch (err) {
+    settleStop(gameId);
+    // The run ended on its own between the frame and the press; its completed event draws the result.
+    if (errorCode(err) === 'updates.not_tracked') return;
+    toast(updateErrorText(err), 'danger');
+  }
 }
 
 export function createManifest(gameId: string) {
