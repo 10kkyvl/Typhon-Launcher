@@ -1,7 +1,10 @@
 import { Events } from '@wailsio/runtime';
 import { Service as AchievementsService } from '../../../bindings/typhon/internal/achievements';
+import type { RecentUnlock } from '../../../bindings/typhon/internal/achievements';
 import { msg } from '../i18n';
 import { inWails } from './backend';
+
+export type { RecentUnlock };
 
 export type AchievementsSource = 'none' | 'local';
 
@@ -49,6 +52,12 @@ export async function fetchAchievements(gameId: string): Promise<AchievementsVie
 export async function rescanAchievements(gameId: string): Promise<AchievementsView> {
   if (!inWails) throw unavailable();
   return normalize((await AchievementsService.Rescan(gameId)) as unknown as AchievementsView);
+}
+
+/** The latest unlocks across games, newest first; Go holds the limit between 1 and 50. */
+export async function recentUnlocks(limit: number): Promise<RecentUnlock[]> {
+  if (!inWails) throw unavailable();
+  return (await AchievementsService.RecentUnlocks(limit)) ?? [];
 }
 
 export function onAchievementsUnlocked(handler: (event: AchievementsUnlocked) => void): () => void {
