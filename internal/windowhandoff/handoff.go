@@ -3,6 +3,9 @@
 // captures the window geometry, the new one applies it while hidden and
 // reveals its window in the same place without a system transition.
 //
+// It also holds the main window's geometry on a fresh start (start.go:
+// StartSize, StartFitter), which shares the screen helpers of place.go.
+//
 // Platform specifics (disabling show transitions, keeping a hidden webview
 // painting, foreground rights) live behind the hooks at the bottom of this
 // file; each platform file replaces them. See docs/update-handoff.md.
