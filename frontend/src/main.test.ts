@@ -23,6 +23,8 @@ vi.mock('./lib/services/overlay', () => ({ isOverlayWindow: () => overlay }));
 vi.mock('./lib/components/ThemeGuard', () => ({ mountThemeGuard: vi.fn() }));
 vi.mock('./lib/stores/theme', () => ({ initTheme: vi.fn(async () => {}), resetAppearance: vi.fn() }));
 vi.mock('./lib/stores/settings', () => ({ initSettings: vi.fn(async () => {}) }));
+vi.mock('./lib/stores/ui', () => ({ initViewChoices: vi.fn(() => () => {}) }));
+vi.mock('./lib/bigpicture/mode', () => ({ bigPictureActive: { subscribe: vi.fn() } }));
 vi.mock('./lib/stores/toasts', () => ({ toast: vi.fn() }));
 vi.mock('./lib/services/system', () => ({ appInfo: vi.fn(() => info()) }));
 // As the real one: a successor takes the show over before it answers.
@@ -123,5 +125,26 @@ describe('startup platform', () => {
     await start();
     const { initSettings } = await import('./lib/stores/settings');
     expect(vi.mocked(initSettings)).toHaveBeenCalledWith({ windowFloor: holds });
+  });
+});
+
+describe('the view choices', () => {
+  it('are put on the document after the theme and before the app mounts, with Big Picture\'s state', async () => {
+    const { mount } = await start();
+    const { initViewChoices } = await import('./lib/stores/ui');
+    const { initTheme } = await import('./lib/stores/theme');
+    const { bigPictureActive } = await import('./lib/bigpicture/mode');
+    expect(vi.mocked(initViewChoices)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(initViewChoices)).toHaveBeenCalledWith(bigPictureActive);
+    const order = (fn: unknown) => vi.mocked(fn as () => void).mock.invocationCallOrder[0];
+    expect(order(initTheme)).toBeLessThan(order(initViewChoices));
+    expect(order(initViewChoices)).toBeLessThan(order(mount));
+  });
+
+  it('are not put on the overlay window, which pins its own sizes', async () => {
+    overlay = true;
+    await start();
+    const { initViewChoices } = await import('./lib/stores/ui');
+    expect(vi.mocked(initViewChoices)).not.toHaveBeenCalled();
   });
 });

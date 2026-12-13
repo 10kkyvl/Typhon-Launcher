@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
-import { get } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).wailsRuntime());
@@ -33,6 +33,7 @@ import { saveSettingsPatch, type Settings as SettingsData } from '../../lib/serv
 import { deleteTheme, saveTheme, selectExportPath, selectThemeFile, type Theme } from '../../lib/services/theme';
 import { settings } from '../../lib/stores/settings';
 import { activeTheme, selectTheme, themeList, themeMode, themeTrial } from '../../lib/stores/theme';
+import { COVER_SCALE, coverSize, density, DENSITY_FACTORS, initViewChoices } from '../../lib/stores/ui';
 import { accentPresets } from '../../lib/theme/accent';
 import { renderDom } from '../../lib/testing/dom';
 import { description, tabbable } from '../../lib/testing/hints';
@@ -323,5 +324,56 @@ describe('AppearanceTab', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent?.trim()).not.toBe('');
     expect(vi.mocked(saveTheme)).not.toHaveBeenCalled();
+  });
+});
+
+describe('AppearanceTab: the cover size and the density', () => {
+  // As main.ts starts them before the first paint.
+  let stopViewChoices = () => {};
+  beforeEach(() => {
+    stopViewChoices = initViewChoices(writable(false));
+  });
+  afterEach(() => {
+    coverSize.set('medium');
+    density.set('comfortable');
+    stopViewChoices();
+  });
+
+  const group = (label: 'settings.appearanceCoverSizeLabel' | 'settings.appearanceDensityLabel') => screen.getByRole('radiogroup', { name: msg(label) });
+  const checked = (radios: HTMLElement) =>
+    within(radios)
+      .getAllByRole('radio')
+      .filter((radio) => radio.getAttribute('aria-checked') === 'true')
+      .map((radio) => radio.textContent?.trim());
+  const options = (radios: HTMLElement) => within(radios).getAllByRole('radio').map((radio) => radio.textContent?.trim());
+
+  it('are two rows of choices named by their labels, showing what this device holds', () => {
+    coverSize.set('large');
+    renderDom(AppearanceTab, {});
+
+    const covers = group('settings.appearanceCoverSizeLabel');
+    expect(options(covers)).toEqual(
+      [msg('settings.appearanceCoverSizeSmall'), msg('settings.appearanceCoverSizeMedium'), msg('settings.appearanceCoverSizeLarge')],
+    );
+    expect(checked(covers)).toEqual([msg('settings.appearanceCoverSizeLarge')]);
+    const dense = group('settings.appearanceDensityLabel');
+    expect(options(dense)).toEqual([msg('settings.appearanceDensityComfortable'), msg('settings.appearanceDensityCompact')]);
+    expect(checked(dense)).toEqual([msg('settings.appearanceDensityComfortable')]);
+  });
+
+  it('apply a choice at once, by a press and by the arrow keys, and save nothing to the settings file', async () => {
+    const { user } = renderDom(AppearanceTab, {});
+
+    await user.click(within(group('settings.appearanceCoverSizeLabel')).getByRole('radio', { name: msg('settings.appearanceCoverSizeSmall') }));
+    expect(get(coverSize)).toBe('small');
+    expect(document.documentElement.style.getPropertyValue('--cover-scale')).toBe(String(COVER_SCALE.small));
+    expect(checked(group('settings.appearanceCoverSizeLabel'))).toEqual([msg('settings.appearanceCoverSizeSmall')]);
+
+    within(group('settings.appearanceDensityLabel')).getByRole('radio', { name: msg('settings.appearanceDensityComfortable') }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(get(density)).toBe('compact');
+    expect(document.documentElement.style.getPropertyValue('--density-space')).toBe(String(DENSITY_FACTORS.compact.space));
+    expect(checked(group('settings.appearanceDensityLabel'))).toEqual([msg('settings.appearanceDensityCompact')]);
+    expect(saveSettingsPatch).not.toHaveBeenCalled();
   });
 });

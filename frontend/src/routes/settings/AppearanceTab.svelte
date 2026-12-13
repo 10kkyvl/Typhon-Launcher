@@ -40,7 +40,21 @@
     tryTheme,
   } from '../../lib/stores/theme';
   import { toast } from '../../lib/stores/toasts';
+  import { oneOf } from '../../lib/stores/libraryPrefs';
+  import { COVER_SIZES, coverSize, DENSITIES, density } from '../../lib/stores/ui';
   import { themeErrorText } from '../../lib/theme/themeErrors';
+  import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
+  import SettingsRow from '../../lib/components/SettingsRow.svelte';
+
+  const coverOptions = $derived([
+    { id: 'small', label: msg('settings.appearanceCoverSizeSmall') },
+    { id: 'medium', label: msg('settings.appearanceCoverSizeMedium') },
+    { id: 'large', label: msg('settings.appearanceCoverSizeLarge') },
+  ] satisfies { id: (typeof COVER_SIZES)[number]; label: string }[]);
+  const densityOptions = $derived([
+    { id: 'comfortable', label: msg('settings.appearanceDensityComfortable') },
+    { id: 'compact', label: msg('settings.appearanceDensityCompact') },
+  ] satisfies { id: (typeof DENSITIES)[number]; label: string }[]);
 
   const list = $derived($themeList);
   const active = $derived($activeTheme);
@@ -296,6 +310,24 @@
           </Button>
         </div>
       {/if}
+      <SettingsRow label={msg('settings.appearanceCoverSizeLabel')}>
+        {#snippet children({ labelId })}
+          <SegmentedControl
+            options={coverOptions}
+            labelledby={labelId}
+            bind:value={() => $coverSize, (id) => coverSize.set(oneOf(COVER_SIZES, id, 'medium'))}
+          />
+        {/snippet}
+      </SettingsRow>
+      <SettingsRow label={msg('settings.appearanceDensityLabel')}>
+        {#snippet children({ labelId })}
+          <SegmentedControl
+            options={densityOptions}
+            labelledby={labelId}
+            bind:value={() => $density, (id) => density.set(oneOf(DENSITIES, id, 'comfortable'))}
+          />
+        {/snippet}
+      </SettingsRow>
     </Card>
 
     {#if draft}

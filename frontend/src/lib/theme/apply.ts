@@ -2,6 +2,7 @@ import { writable, type Readable } from 'svelte/store';
 import { accentPalette, contrast, validAccent } from './accent';
 import type { Theme } from '../../../bindings/typhon/internal/theme';
 import { msg, type MessageKey } from '../i18n';
+import { DENSITY_PAGE, DENSITY_SPACE, SETTINGS_OWNED_TOKENS } from './validate';
 
 const STYLE_ELEMENT_ID = 'typhon-theme';
 // The built-in presets' own values (internal/theme/presets.go) for what is drawn before a theme
@@ -76,14 +77,29 @@ export function personalThemeVars(theme: Theme): Record<string, string> {
   return { ...themeVars(theme), ...accentPalette(personalColor, theme.base, theme.tokens ?? {}) };
 }
 
+/** The tokens density scales, a theme's values and the defaults (styles/tokens.css) alike, and by which factor. */
+export const densityScaled: Readonly<Record<string, string>> = {
+  '--space-1': DENSITY_SPACE,
+  '--space-2': DENSITY_SPACE,
+  '--space-3': DENSITY_SPACE,
+  '--space-4': DENSITY_SPACE,
+  '--space-5': DENSITY_SPACE,
+  '--space-6': DENSITY_SPACE,
+  '--space-8': DENSITY_SPACE,
+  '--space-10': DENSITY_SPACE,
+  '--space-12': DENSITY_SPACE,
+  '--page-x': DENSITY_PAGE,
+};
+
 export function themeVars(theme: Theme): Record<string, string> {
   const tokens = theme.tokens ?? {};
   const vars: Record<string, string> = {};
   for (const name of Object.keys(tokens)) {
-    if (name === '--ui-scale') continue;
+    if (SETTINGS_OWNED_TOKENS.includes(name)) continue;
     const value = tokens[name];
     if (value === undefined) continue;
-    vars[name] = value;
+    const factor = densityScaled[name];
+    vars[name] = factor ? `calc(${value} * var(${factor}, 1))` : value;
   }
   return vars;
 }

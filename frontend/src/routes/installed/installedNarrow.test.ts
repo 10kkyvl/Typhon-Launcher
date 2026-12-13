@@ -155,8 +155,9 @@ describe('the Installed screen from 960 px up to the old 1100 px floor', () => {
     });
   });
 
+  // At the medium cover size, which is the step itself; every size: routes/coverGrids.test.ts.
   it('keeps five cards a line in the grid at 960 px', () => {
-    const [, min] = /minmax\(([^,]+),/.exec(declared(body(under(grid, 'page (width <= 116rem)'), '.grid'), 'grid-template-columns')) ?? [];
+    const min = declared(body(under(grid, 'page (width <= 116rem)'), '.grid'), '--card-step');
     const columnGap = len(declared(body(grid, '.grid'), 'gap').split(/\s+/)[1]);
     for (const px of WINDOWS) {
       const columns = Math.floor((inner(px) + columnGap) / (len(min) + columnGap));

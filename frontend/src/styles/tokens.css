@@ -90,3 +90,19 @@
   --shadow-modal: 0 2.4rem 6rem rgba(0, 0, 0, 0.6);
   --shadow-lift: 0 1.2rem 2.8rem -0.8rem rgba(0, 0, 0, 0.65);
 }
+
+/* What the page reads: the defaults above times the density factors the player's density choice sets
+   on the root (stores/ui.ts; 1 while none is set). A theme's own values are scaled the same way where
+   it writes them (theme/apply.ts). styles/density.test.ts keeps this block in step with the one above. */
+:root {
+  --space-1: calc(0.4rem * var(--density-space, 1));
+  --space-2: calc(0.8rem * var(--density-space, 1));
+  --space-3: calc(1.2rem * var(--density-space, 1));
+  --space-4: calc(1.6rem * var(--density-space, 1));
+  --space-5: calc(2rem * var(--density-space, 1));
+  --space-6: calc(2.4rem * var(--density-space, 1));
+  --space-8: calc(3.2rem * var(--density-space, 1));
+  --space-10: calc(4rem * var(--density-space, 1));
+  --space-12: calc(4.8rem * var(--density-space, 1));
+  --page-x: calc(3.2rem * var(--density-page, 1));
+}

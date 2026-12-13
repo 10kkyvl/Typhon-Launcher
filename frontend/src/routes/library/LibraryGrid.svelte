@@ -108,9 +108,11 @@
 </ul>
 
 <style>
-  /* The narrowest a card gets: the columns and the space a card off screen keeps before it is drawn. */
+  /* The narrowest a card gets: the columns and the space a card off screen keeps before it is drawn. The
+     steps below change --card-step; the cover size (stores/ui.ts) scales it. */
   .grid {
-    --card-min: 16rem;
+    --card-step: 16rem;
+    --card-min: calc(var(--card-step) * var(--cover-scale, 1));
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--card-min), 1fr));
     gap: var(--space-6) var(--space-5);
@@ -138,7 +140,7 @@
 
   @media (min-width: 2200px) {
     .grid {
-      --card-min: 18rem;
+      --card-step: 18rem;
     }
   }
 
@@ -146,7 +148,7 @@
      column (AppShell.svelte), so it follows the interface scale. */
   @container page (width <= 116rem) {
     .grid {
-      --card-min: 14.5rem;
+      --card-step: 14.5rem;
     }
   }
 </style>

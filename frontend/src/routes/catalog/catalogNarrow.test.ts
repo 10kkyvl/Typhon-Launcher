@@ -73,11 +73,12 @@ describe('the catalog at the smallest window', () => {
   });
 
   const narrowGrid = blocks(results).find((b) => b.query === 'page (width <= 116rem)')?.rules ?? '';
-  const cardMin = len(/minmax\(([\d.]+rem), 1fr\)/.exec(declared(body(narrowGrid, '.grid'), 'grid-template-columns'))?.[1] ?? '');
+  // At the medium cover size, which is the step itself; every size: routes/coverGrids.test.ts.
+  const cardMin = len(declared(body(narrowGrid, '.grid'), '--card-step'));
   const gridGap = len(declared(body(results, '.grid'), 'gap').split(/\s+/).at(-1) ?? '');
 
   it('gives the results grid five columns of at least its narrowest card at 960 px', () => {
-    expect(declared(body(narrowGrid, '.grid'), 'grid-template-columns')).toMatch(/^repeat\(auto-fill, minmax\([\d.]+rem, 1fr\)\)$/);
+    expect(declared(body(results, '.grid'), 'grid-template-columns')).toBe('repeat(auto-fill, minmax(var(--card-min), 1fr))');
     const columns = Math.floor((inner(FLOOR.width) + gridGap) / (cardMin + gridGap));
     expect(columns).toBe(5);
     expect((inner(FLOOR.width) - (columns - 1) * gridGap) / columns).toBeCloseTo(14.88);

@@ -20,7 +20,9 @@ type Token struct {
 // settingsOwnedTokens are declared in tokens.css but belong to a setting with
 // its own control, not to a theme: letting a theme carry them would give two
 // owners to one value and make the last writer win at random.
-var settingsOwnedTokens = []string{"--ui-scale"}
+// The density factors belong to the density choice (frontend stores/ui.ts) and scale the theme's
+// spaces and page edge; they are not declared in tokens.css.
+var settingsOwnedTokens = []string{"--ui-scale", "--density-space", "--density-page"}
 
 // numberRanges bounds the number tokens that are a share: a value outside is
 // refused like any value of the wrong kind, never clamped behind the user.

@@ -68,9 +68,10 @@ describe('the library at the smallest window', () => {
     expect(inner(FLOOR.width)).toBeCloseTo(82.4);
   });
 
+  // At the medium cover size, which is the step itself; every size: routes/coverGrids.test.ts.
   it('gives the grid five columns of at least its narrowest card at 960 px', () => {
     const narrow = blocks(grid).find((b) => b.query === 'page (width <= 116rem)')?.rules ?? '';
-    const cardMin = len(declared(body(narrow, '.grid'), '--card-min'));
+    const cardMin = len(declared(body(narrow, '.grid'), '--card-step'));
     expect(declared(body(grid, '.grid'), 'grid-template-columns')).toBe('repeat(auto-fill, minmax(var(--card-min), 1fr))');
     const gap = len(declared(body(grid, '.grid'), 'gap').split(/\s+/).at(-1) ?? '');
     const columns = Math.floor((inner(FLOOR.width) + gap) / (cardMin + gap));

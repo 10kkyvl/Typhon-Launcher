@@ -2,12 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { allowedTokenNamesFixture, cssCases, tokenNameCases, tokenValueCases } from './cases';
 import { validateCss, validateTokenName, validateTokenValue, validateTokens } from './validate';
 import { tokenRangeText } from './tokenRanges';
+import { msg } from '../i18n';
 
 describe('validateTokenName', () => {
   it.each(tokenNameCases)('$title', ({ name, valid }) => {
     const error = validateTokenName(name, allowedTokenNamesFixture);
     if (valid) expect(error).toBeNull();
     else expect(error).not.toBeNull();
+  });
+
+  it.each(['--ui-scale', '--density-space', '--density-page'])('refuses %s as reserved for a setting, even when listed as allowed', (name) => {
+    expect(validateTokenName(name, [...allowedTokenNamesFixture, name])).toBe(msg('settings.appearanceTokenReserved', { name }));
+  });
+
+  it.each(['--density-space', '--density-page'])('refuses custom CSS that sets %s', (name) => {
+    expect(validateCss(`:root { ${name}: 2 !important; }`)).toBe(msg('settings.appearanceCssForbidden', { substring: name }));
   });
 
   it('accepts a Set as well as an array', () => {

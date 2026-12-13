@@ -81,9 +81,12 @@
 </div>
 
 <style>
+  /* The steps below change --card-step; the cover size (stores/ui.ts) scales it. */
   .grid {
+    --card-step: 16rem;
+    --card-min: calc(var(--card-step) * var(--cover-scale, 1));
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(var(--card-min), 1fr));
     gap: var(--space-6) var(--space-5);
   }
 
@@ -202,7 +205,7 @@
 
   @media (min-width: 2200px) {
     .grid {
-      grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+      --card-step: 18rem;
     }
   }
 
@@ -210,7 +213,7 @@
      column (AppShell.svelte), so it follows the interface scale. */
   @container page (width <= 116rem) {
     .grid {
-      grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr));
+      --card-step: 14.5rem;
     }
   }
 </style>

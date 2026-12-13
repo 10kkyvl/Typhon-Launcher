@@ -1,7 +1,16 @@
 import { msg } from '../i18n';
 import { tokenRangeProblem, tokenRangeText } from './tokenRanges';
+/**
+ * The density factors: the player's density choice sets them on the root (stores/ui.ts), a theme cannot
+ * (internal/theme settingsOwnedTokens). Each scales the tokens apply.ts `densityScaled` gives it.
+ */
+export const DENSITY_SPACE = '--density-space';
+export const DENSITY_PAGE = '--density-page';
 
-const RESERVED_TOKEN_NAMES = new Set(['--ui-scale']);
+/** Tokens a setting owns: a theme may not carry them, and one that does is not listened to. */
+export const SETTINGS_OWNED_TOKENS: readonly string[] = ['--ui-scale', DENSITY_SPACE, DENSITY_PAGE];
+
+const RESERVED_TOKEN_NAMES = new Set(SETTINGS_OWNED_TOKENS);
 
 export function validateTokenName(name: string, allowed: Set<string> | string[]): string | null {
   if (name.length === 0) return msg('settings.appearanceTokenNameEmpty');
@@ -51,6 +60,8 @@ const FORBIDDEN_CSS_SUBSTRINGS = [
   '-moz-binding',
   '</style',
   '--ui-scale',
+  DENSITY_SPACE,
+  DENSITY_PAGE,
   'src(',
   'image-set(',
   'cross-fade(',

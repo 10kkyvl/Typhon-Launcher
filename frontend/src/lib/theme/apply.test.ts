@@ -59,6 +59,23 @@ describe('themeVars', () => {
     expect(vars).toEqual({ '--bg': '#111' });
   });
 
+  it('scales the theme\'s spaces and page edge by the density factors, and leaves every other token as written', async () => {
+    const { themeVars } = await import('./apply');
+    const vars = themeVars(baseTheme({ tokens: { '--bg': '#111', '--space-4': '2rem', '--page-x': 'clamp(2rem, 3vw, 4rem)', '--control-md': '3.6rem' } }));
+    expect(vars).toEqual({
+      '--bg': '#111',
+      '--space-4': 'calc(2rem * var(--density-space, 1))',
+      '--page-x': 'calc(clamp(2rem, 3vw, 4rem) * var(--density-page, 1))',
+      '--control-md': '3.6rem',
+    });
+  });
+
+  it('excludes the density factors even when the backend sends them: they are the density choice\'s', async () => {
+    const { themeVars } = await import('./apply');
+    const vars = themeVars(baseTheme({ tokens: { '--bg': '#111', '--density-space': '2', '--density-page': '2' } }));
+    expect(vars).toEqual({ '--bg': '#111' });
+  });
+
   it('defends against a null tokens map', async () => {
     const { themeVars } = await import('./apply');
     const vars = themeVars(baseTheme({ tokens: null }));

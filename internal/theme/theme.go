@@ -84,6 +84,8 @@ var forbiddenCSSSubstrings = []string{
 	// Масштаб интерфейса принадлежит настройке со своим переключателем, а не
 	// теме: правило из пользовательского CSS дало бы значению второго владельца.
 	"--ui-scale",
+	// Множители плотности принадлежат выбору плотности так же.
+	"--density-space", "--density-page",
 }
 
 // Validate normalizes and checks a theme submitted by a caller (Save or

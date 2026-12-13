@@ -68,7 +68,8 @@ export function storedValue<T>(area: Area, key: string, parse: (raw: unknown) =>
   return store;
 }
 
-function oneOf<T extends string>(list: readonly T[], value: unknown, fallback: T): T {
+/** `value` when it is one of `list`, else `fallback`. */
+export function oneOf<T extends string>(list: readonly T[], value: unknown, fallback: T): T {
   return typeof value === 'string' && (list as readonly string[]).includes(value) ? (value as T) : fallback;
 }
 

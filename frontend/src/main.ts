@@ -14,6 +14,8 @@ import { installDiagnostics } from './lib/services/diagnostics';
 import { isOverlayWindow } from './lib/services/overlay';
 import { mountThemeGuard } from './lib/components/ThemeGuard';
 import { initTheme, resetAppearance } from './lib/stores/theme';
+import { initViewChoices } from './lib/stores/ui';
+import { bigPictureActive } from './lib/bigpicture/mode';
 import { initPlatform } from './lib/stores/window';
 import { loadHandoff } from './lib/stores/handoff';
 import { updateShow } from './lib/stores/updateShow';
@@ -56,6 +58,7 @@ async function start() {
     if (!overlay) toast(msg('state.settingsNotLoaded'), 'danger');
   }
   await initTheme();
+  if (!overlay) initViewChoices(bigPictureActive);
   await platformReady;
   const target = document.getElementById('app')!;
   try {

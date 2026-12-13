@@ -54,3 +54,20 @@ func TestAllowedTokensMatchStylesheet(t *testing.T) {
 		t.Errorf("token count mismatch: stylesheet=%d allowedTokens=%d", len(got), len(want))
 	}
 }
+
+// The density factors belong to the player's density choice (frontend stores/ui.ts), as --ui-scale
+// belongs to the interface scale: a theme carries neither as a token nor in its custom CSS, and an
+// export leaves them out.
+func TestThemeCannotSetTheDensityFactors(t *testing.T) {
+	for _, name := range []string{"--density-space", "--density-page"} {
+		if !isSettingsOwned(name) {
+			t.Errorf("%s is not settings-owned", name)
+		}
+		if _, err := Validate(Theme{ID: "x", Name: "x", Base: BaseDark, Tokens: map[string]string{name: "2"}}); err == nil {
+			t.Errorf("Validate accepted a theme token %s", name)
+		}
+		if _, err := Validate(Theme{ID: "x", Name: "x", Base: BaseDark, CSS: ":root { " + name + ": 2 !important; }"}); err == nil {
+			t.Errorf("Validate accepted custom CSS that sets %s", name)
+		}
+	}
+}
