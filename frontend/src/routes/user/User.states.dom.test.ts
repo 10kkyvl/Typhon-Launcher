@@ -3,11 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
 import { AccountError } from '../../lib/services/account';
 import type { Settings } from '../../lib/services/settings';
-import { profile as fetchProfile, sendRequest, type CommonGame, type SendResult } from '../../lib/services/social';
+import { accountErrorText, accountMessage } from '../../lib/services/accountMessages';
+import {
+  blocks,
+  profile as fetchProfile,
+  sendRequest,
+  unblock,
+  type CommonGame,
+  type SendResult,
+  type UserCard,
+} from '../../lib/services/social';
 import { openChat } from '../../lib/stores/messaging';
 import { resetHistory } from '../../lib/stores/router';
 import { settings } from '../../lib/stores/settings';
 import { toasts } from '../../lib/stores/toasts';
+import { get } from 'svelte/store';
 import { authState } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
@@ -31,6 +41,8 @@ afterEach(() => {
   expect(calls).toEqual([]);
   vi.mocked(fetchProfile).mockReset();
   vi.mocked(sendRequest).mockReset();
+  vi.mocked(blocks).mockReset();
+  vi.mocked(unblock).mockReset();
   vi.mocked(openChat).mockReset();
   settings.set(null);
   document.body.replaceChildren();
@@ -57,6 +69,205 @@ describe("a user's page: a player it cannot show", () => {
     expect(await screen.findByRole('heading', { level: 2, name: msg('social.userNotFoundTitle') })).toBeTruthy();
     expect(screen.getByText(msg('social.userNotFoundDesc'))).toBeTruthy();
     expect(vi.mocked(fetchProfile)).not.toHaveBeenCalled();
+  });
+});
+
+// The viewer's own block list tells one case apart: a player the viewer blocked.
+describe("a user's page: a player the viewer blocked", () => {
+  const card = (patch: Partial<UserCard> = {}) => ({ id: 'u1', username: 'ann', displayName: 'Ann', avatarUrl: '', ...patch }) as UserCard;
+  const bob = card({ id: 'u2', username: 'bob', displayName: 'Bob' });
+  const unblockButton = () => screen.getByRole('button', { name: msg('social.unblockButton') });
+  const blockedTitle = () => screen.queryByRole('heading', { level: 2, name: msg('social.userBlockedByYouTitle') });
+  const toastLines = () => get(toasts).map((t) => [t.kind, t.message]);
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (err: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it('says the viewer blocked the player and offers Unblock, without the "not found" words', async () => {
+    vi.mocked(fetchProfile).mockRejectedValue(new AccountError('user_not_found'));
+    vi.mocked(blocks).mockResolvedValue([bob, card({ username: 'Ann' })]);
+    renderDom(UserProfile, { username: 'ann' });
+
+    expect(await screen.findByRole('heading', { level: 2, name: msg('social.userBlockedByYouTitle') })).toBeTruthy();
+    expect(screen.getByText(msg('social.userBlockedByYouDesc'))).toBeTruthy();
+    expect(unblockButton()).toBeTruthy();
+    expect(screen.queryByText(msg('social.userNotFoundTitle'))).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a name the block list does not have keeps "not found" as it was', async () => {
+    vi.mocked(fetchProfile).mockRejectedValue(new AccountError('user_not_found'));
+    vi.mocked(blocks).mockResolvedValue([bob]);
+    renderDom(UserProfile, { username: 'ann' });
+
+    expect(await screen.findByRole('heading', { level: 2, name: msg('social.userNotFoundTitle') })).toBeTruthy();
+    expect(screen.getByText(msg('social.userNotFoundHiddenDesc'))).toBeTruthy();
+    expect(vi.mocked(blocks)).toHaveBeenCalledTimes(1);
+    expect(blockedTitle()).toBeNull();
+    expect(screen.queryByRole('button', { name: msg('social.unblockButton') })).toBeNull();
+  });
+
+  it('a block list that cannot be read keeps "not found" and says nothing more', async () => {
+    vi.mocked(fetchProfile).mockRejectedValue(new AccountError('user_not_found'));
+    vi.mocked(blocks).mockRejectedValue(new AccountError('network'));
+    renderDom(UserProfile, { username: 'ann' });
+
+    expect(await screen.findByRole('heading', { level: 2, name: msg('social.userNotFoundTitle') })).toBeTruthy();
+    expect(screen.getByText(msg('social.userNotFoundHiddenDesc'))).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(toastLines()).toEqual([]);
+  });
+
+  it('a profile that loads is not looked up in the block list', async () => {
+    vi.mocked(fetchProfile).mockResolvedValue(player());
+    renderDom(UserProfile, { username: 'ann' });
+    await screen.findByText('@ann', { selector: '.username' });
+
+    expect(vi.mocked(blocks)).not.toHaveBeenCalled();
+  });
+
+  it('Unblock is busy while it runs; then the profile loads, says so and takes the focus', async () => {
+    vi.mocked(fetchProfile).mockRejectedValueOnce(new AccountError('user_not_found')).mockResolvedValue(player());
+    vi.mocked(blocks).mockResolvedValue([card()]);
+    const call = deferred<void>();
+    vi.mocked(unblock).mockReturnValue(call.promise);
+    const { user } = renderDom(UserProfile, { username: 'ann' });
+    await screen.findByRole('heading', { level: 2, name: msg('social.userBlockedByYouTitle') });
+
+    await user.click(unblockButton());
+    expect(unblockButton().getAttribute('aria-busy')).toBe('true');
+    expect(document.activeElement).toBe(unblockButton());
+    await user.click(unblockButton());
+    expect(vi.mocked(unblock)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(unblock)).toHaveBeenCalledWith('u1');
+
+    call.resolve();
+    expect(await screen.findByText('@ann', { selector: '.username' })).toBeTruthy();
+    expect(blockedTitle()).toBeNull();
+    expect(toastLines()).toEqual([['success', msg('social.userUnblocked')]]);
+    expect(vi.mocked(fetchProfile)).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(document.activeElement?.hasAttribute('data-relation-control')).toBe(true));
+  });
+
+  it('a failed Unblock says so on the page in its words and the page stays', async () => {
+    vi.mocked(fetchProfile).mockRejectedValue(new AccountError('user_not_found'));
+    vi.mocked(blocks).mockResolvedValue([card()]);
+    const err = new AccountError('rate_limited');
+    vi.mocked(unblock).mockRejectedValue(err);
+    const { user } = renderDom(UserProfile, { username: 'ann' });
+    await screen.findByRole('heading', { level: 2, name: msg('social.userBlockedByYouTitle') });
+
+    await user.click(unblockButton());
+
+    expect((await screen.findByRole('alert')).textContent).toContain(accountErrorText(err, msg('social.unblockFailed')));
+    expect(blockedTitle()).toBeTruthy();
+    expect(unblockButton().hasAttribute('aria-busy')).toBe(false);
+    expect(vi.mocked(fetchProfile)).toHaveBeenCalledTimes(1);
+  });
+
+  it('the block list answering for a player the page has left changes nothing', async () => {
+    vi.mocked(fetchProfile).mockImplementation(async (name: string) => {
+      if (name === 'ann') throw new AccountError('user_not_found');
+      return player({ id: 'u2', username: 'bob', displayName: 'Bob' });
+    });
+    const list = deferred<UserCard[]>();
+    vi.mocked(blocks).mockReturnValue(list.promise);
+    const { rerender } = renderDom(UserProfile, { username: 'ann' });
+    await vi.waitFor(() => expect(vi.mocked(blocks)).toHaveBeenCalledTimes(1));
+
+    await rerender({ username: 'bob' });
+    await screen.findByText('@bob', { selector: '.username' });
+    list.resolve([card()]);
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(screen.getByText('@bob', { selector: '.username' })).toBeTruthy();
+    expect(blockedTitle()).toBeNull();
+  });
+
+  it('an Unblock that ends after the page has left says so naming the player and reads nothing', async () => {
+    vi.mocked(fetchProfile).mockImplementation(async (name: string) => {
+      if (name === 'ann') throw new AccountError('user_not_found');
+      return player({ id: 'u2', username: 'bob', displayName: 'Bob' });
+    });
+    vi.mocked(blocks).mockResolvedValue([card()]);
+    const call = deferred<void>();
+    vi.mocked(unblock).mockReturnValue(call.promise);
+    const { user, rerender } = renderDom(UserProfile, { username: 'ann' });
+    await screen.findByRole('heading', { level: 2, name: msg('social.userBlockedByYouTitle') });
+    await user.click(unblockButton());
+
+    await rerender({ username: 'bob' });
+    await screen.findByText('@bob', { selector: '.username' });
+    call.resolve();
+
+    await vi.waitFor(() => expect(toastLines()).toEqual([['success', msg('social.userUnblockedNamed', { name: 'Ann' })]]));
+    expect(vi.mocked(fetchProfile).mock.calls.map(([name]) => name)).toEqual(['ann', 'bob']);
+    expect(screen.getByText('@bob', { selector: '.username' })).toBeTruthy();
+  });
+
+  it('an Unblock that fails after the page has left says so once, naming the player with the reason, and nothing on the page', async () => {
+    vi.mocked(fetchProfile).mockImplementation(async (name: string) => {
+      if (name === 'ann') throw new AccountError('user_not_found');
+      return player({ id: 'u2', username: 'bob', displayName: 'Bob' });
+    });
+    vi.mocked(blocks).mockResolvedValue([card()]);
+    const call = deferred<void>();
+    vi.mocked(unblock).mockReturnValue(call.promise);
+    const { user, rerender } = renderDom(UserProfile, { username: 'ann' });
+    await screen.findByRole('heading', { level: 2, name: msg('social.userBlockedByYouTitle') });
+    await user.click(unblockButton());
+
+    await rerender({ username: 'bob' });
+    await screen.findByText('@bob', { selector: '.username' });
+    call.reject(new AccountError('rate_limited'));
+
+    const what = msg('social.userUnblockFailedNamed', { name: 'Ann' });
+    const why = accountMessage('rate_limited', '');
+    expect(why).not.toBe('');
+    await vi.waitFor(() => expect(toastLines()).toEqual([['danger', msg('social.userActionFailedWhy', { what, why })]]));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('@bob', { selector: '.username' })).toBeTruthy();
+  });
+
+  it('an Unblock whose profile read then fails shows the failure and hands the focus to its Retry', async () => {
+    vi.mocked(fetchProfile).mockRejectedValueOnce(new AccountError('user_not_found')).mockRejectedValue(new AccountError('rate_limited'));
+    vi.mocked(blocks).mockResolvedValue([card()]);
+    vi.mocked(unblock).mockResolvedValue();
+    const { user } = renderDom(UserProfile, { username: 'ann' });
+    await screen.findByRole('heading', { level: 2, name: msg('social.userBlockedByYouTitle') });
+
+    await user.click(unblockButton());
+
+    const retry = await screen.findByRole('button', { name: msg('common.retry') });
+    expect(screen.getByRole('alert').textContent).toContain(accountErrorText(new AccountError('rate_limited'), msg('social.userLoadFailed')));
+    await vi.waitFor(() => expect(document.activeElement).toBe(retry));
+  });
+
+  it("a second blocked player's Unblock works while the first one's still runs", async () => {
+    vi.mocked(fetchProfile).mockRejectedValue(new AccountError('user_not_found'));
+    vi.mocked(blocks).mockResolvedValue([card(), bob]);
+    const first = deferred<void>();
+    vi.mocked(unblock).mockReturnValueOnce(first.promise).mockReturnValue(new Promise<void>(() => {}));
+    const { user, rerender } = renderDom(UserProfile, { username: 'ann' });
+    await screen.findByRole('heading', { level: 2, name: msg('social.userBlockedByYouTitle') });
+    await user.click(unblockButton());
+
+    await rerender({ username: 'bob' });
+    await vi.waitFor(() => expect(vi.mocked(blocks)).toHaveBeenCalledTimes(2));
+    await screen.findByRole('heading', { level: 2, name: msg('social.userBlockedByYouTitle') });
+    expect(unblockButton().hasAttribute('aria-busy')).toBe(false);
+
+    await user.click(unblockButton());
+    expect(vi.mocked(unblock).mock.calls).toEqual([['u1'], ['u2']]);
+    expect(unblockButton().getAttribute('aria-busy')).toBe('true');
   });
 });
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import Page from '../../lib/components/Page.svelte';
-  import { Lock, LogIn, UserRound, Users } from '@lucide/svelte';
+  import { Ban, Lock, LogIn, UserRound, Users } from '@lucide/svelte';
   import ProfileCanvas from '../../lib/components/ProfileCanvas.svelte';
   import ProfileCover from '../../lib/components/ProfileCover.svelte';
   import Button from '../../lib/components/Button.svelte';
@@ -16,14 +16,16 @@
   import BlockGrid from '../../lib/components/profile/BlockGrid.svelte';
   import { AccountError } from '../../lib/services/account';
   import { accountErrorText, accountMessage } from '../../lib/services/accountMessages';
-  import { chatPeerOf, type PublicProfile } from '../../lib/services/social';
+  import { chatPeerOf, type PublicProfile, type UserCard } from '../../lib/services/social';
   import {
     accept,
     block,
+    blocks as fetchBlocks,
     decline,
     profile as fetchProfile,
     refresh,
     sendRequest,
+    unblock,
     unfriend,
   } from '../../lib/services/social';
   import { blockPrompt, unfriendPrompt, type ConfirmPrompt } from '../../lib/confirm/prompts';
@@ -35,6 +37,7 @@
   import { needsSocialConsent } from '../../lib/stores/social';
   import { toast } from '../../lib/stores/toasts';
   import { focusHandOff } from '../../lib/utils/focusHandOff';
+  import { focusableIn } from '../../lib/layers/focus';
   import { authState, isOffline, leaveGuest } from '../../lib/stores/user';
   import { msg } from '../../lib/i18n';
   import type { SocialKey } from '../../lib/i18n/catalog/ru/social';
@@ -49,12 +52,18 @@
   import UserStats from './UserStats.svelte';
 
   let { username }: { username?: string } = $props();
+  const uid = $props.id();
 
   let data = $state<PublicProfile | null>(null);
   let loading = $state(true);
   let refreshing = $state(false);
   let failure = $state('');
   let missing = $state(false);
+  // The player of a "not found" page whom the viewer's own block list has: the page offers to unblock.
+  let blockedByViewer = $state<UserCard | null>(null);
+  // The player whose unblock runs: another blocked player's page is not held by it.
+  let unblocking = $state('');
+  let unblockFailure = $state('');
   type Action = 'add' | 'cancel' | 'accept' | 'decline' | 'unfriend' | 'block';
   let busy = $state<Action | ''>('');
   let pending = $state<{ prompt: ConfirmPrompt; action: Action } | null>(null);
@@ -94,11 +103,12 @@
 
   const nameOf = (player: PublicProfile) => player.displayName || player.username;
 
-  function lateFailure(action: Action, about: PublicProfile, err: unknown): string {
-    const what = msg(FAILED_NAMED[action], { name: nameOf(about) });
+  function withReason(what: string, err: unknown): string {
     const why = err instanceof AccountError ? accountMessage(err.code, '') : '';
     return why ? msg('social.userActionFailedWhy', { what, why }) : what;
   }
+
+  const lateFailure = (action: Action, about: PublicProfile, err: unknown) => withReason(msg(FAILED_NAMED[action], { name: nameOf(about) }), err);
 
   // An answer is late once the page that asked is gone or shows another player.
   let destroyed = false;
@@ -156,6 +166,8 @@
       loading = true;
       if (!retry) failure = '';
       missing = false;
+      blockedByViewer = null;
+      unblockFailure = '';
     }
     try {
       const loaded = await fetchProfile(target);
@@ -170,8 +182,12 @@
     } catch (err) {
       if (target !== username) return;
       if (quiet) return err;
+      const notFound = err instanceof AccountError && err.code === 'user_not_found';
+      const blocked = notFound ? await findInBlocks(target) : null;
+      if (target !== username) return;
       data = null;
-      missing = err instanceof AccountError && err.code === 'user_not_found';
+      missing = notFound;
+      blockedByViewer = blocked;
       failure = accountErrorText(err, msg('social.userLoadFailed'));
     } finally {
       if (target === username) {
@@ -179,6 +195,45 @@
         refreshing = false;
       }
     }
+  }
+
+  // The server answers "not found" also for a block by either side: the viewer's own list tells one of
+  // the two. A list that cannot be read leaves the page as it would be without it.
+  async function findInBlocks(target: string): Promise<UserCard | null> {
+    const name = target.toLowerCase();
+    try {
+      return (await fetchBlocks()).find((card) => card.username.toLowerCase() === name) ?? null;
+    } catch (err) {
+      console.error('user page: blocked list', err);
+      return null;
+    }
+  }
+
+  async function unblockPlayer() {
+    const about = blockedByViewer;
+    const target = username ?? '';
+    if (!about || unblocking === about.id || $isOffline) return;
+    const gone = () => destroyed || target !== username;
+    const label = about.displayName || about.username;
+    const handOff = focusHandOff();
+    unblocking = about.id;
+    unblockFailure = '';
+    try {
+      await unblock(about.id);
+    } catch (err) {
+      if (gone()) toast(withReason(msg('social.userUnblockFailedNamed', { name: label }), err), 'danger');
+      else unblockFailure = accountErrorText(err, msg('social.unblockFailed'));
+      return;
+    } finally {
+      if (unblocking === about.id) unblocking = '';
+    }
+    if (gone()) {
+      toast(msg('social.userUnblockedNamed', { name: label }), 'success');
+      return;
+    }
+    toast(msg('social.userUnblocked'), 'success');
+    await load(target);
+    if (!gone()) void handOff(() => relationControl() ?? missingState ?? retryControl());
   }
 
   let retrying = $state(false);
@@ -280,6 +335,12 @@
     }
   }
 
+  // The load failure's Retry: where focus goes when what it was on went with the read.
+  const retryControl = () => {
+    const notice = document.getElementById(`${uid}-failure`);
+    return notice ? focusableIn(notice)[0] : undefined;
+  };
+
   // UserHeader marks the control that stands for the relation the page now shows.
   const relationControl = () => profileBox?.querySelector<HTMLElement>('[data-relation-control]');
 
@@ -365,22 +426,44 @@
   {:else if loading && !failure}
     <Spinner label={msg('social.loadingEllipsis')} />
   {:else if missing}
-    <!-- Takes the focus when a retry ends here: the heading of an empty state cannot. The server says
-         "not found" also for a player either of the two has blocked, and the page cannot tell which. -->
+    <!-- Takes the focus when a retry ends here: the heading of an empty state cannot. -->
     <div class="missing" tabindex="-1" bind:this={missingState}>
-      <EmptyState
-        level={2}
-        title={msg('social.userNotFoundTitle')}
-        description={username ? msg('social.userNotFoundHiddenDesc') : msg('social.userNotFoundDesc')}
-      >
-        {#snippet icon()}
-          <UserRound size="2.2rem" strokeWidth={1.6} />
-        {/snippet}
-      </EmptyState>
+      {#if blockedByViewer}
+        <EmptyState level={2} title={msg('social.userBlockedByYouTitle')} description={msg('social.userBlockedByYouDesc')}>
+          {#snippet icon()}
+            <Ban size="2.2rem" strokeWidth={1.6} />
+          {/snippet}
+          {#snippet actions()}
+            <Button
+              busy={unblocking !== '' && unblocking === blockedByViewer?.id}
+              disabled={$isOffline}
+              reason={$isOffline ? msg('social.userActionsNeedConnection') : ''}
+              onclick={unblockPlayer}
+            >
+              {msg('social.unblockButton')}
+            </Button>
+          {/snippet}
+        </EmptyState>
+        {#if unblockFailure}
+          <Notice tone="danger">{unblockFailure}</Notice>
+        {/if}
+      {:else}
+        <!-- Either of the two may have blocked the other: from the other side the page cannot tell. -->
+        <EmptyState
+          level={2}
+          title={msg('social.userNotFoundTitle')}
+          description={username ? msg('social.userNotFoundHiddenDesc') : msg('social.userNotFoundDesc')}
+        >
+          {#snippet icon()}
+            <UserRound size="2.2rem" strokeWidth={1.6} />
+          {/snippet}
+        </EmptyState>
+      {/if}
     </div>
   {:else if failure || retrying}
     <!-- A failure without a reason of its own is the one sentence, not a title and the same text. -->
     <Notice
+      id="{uid}-failure"
       tone="danger"
       title={failure !== loadFailedTitle ? loadFailedTitle : undefined}
       level={failure !== loadFailedTitle ? 2 : undefined}
@@ -442,6 +525,12 @@
 </Page>
 
 <style>
+  .missing {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
   .profile {
     display: flex;
     flex-direction: column;

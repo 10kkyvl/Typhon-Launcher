@@ -426,8 +426,10 @@ const SITES: Record<string, Site[]> = {
   ],
   // A page of the list failed, the first or a later one.
   'routes/user/UserCommonModal.svelte': [['danger', true]],
-  // The profile failed to load; a closed or a friends-only profile is a standing fact of the page.
+  // An unblock that just failed; the profile failed to load; a closed or a friends-only profile is a
+  // standing fact of the page.
   'routes/user/UserProfile.svelte': [
+    ['danger', true],
     ['danger', true],
     ['info', false],
     ['info', false],
