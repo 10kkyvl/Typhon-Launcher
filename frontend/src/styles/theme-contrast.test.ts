@@ -5,6 +5,7 @@ import diskMeterSource from '../lib/components/DiskMeter.svelte?raw';
 import { METER_GAP, METER_HAIRLINE, METER_PAD, METER_TONES } from '../lib/components/diskMeter';
 import heroSource from '../lib/components/HeroCarousel.svelte?raw';
 import noticeSource from '../lib/components/Notice.svelte?raw';
+import statusBadgeSource from '../lib/components/StatusBadge.svelte?raw';
 import textLinkSource from '../lib/components/TextLink.svelte?raw';
 import { cssColor, ruleBody, styleOf, topLevel } from '../lib/testing/css';
 import { goSources } from '../lib/testing/sources';
@@ -498,6 +499,21 @@ describe('built-in themes', () => {
     expect(hover?.fg).toBe(name(DANGER_HOVER.color));
     expect(hover?.backgrounds).toEqual([name(DANGER_HOVER.background)]);
     for (const c of [rest, hover]) expect(c?.min).toBe(4.5);
+  });
+
+  // One definition of the mix: the badge's CSS writes the very expression the panel asks the browser for.
+  it('the readability panel measures every kind StatusBadge.svelte draws: its label on its own fill', () => {
+    const name = (value: string) => /^var\((--[\w-]+)\)$/.exec(value)?.[1] ?? value;
+    const kinds = /kind\?:\s*([^;]+);/.exec(statusBadgeSource)?.[1].match(/'(\w+)'/g)?.map((k) => k.slice(1, -1)) ?? [];
+    expect(kinds).toEqual(['success', 'warning', 'danger', 'accent', 'neutral']);
+    const css = styleOf(statusBadgeSource, 'StatusBadge.svelte');
+    for (const kind of kinds) {
+      const rule = ruleBody(css, `.${kind}`);
+      const check = CONTRAST_CHECKS.find((c) => c.backgrounds.length === 1 && DERIVED_COLORS[c.backgrounds[0]] === rule.background);
+      expect(check, `${kind}: no panel row on ${rule.background}`).toBeDefined();
+      expect(check?.fg, kind).toBe(name(rule.color));
+      expect(check?.min, kind).toBe(4.5);
+    }
   });
 
   // High contrast keeps the accent itself an indicator (focus ring, toggles) on every level.

@@ -1,4 +1,6 @@
+import type { MessageKey } from '../i18n';
 import { luminance } from './accent';
+import { tokenLabelKey } from './tokens';
 
 export type RGBA = [number, number, number, number];
 
@@ -19,13 +21,32 @@ export const DANGER_LABEL = 'danger-button-label';
 export const ART_BLACK = 'art-black';
 export const ART_WHITE = 'art-white';
 
+// Each kind of status badge: the tone its fill is mixed from and the colour of its label
+// (StatusBadge.svelte draws `.<kind>` with exactly this fill; theme-contrast.test.ts holds the two equal).
+const BADGES = [
+  { kind: 'success', id: 'badgeSuccess', tone: '--success', label: '--success' },
+  { kind: 'warning', id: 'badgeWarning', tone: '--warning', label: '--warning' },
+  { kind: 'danger', id: 'badgeDanger', tone: '--danger', label: '--danger' },
+  { kind: 'accent', id: 'badgeAccent', tone: '--accent-bright', label: '--accent-text' },
+  { kind: 'neutral', id: 'badgeNeutral', tone: '--text', label: '--text-2' },
+] as const;
+
+const badgeFill = (kind: string) => `badge-${kind}-fill`;
+const BADGE_FILLS = new Set(BADGES.map((badge) => badgeFill(badge.kind)));
+
 // Colours a control draws that no single token holds, written exactly as the component writes them.
 // The browser computes them from the theme like a token (resolveColors).
 export const DERIVED_COLORS: Readonly<Record<string, string>> = {
   [DANGER_LABEL]: 'color-mix(in srgb, var(--danger) 80%, var(--text))',
   [ART_BLACK]: '#000000',
   [ART_WHITE]: '#ffffff',
+  ...Object.fromEntries(BADGES.map((badge) => [badgeFill(badge.kind), `color-mix(in srgb, var(${badge.tone}) 8%, var(--surface-2))`])),
 };
+
+/** The words for a surface a row can be hard to see on: a theme token's label, or the badge fill. */
+export function surfaceLabelKey(name: string): MessageKey {
+  return BADGE_FILLS.has(name) ? 'settings.themeContrast.badgeFill' : tokenLabelKey(name);
+}
 
 // Where a button can stand: the page, a card, a raised panel.
 const CONTROL_GROUNDS = ['--bg', '--surface', '--surface-2'];
@@ -48,6 +69,8 @@ export const CONTRAST_CHECKS: readonly ContrastCheck[] = [
   { id: 'warning', fg: '--warning', backgrounds: ['--bg', '--surface'], min: 3 },
   // Words standing on a game's art: one colour on the plate, whatever the picture is.
   { id: 'stagePlate', fg: '--text', backgrounds: ['--scrim-copy'], grounds: [ART_BLACK, ART_WHITE], min: 4.5 },
+  // A badge's word on its own tinted fill, wherever the badge stands.
+  ...BADGES.map((badge) => ({ id: badge.id, fg: badge.label, backgrounds: [badgeFill(badge.kind)], min: 4.5 })),
 ];
 
 export const CONTRAST_TOKENS: readonly string[] = [

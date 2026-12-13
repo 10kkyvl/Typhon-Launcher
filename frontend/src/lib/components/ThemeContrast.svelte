@@ -1,9 +1,8 @@
 <script lang="ts">
   import { CircleAlert, CircleCheck, CircleHelp } from '@lucide/svelte';
   import { locale, msg, type MessageKey } from '../i18n';
-  import { CONTRAST_TOKENS, contrastReport, formatRatio, measuredVars, type ContrastRow } from '../theme/contrastReport';
+  import { CONTRAST_TOKENS, contrastReport, formatRatio, measuredVars, surfaceLabelKey, type ContrastRow } from '../theme/contrastReport';
   import { resolveColors } from '../theme/resolveColors';
-  import { tokenLabelKey } from '../theme/tokens';
 
   let { vars }: { vars: Record<string, string> } = $props();
 
@@ -35,7 +34,7 @@
           <span class="label">{msg(labelKey(row.id))}</span>
           <span class="sub">
             {#if row.ok === false && row.against}
-              {msg('settings.themeContrast.lowOn', { surface: msg(tokenLabelKey(row.against)), min: formatRatio(row.min, $locale) })}
+              {msg('settings.themeContrast.lowOn', { surface: msg(surfaceLabelKey(row.against)), min: formatRatio(row.min, $locale) })}
             {:else if row.ok === null}
               {msg('settings.themeContrast.unknown')}
             {:else}

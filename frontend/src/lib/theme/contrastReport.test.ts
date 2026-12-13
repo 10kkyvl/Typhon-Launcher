@@ -11,9 +11,12 @@ import {
   contrastReport,
   formatRatio,
   measuredVars,
+  surfaceLabelKey,
   type RGBA,
 } from './contrastReport';
 import { tokenGroups } from './tokens';
+import { en } from '../i18n/catalog/en';
+import { ru } from '../i18n/catalog/ru';
 import panelSource from '../components/ThemeContrast.svelte?raw';
 
 type Fs = { readFileSync(path: URL, encoding: 'utf8'): string };
@@ -143,6 +146,46 @@ describe('contrastReport', () => {
       expect(row(page([51, 51, 51, 1], [221, 221, 221, 1], [8, 9, 10, 0.66]), 'stagePlate').ok).toBe(true);
       expect(row(page([51, 51, 51, 1], [221, 221, 221, 1], [51, 51, 51, 0.66]), 'stagePlate')).toMatchObject({ ok: false, against: '--scrim-copy' });
     });
+  });
+
+  // A status badge writes its label on a fill mixed from its tone and --surface-2 (StatusBadge.svelte;
+  // theme-contrast.test.ts holds the badge's CSS to these expressions). A player's own theme is
+  // measured only here.
+  describe('status badges', () => {
+    const badges = () => CONTRAST_CHECKS.filter((c) => c.id.startsWith('badge'));
+
+    it('measures each kind’s label on its own fill, by the expression the badge writes', () => {
+      expect(badges().map((c) => [c.id, c.fg, c.backgrounds, c.min])).toEqual([
+        ['badgeSuccess', '--success', ['badge-success-fill'], 4.5],
+        ['badgeWarning', '--warning', ['badge-warning-fill'], 4.5],
+        ['badgeDanger', '--danger', ['badge-danger-fill'], 4.5],
+        ['badgeAccent', '--accent-text', ['badge-accent-fill'], 4.5],
+        ['badgeNeutral', '--text-2', ['badge-neutral-fill'], 4.5],
+      ]);
+      expect(colorExpression('badge-success-fill')).toBe('color-mix(in srgb, var(--success) 8%, var(--surface-2))');
+      expect(colorExpression('badge-accent-fill')).toBe('color-mix(in srgb, var(--accent-bright) 8%, var(--surface-2))');
+      expect(colorExpression('badge-neutral-fill')).toBe('color-mix(in srgb, var(--text) 8%, var(--surface-2))');
+    });
+
+    it('warns when a label is unreadable on its fill, and names the fill', () => {
+      const dim: Record<string, RGBA> = { ...all(black), '--warning': [70, 60, 20, 1], 'badge-warning-fill': [30, 28, 20, 1] };
+      expect(row({ ...dim, '--warning': [240, 190, 90, 1] }, 'badgeWarning').ok).toBe(true);
+      expect(row(dim, 'badgeWarning')).toMatchObject({ ok: false, against: 'badge-warning-fill' });
+      expect(surfaceLabelKey('badge-warning-fill')).toBe('settings.themeContrast.badgeFill');
+      expect(surfaceLabelKey('--surface-2')).toBe('settings.themeToken.surface-2');
+    });
+  });
+
+  it('has words in ru and en for every row and every surface a row can name', () => {
+    const keys = [
+      ...CONTRAST_CHECKS.map((c) => `settings.themeContrast.${c.id}`),
+      ...CONTRAST_CHECKS.flatMap((c) => c.backgrounds.map(surfaceLabelKey)),
+    ];
+    expect(panelSource).toContain('surfaceLabelKey(row.against)');
+    for (const key of keys) {
+      expect(ru, key).toHaveProperty([key]);
+      expect(en, key).toHaveProperty([key]);
+    }
   });
 
   it('rounds the ratio down so a near miss never reads as a pass', () => {
