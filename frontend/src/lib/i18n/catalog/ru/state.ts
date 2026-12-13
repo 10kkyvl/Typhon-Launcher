@@ -102,6 +102,8 @@ export const state = {
   'state.updatesRollbackToast': 'Восстановлена предыдущая версия «{title}»',
   'state.updatesRepairIncomplete': 'Восстановление не завершено: {error}',
   'state.updatesRepairComplete': 'Файлы игры восстановлены',
+  'state.updatesRepairStopped': 'Восстановление остановлено, файлы игры остались прежними',
+  'state.updatesVerifyStopped': 'Проверка файлов остановлена',
 
   'state.accountErrorInvalidCredentials': 'Неверный email, имя пользователя или пароль',
   'state.accountErrorUsernameTaken': 'Это имя пользователя уже занято',

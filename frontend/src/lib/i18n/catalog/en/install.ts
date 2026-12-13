@@ -46,6 +46,8 @@ export const install: Record<InstallKey, Message> = {
     'The check compares files on disk against the release torrent or the saved manifest. The result applies to the current version and install folder.',
   'verify.verifyFiles': 'Verify files',
   'verify.repair': 'Repair',
+  'verify.stopVerify': 'Stop check',
+  'verify.stopRepair': 'Stop repair',
   'verify.gameRunningVerify': 'The game is running. Close it before verifying files.',
   'verify.gameRunningRepair': 'The game is running. Close it before repairing files.',
   'verify.stateReadFailed': 'Could not read the result of the last file check',

@@ -105,6 +105,8 @@ export const state: Record<StateKey, Message> = {
   'state.updatesRollbackToast': 'Restored previous version of "{title}"',
   'state.updatesRepairIncomplete': 'Repair incomplete: {error}',
   'state.updatesRepairComplete': 'Game files repaired',
+  'state.updatesRepairStopped': 'Repair stopped; the game files are as they were before it',
+  'state.updatesVerifyStopped': 'File check stopped',
 
   'state.accountErrorInvalidCredentials': 'Wrong email, username, or password',
   'state.accountErrorUsernameTaken': 'This username is already taken',
