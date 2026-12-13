@@ -4,6 +4,8 @@ import type { ComponentProps } from 'svelte';
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
+import type { CloudGameStatus, CloudStatus } from '../services/cloudsaves';
+import { cloudStatus } from '../stores/cloudsaves';
 import { resetHistory, route } from '../stores/router';
 import { renderDom } from '../testing/dom';
 import { description } from '../testing/hints';
@@ -164,5 +166,58 @@ describe('GameCard: marks and pictures the page passes in', () => {
     const { container } = renderDom(GameCard, { id: 'g1', title: 'Hades', cover: 'meta.png', coverFallback: 'own.png' });
     await fireEvent.error(container.querySelector('img') as HTMLImageElement);
     expect(container.querySelector('img')?.getAttribute('src')).toBe('own.png');
+  });
+});
+
+describe('GameCard: a save conflict', () => {
+  const conflictName = () => msg('ui.liveIslandSaveConflict');
+  const game = (gameId: string, state: CloudGameStatus['state']): CloudGameStatus => ({ gameId, state, code: '', message: '', at: '', syncedAt: '' });
+  const cloud = (...games: CloudGameStatus[]): CloudStatus => ({ enabled: true, signedIn: true, usedBytes: 0, quotaBytes: 0, maxBytes: 0, error: '', games });
+  const mark = () => screen.queryByRole('img', { name: conflictName() });
+
+  afterEach(() => cloudStatus.set(null));
+
+  it("marks a game in conflict with a picture named in words, which the title's control is described by", () => {
+    cloudStatus.set(cloud(game('g1', 'conflict')));
+    renderDom(GameCard, { id: 'g1', title: 'Hades' });
+
+    const shown = mark();
+    expect(shown).toBeTruthy();
+    expect(title().getAttribute('aria-describedby')?.split(' ')).toContain(shown?.id);
+  });
+
+  it('no mark while cloud saves are off or the player is not signed in to them', async () => {
+    cloudStatus.set({ ...cloud(game('g1', 'conflict')), enabled: false });
+    renderDom(GameCard, { id: 'g1', title: 'Hades' });
+    expect(mark()).toBeNull();
+
+    cloudStatus.set({ ...cloud(game('g1', 'conflict')), signedIn: false });
+    await Promise.resolve();
+    expect(mark()).toBeNull();
+
+    cloudStatus.set(cloud(game('g1', 'conflict')));
+    await vi.waitFor(() => expect(mark()).toBeTruthy());
+  });
+
+  it('the mark comes and goes with the conflict, and a game without one has none', async () => {
+    cloudStatus.set(cloud(game('g1', 'synced'), game('g2', 'conflict')));
+    renderDom(GameCard, { id: 'g1', title: 'Hades' });
+    expect(mark()).toBeNull();
+    expect(title().hasAttribute('aria-describedby')).toBe(false);
+
+    cloudStatus.set(cloud(game('g1', 'conflict')));
+    await vi.waitFor(() => expect(mark()).toBeTruthy());
+
+    cloudStatus.set(cloud(game('g1', 'synced')));
+    await vi.waitFor(() => expect(mark()).toBeNull());
+  });
+
+  it("a card drawn under another id (the catalog's) marks the library game it names, and none when it names none", async () => {
+    cloudStatus.set(cloud(game('lib-1', 'conflict'), game('cat-1', 'conflict')));
+    const { rerender } = renderDom(GameCard, { id: 'cat-1', title: 'Hades', libraryId: 'lib-1' });
+    expect(mark()).toBeTruthy();
+
+    await rerender({ id: 'cat-1', title: 'Hades', libraryId: '' });
+    expect(mark()).toBeNull();
   });
 });

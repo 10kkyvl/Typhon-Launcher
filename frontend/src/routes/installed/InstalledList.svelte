@@ -6,6 +6,8 @@
   import DropdownMenu from '../../lib/components/DropdownMenu.svelte';
   import GameLink from '../../lib/components/GameLink.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
+  import SaveConflictBadge from '../../lib/components/SaveConflictBadge.svelte';
+  import { conflictedGames } from '../../lib/stores/cloudsaves';
   import type { MenuItem } from '../../lib/components/menu';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
   import { setExecutable, type LibraryGame } from '../../lib/services/library';
@@ -197,13 +199,16 @@
             {#if isEmulated(game)}<ConsoleTag platform={emulationPlatform(game)} />{/if}
           </span>
           <span class="path">{game.installDir}</span>
-          {#if sizeLabel(game) || updateText || moving(game)}
+          {#if sizeLabel(game) || updateText || moving(game) || $conflictedGames.has(game.id)}
             <span class="size">
               {sizeLabel(game)}
               {#if moving(game)}
                 <span class="row-moving">
                   <StatusBadge kind="accent" label={msg('installed.moving')} plain />
                 </span>
+              {/if}
+              {#if $conflictedGames.has(game.id)}
+                <span class="row-conflict"><SaveConflictBadge gameId={game.id} plain /></span>
               {/if}
               {#if updateText}
                 <span class="row-update">
@@ -217,6 +222,7 @@
       <div class="status">
         <span class="status-label">{msg('games.lastPlayedLabel')}</span>
         <StatusBadge kind={statusKind(game, running, update?.kind)} label={statusLabel(game, running)} plain />
+        <SaveConflictBadge gameId={game.id} plain />
         {#if brokenNote(game)}
           <span class="compat">
             <StatusBadge kind="danger" label={msg('games.compatBrokenBadge')} hint={brokenNote(game)} plain />
@@ -351,6 +357,13 @@
     vertical-align: bottom;
   }
 
+  /* A save conflict, likewise. */
+  .row-conflict {
+    display: none;
+    margin-left: var(--space-2);
+    vertical-align: bottom;
+  }
+
   /* On a page of 116rem and less (the status column folds into the row): 1400 px and less at the default scale, by the page
      column (AppShell.svelte), so it follows the interface scale. */
   @container page (width <= 116rem) {
@@ -363,6 +376,10 @@
     }
 
     .row-moving {
+      display: inline-flex;
+    }
+
+    .row-conflict {
       display: inline-flex;
     }
   }

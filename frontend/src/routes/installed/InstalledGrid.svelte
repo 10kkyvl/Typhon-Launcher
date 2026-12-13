@@ -4,6 +4,7 @@
   import ConsoleTag from '../../lib/components/ConsoleTag.svelte';
   import GameLink from '../../lib/components/GameLink.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
+  import SaveConflictBadge from '../../lib/components/SaveConflictBadge.svelte';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
   import type { LibraryGame } from '../../lib/services/library';
   import { runningGames } from '../../lib/stores/library';
@@ -74,6 +75,7 @@
           {#if isEmulated(game)}<ConsoleTag platform={emulationPlatform(game)} />{/if}
           {sizeLabel(game)}
           {#if $missingImages.has(game.id)}<StatusBadge kind="danger" label={msg('emul.imageMissing')} plain />{/if}
+          <SaveConflictBadge gameId={game.id} plain wrap />
         </span>
       </div>
     </div>
@@ -194,8 +196,10 @@
     overflow: hidden;
   }
 
+  /* Wraps: a card is as narrow as 14.5rem times the least cover scale, and its badges are words. */
   .card-meta {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     font-size: var(--font-xs);

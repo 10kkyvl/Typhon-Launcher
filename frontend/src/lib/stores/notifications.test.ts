@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { get } from 'svelte/store';
+import { msg } from '../i18n';
+import type { CloudConflict, CloudGameStatus, CloudState, CloudStatus } from '../services/cloudsaves';
+import type { LibraryGame } from '../services/library';
+import type { Notification } from './notifications';
 
 vi.mock('@wailsio/runtime', () => ({
   Events: { On: vi.fn(() => vi.fn()) },
@@ -394,6 +398,122 @@ describe('раздачи отслеживаемых игр в списке ув�
     expect(get(notifications.notifications).find((n) => n.id === 'watch:a1')).toBeUndefined();
 
     watchAlerts.set([]);
+    expect(JSON.parse(storage.getItem(READ_KEY) as string)).toEqual([]);
+  });
+});
+
+describe('конфликты сохранений в списке уведомлений', () => {
+  const copies = (local: string, remote: string) => ({
+    localDigest: local,
+    localUpdatedAt: '2026-11-10T10:00:00Z',
+    localSize: 10,
+    remoteDigest: remote,
+    remoteUpdatedAt: '2026-11-11T10:00:00Z',
+    remoteSize: 20,
+    remoteDevice: 'DESK',
+  });
+  const game = (gameId: string, state: CloudState, conflict?: CloudConflict): CloudGameStatus => ({ gameId, state, code: '', message: '', at: '', syncedAt: '', conflict });
+  const cloud = (...games: CloudGameStatus[]): CloudStatus => ({ enabled: true, signedIn: true, usedBytes: 0, quotaBytes: 0, maxBytes: 0, error: '', games });
+  const conflicts = (list: Notification[]) => list.filter((n) => n.id.startsWith('cloud-conflict:'));
+
+  async function setup(storage = makeStorage(), libraryReady = true) {
+    const { notifications } = await load(storage);
+    const cloudsaves = await import('./cloudsaves');
+    const library = await import('./library');
+    library.libraryGames.set([{ id: 'g1', title: 'Hades' } as LibraryGame, { id: 'g2', title: 'Celeste' } as LibraryGame]);
+    if (libraryReady) library.libraryLoaded.set(true);
+    return { notifications, cloudsaves, library, storage };
+  }
+
+  it('каждый неулаженный конфликт — запись с названием игры, и она открывает диалог конфликта', async () => {
+    const { notifications, cloudsaves } = await setup();
+    cloudsaves.cloudStatus.set(cloud(game('g1', 'conflict', copies('a', 'b')), game('g2', 'synced')));
+
+    const [item, ...rest] = conflicts(get(notifications.notifications));
+    expect(rest).toEqual([]);
+    expect(item).toMatchObject({ id: 'cloud-conflict:g1:a:b', title: 'Hades', text: msg('ui.notifCloudConflict'), route: 'game', params: { id: 'g1' } });
+
+    item.onOpen?.();
+    expect(get(cloudsaves.cloudConflictTarget)).toEqual({ gameId: 'g1', title: 'Hades' });
+  });
+
+  it('прочитанный конфликт снова непрочитан, когда у игры новый конфликт с другими копиями', async () => {
+    const { notifications, cloudsaves } = await setup();
+    cloudsaves.cloudStatus.set(cloud(game('g1', 'conflict', copies('a', 'b'))));
+    notifications.markAllRead();
+    expect(conflicts(get(notifications.notifications))).toEqual([]);
+
+    cloudsaves.cloudStatus.set(cloud(game('g1', 'conflict', copies('a', 'b'))));
+    expect(conflicts(get(notifications.notifications))).toEqual([]);
+
+    cloudsaves.cloudStatus.set(cloud(game('g1', 'conflict', copies('c', 'b'))));
+    expect(conflicts(get(notifications.notifications)).map((n) => n.id)).toEqual(['cloud-conflict:g1:c:b']);
+  });
+
+  it('уходит, как только выбор применён, и когда игра вышла из конфликта', async () => {
+    const { notifications, cloudsaves } = await setup();
+    cloudsaves.cloudStatus.set(cloud(game('g1', 'conflict', copies('a', 'b')), game('g2', 'conflict', copies('c', 'd'))));
+    expect(conflicts(get(notifications.notifications)).map((n) => n.title)).toEqual(['Hades', 'Celeste']);
+
+    cloudsaves.openCloudConflict('g1');
+    const target = get(cloudsaves.cloudConflictTarget);
+    if (!target) throw new Error('the dialog did not open');
+    cloudsaves.finishCloudConflict(target);
+    expect(conflicts(get(notifications.notifications)).map((n) => n.title)).toEqual(['Celeste']);
+
+    cloudsaves.cloudStatus.set(cloud(game('g1', 'conflict', copies('a', 'b')), game('g2', 'synced')));
+    expect(conflicts(get(notifications.notifications))).toEqual([]);
+  });
+
+  it('пока облачные сохранения выключены или вход в облако не выполнен, конфликта в списке нет', async () => {
+    const { notifications, cloudsaves } = await setup();
+    cloudsaves.cloudStatus.set({ ...cloud(game('g1', 'conflict', copies('a', 'b'))), enabled: false });
+    expect(conflicts(get(notifications.notifications))).toEqual([]);
+
+    cloudsaves.cloudStatus.set({ ...cloud(game('g1', 'conflict', copies('a', 'b'))), signedIn: false });
+    expect(conflicts(get(notifications.notifications))).toEqual([]);
+
+    cloudsaves.cloudStatus.set(cloud(game('g1', 'conflict', copies('a', 'b'))));
+    expect(conflicts(get(notifications.notifications)).map((n) => n.title)).toEqual(['Hades']);
+  });
+
+  for (const [what, off] of [
+    ['облачные сохранения выключили и включили', { enabled: false }],
+    ['вышли из аккаунта и вошли снова', { signedIn: false }],
+  ] as const) {
+    it(`прочитанный конфликт остаётся прочитанным, когда ${what}`, async () => {
+      const { notifications, cloudsaves, storage } = await setup();
+      cloudsaves.cloudStatus.set(cloud(game('g1', 'conflict', copies('a', 'b'))));
+      notifications.markAllRead();
+
+      cloudsaves.cloudStatus.set({ ...cloud(game('g1', 'conflict', copies('a', 'b'))), ...off });
+      expect(JSON.parse(storage.getItem(READ_KEY) as string)).toContain('cloud-conflict:g1:a:b');
+      cloudsaves.cloudStatus.set(cloud(game('g1', 'conflict', copies('a', 'b'))));
+
+      expect(conflicts(get(notifications.notifications))).toEqual([]);
+    });
+  }
+
+  it('игры, которой нет в библиотеке, в списке нет: диалогу нечего открыть', async () => {
+    const { notifications, cloudsaves } = await setup();
+    cloudsaves.cloudStatus.set(cloud(game('g9', 'conflict', copies('a', 'b'))));
+
+    expect(conflicts(get(notifications.notifications))).toEqual([]);
+  });
+
+  it('прочитанный конфликт не вычищается, пока не загружены статус облака и библиотека', async () => {
+    const storage = makeStorage({ [READ_KEY]: JSON.stringify(['cloud-conflict:g1:a:b', 'source:gone']) });
+    const { notifications, cloudsaves, library } = await setup(storage, false);
+    expect(JSON.parse(storage.getItem(READ_KEY) as string)).toEqual(['cloud-conflict:g1:a:b']);
+
+    cloudsaves.cloudStatus.set(cloud());
+    expect(JSON.parse(storage.getItem(READ_KEY) as string)).toEqual(['cloud-conflict:g1:a:b']);
+
+    library.libraryLoaded.set(true);
+    cloudsaves.cloudStatus.set(cloud(game('g1', 'conflict', copies('a', 'b'))));
+    expect(conflicts(get(notifications.notifications))).toEqual([]);
+
+    cloudsaves.cloudStatus.set(cloud(game('g1', 'synced')));
     expect(JSON.parse(storage.getItem(READ_KEY) as string)).toEqual([]);
   });
 });

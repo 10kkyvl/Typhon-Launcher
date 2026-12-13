@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import type { CloudEvent, CloudStatus } from '../services/cloudsaves';
 import type { LibraryGame } from '../services/library';
+import type { CurrentUser } from '../services/account';
 
 vi.mock('../services/backend', () => ({ inWails: true }));
 vi.mock('./toasts', () => ({ toast: vi.fn() }));
@@ -48,6 +49,8 @@ async function init() {
   const store = await import('./cloudsaves');
   const library = await import('./library');
   const toasts = await import('./toasts');
+  // Events count only for a signed-in player (initCloudSaves).
+  (await import('./user')).currentUser.set({ id: 'a' } as CurrentUser);
   library.libraryGames.set([{ id: 'g1', title: 'Hades', uninstalled: false } as LibraryGame]);
   store.initCloudSaves();
   await Promise.resolve();

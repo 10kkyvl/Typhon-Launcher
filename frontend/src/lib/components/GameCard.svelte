@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { on } from 'svelte/events';
-  import { Heart, Play, Square, type LucideIcon } from '@lucide/svelte';
+  import { CloudAlert, Heart, Play, Square, type LucideIcon } from '@lucide/svelte';
   import { gameContextMenu } from '../stores/gameMenu';
   import type { MenuTriggerProps } from './menu';
   import { navigate } from '../stores/router';
@@ -19,6 +19,7 @@
   import { refuseWhile } from './refuse';
   import { ambientHover } from '../utils/ambientHover';
   import { gameScope } from '../stores/gameTone';
+  import { conflictedGames } from '../stores/cloudsaves';
 
   interface GameCardActionBase {
     id: string;
@@ -62,6 +63,7 @@
     onplay,
     ambient = false,
     titleFirst = false,
+    libraryId,
   }: {
     id: string;
     title: string;
@@ -91,6 +93,8 @@
      * still stands on screen: for a grid that enters a card on its title (the library's arrow keys).
      */
     titleFirst?: boolean;
+    /** The library game the card draws, when `id` is not it (a catalog card); '' for none. Its save conflict is marked. */
+    libraryId?: string;
   } = $props();
 
   const uid = $props.id();
@@ -122,7 +126,11 @@
       : '',
   );
 
-  const describedBy = $derived([compatLabel && `${uid}-compat`, favorite && `${uid}-fav`].filter(Boolean).join(' ') || undefined);
+  const conflicted = $derived($conflictedGames.has(libraryId ?? id));
+
+  const describedBy = $derived(
+    [compatLabel && `${uid}-compat`, conflicted && `${uid}-conflict`, favorite && `${uid}-fav`].filter(Boolean).join(' ') || undefined,
+  );
 
   // Ctrl+Enter (Cmd+Enter on a Mac) on any control of the card launches the game, as Play does; Enter
   // stays each control's own. Arrows across the grid are the page's.
@@ -182,8 +190,15 @@
     {#if compatLabel}
       <span class="compat" id="{uid}-compat"><StatusBadge kind={compatWorks ? 'success' : 'danger'} label={compatLabel} dot={false} /></span>
     {/if}
-    {#if favorite}
-      <span class="fav" id="{uid}-fav" role="img" aria-label={msg('library.row.favorite')}><Heart size="1.4rem" strokeWidth={2} fill="currentColor" /></span>
+    {#if conflicted || favorite}
+      <span class="marks">
+        {#if conflicted}
+          <span class="conflict" id="{uid}-conflict" role="img" aria-label={msg('ui.liveIslandSaveConflict')}><CloudAlert size="1.4rem" strokeWidth={2} /></span>
+        {/if}
+        {#if favorite}
+          <span class="fav" id="{uid}-fav" role="img" aria-label={msg('library.row.favorite')}><Heart size="1.4rem" strokeWidth={2} fill="currentColor" /></span>
+        {/if}
+      </span>
     {/if}
     {#if actions && actions.length > 0}
       <div class="quick">
@@ -442,10 +457,17 @@
     animation: pop-in var(--dur-slow) var(--ease-spring);
   }
 
-  .fav {
+  .marks {
     position: absolute;
     right: 0.6rem;
     bottom: 0.6rem;
+    display: flex;
+    gap: 0.4rem;
+    pointer-events: none;
+  }
+
+  .fav,
+  .conflict {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -454,7 +476,6 @@
     border-radius: var(--radius-round);
     background: var(--art-control);
     color: var(--art-text);
-    pointer-events: none;
   }
 
   .info {

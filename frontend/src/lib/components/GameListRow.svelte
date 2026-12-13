@@ -11,6 +11,7 @@
   import type { GameCardAction } from './GameCard.svelte';
   import type { MenuTriggerProps } from './menu';
   import { ambientHover } from '../utils/ambientHover';
+  import SaveConflictBadge from './SaveConflictBadge.svelte';
 
   /** One of the page's own actions on a row (Unwatch): busy while its request runs, as on a card. */
   export type GameListRowAction = Pick<GameCardAction, 'id' | 'label' | 'icon' | 'busy' | 'onclick'>;
@@ -100,6 +101,7 @@
     {#if favorite}
       <span class="fav" role="img" aria-label={msg('library.row.favorite')}><Heart size="1.4rem" strokeWidth={2} fill="currentColor" /></span>
     {/if}
+    <SaveConflictBadge gameId={id} />
     {@render marks?.()}
     {#if running}<StatusBadge kind="success" label={msg('games.runningLabel')} />{/if}
   </div>

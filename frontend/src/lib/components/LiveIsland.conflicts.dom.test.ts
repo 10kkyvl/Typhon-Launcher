@@ -7,6 +7,8 @@ import { msg } from '../i18n';
 import type { CloudGameStatus, CloudStatus } from '../services/cloudsaves';
 import { launchGame, playGameProfile, type LibraryGame } from '../services/library';
 import { askToResolveConflict, closeCloudConflict, cloudConflictTarget, cloudStatus, initCloudSaves, openCloudConflict } from '../stores/cloudsaves';
+import { currentUser } from '../stores/user';
+import type { CurrentUser } from '../services/account';
 import { libraryGames } from '../stores/library';
 import { liveIsland, liveIslandCurrent, liveIslandMessages, type LiveIslandMessage } from '../stores/liveIsland';
 import { resetHistory } from '../stores/router';
@@ -87,6 +89,8 @@ afterEach(() => {
   document.documentElement.classList.remove('no-anim');
   closeCloudConflict();
   cloudStatus.set(null);
+  currentUser.set(null);
+  backend.wails = false;
   libraryGames.set([]);
   toasts.set([]);
   liveIsland.clear();
@@ -136,6 +140,8 @@ describe('a save conflict in the island', () => {
     libraryGames.set([{ id: gameId, title: 'Hades' } as LibraryGame]);
     status.mockResolvedValue(cloud(synced(gameId)));
     vi.mocked(Events.On).mockClear();
+    // An event counts only for a signed-in player.
+    currentUser.set({ id: 'a', username: 'ann', displayName: 'Ann', email: '', avatarUrl: '', bio: '' } as CurrentUser);
     backend.wails = true;
     const stop = initCloudSaves();
     backend.wails = false;
@@ -151,6 +157,25 @@ describe('a save conflict in the island', () => {
     expect(get(liveIslandCurrent)).toMatchObject({ kind: 'conflict', detail: 'Hades' });
     expect(get(cloudConflictTarget)).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
+    stop();
+  });
+
+  it("goes with the account it belongs to, before the next account's status", async () => {
+    const user = (id: string) => ({ id, username: id, displayName: id, email: '', avatarUrl: '', bio: '' }) as CurrentUser;
+    currentUser.set(user('ann'));
+    status.mockResolvedValue(cloud(conflict('g1')));
+    backend.wails = true;
+    const stop = initCloudSaves();
+    await vi.waitFor(() => expect(get(cloudStatus)).not.toBeNull());
+    setup();
+    await vi.waitFor(() => expect(conflictMessages().map((m) => m.detail)).toEqual(['Hades']));
+    status.mockReturnValue(new Promise(() => {}));
+
+    currentUser.set(user('bob'));
+    await tick();
+
+    expect(conflictMessages()).toEqual([]);
+    expect(get(toasts)).toEqual([]);
     stop();
   });
 

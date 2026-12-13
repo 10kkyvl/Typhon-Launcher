@@ -1,11 +1,16 @@
 import { screen, within } from '@testing-library/svelte';
 import type { ComponentProps } from 'svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
+import type { CloudGameStatus, CloudStatus } from '../services/cloudsaves';
+import { cloudStatus } from '../stores/cloudsaves';
 import { renderDom } from '../testing/dom';
 import GameListRow from './GameListRow.svelte';
 
 type Props = ComponentProps<typeof GameListRow>;
+
+vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
+vi.mock('../services/backend', () => ({ inWails: false }));
 
 const MENU_LABEL = 'Actions for Hades';
 
@@ -124,5 +129,39 @@ describe('GameListRow: play, stop and a launch in flight', () => {
   it('shows a favourite mark the page switches on', () => {
     setup({ favorite: true });
     expect(within(row()).getByRole('img', { name: msg('library.row.favorite') })).toBeTruthy();
+  });
+});
+
+describe('GameListRow: a save conflict', () => {
+  const game = (gameId: string, state: CloudGameStatus['state']): CloudGameStatus => ({ gameId, state, code: '', message: '', at: '', syncedAt: '' });
+  const cloud = (...games: CloudGameStatus[]): CloudStatus => ({ enabled: true, signedIn: true, usedBytes: 0, quotaBytes: 0, maxBytes: 0, error: '', games });
+  const mark = () => within(row()).queryByText(msg('ui.liveIslandSaveConflict'));
+
+  afterEach(() => cloudStatus.set(null));
+
+  it('says in words that the game is in a save conflict, while it is', async () => {
+    cloudStatus.set(cloud(game('g1', 'conflict')));
+    setup();
+    expect(mark()).toBeTruthy();
+
+    cloudStatus.set(cloud(game('g1', 'synced')));
+    await vi.waitFor(() => expect(mark()).toBeNull());
+  });
+
+  it('no mark while cloud saves are off or the player is not signed in to them', () => {
+    cloudStatus.set({ ...cloud(game('g1', 'conflict')), enabled: false });
+    setup();
+    expect(mark()).toBeNull();
+    document.body.replaceChildren();
+
+    cloudStatus.set({ ...cloud(game('g1', 'conflict')), signedIn: false });
+    setup();
+    expect(mark()).toBeNull();
+  });
+
+  it("another game's conflict marks nothing", () => {
+    cloudStatus.set(cloud(game('g2', 'conflict')));
+    setup();
+    expect(mark()).toBeNull();
   });
 });

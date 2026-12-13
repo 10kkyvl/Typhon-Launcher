@@ -13,6 +13,7 @@ import {
 } from '../services/cloudsaves';
 import { libraryGames } from './library';
 import { toast } from './toasts';
+import { currentUser } from './user';
 
 export interface CloudConflictTarget {
   gameId: string;
@@ -52,12 +53,15 @@ function unsettle(keep: (gameId: string, mark: Settled) => boolean) {
 /**
  * The games in a save conflict the player has not settled, with the conflict's details when the status
  * has them. A conflict whose choice was applied leaves at once, before the status is loaded again.
+ * None while cloud saves are off or the player is not signed in to them: nothing could settle it then,
+ * though Go's status keeps the session's entries (as the sidebar's row, which says none either).
  */
 export const unsettledConflicts: Readable<ReadonlyMap<string, CloudConflict | undefined>> = derived(
   [cloudStatus, settled],
   ([status, marks]) => {
     const open = new Map<string, CloudConflict | undefined>();
-    for (const g of status?.games ?? []) {
+    if (!status?.enabled || !status.signedIn) return open;
+    for (const g of status.games) {
       if (g.state !== 'conflict') continue;
       const mark = marks.get(g.gameId);
       const copies = conflictCopies(g);
@@ -67,6 +71,23 @@ export const unsettledConflicts: Readable<ReadonlyMap<string, CloudConflict | un
     return open;
   },
 );
+
+/**
+ * The games of `unsettledConflicts`, as a set that is new only when the games change: a part drawn for
+ * every game of a list (a library card) that marks its own conflict is not woken by each status tick.
+ */
+export const conflictedGames: Readable<ReadonlySet<string>> = (() => {
+  let last: ReadonlySet<string> = new Set();
+  return derived(
+    unsettledConflicts,
+    (open, set) => {
+      if (open.size === last.size && [...open.keys()].every((gameId) => last.has(gameId))) return;
+      last = new Set(open.keys());
+      set(last);
+    },
+    last,
+  );
+})();
 
 // Counted registrations by game: parts of the game page that hold a game, or show its conflict.
 function registry() {
@@ -193,12 +214,30 @@ export async function allowConflictLaunch(target: CloudConflictTarget): Promise<
   show(null, true);
 }
 
+// The account the status belongs to: a load asked for under another one is dropped.
+let session = 0;
+// The last load whose answer was taken: an earlier one that answers later is older news.
+let landed = 0;
+
+// The account changed: what the one that left had (its status, its settled choices, its dialog) goes
+// before the next one's first status.
+function forget() {
+  session += 1;
+  cloudStatus.set(null);
+  settled.set(new Map());
+  closeCloudConflict();
+}
+
 /** Loads the status for a caller that reports a failure itself; rejects when it cannot be loaded. */
 export async function fetchCloudStatus(): Promise<void> {
   const started = ++loadsStarted;
+  const asked = session;
   loadsRunning.update((n) => n + 1);
   try {
-    cloudStatus.set(await loadCloudStatus());
+    const loaded = await loadCloudStatus();
+    if (asked !== session || started < landed) return;
+    landed = started;
+    cloudStatus.set(loaded);
     unsettle((_, mark) => mark.loads >= started);
   } finally {
     loadsRunning.update((n) => n - 1);
@@ -257,12 +296,32 @@ function applyEvent(event: CloudEvent) {
 
 // A conflict found in the background opens no dialog over the page: the live island or a toast says it
 // (liveIslandFeed.ts). The status is loaded again for the conflict's details, which the event lacks.
+//
+// The store starts before the session is known (App.svelte runs it before initAuth resolves): the first
+// player it hears of is the one Go's start already serves, so what landed and a launch waiting in the
+// dialog stay, and the status is read once more. Only a player who leaves takes the status with them.
 export function initCloudSaves() {
   if (!inWails) return () => {};
+  // undefined: no player known yet; '' signed out.
+  let account: string | undefined = get(currentUser)?.id;
+  const offAccount = currentUser.subscribe((user) => {
+    const next = user?.id ?? '';
+    if (next === (account ?? '')) return;
+    const left = account;
+    account = next;
+    if (left) forget();
+    void refreshCloudStatus();
+  });
   void refreshCloudStatus();
-  return onCloudEvent((event) => {
+  const offEvents = onCloudEvent((event) => {
+    // Heard after a sign-out, it is about the account that left.
+    if (account === '') return;
     applyEvent(event);
     if (event.status !== 'conflict' || !event.gameId) return;
     void refreshCloudStatus();
   });
+  return () => {
+    offAccount();
+    offEvents();
+  };
 }

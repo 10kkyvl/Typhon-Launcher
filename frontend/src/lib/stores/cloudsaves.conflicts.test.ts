@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import type { CloudConflict, CloudEvent, CloudGameStatus, CloudStatus } from '../services/cloudsaves';
 import type { LibraryGame } from '../services/library';
+import type { CurrentUser } from '../services/account';
 
 vi.mock('../services/backend', () => ({ inWails: true }));
 vi.mock('./toasts', () => ({ toast: vi.fn() }));
@@ -23,6 +24,8 @@ vi.mock('../services/library', () => ({
   getGames: vi.fn(async () => []),
   getRunningGames: vi.fn(async () => []),
 }));
+
+const account = (id: string) => ({ id, username: id, displayName: id }) as CurrentUser;
 
 const copies = (local: string, remote: string): CloudConflict => ({
   localDigest: local,
@@ -54,6 +57,8 @@ async function init(first: CloudStatus) {
   load = async () => first;
   const store = await import('./cloudsaves');
   const library = await import('./library');
+  const user = await import('./user');
+  user.currentUser.set(account('a'));
   library.libraryGames.set([{ id: 'g1', title: 'Hades' } as LibraryGame, { id: 'g2', title: 'Celeste' } as LibraryGame]);
   store.initCloudSaves();
   await Promise.resolve();
@@ -160,6 +165,242 @@ describe('the conflicts the player has not settled', () => {
     await loading;
 
     expect(get(store.cloudStatusLoading)).toBe(false);
+  });
+});
+
+// A card or a row draws one game and marks its conflict: what it reads changes only when the games do.
+// A conflict can be settled only with cloud saves on and the player signed in: Go keeps the session's
+// entries past both (internal/cloudsaves Status), and the sidebar already says none then.
+describe('a conflict while cloud saves cannot settle it', () => {
+  it('is not listed while cloud saves are off', async () => {
+    const store = await init({ ...status(inConflict(copies('a', 'b'))), enabled: false });
+
+    expect([...get(store.unsettledConflicts).keys()]).toEqual([]);
+    expect([...get(store.conflictedGames)]).toEqual([]);
+  });
+
+  it('is not listed while the player is not signed in to the cloud', async () => {
+    const store = await init({ ...status(inConflict(copies('a', 'b'))), signedIn: false });
+
+    expect([...get(store.unsettledConflicts).keys()]).toEqual([]);
+    expect([...get(store.conflictedGames)]).toEqual([]);
+  });
+
+  it('comes back when cloud saves are on again and the status still lists it', async () => {
+    const store = await init({ ...status(inConflict(copies('a', 'b'))), enabled: false });
+    load = async () => status(inConflict(copies('a', 'b')));
+    await store.refreshCloudStatus();
+
+    expect([...get(store.conflictedGames)]).toEqual(['g1']);
+  });
+});
+
+// One account's cloud status never reaches the next: cleared on the change, before the new first read.
+describe('the cloud status across a change of account', () => {
+  const event = (gameId: string, state: CloudGameStatus['state']): CloudEvent => ({ gameId, status: state, code: '', message: '', usedBytes: 0, quotaBytes: 0 });
+
+  it("shows nothing of the account that left before the next one's first status, and drops a load asked for before", async () => {
+    const store = await init(status(inConflict(copies('a', 'b'))));
+    const user = await import('./user');
+    expect([...get(store.conflictedGames)]).toEqual(['g1']);
+    const late = deferred<CloudStatus>();
+    load = () => late.promise;
+    const asked = store.refreshCloudStatus();
+    const next = deferred<CloudStatus>();
+    load = () => next.promise;
+
+    user.currentUser.set(account('b'));
+
+    expect(get(store.cloudStatus)).toBeNull();
+    expect([...get(store.conflictedGames)]).toEqual([]);
+    late.resolve(status(inConflict(copies('a', 'b'))));
+    await asked;
+    expect(get(store.cloudStatus)).toBeNull();
+
+    next.resolve(status(inConflict(copies('c', 'd'), 'g2')));
+    await vi.waitFor(() => expect([...get(store.conflictedGames)]).toEqual(['g2']));
+  });
+
+  it('closes the dialog of the account that left', async () => {
+    const store = await init(status(inConflict(copies('a', 'b'))));
+    const user = await import('./user');
+    store.openCloudConflict('g1');
+    expect(get(store.cloudConflictTarget)?.gameId).toBe('g1');
+
+    user.currentUser.set(account('b'));
+
+    expect(get(store.cloudConflictTarget)).toBeNull();
+  });
+
+  it('a profile change of the same account keeps the status', async () => {
+    const store = await init(status(inConflict(copies('a', 'b'))));
+    const user = await import('./user');
+
+    user.currentUser.set({ ...account('a'), displayName: 'A2' } as CurrentUser);
+
+    expect([...get(store.conflictedGames)]).toEqual(['g1']);
+  });
+
+  it('drops an event heard while signed out', async () => {
+    const store = await init(status(synced('g1')));
+    const user = await import('./user');
+    load = async () => ({ ...status(), signedIn: false });
+    user.currentUser.set(null);
+    await vi.waitFor(() => expect(get(store.cloudStatus)?.signedIn).toBe(false));
+    const { loadCloudStatus } = await import('../services/cloudsaves');
+    const reads = vi.mocked(loadCloudStatus).mock.calls.length;
+
+    emit(event('g1', 'conflict'));
+
+    expect(get(store.cloudStatus)?.games).toEqual([]);
+    expect(vi.mocked(loadCloudStatus).mock.calls.length).toBe(reads);
+  });
+
+  it('a sign-out answers a launch waiting in the dialog "given up"', async () => {
+    const store = await init(status(inConflict(copies('a', 'b'))));
+    const user = await import('./user');
+    const answer = store.askToResolveConflict('g1');
+
+    user.currentUser.set(null);
+
+    await expect(answer).resolves.toBe(false);
+    expect(get(store.cloudConflictTarget)).toBeNull();
+  });
+
+  it('signing out and back in as the same player reads the status each time', async () => {
+    const store = await init(status(inConflict(copies('a', 'b'))));
+    const user = await import('./user');
+    const { loadCloudStatus } = await import('../services/cloudsaves');
+    const reads = vi.mocked(loadCloudStatus).mock.calls.length;
+    load = async () => ({ ...status(), signedIn: false });
+
+    user.currentUser.set(null);
+    await vi.waitFor(() => expect(get(store.cloudStatus)?.signedIn).toBe(false));
+    load = async () => status(inConflict(copies('a', 'b')));
+    user.currentUser.set(account('a'));
+
+    await vi.waitFor(() => expect([...get(store.conflictedGames)]).toEqual(['g1']));
+    expect(vi.mocked(loadCloudStatus).mock.calls.length).toBe(reads + 2);
+  });
+});
+
+// The real start: the store starts before the session is known (App.svelte runs initCloudSaves before
+// initAuth resolves), and the first player it hears of is no change of account.
+describe('the cloud status at startup, before the player is known', () => {
+  const event = (gameId: string, state: CloudGameStatus['state']): CloudEvent => ({ gameId, status: state, code: '', message: '', usedBytes: 0, quotaBytes: 0 });
+
+  async function boot() {
+    vi.resetModules();
+    const store = await import('./cloudsaves');
+    const library = await import('./library');
+    const user = await import('./user');
+    const { loadCloudStatus } = await import('../services/cloudsaves');
+    library.libraryGames.set([{ id: 'g1', title: 'Hades' } as LibraryGame, { id: 'g2', title: 'Celeste' } as LibraryGame]);
+    store.initCloudSaves();
+    const reads = () => vi.mocked(loadCloudStatus).mock.calls.length;
+    return { store, user, reads };
+  }
+
+  it('keeps the status that landed when the player becomes known, and reads it once more', async () => {
+    load = async () => status(inConflict(copies('a', 'b')));
+    const { store, user, reads } = await boot();
+    await vi.waitFor(() => expect([...get(store.conflictedGames)]).toEqual(['g1']));
+    const landed = get(store.cloudStatus);
+    const next = deferred<CloudStatus>();
+    load = () => next.promise;
+
+    user.currentUser.set(account('a'));
+
+    expect(get(store.cloudStatus)).toBe(landed);
+    expect([...get(store.conflictedGames)]).toEqual(['g1']);
+    expect(reads()).toBe(2);
+    next.resolve(status(inConflict(copies('a', 'b')), inConflict(copies('c', 'd'), 'g2')));
+    await vi.waitFor(() => expect([...get(store.conflictedGames)]).toEqual(['g1', 'g2']));
+    expect(reads()).toBe(2);
+  });
+
+  it('an earlier read that answers after the newer one does not overwrite it', async () => {
+    const first = deferred<CloudStatus>();
+    load = () => first.promise;
+    const { store, user } = await boot();
+    const second = deferred<CloudStatus>();
+    load = () => second.promise;
+    user.currentUser.set(account('a'));
+
+    second.resolve(status(inConflict(copies('c', 'd'), 'g2')));
+    await vi.waitFor(() => expect([...get(store.conflictedGames)]).toEqual(['g2']));
+    first.resolve({ ...status(), signedIn: false });
+    await first.promise;
+    await Promise.resolve();
+
+    expect([...get(store.conflictedGames)]).toEqual(['g2']);
+  });
+
+  it('a launch waiting in the dialog while the session is checked keeps waiting once the player is known', async () => {
+    load = async () => status(inConflict(copies('a', 'b')));
+    const { store, user } = await boot();
+    await vi.waitFor(() => expect(get(store.cloudStatus)).not.toBeNull());
+    let answered: boolean | undefined;
+    const answer = store.askToResolveConflict('g1');
+    void answer?.then((value) => (answered = value));
+
+    user.currentUser.set(account('a'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(get(store.cloudConflictTarget)).toEqual({ gameId: 'g1', title: 'Hades' });
+    expect(answered).toBeUndefined();
+  });
+
+  it('an event heard before the player is known counts', async () => {
+    load = async () => status(synced('g1'));
+    const { store, reads } = await boot();
+    await vi.waitFor(() => expect(get(store.cloudStatus)).not.toBeNull());
+    load = async () => status(inConflict(copies('a', 'b')));
+
+    emit(event('g1', 'conflict'));
+
+    expect(get(store.cloudStatus)?.games.find((g) => g.gameId === 'g1')?.state).toBe('conflict');
+    await vi.waitFor(() => expect(get(store.unsettledConflicts).get('g1')).toEqual(copies('a', 'b')));
+    expect(reads()).toBe(2);
+  });
+
+  it('a player who stays a guest is read once', async () => {
+    load = async () => ({ ...status(), signedIn: false });
+    const { store, user, reads } = await boot();
+    await vi.waitFor(() => expect(get(store.cloudStatus)).not.toBeNull());
+
+    user.currentUser.set(null);
+    await Promise.resolve();
+
+    expect(reads()).toBe(1);
+  });
+});
+
+describe('the games a card marks as in conflict', () => {
+  const event = (gameId: string, state: CloudGameStatus['state']): CloudEvent => ({ gameId, status: state, code: '', message: '', usedBytes: 0, quotaBytes: 0 });
+
+  it('gives a new set only when the games in conflict change, not on every status tick', async () => {
+    const store = await init(status(inConflict(copies('a', 'b')), synced('g2')));
+    const seen: string[][] = [];
+    const off = store.conflictedGames.subscribe((games) => seen.push([...games].sort()));
+    expect(seen).toEqual([['g1']]);
+
+    emit(event('g2', 'pending'));
+    emit(event('g2', 'synced'));
+    emit({ ...event('', 'synced'), usedBytes: 5, quotaBytes: 10 });
+    load = async () => status(inConflict(copies('a', 'b')), synced('g2'));
+    await store.refreshCloudStatus();
+    expect(seen).toEqual([['g1']]);
+
+    load = async () => status(inConflict(copies('a', 'b')), inConflict(copies('c', 'd'), 'g2'));
+    emit(event('g2', 'conflict'));
+    await vi.waitFor(() => expect(get(store.unsettledConflicts).get('g2')).toEqual(copies('c', 'd')));
+    expect(seen).toEqual([['g1'], ['g1', 'g2']]);
+
+    await resolveInDialog(store, 'g1', status(synced('g1'), inConflict(copies('c', 'd'), 'g2')));
+    expect(seen).toEqual([['g1'], ['g1', 'g2'], ['g2']]);
+    off();
   });
 });
 

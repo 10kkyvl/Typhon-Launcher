@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as geometry from '../../lib/testing/shellGeometry';
 import { en } from '../../lib/i18n/catalog/en';
 import { ru, type MessageKey } from '../../lib/i18n/catalog/ru';
-import { DENSITIES, DENSITY_FACTORS, type Density } from '../../lib/stores/ui';
+import { COVER_SCALE, DENSITIES, DENSITY_FACTORS, type Density } from '../../lib/stores/ui';
 
 /**
  * The Installed screen in a window from 960 px up to the old 1100 px floor, which it holds with the
@@ -152,6 +152,39 @@ describe('the Installed screen from 960 px up to the old 1100 px floor', () => {
       expect(declared(body(list, '.path'), 'overflow-wrap')).toBe('anywhere');
       expect(body(list, '.path')).not.toMatch(/nowrap|text-overflow|overflow:\s*hidden/);
       expect(read('routes/installed/InstalledList.svelte')).toMatch(/<span class="title"><GameLink id=\{game\.id\} name=\{game\.title\} truncate \/><\/span>/);
+    });
+  });
+
+  // "Save conflict" as a plain badge (SaveConflictBadge): its dot, the gap and its words, estimated as above.
+  describe('the save conflict badge', () => {
+    const badge = style(read('lib/components/StatusBadge.svelte'));
+    const plain = body(badge, '.badge.plain');
+    const fontXs = len(declared(tokens, '--font-xs'));
+    const dotAndGap = len(declared(body(badge, '.plain .dot'), 'width')) + len(declared(plain, 'gap'));
+    const words = (keys: MessageKey[]) => keys.flatMap((key) => [ru[key], en[key]] as string[]);
+    const whole = dotAndGap + letters('ui.liveIslandSaveConflict') * LETTER * fontXs;
+    const longestWord = dotAndGap + Math.max(...words(['ui.liveIslandSaveConflict']).flatMap((text) => text.split(/\s+/)).map((w) => w.length)) * LETTER * fontXs;
+
+    it('fits the status column of a wide row', () => {
+      const track = tracks(declared(body(list, '.row'), 'grid-template-columns'))[1];
+      expect(whole, `${whole.toFixed(1)}rem in ${track}`).toBeLessThanOrEqual(len(track));
+    });
+
+    for (const px of WINDOWS) {
+      it(`goes to the size line, inside the title and the path's least room, at ${px} px`, () => {
+        const narrow = under(list, 'page (width <= 116rem)');
+        expect(declared(body(narrow, '.row-conflict'), 'display')).toBe('inline-flex');
+        const margin = len(declared(body(list, '.row-conflict'), 'margin-left'));
+        expect(whole + margin).toBeLessThanOrEqual(28);
+      });
+    }
+
+    it('wraps between its words in a grid card at the least cover size, on a line that wraps', () => {
+      expect(read('routes/installed/InstalledGrid.svelte')).toMatch(/<SaveConflictBadge gameId=\{game\.id\} plain wrap \/>/);
+      expect(declared(body(grid, '.card-meta'), 'flex-wrap')).toBe('wrap');
+      const step = len(declared(body(under(grid, 'page (width <= 116rem)'), '.grid'), '--card-step'));
+      const least = step * Math.min(...Object.values(COVER_SCALE));
+      expect(longestWord, `${longestWord.toFixed(1)}rem in a ${least.toFixed(1)}rem card`).toBeLessThanOrEqual(least);
     });
   });
 

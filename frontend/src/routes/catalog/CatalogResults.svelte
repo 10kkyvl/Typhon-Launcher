@@ -4,6 +4,7 @@
   import Artwork from '../../lib/components/Artwork.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import GameCard, { type GameCardAction } from '../../lib/components/GameCard.svelte';
+  import SaveConflictBadge from '../../lib/components/SaveConflictBadge.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import Spinner from '../../lib/components/Spinner.svelte';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
@@ -153,6 +154,7 @@
       <div class="cell">
         <GameCard
           id={game.id}
+          libraryId={libId ?? ''}
           title={shown.title}
           cover={game.coverUrl || $gameArt[game.id]?.cover || ''}
           installed={isInstalled}
@@ -180,6 +182,7 @@
         </div>
         <span class="list-title">{shown.title}</span>
         <span class="list-meta">{listMeta(shown)}</span>
+        <SaveConflictBadge gameId={libraryByGame.get(game.id) ?? ''} />
         {#if installedByGame.has(game.id)}
           <span class="list-meta right">{@render installedStatus()}</span>
         {/if}
