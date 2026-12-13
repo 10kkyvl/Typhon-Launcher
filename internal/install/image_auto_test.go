@@ -232,6 +232,38 @@ func TestSecondDownloadOfAnInstalledImageIsAVisibleRefusal(t *testing.T) {
 	}
 }
 
+// The folder an image install proposes is free when it is proposed and taken
+// when the install is about to use it: nobody is there to choose another, so
+// the refusal has to reach the list of installs with the code the page reads.
+func TestImageWhoseFolderGotTakenIsAVisibleRefusal(t *testing.T) {
+	r := newRig(t)
+	calls := 0
+	r.s.checkDest = func(p string) (destStatus, error) {
+		calls++
+		if calls > 1 && filepath.Base(p) == "Console Game" {
+			return destNotEmpty, nil
+		}
+		return destMissing, nil
+	}
+
+	r.s.HandleDownloadCompleted(r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin()))
+
+	items := r.s.List()
+	if len(items) != 1 {
+		t.Fatalf("records = %+v after %d folder checks, want the one refusal", items, calls)
+	}
+	item := items[0]
+	if item.Status != StatusFailed || !strings.Contains(item.Error, "install.dest_not_empty") {
+		t.Fatalf("record = %+v after %d folder checks", item, calls)
+	}
+	if !strings.HasPrefix(item.Error, "typhon:install.dest_not_empty") {
+		t.Fatalf("the page reads the code at the start of %q", item.Error)
+	}
+	if !r.current("d1").ImageAttempted {
+		t.Fatal("the refusal would repeat at every start")
+	}
+}
+
 func TestStartTakesTheConsoleFromTheDownload(t *testing.T) {
 	t.Run("nothing named", func(t *testing.T) {
 		r := newImageRig(t)
