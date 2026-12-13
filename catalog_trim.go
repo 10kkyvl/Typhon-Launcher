@@ -1,0 +1,101 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+
+	"typhon/internal/catalog"
+	"typhon/internal/handoffgate"
+)
+
+var errCatalogTrimSkipped = errors.New("catalog not compacted this start")
+
+// catalogReferences is one service's list of the catalog ids it needs a record
+// of. An error means the service has not read its state, so its list is not
+// the player's.
+type catalogReferences struct {
+	owner string
+	list  func() ([]string, error)
+}
+
+// readList is the list of a service whose state is read in its constructor:
+// once it exists, the list is the player's.
+func readList(list func() []string) func() ([]string, error) {
+	return func() ([]string, error) { return list(), nil }
+}
+
+type compactFunc func(context.Context, []string) (catalog.CompactResult, error)
+
+// trimCatalog compacts the catalog against every list or not at all. A record
+// trimmed because one list was not read can be gone for good: a provisional
+// record is not re-fetched, and a new one gets another id.
+func trimCatalog(ctx context.Context, compact compactFunc, lists []catalogReferences) error {
+	var refs []string
+	var unread []error
+	for _, l := range lists {
+		ids, err := l.list()
+		if err != nil {
+			unread = append(unread, fmt.Errorf("%s: %w", l.owner, err))
+			continue
+		}
+		refs = append(refs, ids...)
+	}
+	if len(unread) > 0 {
+		return fmt.Errorf("%w: %w", errCatalogTrimSkipped, errors.Join(unread...))
+	}
+	_, err := compact(ctx, refs)
+	return err
+}
+
+// catalogTrim runs trimCatalog once per start, in the background, after every
+// service has read its state. Wails starts the services before the window; in
+// a seamless update the downloads and installs read their lists only after the
+// old launcher is gone, and the trim waits for that as well.
+type catalogTrim struct {
+	compact compactFunc
+	lists   []catalogReferences
+	ctx     context.Context
+	cancel  context.CancelFunc
+	once    sync.Once
+	done    chan struct{}
+}
+
+func newCatalogTrim(parent context.Context, compact compactFunc, lists []catalogReferences) *catalogTrim {
+	ctx, cancel := context.WithCancel(parent)
+	return &catalogTrim{compact: compact, lists: lists, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+}
+
+func (t *catalogTrim) Start() {
+	t.once.Do(func() {
+		go func() {
+			defer close(t.done)
+			if !handoffgate.Wait(t.ctx) {
+				return
+			}
+			if err := handoffgate.Settled(t.ctx); err != nil {
+				return
+			}
+			err := trimCatalog(t.ctx, t.compact, t.lists)
+			switch {
+			case errors.Is(err, errCatalogTrimSkipped):
+				slog.Warn("catalog not compacted: a reference list is not read", "error", err)
+			case errors.Is(err, context.Canceled):
+				slog.Info("catalog compaction stopped by shutdown")
+			case err != nil:
+				// Compaction only trims the catalog; on failure the file on disk is untouched and still valid.
+				slog.Error("compact catalog", "error", err)
+			}
+		}()
+	})
+}
+
+// Stop cancels a trim that has not begun and waits for one that has: a running
+// compaction holds the catalog until its file is written.
+func (t *catalogTrim) Stop() {
+	t.cancel()
+	t.once.Do(func() { close(t.done) })
+	<-t.done
+}

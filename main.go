@@ -510,17 +510,15 @@ func main() {
 	if err != nil {
 		fatal("start watchlist service", err)
 	}
-	refs := sourcesService.ReferencedGameIDs()
-	refs = append(refs, libraryService.ReferencedCatalogIDs()...)
-	refs = append(refs, watchlistService.ReferencedGameIDs()...)
-	downloadRefs, downloadsErr := downloadManager.ReferencedGameIDs()
-	installRefs, installsErr := installService.ReferencedGameIDs()
-	if err := errors.Join(downloadsErr, installsErr); err != nil {
-		slog.Warn("catalog not compacted: a reference list is not read", "error", err)
-	} else if _, err := catalogService.Compact(context.Background(), append(append(refs, downloadRefs...), installRefs...)); err != nil {
-		// Compaction only trims the catalog; on failure the file on disk is untouched and still valid.
-		slog.Error("compact catalog", "err", err)
-	}
+	// Downloads and installs read their lists in ServiceStartup: the trim
+	// waits for every service to start (catalogTrim.Start, below).
+	catalogTrimmer := newCatalogTrim(context.Background(), catalogService.Compact, []catalogReferences{
+		{owner: "sources", list: readList(sourcesService.ReferencedGameIDs)},
+		{owner: "library", list: readList(libraryService.ReferencedCatalogIDs)},
+		{owner: "watch list", list: readList(watchlistService.ReferencedGameIDs)},
+		{owner: "downloads", list: downloadManager.ReferencedGameIDs},
+		{owner: "installs", list: installService.ReferencedGameIDs},
+	})
 	provider := metadataProvider(accountService)
 	if remote, ok := provider.(catalog.RemoteCatalog); ok {
 		catalogService.SetRemoteCatalog(remote)
@@ -1214,6 +1212,8 @@ func main() {
 		fatal("start discord remote control", err)
 	}
 	wails.OnShutdown(stopRemoteControl)
+	wails.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { catalogTrimmer.Start() })
+	wails.OnShutdown(func() { waitBounded("catalog trim", shutdownWaitLimit, catalogTrimmer.Stop) })
 
 	// A locked-down registry or a refused tray icon must not keep the launcher
 	// from starting: the toggle in settings goes through SaveSettingsPatch, which

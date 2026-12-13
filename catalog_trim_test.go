@@ -1,0 +1,176 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"typhon/internal/catalog"
+	"typhon/internal/handoffgate"
+)
+
+// trimRig is a catalog of records saved from server pages and never given
+// metadata: what Compact drops unless a list names it.
+func trimRig(t *testing.T, ids ...string) (*catalog.Service, string) {
+	t.Helper()
+	dir := t.TempDir()
+	s, err := catalog.NewServiceAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if _, err := s.AddGame(catalog.Game{ID: id, ServerID: id, Title: "Game " + id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s, filepath.Join(dir, "catalog.json")
+}
+
+func listOf(ids ...string) func() ([]string, error) {
+	return func() ([]string, error) { return ids, nil }
+}
+
+func wantRecords(t *testing.T, s *catalog.Service, kept []string, dropped []string) {
+	t.Helper()
+	for _, id := range kept {
+		if _, ok := s.LocalIDByServerID(id); !ok {
+			t.Errorf("record %s was trimmed", id)
+		}
+	}
+	for _, id := range dropped {
+		if _, ok := s.LocalIDByServerID(id); ok {
+			t.Errorf("record %s was kept", id)
+		}
+	}
+}
+
+func everyList(downloads func() ([]string, error)) []catalogReferences {
+	return []catalogReferences{
+		{owner: "sources", list: listOf("released")},
+		{owner: "library", list: listOf("console-link")},
+		{owner: "watch list", list: listOf("watched")},
+		{owner: "downloads", list: downloads},
+		{owner: "installs", list: listOf("installing")},
+	}
+}
+
+func TestTrimKeepsTheRecordOfEveryList(t *testing.T) {
+	s, _ := trimRig(t, "released", "console-link", "watched", "downloading", "installing", "orphan")
+
+	if err := trimCatalog(t.Context(), s.Compact, everyList(listOf("downloading"))); err != nil {
+		t.Fatal(err)
+	}
+
+	wantRecords(t, s, []string{"released", "console-link", "watched", "downloading", "installing"}, []string{"orphan"})
+}
+
+func TestUnreadListLeavesTheCatalogAlone(t *testing.T) {
+	s, path := trimRig(t, "released", "downloading", "orphan")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errUnread := errors.New("downloads list not read")
+	called := false
+	compact := func(ctx context.Context, refs []string) (catalog.CompactResult, error) {
+		called = true
+		return s.Compact(ctx, refs)
+	}
+
+	err = trimCatalog(t.Context(), compact, everyList(func() ([]string, error) { return nil, errUnread }))
+
+	if !errors.Is(err, errCatalogTrimSkipped) || !errors.Is(err, errUnread) {
+		t.Fatalf("trimCatalog = %v, want a skip that names the unread list", err)
+	}
+	if called {
+		t.Fatal("the catalog was compacted against an incomplete list")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("the catalog file changed")
+	}
+	if _, err := os.Stat(path + ".before-compact"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a backup was written: %v", err)
+	}
+	wantRecords(t, s, []string{"released", "downloading", "orphan"}, nil)
+}
+
+// In a seamless update the downloads read their list only after the old
+// launcher is gone, while the window is already up.
+func TestTrimWaitsForTheHeldBackStartups(t *testing.T) {
+	handoffgate.Arm()
+	t.Cleanup(handoffgate.Open)
+	s, _ := trimRig(t, "downloading", "orphan")
+	var loaded, readEarly atomic.Bool
+	if err := handoffgate.Startup(t.Context(), "catalog-trim-test-downloads", func() error {
+		loaded.Store(true)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	downloads := func() ([]string, error) {
+		if !loaded.Load() {
+			readEarly.Store(true)
+			return nil, errors.New("downloads list not read")
+		}
+		return []string{"downloading"}, nil
+	}
+	compacted := make(chan struct{})
+	compact := func(ctx context.Context, refs []string) (catalog.CompactResult, error) {
+		defer close(compacted)
+		return s.Compact(ctx, refs)
+	}
+	trim := newCatalogTrim(t.Context(), compact, []catalogReferences{{owner: "downloads", list: downloads}})
+
+	trim.Start()
+	handoffgate.Open()
+	select {
+	case <-compacted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the trim did not run once the startups settled")
+	}
+	trim.Stop()
+
+	if readEarly.Load() {
+		t.Fatal("the trim read the downloads before their startup ran")
+	}
+	wantRecords(t, s, []string{"downloading"}, []string{"orphan"})
+}
+
+func TestStoppedTrimDoesNotRun(t *testing.T) {
+	handoffgate.Arm()
+	t.Cleanup(handoffgate.Open)
+	s, path := trimRig(t, "orphan")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trim := newCatalogTrim(t.Context(), s.Compact, []catalogReferences{{owner: "sources", list: listOf()}})
+
+	trim.Start()
+	trim.Stop()
+	trim.Start()
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("a trim stopped by shutdown changed the catalog")
+	}
+}
+
+func TestStopWithoutStartReturns(t *testing.T) {
+	s, _ := trimRig(t)
+	trim := newCatalogTrim(t.Context(), s.Compact, nil)
+	trim.Stop()
+	trim.Stop()
+}
