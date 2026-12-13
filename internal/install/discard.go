@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"typhon/internal/platform"
+	"typhon/internal/uierr"
 )
 
 var (
@@ -262,7 +263,23 @@ func (s *Service) prepareDestination(dest, name string) error {
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: выберите подпапку, например %s", errDestNotEmpty, suggested)
+	return destNotEmptyAt(suggested)
+}
+
+// suggestedFolder is the folder the player is offered instead of a busy one.
+// It is the whole detail of install.dest_not_empty, so the frontend reads it
+// as a path; the words around it are the frontend's.
+type suggestedFolder string
+
+func (f suggestedFolder) Error() string { return string(f) }
+
+func (suggestedFolder) Is(target error) bool { return target == errDestNotEmpty }
+
+func destNotEmptyAt(suggested string) error {
+	if suggested == "" {
+		return errDestNotEmpty
+	}
+	return uierr.Wrap("install.dest_not_empty", suggestedFolder(suggested))
 }
 
 func (s *Service) destinationAdvice(info *SpaceInfo, dest, name string) error {

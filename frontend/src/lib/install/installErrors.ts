@@ -1,4 +1,5 @@
 import { errorCode, msg } from '../i18n';
+import { errorDetail } from '../i18n/errors';
 import type { MessageKey } from '../i18n';
 
 export const REASONS: Record<string, MessageKey> = {
@@ -188,15 +189,17 @@ export const REASONS: Record<string, MessageKey> = {
   'library.removing': 'library.removing',
 };
 
-function suggestedPath(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err ?? '');
-  return /например\s+(.+)$/s.exec(raw)?.[1]?.trim() ?? '';
+// The detail of install.dest_not_empty is the folder Go suggests instead, shown and never used as a
+// path. Only an absolute one is taken: a record saved by an older launcher holds a sentence there.
+function suggestedFolder(err: unknown): string {
+  const detail = errorDetail(err);
+  return /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(detail) ? detail : '';
 }
 
 export function installErrorText(err: unknown, fallback: string = msg('errInstall.fallback')): string {
   const code = errorCode(err);
   if (code === 'install.dest_not_empty') {
-    const path = suggestedPath(err);
+    const path = suggestedFolder(err);
     if (path) return msg('errInstall.installDestNotEmptyAt', { path });
   }
   const key = REASONS[code];

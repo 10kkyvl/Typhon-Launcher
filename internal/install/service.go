@@ -62,7 +62,7 @@ var (
 	errNoDestination    = uierr.New("install.no_destination", "укажите папку установки")
 	errDownloadDeleting = uierr.New("install.download_deleting", "данные этой загрузки сейчас удаляются")
 	errPartialReserved  = uierr.New("install.partial_reserved", "временную папку этой установки сейчас удаляют")
-	errDestNotEmpty     = uierr.New("install.dest_not_empty", "папка установки уже существует и не пуста")
+	errDestNotEmpty     = uierr.New("install.dest_not_empty", "") // the only detail it takes is a suggested folder: destNotEmptyAt
 	errDestUnreadable   = uierr.New("install.dest_unreadable", "не удалось проверить папку установки")
 	errDestNotFolder    = uierr.New("install.dest_not_folder", "по этому пути лежит файл, а не папка")
 	errDestInsideGame   = uierr.New("install.dest_inside_game", "папка внутри другой установленной игры")

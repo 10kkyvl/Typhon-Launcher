@@ -4,12 +4,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
 	"typhon/internal/library"
+	"typhon/internal/uierr"
 )
 
 func (r *rig) putItem(item *Installation) {
@@ -80,18 +81,20 @@ func TestStartOnAFolderNamedAfterTheGameSuggestsANeighbour(t *testing.T) {
 	}
 }
 
-var frontendHint = regexp.MustCompile(`(?s)например\s+(.+)$`)
+// The frontend reads everything after the code as the suggested folder
+// (installErrors.ts), so the detail is the bare path and nothing else.
+const destNotEmptyText = "typhon:install.dest_not_empty: "
 
 func hintOf(t *testing.T, err error) string {
 	t.Helper()
-	m := frontendHint.FindStringSubmatch(err.Error())
-	if m == nil {
-		t.Fatalf("error %q has no hint the frontend can parse", err)
+	hint, ok := strings.CutPrefix(err.Error(), destNotEmptyText)
+	if !ok || hint == "" {
+		t.Fatalf("error %q does not carry the suggested folder as its detail", err)
 	}
-	return m[1]
+	return hint
 }
 
-func TestDestNotEmptyHintKeepsTheFormatTheFrontendParses(t *testing.T) {
+func TestDestNotEmptySaysOnlyTheSuggestedFolder(t *testing.T) {
 	r := newRig(t)
 	r.s.freeSpace = freeOf(1 << 30)
 	zipDownload(t, r)
@@ -99,11 +102,47 @@ func TestDestNotEmptyHintKeepsTheFormatTheFrontendParses(t *testing.T) {
 	mkFile(t, filepath.Join(games, "Other", "o.exe"), 8)
 
 	_, err := r.s.Start("d1", StartOptions{Destination: games})
-	if errCode(err) != "install.dest_not_empty" {
-		t.Fatalf("Start error = %v, want install.dest_not_empty", err)
+	if want := destNotEmptyText + filepath.Join(games, "Game"); err == nil || err.Error() != want {
+		t.Fatalf("Start error = %v, want exactly %q", err, want)
 	}
-	if got, want := hintOf(t, err), filepath.Join(games, "Game"); got != want {
-		t.Fatalf("hint = %q, want %q", got, want)
+	if !errors.Is(err, errDestNotEmpty) || uierr.Code(err) != "install.dest_not_empty" {
+		t.Fatalf("Start error = %v, want errDestNotEmpty with its code", err)
+	}
+}
+
+func TestDestNotEmptyCarriesAnyPathAsIs(t *testing.T) {
+	for _, path := range []string{
+		"/Games/Doom: Eternal",
+		"/Games/Doom 2",
+		"/Игры/Дум",
+		"/Games/Doom/",
+		`E:\Games\Doom\`,
+		`C:\`,
+		`\\server\share\Games\Doom (2)`,
+	} {
+		t.Run(path, func(t *testing.T) {
+			err := destNotEmptyAt(path)
+			if got, want := err.Error(), destNotEmptyText+path; got != want {
+				t.Fatalf("error = %q, want %q", got, want)
+			}
+			if !errors.Is(err, errDestNotEmpty) || uierr.Code(err) != "install.dest_not_empty" {
+				t.Fatalf("error = %v, want errDestNotEmpty with its code", err)
+			}
+		})
+	}
+}
+
+func TestDestNotEmptyWithoutASuggestionHasNoDetail(t *testing.T) {
+	for name, err := range map[string]error{"no suggestion": destNotEmptyAt(""), "plain": errDestNotEmpty} {
+		t.Run(name, func(t *testing.T) {
+			detail, ok := strings.CutPrefix(err.Error(), "typhon:install.dest_not_empty:")
+			if !ok || strings.TrimSpace(detail) != "" {
+				t.Fatalf("error = %q, want the code and no detail", err)
+			}
+			if !errors.Is(err, errDestNotEmpty) {
+				t.Fatalf("error = %v, want errDestNotEmpty", err)
+			}
+		})
 	}
 }
 
