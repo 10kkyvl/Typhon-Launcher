@@ -46,6 +46,7 @@ const sidebar = read('lib/components/Sidebar.svelte');
 const status = read('lib/components/SidebarStatus.svelte');
 const logoMark = read('lib/components/LogoMark.svelte');
 const betaBadge = read('lib/components/BetaBadge.svelte');
+const chip = read('lib/components/Chip.svelte');
 
 const vars: Record<string, string> = {};
 for (const name of ['--space-1', '--space-2', '--space-3', '--space-6', '--space-8', '--island-gap']) vars[name] = declared(tokens, name);
@@ -155,7 +156,8 @@ describe('the sidebar in a short window', () => {
   const foot = (items: number) => bottomMargin + items * item + (items - 1) * bottomGap;
 
   const mark = len(declared(body(logoMark, '.mark'), 'height'));
-  const badge = len(declared(body(betaBadge, '.badge'), 'line-height'));
+  // The beta badge is the kit's compact chip: as tall as the compact height, a fixed token.
+  const badge = rem(declared(body(chip, '.chip.compact'), 'height'), { ...vars, '--chip-compact-h': declared(shell, '--chip-compact-h') });
   const railLogo = body(rail, '.logo');
   // The rail's brand at its tallest (the beta badge under the mark) and at its least.
   const railBrand = (beta: boolean) =>
@@ -172,6 +174,11 @@ describe('the sidebar in a short window', () => {
   const list = () => body(short(), 'nav');
   // A window the step applies to, at its tallest (749 px at the default scale).
   const edgeHeight = SHORT_EDGE * 10 - 1;
+
+  it('measures the beta badge the rail draws: the compact chip, as tall as the badge was (1.8rem)', () => {
+    expect(betaBadge).toMatch(/<Chip\b[^>]*\ssize="compact"/);
+    expect(badge).toBe(1.8);
+  });
 
   it('steps by the window’s height in rem, under the old floor (750 px at the default scale): at 750 px and more nothing changes', () => {
     expect(shortEdge, shortBlock?.query).not.toBeNull();

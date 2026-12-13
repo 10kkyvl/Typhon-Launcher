@@ -39,4 +39,12 @@ describe('Chip props', () => {
     const disabled: Props = { href: 'https://example.com', disabled: true };
     expect([link, pressed, removable, disabled]).toHaveLength(4);
   });
+
+  it('a chip comes in the default size or compact, and in the accent', () => {
+    const compact: Props = { size: 'compact', variant: 'accent', onclick: () => {} };
+    const regular: Props = { size: 'regular', onclick: () => {} };
+    // @ts-expect-error: no other size
+    const large: Props = { size: 'lg', onclick: () => {} };
+    expect([compact, regular, large]).toHaveLength(3);
+  });
 });

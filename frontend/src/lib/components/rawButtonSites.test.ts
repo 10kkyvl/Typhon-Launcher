@@ -25,7 +25,6 @@ type Kind =
   | 'account chip' // the top bar's account: avatar, name and status as one trigger
   | 'drag handle' // grabbed to move a block
   | 'copies itself' // a value that copies its own text when pressed
-  | 'badge trigger' // a badge that opens a menu; Chip has no size small enough for the sidebar rail
   | 'panel trigger' // a summary line that opens a popover panel about what it shows (the activity widget's head)
   | 'disclosure'; // the live island's message: the pill that opens into its card, the card's head that closes it
 
@@ -43,7 +42,6 @@ const ALLOWED: Record<string, Record<string, Kind>> = {
   'lib/components/AchievementsCard.svelte': { tile: 'tile' },
   'lib/components/ActivityWidget.svelte': { head: 'panel trigger', row: 'row' },
   'lib/components/BarChart.svelte': { col: 'radio tile' },
-  'lib/components/BetaBadge.svelte': { badge: 'badge trigger' },
   'lib/components/ChatAttachments.svelte': { tile: 'thumbnail' },
   'lib/components/ChatConversations.svelte': { conversation: 'row' },
   'lib/components/ChatPanel.svelte': { 'toast-open': 'row' },

@@ -83,6 +83,10 @@
   --chip-remove-w: 2.4rem;
   --chip-remove-icon: 1.2rem;
   --chip-mark: 1.4rem; /* a mark after a chip's text (the external-link sign) */
+  /* A compact chip: a mark in a narrow place (the beta badge under the logo in the sidebar rail). */
+  --chip-compact-h: 1.8rem;
+  --chip-compact-pad: 0.6rem;
+  --chip-compact-font: 1rem;
   --spinner-sm: 1.4rem;
   --spinner-md: 2rem;
   --spinner-lg: 3.2rem;

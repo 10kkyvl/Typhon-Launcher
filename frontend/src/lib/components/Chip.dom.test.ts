@@ -7,6 +7,7 @@ import { description } from '../testing/hints';
 import ChipHarness from '../testing/ChipHarness.svelte';
 import Chip from './Chip.svelte';
 import chipSource from './Chip.svelte?raw';
+import buttonSource from './Button.svelte?raw';
 
 let app: HTMLDivElement;
 
@@ -264,5 +265,36 @@ describe('Chip busy remove button look', () => {
   it('keeps each busy comment with the rule it describes', () => {
     const raw = /<style>([\s\S]*)<\/style>/.exec(chipSource)?.[1] ?? '';
     expect(raw).toMatch(/\/\* Busy is not unavailable[^*]*\*\/\s*button\.chip\[aria-busy='true'\] \{/);
+  });
+});
+
+// A mark in a narrow place (the sidebar rail's beta badge): smaller than every other chip, from fixed
+// tokens, and drawn in the accent when it must stand out. Other chips keep their size.
+describe('Chip compact', () => {
+  const label = createRawSnippet(() => ({ render: () => '<span>Beta</span>' }));
+  const css = styleOf(chipSource, 'Chip.svelte');
+  const buttonCss = styleOf(buttonSource, 'Button.svelte');
+
+  it('a compact chip takes the compact geometry; a chip given no size keeps the default', () => {
+    render(Chip, { target: app, props: { size: 'compact', variant: 'accent', 'aria-label': 'Beta', onclick: vi.fn(), children: label } });
+    render(Chip, { target: app, props: { 'aria-label': 'Installed', onclick: vi.fn(), children: label } });
+    const compact = screen.getByRole('button', { name: 'Beta' });
+    const plain = screen.getByRole('button', { name: 'Installed' });
+
+    expect([...compact.classList]).toEqual(expect.arrayContaining(['chip', 'compact', 'accent']));
+    expect(plain.classList.contains('compact')).toBe(false);
+    expect(ruleBody(css, '.chip.compact')).toMatchObject({
+      height: 'var(--chip-compact-h)',
+      padding: '0 var(--chip-compact-pad)',
+      'font-size': 'var(--chip-compact-font)',
+    });
+    expect(css.indexOf('.chip.compact {')).toBeGreaterThan(css.indexOf('.chip {'));
+  });
+
+  it('the accent chip is filled and written as the primary button is, and hovers as it does', () => {
+    const primary = ruleBody(buttonCss, '.primary');
+    expect(ruleBody(css, '.accent')).toEqual({ background: primary.background, color: primary.color });
+    const NOT = ":not(:disabled, [aria-disabled='true'])";
+    expect(ruleBody(css, `button.accent:hover${NOT}`)).toEqual({ background: ruleBody(buttonCss, `.primary:hover${NOT}`).background });
   });
 });

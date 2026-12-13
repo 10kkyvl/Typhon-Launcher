@@ -49,6 +49,7 @@
   let {
     selected,
     variant = 'outline',
+    size = 'regular',
     type = 'button',
     hint,
     href,
@@ -70,7 +71,10 @@
      * trigger props say whether the menu is open.
      */
     selected?: boolean;
-    variant?: 'filled' | 'outline' | 'quiet';
+    /** `accent`: filled in the accent at rest, as the primary button is, for a mark that must stand out (the beta badge). */
+    variant?: 'filled' | 'outline' | 'quiet' | 'accent';
+    /** `compact`: smaller than every other chip, for a mark in a narrow place (the sidebar rail). */
+    size?: 'regular' | 'compact';
     /** What pressing the chip does, when its text does not say it: shown as a tooltip, its description. */
     hint?: string;
     /** Out of reach (native disabled); with `reason` it stays reachable and says why, as Button does. */
@@ -102,6 +106,7 @@
   const unavailable = $derived(blocked ? 'true' : rest['aria-disabled']);
   const tip = $derived(refused ? reason : hint);
   const removable = $derived(onremove !== undefined && removeLabel !== undefined);
+  const compact = $derived(size === 'compact');
   // The attributes a link takes from what a button would: handlers and aria-* read the same.
   const linkRest = $derived(rest as HTMLAnchorAttributes);
 </script>
@@ -114,9 +119,9 @@
 
 {#snippet chip()}
   {#if href !== undefined}
-    <a {...linkRest} class="chip {variant}" {href} {target} {rel} {onclick}>{@render content()}</a>
+    <a {...linkRest} class="chip {variant}" class:compact {href} {target} {rel} {onclick}>{@render content()}</a>
   {:else if removable}
-    <span class="chip removable {variant}" class:selected>
+    <span class="chip removable {variant}" class:compact class:selected>
       <span class="text">{@render children?.()}</span>
       <Tooltip text={refused ? (reason ?? '') : (removeLabel ?? '')} describe={refused}>
         <button
@@ -139,6 +144,7 @@
       {...rest}
       {type}
       class="chip {variant}"
+      class:compact
       class:selected
       aria-pressed={toggle ? selected : undefined}
       aria-disabled={unavailable}
@@ -176,6 +182,14 @@
       border-color var(--dur) var(--ease),
       color var(--dur) var(--ease),
       transform var(--dur-fast) var(--ease);
+  }
+
+  .chip.compact {
+    height: var(--chip-compact-h);
+    padding: 0 var(--chip-compact-pad);
+    font-size: var(--chip-compact-font);
+    font-weight: 700;
+    letter-spacing: 0.05em;
   }
 
   button.chip:active:not(:disabled, [aria-disabled='true']) {
@@ -239,6 +253,15 @@
     color: var(--text);
   }
 
+  .accent {
+    background: var(--accent);
+    color: var(--accent-on, var(--accent-on-default));
+  }
+
+  button.accent:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--accent-hover);
+  }
+
   button.chip:is(:disabled, [aria-disabled='true']) {
     opacity: 0.45;
     cursor: default;
@@ -287,6 +310,10 @@
   a.quiet:hover {
     background: var(--hover-strong);
     color: var(--text);
+  }
+
+  a.accent:hover {
+    background: var(--accent-hover);
   }
 
   .end {

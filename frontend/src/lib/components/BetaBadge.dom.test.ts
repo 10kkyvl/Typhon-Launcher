@@ -3,10 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import { toasts } from '../stores/toasts';
 import { renderDom } from '../testing/dom';
-import { ruleBody, styleOf } from '../testing/css';
 import BetaBadge from './BetaBadge.svelte';
 import badgeSource from './BetaBadge.svelte?raw';
-import buttonSource from './Button.svelte?raw';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
 vi.mock('../services/backend', () => ({ inWails: false }));
@@ -43,11 +41,13 @@ describe('BetaBadge in a DOM', () => {
 });
 
 describe('BetaBadge look', () => {
-  // The badge is filled in the accent as the primary button is: its text takes the same colour, the
-  // theme's or the shell's default, not a literal of its own.
-  it('writes on the accent in the colour the primary button uses', () => {
-    const primary = ruleBody(styleOf(buttonSource, 'Button.svelte'), '.primary').color;
-    expect(primary).toMatch(/^var\(/);
-    expect(ruleBody(styleOf(badgeSource, 'BetaBadge.svelte'), '.badge').color).toBe(primary);
+  // The badge is the kit's compact chip in the accent: its fill and label are the primary button's
+  // (Chip.dom.test.ts), not a look of its own.
+  it('is drawn by Chip, compact and in the accent, with no button or style of its own', async () => {
+    const view = renderDom(BetaBadge);
+    const badge = await view.findByRole('button', { name: msg('ui.betaBadgeTitle', { version: '1.5.0-beta.2' }) });
+
+    expect([...badge.classList]).toEqual(expect.arrayContaining(['chip', 'compact', 'accent']));
+    expect(badgeSource).not.toMatch(/<button\b|<style\b/);
   });
 });
