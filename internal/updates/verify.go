@@ -529,9 +529,9 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 			s.stopRepair(ctx, game, before, started, "", previous)
 			return
 		}
-		s.undoSwapAndClear(game.ID, game.InstallDir, previous)
+		undo := s.undoSwapAndClear(game.ID, game.InstallDir, previous)
 		s.recordRepairFailure(game.CanonicalGameID, started, err)
-		s.failRepair(game.ID, err)
+		s.failRepair(game.ID, undone(err, undo))
 		return
 	}
 
@@ -553,9 +553,9 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 				s.failRepair(game.ID, err)
 				return
 			}
-			s.undoSwapAndClear(game.ID, game.InstallDir, previous)
+			undo := s.undoSwapAndClear(game.ID, game.InstallDir, previous)
 			s.recordRepairFailure(game.CanonicalGameID, started, terminalCause(ctx, errDownloadFailed))
-			s.failRepair(game.ID, errDownloadFailed)
+			s.failRepair(game.ID, undone(errDownloadFailed, undo))
 			return
 		}
 		s.emitVerify(game.ID, eventRepairUpdated, func(v *VerifyState) {
@@ -596,10 +596,10 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 				s.failRepair(game.ID, err)
 				return
 			}
-			s.undoSwapAndClear(game.ID, game.InstallDir, previous)
+			undo := s.undoSwapAndClear(game.ID, game.InstallDir, previous)
 			cause := errors.New(current.Error)
 			s.recordRepairFailure(game.CanonicalGameID, started, terminalCause(ctx, cause))
-			s.failRepair(game.ID, cause)
+			s.failRepair(game.ID, undone(cause, undo))
 			return
 		}
 	}
@@ -661,7 +661,11 @@ func (s *Service) putBackRepair(gameID, installDir, taskID, previous string) err
 			return fmt.Errorf("stop the repair download: %w", err)
 		}
 	}
-	if !exists(previous) {
+	kept, err := present(previous)
+	if err != nil {
+		return fmt.Errorf("look at the copy set aside: %w", err)
+	}
+	if !kept {
 		return fmt.Errorf("the copy set aside is missing: %s", previous)
 	}
 	if err := restoreDirectories(installDir, previous); err != nil {

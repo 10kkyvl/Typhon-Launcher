@@ -612,13 +612,11 @@ func (s *Service) applyFullRelease(ctx context.Context, plan UpdatePlan) error {
 
 	executable, err := resolveExecutable(ctx, game.InstallDir, relativeExecutable(game.InstallDir, game.Executable), item.Executable, staging)
 	if err != nil {
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return err
+		return undone(err, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 	if executable == "" {
 		slog.Error("no launch target after update", "game", plan.GameID)
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return errNoLaunchTarget
+		return undone(errNoLaunchTarget, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 
 	// carryOverExtras failing leaves .previous and the journal alone on
@@ -665,27 +663,23 @@ func (s *Service) applyTorrentReuse(ctx context.Context, plan UpdatePlan) error 
 
 	task, err := s.downloadRelease(ctx, plan, plan.TargetReleaseID, game.InstallDir, true, plan.ReuseFlat)
 	if err != nil {
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return err
+		return undone(err, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 	s.setStep(plan.GameID, StepDownload, "Загрузка изменившихся данных")
 	if err := s.waitDownload(ctx, plan.GameID, task.ID); err != nil {
 		if stopErr := s.stopRepairDownload(task.ID); stopErr != nil {
 			return errors.Join(err, stopErr)
 		}
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return err
+		return undone(err, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 
 	s.setStep(plan.GameID, StepVerify, "Проверка установки")
 	executable, err := resolveExecutable(ctx, game.InstallDir, relativeExecutable(game.InstallDir, game.Executable), "", "")
 	if err != nil {
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return err
+		return undone(err, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 	if executable == "" {
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return errNoLaunchTarget
+		return undone(errNoLaunchTarget, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 
 	if err := s.registerVersion(ctx, game, plan, executable, game.InstallDir); err != nil {
@@ -777,8 +771,12 @@ func (s *Service) releaseBackupSlot(gameID, path string) error {
 
 // undoSwapAndClear rolls a swap or in-place write back to previous and only
 // then clears the journal, so a crash between the two still leaves the
-// journal for ServiceStartup to finish.
-func (s *Service) undoSwapAndClear(gameID, installDir, previous string) {
+// journal for ServiceStartup to finish. A restore that fails is returned as
+// errSwapFailed with its cause; the caller joins it to the failure it was
+// undoing (undone). A clear that fails after a good restore is only logged:
+// the files are back, and the next start clears the journal it finds with the
+// copy already gone.
+func (s *Service) undoSwapAndClear(gameID, installDir, previous string) error {
 	s.mu.Lock()
 	entry := s.journals[gameID]
 	var journal SwapJournal
@@ -790,12 +788,23 @@ func (s *Service) undoSwapAndClear(gameID, installDir, previous string) {
 	s.mu.Unlock()
 	if err := restoreSwapFiles(journal); err != nil {
 		slog.Error("restore previous version", "game", gameID, "error", err)
-		return
+		return fmt.Errorf("%w: put the previous files back: %w", errSwapFailed, err)
 	}
 
 	if err := s.clearJournal(gameID); err != nil {
 		slog.Error("clear swap journal", "game", gameID, "error", err)
 	}
+	return nil
+}
+
+// undone is the failure cause with the failure of its undo, the undo first:
+// the player reads that the files were not put back, and both stay reachable
+// through errors.Is.
+func undone(cause, undo error) error {
+	if undo == nil {
+		return cause
+	}
+	return errors.Join(undo, cause)
 }
 
 func checkBackupFreeSpace(path string, needed int64) error {
@@ -1231,15 +1240,34 @@ func (s *Service) swapDirectories(gameID, current, staging, previous, version st
 // Presence of retained distinguishes the old .previous from the current
 // version renamed aside by this transaction.
 func restoreSwapFiles(j SwapJournal) error {
-	shifted := j.RetainedPrevious != "" && exists(j.RetainedPrevious)
+	shifted, err := present(j.RetainedPrevious)
+	if err != nil {
+		return err
+	}
 	if j.RetainedPrevious == "" || shifted {
-		if exists(j.Previous) {
+		previous, err := present(j.Previous)
+		if err != nil {
+			return err
+		}
+		if previous {
 			if err := restoreDirectories(j.InstallDir, j.Previous); err != nil {
 				return err
 			}
-		} else if !exists(j.InstallDir) && exists(j.Staging) {
-			if err := os.Rename(j.Staging, j.InstallDir); err != nil {
+		} else {
+			installed, err := present(j.InstallDir)
+			if err != nil {
 				return err
+			}
+			staged := false
+			if !installed {
+				if staged, err = present(j.Staging); err != nil {
+					return err
+				}
+			}
+			if staged {
+				if err := os.Rename(j.Staging, j.InstallDir); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -1414,6 +1442,25 @@ func exists(path string) bool {
 	}
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// present is exists for a path whose absence decides whether files are put
+// back: only fs.ErrNotExist reads as missing, and any other error (no rights,
+// an I/O error) is returned, because a copy that cannot be looked at is not a
+// copy that is gone.
+func present(path string) (bool, error) {
+	if path == "" {
+		return false, nil
+	}
+	_, err := os.Stat(path)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	default:
+		return false, err
+	}
 }
 
 func resolveExecutable(ctx context.Context, installDir, relative, installed, staging string) (string, error) {
