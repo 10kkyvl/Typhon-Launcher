@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import * as geometry from '../../lib/testing/shellGeometry';
 import { en } from '../../lib/i18n/catalog/en';
 import { ru, type MessageKey } from '../../lib/i18n/catalog/ru';
+import { DENSITIES, DENSITY_FACTORS, type Density } from '../../lib/stores/ui';
 
 /**
  * The Installed screen in a window from 960 px up to the old 1100 px floor, which it holds with the
  * rules it already has: the list row drops its status column at 1400 px and below, which leaves the
  * title and the path about 30 rem at 960 px beside the actions (the path wraps, it is never cut); the
- * grid keeps five columns; the toolbar's controls are the header's own items and wrap under the title
- * one by one. Widths are read from the styles, in rem at the default interface scale (1rem = 10px);
- * windows in px. A button's width is estimated from its longest label in ru and en at 0.6em a letter,
+ * grid keeps five columns; the toolbar is one box under the title (its own block below). Widths are
+ * read from the styles, in rem at the default interface scale (1rem = 10px); windows in px. A button's width is estimated from its longest label in ru and en at 0.6em a letter,
  * above the average of the interface font. jsdom lays nothing out: this is a tripwire, the frame is for
  * a browser.
  */
@@ -165,17 +165,112 @@ describe('the Installed screen from 960 px up to the old 1100 px floor', () => {
     }
   });
 
-  // The toolbar's controls are the header's actions' own flex items (the wrapper is `display:
-  // contents`): the actions take the line under the title and wrap the controls one by one, at its end.
-  it('wraps the toolbar under the title control by control, none wider than the line', () => {
-    expect(declared(body(page, '.toolbar'), 'display')).toBe('contents');
+  // The header's actions box is PageHeader's, shared by every screen: it stays as it is, and the
+  // Installed toolbar is a single box inside it.
+  it('leaves the header its own actions rule', () => {
     const actions = body(pageHeader, '.actions');
     expect(declared(actions, 'flex-wrap')).toBe('wrap');
     expect(declared(actions, 'justify-content')).toBe('flex-end');
     expect(declared(actions, 'max-width')).toBe('100%');
-    const search = len(declared(body(toolbar, '.search-wrap'), 'width'));
-    expect(search).toBeLessThanOrEqual(inner(960));
   });
+});
+
+/**
+ * The toolbar is one box of two groups (InstalledToolbar.svelte): what finds a game among the installed
+ * (the search, which takes the spare room, the sorting, the view) and what adds one (Find games, Add
+ * console image, Add game: the primary action last). Beside the title when it fits; else the header's
+ * actions wrap under the title holding only this box, which breaks between its two groups and never
+ * inside one, so no control is ever alone on a line. Estimated as above at 0.6em a letter.
+ */
+describe('the Installed toolbar keeps one group, under the title or beside it', () => {
+  const page = style(read('routes/installed/Installed.svelte'));
+  const markup = read('routes/installed/InstalledToolbar.svelte');
+  const toolbar = style(markup);
+  const button = style(read('lib/components/Button.svelte'));
+  const chip = style(read('lib/components/Chip.svelte'));
+  const segmented = style(read('lib/components/SegmentedControl.svelte'));
+  const tokens = read('styles/tokens.css');
+  const scaled = [...tokens.matchAll(/:root \{([^}]*)\}/g)].at(-1)?.[1] ?? '';
+  const FACTOR_OF = { '--density-space': 'space', '--density-page': 'page' } as const;
+  const scrollbar = rem(declared(body(read('styles/global.css'), '::-webkit-scrollbar'), 'width'), {});
+
+  function lengthIn(density: Density): (expr: string) => number {
+    const vars: Record<string, string> = {};
+    for (const name of ['--font-xs', '--font-sm', '--font-md', '--control-md', '--control-sm']) vars[name] = declared(tokens, name);
+    for (const name of ['--control-border-w']) vars[name] = declared(read('styles/shell.css'), name);
+    for (const name of ['--space-1', '--space-2', '--space-3', '--space-4', '--page-x'])
+      vars[name] = declared(scaled, name).replace(/var\((--density-[\w-]+), 1\)/g, (_, factor: keyof typeof FACTOR_OF) =>
+        String(DENSITY_FACTORS[density][FACTOR_OF[factor]]),
+      );
+    return (expr: string) => rem(expr, vars);
+  }
+
+  const words = (keys: MessageKey[], fill: Record<string, string> = {}) =>
+    Math.max(
+      ...keys.flatMap((key) => [ru[key], en[key]]).map((text) => {
+        expect(text).toBeTypeOf('string');
+        return (text as string).replace(/\{(\w+)\}/g, (_, name: string) => fill[name] ?? `{${name}}`).length;
+      }),
+    );
+
+  it('is a box of its own, not the header\'s items: two groups, the second one wraps to its own line', () => {
+    expect(page, 'Installed.svelte hands the header no display: contents wrapper').not.toMatch(/display:\s*contents/);
+    const box = body(toolbar, '.toolbar');
+    expect(declared(box, 'display')).toBe('flex');
+    expect(declared(box, 'flex-wrap')).toBe('wrap');
+    const find = body(toolbar, '.find');
+    expect(declared(find, 'display')).toBe('flex');
+    expect(declared(find, 'flex')).toBe('1 1 auto');
+    expect(find, 'the finding group never wraps inside: its search gives way first').not.toMatch(/flex-wrap/);
+    const search = body(toolbar, '.search-wrap');
+    expect(declared(search, 'flex')).toBe('1 1 auto');
+    expect(declared(search, 'width')).toBe('26rem');
+    expect(lengthIn('comfortable')(declared(search, 'min-width'))).toBeLessThan(26);
+    const add = body(toolbar, '.add');
+    expect(declared(add, 'display')).toBe('flex');
+    expect(declared(add, 'flex-wrap')).toBe('wrap');
+    expect(declared(add, 'margin-inline-start')).toBe('auto');
+  });
+
+  it('keeps the search first and the primary action last', () => {
+    const html = markup.replace(/<style>[\s\S]*$/, '').trim();
+    const find = html.indexOf('<div class="find">');
+    const add = html.indexOf('<div class="add">');
+    expect(find).toBeGreaterThan(-1);
+    expect(add).toBeGreaterThan(find);
+    expect(html.slice(find + '<div class="find">'.length).trimStart()).toMatch(/^<div class="search-wrap">/);
+    const adding = html.slice(add);
+    expect([...adding.matchAll(/<Button\b/g)]).toHaveLength(3);
+    expect(html.slice(0, add)).not.toMatch(/<Button\b/);
+    expect(adding).toMatch(/<Button variant="primary"[^>]*>[\s\S]*?<\/Button>\s*<\/div>\s*<\/div>$/);
+  });
+
+  for (const density of DENSITIES) {
+    it(`fits each group on a line at the least window of every scale (${density})`, () => {
+      const at = lengthIn(density);
+      const LETTER = 0.6;
+      const md = body(button, '.btn');
+      const buttonOf = (letters: number) =>
+        2 * at(declared(md, 'padding').split(/\s+/)[1]) + 2 * at('var(--control-border-w)') + 1.5 + at(declared(md, 'gap')) + letters * LETTER * at(declared(md, 'font-size'));
+      const gap = at(declared(body(toolbar, '.find'), 'gap'));
+      const c = body(chip, '.chip');
+      const sorts = words(['games.installedSortByLabel'], { sort: 'x'.repeat(words(['games.recentLabel', 'games.sortAlpha', 'games.sortSize'])) });
+      const sortChip = 2 * at(declared(c, 'padding').split(/\s+/)[1]) + 2 * at('var(--control-border-w)') + at(declared(c, 'gap')) + 1.4 + sorts * LETTER * at(declared(c, 'font-size'));
+      const box = body(segmented, '.box');
+      const view = 2 * at(declared(box, 'padding')) + at(declared(box, 'gap')) + 2 * at(declared(body(segmented, '.box .segment'), 'min-width'));
+      const finding = at(declared(body(toolbar, '.search-wrap'), 'min-width')) + sortChip + view + 2 * gap;
+      const adding =
+        buttonOf(words(['games.installedFindGames', 'games.installedScanning', 'games.installedScanProgress'], { processed: '9999', total: '9999' })) +
+        buttonOf(words(['emul.addButton'])) +
+        buttonOf(words(['games.installedAddGameButton'])) +
+        2 * at(declared(body(toolbar, '.add'), 'gap'));
+      for (const { scale, px } of geometry.LEAST_WINDOWS) {
+        const line = geometry.pageAt(px, scale) - scrollbar - 2 * at('var(--page-x)');
+        expect(finding, `the search, the sorting and the view at ${px} px × ${scale}: ${finding.toFixed(1)} of ${line.toFixed(1)}rem`).toBeLessThanOrEqual(line);
+        expect(adding, `the three adding buttons at ${px} px × ${scale}: ${adding.toFixed(1)} of ${line.toFixed(1)}rem`).toBeLessThanOrEqual(line);
+      }
+    });
+  }
 });
 
 // The 1400 px step is a container query on the page column (AppShell.svelte), in rem: at the default

@@ -290,7 +290,7 @@
         : msg('games.installedEmptySubtitle')}
   >
     {#snippet actions()}
-      <div class="toolbar" bind:this={toolbar}>
+      <div bind:this={toolbar}>
         <InstalledToolbar bind:search bind:sort {scanLabel} onfind={findGames} onaddimage={openImageDialog} onaddgame={openAddDialog} />
       </div>
     {/snippet}
@@ -375,10 +375,6 @@
 </Page>
 
 <style>
-  .toolbar {
-    display: contents;
-  }
-
   .count {
     margin-top: var(--space-5);
     font-size: var(--font-xs);
