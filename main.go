@@ -512,10 +512,13 @@ func main() {
 	}
 	refs := sourcesService.ReferencedGameIDs()
 	refs = append(refs, libraryService.ReferencedCatalogIDs()...)
-	refs = append(refs, downloadManager.ReferencedGameIDs()...)
-	refs = append(refs, installService.ReferencedGameIDs()...)
-	// Compaction only trims the catalog; on failure the file on disk is untouched and still valid.
-	if _, err := catalogService.Compact(context.Background(), refs); err != nil {
+	refs = append(refs, watchlistService.ReferencedGameIDs()...)
+	downloadRefs, downloadsErr := downloadManager.ReferencedGameIDs()
+	installRefs, installsErr := installService.ReferencedGameIDs()
+	if err := errors.Join(downloadsErr, installsErr); err != nil {
+		slog.Warn("catalog not compacted: a reference list is not read", "error", err)
+	} else if _, err := catalogService.Compact(context.Background(), append(append(refs, downloadRefs...), installRefs...)); err != nil {
+		// Compaction only trims the catalog; on failure the file on disk is untouched and still valid.
 		slog.Error("compact catalog", "err", err)
 	}
 	provider := metadataProvider(accountService)

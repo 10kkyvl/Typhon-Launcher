@@ -208,6 +208,25 @@ func (s *Service) Alerts() []Alert {
 	return out
 }
 
+// ReferencedGameIDs lists the catalog ids the watch list needs a record of,
+// sorted and without repeats.
+//
+//wails:ignore
+func (s *Service) ReferencedGameIDs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := make([]string, 0, len(s.data.Entries)+len(s.data.Alerts))
+	for _, e := range s.data.Entries {
+		ids = append(ids, e.GameID)
+	}
+	for _, a := range s.data.Alerts {
+		ids = append(ids, a.GameID)
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
 func (s *Service) StatusOf() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()

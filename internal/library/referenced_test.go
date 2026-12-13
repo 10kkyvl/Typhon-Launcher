@@ -6,6 +6,32 @@ import (
 	"testing"
 )
 
+func TestReferencedCatalogIDsHoldTheLinkOfAConsoleCard(t *testing.T) {
+	s := newLibrary(t)
+	installed := installedImage(t)
+	installed.CatalogGameID = "console-game"
+	if _, err := s.RegisterEmulated(t.Context(), installed); err != nil {
+		t.Fatal(err)
+	}
+	removed := otherImage(t, "removed-console-game")
+	removed.Title = "Another"
+	card, err := s.RegisterEmulated(t.Context(), removed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkUninstalled(card.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.archived = append(s.archived, Game{Emulation: &Emulation{CatalogGameID: "archived-console-game"}})
+	s.mu.Unlock()
+
+	want := []string{"archived-console-game", "console-game", "removed-console-game"}
+	if got := s.ReferencedCatalogIDs(); !slices.Equal(got, want) {
+		t.Fatalf("ReferencedCatalogIDs() = %#v, want %#v", got, want)
+	}
+}
+
 func TestReferencedCatalogIDs(t *testing.T) {
 	cases := []struct {
 		name     string
