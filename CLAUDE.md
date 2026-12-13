@@ -80,6 +80,7 @@ wails3 task common:generate:bindings                     # after changing export
 ```
 
 `internal/lan` tests fail while a release launcher holds port 42816; that is not a bug.
-On macOS `check:local` needs `127.0.0.2` on `lo0` (`sudo ifconfig lo0 alias 127.0.0.2`, lost at reboot);
-without it 17 `internal/download` tests fail and the later steps do not run. Devmock without
+On macOS `check:local` needs both `127.0.0.2` and `127.0.0.3` on `lo0` (`sudo ifconfig lo0 alias 127.0.0.2`,
+then `.3`; lost at reboot). The owner runs `sudo` in a terminal tab of their own: the `!` prefix has no TTY.
+Without both, the loopback tests of `internal/download` fail and the later steps do not run. Devmock without
 `TYPHON_TEST_DATA_DIR` shares state with the native build; see `docs/DEBUGGING.md`.
