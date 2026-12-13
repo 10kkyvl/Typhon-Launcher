@@ -172,6 +172,7 @@ export const errInstall = {
   'errInstall.installImageOptionsInvalid': 'неверные данные для установки образа игры',
   'errInstall.installImageUpdateOnly': 'в загрузке только обновление игры, самой игры нет',
   'errInstall.installImageAddonOnly': 'в загрузке только дополнение к игре, самой игры нет',
+  'errInstall.installImageReleaseMismatch': 'Этот релиз относится к другой игре или консоли. Скачайте его со страницы той игры, к которой он относится, а уже скачанный образ добавьте вручную: «Установлено» → «Добавить образ консоли».',
   'errInstall.wineNotInstalled': 'для установки и запуска игр на macOS нужен CrossOver',
 } as const;
 

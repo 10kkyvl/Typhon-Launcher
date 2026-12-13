@@ -175,5 +175,6 @@ export const errInstall: Record<ErrInstallKey, Message> = {
   'errInstall.installImageOptionsInvalid': 'Invalid data for installing a game image',
   'errInstall.installImageUpdateOnly': 'The download holds only an update, not the game itself',
   'errInstall.installImageAddonOnly': 'The download holds only an add-on, not the game itself',
+  'errInstall.installImageReleaseMismatch': 'This release belongs to another game or console. Download it from the page of the game it belongs to, or add an image already downloaded by hand: Installed → Add console image.',
   'errInstall.wineNotInstalled': 'CrossOver is required to install and run games on macOS',
 };
