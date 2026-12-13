@@ -513,6 +513,33 @@ describe('GameDetails main action: focus stays on it when it changes', () => {
     await vi.waitFor(() => expect(add.isConnected).toBe(false));
     await vi.waitFor(() => expect(document.activeElement).toBe(lead));
   });
+
+  // A held main button (LeadAction's `reason`) stays focusable: it takes the focus and says why it waits.
+  it.each([
+    ['no source has it', undefined, 'games.primaryUnavailable', 'games.primaryUnavailableReason'],
+    ['it never came out on PC', ['PlayStation 2'], 'games.primaryNotOnPc', 'games.primaryNotOnPcReason'],
+  ] as const)('moves from Add to library to the held main action when %s', async (_, platforms, label, reason) => {
+    libraryGames.set([]);
+    vi.mocked(getCatalogGame).mockResolvedValue({ id: 'c1', title: 'Hades', platforms } as CatalogGame);
+    vi.mocked(getMetadataView).mockImplementation(async (id) => view({ game: { id, title: 'Hades', platforms } as CatalogGame }));
+    const added = { ...hades, id: 'g9', installedAt: '', uninstalled: true, executable: '' } as unknown as LibraryGame;
+    vi.mocked(addCatalogGame).mockImplementation(async () => {
+      libraryGames.set([added]);
+      return added;
+    });
+    const { user } = renderDom(GameDetails, { id: 'c1' });
+    const lead = await mainAction(msg(label));
+    const add = await mainAction(msg('games.detailAddToLibraryButton'));
+    add.focus();
+
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(add.isConnected).toBe(false));
+    await vi.waitFor(() => expect(document.activeElement).toBe(lead));
+    expect(lead.textContent).toContain(msg(label));
+    expect(lead.getAttribute('aria-disabled')).toBe('true');
+    expect(description(lead)).toBe(msg(reason));
+  });
 });
 
 describe('GameDetails main action: a game with nothing to download', () => {

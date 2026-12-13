@@ -203,14 +203,15 @@
 
   // A control of the row that leaves the page while it holds focus (Add to library once the game is in
   // the library, Update once the update runs) hands focus to the main button. Runs before it leaves.
+  // The main button is never natively disabled: every state that holds it gives `leadReason`, and a
+  // held button stays focusable.
   $effect.pre(() => {
     void showAdd;
     void showUpdate;
     untrack(() => {
       const active = document.activeElement;
       if (!row || !leadButton || !active || active === leadButton || !row.contains(active)) return;
-      // A main button natively disabled takes no focus: the next control does.
-      void focusHandOff()(() => (leadButton?.disabled ? row?.querySelector<HTMLElement>('button:not(:disabled)') : leadButton));
+      void focusHandOff()(() => leadButton);
     });
   });
 
