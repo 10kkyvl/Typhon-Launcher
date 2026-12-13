@@ -54,14 +54,23 @@ func handOffLaunch(ctx context.Context, args []string, launches *secondLaunches)
 	_ = platform.AllowForegroundHandoff() //nolint:errcheck // Главный принцип: ошибка не теряется, обычный старт повторяет вызов и пишет её в лог
 	// Wails sends an empty directory when this fails, and so does the hand-off.
 	workDir, _ := os.Getwd() //nolint:errcheck // Главный принцип: пустой каталог — то, что отправляет и сам Wails; запуск от этого не отменяется
-	forwarded, forwardErr := instance.Forward(ctx, id, args, workDir)
+	return handOff(ctx, id, args, workDir, launches.Receive, instance.Forward, instance.Listen)
+}
+
+type (
+	forwardFunc func(ctx context.Context, id string, args []string, workDir string) (bool, error)
+	listenFunc  func(ctx context.Context, id string, sink func(args []string)) (instance.Listener, error)
+)
+
+func handOff(ctx context.Context, id string, args []string, workDir string, sink func(args []string), forward forwardFunc, listen listenFunc) (bool, instance.Listener, error) {
+	forwarded, forwardErr := forward(ctx, id, args, workDir)
 	if forwarded {
 		return true, nil, nil
 	}
 	if forwardErr != nil {
 		forwardErr = fmt.Errorf("hand the launch to the running instance: %w", forwardErr)
 	}
-	listener, listenErr := instance.Listen(ctx, id, launches.Receive)
+	listener, listenErr := listen(ctx, id, sink)
 	if listenErr != nil {
 		listenErr = fmt.Errorf("listen for second launches: %w", listenErr)
 	}
