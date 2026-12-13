@@ -179,6 +179,7 @@
                 indeterminate={page.logsStage !== 'sending' || !page.logsProgress}
                 height={5}
                 label={msg('settings.aboutLogsLabel')}
+                pendingText={logsStageText}
               />
             </div>
           {/if}

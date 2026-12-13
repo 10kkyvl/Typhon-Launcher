@@ -140,13 +140,14 @@ describe('Lan: progress in words', () => {
     );
   });
 
-  it('a transfer whose size is not known yet claims no amount', () => {
+  it('a transfer whose size is not known yet claims no amount and says what it waits on', () => {
     transfers.set([transfer({ downloaded: 0, total: 0 })]);
     renderDom(Lan);
 
     const bar = screen.getByRole('progressbar', { name: 'Celeste' });
     expect(bar.hasAttribute('aria-valuenow')).toBe(false);
     expect(bar.getAttribute('aria-busy')).toBe('true');
+    expect(bar.getAttribute('aria-valuetext')).toBe(msg('transfers.lanReceiving'));
     expect(words(rowOf('Celeste'))).toContain(msg('transfers.lanReceiving'));
   });
 

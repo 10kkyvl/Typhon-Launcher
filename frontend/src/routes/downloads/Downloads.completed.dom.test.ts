@@ -30,7 +30,7 @@ import { retryInstall, type Installation } from '../../lib/services/install';
 import { playGame, type LibraryGame } from '../../lib/services/library';
 import { openFolder } from '../../lib/services/settings';
 import { downloads } from '../../lib/stores/downloads';
-import { installations } from '../../lib/stores/install';
+import { installations, installStatusLabels } from '../../lib/stores/install';
 import { resetHistory, route } from '../../lib/stores/router';
 import { toasts } from '../../lib/stores/toasts';
 import { renderDom } from '../../lib/testing/dom';
@@ -228,13 +228,15 @@ describe('completed downloads: each state of a row', () => {
     expect(view.oninstall).toHaveBeenCalledWith('d1');
   });
 
-  it('installing with no known total: the bar draws an unknown amount and the row claims no percent', () => {
+  it('installing with no known total: the bar draws an unknown amount, says the stage it waits on, and the row claims no percent', () => {
     show([download()], [installation({ status: 'installing', bytesTotal: 0, silent: true })]);
     const own = row('Game One');
 
     const bar = within(own).getByRole('progressbar');
     expect(bar.getAttribute('aria-busy')).toBe('true');
     expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar.getAttribute('aria-valuetext')).toBe(installStatusLabels('installing'));
+    expect(own.textContent).toContain(installStatusLabels('installing'));
     expect(own.textContent).not.toContain('%');
   });
 

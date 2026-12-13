@@ -8,7 +8,7 @@ import { addGame, selectExecutable, type LibraryGame } from '../services/library
 import type { Download } from '../services/downloads';
 import { selectFolder, type Settings } from '../services/settings';
 import { downloads } from '../stores/downloads';
-import { installations } from '../stores/install';
+import { installations, installStatusLabels } from '../stores/install';
 import { settings } from '../stores/settings';
 import { toasts } from '../stores/toasts';
 import { user } from '../testing/dom';
@@ -269,6 +269,18 @@ describe('InstallModal: the plan', () => {
 
     await within(dialog).findByRole('button', { name: msg('modals.installExtractAndInstall') });
     expect(vi.mocked(inspectDownload).mock.calls).toEqual([['d1'], ['d1']]);
+  });
+});
+
+describe('InstallModal: an install under way', () => {
+  it('with no known total, the bar draws an unknown amount and says the stage it waits on', async () => {
+    vi.mocked(startInstall).mockResolvedValueOnce(installation({ type: 'archive_zip', status: 'installing', candidates: null, bytesTotal: 0 }));
+    const { dialog, install } = await openPlan();
+    await user().click(install);
+
+    const bar = await within(dialog).findByRole('progressbar');
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar.getAttribute('aria-valuetext')).toBe(installStatusLabels('installing'));
   });
 });
 

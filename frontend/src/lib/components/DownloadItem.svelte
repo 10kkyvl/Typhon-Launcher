@@ -278,6 +278,7 @@
       tone="game"
       label={$t('downloads.panel.progressOf', { name: download.name })}
       {valueText}
+      pendingText={statusLabels(download.status)}
       active={downloading && download.downloadSpeed > 0 && !waiting}
       paused={compact}
     />

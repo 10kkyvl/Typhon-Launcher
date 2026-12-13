@@ -86,15 +86,34 @@ describe('Sources: a row shows its source', () => {
     expect(words(rowOf('Main feed'))).toContain('55%');
   });
 
-  it('a stage with no count yet is drawn as a bar that does not say how far', () => {
+  it('a stage with no count yet is drawn as a bar that does not say how far, and says the stage it waits on', () => {
     sources.set([source({ status: 'updating' })]);
     sourceProgress.set({ s1: { stage: 'fetch', done: 0, total: 0, startedAt: 0, sawMatch: false } });
     show();
 
     const bar = within(rowOf('Main feed')).getByRole('progressbar', { name: 'Main feed' });
     expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar.getAttribute('aria-valuetext')).toBe(msg('transfers.sourcesStageFetch'));
     expect(words(rowOf('Main feed'))).toContain(msg('transfers.sourcesStageFetch'));
   });
+
+  // Parsing and matching count their entries; before the total is known their words carry no number,
+  // on screen and on the bar, instead of "0 of 0".
+  for (const [stage, key] of [
+    ['parse', 'transfers.sourcesStageParseUncounted'],
+    ['match', 'transfers.sourcesStageMatchUncounted'],
+  ] as const) {
+    it(`the ${stage} stage with no total yet says the stage without a count`, () => {
+      sources.set([source({ status: 'updating' })]);
+      sourceProgress.set({ s1: { stage, done: 0, total: 0, startedAt: 0, sawMatch: stage === 'match' } });
+      show();
+
+      const bar = within(rowOf('Main feed')).getByRole('progressbar', { name: 'Main feed' });
+      expect(bar.getAttribute('aria-valuetext')).toBe(msg(key));
+      expect(rowOf('Main feed').querySelector('.live-label')?.textContent).toBe(msg(key));
+      expect(words(rowOf('Main feed'))).not.toContain(' 0 ');
+    });
+  }
 
   it('a source whose last refresh failed says why in its row, and its error mark opens it', () => {
     sources.set([source({ status: 'error', lastError: 'typhon:sources.feed_invalid_json: bad json' })]);

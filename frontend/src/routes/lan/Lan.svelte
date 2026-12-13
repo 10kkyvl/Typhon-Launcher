@@ -300,6 +300,7 @@
                     height={4}
                     label={transfer.title}
                     valueText={amount?.text}
+                    pendingText={transferLabel(transfer)}
                   />
                   <p class="sub">{transferLabel(transfer)}</p>
                 </div>

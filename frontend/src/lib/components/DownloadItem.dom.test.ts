@@ -176,6 +176,7 @@ describe('the panel of a download under way: what it says in each state', () => 
     const bar = within(own).getByRole('progressbar');
     expect(bar.getAttribute('aria-busy')).toBe('true');
     expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar.getAttribute('aria-valuetext')).toBe(statusLabels('metadata'));
     expect(own.textContent).toContain(statusLabels('metadata'));
     expect(own.textContent).not.toContain('%');
     expect(own.textContent).not.toContain(' left');

@@ -42,15 +42,17 @@
     onaction: (action: string) => void;
   } = $props();
 
+  // Parsing and matching count their entries; with no total yet they are named without a count.
   function stageLabel(p: SourceProgress): string {
     const counts = { done: formatCount(p.done), total: formatCount(p.total) };
+    const counted = !isIndeterminate(p);
     switch (p.stage) {
       case 'fetch':
         return msg('transfers.sourcesStageFetch');
       case 'parse':
-        return msg('transfers.sourcesStageParse', counts);
+        return counted ? msg('transfers.sourcesStageParse', counts) : msg('transfers.sourcesStageParseUncounted');
       case 'match':
-        return msg('transfers.sourcesStageMatch', counts);
+        return counted ? msg('transfers.sourcesStageMatch', counts) : msg('transfers.sourcesStageMatchUncounted');
       case 'apply':
         return msg('transfers.sourcesStageApply');
       case 'save':
@@ -161,7 +163,7 @@
         <span class="live">
           <span class="live-label">{stageLabel(live)}</span>
           <span class="live-bar">
-            <ProgressBar value={percent} indeterminate={isIndeterminate(live)} height={4} label={source.name} valueText={msg('transfers.sourcesStageProgress', { stage: stageLabel(live), percent })} />
+            <ProgressBar value={percent} indeterminate={isIndeterminate(live)} height={4} label={source.name} valueText={msg('transfers.sourcesStageProgress', { stage: stageLabel(live), percent })} pendingText={stageLabel(live)} />
             {#if !isIndeterminate(live)}<span class="live-percent">{percent}%</span>{/if}
           </span>
         </span>

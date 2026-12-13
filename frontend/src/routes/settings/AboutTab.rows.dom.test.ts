@@ -420,6 +420,7 @@ describe('the about tab: sending the logs', () => {
     await confirmSend();
     expect(screen.getByText(msg('settings.aboutLogsPreparingEllipsis'))).toBeTruthy();
     expect(screen.getByRole('progressbar').getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toBe(msg('settings.aboutLogsPreparingEllipsis'));
 
     emit({ state: 'sending', sentBytes: 42, totalBytes: 100 });
     expect(screen.getByText(msg('settings.aboutLogsSendingProgress', { percent: 42 }))).toBeTruthy();
@@ -427,6 +428,7 @@ describe('the about tab: sending the logs', () => {
 
     emit({ state: 'waiting' });
     expect(screen.getByText(msg('settings.aboutLogsWaitingEllipsis'))).toBeTruthy();
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toBe(msg('settings.aboutLogsWaitingEllipsis'));
 
     send.resolve({ id: 'AB12CD', dropped: ['typhon.1.log'] });
     emit({ state: 'success' });

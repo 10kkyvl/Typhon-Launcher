@@ -225,6 +225,7 @@
           indeterminate={installIndeterminate(installation)}
           height={4}
           label={$t('downloads.done.installOf', { name })}
+          pendingText={stageWords}
           active
         />
       </div>
