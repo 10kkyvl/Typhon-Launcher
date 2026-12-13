@@ -26,6 +26,7 @@ export const reviews = {
   'reviews.filterLabel': 'Какие отзывы показывать',
 
   'reviews.composerSignInPrompt': 'Войдите, чтобы написать отзыв',
+  'reviews.composerVerdictLabel': 'Рекомендуете ли вы игру?',
   'reviews.composerRecommend': 'Рекомендую',
   'reviews.composerNotRecommend': 'Не рекомендую',
   'reviews.composerPlaceholder': 'Расскажите, что понравилось или не понравилось в игре',

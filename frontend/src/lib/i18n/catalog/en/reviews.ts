@@ -29,6 +29,7 @@ export const reviews: Record<ReviewsKey, Message> = {
   'reviews.filterLabel': 'Which reviews to show',
 
   'reviews.composerSignInPrompt': 'Sign in to write a review',
+  'reviews.composerVerdictLabel': 'Do you recommend the game?',
   'reviews.composerRecommend': 'Recommended',
   'reviews.composerNotRecommend': 'Not Recommended',
   'reviews.composerPlaceholder': 'Tell others what you liked or disliked about the game',

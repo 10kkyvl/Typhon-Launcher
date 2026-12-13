@@ -59,6 +59,7 @@ export const ui = {
   'ui.imageZoomReset': 'Сбросить масштаб',
   'ui.imageZoomToggle': 'Приблизить или отдалить изображение',
   'ui.imageViewer': 'Просмотр изображения',
+  'ui.imagePosition': 'Изображение {index} из {count}',
   'ui.imageUnavailable': 'Изображение недоступно',
   'ui.previous': 'Предыдущее',
   'ui.next': 'Следующее',

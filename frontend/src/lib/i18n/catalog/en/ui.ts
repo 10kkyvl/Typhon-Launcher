@@ -61,6 +61,7 @@ export const ui: Record<UiKey, Message> = {
   'ui.imageZoomReset': 'Reset zoom',
   'ui.imageZoomToggle': 'Zoom image in or out',
   'ui.imageViewer': 'Image viewer',
+  'ui.imagePosition': 'Image {index} of {count}',
   'ui.imageUnavailable': 'Image unavailable',
   'ui.previous': 'Previous',
   'ui.next': 'Next',
