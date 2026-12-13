@@ -24,8 +24,6 @@ var downloadTSCodePattern = regexp.MustCompile(`'(download\.[a-z0-9_]+)':`)
 var uncodedPlayerErrors = map[string]string{
 	"errStorageClosed":     "never leaves the package: onWriteError drops it before anything fails",
 	"errPartAndFinalExist": "always behind download.part_promotion_failed, which the window reads first",
-	"errMetainfoTooLarge":  "behind download.torrent_read_failed on FetchMetadata; debt: AddTask (updates apply and repair) wraps it in uncoded text",
-	"errDuplicateTask":     "debt: AddTask returns it to updates, whose repair error shows the text",
 	// Repoint runs inside a relocate job, which shows the error text.
 	"errRepointEmptyPath":    "debt: relocate job error",
 	"errRepointSamePath":     "debt: relocate job error",

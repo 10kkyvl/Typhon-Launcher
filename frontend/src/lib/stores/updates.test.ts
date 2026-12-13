@@ -184,6 +184,17 @@ describe('a stopped check or repair', () => {
     ]);
   });
 
+  it("says the download's own words for a repair whose download was refused", async () => {
+    const { i18n, shown } = await said('repair:completed', { error: 'typhon:download.duplicate_download: a download with this infohash is already added' });
+    expect(shown).toEqual([
+      {
+        message: i18n.msg('state.updatesRepairIncomplete', { error: i18n.msg('errInstall.downloadDuplicateDownload') }),
+        kind: 'danger',
+        count: 1,
+      },
+    ]);
+  });
+
   it('keeps calling a repair that ended without an error complete', async () => {
     const { i18n, shown } = await said('repair:completed', {});
     expect(shown).toEqual([{ message: i18n.msg('state.updatesRepairComplete'), kind: 'success', count: 1 }]);

@@ -231,7 +231,7 @@ func (m *Manager) metainfoFor(ctx context.Context, cl *client, source, infoHash 
 		case err == nil:
 			return mi, nil
 		case !errors.Is(err, fs.ErrNotExist):
-			return nil, fmt.Errorf("кеш torrent-файла %s: %w", infoHash, err)
+			return nil, fmt.Errorf("%w: cache %s: %w", errTorrentReadFailed, infoHash, err)
 		}
 	}
 	source = strings.TrimSpace(source)
@@ -241,14 +241,16 @@ func (m *Manager) metainfoFor(ctx context.Context, cl *client, source, infoHash 
 	if !strings.HasPrefix(source, "magnet:") {
 		mi, err := loadMetainfoFile(source)
 		if err != nil {
-			return nil, fmt.Errorf("не удалось прочитать torrent-файл: %w", err)
+			return nil, fmt.Errorf("%w: %w", errTorrentReadFailed, err)
 		}
 		return mi, nil
 	}
 
+	// The parse error quotes the whole link and wraps a *url.Error, which
+	// telemetry would class as a network failure; the add dialog drops it too.
 	spec, err := magnetSpec(source)
 	if err != nil {
-		return nil, errors.New("некорректная magnet-ссылка")
+		return nil, errInvalidMagnet
 	}
 	lt, err := cl.add(spec, cl.metaDir, storageOpts{})
 	if err != nil {

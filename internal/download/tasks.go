@@ -4,15 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"strings"
 	"time"
 
+	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
 )
 
-var errDuplicateTask = errors.New("такая загрузка уже добавлена")
+// errDuplicateTask is its own sentinel for the callers here; the player reads
+// the same words as for a second add from the dialog.
+var errDuplicateTask = uierr.New("download.duplicate_download", "a download with this infohash is already added")
 
 type AddRequest struct {
 	Source      string `json:"source"`
@@ -39,11 +43,14 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 	}
 	destination := strings.TrimSpace(req.Destination)
 	if destination == "" {
-		return Download{}, errors.New("укажите папку назначения")
+		return Download{}, errEmptyDestination
 	}
 	if err := os.MkdirAll(destination, 0o755); err != nil {
 		slog.Error("create destination", "path", destination, "error", err)
-		return Download{}, errors.New("папка назначения недоступна")
+		if errors.Is(err, fs.ErrPermission) {
+			return Download{}, errDestPermission
+		}
+		return Download{}, errDestUnavailable
 	}
 
 	mi, err := m.metainfoFor(ctx, cl, req.Source, req.InfoHash)

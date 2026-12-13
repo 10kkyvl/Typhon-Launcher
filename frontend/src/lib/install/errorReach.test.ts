@@ -31,3 +31,36 @@ describe('library codes reach the table of the screen that receives them', () =>
     expect(updateErrorText(stored, 'fallback')).toBe(msg('library.state_unreadable'));
   });
 });
+
+// An update or a repair adds its download through Go's AddTask and reads the plan through InspectReuse
+// (internal/download/tasks.go, reuse.go); the refusal reaches the update card as it is.
+describe('download codes reach the update table', () => {
+  it.each([
+    'download.duplicate_download',
+    'download.empty_destination',
+    'download.destination_permission',
+    'download.destination_unavailable',
+    'download.invalid_magnet',
+    'download.torrent_read_failed',
+    'download.no_metadata',
+    'download.not_enough_space',
+  ])('update screens word %s with the download table', (code) => {
+    const key = install[code];
+    expect(key).toBeDefined();
+    expect(updateErrorText(`typhon:${code}: detail`, 'fallback')).toBe(msg(key));
+  });
+
+  it('words a download code behind the patch the chain stopped at', () => {
+    const stored = 'патч 1.0 → 1.1: typhon:download.torrent_read_failed: open x.torrent: no such file';
+    expect(updateErrorText(stored, 'fallback')).toBe(msg('errInstall.downloadTorrentReadFailed'));
+  });
+
+  it("keeps saying the first code when a failed undo is joined before the download's refusal", () => {
+    const stored = 'typhon:updates.swap_failed: put back failed\ntyphon:download.duplicate_download: already added';
+    expect(updateErrorText(stored, 'fallback')).toBe(msg('errUpdates.updatesSwapFailed'));
+  });
+
+  it('leaves a code of another table to the fallback', () => {
+    expect(updateErrorText('typhon:install.busy: busy', 'fallback')).toBe('fallback');
+  });
+});

@@ -1,4 +1,5 @@
 import { errorCode, msg, type MessageKey } from '../i18n';
+import { REASONS as INSTALL_REASONS } from '../install/installErrors';
 
 const REASONS: Record<string, MessageKey> = {
   'updates.not_tracked': 'errUpdates.updatesNotTracked',
@@ -29,7 +30,13 @@ const REASONS: Record<string, MessageKey> = {
   'library.state_unreadable': 'library.state_unreadable',
 };
 
+// An update or a repair adds its download through the download service, whose refusal comes back
+// unwrapped (internal/download/tasks.go): it is said with the download table's words.
+function reasonOf(code: string): MessageKey | undefined {
+  return REASONS[code] ?? (code.startsWith('download.') ? INSTALL_REASONS[code] : undefined);
+}
+
 export function updateErrorText(raw: unknown, fallback: string = msg('errUpdates.fallback')): string {
-  const key = REASONS[errorCode(raw)];
+  const key = reasonOf(errorCode(raw));
   return key ? msg(key) : fallback;
 }

@@ -165,7 +165,7 @@ func (s *store) removeMetainfo(infoHash string) {
 // seeds stays far below this.
 const maxMetainfoSize = 32 << 20
 
-var errMetainfoTooLarge = errors.New("torrent-файл больше допустимого размера")
+var errMetainfoTooLarge = errors.New("torrent file is larger than the allowed size")
 
 // loadMetainfoFile is the one way the package reads a torrent file. The
 // decoder allocates what the file declares, so the size is capped before it
