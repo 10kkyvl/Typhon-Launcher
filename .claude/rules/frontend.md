@@ -22,8 +22,8 @@ paths:
   one behaviour implementation; divergent copies (such as `ownsDownload`) are forbidden.
 - A component over ~600 lines or with more than one responsibility is split into a child
   component/controller in a separate, behaviour-free commit before the change that needs it.
-- Checks: `npm run check`, `npx vitest run <file>`; for screen behaviour, before/after screenshots in
-  the live app (desktop and Big Picture).
+- Checks: `npm run check`, `npx vitest run <file>`, the `node` project (last line of this file); for
+  screen behaviour, before/after screenshots in the live app (desktop and Big Picture).
 
 ## Built to last
 
@@ -132,7 +132,7 @@ Add a line when a mistake repeats; drop one a guard now enforces.
 - A screen's dom test speaks the language its settings fixture resolves (`language: 'system'` is
   English in jsdom, though the setup file sets `ru`): ask a claim about words in ru and en through the
   fixture, or a lower-case Russian clause passes unseen.
-- Guards read component sources from other folders (`styles/theme-contrast.test.ts` reads `TextLink`'s
-  selector; `lib/components/pageHeadings.test.ts` reads every `svelte:element` heading). After changing
-  a kit component's selector or element, run `grep -rl '<Name>.svelte' src --include='*.test.ts'` and
-  `pageHeadings.test.ts`.
+- Guards read sources from other folders (`styles/theme-contrast.test.ts`,
+  `lib/components/pageHeadings.test.ts`, `lib/library/errors.composed.test.ts`), so a change in one
+  folder can fail a test in another. All are in the `node` project: before reporting a frontend change
+  run `npx vitest run --project node --maxWorkers=2` (about a minute), whatever folders it touched.
