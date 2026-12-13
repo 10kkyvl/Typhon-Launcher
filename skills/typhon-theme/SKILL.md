@@ -116,7 +116,7 @@ contains:
 - `url(`, `src(`, `image-set(` (and `-webkit-image-set(`), `image(`, `cross-fade(`, `attr(`;
 - `@import`, `@font-face`, `@namespace`;
 - `expression(`, `javascript:`, `behavior:`, `-moz-binding`, `</style`;
-- `--ui-scale` (the interface scale belongs to its own setting).
+- `--ui-scale`, `--density-space`, `--density-page` (the interface scale and the density belong to their own settings).
 
 Use gradients and colors instead of images, and fonts the user already has installed (by family
 name in `--font-sans` and `--font-mono`), not web fonts.
