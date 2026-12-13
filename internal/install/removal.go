@@ -245,7 +245,7 @@ func (s *Service) RemoveGame(gameID string, opts RemoveOptions) error {
 		return errors.Join(forgetErr, err)
 	}
 	if forgetErr != nil {
-		return forgetErr
+		return removedWithLeftovers(fmt.Errorf("forget the game's installs: %w", forgetErr))
 	}
 	if staged != "" {
 		// Both halves are done; an entry left behind only makes the next
@@ -259,10 +259,17 @@ func (s *Service) RemoveGame(gameID string, opts RemoveOptions) error {
 
 	if opts.DeleteDownload && present {
 		if err := s.downloads.DeleteData(game.SourceDownloadID); err != nil {
-			return fmt.Errorf("удалить загрузку: %w", err)
+			return removedWithLeftovers(fmt.Errorf("delete download %s: %w", game.SourceDownloadID, err))
 		}
 	}
 	return nil
+}
+
+// removedWithLeftovers is a failure after the card left the library (or was
+// marked uninstalled): the removal stands, only part of its data stays behind.
+// The cause, with any code of its own, stays behind the wrap.
+func removedWithLeftovers(cause error) error {
+	return uierr.Wrap("install.removed_with_leftovers", cause)
 }
 
 // reserveRemoval takes the library's hold on the game for the whole removal:

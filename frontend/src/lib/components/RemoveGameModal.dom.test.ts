@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { msg } from '../i18n';
+import { locale, msg } from '../i18n';
 import { inspectRemoval, removeGame, type RemovalInfo } from '../services/install';
 import { getGames, type LibraryGame } from '../services/library';
 import { libraryGames } from '../stores/library';
@@ -481,6 +481,43 @@ describe('RemoveGameModal: a refusal for a removal Go has made', () => {
       [unfinished('modals.removeGameRemovedFromLibraryUnfinished', msg('errInstall.downloadCleanupInUse')), 'warning'],
     ]);
     expect(vi.mocked(removeGame)).toHaveBeenCalledTimes(1);
+  });
+
+  const leftovers = 'typhon:install.removed_with_leftovers: forget installs: open installations.json: permission denied';
+
+  it.each([
+    ['ru', 'library', '«Hades» удалена из библиотеки, но очистка после неё не завершилась: часть данных игры удалить не удалось'],
+    ['ru', 'disk', '«Hades» удалена с компьютера, но очистка после неё не завершилась: часть данных игры удалить не удалось'],
+    ['en', 'library', '"Hades" removed from the library, but its cleanup did not finish: Some of the game\'s data could not be deleted'],
+    ['en', 'disk', '"Hades" removed from this computer, but its cleanup did not finish: Some of the game\'s data could not be deleted'],
+  ] as const)('in %s, %s mode: Go says something was left with no cause it can name, and the warning says that, not the fallback', async (language, mode, words) => {
+    const before = get(locale);
+    locale.set(language);
+    try {
+      vi.mocked(removeGame).mockRejectedValueOnce(new Error(leftovers));
+      vi.mocked(getGames).mockResolvedValue(mode === 'disk' ? [{ id: 'g1', title: 'Hades', uninstalled: true } as LibraryGame] : []);
+      const { dialog } = await openDialog({}, { mode });
+
+      await user().click(confirmButton(dialog, mode === 'disk' ? 'modals.removeGameModeDiskLabel' : 'modals.removeGameModeLibraryLabel'));
+
+      await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(get(toasts).map((t) => [t.message, t.kind])).toEqual([[words, 'warning']]);
+    } finally {
+      locale.set(before);
+    }
+  });
+
+  it('the card is gone and Go says something was left with a coded cause: the warning says the cause, as before the outer code', async () => {
+    vi.mocked(removeGame).mockRejectedValueOnce(new Error('typhon:install.removed_with_leftovers: delete download d1: typhon:download.cleanup_in_use: x'));
+    vi.mocked(getGames).mockResolvedValue([]);
+    const { dialog } = await openDialog({}, { mode: 'library' });
+
+    await user().click(confirmButton(dialog, 'modals.removeGameModeLibraryLabel'));
+
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(get(toasts).map((t) => [t.message, t.kind])).toEqual([
+      [unfinished('modals.removeGameRemovedFromLibraryUnfinished', msg('errInstall.downloadCleanupInUse')), 'warning'],
+    ]);
   });
 
   it('a card that was uninstalled before the press: a refusal stays a refusal, nothing is said as removed', async () => {

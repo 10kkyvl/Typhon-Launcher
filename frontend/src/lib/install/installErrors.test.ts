@@ -59,6 +59,23 @@ describe('installer refusals', () => {
   });
 });
 
+describe('a removal that went through with something left behind', () => {
+  it('says the removal with leftovers for a cause with no words of its own', () => {
+    expect(installErrorText('typhon:install.removed_with_leftovers: delete download d1: disk busy')).toBe(
+      msg('errInstall.installRemovedWithLeftovers'),
+    );
+    expect(installErrorText('typhon:install.removed_with_leftovers: delete download d1: typhon:nope.unknown: x')).toBe(
+      msg('errInstall.installRemovedWithLeftovers'),
+    );
+  });
+
+  it('says what was left by the cause when the cause has words, as before the outer code', () => {
+    expect(installErrorText('typhon:install.removed_with_leftovers: delete download d1: typhon:download.cleanup_in_use: x')).toBe(
+      msg('errInstall.downloadCleanupInUse'),
+    );
+  });
+});
+
 describe('console image refusals', () => {
   it.each([
     ['install.image_not_found', 'в загрузке не найден образ игры для этой консоли'],

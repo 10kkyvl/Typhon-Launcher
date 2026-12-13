@@ -74,6 +74,7 @@ export const REASONS: Record<string, MessageKey> = {
   'install.outside_install': 'errInstall.installOutsideInstall',
   'install.relative_destination': 'errInstall.installRelativeDestination',
   'install.remove_seeding': 'errInstall.downloadSeeding',
+  'install.removed_with_leftovers': 'errInstall.installRemovedWithLeftovers',
   'install.symlink_privilege': 'errInstall.installSymlinkPrivilege',
   'install.unavailable': 'errInstall.installUnavailable',
   'install.uninstall_cancelled': 'errInstall.installUninstallCancelled',
@@ -201,6 +202,11 @@ export function installErrorText(err: unknown, fallback: string = msg('errInstal
   if (code === 'install.dest_not_empty') {
     const path = suggestedFolder(err);
     if (path) return msg('errInstall.installDestNotEmptyAt', { path });
+  }
+  if (code === 'install.removed_with_leftovers') {
+    // Go wraps the cause (internal/install/removal.go); a cause with words of its own says what was left.
+    const cause = REASONS[errorCode(errorDetail(err))];
+    if (cause) return msg(cause);
   }
   const key = REASONS[code];
   return key ? msg(key) : fallback;

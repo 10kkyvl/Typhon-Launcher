@@ -132,6 +132,8 @@ type fakeRegistrar struct {
 
 	running map[string]bool
 	removed []string
+	// libraryErr fails RemoveGame and MarkUninstalled, leaving the card as it was.
+	libraryErr error
 
 	uninstalled []string
 	shortcuts   []string
@@ -261,6 +263,9 @@ func (f *fakeRegistrar) RemoveGame(id string) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.libraryErr != nil {
+		return f.libraryErr
+	}
 	if _, ok := f.records[id]; !ok {
 		return errFakeNoGame
 	}
@@ -272,6 +277,9 @@ func (f *fakeRegistrar) RemoveGame(id string) error {
 func (f *fakeRegistrar) MarkUninstalled(id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.libraryErr != nil {
+		return f.libraryErr
+	}
 	game, ok := f.records[id]
 	if !ok {
 		return errFakeNoGame

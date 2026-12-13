@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"typhon/internal/download"
 	"typhon/internal/library"
+	"typhon/internal/uierr"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -358,19 +360,48 @@ func TestRemoveGameDeletesWholeDownloadAroundTheInstallDir(t *testing.T) {
 	}
 }
 
+// The card is gone by the time DeleteData runs: the player hears that the
+// game was removed with something left, by code, and a coded cause keeps its
+// own code behind it.
 func TestRemoveGameReportsADownloadThatCannotBeDeleted(t *testing.T) {
-	for _, seeding := range []bool{false, true} {
-		t.Run(fmt.Sprintf("seeding=%v", seeding), func(t *testing.T) {
+	uncoded := errors.New("disk busy")
+	for _, tc := range []struct {
+		cause   error
+		seeding bool
+		keep    bool
+	}{
+		{cause: download.ErrNotFound},
+		{cause: download.ErrNotFound, seeding: true},
+		{cause: uncoded},
+		{cause: uncoded, keep: true},
+	} {
+		t.Run(fmt.Sprintf("%v seeding=%v keep=%v", tc.cause, tc.seeding, tc.keep), func(t *testing.T) {
 			s, downloads, registrar := newTestService(t)
 			dir := gameDir(t, "Seeded")
 			downloads.add("d1", "Seeded", filepath.Dir(dir))
-			downloads.setSeeding("d1", seeding)
-			downloads.deleteErr = download.ErrNotFound
+			downloads.setSeeding("d1", tc.seeding)
+			downloads.deleteErr = tc.cause
 			registrar.put(library.Game{ID: "g1", InstallDir: dir, Owned: true, SourceDownloadID: "d1"})
 
-			err := s.RemoveGame("g1", RemoveOptions{DeleteFiles: true, DeleteDownload: true})
-			if !errors.Is(err, download.ErrNotFound) {
+			err := s.RemoveGame("g1", RemoveOptions{DeleteFiles: true, DeleteDownload: true, KeepInLibrary: tc.keep})
+			if !errors.Is(err, tc.cause) {
 				t.Fatalf("remove: %v, want the DeleteData failure", err)
+			}
+			if got := uierr.Code(err); got != "install.removed_with_leftovers" {
+				t.Fatalf("remove: %v, code %q, want install.removed_with_leftovers", err, got)
+			}
+			if code := uierr.Code(tc.cause); code != "" && !slices.Contains(uierr.Codes(err), code) {
+				t.Fatalf("codes = %v, want the cause's %s behind the outer one", uierr.Codes(err), code)
+			}
+			if !missing(t, dir) {
+				t.Fatal("install dir still present")
+			}
+			card, findErr := registrar.Find("g1")
+			switch {
+			case tc.keep && (findErr != nil || !card.Uninstalled):
+				t.Fatalf("card = %+v, %v, want it kept and uninstalled", card, findErr)
+			case !tc.keep && !errors.Is(findErr, errFakeNoGame):
+				t.Fatalf("card = %+v, %v, want it gone", card, findErr)
 			}
 		})
 	}
@@ -1028,6 +1059,89 @@ func TestRemoveGameKeepsRuntimeWhenFilesStay(t *testing.T) {
 // (staging при удалении) остаётся на обычном каталоге теста — так падает
 // только persist из forgetInstallations, а не сам снос файлов.
 func TestRemoveGameKeepsLibraryConsistentWhenBookkeepingPersistFails(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		t.Run(fmt.Sprintf("keep=%v", keep), func(t *testing.T) {
+			s, registrar, dir := bookkeepingWillFail(t)
+
+			err := s.RemoveGame("g1", RemoveOptions{DeleteFiles: true, KeepInLibrary: keep})
+			if err == nil {
+				t.Fatal("RemoveGame error = nil, want the bookkeeping persist failure to reach the caller")
+			}
+			if got := uierr.Code(err); got != "install.removed_with_leftovers" || !errors.Is(err, fs.ErrPermission) {
+				t.Fatalf("RemoveGame error = %v (code %q), want install.removed_with_leftovers wrapping the save failure", err, got)
+			}
+			if !missing(t, dir) {
+				t.Fatal("install dir still present: expected the files to be gone (the persist failure happens after the point of no return)")
+			}
+			card, findErr := registrar.Find("g1")
+			switch {
+			case keep && (findErr != nil || !card.Uninstalled):
+				t.Fatalf("card = %+v, %v, want it kept and uninstalled", card, findErr)
+			case !keep && !errors.Is(findErr, errFakeNoGame):
+				t.Fatalf("library record kept = %v, want it gone: files are already deleted from disk, the library must not keep pointing at %s", findErr, dir)
+			}
+		})
+	}
+}
+
+// Before the point of no return the failure is a plain refusal: the card
+// stays, and nothing says the game was removed.
+func TestRemoveGameFromTheLibraryOnlyRefusesWhenBookkeepingPersistFails(t *testing.T) {
+	s, registrar, dir := bookkeepingWillFail(t)
+
+	err := s.RemoveGame("g1", RemoveOptions{})
+	if err == nil || !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("RemoveGame error = %v, want the save failure", err)
+	}
+	if slices.Contains(uierr.Codes(err), "install.removed_with_leftovers") {
+		t.Fatalf("RemoveGame error = %v says the game was removed, but the card is kept", err)
+	}
+	if card, findErr := registrar.Find("g1"); findErr != nil || card.Uninstalled {
+		t.Fatalf("card = %+v, %v, want it untouched", card, findErr)
+	}
+	if missing(t, dir) {
+		t.Fatal("files deleted although the player kept them")
+	}
+}
+
+// A library that cannot drop or mark the card keeps it as it was: the error
+// is a plain failure, never a removal that went through.
+func TestRemoveGameWhoseLibraryStepFailsSaysNothingWasRemoved(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts RemoveOptions
+	}{
+		{"from the library", RemoveOptions{}},
+		{"from disk only", RemoveOptions{DeleteFiles: true, KeepInLibrary: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, registrar := newTestService(t)
+			dir := gameDir(t, "Game")
+			before := library.Game{ID: "g1", Title: "Game", InstallDir: dir, Owned: true, InstallType: string(TypePortable)}
+			registrar.put(before)
+			cause := errors.New("library list cannot be saved")
+			registrar.libraryErr = cause
+
+			err := s.RemoveGame("g1", tc.opts)
+			if !errors.Is(err, cause) {
+				t.Fatalf("RemoveGame error = %v, want the library failure", err)
+			}
+			if slices.Contains(uierr.Codes(err), "install.removed_with_leftovers") {
+				t.Fatalf("RemoveGame error = %v says the game was removed, but the card is still there", err)
+			}
+			card, findErr := registrar.Find("g1")
+			if findErr != nil || !reflect.DeepEqual(card, before) {
+				t.Fatalf("card = %+v, %v, want it as it was: %+v", card, findErr, before)
+			}
+		})
+	}
+}
+
+// bookkeepingWillFail moves the installs list to a folder that cannot be
+// written, while the removal journal stays writable: only the persist of
+// forgetInstallations fails, not the removal of the files.
+func bookkeepingWillFail(t *testing.T) (*Service, *fakeRegistrar, string) {
+	t.Helper()
 	s, _, registrar := newTestService(t)
 	dir := gameDir(t, "Game")
 	registrar.put(library.Game{
@@ -1045,17 +1159,7 @@ func TestRemoveGameKeepsLibraryConsistentWhenBookkeepingPersistFails(t *testing.
 	badStoreDir := t.TempDir()
 	requireUnwritableDir(t, badStoreDir)
 	s.store = newStore(badStoreDir)
-
-	err := s.RemoveGame("g1", RemoveOptions{DeleteFiles: true})
-	if err == nil {
-		t.Fatal("RemoveGame error = nil, want the bookkeeping persist failure to reach the caller")
-	}
-	if !missing(t, dir) {
-		t.Fatal("install dir still present: expected the files to be gone (the persist failure happens after the point of no return)")
-	}
-	if _, findErr := registrar.Find("g1"); !errors.Is(findErr, errFakeNoGame) {
-		t.Fatalf("library record kept = %v, want it gone: files are already deleted from disk, the library must not keep pointing at %s", findErr, dir)
-	}
+	return s, registrar, dir
 }
 
 // Журнал удалений лежит в пользовательском каталоге, поэтому sweep обязан
