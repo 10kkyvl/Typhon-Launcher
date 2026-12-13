@@ -360,7 +360,11 @@ func (cl *Client) init(cfg *ClientConfig) {
 		},
 	}
 
+	// The timer's function reads this field under the client lock. Assigning it under the same lock
+	// orders that read after the assignment for a client nobody locks again before the first run.
+	cl.lock()
 	cl.webseedRequestTimer = time.AfterFunc(webseedRequestUpdateTimerInterval, cl.updateWebseedRequestsTimerFunc)
+	cl.unlock()
 }
 
 // Creates a new Client. Takes ownership of the ClientConfig. Create another one if you want another
