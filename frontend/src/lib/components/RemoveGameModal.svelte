@@ -171,7 +171,8 @@
       toast(keepInLibrary ? msg('modals.removeGameRemovedFromDisk', { title: name }) : msg('modals.removeGameRemovedFromLibrary', { title: name }));
       removed();
     } catch (err) {
-      if (await removedAnyway(id, keepInLibrary, wasUninstalled)) {
+      // Go's own word that the removal stands needs no second look at the library.
+      if (errorCode(err) === 'install.removed_with_leftovers' || (await removedAnyway(id, keepInLibrary, wasUninstalled))) {
         const key = keepInLibrary ? 'modals.removeGameRemovedFromDiskUnfinished' : 'modals.removeGameRemovedFromLibraryUnfinished';
         toast(msg(key, { title: name, reason: installErrorText(err) }), 'warning');
         removed();

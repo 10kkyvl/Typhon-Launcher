@@ -507,6 +507,20 @@ describe('RemoveGameModal: a refusal for a removal Go has made', () => {
     }
   });
 
+  it.each(['library', 'disk'] as const)('%s mode: Go says the removal stands and the library cannot be re-read: the code is believed, the dialog closes with the warning', async (mode) => {
+    vi.mocked(removeGame).mockRejectedValueOnce(new Error(leftovers));
+    vi.mocked(getGames).mockRejectedValue(new Error('typhon:library.unreadable: x'));
+    const onremoved = vi.fn();
+    const { dialog } = await openDialog({}, { mode, onremoved });
+
+    await user().click(confirmButton(dialog, mode === 'disk' ? 'modals.removeGameModeDiskLabel' : 'modals.removeGameModeLibraryLabel'));
+
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onremoved.mock.calls).toEqual([[mode]]);
+    const key = mode === 'disk' ? 'modals.removeGameRemovedFromDiskUnfinished' : 'modals.removeGameRemovedFromLibraryUnfinished';
+    expect(get(toasts).map((t) => [t.message, t.kind])).toEqual([[unfinished(key, msg('errInstall.installRemovedWithLeftovers')), 'warning']]);
+  });
+
   it('the card is gone and Go says something was left with a coded cause: the warning says the cause, as before the outer code', async () => {
     vi.mocked(removeGame).mockRejectedValueOnce(new Error('typhon:install.removed_with_leftovers: delete download d1: typhon:download.cleanup_in_use: x'));
     vi.mocked(getGames).mockResolvedValue([]);
