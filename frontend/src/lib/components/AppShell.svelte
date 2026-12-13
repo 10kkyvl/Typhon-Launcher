@@ -274,7 +274,11 @@
     container: page / inline-size;
   }
 
+  /* Positioned: what a page places absolutely (a `.sr-only` label) then belongs to the scroller and is
+     clipped by it. Belonging to the window, it made the document taller than the window, and a scroll
+     into view moved the whole shell. */
   .content {
+    position: relative;
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
