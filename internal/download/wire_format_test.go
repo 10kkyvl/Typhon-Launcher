@@ -206,13 +206,6 @@ func TestInterfaceTypesAreCoveredByWhatGoSends(t *testing.T) {
 	})
 }
 
-// unregisteredEvents names the package's events main.go does not register,
-// with the reason; the frontend still has to listen to each of them. It is
-// empty: a new entry needs the reason the event cannot be registered.
-var unregisteredEvents = map[string]string{}
-
-var registeredEventPattern = regexp.MustCompile(`RegisterEvent\[.+?\]\(\s*(?:"([^"]+)"|download\.(\w+))\s*\)`)
-
 // packageEvents maps every event constant of the package, in any of its
 // files, to its name.
 func packageEvents(t *testing.T) map[string]string {
@@ -258,48 +251,16 @@ func frontendSources(t *testing.T) string {
 	return all.String()
 }
 
+// The registration in main.go is held by the root event_registration_test.go.
 func TestEventNamesMatchWhatTheFrontendListensTo(t *testing.T) {
 	events := packageEvents(t)
 	if len(events) < 10 {
 		t.Fatalf("found %d event constants in the package, want at least 10: %v", len(events), events)
 	}
-	mainGo, err := os.ReadFile(filepath.Join("..", "..", "main.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	registered := map[string]bool{}
-	for _, m := range registeredEventPattern.FindAllStringSubmatch(string(mainGo), -1) {
-		switch {
-		case m[1] != "":
-			registered[m[1]] = true
-		case events[m[2]] != "":
-			registered[events[m[2]]] = true
-		}
-	}
 	listened := frontendSources(t)
-
-	names := map[string]bool{}
 	for constant, name := range events {
-		names[name] = true
-		_, exempt := unregisteredEvents[name]
-		if !registered[name] && !exempt {
-			t.Errorf("%s = %q is not registered in main.go: register it with its payload type, or name it in unregisteredEvents with the reason", constant, name)
-		}
-		if registered[name] && exempt {
-			t.Errorf("%q is registered in main.go: drop it from unregisteredEvents", name)
-		}
 		if !strings.Contains(listened, "'"+name+"'") {
 			t.Errorf("%s = %q: nothing in the frontend listens to it", constant, name)
-		}
-	}
-	for name := range unregisteredEvents {
-		if !names[name] {
-			t.Errorf("unregisteredEvents names %q, which is no event of the package", name)
-		}
-	}
-	for name := range registered {
-		if (strings.HasPrefix(name, "download:") || strings.HasPrefix(name, "downloads:")) && !names[name] {
-			t.Errorf("main.go registers %q, which is no event constant of the package", name)
 		}
 	}
 }
