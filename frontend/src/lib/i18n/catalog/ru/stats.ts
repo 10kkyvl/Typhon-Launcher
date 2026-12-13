@@ -25,6 +25,19 @@ export const stats = {
   'stats.topLine': { one: '{time} за {count} сессию', few: '{time} за {count} сессии', many: '{time} за {count} сессий', other: '{time} за {count} сессии' },
   'stats.topShare': '{share}% всего времени за период',
   // /7-B stats
+  'stats.sessionsTitle': 'Сессии',
+  'stats.sessionsLoading': 'Загружаем сессии',
+  'stats.sessionsEmpty': 'За этот период сессий не было.',
+  'stats.sessionsError': 'Не удалось загрузить сессии',
+  'stats.sessionsOlderNotKept': 'Сессии хранятся 90 дней: более ранние в список не входят.',
+  'stats.sessionsDayLabel': '{day}, всего {time}',
+  'stats.sessionTime': '{start}–{end}',
+  'stats.sessionsMore': 'Показать ещё',
+  'stats.unlocksTitle': 'Новые достижения',
+  'stats.unlocksLoading': 'Загружаем достижения',
+  'stats.unlocksEmpty': 'Пока ни одного достижения. Новые появятся здесь.',
+  'stats.unlocksError': 'Не удалось загрузить достижения',
+  'stats.unlockUnnamed': 'Название пока не загружено',
 } as const;
 
 export type StatsKey = keyof typeof stats;

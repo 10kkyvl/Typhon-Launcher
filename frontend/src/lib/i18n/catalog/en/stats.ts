@@ -28,4 +28,17 @@ export const stats: Record<StatsKey, Message> = {
   'stats.topLine': { one: '{time} in {count} session', other: '{time} in {count} sessions' },
   'stats.topShare': '{share}% of the period’s play time',
   // /7-B stats
+  'stats.sessionsTitle': 'Sessions',
+  'stats.sessionsLoading': 'Loading sessions',
+  'stats.sessionsEmpty': 'No sessions in this period.',
+  'stats.sessionsError': 'Could not load sessions',
+  'stats.sessionsOlderNotKept': 'Sessions are kept for 90 days: earlier ones are not listed.',
+  'stats.sessionsDayLabel': '{day}, {time} in total',
+  'stats.sessionTime': '{start}–{end}',
+  'stats.sessionsMore': 'Show more',
+  'stats.unlocksTitle': 'New achievements',
+  'stats.unlocksLoading': 'Loading achievements',
+  'stats.unlocksEmpty': 'No achievements unlocked yet. New ones will appear here.',
+  'stats.unlocksError': 'Could not load achievements',
+  'stats.unlockUnnamed': 'Name not loaded yet',
 };
