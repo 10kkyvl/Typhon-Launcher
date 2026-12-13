@@ -310,6 +310,10 @@ export const social = {
   'social.unblockButton': 'Разблокировать',
   'social.unblockFailed': 'Не удалось разблокировать',
   'social.userUnblocked': 'Пользователь разблокирован',
+  'social.userUnblockedNamed': 'Вы разблокировали {name}',
+  'social.userUnblockFailedNamed': 'Не удалось разблокировать {name}',
+  'social.userBlockedByYouTitle': 'Вы заблокировали этого пользователя',
+  'social.userBlockedByYouDesc': 'Пока он в вашем списке заблокированных, вы не видите профили друг друга.',
 
   // routes/friends/AddFriendModal.svelte
   'social.friendsFindUserFailed': 'Не удалось найти пользователя',

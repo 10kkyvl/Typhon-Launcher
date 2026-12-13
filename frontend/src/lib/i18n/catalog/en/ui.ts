@@ -248,6 +248,7 @@ export const ui: Record<UiKey, Message> = {
   'ui.statusCloudConflict': 'The saves of “{title}” changed both here and in the cloud: choose which copy to keep',
   'ui.statusCloudConflicts': 'Save conflicts: {count}. Open the first one',
   'ui.statusCloudConflictsShort': 'Conflicts: {count}',
+  'ui.notifCloudConflict': 'The saves changed both here and in the cloud: choose which copy to keep',
   'ui.statusCloudFailed': 'Could not sync the saves of “{title}”',
   'ui.statusUpdateDownload': 'Download version {version}',
   'ui.statusUpdateReadyShort': 'Restart to update',

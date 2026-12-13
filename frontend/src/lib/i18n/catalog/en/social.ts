@@ -312,6 +312,10 @@ export const social: Record<SocialKey, Message> = {
   'social.unblockButton': 'Unblock',
   'social.unblockFailed': 'Could not unblock',
   'social.userUnblocked': 'User unblocked',
+  'social.userUnblockedNamed': 'You unblocked {name}',
+  'social.userUnblockFailedNamed': 'Could not unblock {name}',
+  'social.userBlockedByYouTitle': 'You blocked this user',
+  'social.userBlockedByYouDesc': "While they are on your blocked list, neither of you can see the other's profile.",
 
   // routes/friends/AddFriendModal.svelte
   'social.friendsFindUserFailed': 'Could not find the user',

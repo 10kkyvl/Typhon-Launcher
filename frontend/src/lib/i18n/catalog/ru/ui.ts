@@ -246,6 +246,7 @@ export const ui = {
   'ui.statusCloudConflict': 'Сохранения «{title}» изменились и здесь, и в облаке: выберите, какую копию оставить',
   'ui.statusCloudConflicts': 'Конфликтов сохранений: {count}. Открыть первый',
   'ui.statusCloudConflictsShort': 'Конфликты: {count}',
+  'ui.notifCloudConflict': 'Сохранения изменились и здесь, и в облаке: выберите, какую копию оставить',
   'ui.statusCloudFailed': 'Не удалось синхронизировать сохранения «{title}»',
   'ui.statusUpdateDownload': 'Скачать версию {version}',
   'ui.statusUpdateReadyShort': 'Перезапустить',
