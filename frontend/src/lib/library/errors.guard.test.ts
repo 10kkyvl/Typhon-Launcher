@@ -73,8 +73,8 @@ const SITES: Record<string, { calls: string[]; why: string }> = {
     why: 'overlayReason, and the reasons put into "Could not apply the overlay setting: {reason}" and "Could not save the schedule: {reason}"',
   },
   '../../routes/settings/GeneralTab.svelte': {
-    calls: ['overlayReason(page.overlayInfo.error)', 'overlayReason(err)'],
-    why: 'the overlay\'s own status row, and the reason put into "Could not apply the screenshot setting: {reason}"',
+    calls: ['overlayReason(error)', 'overlayReason(err)'],
+    why: 'the overlay\'s own status row (a hotkey\'s failure other than a key another program holds), and the reason put into "Could not apply the screenshot setting: {reason}"',
   },
   '../stores/screenshots.ts': { calls: ["codeText(failed.error, '')"], why: 'the reason put into "Could not save the screenshot: {reason}"' },
   '../../overlay/OverlayBrowser.svelte': {

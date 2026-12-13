@@ -10,7 +10,7 @@
   import DiscordCard from './DiscordCard.svelte';
   import LanSettingsRow from './LanSettingsRow.svelte';
   import LibraryCard from './LibraryCard.svelte';
-  import { msg } from '../../lib/i18n';
+  import { errorCode, msg, type MessageKey } from '../../lib/i18n';
   import { actionErrorText, sentence } from '../../lib/library/errors';
   import { SCREENSHOT_HOTKEYS } from '../../lib/services/screenshots';
   import { OVERLAY_HOTKEYS } from '../../lib/services/overlay';
@@ -67,14 +67,26 @@
     const id = current?.overlayHotkey ?? OVERLAY_HOTKEYS[0];
     return overlayHotkeyOptions.some((o) => o.id === id) ? id : OVERLAY_HOTKEYS[0];
   });
-  const overlayStatusFailed = $derived(page.overlayInfoFailed || (!!page.overlayInfo?.supported && !!page.overlayInfo.error));
+  const overlayStatusFailed = $derived(
+    page.overlayInfoFailed || (!!page.overlayInfo?.supported && !!(page.overlayInfo.error || page.overlayInfo.screenshotError)),
+  );
+  // A status failure comes from registering a hotkey, not from an apply: a key another program holds is
+  // named, any other reason is said alone.
+  function keyFailure(error: string, hotkey: string, taken: MessageKey, plain: MessageKey): string {
+    if (errorCode(error) === 'overlay.hotkey_unavailable') return msg(taken, { hotkey });
+    return sentence(overlayReason(error)) || msg(plain);
+  }
   const overlayStatusText = $derived.by(() => {
     if (page.overlayInfoFailed) return msg('settings.overlayStatusUnknown');
     if (!page.overlayInfo) return '';
-    if (!page.overlayInfo.supported) return msg('settings.overlayStatusUnsupported');
-    // Status.Error comes from registering the hotkeys at startup, not from an apply: the reason alone.
-    if (page.overlayInfo.error) return sentence(overlayReason(page.overlayInfo.error)) || msg('settings.overlaySaveErrorPlain');
-    if (page.overlayInfo.enabled) return msg('settings.overlayStatusOn', { hotkey: page.overlayInfo.hotkey });
+    const { supported, enabled, hotkey, error, screenshotHotkey, screenshotError } = page.overlayInfo;
+    if (!supported) return msg('settings.overlayStatusUnsupported');
+    const overlay = error && keyFailure(error, hotkey, 'settings.overlayStatusKeyTaken', 'settings.overlaySaveErrorPlain');
+    const screenshot = screenshotError && keyFailure(screenshotError, screenshotHotkey, 'settings.overlayStatusShotKeyTaken', 'settings.screenshotsSaveErrorPlain');
+    if (overlay && screenshot) return msg('settings.overlayStatusBoth', { overlay, screenshot });
+    const failure = overlay || screenshot;
+    if (failure) return failure;
+    if (enabled) return msg('settings.overlayStatusOn', { hotkey });
     return msg('settings.overlayStatusOff');
   });
 

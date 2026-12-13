@@ -37,7 +37,7 @@ vi.mock('../../lib/services/logsUpload', async (importOriginal) => ({
 }));
 vi.mock('../../lib/services/overlay', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/overlay')>()),
-  overlayStatus: vi.fn(async () => ({ supported: false, enabled: false, hotkey: '', error: '' })),
+  overlayStatus: vi.fn(async () => ({ supported: false, enabled: false, hotkey: '', error: '', screenshotHotkey: '', screenshotError: '' })),
   onOverlayStatus: () => () => {},
 }));
 vi.mock('../../lib/stores/cloudsaves', async (importOriginal) => ({

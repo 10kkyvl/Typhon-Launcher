@@ -113,7 +113,7 @@ beforeEach(() => {
   document.body.append(app);
   authState.set('authenticated');
   vi.mocked(getAppInfo).mockResolvedValue(APP);
-  vi.mocked(overlayStatus).mockResolvedValue({ supported: true, enabled: true, hotkey: 'Alt+`', error: '' });
+  vi.mocked(overlayStatus).mockResolvedValue({ supported: true, enabled: true, hotkey: 'Alt+`', error: '', screenshotHotkey: '', screenshotError: '' });
   vi.mocked(saveSettingsPatch).mockImplementation(async (patch) => ({ ...get(settings), ...patch }) as SettingsData);
 });
 
@@ -427,13 +427,13 @@ describe('the general tab: the overlay status', () => {
   });
 
   it('says it is off, or not supported here', async () => {
-    vi.mocked(overlayStatus).mockResolvedValue({ supported: true, enabled: false, hotkey: 'Alt+`', error: '' });
+    vi.mocked(overlayStatus).mockResolvedValue({ supported: true, enabled: false, hotkey: 'Alt+`', error: '', screenshotHotkey: '', screenshotError: '' });
     open();
     await waitFor(() => expect(region().textContent?.trim()).toBe(msg('settings.overlayStatusOff')));
     document.body.replaceChildren();
     app = document.createElement('div');
     document.body.append(app);
-    vi.mocked(overlayStatus).mockResolvedValue({ supported: false, enabled: false, hotkey: 'Alt+`', error: '' });
+    vi.mocked(overlayStatus).mockResolvedValue({ supported: false, enabled: false, hotkey: 'Alt+`', error: '', screenshotHotkey: '', screenshotError: '' });
     open();
     await waitFor(() => expect(region().textContent?.trim()).toBe(msg('settings.overlayStatusUnsupported')));
   });
@@ -447,27 +447,45 @@ describe('the general tab: the overlay status', () => {
 
   // Go's own words never reach the player: a failure without a code says the place's own text.
   it('says an overlay failure without a code by the catalogued text, not Go\'s', async () => {
-    vi.mocked(overlayStatus).mockResolvedValue({ supported: true, enabled: true, hotkey: 'Alt+`', error: 'register Alt+`: hotkey taken' });
+    vi.mocked(overlayStatus).mockResolvedValue({ supported: true, enabled: true, hotkey: 'Alt+`', error: 'register Alt+`: hotkey taken', screenshotHotkey: '', screenshotError: '' });
     open();
     await waitFor(() => expect(region().textContent?.trim()).toBe(msg('settings.overlaySaveErrorPlain')));
     expect(region().querySelector('[data-tone="danger"]')).not.toBeNull();
   });
 
-  // Status.Error comes from registering the hotkeys at startup (the overlay's and the screenshot's),
-  // not from an apply: the row says the reason alone, under its own label.
-  it.each(['ru', 'en'] as const)('%s: says a coded status error alone, as a sentence, not as a setting that failed to apply', async (lang) => {
-    vi.mocked(overlayStatus).mockResolvedValue({
-      supported: true,
-      enabled: true,
-      hotkey: 'Alt+`',
-      error: 'typhon:overlay.hotkey_unavailable: register Alt+`: taken',
-    });
+  const TAKEN = 'typhon:overlay.hotkey_unavailable: register Shift+F1: taken';
+  const SHOT_TAKEN = 'typhon:overlay.hotkey_unavailable: register Ctrl+F12: taken';
+  const failed = (error: string, screenshotError: string) => ({
+    supported: true,
+    enabled: true,
+    hotkey: 'Shift+F1',
+    error,
+    screenshotHotkey: screenshotError ? 'Ctrl+F12' : '',
+    screenshotError,
+  });
+
+  // The status comes from registering the hotkeys (the overlay's and the screenshot's), not from an
+  // apply: the row names the key another program holds, under its own label, never as a setting that
+  // failed to apply.
+  it.each([
+    ['ru', TAKEN, '', 'Клавиша оверлея Shift+F1 занята другой программой'],
+    ['en', TAKEN, '', 'The overlay key Shift+F1 is taken by another program'],
+    ['ru', '', SHOT_TAKEN, 'Клавиша снимка Ctrl+F12 занята другой программой'],
+    ['en', '', SHOT_TAKEN, 'The screenshot key Ctrl+F12 is taken by another program'],
+    ['ru', TAKEN, SHOT_TAKEN, 'Клавиша оверлея Shift+F1 занята другой программой. Клавиша снимка Ctrl+F12 занята другой программой'],
+    ['en', TAKEN, SHOT_TAKEN, 'The overlay key Shift+F1 is taken by another program. The screenshot key Ctrl+F12 is taken by another program'],
+  ] as const)('%s: names the taken key (overlay %j, screenshot %j): %s', async (lang, error, screenshotError, expected) => {
+    vi.mocked(overlayStatus).mockResolvedValue(failed(error, screenshotError));
     open({ language: lang });
-    // Go's words for a code are a clause: alone in the row they open a sentence.
-    const words = msg('overlay.hotkey_unavailable');
-    await waitFor(() => expect(region().textContent?.trim()).toBe(words.charAt(0).toLocaleUpperCase() + words.slice(1)));
-    expect(region().textContent?.trim()).toMatch(/^\p{Lu}/u);
-    expect(region().textContent).not.toContain(msg('settings.overlaySaveErrorPlain'));
+    await waitFor(() => expect(region().textContent?.trim()).toBe(expected));
+    expect(region().querySelector('[data-tone="danger"]')).not.toBeNull();
+  });
+
+  it('says a screenshot key failure without a code by the screenshots\' catalogued text', async () => {
+    vi.mocked(overlayStatus).mockResolvedValue(failed('', 'register Ctrl+F12: hotkey taken'));
+    open();
+    await waitFor(() => expect(region().textContent?.trim()).toBe(msg('settings.screenshotsSaveErrorPlain')));
+    expect(region().querySelector('[data-tone="danger"]')).not.toBeNull();
   });
 
   it('says an overlay change that failed without a code by the catalogued text', async () => {

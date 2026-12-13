@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -34,11 +33,16 @@ const (
 
 var errClosed = errors.New("overlay service is shut down")
 
+// Status is what the settings say about the hotkeys. Error is the overlay
+// key's registration failure; ScreenshotError the screenshot key's, with
+// ScreenshotHotkey naming that key while it is set.
 type Status struct {
-	Supported bool   `json:"supported"`
-	Enabled   bool   `json:"enabled"`
-	Hotkey    string `json:"hotkey"`
-	Error     string `json:"error"`
+	Supported        bool   `json:"supported"`
+	Enabled          bool   `json:"enabled"`
+	Hotkey           string `json:"hotkey"`
+	Error            string `json:"error"`
+	ScreenshotHotkey string `json:"screenshotHotkey"`
+	ScreenshotError  string `json:"screenshotError"`
 }
 
 type Signal struct{}
@@ -147,17 +151,11 @@ func (s *Service) Status() Status {
 }
 
 func (s *Service) statusLocked() Status {
-	return Status{Supported: s.plat.supported(), Enabled: s.cfg.enabled, Hotkey: s.cfg.hotkey, Error: joinErrors(s.errText, s.shotErr)}
-}
-
-func joinErrors(parts ...string) string {
-	var kept []string
-	for _, part := range parts {
-		if part != "" {
-			kept = append(kept, part)
-		}
+	st := Status{Supported: s.plat.supported(), Enabled: s.cfg.enabled, Hotkey: s.cfg.hotkey, Error: s.errText}
+	if s.shotErr != "" {
+		st.ScreenshotHotkey, st.ScreenshotError = s.cfg.shotKey, s.shotErr
 	}
-	return strings.Join(kept, "; ")
+	return st
 }
 
 //wails:ignore

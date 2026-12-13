@@ -6,7 +6,11 @@ export interface OverlayStatus {
   supported: boolean;
   enabled: boolean;
   hotkey: string;
+  /** The overlay key's registration failure. */
   error: string;
+  /** The screenshot key, named while `screenshotError` says why it could not be registered. */
+  screenshotHotkey: string;
+  screenshotError: string;
 }
 
 export const DEFAULT_OVERLAY_HOTKEY = 'Alt+`';
@@ -23,6 +27,8 @@ export function toOverlayStatus(value: unknown): OverlayStatus {
     enabled: status?.enabled === true,
     hotkey: status?.hotkey || DEFAULT_OVERLAY_HOTKEY,
     error: status?.error ?? '',
+    screenshotHotkey: typeof status?.screenshotHotkey === 'string' ? status.screenshotHotkey : '',
+    screenshotError: typeof status?.screenshotError === 'string' ? status.screenshotError : '',
   };
 }
 

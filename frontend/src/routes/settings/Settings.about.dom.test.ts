@@ -23,7 +23,7 @@ vi.mock('../../lib/services/logsUpload', async (importOriginal) => ({
 }));
 vi.mock('../../lib/services/overlay', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/overlay')>()),
-  overlayStatus: vi.fn(async () => ({ supported: false, enabled: false, hotkey: '', error: '' })),
+  overlayStatus: vi.fn(async () => ({ supported: false, enabled: false, hotkey: '', error: '', screenshotHotkey: '', screenshotError: '' })),
   onOverlayStatus: () => () => {},
 }));
 vi.mock('../../lib/stores/cloudsaves', async (importOriginal) => ({
@@ -66,7 +66,7 @@ describe('Settings: the overlay status in the app', () => {
   // A failed overlay is a state of the row, refreshed by events: it sits on a danger plate inside the
   // row's status region, which says a change politely and says nothing on opening the page.
   it('shows a failed overlay on a danger notice inside the status line, not as red text', async () => {
-    vi.mocked(overlayStatus).mockResolvedValueOnce({ supported: true, enabled: true, hotkey: 'Alt+`', error: 'hook failed' });
+    vi.mocked(overlayStatus).mockResolvedValueOnce({ supported: true, enabled: true, hotkey: 'Alt+`', error: 'hook failed', screenshotHotkey: '', screenshotError: '' });
     render(Settings, { target: app });
     const text = await screen.findByText(msg('settings.overlaySaveErrorPlain'));
     expect(screen.queryByText('hook failed')).toBeNull();
@@ -78,7 +78,7 @@ describe('Settings: the overlay status in the app', () => {
   });
 
   it('keeps a working overlay as a plain status line', async () => {
-    vi.mocked(overlayStatus).mockResolvedValueOnce({ supported: true, enabled: true, hotkey: 'Alt+`', error: '' });
+    vi.mocked(overlayStatus).mockResolvedValueOnce({ supported: true, enabled: true, hotkey: 'Alt+`', error: '', screenshotHotkey: '', screenshotError: '' });
     render(Settings, { target: app });
     const text = await screen.findByText(msg('settings.overlayStatusOn', { hotkey: 'Alt+`' }));
     expect(text.closest('[data-tone]')).toBeNull();

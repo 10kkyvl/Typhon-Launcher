@@ -91,6 +91,7 @@ const GO_NAMES: Record<string, string> = {
   'metadata.MetadataView': 'metadata.View',
   'metadata.GameArt': 'metadata.Art',
   'relocate.MoveJob': 'relocate.Job',
+  'overlay.OverlayStatus': 'overlay.Status',
 };
 
 // Interfaces a screen reads whole: a field Go sends and the interface lacks is one the screen cannot
@@ -98,6 +99,7 @@ const GO_NAMES: Record<string, string> = {
 const FULL_MIRRORS: Record<string, string[]> = {
   'lib/services/install.ts: RemovalInfo (install)': [],
   'lib/services/relocate.ts: MoveJob (relocate)': [],
+  'lib/services/overlay.ts: OverlayStatus (overlay)': [],
   'lib/services/diskusage.ts: GameUsage (diskusage)': [],
   'lib/services/diskusage.ts: DownloadUsage (diskusage)': [],
   'lib/services/diskusage.ts: Leftover (diskusage)': [],
