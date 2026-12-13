@@ -22,6 +22,7 @@ export const errSources: Record<ErrSourcesKey, Message> = {
   'errSources.srcSourceBusy': 'The source is already being refreshed',
   'errSources.srcSourceDisabled': 'The source is disabled',
   'errSources.srcSourceExists': 'This source has already been added',
+  'errSources.srcAddedRefreshFailed': 'The source was added, but its first refresh failed',
   'errSources.srcDialogUnavailable': 'The file picker is unavailable',
   'errSources.srcReleaseNotFound': 'Release not found',
   'errSources.srcNoUri': 'The release has no download link',

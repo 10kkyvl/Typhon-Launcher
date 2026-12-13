@@ -19,6 +19,7 @@ export const errSources = {
   'errSources.srcSourceBusy': 'источник уже обновляется',
   'errSources.srcSourceDisabled': 'источник отключён',
   'errSources.srcSourceExists': 'этот источник уже добавлен',
+  'errSources.srcAddedRefreshFailed': 'Источник добавлен, но обновить его не удалось',
   'errSources.srcDialogUnavailable': 'диалог выбора файла недоступен',
   'errSources.srcReleaseNotFound': 'релиз не найден',
   'errSources.srcNoUri': 'у релиза нет ссылки для загрузки',
