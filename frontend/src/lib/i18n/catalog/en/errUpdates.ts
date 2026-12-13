@@ -25,6 +25,7 @@ export const errUpdates: Record<ErrUpdatesKey, Message> = {
   'errUpdates.updatesDownloadStalled': 'The download stalled: no network or sources, try updating again later',
   'errUpdates.updatesNoTarget': 'No release available for the update',
   'errUpdates.updatesRepairUnavailable': 'Repair is not available for this installation',
+  'errUpdates.updatesVerifyStateUnsaved': 'Failed to save the result of the file check',
   'errUpdates.selfupdateReadOnly':
     "Couldn't save update data because of an earlier read error. Restart Typhon",
   'errUpdates.selfupdateManifestOutdated':
