@@ -132,6 +132,7 @@ describe('actionErrorText over every clause code and every action its callers pa
       '../components/LibrarySetupModal.svelte',
       '../components/SourcesNoticeModal.svelte',
       '../components/installDialog.svelte.ts',
+      '../game/actions/executable.ts',
       '../game/compatSwitch.svelte.ts',
       '../stores/collections.ts',
       '../stores/completionHints.ts',

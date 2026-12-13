@@ -1,6 +1,6 @@
 // First: services/library reaches this store back through stores/cloudsaves (see Library.state.dom.test.ts).
 import { libraryGames, runningGames } from '../../lib/stores/library';
-import { fireEvent, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, screen, within } from '@testing-library/svelte';
 import { get, type Writable } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { locale, msg } from '../../lib/i18n';
@@ -11,6 +11,8 @@ import {
   playGame,
   playGameProfile,
   removeShortcut,
+  selectGameExecutable,
+  setExecutable,
   setFavorite,
   stopGame,
   type LibraryGame,
@@ -29,6 +31,7 @@ import {
 } from '../../lib/services/sources';
 import { prepareUpdatePlan, type Update, type VerifyState } from '../../lib/services/updates';
 import { downloads } from '../../lib/stores/downloads';
+import { fileWriteHeld, fileWrites, type FileWrite } from '../../lib/game/fileWrites.svelte';
 import { installations } from '../../lib/stores/install';
 import { gamePropertiesTarget } from '../../lib/stores/gameProperties';
 import { moves } from '../../lib/stores/relocate';
@@ -51,6 +54,8 @@ vi.mock('../../lib/services/library', async (importOriginal) => {
     createShortcut: vi.fn(async () => ''),
     removeShortcut: vi.fn(async () => {}),
     addCatalogGame: vi.fn(),
+    selectGameExecutable: vi.fn(async () => ''),
+    setExecutable: vi.fn(),
     // A launch another screen started: the service's own set, written by the test.
     launchesInFlight: store<ReadonlySet<string>>(new Set()),
   };
@@ -222,6 +227,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // The page goes first: one left mounted would ask again when the stores below are emptied, get
+  // nothing from the reset mocks and toast a metadata failure into the next test.
+  cleanup();
   locale.set('ru');
   vi.mocked(getMetadataView).mockReset();
   vi.mocked(getCatalogGame).mockReset();
@@ -548,6 +556,95 @@ describe('GameDetails main action: an installed game without an executable', () 
 
     expect(playGame).not.toHaveBeenCalled();
     expect(get(gamePropertiesTarget)).toEqual({ gameId: 'g1' });
+    expect(selectGameExecutable).not.toHaveBeenCalled();
+  });
+});
+
+// The properties dialog closes at once on a card with no install folder (GamePropertiesModal), so the
+// main action picks the file itself there, as the Installed list's row does: through the game's file
+// write slot (lib/game/fileWrites), held while another surface writes that game's files.
+describe('GameDetails main action: choosing the executable of a game with no install folder', () => {
+  const loose = { ...hades, executable: '', installDir: '' } as LibraryGame;
+  const path = 'C:\\Games\\Hades\\Hades.exe';
+  const other = {};
+  let ends: (() => void)[] = [];
+  const toastsOf = (kind: string) => get(toasts).filter((item) => item.kind === kind).map((item) => item.message);
+
+  beforeEach(() => {
+    vi.mocked(selectGameExecutable).mockReset().mockResolvedValue('');
+    vi.mocked(setExecutable).mockReset();
+    libraryGames.set([loose]);
+  });
+
+  afterEach(() => {
+    for (const end of ends) end();
+    ends = [];
+    expect(fileWrites.of('g1')).toBeNull();
+  });
+
+  it('opens the file picker through the slot, busy until the answer, and saves the file', async () => {
+    const picking = deferred<string>();
+    vi.mocked(selectGameExecutable).mockReturnValueOnce(picking.promise);
+    vi.mocked(setExecutable).mockResolvedValueOnce({ ...loose, executable: path });
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+    const choose = await mainAction(msg('games.mainActionChooseExecutable'));
+
+    await user.click(choose);
+
+    expect(selectGameExecutable).toHaveBeenCalledWith(msg('games.installedChooseExeDialog', { title: 'Hades' }), '', '');
+    expect(get(gamePropertiesTarget)).toBeNull();
+    expect(fileWrites.of('g1')).toMatchObject({ kind: 'exe' });
+    expect(choose.getAttribute('aria-busy')).toBe('true');
+    await user.click(choose);
+    expect(selectGameExecutable).toHaveBeenCalledTimes(1);
+
+    picking.resolve(path);
+
+    await vi.waitFor(() => expect(setExecutable).toHaveBeenCalledWith('g1', path));
+    await vi.waitFor(() => expect(fileWrites.of('g1')).toBeNull());
+    expect(toastsOf('success')).toEqual([msg('games.installedExeSavedToast', { title: 'Hades' })]);
+  });
+
+  it('says nothing and writes nothing when no file is chosen', async () => {
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+
+    await user.click(await mainAction(msg('games.mainActionChooseExecutable')));
+
+    await vi.waitFor(() => expect(fileWrites.of('g1')).toBeNull());
+    expect(selectGameExecutable).toHaveBeenCalledTimes(1);
+    expect(setExecutable).not.toHaveBeenCalled();
+    expect(get(toasts)).toEqual([]);
+  });
+
+  it('says a refused file in the words of the Installed list, naming the game', async () => {
+    vi.mocked(selectGameExecutable).mockResolvedValueOnce(path);
+    vi.mocked(setExecutable).mockRejectedValueOnce(new Error('offline'));
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+
+    await user.click(await mainAction(msg('games.mainActionChooseExecutable')));
+
+    await vi.waitFor(() => expect(toastsOf('danger')).toEqual([msg('games.installedChooseExeFailedFor', { title: 'Hades' })]));
+    expect(fileWrites.of('g1')).toBeNull();
+  });
+
+  it.each([
+    [{ kind: 'compat' }],
+    [{ kind: 'exe', how: 'browse' }],
+    [{ kind: 'saves', how: 'browse' }],
+  ] as const)('is held with the words of the write that runs (%o); a press opens nothing', async (write: FileWrite) => {
+    const end = fileWrites.start('g1', write, other);
+    if (!end) throw new Error('a write of g1 already runs');
+    ends.push(end);
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+
+    const choose = await mainAction(msg('games.mainActionChooseExecutable'));
+    expect(tabbable(choose)).toBe(true);
+    expect(choose.getAttribute('aria-disabled')).toBe('true');
+    expect(description(choose)).toBe(msg(fileWriteHeld[write.kind]));
+    await user.click(choose);
+
+    expect(selectGameExecutable).not.toHaveBeenCalled();
+    expect(get(gamePropertiesTarget)).toBeNull();
   });
 });
 

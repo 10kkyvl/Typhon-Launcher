@@ -22,6 +22,8 @@
   import type UpdateCard from '../../lib/components/UpdateCard.svelte';
   import LeadAction from './LeadAction.svelte';
   import type { GamePageData } from './gamePageData.svelte';
+  import { pickExecutable } from '../../lib/game/actions/executable';
+  import { fileWriteHeld, fileWrites } from '../../lib/game/fileWrites.svelte';
   import { playLabel } from '../../lib/game/profiles';
   import { statusLabel } from '../../lib/game/status';
   import type { BusyState, PrimaryAction, PrimaryKind, TerminalDownloadStatus } from '../../lib/game/view';
@@ -146,6 +148,12 @@
     progress: { value: number; indeterminate?: boolean } | null;
   }
 
+  // The properties dialog does not open on a card with no install folder: there the main action picks
+  // the file itself, through the game's file write slot, as the Installed list's row does.
+  const byLead = {};
+  const picksExe = $derived(primary.kind === 'choose-executable' && Boolean(localGame) && !localGame?.installDir);
+  const exeWrite = $derived(picksExe && localGame ? fileWrites.of(localGame.id) : null);
+
   /** What the main button shows: the page's action, or the launch or stop in flight over it. */
   const lead = $derived.by((): Lead => {
     const kind = primary.kind === 'update' ? 'play' : primary.kind;
@@ -158,7 +166,7 @@
         : msg('games.mainActionProgress', { label: primary.label, percent: busyPercent });
       return { kind, label, said: primary.label, busy: true, progress: { value: busyPercent, indeterminate: busy?.indeterminate } };
     }
-    if (primary.kind === 'resolving') return plain(primary.label, true);
+    if (primary.kind === 'resolving' || exeWrite?.by === byLead) return plain(primary.label, true);
     if (kind === 'play') return plain(localGame ? playLabel(localGame) : msg('games.play'));
     return plain(primary.label);
   });
@@ -176,9 +184,16 @@
     });
   });
 
-  // Why a main button with nothing to offer cannot act; it stays focusable, held by these words.
+  // Why a main button with nothing to offer, or waiting for another write of the game's files, cannot
+  // act; it stays focusable, held by these words.
   const leadReason = $derived(
-    primary.kind === 'not-on-pc' ? msg('games.primaryNotOnPcReason') : primary.kind === 'unavailable' ? msg('games.primaryUnavailableReason') : '',
+    primary.kind === 'not-on-pc'
+      ? msg('games.primaryNotOnPcReason')
+      : primary.kind === 'unavailable'
+        ? msg('games.primaryUnavailableReason')
+        : exeWrite && exeWrite.by !== byLead
+          ? msg(fileWriteHeld[exeWrite.kind])
+          : '',
   );
 
   let leadButton = $state<HTMLButtonElement>();
@@ -248,7 +263,12 @@
     else if (lead.kind === 'other-versions') void showOtherVersions();
     else if (lead.kind === 'retry-download') retryTerminalDownload();
     else if (lead.kind === 'install-download') installFromTerminalDownload();
-    else if (lead.kind === 'choose-executable' && localGame) openGameProperties(localGame.id);
+    else if (lead.kind === 'choose-executable' && localGame) chooseExecutable(localGame);
+  }
+
+  function chooseExecutable(game: LibraryGame) {
+    if (!picksExe) openGameProperties(game.id);
+    else if (!exeWrite) void pickExecutable(game, byLead);
   }
 
   async function showOtherVersions() {
@@ -304,7 +324,7 @@
   <LeadAction
     kind={lead.kind}
     game={localGame}
-    disabled={primary.disabled && !lead.busy}
+    disabled={(primary.disabled && !lead.busy) || Boolean(leadReason)}
     reason={leadReason}
     busy={lead.busy}
     progress={lead.progress}
