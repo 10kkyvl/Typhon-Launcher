@@ -240,13 +240,13 @@ func main() {
 	}
 
 	launches := &secondLaunches{}
-	handedOff, handOffListener, handOffErr := handOffLaunch(context.Background(), os.Args, launches)
-	if handedOff {
+	instanceCheck := handOffLaunch(context.Background(), os.Args, launches)
+	if instanceCheck.handedOver {
 		return
 	}
-	if handOffListener != nil {
+	if instanceCheck.listener != nil {
 		defer func() {
-			if err := handOffListener.Close(); err != nil {
+			if err := instanceCheck.listener.Close(); err != nil {
 				slog.Warn("stop the second launch receiver", "component", "app", "error", err)
 			}
 		}()
@@ -258,9 +258,7 @@ func main() {
 	if err := app.InitLogging(); err != nil {
 		slog.Error("init logging", "component", "app", "operation", "init_logging", "error", err)
 	}
-	if handOffErr != nil {
-		slog.Warn("hand over the launch to the running instance", "component", "app", "operation", "forward_launch", "error", handOffErr)
-	}
+	instanceCheck.log()
 	if steamRelaunchErr != nil {
 		slog.Warn("hand the steam launch over", "component", "app", "operation", "steam_relaunch", "error", steamRelaunchErr)
 	}
@@ -1182,6 +1180,8 @@ func main() {
 		recent.running.Store(true)
 		recentChanged()
 	})
+	// The first of our shutdown hooks: a launch accepted after this would be dropped.
+	wails.OnShutdown(func() { refuseLaunchesOnQuit(selfupdateService, instance.Quitting) })
 	// A refresh that reaches InvokeSync after the UI loop has stopped would wait
 	// on it forever, so the menu is cut off from refreshes as shutdown begins.
 	wails.OnShutdown(func() {

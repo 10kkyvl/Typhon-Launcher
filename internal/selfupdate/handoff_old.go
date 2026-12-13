@@ -109,6 +109,17 @@ func startHandoffProcess(exe string, args []string) (handoffProc, error) {
 //wails:ignore
 func (s *Service) HandoffInProgress() bool { return s.handoffRunning.Load() }
 
+// RestartPending reports that an update or a rollback asked in this run has
+// started its worker and is quitting the launcher for it; the worker starts the
+// launcher again. A spec left on disk by an earlier run does not count.
+//
+//wails:ignore
+func (s *Service) RestartPending() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.restart != nil
+}
+
 // SetHandoffWindow gives the service the main window: the old process reads
 // its geometry, the successor reveals it.
 //

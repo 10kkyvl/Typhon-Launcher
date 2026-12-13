@@ -116,8 +116,8 @@ func TestForwardDeliversToAWindowLikeWails(t *testing.T) {
 
 	args := []string{`C:\typhon.exe`, "--open", "downloads"}
 	forwarded, err := Forward(t.Context(), id, args, `C:\work`)
-	if err != nil || !forwarded {
-		t.Fatalf("Forward = %v, %v", forwarded, err)
+	if err != nil || !forwarded.Delivered {
+		t.Fatalf("Forward = %+v, %v", forwarded, err)
 	}
 	r := <-got
 	if r.id != copyDataID {
@@ -137,8 +137,8 @@ func TestForwardDeliversToAWindowLikeWails(t *testing.T) {
 
 func TestForwardWithoutFirstInstance(t *testing.T) {
 	forwarded, err := Forward(t.Context(), "typhon.instance.absent", []string{"typhon.exe"}, "")
-	if err != nil || forwarded {
-		t.Fatalf("Forward = %v, %v", forwarded, err)
+	if err != nil || forwarded.Delivered {
+		t.Fatalf("Forward = %+v, %v", forwarded, err)
 	}
 }
 
@@ -259,10 +259,61 @@ func TestForwardReachesTheReceiverOfAFirstInstance(t *testing.T) {
 		}
 	}()
 	forwarded, err := forward(t.Context(), sys, sleep, id, []string{"typhon.exe", "--open", "library"}, "")
-	if err != nil || !forwarded {
-		t.Fatalf("forward = %v, %v", forwarded, err)
+	if err != nil || !forwarded.Delivered {
+		t.Fatalf("forward = %+v, %v", forwarded, err)
 	}
 	if args := <-got; len(args) != 3 || args[2] != "library" {
 		t.Fatalf("args = %v", args)
+	}
+}
+
+func resetQuitting(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() { quitting.Store(false) })
+}
+
+func TestQuittingReceiverAnswersThatItIsQuitting(t *testing.T) {
+	const id = "typhon.listen.quitting"
+	resetQuitting(t)
+	got := make(chan string, 2)
+	l, err := Listen(t.Context(), id, func(args []string) { got <- args[0] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sendToReceiver(id, "before"); err != nil {
+		t.Fatalf("send before quitting: %v", err)
+	}
+	Quitting()
+	if err := sendToReceiver(id, "after"); !errors.Is(err, ErrQuitting) {
+		t.Fatalf("send after quitting err = %v, want ErrQuitting", err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	close(got)
+	var seen []string
+	for v := range got {
+		seen = append(seen, v)
+	}
+	if len(seen) != 1 || seen[0] != "before" {
+		t.Fatalf("received %v, want only the launch sent before quitting", seen)
+	}
+}
+
+func TestReceiverStartedAfterQuittingRefuses(t *testing.T) {
+	const id = "typhon.listen.quitting.late"
+	resetQuitting(t)
+	Quitting()
+	l, err := Listen(t.Context(), id, func([]string) { t.Error("a launch reached a launcher that was quitting") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := l.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	}()
+	if err := sendToReceiver(id, "late"); !errors.Is(err, ErrQuitting) {
+		t.Fatalf("send err = %v, want ErrQuitting", err)
 	}
 }

@@ -101,8 +101,9 @@ func (windowsAPI) Send(window uintptr, dataID uintptr, payload string) error {
 	}
 	//nolint:gosec // G103: SendMessageTimeout блокирует до ответа, text и cds живут до конца вызова.
 	cds := copyData{data: dataID, size: uint32(len(text) * 2), buffer: uintptr(unsafe.Pointer(&text[0]))}
-	//nolint:gosec // G103: SendMessageTimeout блокирует до ответа, text и cds живут до конца вызова.
-	r, _, callErr := procSendMessageTimeout.Call(window, wmCopyData, 0, uintptr(unsafe.Pointer(&cds)), smtoAbort, sendTimeout, 0)
+	var answer uintptr
+	//nolint:gosec // G103: SendMessageTimeout блокирует до ответа, text, cds и answer живут до конца вызова.
+	r, _, callErr := procSendMessageTimeout.Call(window, wmCopyData, 0, uintptr(unsafe.Pointer(&cds)), smtoAbort, sendTimeout, uintptr(unsafe.Pointer(&answer)))
 	runtime.KeepAlive(text)
 	if r == 0 {
 		var errno windows.Errno
@@ -111,12 +112,21 @@ func (windowsAPI) Send(window uintptr, dataID uintptr, payload string) error {
 		}
 		return ErrSendTimeout
 	}
+	if answer == answerQuitting {
+		return ErrQuitting
+	}
 	return nil
 }
 
 const (
 	wmQuit                  = 0x0012
 	errorClassAlreadyExists = windows.Errno(1410)
+
+	// What the receiver window answers. Wails' own receiver answers 0 and
+	// launchers before the quitting answer existed answer 0 or 1; every answer
+	// but answerQuitting counts as delivered, so they keep working.
+	answerTaken    = 1
+	answerQuitting = 2
 )
 
 var (
@@ -131,6 +141,7 @@ var (
 
 	handoffProc = syscall.NewCallback(handoffWndProc)
 	active      atomic.Pointer[dispatcher]
+	quitting    atomic.Bool
 )
 
 type wndClass struct {
@@ -172,8 +183,10 @@ func handoffWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		if err := json.Unmarshal([]byte(text), &m); err != nil {
 			return 0
 		}
-		d.push(m.Args)
-		return 1
+		if !d.offer(m.Args) {
+			return answerQuitting
+		}
+		return answerTaken
 	}
 	//nolint:errcheck // третий результат Call — GetLastError, а не признак сбоя.
 	r, _, _ := procDefWindowProc.Call(hwnd, msg, wparam, lparam)
@@ -206,6 +219,11 @@ func Listen(ctx context.Context, id string, sink func(args []string)) (Listener,
 	if !active.CompareAndSwap(nil, d) {
 		d.close()
 		return nil, ErrAlreadyListening
+	}
+	// A successor that takes the role after its quit began: Quitting either
+	// found d in active or set the flag before this reads it.
+	if quitting.Load() {
+		d.refuse()
 	}
 	l := &winListener{d: d, threadDone: make(chan struct{}), closed: make(chan struct{}), watchDone: make(chan struct{})}
 	ready := make(chan pumpReady, 1)
@@ -288,6 +306,18 @@ func (l *winListener) shutdown() {
 		l.d.close()
 		close(l.closed)
 	})
+}
+
+// Quitting marks this process as quitting: from now on the receiver answers
+// every second launch that it is quitting, and the sender waits for this
+// process to end instead of handing its launch to a process that would drop it.
+// The receiver window itself stays until Close, so the answer is there for the
+// whole shutdown.
+func Quitting() {
+	quitting.Store(true)
+	if d := active.Load(); d != nil {
+		d.refuse()
+	}
 }
 
 func (l *winListener) Close() error {
