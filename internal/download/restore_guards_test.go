@@ -35,7 +35,7 @@ func TestSettleRestoredStaysInAUsableStatusWhenTheRecordsCannotBeSaved(t *testin
 			if !hasEngine(m, "a") {
 				t.Fatal("the restored engine was not kept")
 			}
-			if st := m.degradedStatus(); !st.Degraded {
+			if st := m.DegradedStatus(); !st.Degraded {
 				t.Fatalf("degraded = %+v, want the failed write surfaced", st)
 			}
 		})
@@ -91,7 +91,7 @@ func TestSettleRestoredOfAFinishedDownloadFollowsTheSeedingSettingOfTheMoment(t 
 		if d := mustGet(t, m, "a"); d.Status != StatusCompleted || !d.Seeding {
 			t.Fatalf("download = %s seeding=%v", d.Status, d.Seeding)
 		}
-		if st := m.degradedStatus(); !st.Degraded {
+		if st := m.DegradedStatus(); !st.Degraded {
 			t.Fatalf("degraded = %+v", st)
 		}
 	})

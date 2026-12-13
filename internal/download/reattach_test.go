@@ -87,7 +87,7 @@ func TestResumeWithoutAnEngineRollsBackOnPersistFailure(t *testing.T) {
 	if jobs != 0 || hasEngine(m, "a") || len(m.client.cl.Torrents()) != 0 {
 		t.Fatalf("a restore was started for a request that was refused: jobs = %d", jobs)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded = %+v", st)
 	}
 }

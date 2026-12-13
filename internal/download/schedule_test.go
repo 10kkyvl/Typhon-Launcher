@@ -212,7 +212,7 @@ func TestDownloadNowRollsBackOnPersistFailure(t *testing.T) {
 		t.Fatal("the flag stayed set although it was not stored")
 	}
 	gates(t, eng, false, false, "after the failed Download now")
-	if st := m.degradedStatus(); !st.Degraded || st.Message == "" {
+	if st := m.DegradedStatus(); !st.Degraded || st.Message == "" {
 		t.Fatalf("degraded status = %+v, want degraded with a message", st)
 	}
 }

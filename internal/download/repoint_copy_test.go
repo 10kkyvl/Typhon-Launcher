@@ -248,7 +248,7 @@ func TestRepointKeepsOldDestinationsWhenTheRecordsCannotBeSavedAndRetries(t *tes
 	if got := mustGet(t, m, "a").Destination; got != filepath.Join(old, "GameA") {
 		t.Fatalf("destination = %q: records and disk must not be told different things", got)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded = %+v", st)
 	}
 

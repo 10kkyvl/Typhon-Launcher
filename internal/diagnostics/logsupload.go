@@ -64,7 +64,7 @@ var errDiagnosticsNotStarted = errors.New("diagnostics service is not started")
 
 var errLogUploadBusy = uierr.New(ErrCodeLogUploadBusy, "a log upload is already in progress")
 
-const logUploadStatusEvent = "diagnostics:logs_status"
+const LogUploadStatusEvent = "diagnostics:logs_status"
 
 // LogUploadStatus is emitted while a manual upload is running. Byte counts
 // are only populated for the network phase, where the HTTP request body has a
@@ -77,7 +77,7 @@ type LogUploadStatus struct {
 
 func emitLogUploadStatus(status LogUploadStatus) {
 	if a := application.Get(); a != nil {
-		a.Event.Emit(logUploadStatusEvent, status)
+		a.Event.Emit(LogUploadStatusEvent, status)
 	}
 }
 

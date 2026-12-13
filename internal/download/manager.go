@@ -55,10 +55,10 @@ const (
 // through it.
 var metadataTimeout = 90 * time.Second
 
-// degradedStatus mirrors history.Status: it is not exported so that fixing
-// manager.go:persistLocked's swallowed error does not add a new wails
-// binding. The frontend learns about it only through eventDegraded.
-type degradedStatus struct {
+// DegradedStatus is the eventDegraded payload, the same shape as the other
+// services' degraded events: the frontend learns about a refused or failed
+// write of the list only through it.
+type DegradedStatus struct {
 	Degraded bool   `json:"degraded"`
 	Message  string `json:"message"`
 }
@@ -187,7 +187,7 @@ type Manager struct {
 	wg          sync.WaitGroup
 	unsubscribe func()
 	lastPersist time.Time
-	degraded    degradedStatus
+	degraded    DegradedStatus
 
 	// netMu serializes the changes of the client; it is taken before mu and
 	// never while holding it. Everything below except the hooks is guarded by
@@ -550,7 +550,7 @@ func (m *Manager) persistLocked() error {
 		return errNoClient
 	}
 	if m.loadErr != nil {
-		m.degraded = degradedStatus{Degraded: true, Message: fmt.Sprintf("%s: %v", stateUnreadMessage, m.loadErr)}
+		m.degraded = DegradedStatus{Degraded: true, Message: fmt.Sprintf("%s: %v", stateUnreadMessage, m.loadErr)}
 		emit(eventDegraded, m.degraded)
 		return fmt.Errorf("%w: %w", errStateUnread, m.loadErr)
 	}
@@ -581,11 +581,11 @@ func (m *Manager) persistLocked() error {
 		})
 	}
 	if err := m.store.save(records); err != nil {
-		m.degraded = degradedStatus{Degraded: true, Message: err.Error()}
+		m.degraded = DegradedStatus{Degraded: true, Message: err.Error()}
 		emit(eventDegraded, m.degraded)
 		return fmt.Errorf("%w: persist downloads: %w", errSaveFailed, err)
 	}
-	m.degraded = degradedStatus{}
+	m.degraded = DegradedStatus{}
 	return nil
 }
 

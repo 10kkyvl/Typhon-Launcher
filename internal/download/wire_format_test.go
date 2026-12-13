@@ -71,7 +71,7 @@ func TestPayloadsKeepTheirJSONKeys(t *testing.T) {
 		{"TorrentInfo", TorrentInfo{}, []string{"files", "infoHash", "name", "totalBytes"}},
 		{"NetworkState", NetworkState{}, []string{"address", "code", "mode", "reason", "state", "warning"}},
 		{"NetInterface", NetInterface{}, []string{"addresses", "description", "name", "up", "vpnLike"}},
-		{"degradedStatus", degradedStatus{}, []string{"degraded", "message"}},
+		{"DegradedStatus", DegradedStatus{}, []string{"degraded", "message"}},
 		{"record", func() record {
 			at := time.Now()
 			return record{Flat: true, InPlace: true, CompletedAt: &at}
@@ -209,7 +209,7 @@ func TestInterfaceTypesAreCoveredByWhatGoSends(t *testing.T) {
 // unregisteredEvents names the package's events main.go does not register,
 // with the reason; the frontend still has to listen to each of them.
 var unregisteredEvents = map[string]string{
-	"download:degraded":       "its payload type degradedStatus is unexported",
+	"download:degraded":       "the frontend types its payload by hand",
 	"downloads:play-throttle": "the frontend types its payload by hand",
 }
 
@@ -303,6 +303,17 @@ func TestEventNamesMatchWhatTheFrontendListensTo(t *testing.T) {
 		if (strings.HasPrefix(name, "download:") || strings.HasPrefix(name, "downloads:")) && !names[name] {
 			t.Errorf("main.go registers %q, which is no event constant of the package", name)
 		}
+	}
+}
+
+// The frontend's degraded store reads these keys (stores/degraded.ts).
+func TestDegradedEventWireFormat(t *testing.T) {
+	body, err := json.Marshal(DegradedStatus{Degraded: true, Message: "disk full"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(body), `{"degraded":true,"message":"disk full"}`; got != want {
+		t.Fatalf("payload = %s, want %s", got, want)
 	}
 }
 

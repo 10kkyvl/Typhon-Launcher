@@ -610,7 +610,7 @@ func TestParkingSurvivesAFailingPersist(t *testing.T) {
 		t.Fatalf("state = %+v", st)
 	}
 	assertStatuses(t, r.m, map[string]Status{"dl": StatusQueued})
-	if st := r.m.degradedStatus(); !st.Degraded {
+	if st := r.m.DegradedStatus(); !st.Degraded {
 		t.Fatal("a store that cannot be written must surface as degraded")
 	}
 }

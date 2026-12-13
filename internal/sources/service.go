@@ -66,10 +66,8 @@ var (
 // the source stays. The refresh's own error, code included, is wrapped.
 const codeAddedRefreshFailed = "sources.added_refresh_failed"
 
-// degradedStatus is the source:degraded event payload. It stays unexported
-// with no accessor method: adding either would change the wails bindings
-// generated for Service, which is not allowed here.
-type degradedStatus struct {
+// DegradedStatus is the source:degraded event payload.
+type DegradedStatus struct {
 	Degraded bool   `json:"degraded"`
 	Message  string `json:"message"`
 }
@@ -92,7 +90,7 @@ type Service struct {
 	retryAt    map[string]time.Time
 	sem        chan struct{}
 	onChanged  func()
-	status     degradedStatus
+	status     DegradedStatus
 	cached     *cachedFeed
 
 	refreshListeners []func(ctx context.Context)
@@ -230,7 +228,7 @@ var emit = func(name string, data any) {
 // markDegradedLocked records a persist failure and notifies the frontend.
 // The caller must hold s.mu.
 func (s *Service) markDegradedLocked(err error) {
-	s.status = degradedStatus{Degraded: true, Message: err.Error()}
+	s.status = DegradedStatus{Degraded: true, Message: err.Error()}
 	emit(eventDegraded, s.status)
 }
 
@@ -242,7 +240,7 @@ func (s *Service) clearDegradedLocked() {
 	if !s.status.Degraded {
 		return
 	}
-	s.status = degradedStatus{}
+	s.status = DegradedStatus{}
 	emit(eventDegraded, s.status)
 }
 

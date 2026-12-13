@@ -19,14 +19,14 @@ import (
 
 type progressLog struct {
 	mu     sync.Mutex
-	events []refreshProgress
+	events []RefreshProgress
 }
 
 func (l *progressLog) emit(name string, data any) {
 	if name != eventProgress {
 		return
 	}
-	p, ok := data.(refreshProgress)
+	p, ok := data.(RefreshProgress)
 	if !ok {
 		panic(fmt.Sprintf("progress payload is %T", data))
 	}
@@ -35,10 +35,10 @@ func (l *progressLog) emit(name string, data any) {
 	l.mu.Unlock()
 }
 
-func (l *progressLog) stage(name string) []refreshProgress {
+func (l *progressLog) stage(name string) []RefreshProgress {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	var out []refreshProgress
+	var out []RefreshProgress
 	for _, p := range l.events {
 		if p.Stage == name {
 			out = append(out, p)
@@ -59,7 +59,7 @@ func (l *progressLog) order() []string {
 	return out
 }
 
-func dones(events []refreshProgress) []int {
+func dones(events []RefreshProgress) []int {
 	out := make([]int, len(events))
 	for i, p := range events {
 		out[i] = p.Done
@@ -395,7 +395,7 @@ func TestRefreshCancelledWhileParsingStoresNothing(t *testing.T) {
 	s, _, _ := testService(t)
 	server := newFeedServer(t, manyEntries(t, 1200, false))
 	s.events = func(name string, data any) {
-		if p, ok := data.(refreshProgress); ok && p.Stage == stageParse && p.Done == progressStep {
+		if p, ok := data.(RefreshProgress); ok && p.Stage == stageParse && p.Done == progressStep {
 			s.cancel()
 		}
 	}

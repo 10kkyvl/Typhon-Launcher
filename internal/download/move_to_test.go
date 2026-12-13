@@ -101,7 +101,7 @@ func TestMoveToItsOwnPlaceWritesAndSaysNothing(t *testing.T) {
 	if got := m.order(); !slices.Equal(got, before) {
 		t.Fatalf("order = %v, want %v", got, before)
 	}
-	if st := m.degradedStatus(); st.Degraded {
+	if st := m.DegradedStatus(); st.Degraded {
 		t.Fatalf("degraded = %+v: a move to the same place wrote the file", st)
 	}
 	if n := log.mark(); n != 0 {
@@ -160,7 +160,7 @@ func TestMoveToRollsBackOnPersistFailure(t *testing.T) {
 	if n := log.count(eventReordered) + log.count(eventUpdated); n != 0 {
 		t.Fatalf("%d order or download events emitted for a move that was not saved", n)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded = %+v, want the failed write surfaced", st)
 	}
 }

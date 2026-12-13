@@ -130,7 +130,7 @@ func endedUnsaved(t *testing.T, h *harness, events *emitRecorder, event, code st
 		t.Fatalf("%s = %+v, want the run over and reported as an error", event, end)
 	}
 	events.mu.Lock()
-	degraded := append([]degradedStatus(nil), events.degraded...)
+	degraded := append([]DegradedStatus(nil), events.degraded...)
 	events.mu.Unlock()
 	if len(degraded) == 0 || !degraded[len(degraded)-1].Degraded {
 		t.Fatalf("update:degraded = %+v, want degraded", degraded)

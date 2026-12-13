@@ -251,7 +251,7 @@ func TestStartDownloadFromRollsBackOnPersistFailure(t *testing.T) {
 	if pending, reserved := m.bookkeeping(); pending != 1 || reserved != 0 {
 		t.Fatalf("pending = %d, reserved = %d, want the fetched torrent waiting and the hash not stuck busy", pending, reserved)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded = %+v, want the failed write surfaced", st)
 	}
 
@@ -264,7 +264,7 @@ func TestStartDownloadFromRollsBackOnPersistFailure(t *testing.T) {
 	if _, err := m.StartDownloadFrom(hash, t.TempDir(), nil, Origin{}); err != nil {
 		t.Fatalf("starting again after the disk recovered: %v", err)
 	}
-	if st := m.degradedStatus(); st.Degraded {
+	if st := m.DegradedStatus(); st.Degraded {
 		t.Fatalf("degraded = %+v after a successful write", st)
 	}
 	m.wg.Wait()

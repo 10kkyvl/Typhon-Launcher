@@ -19,9 +19,8 @@ const (
 	interruptEvery = 256
 )
 
-// refreshProgress is the sources:progress event payload. It stays unexported
-// like degradedStatus: the wails bindings must not change for an event shape.
-type refreshProgress struct {
+// RefreshProgress is the sources:progress event payload.
+type RefreshProgress struct {
 	SourceID string `json:"sourceId"`
 	Stage    string `json:"stage"`
 	Done     int    `json:"done"`
@@ -51,7 +50,7 @@ func (s *Service) newRun(id string) *refreshRun {
 
 func (r *refreshRun) progress(stage string, done, total int) {
 	r.last[stage] = done
-	r.emit(eventProgress, refreshProgress{SourceID: r.id, Stage: stage, Done: done, Total: total})
+	r.emit(eventProgress, RefreshProgress{SourceID: r.id, Stage: stage, Done: done, Total: total})
 }
 
 // finish closes a stage whose last batch report may not have reached total.

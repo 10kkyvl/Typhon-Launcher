@@ -28,7 +28,7 @@ type emittedState struct {
 type emitRecorder struct {
 	mu       sync.Mutex
 	events   []emittedState
-	degraded []degradedStatus
+	degraded []DegradedStatus
 }
 
 // recordEmits records every verify and repair payload the window is sent. Its
@@ -44,7 +44,7 @@ func recordEmits(t *testing.T, h *harness) *emitRecorder {
 		switch payload := data.(type) {
 		case VerifyState:
 			r.events = append(r.events, emittedState{name: name, state: payload})
-		case degradedStatus:
+		case DegradedStatus:
 			r.degraded = append(r.degraded, payload)
 		}
 	}

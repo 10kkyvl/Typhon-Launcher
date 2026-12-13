@@ -41,7 +41,7 @@ func breakDownloadsFile(t *testing.T, m *Manager) {
 	}
 }
 
-func (m *Manager) degradedStatus() degradedStatus {
+func (m *Manager) DegradedStatus() DegradedStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.degraded
@@ -65,7 +65,7 @@ func TestPauseRollsBackOnPersistFailure(t *testing.T) {
 	if !eng.downloading {
 		t.Fatal("engine was gated off despite the persist failure; Pause must not touch it before a successful persist")
 	}
-	if st := m.degradedStatus(); !st.Degraded || st.Message == "" {
+	if st := m.DegradedStatus(); !st.Degraded || st.Message == "" {
 		t.Fatalf("degraded status = %+v, want degraded with a message", st)
 	}
 }
@@ -86,7 +86,7 @@ func TestResumeRollsBackOnPersistFailure(t *testing.T) {
 	if d.Status != StatusPaused {
 		t.Fatalf("status = %s, want %s (rolled back)", d.Status, StatusPaused)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
 	}
 }
@@ -107,7 +107,7 @@ func TestForceStartRollsBackOnPersistFailure(t *testing.T) {
 	if d.Status != StatusQueued {
 		t.Fatalf("status = %s, want %s (rolled back)", d.Status, StatusQueued)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
 	}
 }
@@ -125,7 +125,7 @@ func TestMoveRollsBackOnPersistFailure(t *testing.T) {
 	if got := m.order(); got[0] != before[0] || got[1] != before[1] {
 		t.Fatalf("order = %v, want unchanged %v", got, before)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
 	}
 }
@@ -191,7 +191,7 @@ func TestAddTaskRollsBackOnPersistFailure(t *testing.T) {
 	if got := len(m.client.cl.Torrents()); got != 0 {
 		t.Fatalf("torrents left in the real client = %d, want 0 (the failed add must drop its torrent)", got)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
 	}
 }
@@ -213,7 +213,7 @@ func TestMarkFailedKeepsFailedStatusOnPersistFailure(t *testing.T) {
 	if got := m.statusOf(t, "a"); got != StatusFailed {
 		t.Fatalf("status = %s, want %s even though persist failed", got, StatusFailed)
 	}
-	if st := m.degradedStatus(); !st.Degraded || st.Message == "" {
+	if st := m.DegradedStatus(); !st.Degraded || st.Message == "" {
 		t.Fatalf("degraded status = %+v, want degraded with a message", st)
 	}
 }
@@ -234,7 +234,7 @@ func TestCompleteLockedKeepsCompletedStatusOnPersistFailure(t *testing.T) {
 	if got := m.statusOf(t, "a"); got != StatusCompleted {
 		t.Fatalf("status = %s, want %s even though persist failed", got, StatusCompleted)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
 	}
 }
@@ -247,7 +247,7 @@ func TestDegradedStatusClearsAfterSuccessfulPersist(t *testing.T) {
 	if err := m.MoveDown("a"); err == nil {
 		t.Fatal("setup: expected the move to fail")
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatal("setup: expected a degraded status")
 	}
 
@@ -258,7 +258,7 @@ func TestDegradedStatusClearsAfterSuccessfulPersist(t *testing.T) {
 	if err != nil {
 		t.Fatalf("persist after repair: %v", err)
 	}
-	if st := m.degradedStatus(); st.Degraded {
+	if st := m.DegradedStatus(); st.Degraded {
 		t.Fatalf("degraded status = %+v, want cleared after a successful persist", st)
 	}
 }

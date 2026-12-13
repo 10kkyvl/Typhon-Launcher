@@ -106,7 +106,7 @@ func TestRefusedWritesCarryTheUnreadListCode(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			m, loadErr, err := c.act(t)
 
-			if st := m.degradedStatus(); !st.Degraded || strings.Contains(st.Message, "typhon:") {
+			if st := m.DegradedStatus(); !st.Degraded || strings.Contains(st.Message, "typhon:") {
 				t.Fatalf("degraded = %+v: the notice is shown as text and must not carry the code", st)
 			}
 			if got := uierr.Code(err); got != "download.state_unread" {

@@ -39,7 +39,8 @@ const (
 	progressThrottle = 250 * time.Millisecond
 )
 
-type degradedStatus struct {
+// DegradedStatus is the move:degraded event payload.
+type DegradedStatus struct {
 	Degraded bool   `json:"degraded"`
 	Message  string `json:"message"`
 }
@@ -64,7 +65,7 @@ type Service struct {
 
 	historyRecord func(history.Record) error
 
-	status degradedStatus
+	status DegradedStatus
 
 	// afterItem is a test-only hook, invoked synchronously right after a
 	// library-move queue item settles, so tests can call Cancel exactly
@@ -350,13 +351,13 @@ func (s *Service) startGameItem(jobID string, mutate func(*Job)) error {
 	ended := s.supersedeLocked(snap.GameID, jobID, snap.Source)
 	if err := s.persistJournalLocked(); err != nil {
 		s.jobs = previous
-		s.status = degradedStatus{Degraded: true, Message: err.Error()}
+		s.status = DegradedStatus{Degraded: true, Message: err.Error()}
 		status := s.status
 		s.mu.Unlock()
 		emit(eventDegraded, status)
 		return fmt.Errorf("persist move transition: %w", err)
 	}
-	s.status = degradedStatus{}
+	s.status = DegradedStatus{}
 	s.mu.Unlock()
 	for _, old := range ended {
 		emit(eventFailed, old)
@@ -462,13 +463,13 @@ func (s *Service) removeJob(id string) error {
 	}
 	if err := s.persistJournalLocked(); err != nil {
 		s.jobs = previous
-		s.status = degradedStatus{Degraded: true, Message: err.Error()}
+		s.status = DegradedStatus{Degraded: true, Message: err.Error()}
 		s.mu.Unlock()
 		slog.Error("persist moves journal after cleanup", "job", id, "error", err)
 		emit(eventDegraded, s.status)
 		return fmt.Errorf("persist moves journal after cleanup: %w", err)
 	}
-	s.status = degradedStatus{}
+	s.status = DegradedStatus{}
 	delete(s.lastTx, id)
 	s.mu.Unlock()
 	return nil
@@ -510,12 +511,12 @@ func (s *Service) guardedTransition(id string, stage Stage, guard func() error, 
 	snap := job.clone()
 	if err := s.persistJournalLocked(); err != nil {
 		*job = previous
-		s.status = degradedStatus{Degraded: true, Message: err.Error()}
+		s.status = DegradedStatus{Degraded: true, Message: err.Error()}
 		s.mu.Unlock()
 		emit(eventDegraded, s.status)
 		return Job{}, fmt.Errorf("persist move transition: %w", err)
 	}
-	s.status = degradedStatus{}
+	s.status = DegradedStatus{}
 	s.mu.Unlock()
 	emit(eventForStage(stage), snap)
 	return snap, nil

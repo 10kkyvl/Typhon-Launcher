@@ -79,10 +79,8 @@ const gateName = "updates"
 // errHeldBack refuses a change while a successor's start is held back.
 var errHeldBack = errors.New("updates service is not started")
 
-// degradedStatus is the update:degraded event payload. It stays unexported
-// with no accessor method: adding either would change the wails bindings
-// generated for Service, which is not allowed here.
-type degradedStatus struct {
+// DegradedStatus is the update:degraded event payload.
+type DegradedStatus struct {
 	Degraded bool   `json:"degraded"`
 	Message  string `json:"message"`
 }
@@ -148,7 +146,7 @@ type Service struct {
 	rollbacks     map[string]*Rollback
 	journals      map[string]*SwapJournal
 	history       []UpdateHistory
-	status        degradedStatus
+	status        DegradedStatus
 
 	jobs    map[string]*job
 	waiters map[string]chan install.Installation
@@ -237,7 +235,7 @@ var emit = func(name string, data any) {
 // markDegradedLocked records a persist failure and notifies the frontend.
 // The caller must hold s.mu.
 func (s *Service) markDegradedLocked(err error) {
-	s.status = degradedStatus{Degraded: true, Message: err.Error()}
+	s.status = DegradedStatus{Degraded: true, Message: err.Error()}
 	emit(eventDegraded, s.status)
 }
 
@@ -249,7 +247,7 @@ func (s *Service) clearDegradedLocked() {
 	if !s.status.Degraded {
 		return
 	}
-	s.status = degradedStatus{}
+	s.status = DegradedStatus{}
 	emit(eventDegraded, s.status)
 }
 

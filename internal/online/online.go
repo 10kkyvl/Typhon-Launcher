@@ -43,10 +43,12 @@ const (
 
 var ErrInvalidStatus = errors.New("online: unknown presence status")
 
-// statusEvent доезжает до фронта событием presence:status: Status — то, что
+const EventStatus = "presence:status"
+
+// StatusEvent доезжает до фронта событием EventStatus: Status — то, что
 // видят друзья, Chosen — выбранный пользователем статус, Auto — отличается ли
 // первое от второго из-за простоя.
-type statusEvent struct {
+type StatusEvent struct {
 	Status string `json:"status"`
 	Chosen string `json:"chosen"`
 	Auto   bool   `json:"auto"`
@@ -414,7 +416,7 @@ func (s *Service) emitStatus(p payload) {
 	if application.Get() == nil {
 		return
 	}
-	application.Get().Event.Emit("presence:status", statusEvent{Status: p.Status, Chosen: chosen, Auto: auto})
+	application.Get().Event.Emit(EventStatus, StatusEvent{Status: p.Status, Chosen: chosen, Auto: auto})
 }
 
 func (s *Service) send(ctx context.Context, forced bool) {
