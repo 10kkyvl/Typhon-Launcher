@@ -292,9 +292,15 @@ func TestPlayThrottleEventFiresOnlyOnChange(t *testing.T) {
 	var states []PlayThrottleState
 	original := emit
 	emit = func(name string, data any) {
-		if st, ok := data.(PlayThrottleState); ok && name == eventPlayThrottle {
-			states = append(states, st)
+		if name != eventPlayThrottle {
+			return
 		}
+		st, ok := data.(PlayThrottleState)
+		if !ok {
+			t.Errorf("%s sends %T; main.go registers download.PlayThrottleState, and Wails drops any other type", name, data)
+			return
+		}
+		states = append(states, st)
 	}
 	t.Cleanup(func() { emit = original })
 
