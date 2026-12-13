@@ -78,6 +78,11 @@ export interface StackEnv<E, F> {
   /** `target` is `anchor` or inside it. */
   holds(anchor: F, target: F): boolean;
   alive(target: F): boolean;
+  /**
+   * `target` can take focus now: a control turned natively disabled while the layer was open refuses
+   * it (one held with a reason stays focusable).
+   */
+  focusable(target: F): boolean;
 }
 
 export class LayerStack<E, F> {
@@ -183,8 +188,9 @@ export class LayerStack<E, F> {
 
   /**
    * Removes a layer. Closing the top layer answers where focus goes: its opener, else its fallback,
-   * else the opener of a layer that closed under it; a target must be reachable (inside the modal layer
-   * that is now on top, or anywhere when none is). When nothing is, focus enters the new top modal.
+   * else the opener of a layer that closed under it; a target must be reachable (alive, able to take
+   * focus, inside the modal layer that is now on top or anywhere when none is). When nothing is, focus
+   * enters the new top modal.
    * Only passive layers above it still count as the top. Closing a layer under the top one moves its
    * own return target to the layers above it that were opened from inside it, and leaves focus alone.
    * A passive layer answers nothing: focus was never its own.
@@ -204,7 +210,7 @@ export class LayerStack<E, F> {
     }
     const modal = this.#topModal();
     const reachable = (target: F | null | undefined): target is F =>
-      target !== null && target !== undefined && this.env.alive(target) && (!modal || this.within(modal.element, target));
+      target !== null && target !== undefined && this.env.alive(target) && this.env.focusable(target) && (!modal || this.within(modal.element, target));
     const focus = [entry.opener, ...(entry.adopted ?? []), entry.returnFocus?.(), ...entry.inherited].find(reachable) ?? null;
     return { focus, enter: focus === null ? (modal?.element ?? null) : null };
   }

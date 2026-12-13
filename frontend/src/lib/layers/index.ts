@@ -43,6 +43,7 @@ const stack = new LayerStack<HTMLElement, Element>({
   contains: (element, target) => element.contains(target),
   holds: (anchor, target) => anchor.contains(target),
   alive: (target) => target.isConnected && !inertElsewhere(target),
+  focusable: (target) => !target.matches(':disabled'),
 });
 const modal = writable(false);
 const dialogOnTop = writable<HTMLElement | null>(null);

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LayerStack, type LayerSpec } from './stack';
 
-// A layer element is a name with the focus targets inside it; a focus target is a name that may be gone.
+// A layer element is a name with the focus targets inside it; a focus target is a name that may be gone,
+// natively disabled (refuses focus) or held with a reason (aria-disabled, still takes focus).
 interface Box {
   name: string;
   inside: Set<string>;
@@ -9,15 +10,17 @@ interface Box {
 
 function world() {
   const gone = new Set<string>();
+  const state = new Map<string, 'disabled' | 'held'>();
   const stack = new LayerStack<Box, string>({
     contains: (element, target) => element.inside.has(target),
     holds: (anchor, target) => anchor === target,
     alive: (target) => !gone.has(target),
+    focusable: (target) => state.get(target) !== 'disabled',
   });
   const box = (name: string, ...inside: string[]): Box => ({ name, inside: new Set(inside) });
   const open = (element: Box, spec: Partial<LayerSpec<Box, string>> = {}) =>
     stack.open({ element, modal: true, dismissible: () => true, dismiss: vi.fn(), opener: null, ...spec });
-  return { stack, gone, box, open };
+  return { stack, gone, state, box, open };
 }
 
 describe('LayerStack order', () => {
@@ -174,6 +177,40 @@ describe('LayerStack focus return', () => {
 
     expect(stack.close(upper)).toEqual({ focus: 'page-button', enter: null });
     expect(stack.size).toBe(0);
+  });
+
+  it('skips an opener that turned disabled while the layer was open, for the next candidate in turn', () => {
+    const { stack, state, box, open } = world();
+    const fallback = open(box('confirm'), { opener: 'remove', returnFocus: () => 'change' });
+    state.set('remove', 'disabled');
+    expect(stack.close(fallback)).toEqual({ focus: 'change', enter: null });
+
+    open(box('menu', 'item'), { modal: false, anchor: 'trigger', opener: 'trigger' });
+    const adopted = open(box('dialog'), { opener: 'item', adopted: stack.dismissNonModal('item').homes, returnFocus: () => 'change' });
+    state.set('item', 'disabled');
+    state.set('trigger', 'disabled');
+    expect(stack.close(adopted)).toEqual({ focus: 'change', enter: null });
+
+    const lower = open(box('lower', 'lower-button'), { opener: 'page-button' });
+    const upper = open(box('upper'), { opener: 'lower-button' });
+    stack.close(lower);
+    state.set('lower-button', 'disabled');
+    expect(stack.close(upper)).toEqual({ focus: 'page-button', enter: null });
+
+    const outer = box('outer', 'outer-field');
+    open(outer, { opener: 'page-button' });
+    const inner = open(box('inner'), { opener: 'outer-save', returnFocus: () => 'outer-field' });
+    outer.inside.add('outer-save');
+    state.set('outer-save', 'disabled');
+    state.set('outer-field', 'disabled');
+    expect(stack.close(inner)).toEqual({ focus: null, enter: outer });
+  });
+
+  it('still returns focus to an opener held with a reason: it refuses presses but takes focus', () => {
+    const { stack, state, box, open } = world();
+    const id = open(box('confirm'), { opener: 'remove', returnFocus: () => 'change' });
+    state.set('remove', 'held');
+    expect(stack.close(id)).toEqual({ focus: 'remove', enter: null });
   });
 
   it('forgets a layer closed twice', () => {
