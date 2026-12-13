@@ -194,7 +194,13 @@ func (s *Service) SetPath(platform, path string) (PlatformStatus, error) {
 		return nil
 	})
 	if err != nil {
-		return PlatformStatus{}, uierr.Wrap(uierr.Code(ErrSaveFailed), fmt.Errorf("сохранить путь к эмулятору: %w", err))
+		err = fmt.Errorf("сохранить путь к эмулятору: %w", err)
+		// A refusal of the value carries its own code; only a failure without
+		// one is a save that did not go through.
+		if uierr.Code(err) == "" {
+			err = uierr.Wrap(uierr.Code(ErrSaveFailed), err)
+		}
+		return PlatformStatus{}, err
 	}
 	return s.statusOf(p, path), nil
 }

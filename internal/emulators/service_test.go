@@ -3,6 +3,7 @@ package emulators
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
@@ -299,6 +300,43 @@ func TestSetPathReportsAFailedSaveAndKeepsMemory(t *testing.T) {
 	}
 	if got := store.GetSettings().EmulatorPaths; len(got) != 0 {
 		t.Fatalf("failed save stayed in memory: %v", got)
+	}
+}
+
+// refusingSettings answers every update with err, as the settings refuse a
+// value their mutator or sanitize does not accept.
+type refusingSettings struct {
+	settingsStore
+	err error
+}
+
+func (r refusingSettings) Update(func(*settings.Settings) error) (settings.Settings, error) {
+	return settings.Settings{}, r.err
+}
+
+// A refusal that carries its own code keeps it: only a save that failed
+// without one is said as "could not save".
+func TestSetPathKeepsTheCodeOfARefusal(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"coded refusal", fmt.Errorf("sanitize: %w", settings.ErrScheduleInvalid), uierr.Code(settings.ErrScheduleInvalid)},
+		{"uncoded failure", errors.New("disk full"), uierr.Code(ErrSaveFailed)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, store := newTestService(t, "windows")
+			s.settings = refusingSettings{settingsStore: store, err: c.err}
+			_, err := s.SetPath(PS1, touch(t, filepath.Join(t.TempDir(), "a.exe")))
+			if got := uierr.Code(err); got != c.want {
+				t.Fatalf("SetPath = %v (code %q), want code %q", err, got, c.want)
+			}
+			if !errors.Is(err, c.err) {
+				t.Fatalf("SetPath = %v, lost its cause %v", err, c.err)
+			}
+		})
 	}
 }
 
