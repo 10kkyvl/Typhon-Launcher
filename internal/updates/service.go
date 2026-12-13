@@ -79,10 +79,17 @@ const gateName = "updates"
 // errHeldBack refuses a change while a successor's start is held back.
 var errHeldBack = errors.New("updates service is not started")
 
-// DegradedStatus is the update:degraded event payload.
+// DegradedStatus is the update:degraded event payload, the shape of
+// download.DegradedStatus: Code is the first uierr code of the failure, empty
+// when it has none.
 type DegradedStatus struct {
 	Degraded bool   `json:"degraded"`
 	Message  string `json:"message"`
+	Code     string `json:"code"`
+}
+
+func degradedBy(err error) DegradedStatus {
+	return DegradedStatus{Degraded: true, Message: err.Error(), Code: uierr.Code(err)}
 }
 
 type librarySource interface {
@@ -235,7 +242,7 @@ var emit = func(name string, data any) {
 // markDegradedLocked records a persist failure and notifies the frontend.
 // The caller must hold s.mu.
 func (s *Service) markDegradedLocked(err error) {
-	s.status = DegradedStatus{Degraded: true, Message: err.Error()}
+	s.status = degradedBy(err)
 	emit(eventDegraded, s.status)
 }
 

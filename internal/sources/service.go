@@ -66,10 +66,17 @@ var (
 // the source stays. The refresh's own error, code included, is wrapped.
 const codeAddedRefreshFailed = "sources.added_refresh_failed"
 
-// DegradedStatus is the source:degraded event payload.
+// DegradedStatus is the source:degraded event payload, the shape of
+// download.DegradedStatus: Code is the first uierr code of the failure, empty
+// when it has none.
 type DegradedStatus struct {
 	Degraded bool   `json:"degraded"`
 	Message  string `json:"message"`
+	Code     string `json:"code"`
+}
+
+func degradedBy(err error) DegradedStatus {
+	return DegradedStatus{Degraded: true, Message: err.Error(), Code: uierr.Code(err)}
 }
 
 type Service struct {
@@ -228,7 +235,7 @@ var emit = func(name string, data any) {
 // markDegradedLocked records a persist failure and notifies the frontend.
 // The caller must hold s.mu.
 func (s *Service) markDegradedLocked(err error) {
-	s.status = DegradedStatus{Degraded: true, Message: err.Error()}
+	s.status = degradedBy(err)
 	emit(eventDegraded, s.status)
 }
 

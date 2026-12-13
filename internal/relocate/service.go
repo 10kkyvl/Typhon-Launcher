@@ -39,10 +39,17 @@ const (
 	progressThrottle = 250 * time.Millisecond
 )
 
-// DegradedStatus is the move:degraded event payload.
+// DegradedStatus is the move:degraded event payload, the shape of
+// download.DegradedStatus: Code is the first uierr code of the failure, empty
+// when it has none.
 type DegradedStatus struct {
 	Degraded bool   `json:"degraded"`
 	Message  string `json:"message"`
+	Code     string `json:"code"`
+}
+
+func degradedBy(err error) DegradedStatus {
+	return DegradedStatus{Degraded: true, Message: err.Error(), Code: uierr.Code(err)}
 }
 
 // busyChecker matches internal/install.Service.Busy and
@@ -351,7 +358,7 @@ func (s *Service) startGameItem(jobID string, mutate func(*Job)) error {
 	ended := s.supersedeLocked(snap.GameID, jobID, snap.Source)
 	if err := s.persistJournalLocked(); err != nil {
 		s.jobs = previous
-		s.status = DegradedStatus{Degraded: true, Message: err.Error()}
+		s.status = degradedBy(err)
 		status := s.status
 		s.mu.Unlock()
 		emit(eventDegraded, status)
@@ -463,7 +470,7 @@ func (s *Service) removeJob(id string) error {
 	}
 	if err := s.persistJournalLocked(); err != nil {
 		s.jobs = previous
-		s.status = DegradedStatus{Degraded: true, Message: err.Error()}
+		s.status = degradedBy(err)
 		s.mu.Unlock()
 		slog.Error("persist moves journal after cleanup", "job", id, "error", err)
 		emit(eventDegraded, s.status)
@@ -511,7 +518,7 @@ func (s *Service) guardedTransition(id string, stage Stage, guard func() error, 
 	snap := job.clone()
 	if err := s.persistJournalLocked(); err != nil {
 		*job = previous
-		s.status = DegradedStatus{Degraded: true, Message: err.Error()}
+		s.status = degradedBy(err)
 		s.mu.Unlock()
 		emit(eventDegraded, s.status)
 		return Job{}, fmt.Errorf("persist move transition: %w", err)

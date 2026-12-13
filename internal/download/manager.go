@@ -57,10 +57,12 @@ var metadataTimeout = 90 * time.Second
 
 // DegradedStatus is the eventDegraded payload, the same shape as the other
 // services' degraded events: the frontend learns about a refused or failed
-// write of the list only through it.
+// write of the list only through it. Code is the uierr code the window words
+// the notice by; Message is the technical cause.
 type DegradedStatus struct {
 	Degraded bool   `json:"degraded"`
 	Message  string `json:"message"`
+	Code     string `json:"code"`
 }
 
 // stallAfter is a var so tests can shrink the grace period instead of
@@ -68,10 +70,6 @@ type DegradedStatus struct {
 var stallAfter = 2 * time.Minute
 
 const restoreFailedMessage = "не удалось восстановить загрузку"
-
-// stateUnreadMessage is also the degraded notice, which the window shows as
-// text, so it goes there without the code.
-const stateUnreadMessage = "список загрузок не прочитан, запись отменена, чтобы не затереть файл"
 
 var ErrNotFound = uierr.New("download.not_found", "загрузка не найдена")
 
@@ -102,7 +100,7 @@ var (
 	errDeleting          = uierr.New("download.deleting", "данные этой загрузки уже удаляются")
 	errDataLeft          = uierr.New("download.data_left", "запись удалена, но файлы остались на диске")
 	errSaveFailed        = uierr.New("download.save_failed", "не удалось сохранить список загрузок")
-	errStateUnread       = uierr.New("download.state_unread", stateUnreadMessage)
+	errStateUnread       = uierr.New("download.state_unread", "список загрузок не прочитан, запись отменена, чтобы не затереть файл")
 )
 
 type pending struct {
@@ -550,7 +548,7 @@ func (m *Manager) persistLocked() error {
 		return errNoClient
 	}
 	if m.loadErr != nil {
-		m.degraded = DegradedStatus{Degraded: true, Message: fmt.Sprintf("%s: %v", stateUnreadMessage, m.loadErr)}
+		m.degraded = DegradedStatus{Degraded: true, Message: m.loadErr.Error(), Code: uierr.Code(errStateUnread)}
 		emit(eventDegraded, m.degraded)
 		return fmt.Errorf("%w: %w", errStateUnread, m.loadErr)
 	}
@@ -581,7 +579,7 @@ func (m *Manager) persistLocked() error {
 		})
 	}
 	if err := m.store.save(records); err != nil {
-		m.degraded = DegradedStatus{Degraded: true, Message: err.Error()}
+		m.degraded = DegradedStatus{Degraded: true, Message: err.Error(), Code: uierr.Code(errSaveFailed)}
 		emit(eventDegraded, m.degraded)
 		return fmt.Errorf("%w: persist downloads: %w", errSaveFailed, err)
 	}

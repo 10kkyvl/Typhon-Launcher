@@ -1,12 +1,27 @@
 import { writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
-import { msg } from '../i18n';
+import { msg, type MessageKey } from '../i18n';
 import { toast } from './toasts';
 
 export interface DegradedStatus {
   degraded: boolean;
   message: string;
+  // An older Go sends no code; an uncoded failure sends ''.
+  code?: string;
+}
+
+const NOTICES: Record<string, MessageKey> = {
+  'download.state_unread': 'state.downloadsListUnread',
+  'download.save_failed': 'state.downloadsListSaveFailed',
+};
+
+// A code with words says what the launcher does about it. A failed save keeps its
+// cause in the words (a full disk, a folder that cannot be written): the player
+// can act on it. An unread list does not: its cause is a parse error.
+function noticeText(status: DegradedStatus): string {
+  const key = status.code && Object.hasOwn(NOTICES, status.code) ? NOTICES[status.code] : 'state.stateSaveFailed';
+  return msg(key, { message: status.message });
 }
 
 // Каждая подсистема сообщает о неудачной записи своего состояния отдельным
@@ -50,7 +65,7 @@ export function initDegradedNotices() {
       const status = event.data as DegradedStatus;
       if (!status) return;
       if (applyDegraded(name, status)) {
-        toast(msg('state.stateSaveFailed', { message: status.message }), 'danger');
+        toast(noticeText(status), 'danger');
       }
     });
   }

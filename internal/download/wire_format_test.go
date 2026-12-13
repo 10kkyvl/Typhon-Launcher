@@ -71,7 +71,7 @@ func TestPayloadsKeepTheirJSONKeys(t *testing.T) {
 		{"TorrentInfo", TorrentInfo{}, []string{"files", "infoHash", "name", "totalBytes"}},
 		{"NetworkState", NetworkState{}, []string{"address", "code", "mode", "reason", "state", "warning"}},
 		{"NetInterface", NetInterface{}, []string{"addresses", "description", "name", "up", "vpnLike"}},
-		{"DegradedStatus", DegradedStatus{}, []string{"degraded", "message"}},
+		{"DegradedStatus", DegradedStatus{}, []string{"code", "degraded", "message"}},
 		{"record", func() record {
 			at := time.Now()
 			return record{Flat: true, InPlace: true, CompletedAt: &at}
@@ -306,11 +306,11 @@ func TestEventNamesMatchWhatTheFrontendListensTo(t *testing.T) {
 
 // The frontend's degraded store reads these keys (stores/degraded.ts).
 func TestDegradedEventWireFormat(t *testing.T) {
-	body, err := json.Marshal(DegradedStatus{Degraded: true, Message: "disk full"})
+	body, err := json.Marshal(DegradedStatus{Degraded: true, Message: "disk full", Code: "download.save_failed"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(body), `{"degraded":true,"message":"disk full"}`; got != want {
+	if got, want := string(body), `{"degraded":true,"message":"disk full","code":"download.save_failed"}`; got != want {
 		t.Fatalf("payload = %s, want %s", got, want)
 	}
 }
