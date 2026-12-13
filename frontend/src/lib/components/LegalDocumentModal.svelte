@@ -16,7 +16,8 @@
    * focus goes to it, a region the keys scroll, unless the player has moved it meanwhile. A failed read
    * is said with Retry in the app, and as unavailable outside it; an empty document in its own words.
    */
-  type Inline = { kind: 'text' | 'bold' | 'code'; value: string } | { kind: 'link'; value: string; href: string };
+  type Leaf = { kind: 'text' | 'bold' | 'code'; value: string };
+  type Inline = Leaf | { kind: 'link'; href: string; words: Leaf[] };
   type Block =
     | { kind: 'h1' | 'h2' | 'h3'; inline: Inline[] }
     | { kind: 'p'; inline: Inline[] }
@@ -24,24 +25,70 @@
     | { kind: 'ul' | 'ol'; items: Inline[][] }
     | { kind: 'pre'; text: string };
 
-  const INLINE_RE = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)/g;
   // Only a web address is a link: the documents are the app's own, but a link is never a script.
   const WEB = /^https?:\/\//i;
 
-  function parseInline(text: string): Inline[] {
-    const tokens: Inline[] = [];
-    let last = 0;
-    let match: RegExpExecArray | null;
-    INLINE_RE.lastIndex = 0;
-    while ((match = INLINE_RE.exec(text))) {
-      if (match.index > last) tokens.push({ kind: 'text', value: text.slice(last, match.index) });
-      if (match[1] !== undefined) tokens.push({ kind: 'bold', value: match[1] });
-      else if (match[2] !== undefined) tokens.push({ kind: 'code', value: match[2] });
-      else if (match[3] !== undefined) tokens.push(WEB.test(match[4]) ? { kind: 'link', value: match[3], href: match[4] } : { kind: 'text', value: match[3] });
-      last = INLINE_RE.lastIndex;
+  // Where the pair opened at `from` closes, the pairs nested in it counted; -1 when it never does.
+  function closing(text: string, from: number, open: string, close: string): number {
+    let depth = 0;
+    for (let i = from; i < text.length; i++) {
+      if (text[i] === open) depth++;
+      else if (text[i] === close && --depth === 0) return i;
     }
-    if (last < text.length) tokens.push({ kind: 'text', value: text.slice(last) });
+    return -1;
+  }
+
+  type Found<T> = { tokens: T[]; end: number } | null;
+
+  function leafAt(text: string, at: number): Found<Leaf> {
+    if (text.startsWith('**', at)) {
+      const end = text.indexOf('**', at + 2);
+      if (end > at + 2) return { tokens: [{ kind: 'bold', value: text.slice(at + 2, end) }], end: end + 2 };
+    } else if (text[at] === '`') {
+      const end = text.indexOf('`', at + 1);
+      if (end > at + 1) return { tokens: [{ kind: 'code', value: text.slice(at + 1, end) }], end: end + 1 };
+    }
+    return null;
+  }
+
+  // `[words](address)`: the words with their bold and code, the address with balanced parentheses
+  // and no space. Anything else is not a link, and its characters stay as text.
+  function linkAt(text: string, at: number): Found<Inline> {
+    if (text[at] !== '[') return null;
+    const wordsEnd = closing(text, at, '[', ']');
+    if (wordsEnd <= at + 1 || text[wordsEnd + 1] !== '(') return null;
+    const hrefEnd = closing(text, wordsEnd + 1, '(', ')');
+    const href = text.slice(wordsEnd + 2, hrefEnd);
+    if (hrefEnd < 0 || href === '' || /\s/.test(href)) return null;
+    const words = parseLeaves(text.slice(at + 1, wordsEnd));
+    return { tokens: WEB.test(href) ? [{ kind: 'link', href, words }] : words, end: hrefEnd + 1 };
+  }
+
+  function scan<T extends Inline>(text: string, special: (at: number) => Found<T>): T[] {
+    const tokens: T[] = [];
+    let plain = '';
+    let i = 0;
+    while (i < text.length) {
+      const found = special(i);
+      if (!found) {
+        plain += text[i++];
+        continue;
+      }
+      if (plain) tokens.push({ kind: 'text', value: plain } as T);
+      plain = '';
+      tokens.push(...found.tokens);
+      i = found.end;
+    }
+    if (plain) tokens.push({ kind: 'text', value: plain } as T);
     return tokens;
+  }
+
+  function parseLeaves(text: string): Leaf[] {
+    return scan(text, (at) => leafAt(text, at));
+  }
+
+  function parseInline(text: string): Inline[] {
+    return scan<Inline>(text, (at) => leafAt(text, at) ?? linkAt(text, at));
   }
 
   const HEADING_RE = /^(#{1,3})\s+(.*)$/;
@@ -206,11 +253,16 @@
   );
 </script>
 
-{#snippet inlineText(tokens: Inline[])}
+{#snippet leaves(tokens: Leaf[])}
   {#each tokens as t}{#if t.kind === 'bold'}<strong>{t.value}</strong>{:else if t.kind === 'code'}<code
         >{t.value}</code
-      >{:else if t.kind === 'link'}<TextLink href={t.href} target="_blank" rel="noopener noreferrer">{t.value}</TextLink
       >{:else}{t.value}{/if}{/each}
+{/snippet}
+
+{#snippet inlineText(tokens: Inline[])}
+  {#each tokens as t}{#if t.kind === 'link'}<TextLink href={t.href} target="_blank" rel="noopener noreferrer"
+        >{@render leaves(t.words)}</TextLink
+      >{:else}{@render leaves([t])}{/if}{/each}
 {/snippet}
 
 <Modal bind:open {title} width="64rem">

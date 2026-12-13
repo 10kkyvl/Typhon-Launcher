@@ -257,3 +257,77 @@ describe('LegalDocumentModal', () => {
     expect(within(dialog).getByText('The terms text.')).toBeTruthy();
   });
 });
+
+// What the next edition of a document may write, read as Markdown reads it, and the shipped ones.
+describe('LegalDocumentModal: links in the document', () => {
+  // Read from the disk: the dom project's transform refuses files outside the frontend (vitest runs in it).
+  type Node = { cwd(): string; getBuiltinModule(id: 'node:fs'): { readFileSync(path: string, encoding: 'utf8'): string } };
+  const node = (globalThis as unknown as { process: Node }).process;
+  const shipped = (file: string) => node.getBuiltinModule('node:fs').readFileSync(`${node.cwd()}/../${file}`, 'utf8');
+
+  async function shown(body: string) {
+    vi.mocked(getLegalDocument).mockResolvedValueOnce(doc(body));
+    const { dialog } = show();
+    return within(dialog).findByRole('document', { name: 'Privacy' });
+  }
+
+  it('keeps balanced parentheses inside an address', async () => {
+    const region = await shown('See [the myth](https://en.wikipedia.org/wiki/Typhon_(mythology)) and [a page](https://example.com/a_(b)_(c)).');
+    expect(within(region).getByRole('link', { name: 'the myth' }).getAttribute('href')).toBe('https://en.wikipedia.org/wiki/Typhon_(mythology)');
+    expect(within(region).getByRole('link', { name: 'a page' }).getAttribute('href')).toBe('https://example.com/a_(b)_(c)');
+    expect(region.textContent).toBe('See the myth and a page.');
+  });
+
+  it('reads bold and code inside a link’s words, and brackets in them', async () => {
+    const region = await shown('Read [**Terms** of `use`](https://example.com/terms) and [note [1]](https://example.com/notes).');
+    const terms = within(region).getByRole('link', { name: 'Terms of use' });
+    expect(terms.getAttribute('href')).toBe('https://example.com/terms');
+    expect(within(terms).getByText('Terms').tagName).toBe('STRONG');
+    expect(within(terms).getByText('use').tagName).toBe('CODE');
+    expect(within(region).getByRole('link', { name: 'note [1]' }).getAttribute('href')).toBe('https://example.com/notes');
+    expect(region.textContent).toBe('Read Terms of use and note [1].');
+  });
+
+  it('keeps a link inside a heading, as the old parser did', async () => {
+    const region = await shown('## 2. Under the [terms](https://example.com/terms)\n\nText.');
+    const heading = within(region).getByRole('heading', { name: '2. Under the terms' });
+    expect(heading.tagName).toBe('H5');
+    expect(within(heading).getByRole('link', { name: 'terms' }).getAttribute('href')).toBe('https://example.com/terms');
+  });
+
+  it('shows what it cannot read as plain text, never dropped, and links only a web address', async () => {
+    const lines = [
+      'Open [the page](https://example.com/a(b and more.',
+      'A [spaced](https://example.com/a b) address.',
+      'Then **unclosed and `open code.',
+      'Mail [us](mailto:abuse@example.com) or run [this](javascript:alert(1)).',
+    ];
+    const region = await shown(lines.join('\n\n'));
+    expect(within(region).queryAllByRole('link')).toEqual([]);
+    expect([...region.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      'Open [the page](https://example.com/a(b and more.',
+      'A [spaced](https://example.com/a b) address.',
+      'Then **unclosed and `open code.',
+      'Mail us or run this.',
+    ]);
+  });
+
+  // The shipped texts link to their sibling files and to a mail address: none is a web address, so
+  // none becomes a link. The count only keeps the test reading what it was written for.
+  it.each([
+    ['PRIVACY.md', 9],
+    ['PRIVACY.en.md', 9],
+    ['TERMS.md', 6],
+    ['TERMS.en.md', 6],
+  ])('keeps the words of every link of the shipped %s and leaves no "](" on screen, as the old parser did', async (file, count) => {
+    const body = shipped(file);
+    const written = [...body.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)];
+    expect(written).toHaveLength(count);
+    const region = await shown(body);
+    const text = region.textContent ?? '';
+    expect(text).not.toMatch(/\]\(/);
+    expect(within(region).queryAllByRole('link')).toHaveLength(written.filter(([, , href]) => /^https?:\/\//i.test(href)).length);
+    const times = (haystack: string, needle: string) => haystack.split(needle).length - 1;
+    for (const [, words] of written) expect(times(text, words), words).toBeGreaterThanOrEqual(written.filter(([, other]) => other === words).length);
+  });
+});
