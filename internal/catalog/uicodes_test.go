@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -33,10 +34,30 @@ func catalogCodesIn(t *testing.T, pattern *regexp.Regexp, paths ...string) []str
 	return out
 }
 
+// A list of file names went stale the day a code moved to a new file: the guard
+// reads every source of the package.
+func catalogGoSources(t *testing.T) []string {
+	t.Helper()
+	all, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sources []string
+	for _, name := range all {
+		if !strings.HasSuffix(name, "_test.go") {
+			sources = append(sources, name)
+		}
+	}
+	if len(sources) < 10 {
+		t.Fatalf("found %d sources of the package, expected at least 10", len(sources))
+	}
+	return sources
+}
+
 // Коды ошибок — контракт между Go и интерфейсом: переименование с одной
 // стороны не ломает сборку, а тихо возвращает пользователю запасной текст.
 func TestErrorCodesMatchTheFrontendTable(t *testing.T) {
-	goCodes := catalogCodesIn(t, catalogGoCodePattern, "service.go", "metadata.go", "recommendations.go")
+	goCodes := catalogCodesIn(t, catalogGoCodePattern, catalogGoSources(t)...)
 	if len(goCodes) < 8 {
 		t.Fatalf("в пакете найдено %d кодов, ожидалось не меньше 8", len(goCodes))
 	}

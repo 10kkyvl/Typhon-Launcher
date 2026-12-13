@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -12,23 +13,45 @@ var (
 	tsCodePattern = regexp.MustCompile(`'(emulators\.[a-z0-9_]+)':`)
 )
 
-func codesIn(t *testing.T, pattern *regexp.Regexp, path string) map[string]bool {
+func codesIn(t *testing.T, pattern *regexp.Regexp, paths ...string) map[string]bool {
 	t.Helper()
-	body, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
 	seen := map[string]bool{}
-	for _, match := range pattern.FindAllStringSubmatch(string(body), -1) {
-		seen[match[1]] = true
+	for _, path := range paths {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		for _, match := range pattern.FindAllStringSubmatch(string(body), -1) {
+			seen[match[1]] = true
+		}
 	}
 	return seen
 }
 
+// A list of file names goes stale the day a code moves to a new file: the guard
+// reads every source of the package.
+func goSources(t *testing.T) []string {
+	t.Helper()
+	all, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sources []string
+	for _, name := range all {
+		if !strings.HasSuffix(name, "_test.go") {
+			sources = append(sources, name)
+		}
+	}
+	if len(sources) == 0 {
+		t.Fatal("no sources of the package found")
+	}
+	return sources
+}
+
 func TestErrorCodesMatchTheFrontendTables(t *testing.T) {
-	goCodes := codesIn(t, goCodePattern, "service.go")
+	goCodes := codesIn(t, goCodePattern, goSources(t)...)
 	if len(goCodes) < 20 {
-		t.Fatalf("found %d codes in service.go, want at least 20", len(goCodes))
+		t.Fatalf("found %d codes in the package, want at least 20", len(goCodes))
 	}
 	for _, locale := range []string{"ru", "en"} {
 		path := filepath.Join("..", "..", "frontend", "src", "lib", "i18n", "catalog", locale, "errEmulators.ts")
