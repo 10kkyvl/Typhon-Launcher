@@ -20,7 +20,10 @@ request matching observable behaviour, with the evidence next to it.
    `GOOS=windows GOARCH=amd64 go vet ./...` if platform files changed; before push `wails3 task check:local`.
    A long check is green only by its exit code as the last line (`RC=$?; …; echo "CHECK_LOCAL_EXIT=$RC"`):
    "N files passed" is not enough, since vitest also exits 1 on an unhandled error outside any test; a
-   `tail` can cut the code off.
+   `tail` can cut the code off. A run over a minute goes under `caffeinate -i`: the laptop sleeps, a
+   test then "takes" 900 s or times out at 5 s. Such a failure is rerun alone and the report names
+   both runs; the rerun explains the red run, it does not turn it green, and a failure that repeats
+   alone is real.
 5. Frontend: `npm run check`, affected `vitest` files, `npx vitest run --project node --maxWorkers=2`;
    for screen behaviour, a live run with before/after screenshots (desktop and Big Picture). Bindings
    regenerated if exports changed.
