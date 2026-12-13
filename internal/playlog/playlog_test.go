@@ -15,7 +15,9 @@ func TestRecordPersistsAndPrunes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
+	// The reload below prunes by the real clock, so the sessions are dated from it:
+	// a fixed date stopped being "fresh" ninety days later.
+	now := time.Now().UTC()
 	s.now = func() time.Time { return now }
 
 	old := now.Add(-Retention - time.Hour)
