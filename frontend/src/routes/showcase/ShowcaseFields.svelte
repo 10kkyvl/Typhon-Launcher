@@ -338,7 +338,7 @@
     <span class="search"><SearchInput label="Island search" variant="island" bind:value={island} shortcut="Ctrl K" /></span>
   </ShowcaseRow>
 
-  <ShowcaseRow caption="Colour fields: valid, invalid, optional and empty, disabled" stack>
+  <ShowcaseRow caption="Colour fields: valid, invalid, optional and empty, disabled, held with a reason" stack>
     <HexColorField label="Accent color" value={accent} onchange={(next) => (accent = next)} />
     <HexColorField label="Frame color" value={frame} describedby={frameValid ? undefined : `${uid}-frame-error`} onchange={(next) => (frame = next)} />
     {#if !frameValid}
@@ -346,6 +346,7 @@
     {/if}
     <HexColorField label="Name color" value={optional} optional onchange={(next) => (optional = next)} />
     <HexColorField label="Locked color" value="#22AA66" disabled />
+    <HexColorField label="Held color" value="#22AA66" disabled reason="Saving the profile" onchange={() => {}} />
   </ShowcaseRow>
 
   <ShowcaseRow caption="Sliders: the speed limit from a stored 12 MB/s, off the steps (1000 MB/s is refused); disabled" stack>

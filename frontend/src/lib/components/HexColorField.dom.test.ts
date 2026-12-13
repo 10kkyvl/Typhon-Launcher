@@ -7,7 +7,7 @@ vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRu
 import { msg } from '../i18n';
 import { toasts } from '../stores/toasts';
 import { renderDom } from '../testing/dom';
-import { description } from '../testing/hints';
+import { description, tabbable } from '../testing/hints';
 import HexColorField from './HexColorField.svelte';
 import source from './HexColorField.svelte?raw';
 
@@ -91,6 +91,52 @@ describe('HexColorField', () => {
 
     expect(document.activeElement).toBe(copy);
     expect(refusal(copy)).toEqual({ ariaDisabled: 'true', disabled: false, title: null, reason: msg('settings.copyHexNone') });
+  });
+
+  // A field held for a while (a save under way) stays where the player can reach it and says why: a
+  // natively disabled one leaves the Tab order and drops the focus it holds.
+  it('held with a reason: focusable, aria-disabled, described by it; it takes no typing and its copy button copies nothing', async () => {
+    const onchange = vi.fn();
+    const why = 'Saving';
+    const { user } = renderDom(HexColorField, { label: 'Frame color', value: '#112233', disabled: true, reason: why, onchange });
+    const field = screen.getByRole('textbox', { name: 'Frame color HEX' });
+    const copy = copyButton('Frame color');
+
+    for (const control of [field, copy]) {
+      expect({ disabled: control.matches(':disabled'), tabbable: tabbable(control), ariaDisabled: control.getAttribute('aria-disabled'), reason: description(control) }).toEqual({
+        disabled: false,
+        tabbable: true,
+        ariaDisabled: 'true',
+        reason: why,
+      });
+    }
+    await user.type(field, '445566');
+    await user.paste('#778899');
+    expect(onchange).not.toHaveBeenCalled();
+    expect((field as HTMLInputElement).value).toBe('#112233');
+
+    copy.focus();
+    await user.keyboard('{Enter}');
+    await user.click(copy);
+    expect(get(toasts)).toEqual([]);
+  });
+
+  it('held, keeps the focus it held and takes typing again once the hold ends', async () => {
+    const onchange = vi.fn();
+    const { user, rerender } = renderDom(HexColorField, { label: 'Frame color', value: '#112233', disabled: false, reason: '', onchange });
+    const field = screen.getByRole('textbox', { name: 'Frame color HEX' });
+    field.focus();
+
+    await rerender({ label: 'Frame color', value: '#112233', disabled: true, reason: 'Saving', onchange });
+    expect(document.activeElement).toBe(field);
+    expect(field.matches(':disabled')).toBe(false);
+
+    await rerender({ label: 'Frame color', value: '#112233', disabled: false, reason: '', onchange });
+    expect(field.hasAttribute('aria-disabled')).toBe(false);
+    expect(description(field)).toBe('');
+    await user.clear(field);
+    await user.type(field, '445566');
+    expect(onchange).toHaveBeenLastCalledWith('#445566');
   });
 
   it('a field disabled by its caller keeps its copy button disabled, with no reason of its own', () => {
