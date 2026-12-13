@@ -15,7 +15,7 @@ export const errUpdates = {
   'errUpdates.updatesInstallFailed': 'не удалось установить обновление',
   'errUpdates.updatesStagingEmpty': 'временная установка пуста',
   'errUpdates.updatesNoLaunchTarget': 'исполняемый файл не найден после обновления',
-  'errUpdates.updatesSwapFailed': 'не удалось заменить установленную версию',
+  'errUpdates.updatesSwapFailed': 'не удалось заменить файлы игры',
   'errUpdates.updatesCarryOverFailed': 'не удалось перенести пользовательские файлы из предыдущей версии',
   'errUpdates.updatesPrefetchUnavailable': 'предварительная загрузка недоступна для этой стратегии',
   'errUpdates.updatesNoFreeSpaceForBackup': 'недостаточно места для резервной копии перед обновлением',

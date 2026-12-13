@@ -18,7 +18,7 @@ export const errUpdates: Record<ErrUpdatesKey, Message> = {
   'errUpdates.updatesInstallFailed': 'Failed to install the update',
   'errUpdates.updatesStagingEmpty': 'The temporary installation is empty',
   'errUpdates.updatesNoLaunchTarget': 'No executable found after the update',
-  'errUpdates.updatesSwapFailed': 'Failed to replace the installed version',
+  'errUpdates.updatesSwapFailed': 'Failed to replace the game files',
   'errUpdates.updatesCarryOverFailed': 'Failed to carry over user files from the previous version',
   'errUpdates.updatesPrefetchUnavailable': 'Prefetching is not available for this strategy',
   'errUpdates.updatesNoFreeSpaceForBackup': 'Not enough disk space for a backup before updating',

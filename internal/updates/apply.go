@@ -36,7 +36,7 @@ var (
 	errInstallFailed    = uierr.New("updates.install_failed", "не удалось установить обновление")
 	errStagingEmpty     = uierr.New("updates.staging_empty", "временная установка пуста")
 	errNoLaunchTarget   = uierr.New("updates.no_launch_target", "исполняемый файл не найден после обновления")
-	errSwapFailed       = uierr.New("updates.swap_failed", "не удалось заменить установленную версию")
+	errSwapFailed       = uierr.New("updates.swap_failed", "не удалось заменить файлы игры")
 	errCarryOver        = uierr.New("updates.carry_over_failed", "не удалось перенести пользовательские файлы из предыдущей версии")
 
 	errUnavailablePrefetch = uierr.New("updates.prefetch_unavailable", "предварительная загрузка недоступна для этой стратегии")
