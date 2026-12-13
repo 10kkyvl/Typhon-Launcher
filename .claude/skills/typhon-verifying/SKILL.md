@@ -21,8 +21,9 @@ request matching observable behaviour, with the evidence next to it.
    A long check is green only by its exit code as the last line (`RC=$?; …; echo "CHECK_LOCAL_EXIT=$RC"`):
    "N files passed" is not enough, since vitest also exits 1 on an unhandled error outside any test; a
    `tail` can cut the code off.
-5. Frontend: `npm run check`, affected `vitest` files; for screen behaviour, a live run with
-   before/after screenshots (desktop and Big Picture). Bindings regenerated if exports changed.
+5. Frontend: `npm run check`, affected `vitest` files, `npx vitest run --project node --maxWorkers=2`;
+   for screen behaviour, a live run with before/after screenshots (desktop and Big Picture). Bindings
+   regenerated if exports changed.
 6. Live scenario "from click to result" for user-facing changes: status, modal, error, retry. Choose
    the build and instance per `../.agents/skills/typhon-live-check` (devmock shares state with the
    native build without `TYPHON_TEST_DATA_DIR`; never kill someone else's launcher by name).
