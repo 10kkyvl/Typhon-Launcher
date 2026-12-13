@@ -36,6 +36,22 @@ describe('moveErrorText', () => {
     expect(moveErrorText(err, 'Не удалось перенести')).toBe(msg('library.state_unreadable'));
   });
 
+  // A library move hands the downloads folder to internal/download Repoint, whose codes are the download
+  // package's; the move says them with its own words.
+  it.each([
+    ['download.repoint_no_path', 'transfers.moveErrInvalidPath'],
+    ['download.repoint_same_path', 'transfers.moveErrDownloadsSamePath'],
+    ['download.repoint_nested', 'transfers.moveErrDownloadsNested'],
+    ['download.repoint_active', 'transfers.moveErrDownloadsBusy'],
+    ['download.repoint_verify_failed', 'transfers.moveErrVerifyFailed'],
+    ['download.repoint_not_dir', 'transfers.moveErrDownloadsNotFolder'],
+    ['download.repoint_non_regular', 'transfers.moveErrDownloadsUnsupportedFile'],
+    ['download.repoint_old_root_left', 'transfers.moveErrDownloadsOldFolderLeft'],
+    ['download.repoint_target_not_dir', 'transfers.moveErrDownloadsTargetIsFile'],
+  ] as const)('says the words of the downloads folder refusal %s', (code, key) => {
+    expect(moveErrorText(new Error(`/Games/Downloads: typhon:${code}: detail`), 'fallback')).toBe(msg(key));
+  });
+
   it('falls back when the backend text carries no code', () => {
     expect(moveErrorText(new Error('игра сейчас запущена'), 'Не удалось перенести')).toBe(
       'Не удалось перенести',

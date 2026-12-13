@@ -24,16 +24,6 @@ var downloadTSCodePattern = regexp.MustCompile(`'(download\.[a-z0-9_]+)':`)
 var uncodedPlayerErrors = map[string]string{
 	"errStorageClosed":     "never leaves the package: onWriteError drops it before anything fails",
 	"errPartAndFinalExist": "always behind download.part_promotion_failed, which the window reads first",
-	// Repoint runs inside a relocate job, which shows the error text.
-	"errRepointEmptyPath":    "debt: relocate job error",
-	"errRepointSamePath":     "debt: relocate job error",
-	"errRepointNested":       "debt: relocate job error",
-	"errDownloadsActive":     "debt: relocate job error",
-	"errRepointVerifyFailed": "debt: relocate job error",
-	"errRepointNotDir":       "debt: relocate job error",
-	"errRepointNonRegular":   "debt: relocate job error",
-	"errRepointOldRootStuck": "debt: relocate job error",
-	"errRepointTargetNotDir": "debt: relocate job error",
 }
 
 type parsedDir struct {
@@ -228,26 +218,40 @@ func TestErrorCodesMatchTheFrontendTable(t *testing.T) {
 		t.Fatalf("в пакете найдено %d кодов, ожидалось не меньше 20", len(goCodes))
 	}
 
-	tsPath := filepath.Join("..", "..", "frontend", "src", "lib", "install", "installErrors.ts")
-	tsCodes := tsErrorCodes(t, tsPath)
-
-	inTS := map[string]bool{}
-	for _, code := range tsCodes {
-		inTS[code] = true
+	// Repoint fails inside a library move, whose screen reads the move's table;
+	// every other code reaches a screen that reads the install table. Each code
+	// is held to the table of its own screen, not to either of the two.
+	lib := filepath.Join("..", "..", "frontend", "src", "lib")
+	tables := map[string]string{
+		"installErrors.ts": filepath.Join(lib, "install", "installErrors.ts"),
+		"moveMessages.ts":  filepath.Join(lib, "relocate", "moveMessages.ts"),
 	}
-	for _, code := range goCodes {
-		if !inTS[code] {
-			t.Errorf("код %q возвращается из Go, но не переводится в installErrors.ts", code)
+	tableOf := func(code string) string {
+		if strings.HasPrefix(code, "download.repoint_") {
+			return "moveMessages.ts"
+		}
+		return "installErrors.ts"
+	}
+	inTable := map[string]map[string]bool{}
+	for name, path := range tables {
+		inTable[name] = map[string]bool{}
+		for _, code := range tsErrorCodes(t, path) {
+			inTable[name][code] = true
 		}
 	}
 
 	inGo := map[string]bool{}
 	for _, code := range goCodes {
 		inGo[code] = true
+		if table := tableOf(code); !inTable[table][code] {
+			t.Errorf("код %q возвращается из Go, но не переводится в %s", code, table)
+		}
 	}
-	for _, code := range tsCodes {
-		if !inGo[code] {
-			t.Errorf("код %q переводится в installErrors.ts, но Go его не возвращает", code)
+	for name, codes := range inTable {
+		for code := range codes {
+			if !inGo[code] {
+				t.Errorf("код %q переводится в %s, но Go его не возвращает", code, name)
+			}
 		}
 	}
 }

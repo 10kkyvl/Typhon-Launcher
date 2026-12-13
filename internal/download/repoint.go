@@ -13,18 +13,21 @@ import (
 
 	"typhon/internal/hashdir"
 	"typhon/internal/platform"
+	"typhon/internal/uierr"
 )
 
+// Repoint runs inside a library move: the move's words for these codes live
+// in frontend/src/lib/relocate/moveMessages.ts.
 var (
-	errRepointEmptyPath    = errors.New("путь для переноса не задан")
-	errRepointSamePath     = errors.New("новый путь совпадает со старым")
-	errRepointNested       = errors.New("старый и новый путь не должны быть вложены друг в друга")
-	errDownloadsActive     = errors.New("нельзя переносить папку загрузок, пока что-то скачивается")
-	errRepointVerifyFailed = errors.New("проверка перенесённых загрузок не прошла")
-	errRepointNotDir       = errors.New("папка загрузок повреждена: путь не является каталогом")
-	errRepointNonRegular   = errors.New("неподдерживаемый тип файла в папке загрузок")
-	errRepointOldRootStuck = errors.New("загрузки перенесены, но старую папку не удалось удалить")
-	errRepointTargetNotDir = errors.New("новый путь занят файлом, а не папкой")
+	errRepointEmptyPath    = uierr.New("download.repoint_no_path", "downloads move path is empty")
+	errRepointSamePath     = uierr.New("download.repoint_same_path", "new downloads path is the old one")
+	errRepointNested       = uierr.New("download.repoint_nested", "old and new downloads paths are nested")
+	errDownloadsActive     = uierr.New("download.repoint_active", "a download is not settled")
+	errRepointVerifyFailed = uierr.New("download.repoint_verify_failed", "moved downloads failed verification")
+	errRepointNotDir       = uierr.New("download.repoint_not_dir", "downloads path is not a directory")
+	errRepointNonRegular   = uierr.New("download.repoint_non_regular", "unsupported file type in the downloads folder")
+	errRepointOldRootStuck = uierr.New("download.repoint_old_root_left", "downloads moved, old folder not removed")
+	errRepointTargetNotDir = uierr.New("download.repoint_target_not_dir", "new downloads path is a file")
 )
 
 // Repoint moves the whole downloads tree from oldRoot to newRoot and makes

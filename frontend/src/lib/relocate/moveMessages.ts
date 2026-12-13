@@ -40,6 +40,16 @@ export const REASONS: Record<string, MessageKey> = {
   'library.folder_busy': 'library.folder_busy',
   'library.relocating': 'transfers.moveErrRelocating',
   'library.state_unreadable': 'library.state_unreadable',
+  // A library move hands the downloads folder to internal/download Repoint; the codes are that package's.
+  'download.repoint_no_path': 'transfers.moveErrInvalidPath',
+  'download.repoint_same_path': 'transfers.moveErrDownloadsSamePath',
+  'download.repoint_nested': 'transfers.moveErrDownloadsNested',
+  'download.repoint_active': 'transfers.moveErrDownloadsBusy',
+  'download.repoint_verify_failed': 'transfers.moveErrVerifyFailed',
+  'download.repoint_not_dir': 'transfers.moveErrDownloadsNotFolder',
+  'download.repoint_non_regular': 'transfers.moveErrDownloadsUnsupportedFile',
+  'download.repoint_old_root_left': 'transfers.moveErrDownloadsOldFolderLeft',
+  'download.repoint_target_not_dir': 'transfers.moveErrDownloadsTargetIsFile',
 };
 
 export function moveErrorText(err: unknown, fallback: string = msg('transfers.moveErrFallback')): string {
