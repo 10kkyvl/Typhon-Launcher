@@ -65,12 +65,19 @@ const LIGHT_PRESET: Record<string, RGBA> = {
   '--bg': [238, 241, 244, 1],
   '--text': [16, 22, 29, 1],
   '--text-2': [75, 85, 99, 1],
-  '--text-3': [94, 102, 114, 1],
+  '--text-3': [86, 93, 105, 1],
   '--accent-text': [9, 95, 111, 1],
   '--accent-bright': [11, 114, 133, 1],
-  '--success': [41, 124, 79, 1],
-  '--warning': [149, 100, 26, 1],
-  '--danger': [197, 60, 60, 1],
+  '--success': [41, 123, 79, 1],
+  '--warning': [148, 99, 26, 1],
+  '--danger': [197, 59, 59, 1],
+};
+
+// A light theme whose faint text is too light to leave the art room: the band holds the page, but it
+// keeps the wash so light that the art's mid tones both land on the limit.
+const FAINT_LIGHT: Record<string, RGBA> = {
+  ...LIGHT_PRESET,
+  '--text-3': [94, 102, 114, 1],
 };
 
 // Every corner of the colour cube, a grey ramp and a noisy picture: the art can be anything.
@@ -155,16 +162,21 @@ describe('the look of the backdrop', () => {
   });
 
   it('draws nothing when the art has fewer than MIN_SPREAD grey levels left between its mid tones', () => {
-    // The light preset: the band holds the page, but its faint text keeps the wash so light that the
-    // art's mid tones both land on the limit.
     const limit = washLimit(
-      WASH_TEXT.map((t) => ({ color: rgbOf(LIGHT_PRESET[t.name]), ratio: t.min + 0.1 })),
+      WASH_TEXT.map((t) => ({ color: rgbOf(FAINT_LIGHT[t.name]), ratio: t.min + 0.1 })),
       false,
     ) as WashLimit;
-    expect(limit.min).toBeLessThan(luminance(rgbOf(LIGHT_PRESET['--bg'])));
-    expect(washSpread({ saturate: 0.75, page: rgbOf(LIGHT_PRESET['--bg']), dim: 0.74, limit })).toBeLessThan(MIN_SPREAD);
-    expect(backdropLook(LIGHT_PRESET, 0.75, 0.74)).toBeNull();
+    expect(limit.min).toBeLessThan(luminance(rgbOf(FAINT_LIGHT['--bg'])));
+    expect(washSpread({ saturate: 0.75, page: rgbOf(FAINT_LIGHT['--bg']), dim: 0.74, limit })).toBeLessThan(MIN_SPREAD);
+    expect(backdropLook(FAINT_LIGHT, 0.75, 0.74)).toBeNull();
     expect(washSpread(backdropLook(DARK, 0.75, 0.6) as BackdropLook)).toBeGreaterThanOrEqual(MIN_SPREAD);
+  });
+
+  it('draws the art in the light preset, with at least MIN_SPREAD grey levels between its mid tones', () => {
+    const look = backdropLook(LIGHT_PRESET, 0.75, 0.74) as BackdropLook;
+    expect(look).not.toBeNull();
+    expect(look.limit).toEqual({ min: expect.any(Number) });
+    expect(washSpread(look)).toBeGreaterThanOrEqual(MIN_SPREAD);
   });
 
   // Status text sits on a surface, so on the page the status colours are marks at 3:1: the faint text

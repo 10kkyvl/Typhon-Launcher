@@ -196,7 +196,6 @@ const ON_WASH: { fg: string; min: number; island?: number }[] = [
 
 // Which presets the bake leaves without a wash, and why; the others must draw one and keep it readable.
 const NO_WASH: Record<string, string> = {
-  light: 'its faint text keeps the wash so light that the art mid tones land under MIN_SPREAD grey levels apart',
   contrast: 'its dim share is 1, nothing of the art would show',
 };
 
