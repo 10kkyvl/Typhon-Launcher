@@ -126,6 +126,66 @@ func TestUpdateAndMoveOfAGameExcludeEachOther(t *testing.T) {
 	}
 }
 
+// A removal deletes the folder an update, a repair or a rollback writes, or
+// runs an uninstaller in it: the two exclude each other in the library's lock,
+// whichever comes first, with or without a folder the removal acts on.
+func TestUpdateAndRemovalOfAGameExcludeEachOther(t *testing.T) {
+	s := newLibrary(t)
+	card := addAt(t, s, filepath.Join(t.TempDir(), "Game", "game.exe"), "Game")
+
+	releaseUpdate, err := s.BeginUpdate(card.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BeginRemoval(card.ID, card.InstallDir); !errors.Is(err, ErrGameUpdating) {
+		t.Fatalf("BeginRemoval of the folder during an update = %v, want ErrGameUpdating", err)
+	}
+	if _, err := s.BeginRemoval(card.ID, ""); !errors.Is(err, ErrGameUpdating) {
+		t.Fatalf("BeginRemoval of the card during an update = %v, want ErrGameUpdating", err)
+	}
+	releaseSecond, err := s.BeginUpdate(card.ID)
+	if err != nil {
+		t.Fatalf("a refused removal left the game reserved: BeginUpdate = %v", err)
+	}
+	releaseUpdate()
+
+	if _, err := s.BeginRemoval(card.ID, card.InstallDir); !errors.Is(err, ErrGameUpdating) {
+		t.Fatalf("BeginRemoval with a second update still held = %v, want ErrGameUpdating", err)
+	}
+	releaseSecond()
+	releaseRemoval, err := s.BeginRemoval(card.ID, card.InstallDir)
+	if err != nil {
+		t.Fatalf("BeginRemoval after every update ended = %v", err)
+	}
+	releaseRemoval()
+}
+
+func TestRemovalAfterTheUpdateEndsAndUpdateDuringARemoval(t *testing.T) {
+	s := newLibrary(t)
+	card := addAt(t, s, filepath.Join(t.TempDir(), "Game", "game.exe"), "Game")
+
+	releaseUpdate, err := s.BeginUpdate(card.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseUpdate()
+	releaseUpdate()
+
+	releaseRemoval, err := s.BeginRemoval(card.ID, card.InstallDir)
+	if err != nil {
+		t.Fatalf("BeginRemoval after the update ended = %v", err)
+	}
+	if _, err := s.BeginUpdate(card.ID); !errors.Is(err, ErrGameRemoving) {
+		t.Fatalf("BeginUpdate during a removal = %v, want ErrGameRemoving", err)
+	}
+	releaseRemoval()
+	release, err := s.BeginUpdate(card.ID)
+	if err != nil {
+		t.Fatalf("BeginUpdate after the removal released = %v", err)
+	}
+	release()
+}
+
 // An update or a repair replaces the game's files: it is refused while the game
 // runs or is starting, in the same lock that would grant the hold, so a launch
 // can land neither before the check nor between the check and the hold, and a

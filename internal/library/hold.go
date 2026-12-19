@@ -16,8 +16,8 @@ var (
 	ErrFolderBusy   = uierr.New("library.folder_busy", "эту папку сейчас удаляют или переносят вместе с другой игрой")
 	ErrGameRemoving = uierr.New("library.removing", "игра удаляется")
 	ErrGameMoving   = uierr.New("library.moving", "игра переносится на другой диск, дождитесь конца переноса")
-	// ErrGameUpdating refuses a move of a game an update, a repair or a rollback writes;
-	// the move service answers it with its own code.
+	// ErrGameUpdating refuses a move or a removal of a game an update, a repair or
+	// a rollback writes; the move and install services answer it with their own codes.
 	ErrGameUpdating = errors.New("game folder is being updated")
 	// errLaunchUpdating refuses a launch of a game an update, a repair or a rollback writes.
 	errLaunchUpdating = uierr.New("library.updating", "файлы игры обновляются или восстанавливаются, запуск недоступен")
@@ -227,8 +227,8 @@ func (s *Service) reservedLocked(id string) error {
 // BeginUpdate reserves a game for an update, a repair or a rollback, which write its
 // folder from start to end: it fails while the game moves, its move
 // is recovered or it is being removed, and with ErrRelocateGameRunning while
-// it runs or starts; until release no launch (library.updating), move or move
-// recovery of the game is granted (ErrGameUpdating). The checks and the
+// it runs or starts; until release no launch (library.updating), move, move
+// recovery or removal of the game is granted (ErrGameUpdating). The checks and the
 // reservation are one critical section of s.mu, so no launch can slip in
 // between a caller's own "is it running" and the hold.
 //
@@ -262,7 +262,8 @@ func (s *Service) BeginUpdate(id string) (func(), error) {
 }
 
 // BeginRemoval reserves a game for an uninstall: it fails while the game runs,
-// starts, moves or is already being removed. dir is the folder the removal acts
+// starts, moves or is already being removed, and with ErrGameUpdating while an
+// update, a repair or a rollback writes it. dir is the folder the removal acts
 // on, by deleting it or by running an uninstaller in it, and empty when it
 // touches no file; with a dir it also fails while another card's files share
 // that folder, with ErrFolderBusy while another game's removal, move or
@@ -286,6 +287,9 @@ func (s *Service) BeginRemoval(id, dir string) (func(), error) {
 	}
 	if _, ok := s.running[id]; ok || s.starting[id] != nil {
 		return nil, ErrRelocateGameRunning
+	}
+	if s.updating[id] > 0 {
+		return nil, ErrGameUpdating
 	}
 	if dir != "" {
 		if !platform.SamePath(game.InstallDir, dir) {
