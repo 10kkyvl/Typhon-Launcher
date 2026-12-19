@@ -593,7 +593,7 @@ func (s *Service) recoverRepoint(ctx context.Context, job Job) {
 	switch job.GameID {
 	case itemSettings:
 		if job.Scope == ScopeLibrary && s.laterLibraryMove(job) {
-			s.markRecoveryFailed(job.ID, fmt.Errorf("%w: a later library move replaced this one", ErrMovedOn))
+			s.markRecoveryFailed(job.ID, fmt.Errorf("%w: a later library move replaced this one", ErrLibraryMovedOn))
 			return
 		}
 		if _, err := s.settings.Update(func(next *settings.Settings) error {
@@ -608,7 +608,7 @@ func (s *Service) recoverRepoint(ctx context.Context, job Job) {
 	case itemDownloads:
 		if job.Scope == ScopeLibrary {
 			if _, _, _, err := s.libraryRoots(job); err != nil {
-				s.markRecoveryFailed(job.ID, fmt.Errorf("%w: %w", ErrMovedOn, err))
+				s.markRecoveryFailed(job.ID, fmt.Errorf("%w: %w", ErrLibraryMovedOn, err))
 				return
 			}
 		}

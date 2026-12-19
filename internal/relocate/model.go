@@ -110,6 +110,9 @@ var (
 	ErrGameRemoving       = uierr.New("relocate.game_removing", "игра удаляется, перенести её нельзя")
 	ErrStagingLeft        = uierr.New("relocate.staging_left", "рядом с целевой папкой осталась временная папка другого переноса, перенос её не трогает")
 	ErrMovedOn            = uierr.New("relocate.moved_on", "карточка игры указывает на другую папку, этот перенос закончен без неё; его копии не тронуты")
+	// ErrLibraryMovedOn ends a library move the library left after it failed:
+	// a later library move, or settings naming another library.
+	ErrLibraryMovedOn = uierr.New("relocate.library_moved_on", "the library moved on since this move failed; it ended, its folders untouched")
 )
 
 // maxRecoveryAttempts bounds how many startups retry a failed repoint or

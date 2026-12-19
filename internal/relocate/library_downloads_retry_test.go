@@ -79,7 +79,8 @@ func wantRetriableDownloads(t *testing.T, s *Service, attempts int, folders map[
 }
 
 // wantEndedUntouched checks that a start ended a stale library move for good,
-// listed with its reason, and left the library where it is.
+// listed with the library's own reason (not the words of a game whose card
+// moved on), and left the library where it is.
 func wantEndedUntouched(t *testing.T, s *Service, id string, set *settings.Service, libraryPath string) {
 	t.Helper()
 	if got := set.GetSettings().LibraryPath; !samePathT(got, libraryPath) {
@@ -89,8 +90,8 @@ func wantEndedUntouched(t *testing.T, s *Service, id string, set *settings.Servi
 	if i < 0 {
 		t.Fatalf("stale move %s is gone from the journal, want it ended and listed", id)
 	}
-	if j := s.List()[i]; j.Stage != StageFailed || j.FailedAt != "" || !strings.Contains(j.Error, "relocate.moved_on") {
-		t.Fatalf("stale move %s = %s/%q (%q), want ended for good with relocate.moved_on", id, j.Stage, j.FailedAt, j.Error)
+	if j := s.List()[i]; j.Stage != StageFailed || j.FailedAt != "" || !strings.HasPrefix(j.Error, "typhon:relocate.library_moved_on:") {
+		t.Fatalf("stale move %s = %s/%q (%q), want ended for good with relocate.library_moved_on", id, j.Stage, j.FailedAt, j.Error)
 	}
 }
 
@@ -408,7 +409,7 @@ func TestLibraryMoveEndsAnEarlierFailedLibraryMove(t *testing.T) {
 	s.wait(job.ID)
 
 	for _, j := range journalOf(t, s) {
-		if j.ID == "a" && (j.Stage != StageFailed || j.FailedAt != "" || !strings.Contains(j.Error, "relocate.moved_on")) {
+		if j.ID == "a" && (j.Stage != StageFailed || j.FailedAt != "" || !strings.HasPrefix(j.Error, "typhon:relocate.library_moved_on:")) {
 			t.Fatalf("saved earlier move = %s/%q (%q), want it ended for good by the new one", j.Stage, j.FailedAt, j.Error)
 		}
 	}

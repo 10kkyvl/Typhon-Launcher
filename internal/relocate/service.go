@@ -365,7 +365,7 @@ func (s *Service) supersedeLibraryLocked(keep string) []Job {
 		if j.ID == keep || j.Scope != ScopeLibrary || gameItem(j.GameID) || j.Orphaned || j.Stage != StageFailed || !resumable(j.FailedAt) {
 			continue
 		}
-		j.Error = fmt.Errorf("%w: a later library move replaced this one", ErrMovedOn).Error()
+		j.Error = fmt.Errorf("%w: a later library move replaced this one", ErrLibraryMovedOn).Error()
 		j.FailedAt = ""
 		j.UpdatedAt = time.Now()
 		ended = append(ended, j.clone())
