@@ -63,3 +63,9 @@ passes its suites fast-forwards `2.0` and is pushed the same day, open review fi
 are listed in the report and closed by the next rounds); no extra branches on origin; local working
 branches are `v2/feat|fix|refactor/<name>`. A lesson is committed to the instruction files when it is
 learned.
+
+Chain a check and the commit or push it guards with `&&` on the check's own exit code (never `;` or
+`| tail`; see `typhon-verifying`). A commit that touches
+`.github/workflows/` is pushed by the owner or after their `gh auth refresh -s workflow`: the `gh`
+token has no `workflow` scope and GitHub refuses the whole push. Hosted CI runs on `2.0` only by
+`gh workflow run ci.yml --ref 2.0`.
