@@ -205,7 +205,7 @@ func (s *Service) RemoveGame(gameID string, opts RemoveOptions) error {
 	}
 	staged := ""
 	if deleteFiles {
-		staged, err = s.deleteStaged(removalEntry{GameID: gameID, InstallDir: game.InstallDir, KeepInLibrary: opts.KeepInLibrary})
+		staged, err = s.deleteGameFolder(removalEntry{GameID: gameID, InstallDir: game.InstallDir, KeepInLibrary: opts.KeepInLibrary})
 		if err != nil {
 			return err
 		}
@@ -486,6 +486,34 @@ func (s *Service) deleteStaged(entry removalEntry) (string, error) {
 		return "", fmt.Errorf("удалить %s: %w", entry.InstallDir, err)
 	}
 	return staged, nil
+}
+
+// deleteGameFolder deletes the folder a card names, as deleteStaged does. A
+// file it cannot delete (held by another program, or its permissions refuse
+// it) stops the removal with part of the files gone: the rest goes back under
+// the card's folder and the journal forgets it, so the card does not name a
+// folder that is gone and removing the game again starts over. When the rest
+// cannot go back, the journal keeps it and the next start finishes the files
+// and the card both.
+func (s *Service) deleteGameFolder(entry removalEntry) (string, error) {
+	staged, err := s.stageForRemoval(entry)
+	if err != nil || staged == "" {
+		return "", err
+	}
+	removeErr := os.RemoveAll(staged)
+	if removeErr == nil {
+		return staged, nil
+	}
+	failed := fmt.Errorf("%w: delete %s: %w", errFilesLocked, entry.InstallDir, removeErr)
+	if err := os.Rename(staged, entry.InstallDir); err != nil {
+		return "", errors.Join(failed, fmt.Errorf("put back %s: %w", entry.InstallDir, err))
+	}
+	if err := s.removals.drop(staged); err != nil {
+		// The entry left names a folder that is gone; the next start's sweep
+		// finds the card's folder in place and leaves the card alone.
+		return "", errors.Join(failed, err)
+	}
+	return "", failed
 }
 
 // stageForRemoval переименовывает каталог перед удалением: переименование либо
