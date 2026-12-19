@@ -4,7 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/download"
 	"typhon/internal/install"
+	"typhon/internal/usagestats"
 )
 
 // blockingInstaller holds every unpack of a patch until release is closed.
@@ -88,5 +90,124 @@ func TestAnUpdateWaitingOnItsDownloadIsNotWork(t *testing.T) {
 	}
 	if running {
 		t.Fatal("WorkRunning() = true for an update that waits on its download")
+	}
+}
+
+// startDownloadingUpdate starts the harness's update with the given strategy
+// and returns once its download of r2 runs and never ends.
+func startDownloadingUpdate(t *testing.T, strategy StrategyType) *harness {
+	t.Helper()
+	h := newHarness(t)
+	h.service.downloads = &hangingDownloads{fakeDownloads: h.downloads, hang: "r2"}
+	h.plan(t)
+	h.service.mutate("local-1", func(u *Update) {
+		plan := *u.Plan
+		plan.Strategy = strategy
+		u.Plan = &plan
+	})
+	if err := h.service.StartUpdate("local-1"); err != nil {
+		t.Fatal(err)
+	}
+	waitUpdate(t, h.service, "local-1", func(u Update) bool { return u.DownloadID != "" && u.Step == StepDownload })
+	return h
+}
+
+// cancelUpdate stops the update and checks that its one download went where
+// the strategy puts it: into the installation or not.
+func cancelUpdate(t *testing.T, h *harness, inPlace bool) {
+	t.Helper()
+	if err := h.service.CancelUpdate("local-1"); err != nil {
+		t.Fatal(err)
+	}
+	waitUpdate(t, h.service, "local-1", func(Update) bool { return !h.service.Busy("local-1") })
+	h.downloads.mu.Lock()
+	defer h.downloads.mu.Unlock()
+	if len(h.downloads.requests) != 1 || h.downloads.requests[0].InPlace != inPlace {
+		t.Fatalf("setup: download requests = %+v, want one with InPlace %v", h.downloads.requests, inPlace)
+	}
+}
+
+// A torrent-reuse update downloads straight into the live installation: the
+// launcher's shutdown stops that download and the next start does not resume
+// it, so the self-update must wait for it.
+func TestWorkRunningWhileAnInPlaceUpdateDownloads(t *testing.T) {
+	h := startDownloadingUpdate(t, StrategyTorrentReuse)
+	running := h.service.WorkRunning()
+	cancelUpdate(t, h, true)
+	if !running {
+		t.Fatal("WorkRunning() = false while a torrent-reuse update downloads into the installation")
+	}
+	if h.service.WorkRunning() {
+		t.Fatal("WorkRunning() = true after the in-place update stopped")
+	}
+}
+
+// A full release downloads into the downloads folder, which resumes after a
+// restart: the self-update need not wait for it.
+func TestAFullReleaseDownloadIsNotWork(t *testing.T) {
+	h := startDownloadingUpdate(t, StrategyFullRelease)
+	running := h.service.WorkRunning()
+	cancelUpdate(t, h, false)
+	if running {
+		t.Fatal("WorkRunning() = true for a full-release download into the downloads folder")
+	}
+}
+
+// A repair writes corrected pieces into the live installation; the launcher's
+// shutdown would stop it and put the files back, losing the repair.
+func TestWorkRunningWhileARepairWrites(t *testing.T) {
+	h := newHarness(t)
+	h.withTorrent(damagedTorrentReport())
+	h.verdict(t)
+	if h.service.WorkRunning() {
+		t.Fatal("WorkRunning() = true before the repair started")
+	}
+	running := make(chan bool, 1)
+	errs := make(chan error, 1)
+	downloads := &writingDownloads{fakeDownloads: h.downloads}
+	downloads.onAdd = func(download.AddRequest) {
+		running <- h.service.WorkRunning()
+		errs <- h.service.CancelVerify("local-1")
+	}
+	h.service.downloads = downloads
+
+	if err := h.service.RepairGame("local-1"); err != nil {
+		t.Fatalf("repair: %v", err)
+	}
+	if err := receiveStop(t, errs); err != nil {
+		t.Fatalf("stop the repair: %v", err)
+	}
+	h.awaitJob(t, "local-1")
+	if !<-running {
+		t.Fatal("WorkRunning() = false while a repair writes into the installation")
+	}
+	if h.service.WorkRunning() {
+		t.Fatal("WorkRunning() = true after the repair stopped")
+	}
+}
+
+// A file check only reads the installation and is stopped at no cost: it is
+// not work, and CancelVerify still stops it.
+func TestAFileCheckIsNotWork(t *testing.T) {
+	h := newHarness(t)
+	h.withTorrent(damagedTorrentReport())
+	running := make(chan bool, 1)
+	errs := make(chan error, 1)
+	h.service.SetUsageRecorder(func(ev usagestats.Event) {
+		if ev.Type == usagestats.TypeVerifyStarted {
+			running <- h.service.WorkRunning()
+			errs <- h.service.CancelVerify("local-1")
+		}
+	})
+
+	if err := h.service.VerifyGame("local-1"); err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	if err := receiveStop(t, errs); err != nil {
+		t.Fatalf("stop the check: %v", err)
+	}
+	h.awaitJob(t, "local-1")
+	if <-running {
+		t.Fatal("WorkRunning() = true for a file check")
 	}
 }

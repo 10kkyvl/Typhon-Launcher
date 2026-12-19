@@ -69,7 +69,11 @@ func (s *Service) StartUpdate(gameID string) error {
 	if s.library == nil {
 		return errNoLibrary
 	}
-	ctx, started := s.beginJob(gameID)
+	kind := jobOther
+	if current.Plan.Strategy == StrategyTorrentReuse {
+		kind = jobInPlaceUpdate
+	}
+	ctx, started := s.beginJobOf(gameID, kind)
 	if !started {
 		return errBusy
 	}

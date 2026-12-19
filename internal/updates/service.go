@@ -119,12 +119,15 @@ type installer interface {
 }
 
 // jobKind separates a file check or a repair, which CancelVerify stops, from
-// the jobs only CancelUpdate and shutdown stop.
+// the jobs only CancelUpdate and shutdown stop, and marks the jobs that write
+// the live installation from their start (WorkRunning).
 type jobKind int
 
 const (
 	jobOther jobKind = iota
 	jobVerify
+	jobRepair
+	jobInPlaceUpdate
 )
 
 type job struct {
@@ -617,18 +620,23 @@ func (s *Service) GetUpdates() []Update {
 	return list
 }
 
-// WorkRunning reports whether a game update writes a game's files now: a job
-// of StartUpdate past its download (unpacking, applying a patch, backing up,
-// swapping, cleaning up). The self-update asks it before it quits the
-// launcher, whose shutdown cancels the job and waits for it to put the files
-// back. A job that waits on its download is not counted: downloads resume
-// after a restart.
+// WorkRunning reports whether a game update or a repair writes a game's files
+// now: a repair, a torrent-reuse update (its download writes into the
+// installation), or another job of StartUpdate past its download (unpacking,
+// applying a patch, backing up, swapping, cleaning up). The self-update asks
+// it before it quits the launcher, whose shutdown cancels the job and puts the
+// files back; an in-place download is not resumed after a restart. A job that
+// waits on a download into the downloads folder is not counted: that download
+// resumes after a restart.
 //
 //wails:ignore
 func (s *Service) WorkRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for gameID := range s.jobs {
+	for gameID, j := range s.jobs {
+		if j.kind == jobRepair || j.kind == jobInPlaceUpdate {
+			return true
+		}
 		u := s.updates[gameID]
 		if u != nil && u.State == StateUpdating && u.Step != "" && u.Step != StepDownload {
 			return true
@@ -1204,7 +1212,7 @@ func (s *Service) CancelVerify(gameID string) error {
 	switch {
 	case j == nil && !s.rollbackActive[gameID]:
 		return errNotTracked
-	case j == nil || j.kind != jobVerify:
+	case j == nil || (j.kind != jobVerify && j.kind != jobRepair):
 		return errBusy
 	}
 	j.cancel()

@@ -448,7 +448,7 @@ func (s *Service) RepairGame(gameID string) error {
 		return errRepairUnavailable
 	}
 
-	ctx, started := s.beginJobOf(gameID, jobVerify)
+	ctx, started := s.beginJobOf(gameID, jobRepair)
 	if !started {
 		return errBusy
 	}
