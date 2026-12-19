@@ -21,6 +21,7 @@
   import { msg } from '../../lib/i18n';
   import { lateErrorText } from '../../lib/library/errors';
   import type { CatalogPageData } from './catalogPageData.svelte';
+  import { ownersByCatalogGame } from './catalogOwners';
 
   // The games of the loaded pages, as a grid of cards or a list of rows; while the first page loads, its
   // skeleton; with none, why. The view switch's animation is the page's.
@@ -30,29 +31,11 @@
     endViewSwitch: (event: AnimationEvent) => void;
   } = $props();
 
-  const installedByGame = $derived.by(() => {
-    const map = new Map<string, string>();
-    for (const game of $installedGames) {
-      if (game.canonicalGameId) {
-        map.set(game.canonicalGameId, game.id);
-        for (const item of data.pages.items) if (item.aliasIds?.includes(game.canonicalGameId)) map.set(item.id,game.id);
-      }
-    }
-    return map;
-  });
+  const installedByGame = $derived(ownersByCatalogGame($installedGames, data.pages.items));
 
   const playableIds = $derived(new Set($installedGames.filter(canPlay).map((game) => game.id)));
 
-  const libraryByGame = $derived.by(() => {
-    const map = new Map<string, string>();
-    for (const game of $libraryGames) {
-      if (game.canonicalGameId) {
-        map.set(game.canonicalGameId, game.id);
-        for (const item of data.pages.items) if (item.aliasIds?.includes(game.canonicalGameId)) map.set(item.id,game.id);
-      }
-    }
-    return map;
-  });
+  const libraryByGame = $derived(ownersByCatalogGame($libraryGames, data.pages.items));
 
   const favoriteByLibraryId = $derived.by(() => {
     const map = new Map<string, boolean>();
