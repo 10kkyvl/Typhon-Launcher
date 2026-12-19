@@ -21,6 +21,11 @@ var (
 	errCleanupInUse   = uierr.New("download.cleanup_in_use", "эти файлы теперь принадлежат загрузке")
 	errCleanupUnsafe  = uierr.New("download.cleanup_unsafe", "путь является ссылкой, удалять его нельзя")
 	errCleanupClaimed = uierr.New("download.cleanup_claimed", "в эту папку сейчас удаляют оставшиеся файлы")
+
+	// errFolderTaken refuses to write into or delete a folder another download
+	// owns. The player reads the words of cleanup_in_use: these files belong
+	// to a download.
+	errFolderTaken = fmt.Errorf("%w: another download owns this folder", errCleanupInUse)
 )
 
 // Cleanup is a path whose download record was deleted before its files were.
@@ -191,6 +196,45 @@ func (m *Manager) coveredLocked(path string) bool {
 		}
 	}
 	return false
+}
+
+// folderTakenLocked reports whether a current record other than except writes
+// into, around or at the .part twin of path. Unlike coveredLocked it does not
+// count a record whose folder is unknown: that one would bar its whole
+// destination, the downloads folder itself, and its data is never deleted.
+func (m *Manager) folderTakenLocked(path, except string) bool {
+	for _, d := range m.items {
+		if d.ID == except || d.Destination == "" {
+			continue
+		}
+		var areas []string
+		switch {
+		case d.Flat:
+			for _, f := range d.Files {
+				if isSafeTorrentPath(f.Path) {
+					areas = append(areas, filepath.Join(d.Destination, filepath.FromSlash(f.Path)))
+				}
+			}
+		case d.InPlace:
+			areas = []string{d.Destination}
+		default:
+			if root, ok := d.DataRoot(); ok {
+				areas = []string{root}
+			}
+		}
+		for _, area := range areas {
+			if overlaps(area, path) || platform.SamePath(area+PartFileSuffix, path) || platform.SamePath(area, path+PartFileSuffix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (m *Manager) folderTaken(path string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.folderTakenLocked(path, "")
 }
 
 // claimedLocked reports whether a leftover removal is under way in or around

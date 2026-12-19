@@ -1029,6 +1029,11 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 	}
 
 	info := p.torrent.t.Info()
+	folder := filepath.Join(destination, info.BestName())
+	if m.folderTaken(folder) {
+		m.returnPending(infoHash, p)
+		return Download{}, errFolderTaken
+	}
 	files := fileStates(info, selectedIndices)
 	needed, err := requiredBytes(files)
 	if err != nil {
@@ -1077,6 +1082,11 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 		m.mu.Unlock()
 		lt.drop()
 		return Download{}, err
+	}
+	if m.folderTakenLocked(folder, "") {
+		m.mu.Unlock()
+		lt.drop()
+		return Download{}, m.handBack(cl, infoHash, &mi, p.source, errFolderTaken)
 	}
 	if err := m.keepMetainfo(infoHash, &mi, p.source, d.ID); err != nil {
 		m.mu.Unlock()
@@ -1545,6 +1555,10 @@ func (m *Manager) DeleteData(id string) error {
 	flat := d.Flat
 	files := append([]FileState(nil), d.Files...)
 	paths := cleanupPaths(destination, root, flat, files)
+	if slices.ContainsFunc(paths, func(p string) bool { return m.folderTakenLocked(p, id) }) {
+		m.mu.Unlock()
+		return errFolderTaken
+	}
 
 	// The paths are written down before the record goes: a record that is
 	// gone while its files are not would leave them untracked for good.
@@ -1668,6 +1682,7 @@ func (m *Manager) discard(id string, deleteData bool) error {
 	purge := deleteData && d.Status != StatusCompleted && !d.InPlace
 	root, haveRoot := removalRoot(d)
 	flat := d.Flat
+	shared := purge && haveRoot && destination != "" && m.folderTakenLocked(filepath.Join(destination, root), id)
 
 	// What an interrupted DeleteData wrote down for this record must not
 	// outlive it: the user keeps the files, so they are not leftovers.
@@ -1711,6 +1726,8 @@ func (m *Manager) discard(id string, deleteData bool) error {
 	started := m.startTeardownLocked(id, job, eng, infoHash, func() {
 		switch {
 		case !purge:
+		case shared:
+			slog.Warn("download folder owned by another download, data kept", "download_id", id)
 		case haveRoot:
 			removeContent(destination, root)
 		default:
