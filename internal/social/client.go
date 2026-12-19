@@ -26,6 +26,10 @@ const (
 var (
 	ErrUnauthorized = errors.New("social: not authenticated")
 	ErrUnsupported  = errors.New("social: not supported by this server")
+
+	// errBadResponse is a success reply whose body cannot be read as the
+	// answer: the server's fault, not the request's.
+	errBadResponse = errors.New("social: the server's reply cannot be read")
 )
 
 type APIError struct {
@@ -330,7 +334,7 @@ func (c *client) do(ctx context.Context, method, path string, reqBody, out any) 
 		return nil
 	}
 	if err := json.NewDecoder(limited).Decode(out); err != nil {
-		return fmt.Errorf("decode social response: %w", err)
+		return fmt.Errorf("%w: %w", errBadResponse, err)
 	}
 	return nil
 }
