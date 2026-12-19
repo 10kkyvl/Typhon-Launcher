@@ -272,6 +272,20 @@
     else if (!exeWrite) void pickExecutable(game, byLead);
   }
 
+  // toggleWatch says its own failure; the press waits for it, and the second click of a double click
+  // is not a press of its own, so one click is one toggle.
+  let watchBusy = $state(false);
+
+  async function pressWatch(event: MouseEvent, gameId: string) {
+    if (event.detail > 1 || watchBusy) return;
+    watchBusy = true;
+    try {
+      await toggleWatch(gameId);
+    } finally {
+      watchBusy = false;
+    }
+  }
+
   async function showOtherVersions() {
     await toOverview();
     otherVersionsEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -370,7 +384,7 @@
 
   {#if !installed && canonicalId}
     {@const watching = $watchedIds.has(canonicalId)}
-    <Button size="lg" onclick={() => toggleWatch(canonicalId)}>
+    <Button size="lg" busy={watchBusy} onclick={(event) => pressWatch(event, canonicalId)}>
       {#if watching}
         <BellRing size="1.5rem" strokeWidth={1.8} />
         {msg('games.watchingButton')}

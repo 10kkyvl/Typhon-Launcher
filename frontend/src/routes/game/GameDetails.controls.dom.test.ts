@@ -18,6 +18,8 @@ import { libraryGames } from '../../lib/stores/library';
 import { metadataAvailable } from '../../lib/stores/metadata';
 import { resetHistory, route } from '../../lib/stores/router';
 import { toasts } from '../../lib/stores/toasts';
+import { unwatchGame, watchGame, type Entry } from '../../lib/services/watchlist';
+import { watchlist } from '../../lib/stores/watchlist';
 import { renderDom } from '../../lib/testing/dom';
 import GameDetails from './GameDetails.svelte';
 
@@ -35,6 +37,11 @@ vi.mock('../../lib/services/sources', async (importOriginal) => ({
   getCatalogGame: vi.fn(),
   getReleasesForGame: vi.fn(),
   getRelatedReleases: vi.fn(),
+}));
+vi.mock('../../lib/services/watchlist', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/services/watchlist')>()),
+  watchGame: vi.fn(),
+  unwatchGame: vi.fn(),
 }));
 
 function deferred<T>() {
@@ -427,5 +434,54 @@ describe('GameDetails: skipping the metadata search', () => {
     answer.resolve(view({ resolved: false, match: 'skipped' }));
     await vi.waitFor(() => expect(notice.isConnected).toBe(false));
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Hades' })));
+  });
+});
+
+describe('GameDetails: Watch', () => {
+  const entry = { gameId: 'c1', title: 'Hades' } as Entry;
+  const watchButton = () => screen.findByRole('button', { name: msg('games.watchButton') });
+
+  beforeEach(() => {
+    libraryGames.set([]);
+    vi.mocked(getCatalogGame).mockResolvedValue({ id: 'c1', title: 'Hades' } as CatalogGame);
+  });
+
+  afterEach(() => {
+    vi.mocked(watchGame).mockReset();
+    vi.mocked(unwatchGame).mockReset();
+    watchlist.set([]);
+  });
+
+  it('watches once on a double click, and does not stop watching on its second click', async () => {
+    vi.mocked(watchGame).mockResolvedValue(entry);
+    const { user } = renderDom(GameDetails, { id: 'c1' });
+
+    await user.dblClick(await watchButton());
+
+    await vi.waitFor(() => expect(get(watchlist)).toEqual([entry]));
+    expect(watchGame).toHaveBeenCalledTimes(1);
+    expect(unwatchGame).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: msg('games.watchingButton') })).toBeTruthy();
+  });
+
+  it('is busy while Go answers: a second press sends nothing and the button keeps focus', async () => {
+    const answer = deferred<Entry>();
+    vi.mocked(watchGame).mockReturnValue(answer.promise);
+    const { user } = renderDom(GameDetails, { id: 'c1' });
+    const button = await watchButton();
+    button.focus();
+
+    await user.keyboard('{Enter}');
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    await user.keyboard('{Enter}');
+    await user.click(button);
+
+    expect(watchGame).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(button);
+    answer.resolve(entry);
+    await vi.waitFor(() => expect(button.hasAttribute('aria-busy')).toBe(false));
+    expect(button.textContent).toContain(msg('games.watchingButton'));
+    expect(document.activeElement).toBe(button);
+    expect(unwatchGame).not.toHaveBeenCalled();
   });
 });
