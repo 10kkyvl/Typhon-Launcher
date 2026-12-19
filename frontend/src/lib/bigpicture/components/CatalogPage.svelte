@@ -224,11 +224,11 @@
 
   {#if page > 0 && total > 0}
     <nav class="pagination" aria-label={bp('bp.catalog.pagination')}>
-      <button class="bp-button secondary page-button" data-bp-focus="catalog:previous" disabled={!canGoPrevious} onclick={() => void loadPage(page - 1)}>
+      <button class="bp-button secondary page-button" data-bp-focus="catalog:previous" aria-disabled={!canGoPrevious || undefined} onclick={() => canGoPrevious && void loadPage(page - 1)}>
         <ChevronLeft size="2.2rem" />{bp('bp.catalog.previous')}
       </button>
       <span class="page-count">{bp('bp.catalog.pageCount', { current: page, total: pageCount })}</span>
-      <button class="bp-button secondary page-button" data-bp-focus="catalog:next" disabled={!canGoNext} onclick={() => void loadPage(page + 1)}>
+      <button class="bp-button secondary page-button" data-bp-focus="catalog:next" aria-disabled={!canGoNext || undefined} onclick={() => canGoNext && void loadPage(page + 1)}>
         {bp('bp.catalog.next')}<ChevronRight size="2.2rem" />
       </button>
     </nav>
@@ -245,7 +245,7 @@
   .head-actions { display: flex; align-items: center; gap: 1.1rem; }
   .bp-button { min-height: 6.38rem; display: inline-flex; align-items: center; justify-content: center; gap: 1.1rem; padding: 0 2.2rem; border: 1px solid transparent; border-radius: 1.32rem; background: var(--accent); color: var(--accent-on, white); font-size: 1.87rem; font-weight: 700; cursor: pointer; }
   .bp-button.secondary { border-color: var(--border); background: var(--surface-2); color: var(--text); }
-  .bp-button:disabled, .filter-chip:disabled { opacity: .45; cursor: default; }
+  .bp-button:disabled, .bp-button[aria-disabled='true'], .filter-chip:disabled { opacity: .45; cursor: default; }
   :global([data-bp-focus]:focus-visible) { outline: 3px solid var(--accent-ring); outline-offset: 4px; }
   .search-button { min-width: 26.4rem; max-width: 52.8rem; justify-content: flex-start; overflow: hidden; }
   .search-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
