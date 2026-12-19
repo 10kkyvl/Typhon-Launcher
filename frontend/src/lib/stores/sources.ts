@@ -123,15 +123,14 @@ function received(list: Source[]) {
   sourcesLoadError.set(null);
 }
 
-/** Reads the whole list again after an action; a failure is the action's to report. */
-async function reload() {
-  received(await listSources());
-}
-
 // Every source event Go sent: a list asked for before one of them may predate it.
 let heard = 0;
 
-/** Reads the list; answers whether a list is there. A failure before any list is kept as state. */
+/**
+ * Reads the list; answers whether a list is there. A failure before any list is kept as state. After
+ * an action Go did, a failed read is the list's trouble, not the action's: Go sent the change as a
+ * `source:updated`, and the list shows it from there.
+ */
 async function readList(read: () => Promise<Source[]>): Promise<boolean> {
   try {
     received(await read());
@@ -204,7 +203,7 @@ export async function refresh(id: string) {
   const mark = errorMark();
   try {
     const summary = await refreshSource(id);
-    await reload();
+    await readList(listSources);
     toast(
       msg('state.sourcesRefreshResult', {
         entries: summary.entries,
@@ -222,7 +221,7 @@ export async function refreshAll() {
   refreshingAll.set(true);
   try {
     await refreshAllSources();
-    await reload();
+    await readList(listSources);
   } catch (err) {
     toast(sourceErrorText(err), 'danger');
   } finally {
@@ -233,7 +232,7 @@ export async function refreshAll() {
 export async function toggle(id: string, enabled: boolean) {
   try {
     await setSourceEnabled(id, enabled);
-    await reload();
+    await readList(listSources);
   } catch (err) {
     toast(sourceErrorText(err), 'danger');
   }

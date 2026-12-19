@@ -218,11 +218,20 @@ export function createSettingsPage() {
     if (forgettingRemote) return;
     forgettingRemote = true;
     try {
-      await forgetRemote();
-      settings.set(await getSettings());
+      try {
+        await forgetRemote();
+      } catch (err) {
+        toast(accountSyncReason(err, msg('settings.generalSyncForgetFailedToast')), 'danger');
+        return;
+      }
       toast(msg('settings.generalSyncForgetSuccessToast'), 'success');
-    } catch (err) {
-      toast(accountSyncReason(err, msg('settings.generalSyncForgetFailedToast')), 'danger');
+      // Go sent the settings the forget changed as `settings:updated`, which the store applies; a read
+      // that fails here leaves them to that event and is no failure of the forget.
+      try {
+        settings.set(await getSettings());
+      } catch (err) {
+        console.error('read settings after forgetting the synced data', err);
+      }
     } finally {
       forgettingRemote = false;
     }

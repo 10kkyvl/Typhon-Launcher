@@ -250,6 +250,54 @@ describe('source actions', () => {
     expect(toast.mock.calls[0][1]).toBe('danger');
   });
 
+  // Go did the action and sent its `source:updated`: a list that cannot be read after it is the list's
+  // trouble, as after an add, not the action's failure.
+  describe('when the list read after a successful action fails', () => {
+    it('says the refresh it did, keeps the list its events built, and says no failure', async () => {
+      seeded = [source('a')];
+      const { store, toast } = await load();
+      api.refreshSource.mockImplementationOnce(async () => {
+        handlers['source:updated']({ data: source('a', 'Alpha 2') });
+        return { entries: 120, added: 4, review: 2 };
+      });
+      api.listSources.mockRejectedValueOnce(new Error('typhon:sources.state_unreadable: read'));
+
+      await store.refresh('a');
+
+      expect(toast).toHaveBeenCalledTimes(1);
+      expect(toast.mock.calls[0][1]).toBe('success');
+      expect(String(toast.mock.calls[0][0])).toContain('120');
+      expect(get(store.sources).map((item) => item.name)).toEqual(['Alpha 2']);
+      expect(get(store.sourcesLoadError)).toBeNull();
+    });
+
+    it('says nothing failed after a refresh of every source', async () => {
+      seeded = [source('a')];
+      const { store, toast } = await load();
+      api.refreshAllSources.mockResolvedValueOnce([]);
+      api.listSources.mockRejectedValueOnce(new Error('typhon:sources.state_unreadable: read'));
+
+      await store.refreshAll();
+
+      expect(toast).not.toHaveBeenCalled();
+      expect(get(store.refreshingAll)).toBe(false);
+    });
+
+    it('says nothing failed after a toggle, and the list shows the toggle from its event', async () => {
+      seeded = [source('a')];
+      const { store, toast } = await load();
+      api.setSourceEnabled.mockImplementationOnce(async () => {
+        handlers['source:updated']({ data: { ...source('a'), enabled: false } });
+      });
+      api.listSources.mockRejectedValueOnce(new Error('typhon:sources.state_unreadable: read'));
+
+      await store.toggle('a', false);
+
+      expect(toast).not.toHaveBeenCalled();
+      expect(get(store.sources)[0].enabled).toBe(false);
+    });
+  });
+
   it('lets an add failure reach the dialog that asked for it', async () => {
     api.addSource.mockRejectedValueOnce(new Error('typhon:sources.feed_bad_scheme: ftp'));
     const { store } = await load();

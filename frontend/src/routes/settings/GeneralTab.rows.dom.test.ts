@@ -4,11 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).wailsRuntime());
 vi.mock('../../lib/services/backend', () => ({ inWails: false }));
-vi.mock('../../lib/services/settings', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../lib/services/settings')>()),
-  saveSettingsPatch: vi.fn(),
-  openFolder: vi.fn(),
-}));
+vi.mock('../../lib/services/settings', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../lib/services/settings')>();
+  return { ...original, saveSettingsPatch: vi.fn(), openFolder: vi.fn(), getSettings: vi.fn(original.getSettings) };
+});
 vi.mock('../../lib/services/system', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../lib/services/system')>();
   return { ...original, getAppInfo: vi.fn(), getWineStatus: vi.fn(original.getWineStatus) };
@@ -47,7 +46,7 @@ import { msg, type MessageKey } from '../../lib/i18n';
 import { forgetRemote, syncNow } from '../../lib/services/accountSync';
 import { importExternalGames } from '../../lib/services/extlib';
 import { overlayStatus } from '../../lib/services/overlay';
-import { openFolder, saveSettingsPatch, type Settings as SettingsData } from '../../lib/services/settings';
+import { getSettings, openFolder, saveSettingsPatch, type Settings as SettingsData } from '../../lib/services/settings';
 import { listLegalDocuments } from '../../lib/services/legal';
 import { getAppInfo, getWineStatus, type AppInfo } from '../../lib/services/system';
 import { navigate } from '../../lib/stores/router';
@@ -558,6 +557,21 @@ describe('the general tab: the buttons', () => {
     await user().click(buttons[buttons.length - 1]);
     await waitFor(() => expect(forgetRemote).toHaveBeenCalledOnce());
     await waitFor(() => expect(toastTexts()).toContain(msg('settings.generalSyncForgetSuccessToast')));
+  });
+
+  // Go forgot the data and sent the settings it changed as `settings:updated`: a read of them that fails
+  // after it is not a forget that failed.
+  it('says the forget it did when the settings read after it fails', async () => {
+    vi.mocked(forgetRemote).mockResolvedValueOnce();
+    open();
+    await user().click(screen.getByRole('button', { name: msg('settings.generalSyncForgetLabel') }));
+    const dialog = await screen.findByRole('dialog');
+    vi.mocked(getSettings).mockRejectedValueOnce(new Error('typhon:settings.unreadable: read'));
+    const buttons = within(dialog).getAllByRole('button');
+    await user().click(buttons[buttons.length - 1]);
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    await waitFor(() => expect(toastTexts()).toEqual([msg('settings.generalSyncForgetSuccessToast')]));
+    expect(get(toasts).filter((item) => item.kind === 'danger')).toEqual([]);
   });
 
   it('imports games from other launchers and lists the details', async () => {
