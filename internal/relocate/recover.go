@@ -7,11 +7,15 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"typhon/internal/hashdir"
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/settings"
+	"typhon/internal/uierr"
 )
 
 // recoverAll resumes or undoes every job left in moves.json from a previous
@@ -356,16 +360,18 @@ func present(path string) bool {
 // data: Source must still match the manifest taken before the move, since the
 // library may have kept running from it after the failure. When Source has
 // changed it is never touched, and a Target that is still a pure copy of the
-// old Source is discarded.
+// old Source is discarded. The downloads have no manifest: Repoint proves its
+// own copy, hashing the old folder against a new one that holds anything
+// before it removes the old one, and never writing over the new one.
 func (s *Service) repointSafe(ctx context.Context, job Job) bool {
 	if job.GameID == itemSettings || job.Renamed || !exists(job.Source) {
 		return true
 	}
+	if job.GameID == itemDownloads && s.dl != nil {
+		return true
+	}
 	manifest, err := s.st.loadManifest(job.ID)
 	if err != nil {
-		if job.GameID == itemDownloads && !exists(job.Target) {
-			return true
-		}
 		s.markRecoveryFailed(job.ID, fmt.Errorf("%w: %w", ErrSourceUnverifiable, err))
 		return false
 	}
@@ -586,6 +592,10 @@ func (s *Service) recoverRepoint(ctx context.Context, job Job) {
 	}
 	switch job.GameID {
 	case itemSettings:
+		if job.Scope == ScopeLibrary && s.laterLibraryMove(job) {
+			s.markRecoveryFailed(job.ID, fmt.Errorf("%w: a later library move replaced this one", ErrMovedOn))
+			return
+		}
 		if _, err := s.settings.Update(func(next *settings.Settings) error {
 			next.LibraryPath = job.Target
 			return nil
@@ -596,8 +606,18 @@ func (s *Service) recoverRepoint(ctx context.Context, job Job) {
 		s.continueAfterItem(job)
 		return
 	case itemDownloads:
+		if job.Scope == ScopeLibrary {
+			if _, _, _, err := s.libraryRoots(job); err != nil {
+				s.markRecoveryFailed(job.ID, fmt.Errorf("%w: %w", ErrMovedOn, err))
+				return
+			}
+		}
 		if s.dl != nil {
 			if err := s.dl.Repoint(ctx, job.Source, job.Target); err != nil {
+				if repointRefused(err) {
+					s.leaveRefused(job, err)
+					return
+				}
 				slog.Warn("retry downloads repoint on recovery", "job", job.ID, "error", err)
 				return
 			}
@@ -618,7 +638,110 @@ func (s *Service) recoverRepoint(ctx context.Context, job Job) {
 	if err := s.cleanupItem(job.ID, job.Source); err != nil {
 		return
 	}
+	if job.GameID == itemDownloads && s.resumeLibraryQueue(ctx, job) {
+		return
+	}
 	s.continueAfterItem(job)
+}
+
+// resumeLibraryQueue runs the rest of a library move after its downloads item,
+// as the live move does. It reports false when the move has no items left or
+// is not still the library's move (libraryRoots), and continueAfterItem ends
+// it instead.
+func (s *Service) resumeLibraryQueue(ctx context.Context, job Job) bool {
+	current, err := s.jobSnapshot(job.ID)
+	if err != nil || current.Scope != ScopeLibrary || len(current.Queue) == 0 {
+		return false
+	}
+	cfg, oldRoot, root, err := s.libraryRoots(job)
+	if err != nil {
+		return false
+	}
+	if s.processLibraryQueue(ctx, job.ID, cfg, oldRoot, root) {
+		s.completeJob(job.ID)
+	}
+	return true
+}
+
+// libraryRoots gives the old and new roots of a library move whose downloads
+// item failed, and refuses one that is no longer the move the library is in.
+// The roots are not journaled, but the item gives them: settings still name
+// the old library, whose write is the queue's last item, and derive the
+// item's Source from it, while its Target lies in the new root. A later
+// library move, failed or finished, has the say instead: a failed one comes
+// after this one in the journal, a finished one changed the settings. The live
+// move took every installed game into the new root before its downloads, so a
+// game outside it means the player moved the library on since.
+func (s *Service) libraryRoots(job Job) (settings.Settings, string, string, error) {
+	if s.settings == nil {
+		return settings.Settings{}, "", "", errors.New("no settings to read the library from")
+	}
+	if s.laterLibraryMove(job) {
+		return settings.Settings{}, "", "", errors.New("a later library move replaced this one")
+	}
+	cfg := s.settings.GetSettings()
+	if strings.TrimSpace(cfg.LibraryPath) == "" || !platform.SamePath(cfg.DownloadsPath, job.Source) {
+		return settings.Settings{}, "", "", fmt.Errorf("the library is at %s now", cfg.LibraryPath)
+	}
+	root := filepath.Dir(filepath.Clean(job.Target))
+	if s.lib != nil {
+		for _, g := range s.lib.GetInstalledGames() {
+			if g.External != nil || strings.TrimSpace(g.InstallDir) == "" {
+				continue
+			}
+			if !platform.Inside(root, g.InstallDir) {
+				return settings.Settings{}, "", "", fmt.Errorf("%s is at %s, outside %s", g.Title, g.InstallDir, root)
+			}
+		}
+	}
+	return cfg, filepath.Clean(strings.TrimSpace(cfg.LibraryPath)), root, nil
+}
+
+// laterLibraryMove says whether a library move was started after job: the
+// journal keeps the moves in the order they started.
+func (s *Service) laterLibraryMove(job Job) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.jobs, func(j Job) bool { return j.ID == job.ID })
+	if i < 0 {
+		return false
+	}
+	return slices.ContainsFunc(s.jobs[i+1:], func(j Job) bool { return j.Scope == ScopeLibrary })
+}
+
+// Codes internal/download gives a Repoint it refused before touching
+// anything: a download is not settled, or the manager has not started or is
+// shutting down.
+const (
+	codeDownloadsActive      = "download.repoint_active"
+	codeDownloadsUnavailable = "download.unavailable"
+)
+
+// repointRefused tells a downloads repoint the download manager refused from
+// one that failed.
+func repointRefused(err error) bool {
+	switch uierr.Code(err) {
+	case codeDownloadsActive, codeDownloadsUnavailable:
+		return true
+	}
+	return false
+}
+
+// leaveRefused leaves a downloads repoint the download manager refused for the
+// next start, failed at the repoint with the refusal, and gives back the
+// attempt runAttempt counted: as with a game that is busy at recovery, the
+// move did not fail, and the live move refuses the same state before it
+// starts.
+func (s *Service) leaveRefused(job Job, err error) {
+	if _, tErr := s.transition(job.ID, StageFailed, func(j *Job) {
+		if j.RecoveryAttempts > 0 {
+			j.RecoveryAttempts--
+		}
+		j.FailedAt = StageRepoint
+		j.Error = err.Error()
+	}); tErr != nil {
+		slog.Error("leave refused downloads repoint for the next start", "job", job.ID, "error", tErr)
+	}
 }
 
 // recoverCleanup redoes the one check the crash left unproven: that Target
@@ -757,12 +880,12 @@ func withoutMarker(r hashdir.Result) hashdir.Result {
 }
 
 // continueAfterItem runs after an item's repoint+cleanup finishes during
-// recovery. A single-game job is done outright. A library job that still
-// has queue items left cannot safely continue: only the item that just
-// finished had its own Source/Target in the journal — the operation's
-// original old/new library roots were never journaled on their own, so the
-// next item's destination cannot be recomputed after a restart. The already
-// -moved items stay moved; the user re-runs MoveLibrary for the rest.
+// recovery. A single-game job is done outright. A library job with queue
+// items left after its downloads item went on through resumeLibraryQueue
+// before this; after any other item it ends here: only that item's own
+// Source/Target are journaled, not the move's old and new roots, so the next
+// item's destination cannot be recomputed after a restart. The moved items
+// stay moved; the player re-runs MoveLibrary for the rest.
 func (s *Service) continueAfterItem(job Job) {
 	current, err := s.jobSnapshot(job.ID)
 	if err != nil {

@@ -311,6 +311,9 @@ func (s *Service) registerLocked(job Job) ([]Job, error) {
 	}
 	previous := cloneJobs(s.jobs)
 	ended := s.supersedeLocked(job.GameID, job.ID, job.Source)
+	if job.Scope == ScopeLibrary {
+		ended = append(ended, s.supersedeLibraryLocked(job.ID)...)
+	}
 	s.jobs = append(s.jobs, job)
 	if err := s.persistJournalLocked(); err != nil {
 		s.jobs = previous
@@ -344,6 +347,26 @@ func (s *Service) supersedeLocked(gameID, keep, source string) []Job {
 			continue
 		}
 		endForCard(j, j.FailedAt == StageCleanup || platform.SamePath(source, j.Target), ErrMovedOn)
+		j.UpdatedAt = time.Now()
+		ended = append(ended, j.clone())
+	}
+	return ended
+}
+
+// supersedeLibraryLocked ends, for good, every failed library move whose
+// downloads, screenshots or settings item waits to be resumed when a new
+// library move starts: resumed after it, the old move would take the library back to its
+// own root. Nothing is deleted. A game item is the game's own (supersedeLocked
+// when the new move reaches the game). Same journal write as registerLocked.
+func (s *Service) supersedeLibraryLocked(keep string) []Job {
+	var ended []Job
+	for i := range s.jobs {
+		j := &s.jobs[i]
+		if j.ID == keep || j.Scope != ScopeLibrary || gameItem(j.GameID) || j.Orphaned || j.Stage != StageFailed || !resumable(j.FailedAt) {
+			continue
+		}
+		j.Error = fmt.Errorf("%w: a later library move replaced this one", ErrMovedOn).Error()
+		j.FailedAt = ""
 		j.UpdatedAt = time.Now()
 		ended = append(ended, j.clone())
 	}

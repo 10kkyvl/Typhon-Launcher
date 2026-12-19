@@ -38,8 +38,10 @@ func TestLibraryMoveFailedAtDownloadsOrSettingsEndsFailedAtRepoint(t *testing.T)
 			},
 			recovered: func(t *testing.T, s *Service, _ *settings.Service, _ string) {
 				got := s.soleJob(t)
-				if got.Stage != StageFailed || got.FailedAt != StageRepoint || got.RecoveryAttempts != 1 {
-					t.Fatalf("after the retry the job = %s/%q attempts %d, want failed at %s after one retry of the repoint", got.Stage, got.FailedAt, got.RecoveryAttempts, StageRepoint)
+				// The manager's refusal is not the move's failure: the
+				// retry spends no attempt.
+				if got.Stage != StageFailed || got.FailedAt != StageRepoint || got.RecoveryAttempts != 0 {
+					t.Fatalf("after the retry the job = %s/%q attempts %d, want failed at %s with no attempt spent", got.Stage, got.FailedAt, got.RecoveryAttempts, StageRepoint)
 				}
 			},
 		},
