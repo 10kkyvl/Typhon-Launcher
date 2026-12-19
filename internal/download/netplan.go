@@ -220,7 +220,7 @@ func applyProxy(tc *torrent.ClientConfig, p netPlan) (netAttach, error) {
 	}
 
 	only := proxyOnlyDial(p.phost, p.pport)
-	tc.HTTPProxy = http.ProxyURL(p.proxyURL())
+	tc.HTTPProxy = guardedProxy(http.ProxyURL(p.proxyURL()))
 	tc.HTTPDialContext = only
 	tc.TrackerDialContext = only
 	tc.TrackerListenPacket = func(string, string) (net.PacketConn, error) {

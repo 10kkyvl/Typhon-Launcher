@@ -2,11 +2,18 @@ package download
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
 
 	"typhon/internal/netguard"
+
+	"golang.org/x/net/idna"
 )
 
 // guardedHTTPDial wraps the dialer used for HTTP trackers and webseeds. Their
@@ -71,6 +78,130 @@ func packetDestination(addr net.Addr) (netip.Addr, bool) {
 		return netip.Addr{}, false
 	}
 	return ap.Addr(), true
+}
+
+// guardedProxy wraps the proxy choice of the HTTP transports. Behind a proxy
+// the dial only reaches the proxy, which then resolves and connects to
+// whatever the tracker or webseed URL names, so the URL's host is judged here,
+// before the request is handed over, in every spelling a resolver reads as an
+// address. A DNS name is not looked up: the lookup belongs to the proxy, and
+// a local one would leak the name outside it.
+func guardedProxy(next func(*http.Request) (*url.URL, error)) func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		if req.URL == nil {
+			return nil, fmt.Errorf("%w: request without a URL", netguard.ErrBlocked)
+		}
+		if proxiedHostBlocked(req.URL.Hostname()) {
+			return nil, fmt.Errorf("%w: %s", netguard.ErrBlocked, req.URL.Host)
+		}
+		return next(req)
+	}
+}
+
+// proxiedHostBlocked reports whether the proxy would take host for a local
+// name or a blocked address. A host that looks numeric but is no address
+// either is refused: some resolver may still read it as one.
+func proxiedHostBlocked(host string) bool {
+	host = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(host), "["), "]")
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		host = host[:i]
+	}
+	// net/http and the proxy send a non-ASCII host in its IDNA form, where
+	// full-width digits and dots become an address: judge that form.
+	if !isASCII(host) {
+		ascii, err := idna.Lookup.ToASCII(host)
+		if err != nil {
+			return true
+		}
+		host = ascii
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if netguard.BlockedName(host) {
+		return true
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return destinationBlocked(addr.Unmap())
+	}
+	if !numericHost(host) {
+		return false
+	}
+	addr, ok := parseInetAton(host)
+	return !ok || destinationBlocked(addr)
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// numericHost is true for a host every label of which starts with a digit:
+// no DNS name looks like that (a top-level domain never starts with one), so
+// a resolver can only take it for an address.
+func numericHost(host string) bool {
+	for _, label := range strings.Split(host, ".") {
+		if label == "" {
+			continue
+		}
+		if label[0] < '0' || label[0] > '9' {
+			return false
+		}
+		if strings.Trim(label, "0123456789abcdefx") != "" {
+			return false
+		}
+	}
+	return strings.ContainsAny(host, "0123456789")
+}
+
+// parseInetAton reads an IPv4 address the way inet_aton does: one to four
+// parts, each decimal, octal with a leading 0 or hex with 0x, the last part
+// filling the bytes the others left.
+func parseInetAton(host string) (netip.Addr, bool) {
+	parts := strings.Split(host, ".")
+	if len(parts) > 4 {
+		return netip.Addr{}, false
+	}
+	var vals []uint64
+	for _, p := range parts {
+		v, ok := atonPart(p)
+		if !ok {
+			return netip.Addr{}, false
+		}
+		vals = append(vals, v)
+	}
+	last := len(vals) - 1
+	var ip uint64
+	for i, v := range vals[:last] {
+		if v > 0xff {
+			return netip.Addr{}, false
+		}
+		ip |= v << (8 * (3 - i))
+	}
+	if vals[last] >= 1<<(8*(4-last)) {
+		return netip.Addr{}, false
+	}
+	ip |= vals[last]
+	var b [4]byte
+	binary.BigEndian.PutUint32(b[:], uint32(ip)) //nolint:gosec // G115: every part was bounded above, ip < 1<<32
+	return netip.AddrFrom4(b), true
+}
+
+func atonPart(p string) (uint64, bool) {
+	base := 10
+	switch {
+	case strings.HasPrefix(p, "0x"):
+		base, p = 16, p[2:]
+	case len(p) > 1 && p[0] == '0':
+		base, p = 8, p[1:]
+	}
+	if p == "" || len(p) > 11 {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(p, base, 64)
+	return v, err == nil
 }
 
 // directHTTPDial is the guarded dialer for the direct network mode, where the

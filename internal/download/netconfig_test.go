@@ -176,13 +176,13 @@ func TestApplyNetworkProxy(t *testing.T) {
 				t.Fatalf("attach = %+v, want one tcp dialer through the proxy", attach)
 			}
 
-			req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:6969/announce", nil)
+			req, err := http.NewRequest(http.MethodGet, "http://198.51.100.7:6969/announce", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			u, err := tc.HTTPProxy(req)
 			if err != nil || u == nil {
-				t.Fatalf("HTTPProxy = %v, %v: even a loopback tracker goes through the proxy", u, err)
+				t.Fatalf("HTTPProxy = %v, %v: a public tracker goes through the proxy", u, err)
 			}
 			if u.Scheme != c.scheme || u.Host != "127.0.0.1:1080" {
 				t.Fatalf("proxy url = %s", u.Redacted())

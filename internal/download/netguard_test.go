@@ -6,7 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"strconv"
 	"testing"
 	"time"
 
@@ -15,19 +15,39 @@ import (
 )
 
 // A torrent's HTTP trackers and webseeds come from the feed. Whatever network
-// mode is active, the dialer the engine uses for them must refuse the user's
-// own machine and network, while a public destination is dialled as given.
+// mode is active, a request to them must refuse the user's own machine and
+// network, while a public destination is reached as given. The request goes
+// through a transport built the way the engine builds its own: in proxy mode
+// the dial only ever reaches the proxy, so the target is judged before the
+// request is handed to it.
 func TestHTTPTrackerDialRefusesPrivateDestinationsInEveryMode(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("a request reached the loopback tracker")
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(srv.Close)
-	loopback := strings.TrimPrefix(srv.URL, "http://")
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("the proxy was asked for %s", r.URL)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(proxy.Close)
+	_, port, err := net.SplitHostPort(srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets := []string{
+		srv.URL + "/announce",
+		"http://localhost:" + port + "/announce",
+		"http://192.168.1.1/announce",
+		"http://[::1]:" + port + "/webseed/file.bin",
+		"http://169.254.169.254/latest",
+		"http://0.0.0.0:" + port + "/announce",
+	}
 
 	plans := map[string]netPlan{
 		"direct":    {mode: settings.NetworkDirect},
 		"interface": ifacePlan("127.0.0.1", ""),
+		"proxy":     loopbackProxyPlan(t, proxy),
 	}
 	for name, plan := range plans {
 		t.Run(name, func(t *testing.T) {
@@ -39,19 +59,61 @@ func TestHTTPTrackerDialRefusesPrivateDestinationsInEveryMode(t *testing.T) {
 				t.Fatal("the HTTP and tracker dialers are left on the library default")
 			}
 			for _, dial := range []func(context.Context, string, string) (net.Conn, error){tc.HTTPDialContext, tc.TrackerDialContext} {
-				conn, err := dial(context.Background(), "tcp", loopback)
-				if err == nil {
-					if cerr := conn.Close(); cerr != nil {
-						t.Errorf("close: %v", cerr)
+				client := &http.Client{Transport: &http.Transport{Proxy: tc.HTTPProxy, DialContext: dial}}
+				for _, target := range targets {
+					resp, err := client.Get(target)
+					if err == nil {
+						if cerr := resp.Body.Close(); cerr != nil {
+							t.Errorf("close: %v", cerr)
+						}
+						t.Fatalf("%s: the request went out", target)
 					}
-					t.Fatal("the dialer connected to a loopback tracker")
-				}
-				if !errors.Is(err, netguard.ErrBlocked) {
-					t.Fatalf("dial error = %v, want %v", err, netguard.ErrBlocked)
+					if !errors.Is(err, netguard.ErrBlocked) {
+						t.Fatalf("%s: error = %v, want %v", target, err, netguard.ErrBlocked)
+					}
 				}
 			}
 		})
 	}
+}
+
+// The proxy itself may sit on the player's machine: a public tracker is still
+// carried through it.
+func TestProxyCarriesAPublicTrackerThroughALoopbackProxy(t *testing.T) {
+	asked := make(chan string, 1)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- r.URL.String()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(proxy.Close)
+	tc := testConfig(t)
+	if _, err := applyNetwork(context.Background(), tc, loopbackProxyPlan(t, proxy)); err != nil {
+		t.Fatalf("applyNetwork: %v", err)
+	}
+	client := &http.Client{Transport: &http.Transport{Proxy: tc.HTTPProxy, DialContext: tc.TrackerDialContext}}
+	resp, err := client.Get("http://198.51.100.7:6969/announce")
+	if err != nil {
+		t.Fatalf("public tracker through the proxy: %v", err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-asked; got != "http://198.51.100.7:6969/announce" {
+		t.Fatalf("the proxy was asked for %q", got)
+	}
+}
+
+func loopbackProxyPlan(t *testing.T, proxy *httptest.Server) netPlan {
+	t.Helper()
+	host, port, err := net.SplitHostPort(proxy.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return netPlan{mode: settings.NetworkProxy, ptype: settings.ProxyHTTP, phost: host, pport: n}
 }
 
 func TestGuardedHTTPDialPassesPublicLiteralsThrough(t *testing.T) {
