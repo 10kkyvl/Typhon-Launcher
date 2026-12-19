@@ -421,3 +421,71 @@ func TestLibraryMoveOlderSettingsWriteDoesNotWinOverANewerOne(t *testing.T) {
 
 	wantEndedUntouched(t, next, "older", set, l2)
 }
+
+// failedSettingsJob is the journal entry a library move leaves when its last
+// item, the settings write, fails (failRepoint): Source is the library the
+// move started from.
+func failedSettingsJob(id, source, target string) Job {
+	return Job{
+		ID: id, Scope: ScopeLibrary, Stage: StageFailed, FailedAt: StageRepoint, GameID: itemSettings,
+		Title: libraryTitle, Source: filepath.Clean(source), Target: target, Error: "settings.save_failed: refused",
+	}
+}
+
+// The settings write of a library move failed; before the next start the
+// player chose another library folder in Settings, with no move. The retry
+// does not write the move's root over that choice: settings no longer name
+// the library the move started from.
+func TestLibraryMoveSettingsRetryKeepsALibraryChosenSince(t *testing.T) {
+	set := newTestSettings(t)
+	oldRoot := set.GetSettings().LibraryPath
+	l1, err := set.ProposeLibraryPath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	chosen, err := set.SetupLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := []Job{failedSettingsJob("a", oldRoot, l1)}
+
+	next := nextStart(t, journal, set, nil, nil)
+
+	wantEndedUntouched(t, next, "a", set, chosen.LibraryPath)
+}
+
+// The settings still name the library the move started from, or already its
+// new root: the retry finishes the move there.
+func TestLibraryMoveSettingsRetryFinishesOverTheLibraryItLeft(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		named func(oldRoot, root string) string
+	}{
+		{"old library", func(oldRoot, _ string) string { return oldRoot }},
+		{"new library", func(_, root string) string { return root }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			set := newTestSettings(t)
+			oldRoot := set.GetSettings().LibraryPath
+			root, err := set.ProposeLibraryPath(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := set.Update(func(next *settings.Settings) error {
+				next.LibraryPath = tc.named(oldRoot, root)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			next := nextStart(t, []Job{failedSettingsJob("a", oldRoot, root)}, set, nil, nil)
+
+			if got := next.List(); len(got) != 0 {
+				t.Fatalf("journal = %+v, want the move finished", got)
+			}
+			if got := set.GetSettings().LibraryPath; !samePathT(got, root) {
+				t.Fatalf("libraryPath = %q, want %q", got, root)
+			}
+		})
+	}
+}
