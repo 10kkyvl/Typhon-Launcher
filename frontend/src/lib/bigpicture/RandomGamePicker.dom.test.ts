@@ -116,13 +116,16 @@ describe('Big Picture random game: the launch', () => {
 
     await keys.click(control('play')!);
     expect(onlaunch).toHaveBeenCalledWith('g1');
-    expect(control('play')?.disabled).toBe(true);
+    // The press stays on Play: a disabled button would drop focus to the page in Chromium.
+    expect(control('play')?.getAttribute('aria-busy')).toBe('true');
+    expect(control('play')?.disabled).toBe(false);
+    expect(document.activeElement).toBe(control('play'));
     await fireEvent.click(control('play')!);
     expect(onlaunch).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).toBeNull();
 
     asked.resolve(false);
-    await vi.waitFor(() => expect(control('play')?.disabled).toBe(false));
+    await vi.waitFor(() => expect(control('play')?.hasAttribute('aria-busy')).toBe(false));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

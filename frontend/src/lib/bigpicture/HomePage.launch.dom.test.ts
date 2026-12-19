@@ -51,6 +51,29 @@ describe('Big Picture home page: a launch that waits on a question', () => {
     expect(onlaunch).toHaveBeenCalledTimes(2);
   });
 
+  // The shell answers a launch only once the game shows up as running (or its start window ends):
+  // Play stays busy, focused and refusing repeats for that whole time.
+  it('keeps Play focused and busy while the launch waits, and refuses a repeat press', async () => {
+    const shown = deferred<boolean>();
+    const onlaunch = vi.fn(() => shown.promise);
+    render(HomePage, { target: app, props: { ongame: vi.fn(), oncatalog: vi.fn(), onlaunch } });
+    const keys = user();
+    await vi.waitFor(() => expect(playButton()).not.toBeNull());
+    playButton()!.focus();
+
+    await keys.keyboard('{Enter}');
+    expect(playButton()!.getAttribute('aria-busy')).toBe('true');
+    expect(playButton()!.disabled).toBe(false);
+    expect(playButton()!.textContent?.trim()).toBe(msg('bp.starting'));
+    expect(document.activeElement).toBe(playButton());
+    await keys.keyboard('{Enter}');
+    expect(onlaunch).toHaveBeenCalledTimes(1);
+
+    shown.resolve(true);
+    await vi.waitFor(() => expect(playButton()!.hasAttribute('aria-busy')).toBe(false));
+    expect(document.activeElement).toBe(playButton());
+  });
+
   it('shows a conflict that held the launch back again in its own words', async () => {
     const onlaunch = vi.fn(async () => {
       throw new Error('typhon:cloud.conflict_unresolved: diverged');

@@ -180,8 +180,8 @@
       {#if failure}<p class="empty" role="alert">{failure}</p>{/if}
       {#if phase === 'result'}
         <div class="actions">
-          <button class="bp-button bp-primary" data-bp-focus="random:play" data-bp-default disabled={launching} onclick={() => shown && play(shown)}>
-            {#if canPlay(shown)}<Play />{$t('games.randomPlay')}{:else}{$t('games.randomOpen')}{/if}
+          <button class="bp-button bp-primary" data-bp-focus="random:play" data-bp-default aria-busy={launching || undefined} onclick={() => shown && play(shown)}>
+            {#if launching}{$t('bp.starting')}{:else if canPlay(shown)}<Play />{$t('games.randomPlay')}{:else}{$t('games.randomOpen')}{/if}
           </button>
           <button class="bp-button" data-bp-focus="random:again" onclick={spin}><Dices />{$t('games.randomAgain')}</button>
           <button class="bp-button" data-bp-focus="random:filters" onclick={() => (phase = 'setup')}>{$t('games.randomFilters')}</button>

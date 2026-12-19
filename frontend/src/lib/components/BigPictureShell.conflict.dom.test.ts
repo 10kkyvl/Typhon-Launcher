@@ -6,7 +6,7 @@ import { msg } from '../i18n';
 import type { CloudStatus } from '../services/cloudsaves';
 import type { LibraryGame } from '../services/library';
 import { closeCloudConflict, cloudStatus } from '../stores/cloudsaves';
-import { libraryGames } from '../stores/library';
+import { libraryGames, runningGames } from '../stores/library';
 import { liveIsland, liveIslandMessages } from '../stores/liveIsland';
 import { toasts } from '../stores/toasts';
 import { user } from '../testing/dom';
@@ -67,6 +67,7 @@ afterEach(() => {
   closeCloudConflict();
   cloudStatus.set(null);
   libraryGames.set([]);
+  runningGames.set(new Set());
   toasts.set([]);
   liveIsland.clear();
   app.remove();
@@ -151,6 +152,9 @@ describe('a launch held back by a save conflict in Big Picture', () => {
     expect(document.activeElement).toBe(keepMine);
     await press(0);
 
+    // The accepted launch answers the press once the game shows up as running.
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+    runningGames.set(new Set(['game-1']));
     await vi.waitFor(() => expect(answer()).toBe('true'));
     expect(resolve).toHaveBeenCalledWith('game-1', true);
     expect(play).toHaveBeenCalledTimes(2);
@@ -170,6 +174,9 @@ describe('a launch held back by a save conflict in Big Picture', () => {
     expect(document.activeElement).toBe(playHere);
     await press(0);
 
+    // The accepted launch answers the press once the game shows up as running.
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+    runningGames.set(new Set(['game-1']));
     await vi.waitFor(() => expect(answer()).toBe('true'));
     expect(allow).toHaveBeenCalledWith('game-1');
     expect(resolve).not.toHaveBeenCalled();

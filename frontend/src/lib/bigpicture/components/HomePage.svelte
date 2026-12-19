@@ -60,7 +60,7 @@
         {#if selected.version}<span>{selected.version}</span>{/if}
       </div>
       <div class="bp-actions">
-        <button data-bp-focus="home-play" data-bp-row="hero" class="bp-button bp-primary" disabled={busy} onclick={play}>
+        <button data-bp-focus="home-play" data-bp-row="hero" class="bp-button bp-primary" aria-busy={busy || undefined} onclick={play}>
           {#if running}<Square size="23" />{:else}<Play size="24" fill="currentColor" />{/if}{busy ? $t('bp.starting') : running ? $t('ui.stop') : $t('ui.play')}
         </button>
         <button data-bp-focus="home-details" data-bp-row="hero" class="bp-button" onclick={() => ongame(selected.id)}>{$t('bp.details')}</button>

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import { selectEmulatorFile, setEmulatorPath } from '../services/emulators';
 import { emulatorPrompt } from '../stores/emulatorPrompt';
+import { runningGames } from '../stores/library';
 import { liveIslandOn } from '../stores/liveIsland';
 import { selfUpdateStatus } from '../stores/selfupdate';
 import { endUpdateShow } from '../stores/updateShow';
@@ -60,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   get(emulatorPrompt)?.settle(false);
   toasts.set([]);
+  runningGames.set(new Set());
   app.remove();
   vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, 'getGamepads');
@@ -125,6 +127,8 @@ describe('a shared dialog over Big Picture', () => {
 
     await vi.waitFor(() => expect(vi.mocked(setEmulatorPath)).toHaveBeenCalledWith('ps2', '/Applications/PCSX2.app'));
     expect(vi.mocked(selectEmulatorFile)).toHaveBeenCalledTimes(1);
+    // An accepted launch answers the press once the game shows up as running.
+    runningGames.set(new Set(['game-1']));
     expect(await screen.findByText('true')).toBeTruthy();
   });
 
@@ -148,8 +152,9 @@ describe('a shared dialog over Big Picture', () => {
     expect(document.activeElement).toBe(choose);
     await press(0);
 
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    runningGames.set(new Set(['game-1']));
     expect(await screen.findByText('true')).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('a toast raised while the prompt is open is outside the inert shell, above the dialog, and its action works', async () => {
