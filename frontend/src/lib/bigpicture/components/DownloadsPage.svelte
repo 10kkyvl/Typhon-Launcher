@@ -44,7 +44,7 @@
   import { libraryGames } from '../../stores/library';
   import { settings } from '../../stores/settings';
   import { bytesSize, etaLabel, progressPercent, speedBytes, truncateMiddle } from '../../utils/format';
-  import { t } from '../../i18n';
+  import { t, type MessageKey } from '../../i18n';
   import { createTransferActionRunner, transferJourneyStage } from '../transfers';
   import { choicesByPath, keptChoices, nothingWaiting } from '../gameDownload';
 
@@ -571,13 +571,22 @@
     await perform(key, () => openGameFolder(installPlan!.sourcePath, installPlan!.installerPath || ''));
   }
 
-  async function chooseInstaller() {
+  // A plan of a type Typhon does not know offers the desktop's choices: an installer to run or the
+  // game's executable to add, each picked in the system dialog or typed on the on-screen keyboard,
+  // which is the way a gamepad reaches them.
+  function typedPath(title: string, folder: string) {
+    return async () => (await requestText({ title, initialValue: folder, maxLength: 4096 }))?.trim() || '';
+  }
+
+  async function chooseInstaller(typed = false) {
     if (!planInfo) return;
     const current = planInfo;
     const request = installRequest;
+    const title = $t('modals.installChooseInstaller');
+    const pick = typed ? typedPath(title, current.plan.sourcePath) : () => selectExecutable(title);
     const key = actionKey('install', current.downloadId, 'choose-installer');
-    await perform(key, async () => {
-      const path = await selectExecutable($t('modals.installChooseInstaller'));
+    const started = await perform(key, async () => {
+      const path = await pick();
       if (!path || !isCurrentInstallView(current.downloadId, request)) return;
       const item = await startInstall(current.downloadId, { type: 'exe_installer', installerPath: path });
       upsertInstallation(item);
@@ -586,16 +595,19 @@
         planInfo = null;
       }
     });
+    if (started && installId && isCurrentInstallView(current.downloadId, request)) await focusDialog();
   }
 
-  async function chooseGameExecutable() {
+  async function chooseGameExecutable(typed = false) {
     if (!planInfo) return;
     const current = planInfo;
     const request = installRequest;
     const isCurrent = () => !disposed && pageIsActive() && dialog === 'install' && request === installRequest && installDownloadId === current.downloadId;
+    const title = $t('modals.installChooseGameExecutable');
+    const pick = typed ? typedPath(title, current.plan.sourcePath) : () => selectExecutable(title);
     const key = actionKey('install', current.downloadId, 'add-game');
     await perform(key, async () => {
-      const path = await selectExecutable($t('modals.installChooseGameExecutable'));
+      const path = await pick();
       if (!path || !isCurrent()) return;
       const game = await addGame(path, current.name);
       if (isCurrent()) ongame(game.id);
@@ -1153,8 +1165,10 @@
             <p class="dialog-note">{$t('bp.transfers.unknownType')}</p>
             <div class="bp-actions dialog-actions vertical-actions">
               <button class="bp-button" data-bp-focus="install:source-folder" onclick={openInstallSource}><FolderOpen size={20} />{$t('bp.transfers.openSourceFolder')}</button>
-              <button class="bp-button" data-bp-focus="install:pick-installer" onclick={chooseInstaller}><FileUp size={20} />{$t('bp.transfers.pickInstaller')}</button>
-              <button class="bp-button" data-bp-focus="install:add-executable" data-bp-default onclick={chooseGameExecutable}><Gamepad2 size={20} />{$t('bp.transfers.pickGameExecutable')}</button>
+              <button class="bp-button" data-bp-focus="install:pick-installer" onclick={() => chooseInstaller()}><FileUp size={20} />{$t('bp.transfers.pickInstaller')}</button>
+              <button class="bp-button" data-bp-focus="install:enter-installer" onclick={() => chooseInstaller(true)}>{$t('bp.transfers.enterInstallerPath' as MessageKey)}</button>
+              <button class="bp-button" data-bp-focus="install:add-executable" data-bp-default onclick={() => chooseGameExecutable()}><Gamepad2 size={20} />{$t('bp.transfers.pickGameExecutable')}</button>
+              <button class="bp-button" data-bp-focus="install:enter-executable" onclick={() => chooseGameExecutable(true)}>{$t('bp.transfers.enterGameExecutablePath' as MessageKey)}</button>
             </div>
             {#each ['open-source', 'choose-installer', 'add-game'] as action}
               {@const errorKey = actionKey('install', installDownloadId, action)}
