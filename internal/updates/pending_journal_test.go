@@ -105,7 +105,7 @@ func TestFailedRollbackPreservesJournalUntilRecovery(t *testing.T) {
 			if _, started := fresh.beginJob(game.ID); !started {
 				t.Error("recovered game still blocked")
 			} else {
-				fresh.endJob(game.ID)
+				fresh.finishJob(game.ID)
 			}
 			if err := fresh.ServiceShutdown(); err != nil {
 				t.Fatal(err)
@@ -141,13 +141,13 @@ func TestPendingJournalBlocksOnlyItsGame(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, started := s.beginJob("pending"); started {
-				s.endJob("pending")
+				s.finishJob("pending")
 				t.Error("job started with pending journal")
 			}
 			if _, started := s.beginJob("other"); !started {
 				t.Error("unrelated game blocked")
 			} else {
-				s.endJob("other")
+				s.finishJob("other")
 			}
 		})
 	}

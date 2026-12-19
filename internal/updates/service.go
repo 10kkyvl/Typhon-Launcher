@@ -1164,6 +1164,11 @@ func (s *Service) beginJob(gameID string) (context.Context, bool) {
 	return s.beginJobOf(gameID, jobOther)
 }
 
+// beginJobOf claims the slot and counts the job in s.wg in the same hold of
+// s.mu that checks closing (I-6): ServiceShutdown either refuses the job or
+// waits for it, the start before the job's goroutine included. A claimed job
+// ends with finishJob on every path, in its goroutine or where its start
+// fails.
 func (s *Service) beginJobOf(gameID string, kind jobKind) (context.Context, bool) {
 	s.mu.Lock()
 	pending := s.journals[gameID]
@@ -1173,6 +1178,7 @@ func (s *Service) beginJobOf(gameID string, kind jobKind) (context.Context, bool
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.jobs[gameID] = &job{cancel: cancel, done: make(chan struct{}), kind: kind}
+	s.wg.Add(1)
 	s.mu.Unlock()
 	if pending != nil {
 		// Reserve the job while retrying cleanup so no other transaction can
@@ -1182,11 +1188,17 @@ func (s *Service) beginJobOf(gameID string, kind jobKind) (context.Context, bool
 		blocked := err != nil || s.journals[gameID] != nil
 		s.mu.Unlock()
 		if blocked {
-			s.endJob(gameID)
+			s.finishJob(gameID)
 			return nil, false
 		}
 	}
 	return ctx, true
+}
+
+// finishJob frees the slot beginJobOf claimed and drops its count in s.wg.
+func (s *Service) finishJob(gameID string) {
+	s.endJob(gameID)
+	s.wg.Done()
 }
 
 func (s *Service) endJob(gameID string) {

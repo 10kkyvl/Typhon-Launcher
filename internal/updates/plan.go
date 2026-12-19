@@ -73,8 +73,9 @@ func (s *Service) PreparePlan(gameID string) error {
 		u.Error = ""
 	})
 
-	s.wg.Add(1)
 	go func() {
+		// The count beginJob took lasts past endJob below, over the prefetch
+		// start that follows it.
 		defer s.wg.Done()
 		plan, err := s.buildPlan(ctx, gameID)
 		s.mutate(gameID, func(u *Update) {

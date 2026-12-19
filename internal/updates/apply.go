@@ -79,12 +79,12 @@ func (s *Service) StartUpdate(gameID string) error {
 	}
 	release, err := s.holdGameFolder(gameID)
 	if err != nil {
-		s.endJob(gameID)
+		s.finishJob(gameID)
 		return err
 	}
 	if err := s.validatePlan(gameID, *current.Plan); err != nil {
 		release()
-		s.endJob(gameID)
+		s.finishJob(gameID)
 		return err
 	}
 
@@ -119,10 +119,8 @@ func (s *Service) StartUpdate(gameID string) error {
 	slog.Info("update started", "game", gameID, "strategy", plan.Strategy,
 		"from", plan.InstalledVersion, "to", plan.TargetVersion, "bytes", plan.DownloadBytes)
 
-	s.wg.Add(1)
 	go func() {
-		defer s.wg.Done()
-		defer s.endJob(gameID)
+		defer s.finishJob(gameID)
 		defer release()
 		err := s.runUpdate(ctx, plan)
 		moved := err != nil && s.installMovedFrom(plan)
@@ -432,7 +430,7 @@ func (s *Service) PrefetchUpdate(gameID string) error {
 		return errBusy
 	}
 	if err := s.validatePlan(gameID, *current.Plan); err != nil {
-		s.endJob(gameID)
+		s.finishJob(gameID)
 		return err
 	}
 	plan := *current.Plan
@@ -443,10 +441,8 @@ func (s *Service) PrefetchUpdate(gameID string) error {
 		u.Error = ""
 	})
 
-	s.wg.Add(1)
 	go func() {
-		defer s.wg.Done()
-		defer s.endJob(gameID)
+		defer s.finishJob(gameID)
 		err := s.prefetch(ctx, plan)
 		s.mutate(gameID, func(u *Update) {
 			switch {

@@ -163,10 +163,8 @@ func (s *Service) VerifyGame(gameID string) error {
 	if !started {
 		return errBusy
 	}
-	s.wg.Add(1)
 	go func() {
-		defer s.wg.Done()
-		defer s.endJob(gameID)
+		defer s.finishJob(gameID)
 		s.verify(ctx, game, release, hasTorrent, manifest, hasManifest)
 	}()
 	return nil
@@ -454,13 +452,11 @@ func (s *Service) RepairGame(gameID string) error {
 	}
 	releaseFolder, err := s.holdGameFolder(gameID)
 	if err != nil {
-		s.endJob(gameID)
+		s.finishJob(gameID)
 		return err
 	}
-	s.wg.Add(1)
 	go func() {
-		defer s.wg.Done()
-		defer s.endJob(gameID)
+		defer s.finishJob(gameID)
 		defer releaseFolder()
 		s.repair(ctx, game, release, state.Flat)
 	}()
@@ -813,10 +809,8 @@ func (s *Service) BuildManifest(gameID string) error {
 	if !started {
 		return errBusy
 	}
-	s.wg.Add(1)
 	go func() {
-		defer s.wg.Done()
-		defer s.endJob(gameID)
+		defer s.finishJob(gameID)
 		s.runManifest(ctx, game)
 	}()
 	return nil

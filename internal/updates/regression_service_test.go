@@ -166,7 +166,7 @@ func TestPreparePlanFlow(t *testing.T) {
 		if err := h.service.PreparePlan("local-1"); !errors.Is(err, errBusy) {
 			t.Fatalf("err = %v, want %v", err, errBusy)
 		}
-		h.service.endJob("local-1")
+		h.service.finishJob("local-1")
 	})
 	t.Run("plan is built and stored", func(t *testing.T) {
 		h := newHarness(t)
@@ -231,6 +231,7 @@ func TestStartUpdateRefusalsLeaveEverythingAlone(t *testing.T) {
 			if _, ok := h.service.beginJob("local-1"); !ok {
 				t.Fatal("setup: job slot unavailable")
 			}
+			t.Cleanup(func() { h.service.finishJob("local-1") })
 		}, "local-1", errBusy},
 		{"plan no longer matches the offer", func(_ *testing.T, h *harness) {
 			h.service.mutate("local-1", func(u *Update) {

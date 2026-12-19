@@ -266,7 +266,7 @@ func TestSweepPreviousLeavesAGameWithARunningJobAlone(t *testing.T) {
 		t.Fatalf("the copy was deleted while a job of this game runs: %v", err)
 	}
 
-	f.svc.endJob(f.game.ID)
+	f.svc.finishJob(f.game.ID)
 	f.svc.sweepPrevious()
 
 	if _, ok := f.rollbackEntry(f.game.ID); ok {
@@ -327,7 +327,7 @@ func TestHandleSessionEndedLeavesAGameWithARunningJobAlone(t *testing.T) {
 		t.Fatalf("the copy was deleted while a job of this game runs: %v", err)
 	}
 
-	f.svc.endJob(f.game.ID)
+	f.svc.finishJob(f.game.ID)
 	f.svc.HandleSessionEnded(f.game.ID, 600)
 
 	if _, ok := f.rollbackEntry(f.game.ID); ok {

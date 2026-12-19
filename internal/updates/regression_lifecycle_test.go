@@ -276,6 +276,7 @@ func TestRollbackRefusalsLeaveTheInstallationAlone(t *testing.T) {
 			if _, ok := h.service.beginJob("local-1"); !ok {
 				t.Fatal("setup: job slot unavailable")
 			}
+			t.Cleanup(func() { h.service.finishJob("local-1") })
 		}, errBusy, true},
 		{"the game is running", func(_ *testing.T, h *harness) { h.library.running = []string{"local-1"} }, errGameRunning, false},
 		{"the entry has no install directory", func(_ *testing.T, h *harness) {
