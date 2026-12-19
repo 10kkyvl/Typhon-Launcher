@@ -55,7 +55,7 @@ Dependency direction (enforced by import graph, no cycles): `storage`/`uierr`/`v
 | `sources` | feed sources (URL/file), scheduled refresh, release diff/merge, matching to catalog, ignore/confirm | catalog, settings, storage, titles, version | `Source`, `Release`, `ReleaseBatch`, `SourceError`, `DownloadRequest` | `sources.json`, `releases/<sourceID>.json` |
 | `sources/feed` | feed JSON parser + limits, SSRF-guarded fetch (`guard.go`), file feeds | — | `Feed`, `Entry`, `Result` | — |
 | `catalog` | local game catalog, title index, matching (`resolve`), overrides, browse via remote (`RemoteCatalog`), compat badges | storage, titles | `Game`, `Match`, `Query`, `GameQuery`, `RemoteCatalog` | `catalog.json`, `match_overrides.json`, `catalog-redirects.json`, `catalog-pages/<sha256>.json` |
-| `metadata` | covers/screenshots/artworks/text via backend provider (one hero choice `Service.hero` for `View`, `Art`, `ArtFiles`), request budget/backoff, asset cache, media HTTP middleware, language | catalog, storage, account (typhonapi) | `Provider`, `BatchProvider`, `View`, `Art`, `MediaAsset` | `media_assets.json`, `metadata_attempts.json`, `media/` |
+| `metadata` | covers/screenshots/artworks/text via backend provider (one hero choice `Service.hero` for `View`, `Art`, `ArtFiles`), request budget/backoff, asset cache, media HTTP middleware, language | catalog, storage, account (typhonapi) | `Provider`, `BatchProvider`, `View`, `Art`, `MediaAsset` | `media_assets.json`, `metadata_attempts.json`, `media/` (`media/sized/`: resized copies, rebuildable) |
 | `metadata/typhonapi` | HTTP client for `/v1/metadata/*` (also implements `catalog.RemoteCatalog`) | account, app | `Client` | — |
 | `search` | unified search over library, catalog, releases | library, catalog, sources, titles | `Result`, `GameHit`, `ReleaseHit` | — |
 | `titles`, `titlesdict` | title normalization/parsing dictionary (embedded `titles-dict.json`, remote refresh 24 h) | storage, account | `Dict`, `Parsed` | `titles-dict.json`, `titles-dict-remote.json` |
@@ -126,6 +126,8 @@ Registered in `main.go::init` (typed) — families and their frontend consumers 
 | diagnostics | `diagnostics:logs_status` (`diagnostics.LogUploadStatusEvent`, `LogUploadStatus`; `diagnostics/logsupload.go::emitLogUploadStatus`) | `services/logsUpload.ts` |
 | gamemode | `gamemode:error` (`gamemode.ErrorEvent`, `ErrorInfo`) | `stores/gamemode.ts` |
 | wrappers | `wrappers:progress` (`wrappers.ProgressEvent`, `Progress`) | `services/wrappers.ts` |
+
+The root `event_registration_test.go` holds this table to the code: every event a package emits is registered in `main.go`, every registration is emitted, and an emitter sends a value, not a pointer.
 
 `*:degraded` carries `{degraded, message}`, and from `download`, `updates`, `sources` and `relocate` also `code` (the first `uierr` code of the failed write; only `download` sets one today, the others send `""`): a store failed to persist, memory was rolled back, the service keeps running read-only-ish; the UI toasts once per subsystem, with the words `degraded.ts` keeps for a code and `state.stateSaveFailed` otherwise.
 
