@@ -1,5 +1,5 @@
 import { fireEvent, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { renderDom } from '../testing/dom';
 import Artwork from './Artwork.svelte';
 
@@ -88,5 +88,60 @@ describe('Artwork without a seed', () => {
   it('treats an empty seed as none', () => {
     const { container } = renderDom(Artwork, { src: '', label: 'Hades', seed: '' });
     expect(generated(container)).toBeNull();
+  });
+});
+
+// A caller that draws a stored picture small says how wide, in CSS px at interface scale 100 %; the
+// picture is then asked at the kept width that covers it on this screen (lib/library/artWidth.ts).
+describe('Artwork at the width it is drawn', () => {
+  const ratio = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+  afterEach(() => {
+    if (ratio) Object.defineProperty(window, 'devicePixelRatio', ratio);
+    document.documentElement.style.removeProperty('--ui-scale');
+  });
+  const screenAt = (dpr: number, scale?: number) => {
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+    if (scale) document.documentElement.style.setProperty('--ui-scale', String(scale));
+  };
+
+  it('asks for the stored picture and its fallback at the width that covers the drawn one', async () => {
+    screenAt(2);
+    const { container } = renderDom(Artwork, {
+      src: '/media/games/g1/hero.jpg',
+      fallback: '/media/games/g1/cover.jpg',
+      width: 104,
+      label: 'Hades',
+      seed: 'g1',
+    });
+    expect(picture(container)?.getAttribute('src')).toBe('/media/games/g1/hero.jpg?w=256');
+
+    await fireEvent.error(picture(container) as HTMLImageElement);
+    expect(picture(container)?.getAttribute('src')).toBe('/media/games/g1/cover.jpg?w=256');
+  });
+
+  it('counts the interface scale and the screen density', () => {
+    screenAt(1, 1.25);
+    const { container } = renderDom(Artwork, { src: '/media/games/g1/hero.jpg', width: 104 });
+    expect(picture(container)?.getAttribute('src')).toBe('/media/games/g1/hero.jpg?w=256');
+
+    screenAt(2, 1.25);
+    const dense = renderDom(Artwork, { src: '/media/games/g1/hero.jpg', width: 104 });
+    expect(picture(dense.container)?.getAttribute('src')).toBe('/media/games/g1/hero.jpg?w=384');
+  });
+
+  it('keeps the full picture without a width, and a remote picture as it is', () => {
+    screenAt(2);
+    const full = renderDom(Artwork, { src: '/media/games/g1/hero.jpg' });
+    expect(picture(full.container)?.getAttribute('src')).toBe('/media/games/g1/hero.jpg');
+
+    const remote = renderDom(Artwork, { src: 'https://cdn.example/cover.jpg', width: 36 });
+    expect(picture(remote.container)?.getAttribute('src')).toBe('https://cdn.example/cover.jpg');
+  });
+
+  it('draws the generated art for a picture the art store does not hold yet', () => {
+    screenAt(2);
+    const { container } = renderDom(Artwork, { src: undefined as unknown as string, width: 104, label: 'Hades', seed: 'g1' });
+    expect(picture(container)).toBeNull();
+    expect(generated(container)).not.toBeNull();
   });
 });

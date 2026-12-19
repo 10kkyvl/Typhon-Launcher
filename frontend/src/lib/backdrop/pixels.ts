@@ -1,4 +1,5 @@
 import { luminance } from '../theme/accent';
+import { artAt } from '../library/artWidth';
 import type { RGBA } from '../theme/contrastReport';
 
 /**
@@ -249,18 +250,26 @@ export function loadImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
+/**
+ * `loadImage` for a picture read `side` pixels across: a stored one is asked at the narrowest kept width
+ * that covers it, so a 64-pixel read does not decode a full-size hero.
+ */
+export function loadPictureAt(url: string, side: number): Promise<HTMLImageElement | null> {
+  return loadImage(artAt(url, side, 1));
+}
+
 /** Why a picture's pixels could not be read: no canvas or image support, a failed fetch, a tainted canvas, nothing in it. */
 export type PixelFailure = 'unavailable' | 'load' | 'tainted' | 'empty';
 export type PixelRead = { ok: true; data: Uint8ClampedArray; width: number; height: number } | { ok: false; reason: PixelFailure };
 
 /**
- * The one way the frontend reads a picture's pixels outside the backdrop's bake: loads it (`loadImage`)
+ * The one way the frontend reads a picture's pixels outside the backdrop's bake: loads it (`loadPictureAt`)
  * and draws it scaled down to fit `side` on its longer edge, never up. A picture that fails to fetch is
  * worth asking again later; a tainted or empty one stays that way.
  */
 export async function readPixels(url: string, side: number): Promise<PixelRead> {
   if (typeof Image === 'undefined' || typeof document === 'undefined') return { ok: false, reason: 'unavailable' };
-  const image = await loadImage(url);
+  const image = await loadPictureAt(url, side);
   if (!image) return { ok: false, reason: 'load' };
   const width = image.naturalWidth;
   const height = image.naturalHeight;

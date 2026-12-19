@@ -1,0 +1,33 @@
+/**
+ * The widths Go keeps a stored picture at besides the original (internal/metadata/variants.go
+ * `variantWidths`; artWidth.test.ts keeps the two lists equal).
+ */
+export const ART_WIDTHS = [128, 256, 384, 640, 960] as const;
+
+const STORED = '/media/';
+
+/**
+ * The URL to draw a picture `width` CSS px wide (at interface scale 100 %) with, at `density` device
+ * pixels per such px: a stored picture (`/media/…`) is asked at the narrowest kept width that covers
+ * it, and Go answers with the original when that is no wider. Without a width, drawn wider than the
+ * widest kept width, or for a remote, data or already sized URL, the URL stays as it is.
+ */
+export function artAt(url: string, width: number | undefined, density: number): string {
+  // Callers pass what the art stores hold, which is undefined before an answer.
+  if (typeof url !== 'string' || !url.startsWith(STORED) || /[?#]/.test(url)) return url;
+  if (width === undefined || !Number.isFinite(width) || width <= 0) return url;
+  const needed = width * (Number.isFinite(density) && density > 0 ? density : 1);
+  const kept = ART_WIDTHS.find((w) => w >= needed);
+  return kept === undefined ? url : `${url}?w=${kept}`;
+}
+
+/**
+ * Device pixels per CSS px at interface scale 100 %: the screen's ratio times the interface scale the
+ * settings put on the root (`--ui-scale`, stores/settings.ts). Read from the root's own style, not
+ * measured.
+ */
+export function displayDensity(): number {
+  const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+  const scale = typeof document === 'undefined' ? 1 : Number.parseFloat(document.documentElement.style.getPropertyValue('--ui-scale'));
+  return ratio * (Number.isFinite(scale) && scale > 0 ? scale : 1);
+}

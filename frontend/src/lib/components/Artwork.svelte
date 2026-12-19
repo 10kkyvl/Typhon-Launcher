@@ -2,6 +2,7 @@
   import GeneratedArt from '../art/GeneratedArt.svelte';
   import type { ArtShape } from '../art/scene';
   import { revealImage } from '../utils/revealImage';
+  import { artAt, displayDensity } from '../library/artWidth';
 
   /**
    * A cover or a wide picture. `alt` is its text alternative, for a picture that alone names what
@@ -14,6 +15,10 @@
    * metadata cover that may fail), then, given a `seed`, the game's generated art (lib/art) with the
    * letters on top. The seed names the game, the same one on every screen (its canonical id): without
    * one (a search hit, a screenshot) the letters, or "?", stand on a plain tile.
+   *
+   * `width`: how wide the caller draws it, in CSS px at interface scale 100 %, from its own layout
+   * tokens (an upper bound where the box stretches). A stored picture is then asked no wider than the
+   * screen needs (lib/library/artWidth.ts); without it the full picture loads, as where it is drawn large.
    */
   let {
     src,
@@ -23,6 +28,7 @@
     seed,
     ratio,
     radius = '0',
+    width,
   }: {
     src: string;
     fallback?: string;
@@ -31,6 +37,7 @@
     seed?: string;
     ratio?: string;
     radius?: string;
+    width?: number;
   } = $props();
 
   let failed = $state<Record<string, true>>({});
@@ -41,7 +48,9 @@
     failed = {};
   });
 
-  const shown = $derived([src, fallback].find((url) => url && !(url in failed)) ?? '');
+  const shown = $derived(
+    [src, fallback].map((url) => artAt(url, width, displayDensity())).find((url) => url && !(url in failed)) ?? '',
+  );
 
   const shape = $derived.by((): ArtShape => {
     const [w, h] = (ratio ?? '').split('/').map((part) => Number(part.trim()));

@@ -12,7 +12,7 @@
   import { documentMotion, tokenMs } from '../motion/motion';
   import { BackdropPainter } from '../backdrop/painter';
   import { LookReader } from '../backdrop/lookReader';
-  import { BACKDROP_H, BACKDROP_LOOK_COLORS, BACKDROP_W, backdropLook, bakeImage, loadImage, type BackdropLook } from '../backdrop/pixels';
+  import { BACKDROP_H, BACKDROP_LOOK_COLORS, BACKDROP_W, backdropLook, bakeImage, loadPictureAt, type BackdropLook } from '../backdrop/pixels';
   import { artRequest, backdropSources, playedArtRequests, rememberedGame } from '../backdrop/source';
 
   /**
@@ -73,7 +73,7 @@
     const image = new ImageData(BACKDROP_W, BACKDROP_H);
     const next = new BackdropPainter(image.data, {
       picture: async (src, style) => {
-        const img = await loadImage(src);
+        const img = await loadPictureAt(src, BACKDROP_W);
         return img ? bakeImage(img, style) : null;
       },
       put: () => context.putImageData(image, 0, 0),
