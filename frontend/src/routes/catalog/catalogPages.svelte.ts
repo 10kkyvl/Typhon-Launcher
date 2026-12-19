@@ -3,6 +3,7 @@ import { createPagePrefetch } from '../../lib/catalog/prefetch';
 import { loadCatalogContinuation, refreshCatalogSnapshot, reloadCatalogPrefix, withoutStale } from '../../lib/catalog/pages';
 import { applyFreshPage, canWarmNextPage, createFreshPageBuffer, staleKeyOf, type FreshPageEvent } from '../../lib/catalog/stale';
 import { identityEvidenceChanged, identityFingerprint, matchesCatalogIdentity } from '../../lib/catalog/identity';
+import type { MetadataView } from '../../lib/services/metadata';
 import type { CatalogSort } from '../../lib/services/recommendations';
 import {
   compatOnlyWorking,
@@ -249,8 +250,11 @@ export function createCatalogPages(restored: CatalogPagesSnapshot | undefined, v
     }
   }
 
-  function refreshForMetadata(game: CatalogGame | undefined) {
-    if (!game || page <= 0) return;
+  // A state report (a search running, failed, without a match or skipped) carries the record Go holds,
+  // not identity it learnt: only a view of a found match can change which entry the game is.
+  function refreshForMetadata(view: MetadataView | undefined) {
+    const game = view?.game;
+    if (!game || page <= 0 || (view.match && view.match !== 'idle')) return;
     const item = items.find((candidate) => matchesCatalogIdentity(candidate, game));
     if (!item || !identityEvidenceChanged(item, game)) return;
     const key = `${item.id}:${identityFingerprint(game)}`;

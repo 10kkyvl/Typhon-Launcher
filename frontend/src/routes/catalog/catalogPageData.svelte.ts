@@ -428,7 +428,7 @@ export function createCatalogPageData() {
   onMount(() => {
     if (!inWails) return;
     return Events.On('metadata:updated', (event) => {
-      pages.refreshForMetadata((event.data as MetadataView)?.game);
+      pages.refreshForMetadata(event.data as MetadataView | undefined);
     });
   });
 
