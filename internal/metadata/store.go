@@ -139,6 +139,7 @@ func (s *assetStore) removeFiles(assets []MediaAsset) {
 		if err := os.Remove(full); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("remove media asset", "asset", a.ID, "path", full, "error", err)
 		}
+		s.removeVariants(a.Path)
 	}
 }
 

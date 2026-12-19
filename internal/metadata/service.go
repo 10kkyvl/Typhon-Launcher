@@ -109,6 +109,7 @@ type Service struct {
 	openURL       func(string) error
 	provider      Provider
 	store         *assetStore
+	variants      *variantCache
 	attempts      *attemptStore
 	steam         *steamStore
 	saves         *savesCache
@@ -159,6 +160,7 @@ func NewServiceAt(dir string, cat *catalog.Service, provider Provider) (*Service
 		openURL:       openSystemBrowser,
 		provider:      provider,
 		store:         store,
+		variants:      newVariantCache(store.mediaRoot()),
 		attempts:      attempts,
 		budget:        newBudget(time.Now),
 		images:        newImageClient(),
@@ -185,6 +187,11 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 	}
 	if err := s.store.sweep(ctx); err != nil {
 		return err
+	}
+	// Variants are copies made again on demand: a sweep that fails costs disk
+	// until the next start, not the service.
+	if err := s.store.sweepVariants(ctx); err != nil {
+		slog.Warn("sweep media variants", "error", err)
 	}
 	s.loops.Add(1)
 	go s.flushAttempts(own)
