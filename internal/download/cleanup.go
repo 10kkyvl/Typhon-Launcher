@@ -23,9 +23,8 @@ var (
 	errCleanupClaimed = uierr.New("download.cleanup_claimed", "в эту папку сейчас удаляют оставшиеся файлы")
 
 	// errFolderTaken refuses to write into or delete a folder another download
-	// owns. The player reads the words of cleanup_in_use: these files belong
-	// to a download.
-	errFolderTaken = fmt.Errorf("%w: another download owns this folder", errCleanupInUse)
+	// owns.
+	errFolderTaken = uierr.New("download.folder_taken", "another download owns this folder")
 )
 
 // Cleanup is a path whose download record was deleted before its files were.

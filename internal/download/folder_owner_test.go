@@ -41,8 +41,8 @@ func TestStartRefusesTheFolderOfAnotherDownload(t *testing.T) {
 			if err == nil {
 				t.Fatal("a second download took the folder of the first one")
 			}
-			if !errors.Is(err, errFolderTaken) || uierr.Code(err) != "download.cleanup_in_use" {
-				t.Fatalf("second start = %v (code %q), want errFolderTaken with download.cleanup_in_use", err, uierr.Code(err))
+			if !errors.Is(err, errFolderTaken) || uierr.Code(err) != "download.folder_taken" {
+				t.Fatalf("second start = %v (code %q), want errFolderTaken with download.folder_taken", err, uierr.Code(err))
 			}
 			if got := len(m.List()); got != 1 {
 				t.Fatalf("downloads = %d, want only the first", got)
@@ -66,8 +66,8 @@ func TestAddTaskRefusesTheFolderOfAnotherDownload(t *testing.T) {
 
 	_, err := m.AddTask(context.Background(), AddRequest{InfoHash: cachedHash(t, m, second), Destination: dest})
 
-	if !errors.Is(err, errFolderTaken) {
-		t.Fatalf("second task = %v, want errFolderTaken", err)
+	if !errors.Is(err, errFolderTaken) || uierr.Code(err) != "download.folder_taken" {
+		t.Fatalf("second task = %v (code %q), want errFolderTaken with download.folder_taken", err, uierr.Code(err))
 	}
 	if got := len(m.List()); got != 1 {
 		t.Fatalf("downloads = %d, want only the first", got)
@@ -112,8 +112,8 @@ func TestDeleteDataKeepsAFolderAnotherDownloadOwns(t *testing.T) {
 	err := m.DeleteData("old")
 	m.wg.Wait()
 
-	if !errors.Is(err, errFolderTaken) {
-		t.Fatalf("DeleteData = %v, want errFolderTaken", err)
+	if !errors.Is(err, errFolderTaken) || uierr.Code(err) != "download.folder_taken" {
+		t.Fatalf("DeleteData = %v (code %q), want errFolderTaken with download.folder_taken", err, uierr.Code(err))
 	}
 	if _, statErr := os.Stat(payload); statErr != nil {
 		t.Fatalf("the other download's files were deleted: %v", statErr)
