@@ -35,18 +35,20 @@ func (s *Service) recoverAll(ctx context.Context) {
 		if err := ctx.Err(); err != nil {
 			return
 		}
-		s.recoverJob(ctx, job)
-		s.logRecovery(job)
+		resumed := s.recoverJob(ctx, job)
+		s.logRecovery(job, resumed)
 	}
 }
 
 // logRecovery writes one line per journal entry: the stage recovery found it
-// in and what became of it. A job that ended failed is a warning with the
-// reason; a job left as it was (game busy, shutdown) says so.
-func (s *Service) logRecovery(found Job) {
+// in and what became of it. A job that is gone was completed when recovery
+// resumed it, and only surfaced when it was over already. A job that ended
+// failed is a warning with the reason; a job left as it was (game busy,
+// shutdown) says so.
+func (s *Service) logRecovery(found Job, resumed bool) {
 	now, err := s.jobSnapshot(found.ID)
 	switch {
-	case err != nil && (found.Stage == StageDone || found.Stage == StageCancelled || found.Stage == StageFailed):
+	case err != nil && !resumed:
 		slog.Info("move recovery finished", "component", "relocate", "operation", "recover",
 			"job", found.ID, "game", found.GameID, "found_stage", found.Stage, "outcome", "surfaced")
 	case err != nil:
@@ -64,21 +66,24 @@ func (s *Service) logRecovery(found Job) {
 	}
 }
 
-func (s *Service) recoverJob(ctx context.Context, job Job) {
+// recoverJob settles one journal entry and reports whether it resumed the
+// move, rather than surfacing or dropping one that was over already.
+func (s *Service) recoverJob(ctx context.Context, job Job) bool {
 	if job.Orphaned {
 		s.recoverOrphan(job)
-		return
+		return false
 	}
 	release, ok := s.reserveForRecovery(job)
 	if !ok {
-		return
+		return false
 	}
 	defer release()
 	switch job.Stage {
 	case StageDone, StageCancelled:
 		s.surfaceStale(job)
+		return false
 	case StageFailed:
-		s.recoverFailed(ctx, job)
+		return s.recoverFailed(ctx, job)
 	case StagePrepare:
 		s.recoverPrepare(ctx, job)
 	case StageCopy, StageVerify:
@@ -93,6 +98,7 @@ func (s *Service) recoverJob(ctx context.Context, job Job) {
 		slog.Error("unknown move stage on recovery", "job", job.ID, "stage", job.Stage)
 		s.markRecoveryFailed(job.ID, fmt.Errorf("неизвестная стадия переноса: %s", job.Stage))
 	}
+	return true
 }
 
 // surfaceStale handles a job that was already terminal when the process
@@ -249,7 +255,8 @@ func resumable(stage Stage) bool {
 // old copy, but only while Target is the copy the library points at. A job
 // failed at its prepare or commit because another card was in the way is
 // resumed from there. Every other failed job is just surfaced and dropped.
-func (s *Service) recoverFailed(ctx context.Context, job Job) {
+// It reports whether it resumed the job.
+func (s *Service) recoverFailed(ctx context.Context, job Job) bool {
 	switch job.FailedAt {
 	case StagePrepare:
 		s.recoverPrepare(ctx, job)
@@ -260,12 +267,14 @@ func (s *Service) recoverFailed(ctx context.Context, job Job) {
 	case StageCleanup:
 		if !s.targetIsRegistered(job) {
 			s.surfaceStale(job)
-			return
+			return false
 		}
 		s.runAttempt(ctx, job, StageCleanup, s.recoverCleanup)
 	default:
 		s.surfaceStale(job)
+		return false
 	}
+	return true
 }
 
 // runAttempt runs one recovery attempt of a repoint or cleanup. The attempt
