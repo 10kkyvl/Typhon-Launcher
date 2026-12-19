@@ -1047,7 +1047,7 @@ func (s *Service) register(ctx context.Context, item Installation, version, sour
 	if title == "" {
 		title = item.Name
 	}
-	return s.library.RegisterInstalled(ctx, library.InstalledGame{
+	game, err := s.library.RegisterInstalled(ctx, library.InstalledGame{
 		Title:             title,
 		Executable:        item.Executable,
 		InstallDir:        item.Destination,
@@ -1066,6 +1066,15 @@ func (s *Service) register(ctx context.Context, item Installation, version, sour
 		Uninstall:         item.Uninstall,
 		UninstallUnknown:  item.UninstallUnknown,
 	})
+	if err != nil {
+		return library.Game{}, err
+	}
+	// An earlier removal's note that its uninstaller ran no longer describes
+	// this folder: a removal of the new install has to run its uninstaller.
+	if err := s.removals.forgetUninstalled(item.Destination); err != nil {
+		slog.Error("forget the uninstaller's run of an earlier removal", "installDir", item.Destination, "error", err)
+	}
+	return game, nil
 }
 
 func (s *Service) applyCleanup(cfg settings.Settings, downloadID string) {

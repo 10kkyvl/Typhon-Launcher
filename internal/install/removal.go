@@ -199,7 +199,7 @@ func (s *Service) RemoveGame(gameID string, opts RemoveOptions) error {
 		if err != nil {
 			return err
 		}
-		if err := s.runUninstaller(base, plan); err != nil {
+		if err := s.uninstallOnce(base, plan); err != nil {
 			return err
 		}
 	}
@@ -243,6 +243,11 @@ func (s *Service) RemoveGame(gameID string, opts RemoveOptions) error {
 		}
 	} else if err := s.library.RemoveGame(gameID); err != nil {
 		return errors.Join(forgetErr, err)
+	}
+	if plan.method == RemovalInstaller {
+		if err := s.removals.forgetUninstalled(game.InstallDir); err != nil {
+			slog.Warn("forget the uninstaller's run of a finished removal", "id", gameID, "installDir", game.InstallDir, "error", err)
+		}
 	}
 	if forgetErr != nil {
 		return removedWithLeftovers(fmt.Errorf("forget the game's installs: %w", forgetErr))
@@ -585,6 +590,9 @@ var removalStagingName = regexp.MustCompile(`\.removing(-\d+)?$`)
 // (TestSweepRemovalsFinishesPending).
 func (s *Service) sweepRemovals(entries []removalEntry) {
 	for _, entry := range entries {
+		if entry.note() {
+			continue
+		}
 		path := entry.Path
 		if err := sweepable(path); err != nil {
 			slog.Error("refuse pending removal", "path", path, "error", err)
@@ -604,6 +612,8 @@ func (s *Service) sweepRemovals(entries []removalEntry) {
 		} else if err := s.finishRemoval(entry); err != nil {
 			slog.Warn("finish pending removal in the library", "path", path, "game", entry.GameID, "error", err)
 			continue
+		} else if err := s.removals.forgetUninstalled(entry.InstallDir); err != nil {
+			slog.Warn("forget the uninstaller's run of a finished removal", "path", path, "game", entry.GameID, "error", err)
 		}
 		if err := s.removals.drop(path); err != nil {
 			slog.Warn("forget pending removal", "path", path, "error", err)
@@ -779,6 +789,36 @@ func sharesPath(a, b string) bool {
 		return false
 	}
 	return samePath(a, b) || inside(a, b) || inside(b, a)
+}
+
+// uninstallOnce runs the game's uninstaller unless an earlier try of this
+// removal already did: an Inno uninstaller deletes its own uninstall data, so
+// a second run fails or asks, and a removal that failed after the uninstaller
+// (the folder locked, the library not saved) could never be finished. The note
+// is kept in the removal journal, so a restart between the tries keeps it too.
+func (s *Service) uninstallOnce(ctx context.Context, plan removalPlan) error {
+	dir := plan.game.InstallDir
+	if dir != "" {
+		ran, err := s.removals.uninstallerRan(dir, plan.uninstall)
+		if err != nil {
+			return err
+		}
+		if ran {
+			slog.Info("uninstaller already ran for this removal, not running it again", "game", plan.game.ID, "installDir", dir)
+			return nil
+		}
+	}
+	if err := s.runUninstaller(ctx, plan); err != nil {
+		return err
+	}
+	if dir == "" {
+		return nil
+	}
+	if err := s.removals.noteUninstalled(removalEntry{GameID: plan.game.ID, InstallDir: dir}, plan.uninstall); err != nil {
+		// The removal goes on: the note matters only if a later step fails.
+		slog.Warn("note the uninstaller's run", "game", plan.game.ID, "installDir", dir, "error", err)
+	}
+	return nil
 }
 
 func (s *Service) runUninstaller(ctx context.Context, plan removalPlan) error {

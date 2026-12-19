@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
@@ -20,11 +21,21 @@ var errRemovalsUnreadable = uierr.New("install.removals_unreadable", "журна
 // staged folder; GameID, InstallDir and KeepInLibrary let the startup sweep
 // finish the library half as well. An older launcher wrote bare paths, which
 // carry no game.
+//
+// An entry with Uninstalled set and no Path is a note, not a staged folder:
+// that uninstaller of InstallDir finished for a removal that did not, so the
+// retry must not run it again. The sweep leaves notes alone; the removal's end
+// or a new install into the folder drops them.
 type removalEntry struct {
-	Path          string `json:"path"`
-	GameID        string `json:"gameId,omitempty"`
-	InstallDir    string `json:"installDir,omitempty"`
-	KeepInLibrary bool   `json:"keepInLibrary"`
+	Path          string             `json:"path"`
+	GameID        string             `json:"gameId,omitempty"`
+	InstallDir    string             `json:"installDir,omitempty"`
+	KeepInLibrary bool               `json:"keepInLibrary"`
+	Uninstalled   *library.Uninstall `json:"uninstalled,omitempty"`
+}
+
+func (e removalEntry) note() bool {
+	return e.Path == "" && e.Uninstalled != nil
 }
 
 func (e *removalEntry) UnmarshalJSON(data []byte) error {
@@ -86,6 +97,9 @@ func (s *removalStore) paths() ([]string, error) {
 	}
 	out := make([]string, 0, len(entries))
 	for _, e := range entries {
+		if e.note() {
+			continue
+		}
 		out = append(out, e.Path)
 	}
 	return out, nil
@@ -199,6 +213,7 @@ func (s *removalStore) later(entry removalEntry) ([]removalEntry, error) {
 	var out []removalEntry
 	for _, existing := range s.entries {
 		switch {
+		case existing.note():
 		case platform.SamePath(existing.Path, entry.Path):
 			out = out[:0]
 		case existing.GameID == entry.GameID:
@@ -230,6 +245,62 @@ func (s *removalStore) appendLocked(entry removalEntry) error {
 }
 
 func (s *removalStore) drop(path string) error {
+	if path == "" {
+		return nil
+	}
+	return s.dropWhere(func(e removalEntry) bool { return e.Path == path })
+}
+
+// uninstallerRan says whether the journal notes that uninstaller u of dir
+// already finished.
+func (s *removalStore) uninstallerRan(dir string, u library.Uninstall) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.loadLocked(); err != nil {
+		return false, err
+	}
+	for _, e := range s.entries {
+		if e.note() && platform.SamePath(e.InstallDir, dir) && *e.Uninstalled == u {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// noteUninstalled records that uninstaller u of entry.InstallDir finished, in
+// place of any earlier note for that folder.
+func (s *removalStore) noteUninstalled(entry removalEntry, u library.Uninstall) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.loadLocked(); err != nil {
+		return err
+	}
+	entry.Path, entry.Uninstalled = "", &u
+	kept := make([]removalEntry, 0, len(s.entries)+1)
+	for _, e := range s.entries {
+		if !e.note() || !platform.SamePath(e.InstallDir, entry.InstallDir) {
+			kept = append(kept, e)
+		}
+	}
+	previous := s.entries
+	s.entries = append(kept, entry)
+	if err := s.saveLocked(); err != nil {
+		s.entries = previous
+		return err
+	}
+	return nil
+}
+
+// forgetUninstalled drops the notes of dir: its removal is done, or something
+// was installed there again and brought an uninstaller of its own.
+func (s *removalStore) forgetUninstalled(dir string) error {
+	if dir == "" {
+		return nil
+	}
+	return s.dropWhere(func(e removalEntry) bool { return e.note() && platform.SamePath(e.InstallDir, dir) })
+}
+
+func (s *removalStore) dropWhere(match func(removalEntry) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.loadLocked(); err != nil {
@@ -237,7 +308,7 @@ func (s *removalStore) drop(path string) error {
 	}
 	kept := make([]removalEntry, 0, len(s.entries))
 	for _, existing := range s.entries {
-		if existing.Path != path {
+		if !match(existing) {
 			kept = append(kept, existing)
 		}
 	}
