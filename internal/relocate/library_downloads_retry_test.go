@@ -1,8 +1,6 @@
 package relocate
 
 import (
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,7 +11,6 @@ import (
 	"typhon/internal/download"
 	"typhon/internal/library"
 	"typhon/internal/settings"
-	"typhon/internal/uierr"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -226,23 +223,6 @@ func TestLibraryMoveDownloadsFailureSpendsAnAttempt(t *testing.T) {
 	if got.Stage != StageFailed || got.FailedAt != StageRepoint || got.RecoveryAttempts != 1 {
 		t.Fatalf("move = %s/%q, attempts %d (%q); want failed at %s after one counted retry",
 			got.Stage, got.FailedAt, got.RecoveryAttempts, got.Error, StageRepoint)
-	}
-}
-
-func TestRepointRefusedTellsARefusalFromAFailure(t *testing.T) {
-	for _, tc := range []struct {
-		err  error
-		want bool
-	}{
-		{uierr.New("download.unavailable", "x"), true},
-		{fmt.Errorf("Game: %w", uierr.New("download.repoint_active", "x")), true},
-		{uierr.New("download.repoint_same_path", "x"), false},
-		{uierr.New("download.repoint_old_root_left", "x"), false},
-		{errors.New("disk full"), false},
-	} {
-		if got := repointRefused(tc.err); got != tc.want {
-			t.Errorf("repointRefused(%v) = %v, want %v", tc.err, got, tc.want)
-		}
 	}
 }
 

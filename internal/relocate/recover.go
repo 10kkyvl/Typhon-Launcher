@@ -11,11 +11,11 @@ import (
 	"slices"
 	"strings"
 
+	"typhon/internal/download"
 	"typhon/internal/hashdir"
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/settings"
-	"typhon/internal/uierr"
 )
 
 // recoverAll resumes or undoes every job left in moves.json from a previous
@@ -614,7 +614,7 @@ func (s *Service) recoverRepoint(ctx context.Context, job Job) {
 		}
 		if s.dl != nil {
 			if err := s.dl.Repoint(ctx, job.Source, job.Target); err != nil {
-				if repointRefused(err) {
+				if download.RepointRefused(err) {
 					s.leaveRefused(job, err)
 					return
 				}
@@ -707,24 +707,6 @@ func (s *Service) laterLibraryMove(job Job) bool {
 		return false
 	}
 	return slices.ContainsFunc(s.jobs[i+1:], func(j Job) bool { return j.Scope == ScopeLibrary })
-}
-
-// Codes internal/download gives a Repoint it refused before touching
-// anything: a download is not settled, or the manager has not started or is
-// shutting down.
-const (
-	codeDownloadsActive      = "download.repoint_active"
-	codeDownloadsUnavailable = "download.unavailable"
-)
-
-// repointRefused tells a downloads repoint the download manager refused from
-// one that failed.
-func repointRefused(err error) bool {
-	switch uierr.Code(err) {
-	case codeDownloadsActive, codeDownloadsUnavailable:
-		return true
-	}
-	return false
 }
 
 // leaveRefused leaves a downloads repoint the download manager refused for the

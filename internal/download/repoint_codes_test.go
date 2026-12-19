@@ -73,3 +73,48 @@ func TestRepointFailuresCarryTheirCode(t *testing.T) {
 		})
 	}
 }
+
+// A library move leaves a downloads step the manager refused for the next
+// start without counting a failed attempt (internal/relocate). The refusals
+// are the ones Repoint really gives, and nothing that touched the files is
+// told as one.
+func TestRepointRefusedTellsTheManagersOwnRefusals(t *testing.T) {
+	files := map[string]string{"GameA/file.bin": "data"}
+	cases := []struct {
+		name    string
+		run     func(t *testing.T) error
+		refused bool
+	}{
+		{"a download still running", func(t *testing.T) error {
+			root := t.TempDir()
+			m := mustManagerAt(t, t.TempDir())
+			m.addRepointItem("a", filepath.Join(root, "old", "GameA"), StatusDownloading, nil)
+			return m.Repoint(t.Context(), filepath.Join(root, "old"), filepath.Join(root, "new"))
+		}, true},
+		{"the manager not started", func(t *testing.T) error {
+			root := t.TempDir()
+			return (&Manager{}).Repoint(t.Context(), filepath.Join(root, "old"), filepath.Join(root, "new"))
+		}, true},
+		{"the same path", func(t *testing.T) error {
+			same := filepath.Join(t.TempDir(), "same")
+			return mustManagerAt(t, t.TempDir()).Repoint(t.Context(), same, same)
+		}, false},
+		{"the new folder differs from the old one", func(t *testing.T) error {
+			root := t.TempDir()
+			writeTree(t, filepath.Join(root, "old"), files)
+			writeTree(t, filepath.Join(root, "new"), map[string]string{"GameA/file.bin": "DATA"})
+			return mustManagerAt(t, t.TempDir()).Repoint(t.Context(), filepath.Join(root, "old"), filepath.Join(root, "new"))
+		}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := c.run(t)
+			if err == nil {
+				t.Fatal("Repoint succeeded, want an error")
+			}
+			if got := RepointRefused(err); got != c.refused {
+				t.Fatalf("RepointRefused(%v) = %v, want %v", err, got, c.refused)
+			}
+		})
+	}
+}

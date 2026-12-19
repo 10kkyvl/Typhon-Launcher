@@ -30,6 +30,17 @@ var (
 	errRepointTargetNotDir = uierr.New("download.repoint_target_not_dir", "new downloads path is a file")
 )
 
+// RepointRefused tells a Repoint the manager refused before it touched
+// anything (a download not settled, the manager not started or shutting
+// down) from one that failed: the same call may be asked again later.
+func RepointRefused(err error) bool {
+	switch uierr.Code(err) {
+	case uierr.Code(errDownloadsActive), uierr.Code(errUnavailable):
+		return true
+	}
+	return false
+}
+
 // Repoint moves the whole downloads tree from oldRoot to newRoot and makes
 // every stored Destination agree with the new location. It is used when the
 // library root moves: settings derives DownloadsPath from LibraryPath, so
