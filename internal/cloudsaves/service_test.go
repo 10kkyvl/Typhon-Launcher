@@ -1,9 +1,11 @@
 package cloudsaves
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -1716,5 +1718,52 @@ func TestUnreadableSavesStayVisibleWithoutRepeatedLogs(t *testing.T) {
 	got := h.status(gameLocal)
 	if got.State != StateFailed || got.Code != codeSavesUnread || got.Message == "" {
 		t.Fatalf("status = %+v, want failed %s with a message", got, codeSavesUnread)
+	}
+}
+
+// No client of this version uploads an archive past the extraction caps, so
+// one that arrives is damaged or hostile: a failure the player sees as a bad
+// archive and the log records once, not a size-limit skip.
+func TestDownloadedArchivePastTheExtractionCapsFails(t *testing.T) {
+	h := newHarness(t)
+	files := make(map[string]string, maxEntries+1)
+	for i := range maxEntries + 1 {
+		files[fmt.Sprintf("slot%05d.sav", i)] = "x"
+	}
+	h.seedRemote(files, "other-device")
+	logs := captureLogs(t)
+
+	h.pass()
+	h.pass()
+
+	got := h.status(gameLocal)
+	if got.State != StateFailed || got.Code != codeInvalid {
+		t.Fatalf("status = %+v, want failed %s", got, codeInvalid)
+	}
+	if n := strings.Count(logs.String(), "code="+codeInvalid); n != 1 {
+		t.Fatalf("logged %d times, want once:\n%s", n, logs.String())
+	}
+	if h.backups.restoreCount() != 0 || len(readTree(t, h.saves())) != 0 {
+		t.Fatal("the local saves were touched")
+	}
+	if st := h.recorded(gameCloud); st != (gameState{}) {
+		t.Fatalf("state touched: %+v", st)
+	}
+}
+
+// The unpacked-size cap is 1 GiB; the same rule is proven on the per-file
+// budget the extraction gives each entry.
+func TestEntryPastTheUnpackedBudgetFailsAsABadArchive(t *testing.T) {
+	data := zipOf(t, map[string]string{"big.sav": strings.Repeat("x", 64)})
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatalf("open the archive: %v", err)
+	}
+
+	_, err = extractFile(context.Background(), zr.File[0], filepath.Join(t.TempDir(), "big.sav"), 10)
+
+	out := fail(err)
+	if out.state != StateFailed || out.codeOf() != codeInvalid {
+		t.Fatalf("outcome = %+v (err %v), want failed %s", out, err, codeInvalid)
 	}
 }

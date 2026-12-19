@@ -277,7 +277,8 @@ func entryParts(name string) ([]string, bool, error) {
 // extractArchive unpacks zipPath into dest, which must be an empty directory
 // the caller owns. Every entry name is checked before anything is written, and
 // the unpacked size is counted from the bytes actually read, not from the
-// sizes the archive declares.
+// sizes the archive declares. An archive past the caps is invalid, not too
+// large: uploads are held to the same caps, so no client produced it.
 func extractArchive(ctx context.Context, zipPath, dest string) (err error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
@@ -286,7 +287,7 @@ func extractArchive(ctx context.Context, zipPath, dest string) (err error) {
 	defer func() { err = errors.Join(err, zr.Close()) }()
 
 	if len(zr.File) > maxEntries {
-		return fmt.Errorf("%w: записей %d, допустимо %d", errTooLarge, len(zr.File), maxEntries)
+		return fmt.Errorf("%w: записей %d, допустимо %d", errInvalid, len(zr.File), maxEntries)
 	}
 	seen := make(map[string]bool, len(zr.File))
 	type item struct {
@@ -363,7 +364,7 @@ func extractFile(ctx context.Context, f *zip.File, target string, budget int64) 
 		return 0, fmt.Errorf("%w: %s: %w", errInvalid, f.Name, err)
 	}
 	if n > budget {
-		return 0, fmt.Errorf("%w: распакованный размер больше %d байт", errTooLarge, int64(maxUnpackedBytes))
+		return 0, fmt.Errorf("%w: распакованный размер больше %d байт", errInvalid, int64(maxUnpackedBytes))
 	}
 	if !f.Modified.IsZero() {
 		if err := os.Chtimes(target, f.Modified, f.Modified); err != nil {
