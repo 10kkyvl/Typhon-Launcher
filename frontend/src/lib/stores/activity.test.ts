@@ -295,6 +295,12 @@ describe('activity', () => {
     expect(get(activityStore.activity).map((i) => i.key)).toEqual(['download:d1']);
   });
 
+  it('lists every running move, each as an item of its own', async () => {
+    const { relocateStore, activityStore } = await load();
+    relocateStore.moves.set([makeMove({ id: 'm1' }), makeMove({ id: 'm2', gameId: 'g2', title: 'Celeste' })]);
+    expect(get(activityStore.activity).map((i) => [i.key, i.name])).toEqual([['move:m1', 'Hades'], ['move:m2', 'Celeste']]);
+  });
+
   it('names a library move by the library and shows the file it copies', async () => {
     const { relocateStore, activityStore } = await load();
     relocateStore.moves.set([makeMove({ scope: 'library', title: '', gameId: undefined, currentFile: 'Hades/Content/a.pak' })]);

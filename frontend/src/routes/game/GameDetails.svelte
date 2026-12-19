@@ -48,7 +48,7 @@
   import { navigate } from '../../lib/stores/router';
   import { toast } from '../../lib/stores/toasts';
   import { openSaveBackups, savesTab } from '../../lib/stores/savebackup';
-  import { activeMove } from '../../lib/stores/relocate';
+  import { activeMoves, holdingMove } from '../../lib/stores/relocate';
   import { sources } from '../../lib/stores/sources';
   import { stepLabels, updatesByGame, verifications } from '../../lib/stores/updates';
   import { msg } from '../../lib/i18n';
@@ -215,7 +215,7 @@
   const terminalDownload = $derived(installed ? undefined : newestTerminalDownload(ownDownloads));
   const ownInstall = $derived(activeInstall(gameInstalls($installations, ownDownloads, localGame?.id)));
 
-  const ownMove = $derived(localGame && $activeMove?.gameId === localGame.id ? $activeMove : null);
+  const ownMove = $derived(localGame ? holdingMove($activeMoves, localGame.id) : null);
 
   // An installed game keeps its main action while another release of it downloads: the download
   // writes to the downloads folder, not to the game's. A check, a repair or a move of the game's own

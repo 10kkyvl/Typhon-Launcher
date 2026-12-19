@@ -21,7 +21,7 @@
   } from '../stores/updates';
   import { bytesSize, progressPercent, relativeDate } from '../utils/format';
   import { updateReasonKey } from './updateReason';
-  import { activeMove } from '../stores/relocate';
+  import { activeMoves, holdingMove } from '../stores/relocate';
   import { toast } from '../stores/toasts';
   import { msg, type MessageKey } from '../i18n';
 
@@ -36,9 +36,10 @@
   const availability = $derived(update.availability);
   const plan = $derived(update.plan ?? null);
   const busy = $derived(update.state === 'updating' || update.state === 'update_downloading');
-  // The game page holds its main action during the game's own move: the update would write the
-  // folder the move copies and deletes, and the launcher refuses it then.
-  const moving = $derived(!running && $activeMove?.gameId === update.gameId);
+  // The game page holds its main action while the game's files move (its own move or the whole
+  // library's): the update would write the folder the move copies and deletes, and the launcher
+  // refuses it then.
+  const moving = $derived(!running && holdingMove($activeMoves, update.gameId) !== null);
   const isUpdate = $derived(availability.kind === 'update');
   const noRelease = $derived(availability.kind === 'none');
   const headline = $derived.by(() => {

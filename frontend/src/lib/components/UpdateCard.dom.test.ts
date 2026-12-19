@@ -92,6 +92,17 @@ describe('UpdateCard', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it.each([
+    ['its own move runs after the move of another game', move({ id: 'm2' })],
+    ['the whole library moves after the move of another game', move({ id: 'm2', scope: 'library', gameId: undefined, title: '' })],
+  ])('turns Update off while %s', (_, held) => {
+    moves.set([move({ gameId: 'other' }), held]);
+    renderDom(UpdateCard, { update: update({ plan } as Partial<Update>), running: false });
+    const action = screen.getByRole('button', { name: msg('ui.updateAction') });
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(description(action)).toBe(msg('ui.gameMovingBeforeUpdate'));
+  });
+
   it('keeps Update on while another game moves or the game\'s own move is over', () => {
     moves.set([move({ gameId: 'other' })]);
     renderDom(UpdateCard, { update: update({ plan } as Partial<Update>), running: false });

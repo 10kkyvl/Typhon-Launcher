@@ -705,6 +705,27 @@ describe("GameDetails main action: work on an installed game's files", () => {
 
     expect(playGame).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['its own move runs after the move of another game', { id: 'm2', scope: 'game', gameId: 'g1', title: 'Hades' }],
+    ['the whole library moves after the move of another game', { id: 'm2', scope: 'library', title: '' }],
+  ] as const)('holds Play while %s', async (_, held) => {
+    moves.set([
+      { id: 'm1', scope: 'game', stage: 'copy', gameId: 'other', title: 'Celeste', copiedBytes: 10, totalBytes: 100 } as MoveJob,
+      { ...held, stage: 'copy', copiedBytes: 50, totalBytes: 100 } as MoveJob,
+    ]);
+    renderDom(GameDetails, { id: 'g1' });
+
+    await mainAction(new RegExp(msg('games.mainActionMoving')));
+    expect(within(actions()).queryByRole('button', { name: playName })).toBeNull();
+  });
+
+  it('keeps Play while only another game moves', async () => {
+    moves.set([{ id: 'm1', scope: 'game', stage: 'copy', gameId: 'other', title: 'Celeste', copiedBytes: 10, totalBytes: 100 } as MoveJob]);
+    renderDom(GameDetails, { id: 'g1' });
+
+    expect(await mainAction(playName)).toBeTruthy();
+  });
 });
 
 describe('GameDetails main action: an install in progress', () => {
