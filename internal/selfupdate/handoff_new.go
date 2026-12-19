@@ -183,28 +183,29 @@ func (s *Service) CompleteHandoff(ctx context.Context, takeover func() error) er
 // SetBeforeGateOpens gives the successor the work that must be done after the
 // old launcher has exited and before any held-back start runs: the gate lets
 // them all go at once, and one may save state another reads again at its own
-// start (the library). Its context ends when this launcher shuts down.
+// start (the library), or that the old launcher wrote after this one read it
+// (the play log, the history). The works run in the order given; their
+// context ends when this launcher shuts down.
 //
 //wails:ignore
-func (s *Service) SetBeforeGateOpens(f func(context.Context) error) {
+func (s *Service) SetBeforeGateOpens(works ...func(context.Context) error) {
 	s.mu.Lock()
-	s.beforeGateOpens = f
+	s.beforeGateOpens = append([]func(context.Context) error(nil), works...)
 	s.mu.Unlock()
 }
 
-// runBeforeGateOpens runs the SetBeforeGateOpens work. A failure is logged and
-// the gate opens anyway: the launcher must come up, and the work's owner
-// keeps its own state safe (the library refuses to save what it could not
-// read).
+// runBeforeGateOpens runs the SetBeforeGateOpens work. A failure is logged,
+// the next work still runs and the gate opens anyway: the launcher must come
+// up, and each work's owner keeps its own state safe (the library refuses to
+// save what it could not read).
 func (s *Service) runBeforeGateOpens(ctx context.Context) {
 	s.mu.Lock()
-	before := s.beforeGateOpens
+	works := s.beforeGateOpens
 	s.mu.Unlock()
-	if before == nil {
-		return
-	}
-	if err := before(ctx); err != nil {
-		slog.Error("selfupdate: prepare the held-back services after the hand-over", "error", err)
+	for _, work := range works {
+		if err := work(ctx); err != nil {
+			slog.Error("selfupdate: prepare the held-back services after the hand-over", "error", err)
+		}
 	}
 }
 

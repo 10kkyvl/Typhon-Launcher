@@ -93,3 +93,32 @@ func TestAFailedWorkBeforeTheGateStillOpensIt(t *testing.T) {
 		t.Fatal("the hand-over did not finish after the work before the gate failed")
 	}
 }
+
+// Every store the successor read while the old launcher still wrote is read
+// again before the gate opens (the library, the play log, the history): each
+// work runs, in the order given, and one that fails does not skip the rest.
+func TestEveryWorkBeforeTheGateRunsInOrderEvenAfterAFailure(t *testing.T) {
+	r := newSuccessorRig(t, true)
+	var ran steps
+	holdStart(t, "test-before-gate-list", &ran)
+	r.svc.SetBeforeGateOpens(
+		func(context.Context) error { ran.add("library"); return errors.New("library.json cannot be read") },
+		func(context.Context) error { ran.add("playlog"); return nil },
+		func(context.Context) error { ran.add("history"); return nil },
+	)
+	r.oldAlive.Store(false)
+
+	if err := r.complete(t); err != nil {
+		t.Fatalf("CompleteHandoff() = %v", err)
+	}
+	want := []string{"library", "playlog", "history", "held start"}
+	got := ran.all()
+	if len(got) != len(want) {
+		t.Fatalf("ran %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("ran %v, want %v", got, want)
+		}
+	}
+}
