@@ -149,7 +149,7 @@
     {#if item.attention}
       <TriangleAlert size="1.8rem" strokeWidth={1.8} />
     {:else if item.kind === 'game'}
-      <Artwork src={item.cover ?? ''} alt="" label={item.name} ratio="1 / 1" radius="var(--radius-xs)" />
+      <Artwork src={item.cover ?? ''} alt="" label={item.name} ratio="1 / 1" radius="var(--radius-xs)" width={24} />
     {:else if item.kind === 'install'}
       <Wrench size="1.8rem" strokeWidth={1.8} />
     {:else if item.kind === 'verify'}

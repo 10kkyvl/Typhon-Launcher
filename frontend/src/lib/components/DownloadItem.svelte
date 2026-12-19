@@ -255,7 +255,7 @@
 >
   <div class="cover">
     <GameLink id={gameId} name={download.name} repeat>
-      <Artwork src={cover} alt="" label={download.name} seed={artId || id} ratio="3 / 4" radius="var(--radius-sm)" />
+      <Artwork src={cover} alt="" label={download.name} seed={artId || id} ratio="3 / 4" radius="var(--radius-sm)" width={120} />
     </GameLink>
   </div>
 

@@ -21,7 +21,7 @@
     {#each games as game (game.igdbId)}
       <button class="capsule" type="button" onclick={() => openGameByIGDB(game.igdbId, game.title)}>
         <span class="cover" aria-hidden="true">
-          <Artwork src={wideArt(game)} alt="" label={game.title} ratio="16 / 9" radius="var(--radius-md)" />
+          <Artwork src={wideArt(game)} alt="" label={game.title} ratio="16 / 9" radius="var(--radius-md)" width={220} />
         </span>
         <span class="title">{game.title}</span>
         <span class="meta">

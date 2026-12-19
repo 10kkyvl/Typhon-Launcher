@@ -205,7 +205,7 @@
                   <span class="cover">
                     {#if game}
                       <GameLink id={game.id} name={title} repeat>
-                        <Artwork src={coverOf({ ...game, status: game.status ?? '' }, $gameArt)} alt="" label={game.title} ratio="3 / 4" radius="var(--radius-sm)" />
+                        <Artwork src={coverOf({ ...game, status: game.status ?? '' }, $gameArt)} alt="" label={game.title} ratio="3 / 4" radius="var(--radius-sm)" width={40} />
                       </GameLink>
                     {/if}
                   </span>

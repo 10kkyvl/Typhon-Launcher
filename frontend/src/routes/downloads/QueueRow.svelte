@@ -123,7 +123,7 @@
 
   <div class="thumb">
     <GameLink id={gameId} name={title} repeat>
-      <Artwork src={coverOf(download, $gameArt)} alt="" label={title} ratio="3 / 4" radius="var(--radius-sm)" />
+      <Artwork src={coverOf(download, $gameArt)} alt="" label={title} ratio="3 / 4" radius="var(--radius-sm)" width={36} />
     </GameLink>
   </div>
 

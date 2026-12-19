@@ -255,7 +255,7 @@
   {@const candidate = row.candidate}
   <span class="candidate">
     <span class="thumb">
-      <Artwork src={candidate.thumb ?? ''} alt="" label={candidate.title} radius="var(--radius-xs)" />
+      <Artwork src={candidate.thumb ?? ''} alt="" label={candidate.title} radius="var(--radius-xs)" width={36} />
     </span>
     <span class="candidate-info">
       <span class="candidate-title">

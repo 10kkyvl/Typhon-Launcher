@@ -190,7 +190,7 @@
       <div class="game">
         <div class="thumb">
           <GameLink id={game.id} name={game.title} repeat>
-            <Artwork src={heroFor(game, $gameArt)} alt="" label={game.title} radius="var(--radius-sm)" />
+            <Artwork src={heroFor(game, $gameArt)} alt="" label={game.title} radius="var(--radius-sm)" width={104} />
           </GameLink>
         </div>
         <div class="titles">

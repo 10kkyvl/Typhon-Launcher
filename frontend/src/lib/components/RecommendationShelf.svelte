@@ -52,6 +52,7 @@
         <div class="pick">
           <GameCard id={item.libraryId || item.game.id} title={item.game.title}
             cover={item.game.coverUrl || $gameArt[item.game.id]?.cover || ''}
+            artWidth={380}
             meta={recommendationReason(item)} {installed}
             running={$runningGames.has(item.libraryId || '')}
             actions={[{

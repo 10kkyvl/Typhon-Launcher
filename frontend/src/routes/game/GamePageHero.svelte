@@ -100,7 +100,7 @@
       {#if !staged}
         <div class="cover">
           {#if title && look === 'cover'}
-            <Artwork src={coverSrc} alt={title} ratio="3 / 4" radius="var(--radius-md)" />
+            <Artwork src={coverSrc} alt={title} ratio="3 / 4" radius="var(--radius-md)" width={180} />
           {:else}
             <div class="skeleton cover-skeleton"></div>
           {/if}

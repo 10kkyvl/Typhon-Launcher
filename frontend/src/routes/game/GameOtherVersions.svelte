@@ -48,7 +48,7 @@
         <div class="related-head">
           {#if item.game.coverUrl}
             <span class="related-cover">
-              <Artwork src={item.game.coverUrl} alt={item.game.title} ratio="3 / 4" radius="var(--radius-sm)" />
+              <Artwork src={item.game.coverUrl} alt={item.game.title} ratio="3 / 4" radius="var(--radius-sm)" width={60} />
             </span>
           {/if}
           <div class="related-ident">

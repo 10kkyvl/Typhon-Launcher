@@ -19,7 +19,7 @@
         <Tooltip text={item.names.join(', ')}>
         <button class="row" type="button" onclick={() => openGameByIGDB(item.game.igdbId, item.game.title)}>
           <span class="cover" aria-hidden="true">
-            <Artwork src={item.game.coverUrl} alt="" label={item.game.title} ratio="3 / 4" radius="var(--radius-sm)" />
+            <Artwork src={item.game.coverUrl} alt="" label={item.game.title} ratio="3 / 4" radius="var(--radius-sm)" width={36} />
           </span>
           <span class="text">
             <span class="title">{item.game.title}</span>

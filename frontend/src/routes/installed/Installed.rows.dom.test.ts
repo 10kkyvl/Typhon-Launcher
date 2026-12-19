@@ -9,6 +9,7 @@ import { playGame, selectGameExecutable, setExecutable, stopGame, type LibraryGa
 import { openGameFolder } from '../../lib/services/settings';
 import { closeGameMenu, gameMenu } from '../../lib/stores/gameMenu';
 import { libraryGames, libraryLoaded, runningGames } from '../../lib/stores/library';
+import { gameArt } from '../../lib/stores/metadata';
 import { missingImages, refreshMissingImages } from '../../lib/stores/missingImages';
 import { route } from '../../lib/stores/router';
 import { toasts } from '../../lib/stores/toasts';
@@ -261,5 +262,32 @@ describe('Installed grid: a card in each state', () => {
     await user.keyboard('{Shift>}{F10}{/Shift}');
 
     expect(get(gameMenu)).toMatchObject({ gameId: 'g-celeste', focus: 'first' });
+  });
+});
+
+// The list draws a game's wide picture 104 px across and the grid its cover in a card: each asks for the
+// stored picture at the kept width that covers it on a dense screen, never the 1920 px original.
+describe('Installed: stored pictures at the width they are drawn', () => {
+  const ratio = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+  beforeEach(() => {
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+    gameArt.set({ 'c-hades': { cover: '/media/games/c-hades/cover.jpg', hero: '/media/games/c-hades/hero.jpg', heroIsPoster: false } });
+    libraryGames.set([game('g-hades', 'Hades', { canonicalGameId: 'c-hades' })]);
+  });
+  afterEach(() => {
+    if (ratio) Object.defineProperty(window, 'devicePixelRatio', ratio);
+    gameArt.set({});
+  });
+
+  it('the list row asks for the hero 256 wide', () => {
+    renderDom(Installed);
+    expect(rowOf('Hades').querySelector('img')?.getAttribute('src')).toBe('/media/games/c-hades/hero.jpg?w=256');
+  });
+
+  it('the grid card asks for the cover within its widest column', () => {
+    installedView.set('grid');
+    renderDom(Installed);
+    const card = menuButton('Hades').closest('li') ?? document.body;
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('/media/games/c-hades/cover.jpg?w=960');
   });
 });

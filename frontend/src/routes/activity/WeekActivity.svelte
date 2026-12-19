@@ -53,7 +53,7 @@
           <li class="row">
             <span class="cover">
               <GameLink {id} name={item.game.title} repeat>
-                <Artwork src={coverOf(item.game, $gameArt)} alt="" label={item.game.title} ratio="3 / 4" radius="var(--radius-sm)" />
+                <Artwork src={coverOf(item.game, $gameArt)} alt="" label={item.game.title} ratio="3 / 4" radius="var(--radius-sm)" width={32} />
               </GameLink>
             </span>
             <span class="text">

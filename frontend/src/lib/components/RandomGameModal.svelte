@@ -206,7 +206,7 @@
   {:else if shown}
     <div class="card" class:spinning={phase === 'spinning'} aria-live="polite">
       <div class="cover">
-        <Artwork src={art(shown)} alt="" label={shown.title} ratio="3 / 4" radius="var(--radius-md)" />
+        <Artwork src={art(shown)} alt="" label={shown.title} ratio="3 / 4" radius="var(--radius-md)" width={180} />
       </div>
       <div class="info">
         <h3>{shown.title}</h3>

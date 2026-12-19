@@ -46,7 +46,7 @@
     <div class="recent-row">
       {#each $profileSnapshot.playing as entry (entry.game.id)}
         <div class="recent-item">
-          <GameCard id={entry.game.id} title={entry.game.title} cover={coverOf(entry.game, art)} variant="capsule">
+          <GameCard id={entry.game.id} title={entry.game.title} cover={coverOf(entry.game, art)} variant="capsule" artWidth={220}>
             {#snippet footer()}
               <span class="recent-meta">
                 <span class="dot"></span>

@@ -23,7 +23,7 @@
 
 {#snippet content()}
   <span class="cover">
-    <Artwork src={art} alt="" label={title} ratio="16 / 9" radius="var(--radius-md)" />
+    <Artwork src={art} alt="" label={title} ratio="16 / 9" radius="var(--radius-md)" width={190} />
   </span>
   <span class="text">
     <span class="eyebrow">{msg('social.nowPlayingTitle')}</span>

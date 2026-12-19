@@ -7,6 +7,13 @@ export const ART_WIDTHS = [128, 256, 384, 640, 960] as const;
 const STORED = '/media/';
 
 /**
+ * The widest a cover card of a grid (library, catalog, installed) draws, in CSS px at interface scale
+ * 100 %: columns are `minmax(--card-min, 1fr)`, so a card stays under two of its narrowest (the widest
+ * step 18rem times the large cover scale 1.163) and a column gap (--space-5).
+ */
+export const GRID_CARD_MAX = 440;
+
+/**
  * The URL to draw a picture `width` CSS px wide (at interface scale 100 %) with, at `density` device
  * pixels per such px: a stored picture (`/media/…`) is asked at the narrowest kept width that covers
  * it, and Go answers with the original when that is no wider. Without a width, drawn wider than the

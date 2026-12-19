@@ -64,6 +64,7 @@
     ambient = false,
     titleFirst = false,
     libraryId,
+    artWidth,
   }: {
     id: string;
     title: string;
@@ -95,6 +96,8 @@
     titleFirst?: boolean;
     /** The library game the card draws, when `id` is not it (a catalog card); '' for none. Its save conflict is marked. */
     libraryId?: string;
+    /** How wide the caller lays the card out, at most, in CSS px at interface scale 100 % (Artwork `width`). */
+    artWidth?: number;
   } = $props();
 
   const uid = $props.id();
@@ -158,7 +161,7 @@
     <!-- A pointer target only: the title below opens the same page and carries the game's name, so the
          cover is out of the Tab order and of the accessibility tree. -->
     <button class="cover" tabindex="-1" aria-hidden="true" onclick={() => navigate('game', { id })} aria-label={title}>
-      <Artwork src={cover} fallback={coverFallback} alt="" label={title} seed={artSeed ?? id} {ratio} radius="var(--radius-md)" />
+      <Artwork src={cover} fallback={coverFallback} alt="" label={title} seed={artSeed ?? id} {ratio} radius="var(--radius-md)" width={artWidth} />
       <span class="fade"></span>
     </button>
     {#if platform}

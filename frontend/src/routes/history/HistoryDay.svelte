@@ -74,7 +74,7 @@
       <li class="row" class:failed={failed(record.kind)} data-history-row={record.id} data-kind={record.kind} tabindex="-1" aria-labelledby="{id}-{record.id}">
         <div class="cover">
           <GameLink id={game?.id} name={title.name} repeat>
-            <Artwork src={picture.cover} alt="" label={title.name} seed={picture.seed || undefined} ratio="3 / 4" radius="var(--radius-sm)" />
+            <Artwork src={picture.cover} alt="" label={title.name} seed={picture.seed || undefined} ratio="3 / 4" radius="var(--radius-sm)" width={36} />
           </GameLink>
         </div>
         <span class="mark" aria-hidden="true"><Icon size="1.6rem" strokeWidth={1.8} /></span>

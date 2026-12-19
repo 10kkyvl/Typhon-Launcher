@@ -225,7 +225,7 @@
           <div class="copy">
             {#if !slide.staged}
               <div class="cover">
-                <Artwork src={slide.art.cover ?? ''} fallback={slide.art.fallback} label={slide.title} seed={slide.artSeed ?? slide.id} ratio="3 / 4" radius="var(--radius-md)" />
+                <Artwork src={slide.art.cover ?? ''} fallback={slide.art.fallback} label={slide.title} seed={slide.artSeed ?? slide.id} ratio="3 / 4" radius="var(--radius-md)" width={170} />
               </div>
             {/if}
             <div class="stand" class:stage-copy={slide.staged}>
@@ -265,7 +265,7 @@
             {onkeydown}
           >
             <span class="chip" aria-hidden="true">
-              <Artwork src={slide.art.cover ?? ''} fallback={slide.art.fallback} seed={slide.artSeed ?? slide.id} ratio="3 / 4" radius="var(--radius-sm)" />
+              <Artwork src={slide.art.cover ?? ''} fallback={slide.art.fallback} seed={slide.artSeed ?? slide.id} ratio="3 / 4" radius="var(--radius-sm)" width={52} />
             </span>
             <span class="track" aria-hidden="true">
               {#if index === active && auto}<span class="bar" style:transform="scaleX({progress})"></span>{/if}

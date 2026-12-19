@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Ellipsis, Play, Square } from '@lucide/svelte';
   import Artwork from '../../lib/components/Artwork.svelte';
+  import { GRID_CARD_MAX } from '../../lib/library/artWidth';
   import ConsoleTag from '../../lib/components/ConsoleTag.svelte';
   import GameLink from '../../lib/components/GameLink.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
@@ -48,7 +49,7 @@
       <div class="card-media">
         <div class="card-cover">
           <GameLink id={game.id} name={updateText ? `${game.title} — ${updateText}` : game.title}>
-            <Artwork src={coverFor(game, $gameArt)} alt="" label={game.title} ratio="3 / 4" radius="var(--radius-md)" />
+            <Artwork src={coverFor(game, $gameArt)} alt="" label={game.title} ratio="3 / 4" radius="var(--radius-md)" width={GRID_CARD_MAX} />
             {#if updateText}
               <span class="card-badge">
                 <StatusBadge kind={update?.kind === 'update' ? 'warning' : 'neutral'} label={updateText} />

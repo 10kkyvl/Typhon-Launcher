@@ -2,6 +2,7 @@
   import { Ellipsis, Heart, ThumbsDown, Undo2 } from '@lucide/svelte';
   import { mergeCatalogDisplay } from '../../lib/catalog/display';
   import Artwork from '../../lib/components/Artwork.svelte';
+  import { GRID_CARD_MAX } from '../../lib/library/artWidth';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import GameCard, { type GameCardAction } from '../../lib/components/GameCard.svelte';
   import SaveConflictBadge from '../../lib/components/SaveConflictBadge.svelte';
@@ -157,6 +158,7 @@
           libraryId={libId ?? ''}
           title={shown.title}
           cover={game.coverUrl || $gameArt[game.id]?.cover || ''}
+          artWidth={GRID_CARD_MAX}
           installed={isInstalled}
           running={$runningGames.has(installedByGame.get(game.id) ?? '')}
           meta={catalogMeta(shown)}
@@ -178,7 +180,7 @@
         onclick={() => navigate('game', { id: game.id })}
       >
         <div class="list-thumb" aria-hidden="true">
-          <Artwork src={game.coverUrl || $gameArt[game.id]?.cover || ''} alt="" label={shown.title} radius="var(--radius-xs)" />
+          <Artwork src={game.coverUrl || $gameArt[game.id]?.cover || ''} alt="" label={shown.title} radius="var(--radius-xs)" width={32} />
         </div>
         <span class="list-title">{shown.title}</span>
         <span class="list-meta">{listMeta(shown)}</span>

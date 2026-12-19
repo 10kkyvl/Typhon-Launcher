@@ -88,7 +88,7 @@
 </script>
 
 <li class="row" class:running class:lazy {@attach pressOpens} use:ambientHover={ambient ? id : null}>
-  <span class="thumb"><Artwork src={cover} fallback={coverFallback} alt="" label={title} seed={artSeed ?? id} ratio="3 / 4" radius="var(--radius-xs)" /></span>
+  <span class="thumb"><Artwork src={cover} fallback={coverFallback} alt="" label={title} seed={artSeed ?? id} ratio="3 / 4" radius="var(--radius-xs)" width={36} /></span>
   <div class="main">
     <span class="title" id="{uid}-title"><TextLink tone={titleTone} truncate onclick={() => onopen(id)}>{title}</TextLink></span>
     {#if details.length > 0}

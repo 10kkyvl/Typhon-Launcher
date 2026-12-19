@@ -2,6 +2,7 @@
   import GameCard, { type GameCardAction } from '../../lib/components/GameCard.svelte';
   import type { GameArt } from '../../lib/services/metadata';
   import { entryCover, type LibraryEntry } from '../../lib/library/entries';
+  import { GRID_CARD_MAX } from '../../lib/library/artWidth';
   import { entryMeta, entrySubtitle } from './entryText';
   import { Ellipsis } from '@lucide/svelte';
   import { msg } from '../../lib/i18n';
@@ -90,6 +91,7 @@
         title={entry.title}
         cover={entryCover(entry, art)}
         coverFallback={entry.game?.cover}
+        artWidth={GRID_CARD_MAX}
         artSeed={entry.catalogId ?? entry.id}
         favorite={entry.favorite}
         ambient

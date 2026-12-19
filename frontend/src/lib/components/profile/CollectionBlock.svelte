@@ -23,7 +23,7 @@
         <Tooltip text={dated && game.status === 'mastered' ? statusLabel('mastered') : ''}>
         <button class="tile" type="button" onclick={game.open}>
           <span class="cover">
-            <Artwork src={game.cover} alt="" label={game.title} ratio="3 / 4" radius="var(--radius-md)" />
+            <Artwork src={game.cover} alt="" label={game.title} ratio="3 / 4" radius="var(--radius-md)" width={240} />
             {#if dated && game.status === 'mastered'}
               <span class="mastered">100%</span>
             {/if}

@@ -266,7 +266,7 @@
   >
     {#if row.kind === 'game'}
       <span class="result-art">
-        <Artwork src={row.hit.cover ?? ''} alt="" ratio="3 / 4" radius="var(--radius-xs)" />
+        <Artwork src={row.hit.cover ?? ''} alt="" ratio="3 / 4" radius="var(--radius-xs)" width={30} />
       </span>
       <span class="result-body">
         <span class="result-line">

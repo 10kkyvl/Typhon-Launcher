@@ -87,12 +87,12 @@
     <button class="game" type="button" onclick={openGame}>
       {#if compact}
         <span class="thumb" aria-hidden="true">
-          <Artwork src={event.game.coverUrl} alt="" label={event.game.title} ratio="3 / 4" />
+          <Artwork src={event.game.coverUrl} alt="" label={event.game.title} ratio="3 / 4" width={26} />
         </span>
         <span class="line">{line}</span>
       {:else}
         <span class="cover" aria-hidden="true">
-          <Artwork src={wideArt(event.game)} alt="" label={event.game.title} ratio="16 / 9" radius="var(--radius-md)" />
+          <Artwork src={wideArt(event.game)} alt="" label={event.game.title} ratio="16 / 9" radius="var(--radius-md)" width={400} />
           <span class="fade"></span>
         </span>
         <span class="caption">{event.game.title}</span>

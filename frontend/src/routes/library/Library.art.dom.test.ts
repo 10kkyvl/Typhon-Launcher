@@ -173,3 +173,29 @@ describe('Library: a big library stays cheap', () => {
     }
   });
 });
+
+// The library draws stored pictures small: each place asks at the kept width that covers what it draws on
+// a dense screen (lib/library/artWidth.ts), the grid card within its widest column.
+describe('Library: stored pictures at the width they are drawn', () => {
+  const ratio = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+  beforeEach(() => {
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+    // Played before the carousel's three, Hades' capsule is in the "Recent" row.
+    libraryGames.set([played('g-hades', 'Hades', 9, { canonicalGameId: 'c-hades' }), played('g-a', 'Alpha', 12), played('g-b', 'Bravo', 11), played('g-c', 'Charlie', 10)]);
+    gameArt.set({ 'c-hades': { cover: '/media/games/c-hades/cover.jpg', hero: '/media/games/c-hades/hero.jpg', heroIsPoster: false } });
+  });
+  afterEach(() => {
+    if (ratio) Object.defineProperty(window, 'devicePixelRatio', ratio);
+  });
+
+  it('the recent capsule, the grid card and the list row', async () => {
+    renderDom(Library);
+    const capsule = (recentSection() as HTMLElement).querySelector('.recent-item img');
+    expect(capsule?.getAttribute('src')).toBe('/media/games/c-hades/hero.jpg?w=640');
+    expect(itemOf('Hades').querySelector('img')?.getAttribute('src')).toBe('/media/games/c-hades/cover.jpg?w=960');
+
+    libraryView.set('list');
+    await tick();
+    expect(itemOf('Hades').querySelector('img')?.getAttribute('src')).toBe('/media/games/c-hades/cover.jpg?w=128');
+  });
+});

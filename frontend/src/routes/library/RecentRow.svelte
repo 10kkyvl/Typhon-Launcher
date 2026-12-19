@@ -82,6 +82,7 @@
           coverFallback={entry.game?.cover}
           artSeed={entry.catalogId ?? entry.id}
           variant="capsule"
+          artWidth={270}
           ambient
           installed={entry.installed}
           running={running.has(entry.id)}

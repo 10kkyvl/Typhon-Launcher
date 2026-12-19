@@ -115,7 +115,7 @@
       <li class="row failed" data-download-row={item.id}>
         <div class="thumb">
           <GameLink id={gameId} name={item.name} repeat>
-            <Artwork src={coverOf(item, $gameArt)} alt="" label={item.name} ratio="3 / 4" radius="var(--radius-sm)" />
+            <Artwork src={coverOf(item, $gameArt)} alt="" label={item.name} ratio="3 / 4" radius="var(--radius-sm)" width={36} />
           </GameLink>
         </div>
         <div class="info">
