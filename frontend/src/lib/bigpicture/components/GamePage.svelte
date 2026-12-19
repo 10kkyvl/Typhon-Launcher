@@ -36,7 +36,8 @@
   import { installTotalUnknown } from '../../install/progress';
   import { sourceErrorText } from '../../sources/sourceErrors';
   import { metadataErrorText } from '../../metadata/metadataErrors';
-  import { actionErrorText } from '../../library/errors';
+  import { actionErrorText, lateGameErrorText } from '../../library/errors';
+  import { toast } from '../../stores/toasts';
 
   import { bigpictureCatalog } from '../../i18n/catalog/en/bigpictureCatalog';
 
@@ -98,6 +99,7 @@
   let detailLoadId = '';
   let releaseLoadKey = '';
   let eventOff: (() => void) | undefined;
+  let alive = true;
 
   const pageOwn = $derived(
     $libraryGames.find((game) => game.id === id) ??
@@ -189,6 +191,7 @@
   });
 
   onDestroy(() => {
+    alive = false;
     gameRequests.invalidate();
     releaseRequests.invalidate();
     void downloadFlow.cancel();
@@ -377,12 +380,16 @@
 
   async function launch() {
     if (!localGame || !installed || !launchable || running || launchBusy) return;
+    const gameTitle = localGame.title;
     launching = true;
     pageError = '';
     try {
       await onlaunch(localGame.id);
     } catch (error) {
-      pageError = actionErrorText(error, bp('bp.game.launchFailed'));
+      // The shell answers a launch only once the game shows up: a player who left the page meanwhile
+      // learns of the failure from a toast, as the desktop's late failures are said.
+      if (alive) pageError = actionErrorText(error, bp('bp.game.launchFailed'));
+      else toast(lateGameErrorText(error, gameTitle, 'games.errorPlayFailedFor', 'games.errorPlayFailed'), 'danger');
     } finally {
       launching = false;
     }

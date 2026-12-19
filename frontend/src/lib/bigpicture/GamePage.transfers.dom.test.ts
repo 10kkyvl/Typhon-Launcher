@@ -254,3 +254,32 @@ describe('Big Picture game page: a console image without a library folder', () =
     expect(screen.getByRole('button', { name: msg('modals.librarySetupCreate') })).toBeTruthy();
   });
 });
+
+describe('Big Picture game page: left while Play starts the game', () => {
+  it('says a launch that failed after the page was left in a toast, not on the page that is gone', async () => {
+    libraryGames.set([{ id: 'g1', title: 'Hades', canonicalGameId: 'c1', uninstalled: false, installDir: '/games/hades', executable: 'Hades.exe' } as LibraryGame]);
+    let fail!: (error: unknown) => void;
+    const onlaunch = vi.fn(() => new Promise<boolean>((_, reject) => { fail = reject; }));
+    const page = renderPage({ id: 'g1', onlaunch });
+    await user().click(await screen.findByRole('button', { name: msg('bp.game.launch') }));
+
+    page.unmount();
+    fail(new Error('typhon:library.executable_missing: gone'));
+
+    await vi.waitFor(() => expect(get(toasts).length).toBe(1));
+    expect(get(toasts)[0].message).toBe(msg('common.failedReasonSentence', { action: msg('games.errorPlayFailedFor', { title: 'Hades' }), reason: msg('library.executable_missing') }));
+  });
+
+  it('says nothing more when the launch the left page made was refused without an error', async () => {
+    libraryGames.set([{ id: 'g1', title: 'Hades', canonicalGameId: 'c1', uninstalled: false, installDir: '/games/hades', executable: 'Hades.exe' } as LibraryGame]);
+    let answer!: (value: boolean) => void;
+    const page = renderPage({ id: 'g1', onlaunch: vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; })) });
+    await user().click(await screen.findByRole('button', { name: msg('bp.game.launch') }));
+
+    page.unmount();
+    answer(false);
+    await Promise.resolve();
+
+    expect(get(toasts)).toEqual([]);
+  });
+});
