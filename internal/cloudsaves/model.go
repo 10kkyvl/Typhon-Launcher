@@ -84,6 +84,7 @@ const (
 	codeDigest        = "cloud.digest_mismatch"
 	codeEmpty         = "cloud.empty"
 	codeExcluded      = "cloud.excluded"
+	codeSteamOff      = "cloud.steam_off"
 	codeDuplicate     = "cloud.duplicate"
 	codeNoRemote      = "cloud.no_remote"
 	codeSavesNotDir   = "cloud.saves_not_a_directory"
@@ -130,6 +131,7 @@ var (
 	errDigest        = uierr.New(codeDigest, "содержимое архива не совпало с контрольной суммой")
 	errEmpty         = uierr.New(codeEmpty, "в папке сохранений нет файлов")
 	errExcluded      = uierr.New(codeExcluded, "облачная копия удалена, игра исключена из синхронизации до ручного запуска")
+	errSteamOff      = uierr.New(codeSteamOff, "a Steam game: cloud sync is off for it until the player turns it on")
 	errDuplicate     = uierr.New(codeDuplicate, "в библиотеке несколько записей этой игры, синхронизация пропущена")
 	errNoRemote      = uierr.New(codeNoRemote, "в облаке нет сохранений этой игры")
 	errSavesNotDir   = uierr.New(codeSavesNotDir, "путь сохранений не является папкой")

@@ -31,6 +31,21 @@ describe('GameSavesCloud skipped game', () => {
   });
 });
 
+describe('GameSavesCloud game the passes leave alone', () => {
+  it.each([
+    { code: 'cloud.steam_off', action: 'cloudsaves.turnOnSync' },
+    { code: 'cloud.excluded', action: 'cloudsaves.enableAgain' },
+  ] as const)('$code: says why, turns sync on through Sync now, and offers no Pull', async ({ code, action }) => {
+    const handlers = { onsettings: vi.fn(), onsync: vi.fn(), onresolve: vi.fn(), onpull: vi.fn(), ondelete: vi.fn() };
+    renderDom(GameSavesCloud, { availability: 'on', game: { state: 'skipped', code, syncedAt: '' }, ...handlers });
+    expect(screen.getByText(msg(code))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: msg('cloudsaves.pull') })).toBeNull();
+    expect(screen.queryByRole('button', { name: msg('cloudsaves.syncNow') })).toBeNull();
+    await user().click(screen.getByRole('button', { name: msg(action) }));
+    expect(handlers.onsync).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('GameSavesCloud held actions', () => {
   it('holds Resolve and Delete remote with a reason while a cloud action runs', async () => {
     const { onresolve, ondelete } = setup('conflict', { busy: true });

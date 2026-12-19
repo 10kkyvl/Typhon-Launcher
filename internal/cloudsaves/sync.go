@@ -92,13 +92,41 @@ func decide(m mode, local string, st gameState, remote account.Save, hasRemote b
 // failing it. Saves over the cloud limit are among them: the player cannot
 // change the limit, and a failure would stay on the status for ever.
 func skippable(err error) bool {
-	for _, target := range []error{errSavesMissing, errSavesAmbig, errSavesCache, errGameRunning, errEmpty, errRemoteMissing, errExcluded, errDuplicate, errTooLarge} {
+	for _, target := range []error{errSavesMissing, errSavesAmbig, errSavesCache, errGameRunning, errEmpty, errRemoteMissing, errExcluded, errSteamOff, errDuplicate, errTooLarge} {
 		if errors.Is(err, target) {
 			return true
 		}
 	}
 	var api *account.Error
 	return errors.As(err, &api) && api.Code == account.CodeSaveTooLarge
+}
+
+func fromSteam(g library.Game) bool {
+	return g.External != nil && g.External.Provider == library.ProviderSteam
+}
+
+// steamOff says whether a Steam game waits for the player to turn sync on:
+// Steam keeps its own cloud for most of its games, and a second copy here
+// would fight it. A game this account already synced on this device keeps
+// syncing as it did before the rule.
+func steamOff(g library.Game, st gameState) bool {
+	return fromSteam(g) && !st.SteamOptIn && st.SyncedAt.IsZero()
+}
+
+// leftAlone says whether passes and the launch check leave the game alone
+// until the player syncs it by hand; skipReason names why.
+func leftAlone(g library.Game, st gameState) bool {
+	return skipReason(g, st) != nil
+}
+
+func skipReason(g library.Game, st gameState) error {
+	switch {
+	case steamOff(g, st):
+		return errSteamOff
+	case st.Excluded:
+		return errExcluded
+	}
+	return nil
 }
 
 func fail(err error) outcome {
@@ -199,8 +227,10 @@ func (s *Service) syncGame(ctx context.Context, r *run, g library.Game, m mode) 
 		return fail(errInvalidID)
 	}
 	st := s.gameState(key)
-	if m == modeAuto && st.Excluded {
-		return fail(errExcluded)
+	if m == modeAuto {
+		if err := skipReason(g, st); err != nil {
+			return fail(err)
+		}
 	}
 	if s.isRunning(gameID) {
 		return fail(errGameRunning)

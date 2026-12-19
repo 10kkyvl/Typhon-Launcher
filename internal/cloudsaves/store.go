@@ -21,6 +21,8 @@ type gameState struct {
 	// Excluded marks a game whose cloud copy the player deleted: passes leave
 	// it alone until the player syncs it again by hand.
 	Excluded bool `json:"excluded,omitempty"`
+	// SteamOptIn marks a Steam game the player turned sync on for (steamOff).
+	SteamOptIn bool `json:"steamOptIn,omitempty"`
 }
 
 // syncState is keyed by the catalog game id, the key the cloud uses, so the

@@ -666,6 +666,17 @@ func (h *harness) markGame(id string, uninstalled, archived bool) {
 	}
 }
 
+// markExternal makes the game one the library imported from provider.
+func (h *harness) markExternal(id, provider string) {
+	h.lib.mu.Lock()
+	defer h.lib.mu.Unlock()
+	for i := range h.lib.games {
+		if h.lib.games[i].ID == id {
+			h.lib.games[i].External = &library.External{Provider: provider, AppID: "42"}
+		}
+	}
+}
+
 func (h *harness) saves() string {
 	return h.lib.saves[gameLocal]
 }

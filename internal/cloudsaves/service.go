@@ -393,10 +393,10 @@ func (s *Service) Status() Status {
 
 // recordedConflicts lists, by library id, the recorded conflicts the launch
 // gate holds games on, with the gate's rules: the stored credential's
-// account first, then the confirmed one when it differs; an exclusion of the
-// first ends the look; a game without a valid catalog id or sharing it with
-// another library entry is never held. An unreadable state lists nothing
-// here; the pass reports it.
+// account first, then the confirmed one when it differs; a record of the
+// first that leaves the game alone ends the look; a game without a valid
+// catalog id or sharing it with another library entry is never held. An
+// unreadable state lists nothing here; the pass reports it.
 func (s *Service) recordedConflicts(token string) map[string]GameStatus {
 	stored := s.storedAccount(token)
 	if stored == "" {
@@ -420,7 +420,7 @@ func (s *Service) recordedConflicts(token string) map[string]GameStatus {
 		}
 		for _, record := range records {
 			gs := record[key]
-			if gs.Excluded {
+			if leftAlone(g, gs) {
 				break
 			}
 			if gs.Conflict != nil {
@@ -731,19 +731,20 @@ func (s *Service) SettingsChanged(cfg settings.Settings) {
 // seedConflicts shows conflicts recorded by an earlier run before the pass
 // reaches their games.
 func (s *Service) seedConflicts() {
-	byKey := map[string]string{}
+	byKey := map[string]library.Game{}
 	for _, g := range s.lib.GetGames() {
 		if g.CanonicalGameID != "" {
-			byKey[g.CanonicalGameID] = g.ID
+			byKey[g.CanonicalGameID] = g
 		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for key, gs := range s.state.Games {
-		id, ok := byKey[key]
-		if !ok || gs.Conflict == nil {
+		g, ok := byKey[key]
+		if !ok || gs.Conflict == nil || leftAlone(g, gs) {
 			continue
 		}
+		id := g.ID
 		if _, known := s.statuses[id]; known {
 			continue
 		}

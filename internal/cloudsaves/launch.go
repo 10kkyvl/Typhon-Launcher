@@ -85,7 +85,7 @@ func (s *Service) SessionStarting(ctx context.Context, game library.Game) error 
 	if stored == "" {
 		return nil
 	}
-	st, stop, err := s.launchGate(game.ID, stored, key)
+	st, stop, err := s.launchGate(game, stored)
 	if stop {
 		return err
 	}
@@ -94,7 +94,7 @@ func (s *Service) SessionStarting(ctx context.Context, game library.Game) error 
 		return checkError(err)
 	}
 	if owner != stored {
-		if st, stop, err = s.launchGate(game.ID, owner, key); stop {
+		if st, stop, err = s.launchGate(game, owner); stop {
 			return err
 		}
 	}
@@ -107,15 +107,16 @@ func (s *Service) SessionStarting(ctx context.Context, game library.Game) error 
 }
 
 // launchGate reads the game's record for owner and says whether the launch
-// is decided by it alone: an exclusion lets the game start, a recorded
-// conflict blocks it unless the player let this launch past it, an
+// is decided by it alone: a game passes leave alone (leftAlone) starts, a
+// recorded conflict blocks it unless the player let this launch past it, an
 // unreadable state starts it with the cause.
-func (s *Service) launchGate(gameID, owner, key string) (st gameState, stop bool, err error) {
+func (s *Service) launchGate(game library.Game, owner string) (st gameState, stop bool, err error) {
+	gameID, key := game.ID, game.CanonicalGameID
 	st, err = s.recordedState(owner, key)
 	switch {
 	case err != nil:
 		return st, true, checkError(err)
-	case st.Excluded:
+	case leftAlone(game, st):
 		return st, true, nil
 	case st.Conflict != nil && s.usePermit(gameID, owner, key, st.Conflict):
 		return st, true, nil
@@ -328,7 +329,7 @@ func (s *Service) runCheck(ctx context.Context, c *launchCheck, g library.Game, 
 	r.list, r.remote = listed.list, listed.remote
 	st = s.gameState(key)
 	switch {
-	case st.Excluded:
+	case leftAlone(g, st):
 		return nil
 	case st.Conflict != nil:
 		return blocked(ErrConflictUnresolved)
@@ -449,7 +450,7 @@ func (s *Service) AllowLaunchOnce(gameID string) error {
 			}
 		}
 	}
-	if st.Excluded || st.Conflict == nil {
+	if leftAlone(g, st) || st.Conflict == nil {
 		return errNoConflict
 	}
 	p := launchPermit{owner: owner, key: key, local: st.Conflict.LocalDigest, remote: st.Conflict.RemoteDigest, until: s.now().Add(launchPermitTTL)}

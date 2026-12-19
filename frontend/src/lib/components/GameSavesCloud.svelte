@@ -8,7 +8,7 @@
   import Notice from './Notice.svelte';
   import StatusBadge from './StatusBadge.svelte';
   import { cloudCodeText, cloudStateKind, cloudStateLabel } from '../cloudsaves/messages';
-  import { msg } from '../i18n';
+  import { msg, type MessageKey } from '../i18n';
   import type { CloudGameStatus } from '../services/cloudsaves';
   import { dateTime } from '../utils/format';
 
@@ -44,7 +44,15 @@
     ondelete: () => void;
   } = $props();
 
+  // Games the passes leave alone until the player turns them on: Sync now does it, so it says so, and
+  // there is no Pull for them.
+  const TURN_ON: Readonly<Record<string, MessageKey>> = {
+    'cloud.excluded': 'cloudsaves.enableAgain',
+    'cloud.steam_off': 'cloudsaves.turnOnSync',
+  };
+
   const reason = $derived(game?.code ? cloudCodeText(game.code, '') : '');
+  const turnOn = $derived(game?.code ? TURN_ON[game.code] : undefined);
   const syncedAt = $derived.by(() => {
     const value = game?.syncedAt ? new Date(game.syncedAt) : null;
     return value && !Number.isNaN(value.getTime()) && value.getFullYear() > 1 ? dateTime(value) : '';
@@ -79,14 +87,14 @@
   {/if}
   <div class="actions">
     <Button id={syncId} size="sm" {busy} onclick={onsync}>
-      {busy ? msg('cloudsaves.syncing') : game?.code === 'cloud.excluded' ? msg('cloudsaves.enableAgain') : msg('cloudsaves.syncNow')}
+      {busy ? msg('cloudsaves.syncing') : turnOn ? msg(turnOn) : msg('cloudsaves.syncNow')}
     </Button>
     {#if game?.state === 'conflict'}
       <Button size="sm" variant="primary" disabled={busy} reason={msg('modals.actionRunning')} onclick={onresolve}>
         {msg('cloudsaves.resolve')}
       </Button>
     {/if}
-    {#if game && game.state !== 'conflict' && game.code !== 'cloud.excluded'}
+    {#if game && game.state !== 'conflict' && !turnOn}
       <Button size="sm" disabled={busy || running} reason={busy ? msg('modals.actionRunning') : msg('saves.gameRunning')} onclick={onpull}>
         {msg('cloudsaves.pull')}
       </Button>

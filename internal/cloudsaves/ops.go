@@ -61,8 +61,10 @@ func (s *Service) gameForSync(id string) (library.Game, error) {
 }
 
 // SyncNow syncs one game right away. It also lifts an exclusion left by
-// DeleteRemote: running it by hand is the player asking for the game back. A game that was skipped (running, saves
-// folder not found) returns the reason as an error: the player asked for it.
+// DeleteRemote and turns sync on for a Steam game that waits for it: running
+// it by hand is the player asking for the game. A game that was skipped
+// (running, saves folder not found) returns the reason as an error: the
+// player asked for it.
 func (s *Service) SyncNow(gameID string) error {
 	ctx, end, err := s.begin()
 	if err != nil {
@@ -81,8 +83,12 @@ func (s *Service) SyncNow(gameID string) error {
 		return coded(err)
 	}
 	s.seedConflicts()
-	if s.gameState(g.CanonicalGameID).Excluded {
-		if err := s.commit(g.CanonicalGameID, func(st *gameState) { st.Excluded = false }); err != nil {
+	if leftAlone(g, s.gameState(g.CanonicalGameID)) {
+		steam := fromSteam(g)
+		if err := s.commit(g.CanonicalGameID, func(st *gameState) {
+			st.Excluded = false
+			st.SteamOptIn = st.SteamOptIn || steam
+		}); err != nil {
 			return err
 		}
 	}
@@ -110,6 +116,9 @@ func (s *Service) ResolveConflict(gameID string, keepLocal bool) error {
 	r, err := s.prepare(ctx, true)
 	if err != nil {
 		return coded(err)
+	}
+	if err := s.refuseSteamOff(g); err != nil {
+		return err
 	}
 	if s.gameState(g.CanonicalGameID).Conflict == nil {
 		return errNoConflict
@@ -143,6 +152,9 @@ func (s *Service) PullRemote(gameID string) error {
 	if err != nil {
 		return coded(err)
 	}
+	if err := s.refuseSteamOff(g); err != nil {
+		return err
+	}
 	if _, ok := r.remote[g.CanonicalGameID]; !ok {
 		return errNoRemote
 	}
@@ -151,9 +163,23 @@ func (s *Service) PullRemote(gameID string) error {
 	return coded(out.err)
 }
 
+// refuseSteamOff keeps the manual transfers off a Steam game that waits for
+// the player: a completed transfer would count as a sync and switch the game
+// on (steamOff) without the player turning it on. An excluded game has no
+// such refusal, its exclusion outlives a transfer.
+func (s *Service) refuseSteamOff(g library.Game) error {
+	if !steamOff(g, s.gameState(g.CanonicalGameID)) {
+		return nil
+	}
+	s.record(g.ID, fail(errSteamOff))
+	return errSteamOff
+}
+
 // DeleteRemote removes the game's archive from the cloud and excludes the game
-// from passes, otherwise the next one would upload the saves again. It works with the setting off: switching sync off must
-// not leave the player unable to delete what is stored.
+// from passes, otherwise the next one would upload the saves again. The record
+// is replaced, so a Steam game also loses the player's turn-on and is off
+// again. It works with the setting off: switching sync off must not leave the
+// player unable to delete what is stored.
 func (s *Service) DeleteRemote(gameID string) error {
 	ctx, end, err := s.begin()
 	if err != nil {
@@ -177,10 +203,11 @@ func (s *Service) DeleteRemote(gameID string) error {
 	if err := s.client.DeleteSave(ctx, g.CanonicalGameID); err != nil && !isNotFound(err) {
 		return coded(err)
 	}
-	if err := s.commit(g.CanonicalGameID, func(st *gameState) { *st = gameState{Excluded: true} }); err != nil {
+	gone := gameState{Excluded: true}
+	if err := s.commit(g.CanonicalGameID, func(st *gameState) { *st = gone }); err != nil {
 		return err
 	}
-	s.record(g.ID, outcome{state: StateSkipped, code: codeExcluded})
+	s.record(g.ID, outcome{state: StateSkipped, code: uierr.Code(skipReason(g, gone))})
 	return nil
 }
 
