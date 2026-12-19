@@ -11,12 +11,14 @@
   import { playtime } from '../../utils/format';
   import { t } from '../../i18n';
   import { actionErrorText } from '../../library/errors';
+  import { stopGame } from '../../services/library';
   import Artwork from '../../components/Artwork.svelte';
   let { ongame, oncatalog, onlaunch }: { ongame: (id: string) => void; oncatalog: () => void; onlaunch: (id: string) => Promise<boolean> } = $props();
   let root: HTMLElement;
   let selectedId = $state('');
   let lastCard = '';
   let busy = $state(false);
+  let stopping = $state(false);
   let failure = $state('');
   const shelves = $derived(buildShelves($libraryGames, { collections: $collections, genres: $libraryGenres }));
   const selected = $derived(resolveSelection(shelves, selectedId));
@@ -29,13 +31,15 @@
     return $collections.find((collection) => `collection:${collection.id}` === id)?.name ?? '';
   }
 
+  // Stop does what it says, as the desktop library's toggle: no detour through the game page.
   async function play() {
     if (!selected || busy) return;
-    if (running) { ongame(selected.id); return; }
-    busy = true; failure = '';
-    try { await onlaunch(selected.id); }
-    catch (error) { failure = actionErrorText(error, $t('games.errorPlayFailed')); }
-    finally { busy = false; await tick(); focusControl(root.querySelector<HTMLButtonElement>('[data-bp-focus="home-play"]') ?? undefined); }
+    const id = selected.id;
+    const stop = running;
+    busy = true; stopping = stop; failure = '';
+    try { if (stop) await stopGame(id); else await onlaunch(id); }
+    catch (error) { failure = actionErrorText(error, $t(stop ? 'games.errorStopFailed' : 'games.errorPlayFailed')); }
+    finally { busy = false; stopping = false; await tick(); focusControl(root.querySelector<HTMLButtonElement>('[data-bp-focus="home-play"]') ?? undefined); }
   }
   export function handleCommand(command: BigPictureCommand): boolean {
     if (command !== 'next' && command !== 'previous') return false;
@@ -61,7 +65,7 @@
       </div>
       <div class="bp-actions">
         <button data-bp-focus="home-play" data-bp-row="hero" class="bp-button bp-primary" aria-busy={busy || undefined} onclick={play}>
-          {#if running}<Square size="23" />{:else}<Play size="24" fill="currentColor" />{/if}{busy ? $t('bp.starting') : running ? $t('ui.stop') : $t('ui.play')}
+          {#if running || stopping}<Square size="23" />{:else}<Play size="24" fill="currentColor" />{/if}{busy && !stopping ? $t('bp.starting') : running || stopping ? $t('ui.stop') : $t('ui.play')}
         </button>
         <button data-bp-focus="home-details" data-bp-row="hero" class="bp-button" onclick={() => ongame(selected.id)}>{$t('bp.details')}</button>
       </div>
