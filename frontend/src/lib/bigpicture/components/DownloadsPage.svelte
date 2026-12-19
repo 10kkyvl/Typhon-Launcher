@@ -742,6 +742,16 @@
     });
   }
 
+  // As the desktop rows say it: a failed install with its reason, a cancelled or interrupted one as
+  // stopped, never as an error.
+  function failedInstallText(installation: Installation) {
+    return $t('downloads.done.failed', { error: installErrorText(installation.error) });
+  }
+
+  function stoppedInstallText(installation: Installation) {
+    return installation.status === 'cancelled' ? $t('downloads.done.cancelled') : $t('downloads.done.interrupted');
+  }
+
   function requestCancelDownload(item: DownloadRecord) {
     askConfirmation({ kind: 'cancel-download', downloadId: item.id });
   }
@@ -891,8 +901,10 @@
                 </div>
               {:else if stage === 'library'}
                 <p class="muted">{$t('bp.transfers.installComplete')}</p>
+              {:else if stage === 'install-error' && installation?.status === 'failed'}
+                <p class="bp-error" role="alert">{failedInstallText(installation)}</p>
               {:else if stage === 'install-error' && installation}
-                <p class="bp-error" role="alert">{installation.error ? installErrorText(installation.error) : $t('bp.transfers.installFailed')}</p>
+                <p class="muted">{stoppedInstallText(installation)}</p>
               {:else if stage === 'choose-executable'}
                 <p class="muted">{$t('bp.transfers.chooseExecutable')}</p>
               {:else}
@@ -985,8 +997,10 @@
                   <div class="card-heading"><span>{installStatusLabels(installation.status)}</span><span>{installTotalUnknown(installation) ? $t('bp.transfers.installWritten', { size: bytesSize(installation.bytesDone) }) : `${progressPercent(installation.progress)}%`}</span></div>
                   <ProgressBar value={installation.progress * 100} indeterminate={installIndeterminate(installation)} height={7.7} label={installation.name} />
                 </div>
+              {:else if stage === 'install-error' && installation.status === 'failed'}
+                <p class="bp-error" role="alert">{failedInstallText(installation)}</p>
               {:else if stage === 'install-error'}
-                <p class="bp-error" role="alert">{installation.error ? installErrorText(installation.error) : $t('bp.transfers.installFailed')}</p>
+                <p class="muted">{stoppedInstallText(installation)}</p>
               {:else if stage === 'choose-executable'}
                 <p class="muted">{$t('bp.transfers.chooseExecutable')}</p>
               {/if}
@@ -1216,7 +1230,7 @@
         {:else if installStage === 'install-error' && selectedInstallation}
           <div class="install-error-summary">
             <strong>{selectedInstallation.name}</strong>
-            <p class="bp-error" role="alert">{selectedInstallation.error ? installErrorText(selectedInstallation.error) : $t('bp.transfers.installFailed')}</p>
+            {#if selectedInstallation.status === 'failed'}<p class="bp-error" role="alert">{failedInstallText(selectedInstallation)}</p>{:else}<p class="muted">{stoppedInstallText(selectedInstallation)}</p>{/if}
           </div>
           {@const retryKey = actionKey('install', selectedInstallation.id, 'retry')}
           {@const dismissKey = actionKey('install', selectedInstallation.id, 'dismiss')}
