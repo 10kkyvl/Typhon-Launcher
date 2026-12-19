@@ -87,11 +87,16 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 		}
 	}
 
-	if err := moveTreeIfPresent(ctx, oldRoot, newRoot); err != nil {
+	// errRepointOldRootStuck means the verified copy is complete under newRoot
+	// and the removal of oldRoot stopped part way: the records follow the copy
+	// and the leftover is still reported for the caller's retry, which finds
+	// no record left under oldRoot and only finishes the removal.
+	moveErr := moveTreeIfPresent(ctx, oldRoot, newRoot)
+	if moveErr != nil && !errors.Is(moveErr, errRepointOldRootStuck) {
 		// The files are still under oldRoot and the records still point there:
 		// bring the engines back so seeding does not stop until a restart.
 		m.spawnRestore()
-		return err
+		return moveErr
 	}
 
 	m.mu.Lock()
@@ -117,6 +122,16 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 	}
 	if len(changed) > 0 {
 		if err := m.persistLocked(); err != nil {
+			if moveErr != nil {
+				// The old records stay what is saved. The engines stay down:
+				// part of their files is gone from oldRoot, and the retry
+				// of the move rebases the records and restores them.
+				for _, c := range changed {
+					c.item.Destination = c.was
+				}
+				m.mu.Unlock()
+				return fmt.Errorf("persist downloads: %w; %w", err, moveErr)
+			}
 			m.mu.Unlock()
 			// The files already live under newRoot. Memory may only be rolled
 			// back if the files come back too; otherwise the records keep
@@ -137,7 +152,7 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 	}
 	m.mu.Unlock()
 	m.spawnRestore()
-	return nil
+	return moveErr
 }
 
 // spawnRestore re-attaches the engines of every settled download through the

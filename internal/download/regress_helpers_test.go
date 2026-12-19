@@ -125,6 +125,18 @@ func setItem(m *Manager, id string, edit func(d *Download)) {
 	edit(m.findLocked(id))
 }
 
+// saveList writes the list in memory to disk, for fixtures that edit a
+// record after it was added.
+func saveList(t *testing.T, m *Manager) {
+	t.Helper()
+	m.mu.Lock()
+	err := m.persistLocked()
+	m.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // replaceClient stands in for a network switch that swaps the client between
 // two steps of an operation.
 func (m *Manager) replaceClient(cl *client) {
