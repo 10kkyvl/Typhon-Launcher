@@ -786,6 +786,32 @@ describe('GameDetails: late answers for the game the page showed before', () => 
   });
 });
 
+// A card whose releases and other versions were listed becomes an image of its own: a sideloaded game
+// has neither, and what was listed before must not lead the page.
+describe('GameDetails: a card that turns into a sideloaded image', () => {
+  const port: RelatedReleases = {
+    game: { id: 'server-2', title: 'Hades PS4', relation: 'port' },
+    gameId: 'c2',
+    onPc: false,
+    groups: [group({ id: 'other', rawTitle: 'Hades PS4', platform: 'ps4', canonicalGameId: 'c2' })],
+  };
+  const lead = () => within(document.querySelector('[data-part="game-actions"]') as HTMLElement).getAllByRole('button')[0];
+
+  it('drops the other versions it listed, so they no longer lead the page', async () => {
+    libraryGames.set([{ ...hades, uninstalled: true }]);
+    vi.mocked(getRelatedReleases).mockResolvedValue([port]);
+    renderDom(GameDetails, { id: 'g1' });
+    await vi.waitFor(() => expect(lead().textContent).toContain(msg('games.primaryOtherVersions')));
+
+    libraryGames.set([{ ...hades, uninstalled: true, emulation: { platform: 'ps2' }, installType: 'console_image', executable: '' } as unknown as LibraryGame]);
+    await tick();
+    await tick();
+
+    expect(lead().textContent).not.toContain(msg('games.primaryOtherVersions'));
+    expect(lead().textContent).toContain(msg('games.primaryUnavailable'));
+  });
+});
+
 describe('GameDetails: the releases notice', () => {
   it('moves the focus from its Retry into the release list the answer brings', async () => {
     const again = deferred<ReleaseGroup[]>();

@@ -418,7 +418,10 @@ export function createGamePageData(page: GamePageInputs) {
         releaseGroups = [];
         releasesLoading = false;
         releasesFailed = false;
+        related = [];
         relatedLoading = false;
+        relatedFailed = false;
+        relatedLoaded = false;
         return;
       }
       loadRelated(isExternalGame ? undefined : canonicalGameId, refresh);
