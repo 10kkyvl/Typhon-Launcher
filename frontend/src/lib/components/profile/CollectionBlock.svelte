@@ -72,15 +72,12 @@
     display: block;
     border-radius: var(--radius-md);
     box-shadow: inset 0 0 0 1px var(--border);
-    transition:
-      transform var(--dur-panel) var(--ease),
-      box-shadow var(--dur-panel) var(--ease);
+    transition: box-shadow var(--dur) var(--ease);
   }
 
   .tile:hover .cover,
   .tile:focus-visible .cover {
-    transform: translateY(-0.3rem);
-    box-shadow: var(--shadow-lift);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
 
   /* Marks over the cover, in the fixed art colours on the art plate: a theme's status colour would sink

@@ -181,8 +181,6 @@
 
   .primary:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--accent-hover);
-    box-shadow: 0 0.8rem 2rem -0.8rem var(--accent-ring);
-    transform: translateY(-1px);
   }
 
   /* No root value is set for --play-*: outside a game's scope each falls back to the primary colours of
@@ -196,8 +194,6 @@
 
   .play:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--play-bg-hover, var(--accent-hover));
-    box-shadow: 0 0.8rem 2rem -0.8rem var(--play-glow, var(--accent-ring));
-    transform: translateY(-1px);
   }
 
   .play:active:hover:not(:disabled, [aria-disabled='true']) {
@@ -247,7 +243,7 @@
     box-shadow: none;
   }
 
-  /* The two halves of a split button read as one control: one half lifting or pressing in alone would
+  /* The two halves of a split button read as one control: one half pressing in alone would
      step the seam between them, so a joined half stays where it is. */
   .btn:is(.join-start, .join-end):is(:hover, :active):not(:disabled, [aria-disabled='true']) {
     transform: none;

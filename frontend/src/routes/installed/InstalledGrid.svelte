@@ -114,21 +114,6 @@
   .card-media {
     position: relative;
     border-radius: var(--radius-md);
-    transition: transform var(--dur-panel) var(--ease);
-  }
-
-  .card-media::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 100%;
-    height: 0.4rem;
-  }
-
-  .card-media:hover,
-  .card-media:focus-within {
-    transform: translateY(-0.4rem);
   }
 
   .card-cover {
@@ -137,19 +122,6 @@
     width: 100%;
     border-radius: var(--radius-md);
     overflow: hidden;
-    transition: box-shadow var(--dur-panel) var(--ease);
-  }
-
-  .card-cover :global(img) {
-    transition: transform var(--dur-slow) var(--ease);
-  }
-
-  .card-media:hover .card-cover {
-    box-shadow: var(--shadow-lift);
-  }
-
-  .card-media:hover .card-cover :global(img) {
-    transform: scale(1.04);
   }
 
   .card-badge {
@@ -176,17 +148,13 @@
     bottom: 1rem;
     display: flex;
     opacity: 0;
-    transform: translateY(0.4rem) scale(0.9);
-    transition:
-      opacity var(--dur) var(--ease),
-      transform var(--dur-panel) var(--ease-spring);
+    transition: opacity var(--dur) var(--ease);
   }
 
   .card-media:hover .card-play,
   .card-play:focus-within,
   .card-play.running {
     opacity: 1;
-    transform: translateY(0) scale(1);
   }
 
   /* The bottom right, across from Play: the top left holds the update badge, which needs the cover's
@@ -197,17 +165,13 @@
     bottom: 1rem;
     display: flex;
     opacity: 0;
-    transform: translateY(0.4rem) scale(0.9);
-    transition:
-      opacity var(--dur) var(--ease),
-      transform var(--dur-panel) var(--ease-spring);
+    transition: opacity var(--dur) var(--ease);
   }
 
   .card-media:hover .card-more,
   .card-more:focus-within,
   .card-more.open {
     opacity: 1;
-    transform: translateY(0) scale(1);
   }
 
   /* A screen whose pointer cannot hover (a touch screen alone): Play and the "…" show and take a tap

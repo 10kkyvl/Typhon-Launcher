@@ -250,13 +250,10 @@
     border-radius: var(--radius-sm);
     background: var(--surface-3);
     overflow: hidden;
-    transition:
-      transform var(--dur) var(--ease),
-      opacity var(--dur) var(--ease);
+    transition: opacity var(--dur) var(--ease);
   }
 
   .thumb:hover {
-    transform: translateY(-2px);
     opacity: 0.92;
   }
 

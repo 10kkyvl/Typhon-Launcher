@@ -51,11 +51,11 @@
     background: none;
     border-radius: 50%;
     cursor: pointer;
-    transition: transform var(--dur-fast) var(--ease);
+    transition: opacity var(--dur-fast) var(--ease);
   }
 
   .person:hover {
-    transform: translateY(-1px);
+    opacity: 0.85;
   }
 
   .more {

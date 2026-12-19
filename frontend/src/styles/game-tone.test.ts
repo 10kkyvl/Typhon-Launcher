@@ -105,7 +105,6 @@ function button(tokens: Record<string, string>) {
     rest: computed(ruleBody(BUTTON, '.play').background, tokens),
     label: computed(ruleBody(BUTTON, '.play').color, tokens),
     hover: computed(ruleBody(BUTTON, `.play:hover${ENABLED}`).background, tokens),
-    glow: ruleBody(BUTTON, `.play:hover${ENABLED}`)['box-shadow'].replace(/var\([\s\S]+\)$/, (v) => computed(v, tokens)),
     // Pressed under the pointer, and pressed from the keyboard with the pointer elsewhere.
     pressed: computed(ruleBody(BUTTON, `.play:active:hover${ENABLED}`).background, tokens),
     pressedAlone: computed(ruleBody(BUTTON, ".play:active:not(:hover, :disabled, [aria-disabled='true'])").background, tokens),
@@ -139,11 +138,7 @@ describe('a launching control outside any game is the primary fill it was', () =
 
   it("the primary button's own rules are unchanged", () => {
     expect(ruleBody(BUTTON, '.primary')).toEqual({ background: 'var(--accent)', color: 'var(--accent-on, var(--accent-on-default))' });
-    expect(ruleBody(BUTTON, `.primary:hover${ENABLED}`)).toEqual({
-      background: 'var(--accent-hover)',
-      'box-shadow': '0 0.8rem 2rem -0.8rem var(--accent-ring)',
-      transform: 'translateY(-1px)',
-    });
+    expect(ruleBody(BUTTON, `.primary:hover${ENABLED}`)).toEqual({ background: 'var(--accent-hover)' });
   });
 
   for (const accentOn of [undefined, '#000000']) {
@@ -151,14 +146,13 @@ describe('a launching control outside any game is the primary fill it was', () =
       const tokens = accentOn ? { ...preset, '--accent-on': accentOn } : preset;
       const name = `${id}${accentOn ? ' with a personal accent' : ''}`;
 
-      it(`${name}: Play and Stop draw the primary fill, label, hover, glow and pressed fill`, () => {
+      it(`${name}: Play and Stop draw the primary fill, label, hover and pressed fill`, () => {
         const primary = ruleBody(BUTTON, '.primary');
         const hover = ruleBody(BUTTON, `.primary:hover${ENABLED}`);
         expect(button(tokens)).toEqual({
           rest: computed(primary.background, tokens),
           label: computed(primary.color, tokens),
           hover: computed(hover.background, tokens),
-          glow: hover['box-shadow'].replace(/var\([\s\S]+\)$/, (v) => computed(v, tokens)),
           // Pressed under the pointer the primary button shows its hover fill; pressed with the pointer
           // elsewhere (Space held on a focused button), its rest fill.
           pressed: computed(hover.background, tokens),
@@ -194,14 +188,13 @@ describe('a launching control outside any game is the primary fill it was', () =
 
 describe("a launching control inside a game's scope takes the game's colour", () => {
   for (const { id, tokens: preset } of PRESETS) {
-    it(`${id}: Play's rest, label, hover, glow and pressed fill, and the card's disc, come from the game`, () => {
+    it(`${id}: Play's rest, label, hover and pressed fill, and the card's disc, come from the game`, () => {
       const v = toneVars(gameToneOf([200, 40, 30], toneTheme(preset)));
       const tokens = { ...preset, ...v, ...ruleBody(css('./shell.css'), '.game-tone') };
       expect(button(tokens)).toEqual({
         rest: v['--game-fill'],
         label: v['--game-on-fill'],
         hover: v['--game-fill-hover'],
-        glow: `0 0.8rem 2rem -0.8rem ${v['--game-glow']}`,
         pressed: v['--game-fill-active'],
         pressedAlone: v['--game-fill-active'],
       });

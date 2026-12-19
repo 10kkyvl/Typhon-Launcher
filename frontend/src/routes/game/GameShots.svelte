@@ -41,13 +41,10 @@
     aspect-ratio: 16 / 9;
     border-radius: var(--radius-sm);
     overflow: hidden;
-    transition:
-      transform var(--dur) var(--ease),
-      opacity var(--dur) var(--ease);
+    transition: opacity var(--dur) var(--ease);
   }
 
   .shot:hover {
-    transform: translateY(-2px);
     opacity: 0.92;
   }
 

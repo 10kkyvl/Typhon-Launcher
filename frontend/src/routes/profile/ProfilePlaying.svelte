@@ -82,14 +82,6 @@
     overflow: hidden;
   }
 
-  .cover :global(img) {
-    transition: transform var(--dur-slow) var(--ease);
-  }
-
-  button.open:hover .cover :global(img) {
-    transform: scale(1.04);
-  }
-
   .text {
     display: flex;
     flex-direction: column;
@@ -118,13 +110,10 @@
     display: inline-flex;
     flex-shrink: 0;
     color: var(--text-3);
-    transition:
-      transform var(--dur) var(--ease),
-      color var(--dur) var(--ease);
+    transition: color var(--dur) var(--ease);
   }
 
   .open:hover .go {
-    transform: translateX(0.3rem);
     color: var(--text);
   }
 

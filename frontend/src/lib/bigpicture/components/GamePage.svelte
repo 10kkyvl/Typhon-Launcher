@@ -888,7 +888,7 @@
   .page-head { display: flex; align-items: center; gap: 2.2rem; margin-bottom: 2.2rem; }
   .head-tabs { display: flex; align-items: center; gap: .88rem; }
   .large-button { min-height: 6.16rem; display: inline-flex; align-items: center; justify-content: center; gap: .99rem; padding: 0 1.98rem; border: 1px solid transparent; border-radius: 1.32rem; background: var(--surface-2); color: var(--text); font-size: 1.705rem; font-weight: 700; line-height: 1.2; text-align: center; cursor: pointer; transition: transform 120ms ease, border-color 120ms ease, background 120ms ease; }
-  .large-button:hover:not(:disabled), .tab:hover, .status-option:hover, .release-card:hover:not(:disabled) { transform: translateY(-1px); }
+  .large-button:hover:not(:disabled), .tab:hover, .status-option:hover { border-color: color-mix(in srgb, var(--text) 35%, transparent); }
   .large-button.primary { background: var(--accent); color: var(--accent-on, white); }
   .large-button.secondary { border-color: var(--border); background: color-mix(in srgb, var(--surface-2) 86%, transparent); }
   .large-button.danger { background: color-mix(in srgb, var(--danger) 84%, black); color: white; }

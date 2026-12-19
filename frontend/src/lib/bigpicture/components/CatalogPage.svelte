@@ -264,7 +264,7 @@
   .compact { min-height: 5.28rem; padding: 0 1.54rem; font-size: 1.595rem; }
   .catalog-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2.64rem 1.76rem; }
   .catalog-card { display: flex; min-width: 0; flex-direction: column; gap: 1.1rem; padding: .88rem; border: 1px solid transparent; border-radius: 1.65rem; background: transparent; color: var(--text); text-align: left; cursor: pointer; transition: background 120ms ease, border-color 120ms ease, transform 120ms ease; }
-  .catalog-card:hover { border-color: var(--border); background: var(--surface-2); transform: translateY(-2px); }
+  .catalog-card:hover { border-color: var(--border); background: var(--surface-2); }
   .cover { display: block; overflow: hidden; width: 100%; border-radius: 1.32rem; background: var(--surface-3); }
   .game-copy { display: flex; min-width: 0; flex-direction: column; gap: .495rem; padding: 0 .44rem .44rem; }
   .game-copy strong, .meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
