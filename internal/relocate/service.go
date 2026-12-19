@@ -583,15 +583,29 @@ func emit(name string, data any) {
 
 // --- job lifecycle: spawn / cancel / wait -------------------------------
 
-func (s *Service) spawnJob(id string) context.Context {
+// startJob registers job and runs it in a goroutine of the service. The
+// closing check, the journal append and the WaitGroup count are one hold of
+// s.mu (I-6): a shutdown either refuses the job or waits for run to return.
+func (s *Service) startJob(job Job, run func(context.Context)) error {
 	s.mu.Lock()
-	jobCtx, cancel := context.WithCancel(s.ctx)
-	s.running[id] = cancel
-	if _, ok := s.done[id]; !ok {
-		s.done[id] = make(chan struct{})
+	ended, err := s.registerLocked(job)
+	if err != nil {
+		s.mu.Unlock()
+		return err
 	}
+	jobCtx, cancel := context.WithCancel(s.ctx)
+	s.running[job.ID] = cancel
+	if _, ok := s.done[job.ID]; !ok {
+		s.done[job.ID] = make(chan struct{})
+	}
+	s.wg.Add(1)
 	s.mu.Unlock()
-	return jobCtx
+	emitRegistered(job, ended)
+	go func() {
+		defer s.wg.Done()
+		run(jobCtx)
+	}()
+	return nil
 }
 
 func (s *Service) finishJob(id string) {
@@ -873,18 +887,13 @@ func (s *Service) MoveGame(gameID, parent string) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	if err := s.registerJob(job); err != nil {
+	if err := s.startJob(job, func(jobCtx context.Context) {
+		defer release()
+		s.runGameJob(jobCtx, job.ID, source, cleanTarget)
+	}); err != nil {
 		release()
 		return Job{}, err
 	}
-
-	jobCtx := s.spawnJob(job.ID)
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer release()
-		s.runGameJob(jobCtx, job.ID, source, cleanTarget)
-	}()
 	return job.clone(), nil
 }
 
@@ -1316,16 +1325,11 @@ func (s *Service) MoveLibrary(parent string) (Job, error) {
 		StartedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	}
-	if err := s.registerJob(job); err != nil {
+	if err := s.startJob(job, func(jobCtx context.Context) {
+		s.runLibraryJob(jobCtx, job.ID, cfg, oldRoot, root)
+	}); err != nil {
 		return Job{}, err
 	}
-
-	jobCtx := s.spawnJob(job.ID)
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		s.runLibraryJob(jobCtx, job.ID, cfg, oldRoot, root)
-	}()
 	return job.clone(), nil
 }
 
