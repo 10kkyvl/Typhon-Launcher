@@ -631,7 +631,31 @@ describe('the read of a start (the stored session checked behind the splash)', (
   const asked = (service: Awaited<ReturnType<typeof starting>>['service']) =>
     [service.kick, service.refresh, service.friends].map((call) => vi.mocked(call).mock.calls.length);
 
-  it('S5 a signed-in start has the page the moment the splash goes: one Friends(), one kick, no refresh', async () => {
+  // Go answers Friends() without an account with "social: not authenticated", an error outside the
+  // account contract that the service logs as one.
+  it('is not asked while the stored session is checked, and goes once it is confirmed', async () => {
+    const store = await starting();
+    vi.mocked(store.service.friends).mockResolvedValue(page(1, 0) as never);
+
+    await store.initSocial();
+    const checking = asked(store.service);
+    store.authState.set('authenticated');
+    await flush();
+
+    expect({ checking, confirmed: asked(store.service) }).toEqual({ checking: [0, 0, 0], confirmed: [1, 0, 1] });
+  });
+
+  it('a store started after the start ended as a guest asks Go nothing of the friends', async () => {
+    const store = await starting();
+    store.authState.set('guest');
+
+    await store.initSocial();
+    await flush();
+
+    expect(asked(store.service)).toEqual([0, 0, 0]);
+  });
+
+  it('S5 a signed-in start has the page from one Friends() once confirmed: one kick, no refresh', async () => {
     const store = await starting();
     vi.mocked(store.service.friends).mockResolvedValue(page(3, 1) as never);
 
@@ -717,20 +741,6 @@ describe('the read of a start (the stored session checked behind the splash)', (
     expect([kicksBefore, asked(store.service)[0]]).toEqual([1, 1]);
   });
 
-  it('that fails is the state only, never a toast; a failure before the sign-in settled is forgotten then', async () => {
-    const store = await starting();
-    const failure = new Error('timeout');
-    vi.mocked(store.service.friends).mockRejectedValueOnce(failure);
-
-    await store.initSocial();
-    expect(held(store)).toEqual({ friends: 0, incoming: 0, loaded: false, error: failure });
-
-    store.authState.set('authenticated');
-
-    expect(held(store)).toEqual({ friends: 0, incoming: 0, loaded: false, error: null });
-    expect(store.toast).not.toHaveBeenCalled();
-  });
-
   it('that fails once signed in is the state only, never a toast', async () => {
     const store = await starting();
     const failure = new Error('timeout');
@@ -760,24 +770,22 @@ describe('the read of a start (the stored session checked behind the splash)', (
     expect(held(store)).toEqual({ friends: 1, incoming: 0, loaded: true, error: null });
   });
 
-  it('gives way to a page Go sent while the session was checked: that page is dropped, the kick’s poll fills it', async () => {
+  it('drops a page Go sent while the session was checked; the read after the confirmation brings the page Go holds', async () => {
     const store = await starting();
     const answer = deferred<ReturnType<typeof page>>();
     vi.mocked(store.service.friends).mockReturnValueOnce(answer.promise as never);
 
-    const started = store.initSocial();
+    await store.initSocial();
     store.handler()({ data: page(5, 2) });
-    answer.resolve(page(3, 1));
-    await started;
+    const checking = held(store);
     store.authState.set('authenticated');
+    answer.resolve(page(3, 1));
     await flush();
-    const confirmed = held(store);
-    store.handler()({ data: page(5, 2) });
 
-    expect({ confirmed, kicks: asked(store.service)[0], polled: held(store) }).toEqual({
-      confirmed: { friends: 0, incoming: 0, loaded: false, error: null },
+    expect({ checking, kicks: asked(store.service)[0], confirmed: held(store) }).toEqual({
+      checking: { friends: 0, incoming: 0, loaded: false, error: null },
       kicks: 1,
-      polled: { friends: 5, incoming: 2, loaded: true, error: null },
+      confirmed: { friends: 3, incoming: 1, loaded: true, error: null },
     });
   });
 
@@ -795,45 +803,6 @@ describe('the read of a start (the stored session checked behind the splash)', (
     await started;
     expect(asked(store.service)).toEqual([1, 0, 1]);
     expect(held(store).friends).toBe(2);
-  });
-
-  it('that gave way to a page Go sent while the session was checked has the screen arriving meanwhile read once itself', async () => {
-    const store = await starting();
-    const answer = deferred<ReturnType<typeof page>>();
-    vi.mocked(store.service.friends).mockReturnValueOnce(answer.promise as never).mockResolvedValueOnce(page(4, 1) as never);
-
-    const started = store.initSocial();
-    store.handler()({ data: page(5, 2) });
-    store.authState.set('authenticated');
-    const arrival = store.readFriendsOnArrival();
-    answer.resolve(page(3, 1));
-
-    expect(await arrival).toBe(true);
-    await started;
-    await flush();
-    expect(asked(store.service)).toEqual([1, 1, 2]);
-    expect(held(store)).toEqual({ friends: 4, incoming: 1, loaded: true, error: null });
-  });
-
-  it('that gave way, the screen’s own read then failing, leaves the failure as the screen’s state, never a toast', async () => {
-    const store = await starting();
-    const failure = new Error('timeout');
-    const answer = deferred<ReturnType<typeof page>>();
-    vi.mocked(store.service.friends).mockReturnValueOnce(answer.promise as never);
-    vi.mocked(store.service.refresh).mockRejectedValueOnce(failure);
-
-    const started = store.initSocial();
-    store.handler()({ data: page(5, 2) });
-    store.authState.set('authenticated');
-    const arrival = store.readFriendsOnArrival();
-    answer.resolve(page(3, 1));
-
-    expect(await arrival).toBe(false);
-    await started;
-    await flush();
-    expect(asked(store.service)).toEqual([1, 1, 1]);
-    expect(held(store)).toEqual({ friends: 0, incoming: 0, loaded: false, error: failure });
-    expect(store.toast).not.toHaveBeenCalled();
   });
 
   it('that failed is the screen’s notice already: the screen arriving meanwhile reads nothing more', async () => {
@@ -860,6 +829,7 @@ describe('the read of a start (the stored session checked behind the splash)', (
 
     await store.initSocial();
     store.authState.set('authenticated');
+    await flush();
 
     expect(await store.readFriendsOnArrival()).toBe(true);
     expect(asked(store.service)).toEqual([1, 1, 2]);
@@ -909,6 +879,7 @@ describe('the read of a start (the stored session checked behind the splash)', (
     vi.mocked(store.service.refresh).mockResolvedValue(undefined);
 
     const started = store.initSocial();
+    store.authState.set('authenticated');
     store.authState.set('unauthenticated');
     store.authState.set('authenticated');
     const arrival = store.readFriendsOnArrival();
@@ -925,6 +896,7 @@ describe('the read of a start (the stored session checked behind the splash)', (
     vi.mocked(store.service.friends).mockReturnValueOnce(answer.promise as never);
 
     const started = store.initSocial();
+    store.authState.set('authenticated');
     store.authState.set('unauthenticated');
     store.authState.set('authenticated');
     answer.reject(new Error('timeout'));
@@ -1084,16 +1056,19 @@ describe('the account boundary: what each change of the sign-in state does to th
     return { ...social, service, authState };
   }
 
+  // Go answers Friends() without an account with "social: not authenticated", an error outside the
+  // account contract that the service logs as one.
   it.each(['unauthenticated', 'guest', 'unavailable', 'offline'] as const)(
-    'a start that ends %s clears the page the start’s read brought',
+    'a start that ends %s asks Go nothing of the friends and holds no page',
     async (to) => {
       const store = await started();
-      vi.mocked(store.service.friends).mockResolvedValueOnce(page(2, 1) as never);
+      vi.mocked(store.service.friends).mockRejectedValue(new Error('social: not authenticated'));
       await store.initSocial();
-      expect(held(store)).toEqual({ friends: 2, incoming: 1, loaded: true });
 
       store.authState.set(to);
+      await flush();
 
+      expect(vi.mocked(store.service.friends)).not.toHaveBeenCalled();
       expect(held(store)).toEqual(nothing);
     },
   );
@@ -1104,6 +1079,7 @@ describe('the account boundary: what each change of the sign-in state does to th
     vi.mocked(store.service.friends).mockReturnValueOnce(answer.promise as never);
     const starting = store.initSocial();
 
+    store.authState.set('authenticated');
     store.authState.set('unauthenticated');
     store.authState.set('authenticated');
     answer.resolve(page(2, 1));

@@ -173,9 +173,9 @@ export function readFriendsOnArrival(): Promise<boolean> {
   const start = opening;
   if (!start) return reloadFriends();
   const asked = session;
-  // A start's answer that gave way to a page Go sent while the session was checked brings no page and
-  // no error: the screen then reads once itself, so that a failure is its notice with Retry, not a
-  // spinner until Go's next good poll.
+  // A start's answer that brings no page and no error (it gave way to a page that did not land): the
+  // screen then reads once itself, so that a failure is its notice with Retry, not a spinner until Go's
+  // next good poll.
   return start.then((loaded) => {
     if (loaded || asked !== session || get(friendsLoadError) != null) return loaded;
     return reloadFriends();
@@ -183,10 +183,12 @@ export function readFriendsOnArrival(): Promise<boolean> {
 }
 
 /**
- * Reads the page Go holds while the stored session is checked, so that every reader of the store (the
- * badges, the request notification, Activity, the game page) has it as the splash goes, not at Go's
- * first poll after the kick. Its failure is the state only: at boot nobody says it. A read asked while
- * it runs (after an action) waits for one more, as with any read in flight.
+ * Reads the page Go holds once the stored session is confirmed, before the kick, so that every reader
+ * of the store (the badges, the request notification, Activity, the game page) has it one read after
+ * the splash goes, not at Go's first poll after the kick. Not asked while the session is checked: a
+ * start that ends as a guest or signed out has no friends, and Go answers it with an error outside
+ * the account contract. Its failure is the state only: at boot nobody says it. A read asked while it
+ * runs (after an action) waits for one more, as with any read in flight.
  */
 function readAtStart(): Promise<boolean> {
   const started = session;
@@ -248,12 +250,8 @@ export async function initSocial(): Promise<void> {
   if (!inWails) return;
 
   Events.On('social:friends', (event) => {
-    // Go's poll can answer after a sign-out, and its page is the account that left. One sent while
-    // the stored session is checked is newer than the start's read all the same: that answer gives
-    // way, and the poll after the kick brings the page.
-    const state = get(authState);
-    if (state === 'bootstrapping') heard += 1;
-    if (state !== 'authenticated') return;
+    // Go's poll can answer after a sign-out, and its page is the account that left.
+    if (get(authState) !== 'authenticated') return;
     heard += 1;
     received(toFriendsPage(event.data));
   });
@@ -271,13 +269,11 @@ export async function initSocial(): Promise<void> {
     if (before === state) return;
     resetFeed();
     if (before === 'bootstrapping' && state === 'authenticated') {
-      // The stored session checked at the start is confirmed: the same account, so the start's read
-      // and its page stay. A failure it had before is forgotten: the kick has Go read again. Go's
-      // kick empties the page it holds, which the start's Friends() still running would answer: the
-      // kick waits for that answer, and a session ended meanwhile sent its own.
-      if (!get(friendsLoaded)) friendsLoadError.set(null);
+      // The stored session checked at the start is confirmed: the start's read goes now. Go's kick
+      // empties the page it holds, which the start's Friends() still running would answer: the kick
+      // waits for that answer, and a session ended meanwhile sent its own.
       const confirmed = session;
-      (opening ?? Promise.resolve(false))
+      readAtStart()
         .then(() => (confirmed === session ? kick() : undefined))
         .catch((err) => report(err, msg('state.socialRefreshFriendsFailed')));
       return;
@@ -297,5 +293,6 @@ export async function initSocial(): Promise<void> {
     forget();
   });
 
-  await readAtStart();
+  // Started after the stored session was confirmed (a successor of a seamless restart).
+  if (get(authState) === 'authenticated') await readAtStart();
 }

@@ -3,7 +3,6 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Events } from '@wailsio/runtime';
 import { msg } from '../../lib/i18n';
-import { AccountError } from '../../lib/services/account';
 import type { Settings } from '../../lib/services/settings';
 import { friends, kick, refresh, type FriendsPage } from '../../lib/services/social';
 import { settings } from '../../lib/stores/settings';
@@ -14,10 +13,10 @@ import { calls, resetBindings } from '../../lib/testing/fakeBinding';
 import Friends from './Friends.svelte';
 import { NoResize, friend } from './friendsTesting';
 
-// The Friends screen as the first route of a signed-in start whose read gives way to a page Go sent
-// while the stored session was checked: that page is dropped, and the start's answer, older than it,
-// brings none. The screen then reads once itself, so a failure there is its notice with Retry, not a
-// spinner until Go's next good poll. One file, one start: the store starts once per module graph.
+// The Friends screen as the first route of a signed-in start during which Go sent a page while the
+// stored session was checked: that page is dropped, and the start's read, asked once the session is
+// confirmed, is the screen's read and brings the page Go holds then. One file, one start: the store
+// starts once per module graph.
 
 vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).wailsRuntime());
 vi.mock('../../lib/services/backend', () => ({ inWails: true }));
@@ -49,11 +48,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('Friends: the first route of a start whose read gave way', () => {
-  it('reads once itself, and its failure is the notice with Retry, not a toast', async () => {
+describe('Friends: the first route of a start that heard a page while the session was checked', () => {
+  it('shows the page the start read after the confirmation, without a read of its own', async () => {
     let answer!: (value: FriendsPage) => void;
     vi.mocked(friends).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-    vi.mocked(refresh).mockRejectedValueOnce(new AccountError('network_error'));
     const started = initSocial();
     const heard = vi.mocked(Events.On).mock.calls.find(([name]) => name === 'social:friends')?.[1] as (event: { data: unknown }) => void;
 
@@ -64,9 +62,10 @@ describe('Friends: the first route of a start whose read gave way', () => {
     answer(START);
     await started;
 
-    expect(await screen.findByRole('button', { name: msg('common.retry') })).toBeTruthy();
-    expect(screen.queryByText('Bo')).toBeNull();
-    expect([kick, refresh, friends].map((call) => vi.mocked(call).mock.calls.length)).toEqual([1, 1, 1]);
+    expect(await screen.findByText('Bo')).toBeTruthy();
+    expect(screen.queryByText('Ana')).toBeNull();
+    expect(screen.queryByRole('button', { name: msg('common.retry') })).toBeNull();
+    expect([kick, refresh, friends].map((call) => vi.mocked(call).mock.calls.length)).toEqual([1, 0, 1]);
     expect(toast).not.toHaveBeenCalled();
   });
 });
