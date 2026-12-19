@@ -17,6 +17,11 @@ export async function isWindowMaximised(): Promise<boolean> {
   return Window.IsMaximised();
 }
 
+export async function isWindowFullscreen(): Promise<boolean> {
+  if (!inWails) return false;
+  return Window.IsFullscreen();
+}
+
 /**
  * The window's least size, in CSS px. Wails grows a window that is smaller at that moment to the new
  * minimum itself (WebviewWindow.SetMinSize, every platform). A browser preview has no window to

@@ -5,6 +5,7 @@ import type { AppInfo } from '../services/system';
 const handlers = new Map<string, () => void>();
 const off = vi.fn();
 let maximised: Promise<boolean>;
+let fullscreenNow: Promise<boolean>;
 let info: Promise<AppInfo>;
 let wails = true;
 
@@ -36,6 +37,8 @@ const windowApi = {
   ToggleMaximise: vi.fn(async () => {}),
   Close: vi.fn(async () => {}),
   IsMaximised: vi.fn(() => maximised),
+  ToggleFullscreen: vi.fn(async () => {}),
+  IsFullscreen: vi.fn(() => fullscreenNow),
 };
 
 vi.mock('@wailsio/runtime', () => ({
@@ -76,6 +79,7 @@ const appInfoFor = (platform: string) => ({ platform }) as AppInfo;
 beforeEach(() => {
   vi.clearAllMocks();
   wails = true;
+  fullscreenNow = Promise.resolve(false);
   maximised = Promise.resolve(false);
   info = Promise.resolve(appInfoFor('windows'));
 });
@@ -207,6 +211,62 @@ describe('window fullscreen state', () => {
     expect(get(store.windowFullscreen)).toBe(true);
     fire(left);
     expect(get(store.windowFullscreen)).toBe(false);
+  });
+
+  // A page reloaded inside a fullscreen window gets no event for a state it already has.
+  it('reads a window that is already fullscreen when the page starts', async () => {
+    fullscreenNow = Promise.resolve(true);
+    const { store } = await load();
+    store.initWindowState();
+    await vi.waitFor(() => expect(get(store.windowFullscreen)).toBe(true));
+  });
+
+  it('does not let a late startup read override a fullscreen event', async () => {
+    let answer: (value: boolean) => void = () => {};
+    fullscreenNow = new Promise((resolve) => (answer = resolve));
+    const { store } = await load();
+    store.initWindowState();
+    fire('mac:WindowDidEnterFullScreen');
+    answer(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(get(store.windowFullscreen)).toBe(true);
+  });
+
+  // macOS queues the toggle and animates: a second press during the animation would undo the first.
+  it('sends one toggle for two presses and takes the next one after the window has turned', async () => {
+    const { store } = await load();
+    store.initWindowState();
+    await store.runWindowAction('toggleFullscreen');
+    await store.runWindowAction('toggleFullscreen');
+    expect(windowApi.ToggleFullscreen).toHaveBeenCalledTimes(1);
+
+    fire('mac:WindowDidEnterFullScreen');
+    await store.runWindowAction('toggleFullscreen');
+    expect(windowApi.ToggleFullscreen).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes a press again when the window never said it turned', async () => {
+    vi.useFakeTimers();
+    try {
+      const { store } = await load();
+      await store.runWindowAction('toggleFullscreen');
+      await vi.advanceTimersByTimeAsync(store.FULLSCREEN_TURN_MS);
+      await store.runWindowAction('toggleFullscreen');
+      expect(windowApi.ToggleFullscreen).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes a press again after a toggle that failed', async () => {
+    windowApi.ToggleFullscreen.mockRejectedValueOnce(new Error('denied'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { store } = await load();
+    await store.runWindowAction('toggleFullscreen');
+    await store.runWindowAction('toggleFullscreen');
+    expect(windowApi.ToggleFullscreen).toHaveBeenCalledTimes(2);
+    error.mockRestore();
   });
 
   it('gives the caption’s middle button to fullscreen on macOS and to maximise elsewhere', async () => {

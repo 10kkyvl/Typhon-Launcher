@@ -3,7 +3,7 @@ import { derived, writable, type Readable } from 'svelte/store';
 import { msg } from '../i18n';
 import { inWails } from '../services/backend';
 import { appInfo } from '../services/system';
-import { isWindowMaximised, windowAction, type WindowAction } from '../services/window';
+import { isWindowFullscreen, isWindowMaximised, windowAction, type WindowAction } from '../services/window';
 import { toast } from './toasts';
 
 /**
@@ -50,6 +50,19 @@ const fullscreen = writable(false);
 
 export const windowFullscreen: Readable<boolean> = { subscribe: fullscreen.subscribe };
 
+/**
+ * How long a fullscreen toggle may go unanswered before the next press is taken. macOS only queues
+ * the toggle and animates it: a second one sent meanwhile undoes the first.
+ */
+export const FULLSCREEN_TURN_MS = 1500;
+
+let turning: ReturnType<typeof setTimeout> | undefined;
+
+function turned(): void {
+  clearTimeout(turning);
+  turning = undefined;
+}
+
 export function initWindowState(): () => void {
   if (!inWails) return () => {};
   let generation = 0;
@@ -65,6 +78,12 @@ export function initWindowState(): () => void {
       })
       .catch((err: unknown) => console.error('read window maximised state', err));
   };
+  let fullscreenSaid = false;
+  const setFullscreen = (value: boolean) => {
+    fullscreenSaid = true;
+    turned();
+    fullscreen.set(value);
+  };
   const { Common, Windows, Mac } = Events.Types;
   const listen = (names: string[], handler: () => void) => names.map((name) => Events.On(name, handler));
   // Windows reports a restore on every resize step, so restore and unmaximise set the state
@@ -76,15 +95,21 @@ export function initWindowState(): () => void {
       () => set(false),
     ),
     ...listen([Common.WindowFullscreen, Windows.WindowFullscreen, Mac.WindowDidEnterFullScreen], () => {
-      fullscreen.set(true);
+      setFullscreen(true);
       refresh();
     }),
     ...listen([Common.WindowUnFullscreen, Windows.WindowUnFullscreen, Mac.WindowDidExitFullScreen], () => {
-      fullscreen.set(false);
+      setFullscreen(false);
       refresh();
     }),
   ];
   refresh();
+  // A page reloaded inside a fullscreen window gets no event for the state it is already in.
+  isWindowFullscreen()
+    .then((value) => {
+      if (!fullscreenSaid) fullscreen.set(value);
+    })
+    .catch((err: unknown) => console.error('read window fullscreen state', err));
   return () => {
     for (const off of offs) off();
   };
@@ -104,9 +129,14 @@ export async function runWindowAction(action: WindowAction): Promise<void> {
     toast(msg('ui.desktopOnly'));
     return;
   }
+  if (action === 'toggleFullscreen') {
+    if (turning !== undefined) return;
+    turning = setTimeout(turned, FULLSCREEN_TURN_MS);
+  }
   try {
     await windowAction(action);
   } catch (err) {
+    if (action === 'toggleFullscreen') turned();
     console.error(`window ${action}`, err);
     toast(msg('ui.windowActionFailed'), 'danger');
   }
