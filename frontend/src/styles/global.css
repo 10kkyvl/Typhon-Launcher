@@ -286,6 +286,10 @@ html:has(.big-picture) ::-webkit-scrollbar-thumb:hover {
 
 .media-reveal[data-ready] {
   opacity: 1;
+}
+
+/* A picture that loaded fades in; one already in memory when drawn (lib/utils/revealImage.ts) does not. */
+.media-reveal[data-ready='true'] {
   animation: media-in var(--dur) var(--ease);
 }
 
