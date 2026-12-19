@@ -999,8 +999,6 @@
                 </div>
               {:else if stage === 'install-error' && installation.status === 'failed'}
                 <p class="bp-error" role="alert">{failedInstallText(installation)}</p>
-              {:else if stage === 'install-error'}
-                <p class="muted">{stoppedInstallText(installation)}</p>
               {:else if stage === 'choose-executable'}
                 <p class="muted">{$t('bp.transfers.chooseExecutable')}</p>
               {/if}

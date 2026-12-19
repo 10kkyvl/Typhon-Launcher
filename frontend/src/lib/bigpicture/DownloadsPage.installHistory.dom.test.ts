@@ -50,6 +50,19 @@ describe('Big Picture downloads: install history', () => {
     expect(errorIn('Game stopped')).toBeNull();
   });
 
+  it.each([
+    ['cancelled', 'state.installStatusCancelled', 'downloads.done.cancelled'],
+    ['interrupted', 'state.installStatusInterrupted', 'downloads.done.interrupted'],
+  ] as const)('says a %s install once in its history card', async (status, label, sentence) => {
+    installations.set([install('stopped', status)]);
+    show();
+
+    await vi.waitFor(() => expect(card('Game stopped')).toBeDefined());
+    const text = card('Game stopped')!.textContent ?? '';
+    expect(text).toContain(msg(label));
+    expect(text).not.toContain(msg(sentence));
+  });
+
   it('says a failed install as the desktop rows do: a known code in its words, an uncoded error with the fallback', async () => {
     installations.set([
       install('coded', 'failed', 'typhon:install.installer_failed: установщик завершился с ошибкой: код 4'),

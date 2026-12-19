@@ -582,10 +582,14 @@
     }
   }
 
+  // As the desktop rows say it: a cancelled or interrupted install as stopped, only a failed one as
+  // needing attention.
   function installStatusText() {
     if (!currentInstall) return '';
     if (currentInstall.status === 'completed') return bp('bp.game.installComplete');
-    if (currentInstall.status === 'failed' || currentInstall.status === 'interrupted' || currentInstall.status === 'cancelled') return bp('bp.game.installFailed');
+    if (currentInstall.status === 'failed') return bp('bp.game.installFailed');
+    if (currentInstall.status === 'cancelled') return $t('downloads.done.cancelled');
+    if (currentInstall.status === 'interrupted') return $t('downloads.done.interrupted');
     return installStatusLabels(currentInstall.status);
   }
 
@@ -691,8 +695,8 @@
               <div class="progress-track" role="progressbar" aria-valuenow={progressPercent(currentInstall.progress)} aria-valuemin="0" aria-valuemax="100"><span style:width={`${progressPercent(currentInstall.progress)}%`}></span></div>
             {/if}
             <div class="progress-foot"><span>{currentInstall.currentFile || installStatusLabels(currentInstall.status)}</span><span>{installTotalUnknown(currentInstall) ? $t('bp.transfers.installWritten', { size: bytesSize(currentInstall.bytesDone) }) : `${progressPercent(currentInstall.progress)}%`}</span></div>
-          {:else if currentInstall.status === 'failed' || currentInstall.status === 'interrupted'}
-            <p class="install-error">{installErrorText(currentInstall.error, bp('bp.game.installFailed'))}</p>
+          {:else if currentInstall.status === 'failed'}
+            <p class="install-error" role="alert">{$t('downloads.done.failed', { error: installErrorText(currentInstall.error) })}</p>
           {/if}
           {#if currentInstall.status !== 'completed'}
             <div class="state-actions"><button class="large-button primary" data-bp-focus="game:install:continue" onclick={ondownloads}>{bp('bp.game.installContinue')}</button></div>

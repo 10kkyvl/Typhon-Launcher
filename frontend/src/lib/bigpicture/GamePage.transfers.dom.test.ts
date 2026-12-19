@@ -1,0 +1,172 @@
+// First: services/library reaches this store back through stores/cloudsaves (see Library.state.dom.test.ts).
+import { libraryGames } from '../stores/library';
+import { render, screen } from '@testing-library/svelte';
+import { get } from 'svelte/store';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { msg } from '../i18n';
+import { installErrorText } from '../install/installErrors';
+import { fetchMetadata, type Download, type TorrentInfo } from '../services/downloads';
+import type { Installation, InstallStatus } from '../services/install';
+import type { LibraryGame } from '../services/library';
+import { getMetadataView, type MetadataView } from '../services/metadata';
+import { getSettings, setupLibrary, type Settings } from '../services/settings';
+import { getCatalogGame, getReleasesForGame, prepareReleaseDownload, type CatalogGame, type ReleaseGroup } from '../services/sources';
+import { appInfo, type AppInfo } from '../services/system';
+import { downloads } from '../stores/downloads';
+import { installations } from '../stores/install';
+import { settings } from '../stores/settings';
+import { toasts } from '../stores/toasts';
+import { user } from '../testing/dom';
+import GamePage from './components/GamePage.svelte';
+
+vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
+vi.mock('../services/backend', () => ({ inWails: false }));
+vi.mock('../services/metadata', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/metadata')>()),
+  getMetadataView: vi.fn(),
+  ensureMetadataFresh: vi.fn(async () => false),
+}));
+vi.mock('../services/sources', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/sources')>()),
+  getCatalogGame: vi.fn(),
+  getReleasesForGame: vi.fn(),
+  prepareReleaseDownload: vi.fn(),
+}));
+vi.mock('../services/downloads', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/downloads')>()),
+  fetchMetadata: vi.fn(),
+  startDownloadFrom: vi.fn(),
+  discardMetadata: vi.fn(async () => {}),
+  cancelFetchMetadata: vi.fn(async () => {}),
+}));
+vi.mock('../services/settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/settings')>()),
+  setupLibrary: vi.fn(),
+}));
+vi.mock('../services/system', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/system')>()),
+  appInfo: vi.fn(),
+}));
+
+const image: TorrentInfo = {
+  infoHash: 'feed123',
+  name: 'Hades (PS2)',
+  totalBytes: 100,
+  files: [{ path: 'hades.iso', size: 100, selected: true, bytesDone: 0 }],
+};
+
+function release(platform = ''): ReleaseGroup {
+  return {
+    sourceName: 'Source',
+    release: {
+      id: 'r1', sourceId: 's1', rawTitle: 'Hades', title: 'Hades', normalizedTitle: 'hades', canonicalGameId: 'c1',
+      version: '1.0', size: 100, uploadedAt: null, uris: ['magnet:?xt=urn:btih:feed123'], platform,
+    } as ReleaseGroup['release'],
+  };
+}
+
+function download(status: Download['status']): Download {
+  return {
+    id: 'd1', name: 'Hades', type: 'torrent', source: '', infoHash: 'feed123', destination: '/downloads/hades',
+    status, progress: status === 'completed' ? 1 : 0.4, downloaded: 40, total: 100, downloadSpeed: 0, uploadSpeed: 0,
+    etaSeconds: -1, seeders: 0, peers: 0, files: [], seeding: false, stalled: false, stalledSince: null,
+    addedAt: '2026-09-08T00:00:00Z', completedAt: null, error: '', origin: { gameId: 'c1' },
+  };
+}
+
+function install(status: InstallStatus, error = ''): Installation {
+  return {
+    id: 'i1', downloadId: 'd1', gameId: '', name: 'Hades', type: 'portable', status, mode: '',
+    sourcePath: '', contentRoot: '', destination: '', installerPath: '', workingDir: '', archivePath: '',
+    progress: 0, currentFile: '', bytesDone: 0, bytesTotal: 0, executable: '', candidates: [], detectedVersion: '',
+    versionSource: '', startedAt: '2026-09-08T01:00:01Z', completedAt: null, error, engine: '', silent: false,
+  };
+}
+
+let app: HTMLDivElement;
+
+beforeEach(async () => {
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+    return [{ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10, x: 0, y: 0, toJSON: () => ({}) }] as unknown as DOMRectList;
+  });
+  app = document.createElement('div');
+  document.body.append(app);
+  libraryGames.set([]);
+  settings.set({ ...(await getSettings()), libraryPath: '/library', downloadsPath: '/downloads' });
+  vi.mocked(getCatalogGame).mockResolvedValue({ id: 'c1', title: 'Hades' } as CatalogGame);
+  vi.mocked(getMetadataView).mockResolvedValue({
+    game: { id: 'c1', title: 'Hades' } as CatalogGame, cover: '', hero: '', heroIsPoster: false, screenshots: [],
+    resolved: true, stale: false, provider: 'igdb', match: 'idle', storeLinks: {},
+  } as MetadataView);
+  vi.mocked(getReleasesForGame).mockResolvedValue([release()]);
+  vi.mocked(prepareReleaseDownload).mockResolvedValue({ uri: 'magnet:?xt=urn:btih:feed123', name: 'Hades', releaseId: 'r1', sourceId: 's1', gameId: 'c1' });
+  vi.mocked(fetchMetadata).mockResolvedValue(image);
+  vi.mocked(appInfo).mockResolvedValue({ version: '2.0.0', platform: 'darwin', arch: 'arm64', devMock: true, portable: false, dataDir: '/data' } satisfies AppInfo);
+});
+
+afterEach(() => {
+  app.remove();
+  settings.set(null);
+  downloads.set([]);
+  installations.set([]);
+  libraryGames.set([]);
+  toasts.set([]);
+  vi.mocked(getCatalogGame).mockReset();
+  vi.mocked(getMetadataView).mockReset();
+  vi.mocked(getReleasesForGame).mockReset();
+  vi.mocked(prepareReleaseDownload).mockReset();
+  vi.mocked(fetchMetadata).mockReset();
+  vi.mocked(setupLibrary).mockReset();
+  vi.restoreAllMocks();
+});
+
+function renderPage(props: Partial<{ id: string; ondownloads: () => void; onlaunch: (id: string) => Promise<boolean>; requestText: () => Promise<string | null> }> = {}) {
+  return render(GamePage, {
+    target: app,
+    props: { id: 'c1', onback: vi.fn(), ondownloads: vi.fn(), onlaunch: vi.fn(async () => true), requestText: vi.fn(async () => null), ...props },
+  });
+}
+
+const installCard = () => document.querySelector<HTMLElement>('.install-card');
+
+async function releaseCard() {
+  await user().click(await screen.findByRole('tab', { name: new RegExp(msg('bp.game.tabReleases')) }));
+  return vi.waitFor(() => {
+    const found = document.querySelector<HTMLButtonElement>('[data-bp-focus="game:release:r1"]');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+}
+
+describe('Big Picture game page: the install card', () => {
+  it.each([
+    ['cancelled', 'downloads.done.cancelled'],
+    ['interrupted', 'downloads.done.interrupted'],
+  ] as const)('says a %s install as stopped, as the desktop does, without an error box', async (status, words) => {
+    downloads.set([download('completed')]);
+    installations.set([install(status)]);
+    renderPage();
+
+    const card = await vi.waitFor(() => {
+      expect(installCard()).not.toBeNull();
+      return installCard()!;
+    });
+    expect(card.textContent).toContain(msg(words));
+    expect(card.textContent).not.toContain(msg('bp.game.installFailed'));
+    expect(card.querySelector('[role="alert"], .install-error')).toBeNull();
+  });
+
+  it('says a failed install with its reason in the error box, worded as the desktop rows', async () => {
+    const error = 'typhon:install.installer_failed: exit 4';
+    downloads.set([download('completed')]);
+    installations.set([install('failed', error)]);
+    renderPage();
+
+    const box = await vi.waitFor(() => {
+      const found = installCard()?.querySelector('[role="alert"]');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    expect(box.textContent?.trim()).toBe(msg('downloads.done.failed', { error: installErrorText(error) }));
+  });
+});
