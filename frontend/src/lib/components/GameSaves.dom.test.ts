@@ -2,11 +2,11 @@ import { screen, waitFor, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
-import { cloudSyncNow, type CloudGameStatus, type CloudStatus } from '../services/cloudsaves';
+import { cloudSyncNow, loadCloudStatus, type CloudGameStatus, type CloudStatus } from '../services/cloudsaves';
 import { locateSaves, type LibraryGame, type SavesResult } from '../services/library';
 import { createBackup, deleteBackup, listBackups, type Snapshot } from '../services/savebackup';
 import { openFolder, selectFolder, type Settings } from '../services/settings';
-import { closeCloudConflict, cloudConflictTarget, cloudStatus } from '../stores/cloudsaves';
+import { closeCloudConflict, cloudConflictTarget, cloudStatus, fetchCloudStatus } from '../stores/cloudsaves';
 import { libraryGames, runningGames } from '../stores/library';
 import { saveBackupsEnabled } from '../stores/savebackup';
 import { settings } from '../stores/settings';
@@ -36,6 +36,7 @@ vi.mock('../services/settings', async (importOriginal) => ({
 vi.mock('../services/cloudsaves', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/cloudsaves')>()),
   cloudSyncNow: vi.fn(),
+  loadCloudStatus: vi.fn(),
 }));
 
 const found = (path = 'C:/Users/me/Saved Games/Hades'): SavesResult => ({
@@ -94,6 +95,7 @@ afterEach(() => {
   vi.mocked(openFolder).mockReset();
   vi.mocked(selectFolder).mockReset();
   vi.mocked(cloudSyncNow).mockReset();
+  vi.mocked(loadCloudStatus).mockReset();
   document.body.replaceChildren();
 });
 
@@ -187,6 +189,19 @@ describe('GameSaves: the cloud copy', () => {
     await user.click(within(cloudSection()).getByRole('button', { name: msg('cloudsaves.resolve') }));
 
     expect(get(cloudConflictTarget)).toEqual({ gameId: 'g1', title: 'Hades' });
+  });
+
+  it('offers to turn sync on for a game the status read lists as left alone, before any pass event', async () => {
+    cloudOn();
+    vi.mocked(loadCloudStatus).mockResolvedValue(statusWith(cloudGame({ state: 'skipped', code: 'cloud.steam_off' })));
+    await fetchCloudStatus();
+    renderDom(GameSaves, { gameId: 'g1' });
+
+    expect(within(cloudSection()).getByText(msg('cloudsaves.stateSkipped'))).toBeTruthy();
+    expect(within(cloudSection()).getByText(msg('cloud.steam_off'))).toBeTruthy();
+    expect(within(cloudSection()).getByRole('button', { name: msg('cloudsaves.turnOnSync') })).toBeTruthy();
+    expect(within(cloudSection()).queryByRole('button', { name: msg('cloudsaves.syncNow') })).toBeNull();
+    expect(within(cloudSection()).queryByRole('button', { name: msg('cloudsaves.pull') })).toBeNull();
   });
 });
 

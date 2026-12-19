@@ -344,6 +344,9 @@ func (s *Service) SessionStopped(gameID string) {
 // a conflict stays (a pass records it after writing it to the state, so the
 // details agree); any other session entry of such a game (failed, skipped,
 // synced before the record changed) yields to the record the gate reads.
+// A game the passes leave alone by its record and no pass has reached yet
+// is listed as the pass would skip it, so its page offers to turn sync on
+// from the start.
 func (s *Service) Status() Status {
 	cfg := s.config()
 	st := Status{Enabled: cfg.CloudSaves, Games: []GameStatus{}}
@@ -356,7 +359,7 @@ func (s *Service) Status() Status {
 	}
 	var recorded map[string]GameStatus
 	if cfg.CloudSaves && st.SignedIn {
-		recorded = s.recordedConflicts(token)
+		recorded = s.recordedStatuses(token)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -369,7 +372,7 @@ func (s *Service) Status() Status {
 		st.Error = s.global
 	}
 	for _, g := range s.statuses {
-		if rec, ok := recorded[g.GameID]; ok && g.State != StateConflict {
+		if rec, ok := recorded[g.GameID]; ok && rec.State == StateConflict && g.State != StateConflict {
 			g = rec
 		}
 		st.Games = append(st.Games, g)
@@ -391,13 +394,15 @@ func (s *Service) Status() Status {
 	return st
 }
 
-// recordedConflicts lists, by library id, the recorded conflicts the launch
+// recordedStatuses lists, by library id, the recorded conflicts the launch
 // gate holds games on, with the gate's rules: the stored credential's
 // account first, then the confirmed one when it differs; a record of the
 // first that leaves the game alone ends the look; a game without a valid
-// catalog id or sharing it with another library entry is never held. An
-// unreadable state lists nothing here; the pass reports it.
-func (s *Service) recordedConflicts(token string) map[string]GameStatus {
+// catalog id or sharing it with another library entry is never held. A game
+// a pass would reach and leave alone by that record is listed skipped with
+// the pass's reason. An unreadable state lists nothing here; the pass
+// reports it.
+func (s *Service) recordedStatuses(token string) map[string]GameStatus {
 	stored := s.storedAccount(token)
 	if stored == "" {
 		return nil
@@ -420,7 +425,10 @@ func (s *Service) recordedConflicts(token string) map[string]GameStatus {
 		}
 		for _, record := range records {
 			gs := record[key]
-			if leftAlone(g, gs) {
+			if reason := skipReason(g, gs); reason != nil {
+				if record != nil && eligible(g) {
+					out[g.ID] = GameStatus{GameID: g.ID, State: StateSkipped, Code: uierr.Code(reason), Message: reason.Error(), At: s.now(), SyncedAt: gs.SyncedAt}
+				}
 				break
 			}
 			if gs.Conflict != nil {

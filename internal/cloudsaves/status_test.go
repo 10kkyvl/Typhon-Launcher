@@ -3,6 +3,7 @@ package cloudsaves
 import (
 	"errors"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -267,5 +268,142 @@ func TestStatusDoesNotListAConflictOfADuplicatedGame(t *testing.T) {
 		if g := h.status(id); g.State != StateSkipped || g.Code != codeDuplicate || g.Conflict != nil {
 			t.Fatalf("status of %s after a pass = %+v, want skipped %s", id, g, codeDuplicate)
 		}
+	}
+}
+
+// A game the passes leave alone shows why on its page before any pass has
+// reached it, as the pass would record it, without asking the cloud; once
+// the pass reaches it the game keeps one entry.
+func TestStatusListsAGameLeftAloneBeforeAnyPass(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		arm  func(h *harness)
+		code string
+	}{
+		{"steam game never synced", func(h *harness) {
+			h.markExternal(gameLocal, library.ProviderSteam)
+		}, wantSteamOff},
+		{"steam game never synced, restarted", func(h *harness) {
+			h.markExternal(gameLocal, library.ProviderSteam)
+			h.restart()
+		}, wantSteamOff},
+		{"cloud copy deleted, restarted", func(h *harness) {
+			writeTree(h.t, h.saves(), baseFiles)
+			h.pass()
+			if err := h.svc.DeleteRemote(gameLocal); err != nil {
+				h.t.Fatalf("DeleteRemote: %v", err)
+			}
+			h.restart()
+		}, codeExcluded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.open()
+			tc.arm(h)
+			h.drain()
+			calls := h.client.calls()
+
+			got := gamesFor(h.svc.Status(), gameLocal)
+
+			if len(got) != 1 || got[0].State != StateSkipped || got[0].Code != tc.code || got[0].Message == "" {
+				t.Fatalf("status games for %s = %+v, want one skipped %s with a message", gameLocal, got, tc.code)
+			}
+			if n := h.client.calls() - calls; n != 0 {
+				t.Fatalf("%d cloud requests for the status, want none", n)
+			}
+			if evs := eventsFor(h.drain(), gameLocal); len(evs) != 0 {
+				t.Fatalf("events = %+v: reading the status announces nothing", evs)
+			}
+
+			h.pass()
+			got = gamesFor(h.svc.Status(), gameLocal)
+			if len(got) != 1 || got[0].State != StateSkipped || got[0].Code != tc.code {
+				t.Fatalf("status games after a pass = %+v, want one skipped %s", got, tc.code)
+			}
+		})
+	}
+}
+
+// Only a game a pass would leave alone is listed ahead of the pass.
+func TestStatusListsNoOtherGameBeforeAnyPass(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		arm  func(h *harness)
+	}{
+		{"steam game synced before", func(h *harness) {
+			writeTree(h.t, h.saves(), baseFiles)
+			h.pass()
+			h.markExternal(gameLocal, library.ProviderSteam)
+			h.restart()
+		}},
+		{"steam game the player turned on", func(h *harness) {
+			h.markExternal(gameLocal, library.ProviderSteam)
+			st := syncState{DeviceID: "device", Games: map[string]gameState{gameCloud: {SteamOptIn: true}}}
+			if err := h.svc.store.save(ownerID, st); err != nil {
+				h.t.Fatalf("write the state: %v", err)
+			}
+			h.restart()
+		}},
+		{"game not from steam", func(*harness) {}},
+		{"steam game uninstalled", func(h *harness) {
+			h.markExternal(gameLocal, library.ProviderSteam)
+			h.markGame(gameLocal, true, false)
+		}},
+		{"steam game sharing its catalog id", func(h *harness) {
+			h.markExternal(gameLocal, library.ProviderSteam)
+			h.addGame("local-2", gameCloud)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			tc.arm(h)
+
+			if got := gamesFor(h.svc.Status(), gameLocal); len(got) != 0 {
+				t.Fatalf("status games for %s = %+v, want none before a pass", gameLocal, got)
+			}
+		})
+	}
+}
+
+// What a pass recorded for the game this session stays over what its record
+// says now.
+func TestPassEntryStaysOverAGameLeftAloneByItsRecord(t *testing.T) {
+	h := newHarness(t)
+	h.lib.mu.Lock()
+	h.lib.results[gameLocal] = library.SavesResult{Unreadable: 1}
+	h.lib.mu.Unlock()
+	h.pass()
+	h.markExternal(gameLocal, library.ProviderSteam)
+
+	got := gamesFor(h.svc.Status(), gameLocal)
+
+	if len(got) != 1 || got[0].State != StateFailed || got[0].Code != codeSavesUnread {
+		t.Fatalf("status games for %s = %+v, want the pass's one failed %s", gameLocal, got, codeSavesUnread)
+	}
+}
+
+func TestStatusListsNoGameLeftAloneWhileCloudSavesCannotRun(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		arm  func(h *harness)
+	}{
+		{"signed out", func(h *harness) { h.setToken("") }},
+		{"credential rejected", func(h *harness) { h.setStored("") }},
+		{"cloud saves off", func(h *harness) { h.setEnabled(false) }},
+		{"state unreadable", func(h *harness) {
+			if err := os.WriteFile(h.svc.store.path(ownerID), []byte("{not json"), 0o600); err != nil {
+				h.t.Fatalf("write the state: %v", err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.markExternal(gameLocal, library.ProviderSteam)
+			tc.arm(h)
+
+			if got := gamesFor(h.svc.Status(), gameLocal); len(got) != 0 {
+				t.Fatalf("status games for %s = %+v, want none", gameLocal, got)
+			}
+		})
 	}
 }
