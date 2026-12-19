@@ -13,6 +13,8 @@
   import { canPlay } from '../../lib/library/launch';
   import type { CatalogGame } from '../../lib/services/sources';
   import { gameMenu, gameMenuButton } from '../../lib/stores/gameMenu';
+  import { focusableIn } from '../../lib/layers/focus';
+  import { createRecycledList } from '../../lib/utils/recycledList.svelte';
   import { installedGames, libraryGames, runningGames } from '../../lib/stores/library';
   import { gameArt, gameInfo } from '../../lib/stores/metadata';
   import { navigate } from '../../lib/stores/router';
@@ -24,12 +26,31 @@
   import { ownersByCatalogGame } from './catalogOwners';
 
   // The games of the loaded pages, as a grid of cards or a list of rows; while the first page loads, its
-  // skeleton; with none, why. The view switch's animation is the page's.
+  // skeleton; with none, why. The view switch's animation is the page's. Only the rows near the
+  // viewport are drawn, by a pool of row elements that show other games as the page scrolls
+  // (lib/utils/recycledList.svelte.ts): the loaded pages stay in memory, the cards stay on the page.
   let { data, viewSwitched, endViewSwitch }: {
     data: CatalogPageData;
     viewSwitched: boolean;
     endViewSwitch: (event: AnimationEvent) => void;
   } = $props();
+
+  // A card whose game menu is open stays bound to its game: the menu is placed beside it until it
+  // scrolls away. The estimates (a card at its narrowest step with two lines under it, a row of the
+  // list) only size the first render, before a row was measured.
+  const menuSource = () => $gameMenu?.source;
+  const keyOf = (index: number) => data.displayedItems[index]?.id;
+  const indexOfGame = (id: string) => data.displayedItems.findIndex((game) => game.id === id);
+  const count = () => data.displayedItems.length;
+  const grid = createRecycledList({ count, keyOf, indexOf: indexOfGame, estimate: 380, memory: 'catalog-grid', hold: menuSource });
+  const list = createRecycledList({ count, keyOf, indexOf: indexOfGame, estimate: 60, columns: 1, memory: 'catalog-list', hold: menuSource });
+
+  /** Brings the game into view, mounting it first; the control focus goes to on it. */
+  export function revealGame(id: string): HTMLElement | undefined {
+    const index = indexOfGame(id);
+    const cell = ($catalogView === 'grid' ? grid : list).reveal(index);
+    return cell ? focusableIn(cell)[0] : undefined;
+  }
 
   const installedByGame = $derived(ownersByCatalogGame($installedGames, data.pages.items));
 
@@ -129,55 +150,69 @@
     />
   {/if}
 {:else if $catalogView === 'grid'}
-  <div class="grid" class:switched={viewSwitched} onanimationend={endViewSwitch} bind:this={data.results}>
-    {#each data.displayedItems as game (game.id)}
-      {@const shown = mergeCatalogDisplay(game, $gameInfo[game.id])}
-      {@const libId = libraryByGame.get(game.id)}
-      {@const isFav = libId ? Boolean(favoriteByLibraryId.get(libId)) : false}
-      {@const isInstalled = installedByGame.has(game.id)}
-      <div class="cell">
-        <GameCard
-          id={game.id}
-          libraryId={libId ?? ''}
-          title={shown.title}
-          cover={game.coverUrl || $gameArt[game.id]?.cover || ''}
-          artWidth={GRID_CARD_MAX}
-          installed={isInstalled}
-          running={$runningGames.has(installedByGame.get(game.id) ?? '')}
-          meta={catalogMeta(shown)}
-          compat={data.compatRelevant ? data.pages.compatByGame[game.id] : undefined}
-          actions={cardActions(game, shown.title, libId, isFav)}
-          footer={isInstalled ? installedStatus : undefined}
-          onplay={playableIds.has(installedByGame.get(game.id) ?? '') ? () => toggleRun(installedByGame.get(game.id) ?? '', shown.title) : undefined}
-        />
-      </div>
+  <div class="grid windowed" class:switched={viewSwitched} onanimationend={endViewSwitch} {@attach grid.attach}
+    style:height="{grid.total}px" style:--columns={grid.columns}>
+    <div class="probe" data-probe aria-hidden="true"></div>
+    {#each grid.rows as row (row.slot)}
+      <div class="row" data-slot={row.slot} style:transform="translateY({row.top}px)" style:height="{row.height}px"><div class="row-body">
+        {#each row.items as index}
+          {@const game = data.displayedItems[index]}
+          {@const shown = mergeCatalogDisplay(game, $gameInfo[game.id])}
+          {@const libId = libraryByGame.get(game.id)}
+          {@const isFav = libId ? Boolean(favoriteByLibraryId.get(libId)) : false}
+          {@const isInstalled = installedByGame.has(game.id)}
+          <div class="cell" data-index={index}>
+            <GameCard
+              id={game.id}
+              libraryId={libId ?? ''}
+              title={shown.title}
+              cover={game.coverUrl || $gameArt[game.id]?.cover || ''}
+              artWidth={GRID_CARD_MAX}
+              installed={isInstalled}
+              running={$runningGames.has(installedByGame.get(game.id) ?? '')}
+              meta={catalogMeta(shown)}
+              compat={data.compatRelevant ? data.pages.compatByGame[game.id] : undefined}
+              actions={cardActions(game, shown.title, libId, isFav)}
+              footer={isInstalled ? installedStatus : undefined}
+              onplay={playableIds.has(installedByGame.get(game.id) ?? '') ? () => toggleRun(installedByGame.get(game.id) ?? '', shown.title) : undefined}
+            />
+          </div>
+        {/each}
+      </div></div>
     {/each}
   </div>
 {:else}
-  <div class="list" class:switched={viewSwitched} onanimationend={endViewSwitch} bind:this={data.results}>
-    {#each data.displayedItems as game (game.id)}
-      {@const shown = mergeCatalogDisplay(game, $gameInfo[game.id])}
-      <div class="list-entry">
-      <button
-        class="list-row"
-        onclick={() => navigate('game', { id: game.id })}
-      >
-        <div class="list-thumb" aria-hidden="true">
-          <Artwork src={game.coverUrl || $gameArt[game.id]?.cover || ''} alt="" label={shown.title} radius="var(--radius-xs)" width={32} />
-        </div>
-        <span class="list-title">{shown.title}</span>
-        <span class="list-meta">{listMeta(shown)}</span>
-        <SaveConflictBadge gameId={libraryByGame.get(game.id) ?? ''} />
-        {#if installedByGame.has(game.id)}
-          <span class="list-meta right">{@render installedStatus()}</span>
-        {/if}
-      </button>
-      <span class="list-action" class:pinned={data.isDismissed(game)}>
-        <IconButton label={data.isDismissed(game) ? msg('games.recommendationRestore') : msg('games.recommendationNotInterested')}
-          lit={data.isDismissed(game)} busy={data.saving(game.id)} onclick={() => void data.dismiss(game, !data.isDismissed(game))}>
-          {#if data.isDismissed(game)}<Undo2 size="1.4rem" />{:else}<ThumbsDown size="1.4rem" />{/if}
-        </IconButton>
-      </span></div>
+  <div class="list windowed" class:switched={viewSwitched} onanimationend={endViewSwitch} {@attach list.attach}
+    style:height="{list.total}px">
+    {#each list.rows as row (row.slot)}
+      <div class="row" data-slot={row.slot} style:transform="translateY({row.top}px)" style:height="{row.height}px"><div class="row-body">
+        {#each row.items as index}
+          {@const game = data.displayedItems[index]}
+          {@const shown = mergeCatalogDisplay(game, $gameInfo[game.id])}
+          <div class="list-entry" class:ruled={index > 0} data-index={index}>
+            <button
+              class="list-row"
+              onclick={() => navigate('game', { id: game.id })}
+            >
+              <div class="list-thumb" aria-hidden="true">
+                <Artwork src={game.coverUrl || $gameArt[game.id]?.cover || ''} alt="" label={shown.title} radius="var(--radius-xs)" width={32} />
+              </div>
+              <span class="list-title">{shown.title}</span>
+              <span class="list-meta">{listMeta(shown)}</span>
+              <SaveConflictBadge gameId={libraryByGame.get(game.id) ?? ''} />
+              {#if installedByGame.has(game.id)}
+                <span class="list-meta right">{@render installedStatus()}</span>
+              {/if}
+            </button>
+            <span class="list-action" class:pinned={data.isDismissed(game)}>
+              <IconButton label={data.isDismissed(game) ? msg('games.recommendationRestore') : msg('games.recommendationNotInterested')}
+                lit={data.isDismissed(game)} busy={data.saving(game.id)} onclick={() => void data.dismiss(game, !data.isDismissed(game))}>
+                {#if data.isDismissed(game)}<Undo2 size="1.4rem" />{:else}<ThumbsDown size="1.4rem" />{/if}
+              </IconButton>
+            </span>
+          </div>
+        {/each}
+      </div></div>
     {/each}
   </div>
 {/if}
@@ -203,6 +238,50 @@
 
   .cell {
     min-width: 0;
+  }
+
+  /* The rows are placed by the window (recycledList.svelte.ts), each out of flow at its row's offset:
+     a row showing other games lays out itself, not the list. */
+  .windowed {
+    position: relative;
+  }
+
+  .grid.windowed {
+    display: block;
+  }
+
+  /* Sized by the window and laid out on its own: games bound into it lay out this row alone. Not
+     painted apart: a raised cover and its shadow reach past it. */
+  .row {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    contain: size layout style;
+  }
+
+  .grid .row-body {
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    column-gap: var(--space-5);
+  }
+
+  /* One column at its narrowest: the window counts the columns by it. */
+  .probe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: var(--card-min);
+    height: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* The scroll position is held still by the window; the browser's own anchoring would move it a
+     second time. */
+  .grid,
+  .list {
+    overflow-anchor: none;
   }
 
   /* The steps below change --card-step; the cover size (stores/ui.ts) scales it. */
@@ -239,7 +318,9 @@
     transition: background var(--dur) var(--ease);
   }
 
-  .list-entry + .list-entry {
+  /* By its place in the whole list, not among the mounted rows: a row keeps its height wherever the
+     window starts. */
+  .list-entry.ruled {
     border-top: 1px solid var(--border);
   }
 

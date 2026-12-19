@@ -44,6 +44,11 @@ interface Snapshot extends CatalogPagesSnapshot {
 
 export type CatalogPageData = ReturnType<typeof createCatalogPageData>;
 
+/** The results part as the page reaches it: a game brought into view, with the control focus goes to on it. */
+interface CatalogResultsView {
+  revealGame(id: string): HTMLElement | undefined;
+}
+
 /**
  * The catalog page's data: the search and the filters, the saved preferences and the profile, the
  * recommendation shelf, the games put away and their undo, the retries and the paging, with the page's
@@ -215,7 +220,7 @@ export function createCatalogPageData() {
   // A new query (search, filter, sort) is not that retry: it shows loading, not the old failure.
   let pageRetrying = $state(false);
   const pageFailed = $derived(pages.failed && pages.items.length === 0 && (!pages.loading || pageRetrying));
-  let results = $state<HTMLElement>();
+  let results = $state<CatalogResultsView>();
   let shelf = $state<{ focusAt(place: number): HTMLElement | undefined }>();
 
   // The notice's retry: it worked when the catalog came back, online.
@@ -226,6 +231,7 @@ export function createCatalogPageData() {
 
   let moreSlot = $state<HTMLElement>();
   let moreRetrying = $state(false);
+  let freshAfter: string | undefined;
   let freshFrom = 0;
 
   // "Show more" goes when its page fails and the failure takes its place: focus that was on it moves
@@ -245,14 +251,17 @@ export function createCatalogPageData() {
 
   // The notice's retry of the page that failed: on success focus goes to the first game it brought.
   async function retryNextPage(): Promise<boolean> {
+    freshAfter = displayedItems.at(-1)?.id;
     freshFrom = displayedItems.length;
     await pages.fetchPage(pages.page + 1);
     return !pages.failed;
   }
 
+  // The game after the last one shown before the retry; by its place when that one left meanwhile.
   function firstFresh(): HTMLElement | undefined {
-    const node = results?.children[freshFrom];
-    return node instanceof HTMLElement ? focusableIn(node)[0] : undefined;
+    const last = displayedItems.findIndex((game) => game.id === freshAfter);
+    const game = displayedItems[last >= 0 ? last + 1 : freshFrom];
+    return game ? results?.revealGame(game.id) : undefined;
   }
 
   function refreshPicks() {
@@ -345,9 +354,11 @@ export function createCatalogPageData() {
 
   // The game that stands where a game left the list, or the last one when it was the last.
   function gameAt(place: number): HTMLElement | undefined {
-    const node = results?.children[Math.min(place, (results?.children.length ?? 0) - 1)];
-    return node instanceof HTMLElement ? focusableIn(node)[0] : undefined;
+    const game = displayedItems[Math.min(place, displayedItems.length - 1)];
+    return game ? results?.revealGame(game.id) : undefined;
   }
+
+  const firstGame = () => gameAt(0);
 
   function onSearch() {
     clearTimeout(debounce);
@@ -508,7 +519,7 @@ export function createCatalogPageData() {
     set pageRetrying(on: boolean) { pageRetrying = on; },
     get pageFailed() { return pageFailed; },
     get results() { return results; },
-    set results(node: HTMLElement | undefined) { results = node; },
+    set results(view: CatalogResultsView | undefined) { results = view; },
     get shelf() { return shelf; },
     set shelf(node: { focusAt(place: number): HTMLElement | undefined } | undefined) { shelf = node; },
     get moreSlot() { return moreSlot; },
@@ -524,6 +535,7 @@ export function createCatalogPageData() {
     showMore,
     retryNextPage,
     firstFresh,
+    firstGame,
     refreshPicks,
     saving,
     isDismissed: putAway,

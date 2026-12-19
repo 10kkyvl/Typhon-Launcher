@@ -44,7 +44,7 @@
       saving={(item) => data.saving(item.game.id)} emptyText={msg('games.recommendationEmpty')} onrefresh={data.refreshPicks} ondismiss={(item) => void data.dismiss(item.game)} />
   {/if}
 
-  <CatalogResults {data} {viewSwitched} {endViewSwitch} />
+  <CatalogResults bind:this={data.results} {data} {viewSwitched} {endViewSwitch} />
 
   {#if data.pages.items.length > 0}
     {#if data.autoLoad}<div class="sentinel" bind:this={data.sentinel} aria-hidden="true"></div>{/if}
@@ -73,6 +73,12 @@
 
 <style>
   .sentinel { height: 1px; }
+
+  /* Under the windowed results, which hold the scroll position still themselves (CatalogResults). */
+  .sentinel,
+  .more {
+    overflow-anchor: none;
+  }
 
   .more {
     display: flex;

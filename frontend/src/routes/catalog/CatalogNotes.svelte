@@ -15,7 +15,7 @@
       title={data.pageFailed ? msg('games.catalogUnavailableTitle') : undefined}
       level={data.pageFailed ? 2 : undefined}
       bind:retrying={data.pageRetrying}
-      retry={{ label: msg('games.catalogRetry'), run: data.retryFirstPage, within: () => data.results }}
+      retry={{ label: msg('games.catalogRetry'), run: data.retryFirstPage, focus: data.firstGame }}
     >
       {#if !data.pageFailed}
         {msg('games.catalogOffline')}
