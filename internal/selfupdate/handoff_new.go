@@ -133,7 +133,7 @@ func (s *Service) CompleteHandoff(ctx context.Context, takeover func() error) er
 	if spec == nil {
 		return errors.New("selfupdate: this launcher was not started by a hand-off")
 	}
-	if err := s.waitForOldLauncher(ctx, spec.ParentPID); err != nil {
+	if err := s.waitForOldLauncher(ctx, spec.ParentPID, spec.ParentStarted); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -215,13 +215,13 @@ func (s *Service) runBeforeGateOpens(ctx context.Context) {
 // up here would quit the only window the user sees. Past parentExitTimeout
 // the wait is logged; past handoffSlowAfter after the reveal the update
 // screen is told (markSlow).
-func (s *Service) waitForOldLauncher(ctx context.Context, pid int) error {
+func (s *Service) waitForOldLauncher(ctx context.Context, pid int, started int64) error {
 	ticker := time.NewTicker(parentPollInterval)
 	defer ticker.Stop()
 	logAt := time.Now().Add(parentExitTimeout)
 	logged := false
 	for {
-		alive, err := parentAlive(pid)
+		alive, err := oldLauncherAlive(pid, started)
 		if err != nil {
 			return err
 		}

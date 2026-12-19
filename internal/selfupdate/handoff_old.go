@@ -327,6 +327,13 @@ func (s *Service) runHandoff(ctx context.Context, plan handoffPlan, phaseStart i
 		s.failHandoff(plan, j, proc, undo, staged, cause)
 	}
 
+	started, err := processStartTime(os.Getpid())
+	if err != nil {
+		fail(fmt.Errorf("selfupdate: read this launcher's start time: %w", err))
+		return
+	}
+	j.ParentStarted = started
+
 	readyPath, err := HandoffReadyPath(s.dir, plan.Nonce)
 	if err != nil {
 		fail(err)
@@ -373,7 +380,7 @@ func (s *Service) runHandoff(ctx context.Context, plan handoffPlan, phaseStart i
 	}
 
 	spec := HandoffSpec{
-		Nonce: plan.Nonce, ParentPID: os.Getpid(), PhaseStart: phaseStart, ReadyPath: readyPath,
+		Nonce: plan.Nonce, ParentPID: os.Getpid(), ParentStarted: started, PhaseStart: phaseStart, ReadyPath: readyPath,
 		ConfigDir: s.dir, Version: plan.Version, FromVersion: plan.FromVersion, Background: s.themeBackground(),
 	}
 	s.mu.Lock()

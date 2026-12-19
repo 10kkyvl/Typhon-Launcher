@@ -75,6 +75,9 @@ var ErrHandoffUnsupported = uierr.New("selfupdate.handoff_unsupported", "selfupd
 // previous version and sweep the parked one. The next launch settles it.
 var ErrHandoffPending = uierr.New("selfupdate.handoff_pending", "selfupdate: an earlier update is not settled yet")
 
+// errNoProcess is processStartTime's answer for a pid no process has.
+var errNoProcess = errors.New("selfupdate: no such process")
+
 var errHandoffBadSpec = errors.New("selfupdate: the hand-off argument is not valid")
 
 // errJournalUnparseable is a journal that was read but cannot be understood:
@@ -97,6 +100,10 @@ type HandoffSpec struct {
 	Version     string                 `json:"version"`
 	FromVersion string                 `json:"fromVersion,omitempty"`
 	Background  string                 `json:"background,omitempty"`
+	// ParentStarted is the old launcher's start time (processStartTime): with
+	// the pid it names that process and no later one that got the same pid.
+	// Zero from a launcher that did not record it; the pid alone counts then.
+	ParentStarted int64 `json:"parentStarted,omitempty"`
 }
 
 // HandoffInfo is what the update screen asks of a successor launcher. Active
@@ -124,6 +131,9 @@ type handoffJournal struct {
 	FromVersion string        `json:"fromVersion"`
 	ParentPID   int           `json:"parentPid"`
 	StartedAt   time.Time     `json:"startedAt"`
+	// ParentStarted is HandoffSpec.ParentStarted, zero in a journal written
+	// by a launcher that did not record it.
+	ParentStarted int64 `json:"parentStarted,omitempty"`
 }
 
 // Encode packs the spec for the command line.
@@ -349,6 +359,25 @@ func sweepOld(dir string) {
 	}
 }
 
+// oldLauncherAlive reports whether the old launcher of a hand-off still runs:
+// a live process has its pid and, when its start time was recorded, started
+// then. A pid is reused once its process is gone, and a stranger holding it
+// must neither hold the successor back nor keep recovery from settling.
+func oldLauncherAlive(pid int, started int64) (bool, error) {
+	alive, err := parentAlive(pid)
+	if err != nil || !alive || started == 0 {
+		return alive, err
+	}
+	at, err := processStartTime(pid)
+	if errors.Is(err, errNoProcess) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return at == started, nil
+}
+
 // targetPresent reports whether something sits at the launcher's name.
 func targetPresent(j handoffJournal) bool {
 	_, err := os.Lstat(j.Target)
@@ -412,7 +441,7 @@ func RecoverHandoff(configDir, current string) error {
 		return fmt.Errorf("selfupdate: read the hand-off journal: %w", err)
 	}
 	if j.ParentPID > 0 && j.ParentPID != os.Getpid() {
-		alive, aerr := parentAlive(j.ParentPID)
+		alive, aerr := oldLauncherAlive(j.ParentPID, j.ParentStarted)
 		if aerr != nil {
 			return fmt.Errorf("selfupdate: probe the old launcher: %w", aerr)
 		}
