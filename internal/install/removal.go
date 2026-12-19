@@ -306,6 +306,8 @@ func (s *Service) reserveRemoval(gameID, dir string, uninstaller bool) (func(), 
 		return nil, fmt.Errorf("%w: %w", errFolderShared, err)
 	case errors.Is(err, library.ErrRelocateGameRunning):
 		return nil, errGameRunning
+	case errors.Is(err, library.ErrGameUpdating):
+		return nil, fmt.Errorf("%w: %w", errGameBusy, err)
 	default:
 		return nil, err
 	}

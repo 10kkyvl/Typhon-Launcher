@@ -131,7 +131,9 @@ type fakeRegistrar struct {
 	imageErr error
 
 	running map[string]bool
-	removed []string
+	// updating holds the games an update writes: BeginRemoval refuses them as the library does.
+	updating map[string]bool
+	removed  []string
 	// libraryErr fails RemoveGame and MarkUninstalled, leaving the card as it was.
 	libraryErr error
 
@@ -245,6 +247,15 @@ func (f *fakeRegistrar) IsRunning(id string) bool {
 	return f.running[id]
 }
 
+func (f *fakeRegistrar) setUpdating(id string, updating bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.updating == nil {
+		f.updating = map[string]bool{}
+	}
+	f.updating[id] = updating
+}
+
 func (f *fakeRegistrar) setRunning(id string, running bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -306,6 +317,9 @@ func (f *fakeRegistrar) BeginRemoval(id, dir string) (func(), error) {
 	}
 	if f.running[id] {
 		return nil, library.ErrRelocateGameRunning
+	}
+	if f.updating[id] {
+		return nil, library.ErrGameUpdating
 	}
 	if dir != "" {
 		if !samePath(game.InstallDir, dir) {

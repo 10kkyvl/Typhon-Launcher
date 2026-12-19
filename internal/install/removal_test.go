@@ -235,6 +235,22 @@ func TestRemoveGameRefusesRunning(t *testing.T) {
 	}
 }
 
+// The update service is asked before the library's hold is taken: an update
+// that starts between the two is refused by the hold, with the same code.
+func TestRemoveGameRefusesAnUpdateThatStartedAfterTheBusyCheck(t *testing.T) {
+	s, _, registrar := newTestService(t)
+	dir := gameDir(t, "Updating")
+	registrar.put(library.Game{ID: "g1", InstallDir: dir, Owned: true})
+	registrar.setUpdating("g1", true)
+
+	if err := s.RemoveGame("g1", RemoveOptions{DeleteFiles: true}); !errors.Is(err, errGameBusy) {
+		t.Fatalf("remove = %v, want install.game_busy", err)
+	}
+	if missing(t, dir) {
+		t.Fatal("files deleted while an update wrote the game")
+	}
+}
+
 func TestRemoveGameRefusesBusy(t *testing.T) {
 	s, _, registrar := newTestService(t)
 	dir := gameDir(t, "Busy")
