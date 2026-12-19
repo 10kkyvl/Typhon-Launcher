@@ -7,7 +7,7 @@
   import ProgressBar from '../../components/ProgressBar.svelte';
   import { galleryShots, languageLabel, pickHero, primaryAction } from '../../game/view';
   import { genreLabel } from '../../metadata/labels';
-  import { gameDownloads, gameInstalls } from '../../game/transfers';
+  import { downloadActive, gameDownloads, gameInstalls } from '../../game/transfers';
   import { consoleGroupStart, consoleOrigin, firstWebUrl, orderReleases, sharedPlatform, splitReleases } from '../../game/releases';
   import { dlcView, hasRequirements, requirementColumns } from '../../game/extras';
   import { GAME_STATUSES, statusLabel, type GameStatus } from '../../game/status';
@@ -149,6 +149,10 @@
   const downloadRows = $derived(gameDownloads($downloads, owner));
   const currentDownload = $derived(downloadRows[0]);
   const currentInstall = $derived(gameInstalls($installations, downloadRows, localGame?.id)[0]);
+  // A release card then leads to the running transfer: a second download of the game is not offered.
+  const transferRunning = $derived(
+    Boolean((currentDownload && downloadActive(currentDownload.status)) || (currentInstall && installActive(currentInstall.status))),
+  );
   const selectedPaths = $derived((torrent?.files ?? []).filter((_, index) => selectedFiles[index]).map((file) => file.path));
   const selectedCount = $derived(selectedFiles.filter(Boolean).length);
   const selectedBytes = $derived((torrent?.files ?? []).reduce((total, file, index) => total + (selectedFiles[index] ? file.size : 0), 0));
@@ -403,8 +407,10 @@
   }
 
   async function beginDownload(releaseId: string) {
-    if (currentInstall && installActive(currentInstall.status)) return;
-    if (currentDownload && ['queued', 'metadata', 'downloading', 'paused', 'verifying'].includes(currentDownload.status)) return;
+    if (transferRunning) {
+      ondownloads();
+      return;
+    }
     pendingReleaseId = releaseId;
     dialogError = '';
     const picked = releaseGroups.find((group) => group.release.id === releaseId);
@@ -787,7 +793,7 @@
                   {#if release.edition}<span class="release-edition">{release.edition}</span>{/if}
                   <span class="release-info"><span>{formattedSize(release.size)}</span>{#if release.languages?.length}<span>{languageLabel(release.languages)}</span>{/if}<span>{relativeDate(release.uploadedAt)}</span></span>
                   <span class="release-source">{group.sourceName}{#if release.repacker} · {release.repacker}{/if}{#if group.duplicates?.length}<span> · +{group.duplicates.length}</span>{/if}</span>
-                  {#if removed}<span class="release-unavailable">{bp('bp.game.releaseRemoved')}</span>{:else}<span class="release-cta">{pendingReleaseId === release.id ? bp('bp.game.prepareRelease') : bp('bp.game.releaseDownload')}<ChevronRight size="1.98rem" /></span>{/if}
+                  {#if removed}<span class="release-unavailable">{bp('bp.game.releaseRemoved')}</span>{:else}<span class="release-cta">{pendingReleaseId === release.id ? bp('bp.game.prepareRelease') : transferRunning ? bp('bp.game.installContinue') : bp('bp.game.releaseDownload')}<ChevronRight size="1.98rem" /></span>{/if}
                 </button>
               {/each}
             </div>

@@ -170,3 +170,35 @@ describe('Big Picture game page: the install card', () => {
     expect(box.textContent?.trim()).toBe(msg('downloads.done.failed', { error: installErrorText(error) }));
   });
 });
+
+describe('Big Picture game page: a release pressed while the game downloads', () => {
+  it.each([
+    ['a download', () => downloads.set([download('downloading')])],
+    ['an install', () => { downloads.set([download('completed')]); installations.set([install('installing')]); }],
+  ] as const)('leads to the running transfer and says so on the card while %s of the game runs, instead of ignoring the press', async (_, arrange) => {
+    arrange();
+    const ondownloads = vi.fn();
+    renderPage({ ondownloads });
+
+    const card = await releaseCard();
+    expect(card.textContent).toContain(msg('bp.game.installContinue'));
+    card.focus();
+    await user().keyboard('{Enter}');
+
+    expect(ondownloads).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(prepareReleaseDownload).not.toHaveBeenCalled();
+  });
+
+  it('opens the download dialog as before when nothing of the game runs', async () => {
+    const ondownloads = vi.fn();
+    renderPage({ ondownloads });
+
+    const card = await releaseCard();
+    expect(card.textContent).toContain(msg('bp.game.releaseDownload'));
+    await user().click(card);
+
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(ondownloads).not.toHaveBeenCalled();
+  });
+});
