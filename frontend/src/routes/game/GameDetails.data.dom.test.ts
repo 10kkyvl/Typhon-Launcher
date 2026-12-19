@@ -2,7 +2,7 @@ import { cleanup, screen, within } from '@testing-library/svelte';
 import { Events } from '@wailsio/runtime';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { msg } from '../../lib/i18n';
+import { msg, type MessageKey } from '../../lib/i18n';
 import { libraryGames } from '../../lib/stores/library';
 import { findEmulatedCover, setExecutable, type LibraryGame } from '../../lib/services/library';
 import { missingImages as fetchMissingImages, selectImageFile } from '../../lib/services/emulators';
@@ -10,6 +10,7 @@ import {
   cancelDownload,
   deleteDownloadData,
   fetchMetadata,
+  removeDownload,
   startDownloadFrom,
   type Download as DownloadItem,
   type DownloadOrigin,
@@ -67,6 +68,7 @@ vi.mock('../../lib/services/downloads', async (importOriginal) => ({
   startDownloadFrom: vi.fn(),
   cancelDownload: vi.fn(),
   deleteDownloadData: vi.fn(),
+  removeDownload: vi.fn(),
   discardMetadata: vi.fn(async () => {}),
 }));
 vi.mock('../../lib/services/emulators', async (importOriginal) => ({
@@ -175,6 +177,7 @@ afterEach(() => {
   missingImagesStore.set(new Set());
   vi.mocked(cancelDownload).mockReset();
   vi.mocked(deleteDownloadData).mockReset();
+  vi.mocked(removeDownload).mockReset();
   vi.mocked(inspectDownload).mockReset();
   vi.mocked(inspectRemoval).mockReset();
   vi.mocked(removeGame).mockReset();
@@ -838,5 +841,59 @@ describe('GameDetails: a download of the game that ended without an install', ()
     await user.click(await screen.findByRole('button', { name: msg('games.primaryInstall') }));
 
     await vi.waitFor(() => expect(inspectDownload).toHaveBeenCalledWith('d1'));
+  });
+});
+
+describe('GameDetails: a confirmation about an ended download acts on the download it names', () => {
+  const item = (id: string, status: DownloadItem['status'], addedAt: string) =>
+    ({ id, name: `Hades ${id}`, status, progress: 0.4, error: '', addedAt, completedAt: null, files: [], origin: { gameId: 'c1' } }) as unknown as DownloadItem;
+  const failedA = item('a', 'failed', '2026-01-01T00:00:00Z');
+  const runningB = item('b', 'downloading', '2026-01-02T00:00:00Z');
+
+  beforeEach(() => {
+    libraryGames.set([]);
+    vi.mocked(getCatalogGame).mockResolvedValue({ id: 'c1', title: 'Hades' } as CatalogGame);
+  });
+
+  afterEach(() => downloads.set([]));
+
+  const asks = [
+    ['remove', 'games.detailRemoveDownloadLabel', 'games.detailRemoveDownloadConfirm', removeDownload],
+    ['discard', 'games.detailDiscardDownloadLabel', 'games.detailDiscardDownloadConfirm', cancelDownload],
+  ] as const;
+
+  async function ask(user: ReturnType<typeof renderDom>['user'], label: MessageKey, text: MessageKey) {
+    await user.click(await screen.findByRole('button', { name: msg('games.moreLabel') }));
+    await user.click(await screen.findByRole('menuitem', { name: msg(label) }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(msg(text, { name: 'Hades a' }))).toBeTruthy();
+    return dialog;
+  }
+
+  it.each(asks)('%s reaches the download the dialog named when a newer one finishes meanwhile', async (_, label, text, call) => {
+    downloads.set([failedA, runningB]);
+    vi.mocked(call).mockResolvedValueOnce(undefined);
+    const { user } = renderDom(GameDetails, { id: 'c1' });
+    const dialog = await ask(user, label, text);
+
+    downloads.set([failedA, { ...runningB, status: 'completed', progress: 1 } as DownloadItem]);
+    await tick();
+    await user.click(within(dialog).getByRole('button', { name: msg(label) }));
+
+    await vi.waitFor(() => expect(vi.mocked(call).mock.calls).toEqual([['a']]));
+    expect(deleteDownloadData).not.toHaveBeenCalled();
+    expect(call === removeDownload ? cancelDownload : removeDownload).not.toHaveBeenCalled();
+  });
+
+  it.each(asks)('%s closes without acting when the download it names leaves the list', async (_, label, text, call) => {
+    downloads.set([failedA, runningB]);
+    const { user } = renderDom(GameDetails, { id: 'c1' });
+    await ask(user, label, text);
+
+    downloads.set([runningB]);
+
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(call).not.toHaveBeenCalled();
+    expect(deleteDownloadData).not.toHaveBeenCalled();
   });
 });

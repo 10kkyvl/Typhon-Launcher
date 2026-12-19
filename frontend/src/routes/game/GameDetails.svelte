@@ -294,14 +294,8 @@
       openMatch('change');
     } else if (actionId === 'meta-refresh') {
       data.refreshMeta();
-    } else if (actionId === 'remove-download') {
-      if (terminalDownload) {
-        pending = { prompt: removeDownloadPrompt(terminalDownload.name), run: removeTerminalDownload };
-      }
-    } else if (actionId === 'discard-download') {
-      if (terminalDownload) {
-        pending = { prompt: discardDownloadPrompt(terminalDownload.name), run: discardTerminalDownload };
-      }
+    } else if (actionId === 'remove-download' || actionId === 'discard-download') {
+      if (terminalDownload) asking = { id: terminalDownload.id, kind: actionId === 'remove-download' ? 'remove' : 'discard' };
     } else if (actionId === 'shortcut-create') {
       data.createDesktopShortcut();
     } else if (actionId === 'shortcut-remove') {
@@ -326,7 +320,22 @@
   let releasesBox = $state<HTMLElement>();
 
   let downloadModalOpen = $state(false);
-  let pending = $state<{ prompt: ConfirmPrompt; run: () => Promise<void> } | null>(null);
+  /**
+   * The ended download a Remove or Discard asks about, by id: a newer one that ends while the dialog
+   * is open becomes the page's terminal download, and the dialog must not act on it. The dialog closes
+   * when its download leaves the list or runs again.
+   */
+  let asking = $state<{ id: string; kind: 'remove' | 'discard' } | null>(null);
+  const askingDownload = $derived(asking ? newestTerminalDownload(ownDownloads.filter((item) => item.id === asking?.id)) : undefined);
+  const askingPrompt = $derived<ConfirmPrompt | null>(
+    asking && askingDownload
+      ? asking.kind === 'remove' ? removeDownloadPrompt(askingDownload.name) : discardDownloadPrompt(askingDownload.name)
+      : null,
+  );
+
+  $effect(() => {
+    if (asking && !askingDownload) untrack(() => (asking = null));
+  });
   let downloadSource = $state('');
   let downloadOrigin = $state<DownloadOrigin | undefined>(undefined);
 
@@ -353,9 +362,9 @@
   }
 
   async function removeTerminalDownload() {
-    if (!terminalDownload) return;
+    if (!askingDownload) return;
     try {
-      await removeDownload(terminalDownload.id);
+      await removeDownload(askingDownload.id);
       leaveWithoutCard();
     } catch (err) {
       toast(installErrorText(err, msg('games.detailRemoveDownloadError')), 'danger');
@@ -366,9 +375,9 @@
   // manager.discard keeps a completed one, and DeleteData is the call that
   // removes its content.
   async function discardTerminalDownload() {
-    if (!terminalDownload) return;
-    const id = terminalDownload.id;
-    const freesDisk = cancelFreesDisk(terminalDownload.status);
+    if (!askingDownload) return;
+    const id = askingDownload.id;
+    const freesDisk = cancelFreesDisk(askingDownload.status);
     try {
       await (freesDisk ? cancelDownload(id) : deleteDownloadData(id));
       leaveWithoutCard();
@@ -536,8 +545,10 @@
     />
   {/if}
 
-  {#if pending}
-    <ConfirmModal prompt={pending.prompt} onconfirm={pending.run} onclose={() => (pending = null)} />
+  {#if asking?.kind === 'remove' && askingPrompt}
+    <ConfirmModal prompt={askingPrompt} onconfirm={removeTerminalDownload} onclose={() => (asking = null)} />
+  {:else if asking?.kind === 'discard' && askingPrompt}
+    <ConfirmModal prompt={askingPrompt} onconfirm={discardTerminalDownload} onclose={() => (asking = null)} />
   {/if}
 </Page>
 
