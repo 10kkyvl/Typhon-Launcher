@@ -201,6 +201,8 @@ const KNOWN_CODES = new Set([
   'friend_self',
   'no_request',
   'not_friends',
+  'activity_not_found',
+  'reaction_invalid',
   'internal',
   'network_error',
   'server_error',
