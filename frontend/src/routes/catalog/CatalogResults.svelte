@@ -14,7 +14,7 @@
   import type { CatalogGame } from '../../lib/services/sources';
   import { gameMenu, gameMenuButton } from '../../lib/stores/gameMenu';
   import { focusableIn } from '../../lib/layers/focus';
-  import { createRecycledList } from '../../lib/utils/recycledList.svelte';
+  import { createRecycledList, type SharedPlace } from '../../lib/utils/recycledList.svelte';
   import { installedGames, libraryGames, runningGames } from '../../lib/stores/library';
   import { gameArt, gameInfo } from '../../lib/stores/metadata';
   import { navigate } from '../../lib/stores/router';
@@ -42,8 +42,10 @@
   const keyOf = (index: number) => data.displayedItems[index]?.id;
   const indexOfGame = (id: string) => data.displayedItems.findIndex((game) => game.id === id);
   const count = () => data.displayedItems.length;
-  const grid = createRecycledList({ count, keyOf, indexOf: indexOfGame, estimate: 380, memory: 'catalog-grid', hold: menuSource });
-  const list = createRecycledList({ count, keyOf, indexOf: indexOfGame, estimate: 60, columns: 1, memory: 'catalog-list', hold: menuSource });
+  // A switch of the view keeps the game at the viewport's top there.
+  const place: SharedPlace = {};
+  const grid = createRecycledList({ count, keyOf, indexOf: indexOfGame, estimate: 380, memory: 'catalog-grid', hold: menuSource, place });
+  const list = createRecycledList({ count, keyOf, indexOf: indexOfGame, estimate: 60, columns: 1, memory: 'catalog-list', hold: menuSource, place });
 
   /** Brings the game into view, mounting it first; the control focus goes to on it. */
   export function revealGame(id: string): HTMLElement | undefined {

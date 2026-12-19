@@ -42,7 +42,13 @@ const OFFSET = 300;
 const WIDTH = 1000;
 const CARD = { width: 250, height: 400 };
 let cardWidth = CARD.width;
+let width = WIDTH;
 let taller = 0;
+// The page under the results, as tall as the controls after the list.
+const FOOT = 200;
+// Off by default: as in a browser, the scroll position never passes the end of the content laid out
+// when it is read or set, and a position cut so sends `scroll` in the next frame.
+let bounded = false;
 const rowHeight = (index: number) => 60 + (index % 3) * 10 + (index >= 100 ? taller : 0);
 
 const games = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => ({ id: `c-${from + i}`, title: `Game ${from + i}` }));
@@ -82,10 +88,10 @@ const listHeight = (list: HTMLElement) => parseFloat(list.style.height) || 0;
 function sizeOf(target: Element): { width: number; height: number } {
   if (target === scroller) return { width: WIDTH, height: VIEW };
   const list = results();
-  if (list && target === list.parentElement) return { width: WIDTH, height: OFFSET + listHeight(list) };
-  if (target === list) return { width: WIDTH, height: listHeight(list) };
+  if (list && target === list.parentElement) return { width, height: OFFSET + listHeight(list) };
+  if (target === list) return { width, height: listHeight(list) };
   if (target.matches('.probe')) return { width: cardWidth, height: 0 };
-  if (target.matches('.row-body')) return { width: WIDTH, height: rowHeightOf(target) };
+  if (target.matches('.row-body')) return { width, height: rowHeightOf(target) };
   return { width: 0, height: 0 };
 }
 
@@ -151,11 +157,21 @@ beforeEach(() => {
   scroller.className = 'content';
   scroller.style.overflowY = 'auto';
   Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => VIEW });
+  const end = () => {
+    const list = results();
+    return Math.max(0, OFFSET + (list ? listHeight(list) : 0) + FOOT - VIEW);
+  };
   Object.defineProperty(scroller, 'scrollTop', {
     configurable: true,
-    get: () => position,
+    get: () => {
+      if (bounded && position > end()) {
+        position = end();
+        requestAnimationFrame(() => scroller.dispatchEvent(new Event('scroll')));
+      }
+      return position;
+    },
     set: (value: number) => {
-      const next = Math.max(0, value);
+      const next = Math.max(0, bounded ? Math.min(end(), value) : value);
       if (next === position) return;
       position = next;
       scroller.dispatchEvent(new Event('scroll'));
@@ -164,7 +180,7 @@ beforeEach(() => {
   document.body.append(scroller);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
-    return this.matches('.grid, .list') ? WIDTH : 0;
+    return this.matches('.grid, .list') ? width : 0;
   });
 
   const box = (top: number, width: number, height: number) =>
@@ -183,7 +199,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cardWidth = CARD.width;
+  width = WIDTH;
   taller = 0;
+  bounded = false;
   vi.unstubAllGlobals();
   closeGameMenu();
   catalogView.set('grid');
@@ -743,5 +761,128 @@ describe('Catalog: the windowed list', () => {
     await scrollAndSettle(at);
 
     expect(gameAtViewTop()).toBe(left);
+  });
+});
+
+// The window's rows cover the viewport: every px of it down to the list's end lies in a row the
+// window bound and placed.
+function viewportCovered(): boolean {
+  const list = results() as HTMLElement;
+  const spans = [...list.querySelectorAll<HTMLElement>(':scope > .row')]
+    .map((row) => [OFFSET + rowTop(row), OFFSET + rowTop(row) + parseFloat(row.style.height)] as const)
+    .sort((a, b) => a[0] - b[0]);
+  const bottom = Math.min(position + VIEW, OFFSET + listHeight(list));
+  let reached = Math.max(position, OFFSET);
+  for (const [top, end] of spans) if (top <= reached) reached = Math.max(reached, end);
+  return reached >= bottom;
+}
+
+// Game n's row crosses the viewport's top.
+const atViewTop = (n: number) => {
+  const place = placeOf(entryOf(n));
+  return place !== undefined && place.top <= position && position < place.top + place.height;
+};
+
+const placeInView = (n: number) => {
+  const place = placeOf(entryOf(n));
+  return place !== undefined && inView(place.top, place.height);
+};
+
+describe('Catalog: switching the view while scrolled', () => {
+  beforeEach(() => {
+    bounded = true;
+  });
+
+  it('grid to list binds the rows across the viewport at once, around the game that was first in view', { timeout: 60_000 }, async () => {
+    await open(games(0, 700));
+    await scrollAndSettle(36_000);
+    const first = gameAtViewTopOf('.grid');
+    expect(first).toBeGreaterThan(300);
+
+    catalogView.set('list');
+    // No frame and no scroll event from the player: the view's first render.
+    await tick();
+
+    expect(results()?.matches('.list')).toBe(true);
+    expect(shownNumbers()).toContain(first);
+    expect(placeInView(first)).toBe(true);
+    expect(viewportCovered()).toBe(true);
+    for (const entry of shown()) expect(entry.dataset.index).toBe(String(numberOf(entry)));
+
+    await settle();
+    expect(placeInView(first)).toBe(true);
+    expect(viewportCovered()).toBe(true);
+  });
+
+  it('list to grid binds the rows across the viewport at once, around the game that was first in view', { timeout: 60_000 }, async () => {
+    catalogView.set('list');
+    await open(games(0, 700));
+    for (let top = 0; top <= 30_000; top += 4_000) await scrollAndSettle(top);
+    const first = gameAtViewTopOf('.list');
+    expect(first).toBeGreaterThan(300);
+
+    catalogView.set('grid');
+    await tick();
+
+    expect(results()?.matches('.grid')).toBe(true);
+    expect(shownNumbers()).toContain(first);
+    expect(placeInView(first)).toBe(true);
+    expect(viewportCovered()).toBe(true);
+    for (const cell of shown()) expect(cell.dataset.index).toBe(String(numberOf(cell)));
+
+    await settle();
+    expect(placeInView(first)).toBe(true);
+  });
+
+  it('there and back keeps the game that was first in view', { timeout: 60_000 }, async () => {
+    await open(games(0, 700));
+    await scrollAndSettle(20_150);
+    const first = gameAtViewTopOf('.grid');
+
+    catalogView.set('list');
+    await tick();
+    await settle();
+    catalogView.set('grid');
+    await tick();
+
+    expect(placeInView(first)).toBe(true);
+    expect(viewportCovered()).toBe(true);
+    await settle();
+    expect(placeInView(first)).toBe(true);
+  });
+
+  it('at the very top nothing moves', { timeout: 60_000 }, async () => {
+    await open(games(0, 700));
+
+    catalogView.set('list');
+    await tick();
+    await settle();
+
+    expect(position).toBe(0);
+    expect(shownNumbers()).toContain(0);
+    expect(viewportCovered()).toBe(true);
+  });
+
+  it.each([
+    ['the cover size', () => (cardWidth = 200)],
+    ['the width of the page', () => (width = 1260)],
+  ])('a change of %s that changes the columns while scrolled deep keeps the viewport bound and the same first game', { timeout: 60_000 }, async (_, change) => {
+    await open(games(0, 700));
+    await scrollAndSettle(36_123);
+    const first = gameAtViewTopOf('.grid');
+
+    change();
+    // The new sizes heard after the browser's layout, before its next frame: the rows bound stay.
+    for (const observer of [...FakeResizeObserver.live]) observer.deliver();
+    await tick();
+    expect(viewportCovered()).toBe(true);
+
+    await frame();
+    // Five across now, in the frame after the sizes were heard: the same game is at the viewport's top.
+    expect(shown().length % 5).toBe(0);
+    expect(atViewTop(first)).toBe(true);
+    expect(viewportCovered()).toBe(true);
+    await settle();
+    expect(atViewTop(first)).toBe(true);
   });
 });

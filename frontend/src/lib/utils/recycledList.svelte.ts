@@ -24,6 +24,17 @@ export interface RecycledListOptions {
   memory?: string;
   /** An element whose row stays bound while it is there (what an open menu was opened on). */
   hold?: () => Element | null | undefined;
+  /** Shared by lists that show the same items in turn (a grid and its list view): see `SharedPlace`. */
+  place?: SharedPlace;
+}
+
+/**
+ * Where the list that left the page stood: the item across the viewport's top, by key. The other list
+ * attached in the same update (the view switched) brings that item's row to the viewport's top
+ * before the page paints; a scroll position in px means another item in a view of other rows.
+ */
+export interface SharedPlace {
+  left?: { key: string; by: object };
 }
 
 /** A slot of the pool, and the row it shows: items `items`, `top` px down the list, `height` tall. */
@@ -155,6 +166,7 @@ export function createRecycledList(options: RecycledListOptions) {
   let slotRows: number[] = [];
 
   const layout = (): RowLayout => ({ count: options.count(), columns, heights, estimate, gap });
+  const self = {};
   const overscan = (rows: RowLayout) => Math.max(viewHeight, 1.5 * rows.estimate);
 
   let current = $state.raw<RowSlot[]>([]);
@@ -553,8 +565,39 @@ export function createRecycledList(options: RecycledListOptions) {
     });
   });
 
+  // The element is drawn with the height this list had when it last left the page (none the first
+  // time): it takes the whole list's height before anything reads the page, or the browser cuts the
+  // scroll position to the shorter page that read lays out.
+  function fit(node: HTMLElement) {
+    total = totalHeight(layout());
+    node.style.height = `${total}px`;
+  }
+
+  // The item the other list left at the viewport's top, where it stands in this one; taken once.
+  function takePlace(): number | undefined {
+    const left = options.place?.left;
+    if (!options.place || !left || left.by === self) return undefined;
+    options.place.left = undefined;
+    const index = options.indexOf(left.key);
+    return index >= 0 ? offset + itemTop(layout(), index) : undefined;
+  }
+
+  function leavePlace() {
+    const place = options.place;
+    if (!place) return;
+    const anchor = anchorAt(layout(), scrollTop - offset);
+    const key = anchor === undefined ? undefined : options.keyOf(anchor);
+    const left = key === undefined ? undefined : { key, by: self };
+    place.left = left;
+    // For the list attached in this same update, or for none.
+    if (left) queueMicrotask(() => {
+      if (place.left === left) place.left = undefined;
+    });
+  }
+
   const attach: Attachment<HTMLElement> = (node) => {
     container = node;
+    untrack(() => fit(node));
     const page = scrollParent(node);
     scroller = page;
     probe = node.querySelector<HTMLElement>(':scope > [data-probe]');
@@ -573,9 +616,15 @@ export function createRecycledList(options: RecycledListOptions) {
         columns = measured;
         heights = [];
         estimated = false;
+        untrack(() => fit(node));
       }
     }
     wantColumns = columns;
+    const target = untrack(takePlace);
+    if (target !== undefined && Math.abs(target - scrollTop) >= 0.5) {
+      page.scrollTop = target;
+      scrollTop = page.scrollTop;
+    }
     const offs = [
       on(scrolling, 'scroll', () => {
         scrollTop = page.scrollTop;
@@ -605,6 +654,7 @@ export function createRecycledList(options: RecycledListOptions) {
       boxes.clear();
       cancelAnimationFrame(frame);
       frame = 0;
+      untrack(leavePlace);
       if (options.memory) stashRoute(routeKey, options.memory, { columns, heights: [...heights], estimate, gap } satisfies Memory);
       container = undefined;
       scroller = undefined;
