@@ -598,6 +598,10 @@ func (s *Service) sweepRemovals(entries []removalEntry) {
 			slog.Error("refuse pending removal", "path", path, "error", err)
 			continue
 		}
+		if err := locationPresent(path); err != nil {
+			slog.Warn("keep pending removal, its location is not reachable", "path", path, "game", entry.GameID, "error", err)
+			continue
+		}
 		if err := os.RemoveAll(path); err != nil {
 			slog.Warn("remove pending", "path", path, "error", err)
 			continue
@@ -621,6 +625,22 @@ func (s *Service) sweepRemovals(entries []removalEntry) {
 		}
 		slog.Info("pending removal finished", "path", path, "game", entry.GameID)
 	}
+}
+
+// locationPresent says whether the folder a staged path lies in is there. A
+// staged folder that is missing reads as deleted only then: on a drive that
+// is unplugged, or a library folder that cannot be reached, the files and the
+// card wait for a start that can see them.
+func locationPresent(path string) error {
+	parent := filepath.Dir(filepath.Clean(path))
+	info, err := os.Stat(parent)
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", parent, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a folder", parent)
+	}
+	return nil
 }
 
 // sweepable says whether the sweep may act on a journaled path: only a name
