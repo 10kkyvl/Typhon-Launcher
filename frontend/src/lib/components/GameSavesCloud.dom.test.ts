@@ -21,6 +21,16 @@ function setup(state: 'conflict' | 'synced', props: { busy?: boolean; running?: 
   return handlers;
 }
 
+describe('GameSavesCloud skipped game', () => {
+  it('says why saves over the cloud limit are skipped, without an error', () => {
+    const handlers = { onsettings: vi.fn(), onsync: vi.fn(), onresolve: vi.fn(), onpull: vi.fn(), ondelete: vi.fn() };
+    renderDom(GameSavesCloud, { availability: 'on', game: { state: 'skipped', code: 'cloud.too_large', syncedAt: '' }, ...handlers });
+    expect(screen.getByText(msg('cloud.too_large'))).toBeTruthy();
+    expect(screen.getByText(msg('cloudsaves.stateSkipped'))).toBeTruthy();
+    expect(screen.queryByText(msg('cloudsaves.stateFailed'))).toBeNull();
+  });
+});
+
 describe('GameSavesCloud held actions', () => {
   it('holds Resolve and Delete remote with a reason while a cloud action runs', async () => {
     const { onresolve, ondelete } = setup('conflict', { busy: true });

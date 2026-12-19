@@ -57,6 +57,12 @@ describe('cloudRow', () => {
       want: { kind: 'account', code: 'cloud.token' },
     },
     { name: 'everything synced', status: cloud({ games: [game('g1', 'synced'), game('g2', 'skipped')] }), who: online, want: { kind: 'synced' } },
+    {
+      name: 'saves over the cloud limit are skipped, not an error',
+      status: cloud({ games: [game('g1', 'synced'), { ...game('g2', 'skipped'), code: 'cloud.too_large' }] }),
+      who: online,
+      want: { kind: 'synced' },
+    },
     { name: 'a game waits', status: cloud({ games: [game('g1', 'synced'), game('g2', 'pending')] }), who: online, want: { kind: 'pending' } },
     { name: 'the whole cloud waits', status: cloud({ pending: true }), who: online, want: { kind: 'pending' } },
     {

@@ -88,13 +88,17 @@ func decide(m mode, local string, st gameState, remote account.Save, hasRemote b
 	return action{kind: actConflict}
 }
 
+// skippable names the outcomes a pass leaves the game out with instead of
+// failing it. Saves over the cloud limit are among them: the player cannot
+// change the limit, and a failure would stay on the status for ever.
 func skippable(err error) bool {
-	for _, target := range []error{errSavesMissing, errSavesAmbig, errSavesCache, errGameRunning, errEmpty, errRemoteMissing, errExcluded, errDuplicate} {
+	for _, target := range []error{errSavesMissing, errSavesAmbig, errSavesCache, errGameRunning, errEmpty, errRemoteMissing, errExcluded, errDuplicate, errTooLarge} {
 		if errors.Is(err, target) {
 			return true
 		}
 	}
-	return false
+	var api *account.Error
+	return errors.As(err, &api) && api.Code == account.CodeSaveTooLarge
 }
 
 func fail(err error) outcome {

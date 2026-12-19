@@ -474,8 +474,13 @@ func TestArchiveOverTheLimitIsNotUploaded(t *testing.T) {
 		t.Fatalf("%d uploads of an archive over the limit", len(h.client.uploads))
 	}
 	got := h.status(gameLocal)
-	if got.State != StateFailed || got.Code != codeTooLarge {
-		t.Fatalf("status = %+v, want failed %s", got, codeTooLarge)
+	if got.State != StateSkipped || got.Code != codeTooLarge {
+		t.Fatalf("status = %+v, want skipped %s", got, codeTooLarge)
+	}
+	for _, ev := range h.drain() {
+		if ev.Status == StateFailed {
+			t.Fatalf("event %+v: saves over the limit are a skip, not a failure", ev)
+		}
 	}
 	if st := h.recorded(gameCloud); st != (gameState{}) {
 		t.Fatalf("state touched: %+v", st)
@@ -488,17 +493,18 @@ func TestArchiveOverTheLimitIsNotUploaded(t *testing.T) {
 
 func TestServerErrorCodesMapToStatusCodes(t *testing.T) {
 	cases := []struct {
-		name string
-		err  error
-		code string
+		name  string
+		err   error
+		code  string
+		state State
 	}{
-		{"quota", &account.Error{Code: account.CodeSaveQuota, Status: 413}, codeQuota},
-		{"too large", &account.Error{Code: account.CodeSaveTooLarge, Status: 413}, codeTooLarge},
-		{"invalid", &account.Error{Code: account.CodeSaveInvalid, Status: 422}, codeInvalid},
-		{"unauthenticated", &account.Error{Code: account.CodeUnauthenticated, Status: 401}, codeUnauthorized},
-		{"rate limited", &account.Error{Code: account.CodeRateLimited, Status: 429}, codeRateLimited},
-		{"network", &account.Error{Code: account.CodeNetwork}, codeNetwork},
-		{"server", &account.Error{Code: account.CodeServer, Status: 500}, codeServer},
+		{"quota", &account.Error{Code: account.CodeSaveQuota, Status: 413}, codeQuota, StateFailed},
+		{"too large", &account.Error{Code: account.CodeSaveTooLarge, Status: 413}, codeTooLarge, StateSkipped},
+		{"invalid", &account.Error{Code: account.CodeSaveInvalid, Status: 422}, codeInvalid, StateFailed},
+		{"unauthenticated", &account.Error{Code: account.CodeUnauthenticated, Status: 401}, codeUnauthorized, StateFailed},
+		{"rate limited", &account.Error{Code: account.CodeRateLimited, Status: 429}, codeRateLimited, StateFailed},
+		{"network", &account.Error{Code: account.CodeNetwork}, codeNetwork, StateFailed},
+		{"server", &account.Error{Code: account.CodeServer, Status: 500}, codeServer, StateFailed},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -509,8 +515,8 @@ func TestServerErrorCodesMapToStatusCodes(t *testing.T) {
 			h.pass()
 
 			got := h.status(gameLocal)
-			if got.State != StateFailed || got.Code != tc.code {
-				t.Fatalf("status = %+v, want failed %s", got, tc.code)
+			if got.State != tc.state || got.Code != tc.code {
+				t.Fatalf("status = %+v, want %s %s", got, tc.state, tc.code)
 			}
 			if st := h.recorded(gameCloud); st != (gameState{}) {
 				t.Fatalf("a failed upload changed the record: %+v", st)
@@ -1561,8 +1567,8 @@ func TestRefusedArchiveIsNotRebuiltUntilFilesChange(t *testing.T) {
 				t.Fatalf("archives built = %d, want %d", *builds, tt.wantBuilds)
 			}
 			got := h.status(gameLocal)
-			if got.State != StateFailed || got.Code != codeTooLarge || got.Message == "" {
-				t.Fatalf("status = %+v, want failed %s with a message", got, codeTooLarge)
+			if got.State != StateSkipped || got.Code != codeTooLarge || got.Message == "" {
+				t.Fatalf("status = %+v, want skipped %s with a message", got, codeTooLarge)
 			}
 		})
 	}
@@ -1597,8 +1603,98 @@ func TestSavesOverTheUnpackedCapAreRefusedWithoutArchiving(t *testing.T) {
 
 	out := h.svc.upload(context.Background(), r, gameCloud, tree{size: maxUnpackedBytes + 1, sig: "s"}, action{kind: actUpload})
 
-	if *builds != 0 || out.state != StateFailed || out.codeOf() != codeTooLarge {
-		t.Fatalf("builds = %d, outcome = %+v, want no build and failed %s", *builds, out, codeTooLarge)
+	if *builds != 0 || out.state != StateSkipped || out.codeOf() != codeTooLarge {
+		t.Fatalf("builds = %d, outcome = %+v, want no build and skipped %s", *builds, out, codeTooLarge)
+	}
+}
+
+// Saves over the cloud limit are left out, not broken: the player cannot fix
+// them from the launcher, so the status must not show an error for ever. The
+// refusal memo still spares the rebuild, and saves that fit again sync.
+func TestTooLargeSavesAreSkippedUntilTheyFit(t *testing.T) {
+	h := newHarness(t)
+	h.client.maxBytes = 1024
+	builds := countBuilds(h)
+	noise := make([]byte, 8192)
+	seed := uint32(1)
+	for i := range noise {
+		seed = seed*1664525 + 1013904223
+		noise[i] = byte(seed >> 24)
+	}
+	writeTree(t, h.saves(), map[string]string{"big.sav": string(noise)})
+	h.open()
+
+	h.pass()
+	h.pass()
+
+	if *builds != 1 || len(h.client.uploads) != 0 {
+		t.Fatalf("builds = %d, uploads = %d, want one build and no upload", *builds, len(h.client.uploads))
+	}
+	if got := h.status(gameLocal); got.State != StateSkipped || got.Code != codeTooLarge {
+		t.Fatalf("status = %+v, want skipped %s", got, codeTooLarge)
+	}
+	for _, ev := range h.drain() {
+		if ev.Status == StateFailed {
+			t.Fatalf("event %+v: saves over the limit are a skip, not a failure", ev)
+		}
+	}
+	if err := h.svc.SyncNow(gameLocal); uierr.Code(err) != codeTooLarge {
+		t.Fatalf("SyncNow err = %v, want %s for the player who asked", err, codeTooLarge)
+	}
+
+	if err := os.Remove(filepath.Join(h.saves(), "big.sav")); err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, h.saves(), map[string]string{"s.sav": "x"})
+	h.pass()
+
+	if len(h.client.uploads) != 1 {
+		t.Fatalf("%d uploads, want the saves that fit uploaded", len(h.client.uploads))
+	}
+	if got := h.status(gameLocal); got.State != StateSynced {
+		t.Fatalf("status = %+v, want synced", got)
+	}
+}
+
+// A cloud copy too large to take, by the listed size or by the server's own
+// answer to the download, is a skip as well.
+func TestTooLargeCloudCopyIsSkipped(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(h *harness)
+	}{
+		{"listed over the unpacked cap", func(h *harness) {
+			h.seedRemote(baseFiles, "other")
+			h.client.mu.Lock()
+			r := h.client.remote[gameCloud]
+			r.save.SizeBytes = maxUnpackedBytes + 1
+			h.client.remote[gameCloud] = r
+			h.client.mu.Unlock()
+		}},
+		{"server answers too large", func(h *harness) {
+			h.seedRemote(baseFiles, "other")
+			h.client.downloadErr = &account.Error{Code: account.CodeSaveTooLarge, Status: 413}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			tc.setup(h)
+
+			h.pass()
+
+			if got := h.status(gameLocal); got.State != StateSkipped || got.Code != codeTooLarge {
+				t.Fatalf("status = %+v, want skipped %s", got, codeTooLarge)
+			}
+			if h.backups.restoreCount() != 0 || len(readTree(t, h.saves())) != 0 {
+				t.Fatal("the local saves were touched")
+			}
+			for _, ev := range h.drain() {
+				if ev.Status == StateFailed {
+					t.Fatalf("event %+v: a cloud copy over the limit is a skip, not a failure", ev)
+				}
+			}
+		})
 	}
 }
 
