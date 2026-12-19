@@ -215,6 +215,27 @@ describe('the library move row', () => {
     await waitFor(() => expect(cancelMove).toHaveBeenCalledExactlyOnceWith('m1'));
   });
 
+  // Go runs a library move beside a move of a game kept outside the library; the game's move can be
+  // the first in the list.
+  it("shows the library's move and cancels it when a game's move runs beside it, listed first", async () => {
+    const gameMove: MoveJob = { ...JOB, id: 'g-move', scope: 'game', gameId: 'g1', title: 'Other Game', source: '/d/other', target: '/e/other', queue: null };
+    moves.set([gameMove, JOB]);
+    vi.mocked(cancelMove).mockResolvedValueOnce();
+    const { user } = renderDom(LibraryLocationRow, {});
+    screen.getByRole('progressbar', { name: msg('settings.generalLibraryMoveLabel') });
+    const line = msg('settings.generalLibraryMoveProgressQueue', { stage: stageLabel(JOB.stage), title: JOB.title, count: 2, summary: moveSummary(JOB) });
+    expect(screen.getByText(line)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: msg('settings.generalLibraryMoveCancelButton') }));
+    await waitFor(() => expect(cancelMove).toHaveBeenCalledExactlyOnceWith('m1'));
+  });
+
+  it("offers Move when only a game's move runs", () => {
+    moves.set([{ ...JOB, id: 'g-move', scope: 'game', gameId: 'g1' }]);
+    renderDom(LibraryLocationRow, {});
+    expect(screen.queryByRole('progressbar', { name: msg('settings.generalLibraryMoveLabel') })).toBeNull();
+    expect(screen.getByRole('button', { name: msg('settings.generalLibraryMoveButtonLabel') })).toBeTruthy();
+  });
+
   it('words the move line without a title or a queue', () => {
     moves.set([{ ...JOB, title: '', queue: null }]);
     renderDom(LibraryLocationRow, {});

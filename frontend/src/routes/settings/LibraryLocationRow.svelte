@@ -9,7 +9,7 @@
   import { movePercent, moveSummary, stageLabel } from '../../lib/relocate/moveText';
   import { inWails } from '../../lib/services/backend';
   import { cancelMove, moveLibrary, selectMoveTargetFolder, type MoveJob } from '../../lib/services/relocate';
-  import { activeMove } from '../../lib/stores/relocate';
+  import { activeMoves } from '../../lib/stores/relocate';
   import { settings } from '../../lib/stores/settings';
   import { toast } from '../../lib/stores/toasts';
 
@@ -17,7 +17,7 @@
   let cancelling = $state(false);
   let failure = $state('');
 
-  const job = $derived($activeMove && $activeMove.scope === 'library' ? $activeMove : null);
+  const job = $derived($activeMoves.find((move) => move.scope === 'library') ?? null);
   const libraryPath = $derived($settings?.libraryPath ?? '');
 
   // The running move in one sentence: its stage, the game being copied, the games after it, the totals.
