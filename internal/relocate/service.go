@@ -1541,9 +1541,8 @@ func (s *Service) runDownloadsItem(ctx context.Context, jobID string, rest []str
 	if err := s.dl.Repoint(ctx, oldDownloads, newDownloads); err != nil {
 		// Same reasoning as repointGame: the tree may already be at
 		// newDownloads by the time Repoint fails on its own bookkeeping, so
-		// the job stays at StageRepoint for an idempotent retry rather than
-		// being marked failed.
-		return err
+		// the job fails at StageRepoint, which the next start retries.
+		return s.failRepoint(jobID, err)
 	}
 	return s.cleanupItem(jobID, oldDownloads)
 }
@@ -1582,12 +1581,25 @@ func (s *Service) applyLibrarySettings(jobID, root string) error {
 		next.LibraryPath = root
 		return nil
 	}); err != nil {
-		// Left at StageRepoint: recoverAll retries the settings write on next
-		// startup, per the task's own note that every directory has already
-		// moved by this point.
-		return err
+		// Every directory has moved by this point: the job fails at
+		// StageRepoint, and the next start retries the settings write.
+		return s.failRepoint(jobID, err)
 	}
 	return nil
+}
+
+// failRepoint ends a library move whose downloads or settings step failed.
+// The step runs after the item's data moved, so a cancel or a shutdown that
+// stopped it does not cancel the move: the job fails at StageRepoint, which
+// the next start retries.
+func (s *Service) failRepoint(jobID string, err error) error {
+	if _, tErr := s.transition(jobID, StageFailed, func(j *Job) {
+		j.Error = err.Error()
+		j.FailedAt = StageRepoint
+	}); tErr != nil {
+		return tErr
+	}
+	return err
 }
 
 // mkdirParents creates dir and reports the levels it created itself, deepest
