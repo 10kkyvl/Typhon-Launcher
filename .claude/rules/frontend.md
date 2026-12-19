@@ -139,3 +139,9 @@ Add a line when a mistake repeats; drop one a guard now enforces.
 - A dom test of a rule that must hold after pointer and focus have left (`.open` beside `:hover` and
   `:focus-within`) first calls `user.hover(document.body)` and `blur()` and asserts both left: after
   `user.click` jsdom keeps `:hover` on the target, so the test stays green without the rule.
+- A stored picture (`/media/…`) drawn small passes `width` to `Artwork`, and a pixel read goes through `backdrop/pixels.ts::loadPictureAt`: without
+  it Go sends the original. A new width goes into Go's `variantWidths` and
+  `lib/library/artWidth.ts::ART_WIDTHS` together (`artWidth.test.ts`).
+- A window action the OS only queues (fullscreen on macOS) is sent once per turn
+  (`stores/window.ts::runWindowAction`), and its state is read at start as well as from events: a
+  second toggle undoes the first, and a reloaded page gets no event for a state it is already in.
