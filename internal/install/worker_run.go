@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"sync"
 	"time"
@@ -54,6 +55,12 @@ func runWorkerSpec(spec workerSpec) error {
 	}()
 
 	state := workerState{PID: os.Getpid(), Run: spec.Run, Phase: string(workerPhaseDiscovering)}
+	if started, err := ownStartTime(); err != nil {
+		// Without it the launcher checks the pid alone, as for an older worker.
+		slog.Warn("worker start time unknown", "error", err)
+	} else {
+		state.Started = started
+	}
 	if err := writeWorkerState(spec.StatePath, state); err != nil {
 		return err
 	}

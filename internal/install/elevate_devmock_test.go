@@ -75,7 +75,7 @@ func TestDevmockProcTerminateKillsTheProcess(t *testing.T) {
 }
 
 func TestWorkerProcessAliveOwnPidIsAlive(t *testing.T) {
-	alive, err := workerProcessAlive(os.Getpid())
+	alive, err := workerProcessAlive(os.Getpid(), 0)
 	if err != nil {
 		t.Fatalf("workerProcessAlive: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestWorkerProcessAliveReapedChildIsDead(t *testing.T) {
 			t.Fatalf("run: %v", err)
 		}
 	}
-	alive, err := workerProcessAlive(cmd.Process.Pid)
+	alive, err := workerProcessAlive(cmd.Process.Pid, 0)
 	if err != nil {
 		t.Fatalf("workerProcessAlive: %v", err)
 	}

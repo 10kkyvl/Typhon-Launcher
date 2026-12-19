@@ -205,7 +205,7 @@ func terminateGroup(job windows.Handle, cmd *exec.Cmd, path string) {
 
 const stillActive = 259
 
-// workerProcessAlive отвечает на вопрос "жив ли этот PID" для восстановления
+// workerProcessAlive отвечает на вопрос "жив ли этот воркер" для восстановления
 // после перезапуска лаунчера (ServiceStartup) и для отказа Retry поверх
 // живого воркера: os.FindProcess на Windows всегда успешен вне зависимости
 // от того, жив ли процесс, поэтому единственный надёжный способ —
@@ -213,7 +213,12 @@ const stillActive = 259
 // специально рассчитан на то, чтобы процесс без прав администратора мог
 // опросить процесс с более высоким уровнем целостности (воркер элевирован),
 // в отличие от PROCESS_QUERY_INFORMATION.
-func workerProcessAlive(pid int) (bool, error) {
+//
+// started is the creation time the worker recorded for itself. Windows hands
+// the pid of an exited process to the next one, so a live process under that
+// pid with another creation time is a stranger and the worker is gone. Zero is
+// a state written before the worker recorded it: only the pid can be checked.
+func workerProcessAlive(pid int, started int64) (bool, error) {
 	if pid <= 0 {
 		return false, nil
 	}
@@ -234,7 +239,32 @@ func workerProcessAlive(pid int) (bool, error) {
 	if err := windows.GetExitCodeProcess(handle, &code); err != nil {
 		return false, fmt.Errorf("worker process %d exit code: %w", pid, err)
 	}
-	return code == stillActive, nil
+	if code != stillActive || started == 0 {
+		return code == stillActive, nil
+	}
+	created, err := processCreation(handle)
+	if err != nil {
+		return false, fmt.Errorf("worker process %d start time: %w", pid, err)
+	}
+	if created != started {
+		slog.Info("worker pid now belongs to another process", "pid", pid, "recorded", started, "found", created)
+		return false, nil
+	}
+	return true, nil
+}
+
+// ownStartTime is the creation time of this process, which the worker records
+// next to its pid.
+func ownStartTime() (int64, error) {
+	return processCreation(windows.CurrentProcess())
+}
+
+func processCreation(handle windows.Handle) (int64, error) {
+	var creation, exit, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(handle, &creation, &exit, &kernel, &user); err != nil {
+		return 0, fmt.Errorf("get process times: %w", err)
+	}
+	return creation.Nanoseconds(), nil
 }
 
 func closeGroup(job windows.Handle, path string) {

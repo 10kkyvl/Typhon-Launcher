@@ -533,7 +533,7 @@ func (s *Service) workerLiveness(id string) workerLiveness {
 	if state.Done {
 		return workerDone
 	}
-	alive, err := workerProcessAlive(state.PID)
+	alive, err := workerProcessAlive(state.PID, state.Started)
 	if err != nil {
 		slog.Error("check worker process", "id", id, "pid", state.PID, "error", err)
 		return workerUnknown
@@ -625,7 +625,7 @@ func (s *Service) watchResumedInstall(ctx context.Context, id, statePath string)
 				s.interruptResumed(id)
 				return
 			}
-			alive, err := workerProcessAlive(state.PID)
+			alive, err := workerProcessAlive(state.PID, state.Started)
 			if err != nil {
 				slog.Error("check worker process while resuming install", "id", id, "pid", state.PID, "error", err)
 				s.interruptResumed(id)
