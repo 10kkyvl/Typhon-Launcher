@@ -1,11 +1,13 @@
 package history
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -31,6 +33,10 @@ type Service struct {
 	path    string
 	records []Record
 	status  Status
+	// loadErr is set when the file could not be read again before the gate
+	// opened; memory keeps the constructor's copy and nothing is saved over
+	// the file until the next start.
+	loadErr error
 }
 
 func NewService() (*Service, error) {
@@ -50,7 +56,7 @@ func NewServiceAt(path string) (*Service, error) {
 		return nil, errors.New("history path unavailable")
 	}
 	s := &Service{path: path}
-	records, err := s.load()
+	records, err := load(path)
 	if err != nil {
 		return nil, err
 	}
@@ -58,9 +64,42 @@ func NewServiceAt(path string) (*Service, error) {
 	return s, nil
 }
 
-func (s *Service) load() ([]Record, error) {
+// ReloadBeforeGateOpens reads the history again in a successor of a seamless
+// update whose old launcher has exited, before the held-back starts run: the
+// old launcher records the jobs that end in its last moments, and a save from
+// what the constructor read would drop them. A missing file is an empty
+// history. A file that cannot be read leaves the constructor's copy in
+// memory, the service degraded and every later save refused until the next
+// start: the file stays the only copy of the player's history.
+//
+//wails:ignore
+func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
+	s.mu.Lock()
+	path := s.path
+	s.mu.Unlock()
+	records, err := load(path)
+	if err != nil {
+		status := Status{Degraded: true, Message: err.Error()}
+		s.mu.Lock()
+		s.loadErr = err
+		s.status = status
+		s.mu.Unlock()
+		slog.Error("history: read the history again after the hand-over", "path", path, "error", err)
+		emit(eventDegraded, status)
+		return fmt.Errorf("history: read the history again after the hand-over: %w", err)
+	}
+	s.mu.Lock()
+	s.loadErr = nil
+	s.records = trimRecords(records, time.Now())
+	snapshot := append([]Record(nil), s.records...)
+	s.mu.Unlock()
+	emit(eventUpdated, snapshot)
+	return nil
+}
+
+func load(path string) ([]Record, error) {
 	var records []Record
-	err := storage.Load(s.path, historyVersion, nil, &records)
+	err := storage.Load(path, historyVersion, nil, &records)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -71,6 +110,9 @@ func (s *Service) load() ([]Record, error) {
 }
 
 func (s *Service) persistLocked() error {
+	if s.loadErr != nil {
+		return fmt.Errorf("history: the file could not be read, not saving over it: %w", s.loadErr)
+	}
 	return storage.Save(s.path, historyVersion, s.records)
 }
 
