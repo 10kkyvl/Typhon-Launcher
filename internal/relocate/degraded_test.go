@@ -3,6 +3,7 @@ package relocate
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -95,5 +96,47 @@ func TestTransitionRollsBackOnPersistFailure(t *testing.T) {
 	}
 	if s.status.Degraded {
 		t.Fatalf("status = %+v, want cleared after a successful persist", s.status)
+	}
+}
+
+// Two journal writes that fail at once each raise move:degraded. The payload
+// of each is the status its own failure set, read under s.mu: one read after
+// the unlock races the other's write of the status. Run under -race; a plain
+// go test does not see it.
+func TestDegradedStatusOfConcurrentFailedWritesIsReadUnderTheLock(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		write func(s *Service, id string) error
+	}{
+		{"transition", func(s *Service, id string) error {
+			_, err := s.transition(id, StageCopy, nil)
+			return err
+		}},
+		{"removeJob", func(s *Service, id string) error { return s.removeJob(id) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for range 20 {
+				dir := t.TempDir()
+				s, err := NewServiceAt(dir, nil, nil, nil, nil, nil)
+				if err != nil {
+					t.Fatalf("new service: %v", err)
+				}
+				s.jobs = []Job{
+					{ID: "a", Scope: ScopeGame, Stage: StagePrepare, Source: "s1", Target: "t1"},
+					{ID: "b", Scope: ScopeGame, Stage: StagePrepare, Source: "s2", Target: "t2"},
+				}
+				blockJournalDir(t, s, dir)
+
+				var wg sync.WaitGroup
+				for _, id := range []string{"a", "b"} {
+					wg.Go(func() {
+						if err := tc.write(s, id); err == nil {
+							t.Errorf("%s: a failed journal write returned no error", id)
+						}
+					})
+				}
+				wg.Wait()
+			}
+		})
 	}
 }

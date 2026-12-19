@@ -481,9 +481,10 @@ func (s *Service) removeJob(id string) error {
 	if err := s.persistJournalLocked(); err != nil {
 		s.jobs = previous
 		s.status = degradedBy(err)
+		status := s.status
 		s.mu.Unlock()
 		slog.Error("persist moves journal after cleanup", "job", id, "error", err)
-		emit(eventDegraded, s.status)
+		emit(eventDegraded, status)
 		return fmt.Errorf("persist moves journal after cleanup: %w", err)
 	}
 	s.status = DegradedStatus{}
@@ -529,8 +530,9 @@ func (s *Service) guardedTransition(id string, stage Stage, guard func() error, 
 	if err := s.persistJournalLocked(); err != nil {
 		*job = previous
 		s.status = degradedBy(err)
+		status := s.status
 		s.mu.Unlock()
-		emit(eventDegraded, s.status)
+		emit(eventDegraded, status)
 		return Job{}, fmt.Errorf("persist move transition: %w", err)
 	}
 	s.status = DegradedStatus{}
