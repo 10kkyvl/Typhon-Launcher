@@ -1072,9 +1072,14 @@ func main() {
 	selfupdateService.SetHandoffBlocker(func() bool {
 		return installService.WorkRunning() || relocateService.WorkRunning() || updateService.WorkRunning()
 	})
-	// Before any held-back service of a successor starts: one of them could
-	// otherwise save the library as it was read while the old launcher ran.
-	selfupdateService.SetBeforeGateOpens(libraryService.ReloadBeforeGateOpens)
+	// Before any held-back service of a successor starts: the library, the play
+	// log and the history were read while the old launcher still wrote them,
+	// and a save from that copy would drop its last writes.
+	selfupdateService.SetBeforeGateOpens(
+		libraryService.ReloadBeforeGateOpens,
+		playlogService.ReloadBeforeGateOpens,
+		historyService.ReloadBeforeGateOpens,
+	)
 	selfupdateService.SetSuccessorQuit(wails.Quit)
 	if handoffMode {
 		// The native window appears inside wails.Run, so it is prepared from the
