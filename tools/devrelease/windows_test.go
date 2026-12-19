@@ -287,6 +287,7 @@ func TestRunOnAWindowsHostNeedsTheWindowsMode(t *testing.T) {
 }
 
 func TestMacOSModeWritesNoPowerShellFile(t *testing.T) {
+	skipWithoutDevmockMode(t)
 	state := t.TempDir()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)

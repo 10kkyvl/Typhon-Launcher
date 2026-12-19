@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +45,8 @@ func TestStateKeyIsKeptBetweenRuns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat key file: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm&0o077 != 0 {
+	// Windows reports no owner-only bits: the file's protection there is the profile folder's ACL.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm&0o077 != 0 {
 		t.Fatalf("key file mode = %v, want it readable by the owner only", perm)
 	}
 }
@@ -70,6 +72,7 @@ func TestStateKeyRefusesAnUnreadableKeyAndKeepsIt(t *testing.T) {
 }
 
 func TestRunWritesAnEnvFileThatPointsAtTheLiveSource(t *testing.T) {
+	skipWithoutDevmockMode(t)
 	state := t.TempDir()
 	artifact := writeFakeArtifact(t)
 
@@ -155,4 +158,13 @@ func parseEnvFile(t *testing.T, data []byte) map[string]string {
 		}
 	}
 	return env
+}
+
+// The devmock launcher this mode serves does not compile on Windows, and run
+// refuses the mode there.
+func skipWithoutDevmockMode(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the devmock mode is refused on Windows")
+	}
 }

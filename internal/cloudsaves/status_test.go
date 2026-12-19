@@ -27,9 +27,21 @@ func wantListedConflict(t *testing.T, st Status, want *Conflict) {
 	if len(got) != 1 || got[0].State != StateConflict || got[0].Conflict == nil {
 		t.Fatalf("status games for %s = %+v, want one conflict with its details", gameLocal, got)
 	}
-	if *got[0].Conflict != *want {
+	if !sameListedConflict(*got[0].Conflict, *want) {
 		t.Fatalf("listed conflict = %+v, want the recorded %+v", *got[0].Conflict, *want)
 	}
+}
+
+// sameListedConflict compares the times as instants: a time read from a file and
+// the same time read back from the state file differ in their location, which
+// == on the struct would count (it did on a Windows runner in UTC).
+func sameListedConflict(a, b Conflict) bool {
+	if !a.LocalUpdatedAt.Equal(b.LocalUpdatedAt) || !a.RemoteUpdatedAt.Equal(b.RemoteUpdatedAt) {
+		return false
+	}
+	a.LocalUpdatedAt, b.LocalUpdatedAt = time.Time{}, time.Time{}
+	a.RemoteUpdatedAt, b.RemoteUpdatedAt = time.Time{}, time.Time{}
+	return a == b
 }
 
 // A conflict recorded in an earlier session is what the launch hook blocks
