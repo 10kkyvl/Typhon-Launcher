@@ -108,4 +108,6 @@ export const bigpictureTransfers: Record<BigpictureTransfersKey, Message> = {
   'bp.transfers.confirm': 'Confirm',
   'bp.transfers.cancel': 'Cancel',
   'bp.transfers.close': 'Close',
+  'bp.transfers.enterInstallerPath': 'Enter the installer path',
+  'bp.transfers.enterGameExecutablePath': 'Enter the game executable path',
 };

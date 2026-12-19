@@ -105,6 +105,8 @@ export const bigpictureTransfers = {
   'bp.transfers.confirm': 'Подтвердить',
   'bp.transfers.cancel': 'Отмена',
   'bp.transfers.close': 'Закрыть',
+  'bp.transfers.enterInstallerPath': 'Указать путь к установщику',
+  'bp.transfers.enterGameExecutablePath': 'Указать путь к файлу игры',
 } as const;
 
 export type BigpictureTransfersKey = keyof typeof bigpictureTransfers;
