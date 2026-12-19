@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { ArrowLeft, Check, ChevronRight, Gamepad2, RefreshCw, Search, Users } from '@lucide/svelte';
   import Avatar from '../../components/Avatar.svelte';
   import { publicFrame } from '../../profile/frameSources';
@@ -79,6 +79,7 @@ import { friendsPage as sharedFriendsPage, needsSocialConsent } from '../../stor
   const profileRequests = createRequestGate();
   const gameRequests = createRequestGate();
   const availability = $derived(socialAvailability($authState));
+  const accountId = $derived($currentUser?.id ?? '');
   const needsConsent = $derived($needsSocialConsent || consentBusy);
   const sortedFriends = $derived(sortFriends(friendsPage.friends));
   const currentPresence = $derived($presenceStatus);
@@ -156,11 +157,19 @@ import { friendsPage as sharedFriendsPage, needsSocialConsent } from '../../stor
     }
   }
 
+  // Reads on entry and when the account or the right to read changes, nothing else: the pages Go
+  // sends arrive through the shared store below. The read runs untracked, as it reads the shared page
+  // and the account object, and either changing would start another read that overwrites a newer page.
   $effect(() => {
     const mode = availability;
-    const owner = $currentUser?.id ?? '';
+    const owner = accountId;
     const consent = $needsSocialConsent;
     const enabling = consentBusy;
+    untrack(() => apply(mode, owner, consent, enabling));
+    return () => friendRequests.invalidate();
+  });
+
+  function apply(mode: typeof availability, owner: string, consent: boolean, enabling: boolean) {
     if (owner !== previousOwner) {
       previousOwner = owner;
       actionRevision += 1;
@@ -201,8 +210,7 @@ import { friendsPage as sharedFriendsPage, needsSocialConsent } from '../../stor
       return;
     }
     void loadFriends(owner);
-    return () => friendRequests.invalidate();
-  });
+  }
 
   $effect(() => {
     const owner = $currentUser?.id ?? '';
