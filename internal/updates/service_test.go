@@ -317,6 +317,12 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
+// useLibrary puts lib in front of the harness's library, for a probe of what
+// the service asks it.
+func (h *harness) useLibrary(lib librarySource) {
+	h.service.library = lib
+}
+
 func (h *harness) plan(t *testing.T) UpdatePlan {
 	t.Helper()
 	if err := h.service.check(h.library.games[0]); err != nil {

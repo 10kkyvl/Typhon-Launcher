@@ -620,8 +620,9 @@ func (s *Service) GetUpdates() []Update {
 	return list
 }
 
-// WorkRunning reports whether a game update or a repair writes a game's files
-// now: a repair, a torrent-reuse update (its download writes into the
+// WorkRunning reports whether a game update, a repair or a rollback writes a
+// game's files now: a repair, a rollback (it swaps the game's folder with the
+// previous version), a torrent-reuse update (its download writes into the
 // installation), or another job of StartUpdate past its download (unpacking,
 // applying a patch, backing up, swapping, cleaning up). The self-update asks
 // it before it quits the launcher, whose shutdown cancels the job and puts the
@@ -633,6 +634,11 @@ func (s *Service) GetUpdates() []Update {
 func (s *Service) WorkRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, active := range s.rollbackActive {
+		if active {
+			return true
+		}
+	}
 	for gameID, j := range s.jobs {
 		if j.kind == jobRepair || j.kind == jobInPlaceUpdate {
 			return true

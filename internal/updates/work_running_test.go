@@ -211,3 +211,51 @@ func TestAFileCheckIsNotWork(t *testing.T) {
 		t.Fatal("WorkRunning() = true for a file check")
 	}
 }
+
+// workAtRollbackHold asks WorkRunning when the rollback asks the library for
+// its hold, after the update's own hold: the rollback is under way and about
+// to rename the game's folder.
+type workAtRollbackHold struct {
+	*fakeLibrary
+	service *Service
+	asked   int
+	running bool
+}
+
+func (w *workAtRollbackHold) BeginUpdate(id string) (func(), error) {
+	w.asked++
+	if w.asked == 2 {
+		w.running = w.service.WorkRunning()
+	}
+	return w.fakeLibrary.BeginUpdate(id)
+}
+
+// A rollback renames the game's folder away and the previous version into
+// its place; the self-update must not quit the launcher in between.
+func TestWorkRunningWhileARollbackRuns(t *testing.T) {
+	h := newHarness(t)
+	probe := &workAtRollbackHold{fakeLibrary: h.library, service: h.service}
+	h.useLibrary(probe)
+	h.plan(t)
+	if err := h.service.StartUpdate("local-1"); err != nil {
+		t.Fatal(err)
+	}
+	h.waitState(t, StateIdle)
+	if h.service.WorkRunning() {
+		t.Fatal("WorkRunning() = true before the rollback started")
+	}
+
+	if err := h.service.Rollback(t.Context(), "local-1"); err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+
+	if probe.asked != 2 {
+		t.Fatalf("library asked for %d hold(s), want the update's and the rollback's", probe.asked)
+	}
+	if !probe.running {
+		t.Fatal("WorkRunning() = false while a rollback swaps the game's folder")
+	}
+	if h.service.WorkRunning() {
+		t.Fatal("WorkRunning() = true after the rollback finished")
+	}
+}
