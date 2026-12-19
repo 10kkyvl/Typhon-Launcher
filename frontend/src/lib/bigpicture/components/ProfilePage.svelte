@@ -14,6 +14,7 @@
   import { authState, currentUser, saveProfile } from '../../stores/user';
   import { t } from '../../i18n';
   import { playtime } from '../../utils/format';
+  import { statusLabel } from '../../game/status';
 
   let { onback, ongame, onaccount, requestText }: {
     onback: () => void;
@@ -153,7 +154,7 @@
             <button class="game-card bp-card" data-bp-focus={`profile-game-${encodeURIComponent(game.id)}`} onclick={() => ongame(game.id)} aria-label={`${game.title} · ${playtime(game.playtimeSeconds)}`}>
               <span class="cover"><Artwork src={game.cover} alt="" label={game.title} ratio="3 / 4" radius="inherit" /></span>
               <span class="game-name">{game.title}</span>
-              <span class="game-meta">{#if game.playtimeSeconds > 0}{playtime(game.playtimeSeconds)}{:else}{game.status || $t('bp.profile.localLabel')}{/if}</span>
+              <span class="game-meta">{#if game.playtimeSeconds > 0}{playtime(game.playtimeSeconds)}{:else}{game.status ? statusLabel(game.status) : $t('bp.profile.localLabel')}{/if}</span>
             </button>
           {/each}
         </div>

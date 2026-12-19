@@ -778,7 +778,7 @@
                 {@const removed = release.availability === 'removed'}
                 {#if index === consoleStart}<h3 class="release-group">{bp('bp.game.consoleHeading')}</h3>{/if}
                 <button class="release-card" class:unavailable={removed} disabled={removed || Boolean(pendingReleaseId === release.id)} data-bp-focus={`game:release:${encodeURIComponent(release.id)}`} onclick={() => void beginDownload(release.id)}>
-                  <span class="release-heading"><strong>{release.version || release.rawTitle}</strong>{#if release.platform}<span class="console-chip">{platformBadge(release.platform)}</span>{/if}{#if release.new}<span class="new-badge">New</span>{/if}</span>
+                  <span class="release-heading"><strong>{release.version || release.rawTitle}</strong>{#if release.platform}<span class="console-chip">{platformBadge(release.platform)}</span>{/if}{#if release.new}<span class="new-badge">{$t('release.new')}</span>{/if}</span>
                   <span class="release-name">{release.rawTitle}</span>
                   {#if release.edition}<span class="release-edition">{release.edition}</span>{/if}
                   <span class="release-info"><span>{formattedSize(release.size)}</span>{#if release.languages?.length}<span>{languageLabel(release.languages)}</span>{/if}<span>{relativeDate(release.uploadedAt)}</span></span>
@@ -844,7 +844,7 @@
           {#if shot}
             <div class="screenshot-viewer">
               <button class="large-button secondary screenshot-nav" aria-label={bp('bp.game.screenshotPrevious')} data-bp-focus="game:dialog:screenshot-previous" onclick={() => screenshotIndex = (screenshotIndex + displayShots.length - 1) % displayShots.length}><ChevronLeft size="2.75rem" /></button>
-              <figure><img src={shot.url || shot.path} alt={`${title} screenshot`} /><figcaption>{bp('bp.game.screenshotCounter', { current: screenshotIndex + 1, total: displayShots.length })}</figcaption></figure>
+              <figure><img src={shot.url || shot.path} alt="" /><figcaption>{bp('bp.game.screenshotCounter', { current: screenshotIndex + 1, total: displayShots.length })}</figcaption></figure>
               <button class="large-button secondary screenshot-nav" aria-label={bp('bp.game.screenshotNext')} data-bp-focus="game:dialog:screenshot-next" onclick={() => screenshotIndex = (screenshotIndex + 1) % displayShots.length}><ChevronRight size="2.75rem" /></button>
             </div>
             <p class="viewer-hint">{bp('bp.game.screenshotNavigationHint')}</p>
