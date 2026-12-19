@@ -152,6 +152,7 @@ export const REASONS: Record<string, MessageKey> = {
   'download.data_left': 'errInstall.downloadDataLeft',
   'download.cleanup_unknown': 'errInstall.downloadCleanupUnknown',
   'download.cleanup_in_use': 'errInstall.downloadCleanupInUse',
+  'download.folder_taken': 'errInstall.downloadFolderTaken',
   'download.cleanup_unsafe': 'errInstall.downloadCleanupUnsafe',
   'download.deleting': 'errInstall.downloadDeleting',
   'install.partial_refused': 'errInstall.installPartialRefused',
