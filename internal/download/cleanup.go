@@ -202,8 +202,14 @@ func (m *Manager) coveredLocked(path string) bool {
 // count a record whose folder is unknown: that one would bar its whole
 // destination, the downloads folder itself, and its data is never deleted.
 func (m *Manager) folderTakenLocked(path, except string) bool {
+	return m.folderOwnedLocked(path, func(d *Download) bool { return d.ID == except })
+}
+
+// folderOwnedLocked is folderTakenLocked over every record but those skip
+// lets write next to the caller.
+func (m *Manager) folderOwnedLocked(path string, skip func(*Download) bool) bool {
 	for _, d := range m.items {
-		if d.ID == except || d.Destination == "" {
+		if skip(d) || d.Destination == "" {
 			continue
 		}
 		var areas []string
@@ -234,6 +240,38 @@ func (m *Manager) folderTaken(path string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.folderTakenLocked(path, "")
+}
+
+// folderTakenForTaskLocked is folderTakenLocked for a task of origin: an
+// update may write over the folder of its own game's earlier download
+// (replacedByUpdateLocked), which a repack's next version keeps the torrent
+// name of.
+func (m *Manager) folderTakenForTaskLocked(path string, origin Origin) bool {
+	return m.folderOwnedLocked(path, func(d *Download) bool { return m.replacedByUpdateLocked(d, origin) })
+}
+
+func (m *Manager) folderTakenForTask(path string, origin Origin) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.folderTakenForTaskLocked(path, origin)
+}
+
+// replacedByUpdateLocked tells a download an update of origin may write over:
+// a finished one nothing writes or seeds from, of the same game. The game is
+// the same by the library card both updates were for, or by the catalog game
+// and the distribution an update shares with the release it replaces (I-8);
+// another game, another distribution or a record without them keeps its
+// folder.
+func (m *Manager) replacedByUpdateLocked(d *Download, origin Origin) bool {
+	if origin.Purpose != PurposeUpdate || d.Status != StatusCompleted || d.Seeding || m.engines[d.ID] != nil || m.jobs[d.ID] != nil {
+		return false
+	}
+	earlier := d.Origin
+	if origin.LibraryID != "" && earlier.LibraryID == origin.LibraryID {
+		return true
+	}
+	return origin.GameID != "" && origin.SourceID != "" && origin.DistributionID != "" &&
+		earlier.GameID == origin.GameID && earlier.SourceID == origin.SourceID && earlier.DistributionID == origin.DistributionID
 }
 
 // claimedLocked reports whether a leftover removal is under way in or around

@@ -75,6 +75,105 @@ func TestAddTaskRefusesTheFolderOfAnotherDownload(t *testing.T) {
 	m.wg.Wait()
 }
 
+// gameRelease is the origin of the release a game was installed from: the
+// catalog game and the distribution an update of it shares (I-8).
+var gameRelease = Origin{ReleaseID: "r1", SourceID: "src", DistributionID: "main", GameID: "canon-1"}
+
+// updateOf is the origin internal/updates gives the download of an update of
+// the library card local-1 to release r2 of the same distribution.
+func updateOf(game Origin) Origin {
+	return Origin{ReleaseID: "r2", SourceID: game.SourceID, DistributionID: game.DistributionID, GameID: game.GameID,
+		Purpose: PurposeUpdate, UpdatePlanID: "plan-1", LibraryID: "local-1"}
+}
+
+// earlierDownload lists a download of the game in dest/Game, as the record of
+// the release the game was installed from stays listed.
+func earlierDownload(t *testing.T, m *Manager, dest string, status Status, origin Origin, seeding bool) {
+	t.Helper()
+	m.addTestItem("earlier", status)
+	setItem(m, "earlier", func(d *Download) {
+		d.Destination = dest
+		d.root = "Game"
+		d.Origin = origin
+		d.Seeding = seeding
+	})
+	saveList(t, m)
+}
+
+// A full-release update of a game downloads into the downloads folder. A
+// repack keeps its torrent name across versions, so the update's folder is the
+// one the game's own earlier download, finished and listed, already has: that
+// record is done with its files and must not stop the game's update.
+func TestUpdateTaskWritesOverTheFinishedDownloadOfTheSameGame(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		earlier Origin
+	}{
+		{"the release the game was installed from", gameRelease},
+		{"the game's earlier update", updateOf(gameRelease)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			update, _ := buildTorrent(t, "Game", []tFile{{"a.bin", 30000}})
+			m := managerWithClient(t, 2)
+			dest := t.TempDir()
+			earlierDownload(t, m, dest, StatusCompleted, tc.earlier, false)
+
+			task, err := m.AddTask(context.Background(), AddRequest{InfoHash: cachedHash(t, m, update), Destination: dest, Origin: updateOf(gameRelease)})
+
+			if err != nil {
+				t.Fatalf("update task into the folder of the game's finished download = %v (code %q), want it accepted", err, uierr.Code(err))
+			}
+			if task.Destination != dest || len(m.List()) != 2 {
+				t.Fatalf("update task = %+v, downloads %d; want it listed next to the earlier one", task, len(m.List()))
+			}
+			m.wg.Wait()
+		})
+	}
+}
+
+// The update's exception covers only that case: another game's download, a
+// download of the same game still writing or seeding its files, and a task
+// that is not an update keep the folder to its download.
+func TestTaskStillRefusesTheFolderOfAnotherDownload(t *testing.T) {
+	otherGame := gameRelease
+	otherGame.GameID = "canon-2"
+	otherDistribution := gameRelease
+	otherDistribution.DistributionID = "other"
+	install := updateOf(gameRelease)
+	install.Purpose = PurposeRelease
+	for _, tc := range []struct {
+		name    string
+		status  Status
+		earlier Origin
+		seeding bool
+		task    Origin
+	}{
+		{"another game", StatusCompleted, otherGame, false, updateOf(gameRelease)},
+		{"another distribution of the game", StatusCompleted, otherDistribution, false, updateOf(gameRelease)},
+		{"a download with no origin", StatusCompleted, Origin{}, false, updateOf(gameRelease)},
+		{"the game's download still paused", StatusPaused, gameRelease, false, updateOf(gameRelease)},
+		{"the game's download still seeding", StatusCompleted, gameRelease, true, updateOf(gameRelease)},
+		{"a task that is no update", StatusCompleted, gameRelease, false, install},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			second, _ := buildTorrent(t, "Game", []tFile{{"a.bin", 30000}})
+			m := managerWithClient(t, 2)
+			dest := t.TempDir()
+			earlierDownload(t, m, dest, tc.status, tc.earlier, tc.seeding)
+
+			_, err := m.AddTask(context.Background(), AddRequest{InfoHash: cachedHash(t, m, second), Destination: dest, Origin: tc.task})
+
+			if !errors.Is(err, errFolderTaken) || uierr.Code(err) != "download.folder_taken" {
+				t.Fatalf("task = %v (code %q), want errFolderTaken with download.folder_taken", err, uierr.Code(err))
+			}
+			if got := len(m.List()); got != 1 {
+				t.Fatalf("downloads = %d, want only the earlier one", got)
+			}
+			m.wg.Wait()
+		})
+	}
+}
+
 // A repair or an in-place update writes into a game's folder on purpose, also
 // when that folder is the one the game was downloaded into.
 func TestInPlaceTaskStillWritesIntoAFolderADownloadOwns(t *testing.T) {

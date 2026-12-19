@@ -81,10 +81,10 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 
 	// An in-place or flat task writes into a game's folder on purpose (an
 	// update or a repair); only a download with a folder of its own may not
-	// share it with another one.
+	// share it with another one, but for its own game's earlier download.
 	ownFolder := !req.InPlace && !req.Flat
 	folder := filepath.Join(destination, info.BestName())
-	if ownFolder && m.folderTaken(folder) {
+	if ownFolder && m.folderTakenForTask(folder, req.Origin) {
 		return Download{}, errFolderTaken
 	}
 
@@ -151,7 +151,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		lt.drop()
 		return Download{}, errCleanupClaimed
 	}
-	if ownFolder && m.folderTakenLocked(folder, "") {
+	if ownFolder && m.folderTakenForTaskLocked(folder, req.Origin) {
 		m.mu.Unlock()
 		lt.drop()
 		return Download{}, errFolderTaken
