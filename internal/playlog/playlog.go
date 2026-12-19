@@ -1,6 +1,7 @@
 package playlog
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,6 +59,10 @@ type Service struct {
 	now      func() time.Time
 	status   DegradedStatus
 	titleOf  func(gameIDs []string) map[string]string
+	// loadErr is set when the file could not be read again before the gate
+	// opened; memory keeps the constructor's copy and nothing is saved over
+	// the file until the next start.
+	loadErr error
 }
 
 func NewService() (*Service, error) {
@@ -81,13 +86,55 @@ func newServiceAt(path string, now func() time.Time) (*Service, error) {
 		return nil, errors.New("playlog path unavailable")
 	}
 	s := &Service{path: path, now: now}
-	doc, err := s.load()
+	sessions, days, err := readLog(path, now)
 	if err != nil {
 		return nil, err
 	}
-	s.sessions = prune(doc.Sessions, s.now())
-	s.days = pruneDays(doc.Days, s.now())
+	s.sessions, s.days = sessions, days
 	return s, nil
+}
+
+// readLog is the constructor's reading of the log: the file migrated to the
+// current version, then pruned to the retention.
+func readLog(path string, now func() time.Time) ([]Session, []DayEntry, error) {
+	doc, err := load(path, now().Location())
+	if err != nil {
+		return nil, nil, err
+	}
+	at := now()
+	return prune(doc.Sessions, at), pruneDays(doc.Days, at), nil
+}
+
+// ReloadBeforeGateOpens reads the log again in a successor of a seamless
+// update whose old launcher has exited, before the held-back starts run: the
+// old launcher records the sessions that end in its last moments, and a save
+// from what the constructor read would drop them. A missing file is an empty
+// log. A file that cannot be read leaves the constructor's copy in memory,
+// the service degraded and every later save refused until the next start: the
+// file stays the only copy of the player's play time.
+//
+//wails:ignore
+func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
+	s.mu.Lock()
+	path, now := s.path, s.now
+	s.mu.Unlock()
+	sessions, days, err := readLog(path, now)
+
+	if err != nil {
+		status := DegradedStatus{Degraded: true, Message: err.Error()}
+		s.mu.Lock()
+		s.loadErr = err
+		s.status = status
+		s.mu.Unlock()
+		slog.Error("playlog: read the play log again after the hand-over", "path", path, "error", err)
+		emit(eventDegraded, status)
+		return fmt.Errorf("playlog: read the play log again after the hand-over: %w", err)
+	}
+	s.mu.Lock()
+	s.loadErr = nil
+	s.sessions, s.days = sessions, days
+	s.mu.Unlock()
+	return nil
 }
 
 //wails:ignore
@@ -97,18 +144,17 @@ func (s *Service) SetTitleResolver(titleOf func(gameIDs []string) map[string]str
 	s.titleOf = titleOf
 }
 
-func (s *Service) load() (document, error) {
+func load(path string, loc *time.Location) (document, error) {
 	var doc document
-	loc := s.now().Location()
 	migrations := map[int]storage.Migration{1: func(raw json.RawMessage) (json.RawMessage, error) {
 		return migrateV1(raw, loc)
 	}}
-	err := storage.Load(s.path, playlogVersion, migrations, &doc)
+	err := storage.Load(path, playlogVersion, migrations, &doc)
 	if errors.Is(err, fs.ErrNotExist) {
 		return document{}, nil
 	}
 	if err != nil {
-		return document{}, fmt.Errorf("load playlog %s: %w", s.path, err)
+		return document{}, fmt.Errorf("load playlog %s: %w", path, err)
 	}
 	return doc, nil
 }
@@ -202,7 +248,7 @@ func (s *Service) Record(gameID string, startedAt, endedAt time.Time) {
 	now := s.now()
 	s.sessions = prune(append(s.sessions, session), now)
 	s.days = pruneDays(addToDays(append([]DayEntry(nil), s.days...), session, now.Location()), now)
-	if err := storage.Save(s.path, playlogVersion, document{Sessions: s.sessions, Days: s.days}); err != nil {
+	if err := s.persistLocked(); err != nil {
 		s.sessions = previous
 		s.days = previousDays
 		s.status = DegradedStatus{Degraded: true, Message: err.Error()}
@@ -212,6 +258,13 @@ func (s *Service) Record(gameID string, startedAt, endedAt time.Time) {
 	}
 	s.status = DegradedStatus{}
 	emit(eventRecorded, session)
+}
+
+func (s *Service) persistLocked() error {
+	if s.loadErr != nil {
+		return fmt.Errorf("playlog: the file could not be read, not saving over it: %w", s.loadErr)
+	}
+	return storage.Save(s.path, playlogVersion, document{Sessions: s.sessions, Days: s.days})
 }
 
 //wails:ignore
