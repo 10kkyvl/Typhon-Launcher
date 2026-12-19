@@ -286,18 +286,27 @@ func (s *Service) jobSnapshot(id string) (Job, error) {
 // — that gap is exactly the TOCTOU invariant 17 forbids.
 func (s *Service) registerJob(job Job) error {
 	s.mu.Lock()
+	ended, err := s.registerLocked(job)
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	emitRegistered(job, ended)
+	return nil
+}
+
+// registerLocked is registerJob's check and append, under s.mu. It returns
+// the jobs the new one ended, for emitRegistered.
+func (s *Service) registerLocked(job Job) ([]Job, error) {
 	if s.closing {
-		s.mu.Unlock()
-		return uierr.New("relocate.shutting_down", "операция переноса недоступна: сервис завершает работу")
+		return nil, uierr.New("relocate.shutting_down", "операция переноса недоступна: сервис завершает работу")
 	}
 	if err := s.conflictsLocked(job.GameID, job.Source, job.Target); err != nil {
-		s.mu.Unlock()
-		return err
+		return nil, err
 	}
 	if job.Scope == ScopeLibrary {
 		if err := s.libraryConflictLocked(); err != nil {
-			s.mu.Unlock()
-			return err
+			return nil, err
 		}
 	}
 	previous := cloneJobs(s.jobs)
@@ -305,15 +314,16 @@ func (s *Service) registerJob(job Job) error {
 	s.jobs = append(s.jobs, job)
 	if err := s.persistJournalLocked(); err != nil {
 		s.jobs = previous
-		s.mu.Unlock()
-		return err
+		return nil, err
 	}
-	s.mu.Unlock()
+	return ended, nil
+}
+
+func emitRegistered(job Job, ended []Job) {
 	for _, old := range ended {
 		emit(eventFailed, old)
 	}
 	emit(eventStarted, job.clone())
-	return nil
 }
 
 // supersedeLocked ends every resumable failed move of gameID but keep, as a
