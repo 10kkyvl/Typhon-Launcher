@@ -783,12 +783,12 @@
     {#if $active.length > 0}
       <section class="transfer-section" aria-labelledby="transfers-active-heading">
         <h2 id="transfers-active-heading">{$t('bp.transfers.active')} <span class="count">{$active.length}</span></h2>
-        <div class="transfer-list">
+        <div class="transfer-list" data-bp-list="active">
           {#each $active as item (item.id)}
             {@const pauseKey = actionKey('download', item.id, 'pause')}
             {@const resumeKey = actionKey('download', item.id, 'resume')}
             {@const cancelKey = actionKey('download', item.id, 'cancel')}
-            <article class="bp-card transfer-card">
+            <article class="bp-card transfer-card" data-bp-item={item.id}>
               <div class="card-heading">
                 <h3>{item.name}</h3>
                 <span class="status">{statusLabels(item.status)}</span>
@@ -834,13 +834,13 @@
     {#if $queue.length > 0}
       <section class="transfer-section" aria-labelledby="transfers-queue-heading">
         <h2 id="transfers-queue-heading">{$t('bp.transfers.queue')} <span class="count">{$queue.length}</span></h2>
-        <div class="transfer-list">
+        <div class="transfer-list" data-bp-list="queue">
           {#each $queue as item, index (item.id)}
             {@const moveUpKey = actionKey('download', item.id, 'move-up')}
             {@const moveDownKey = actionKey('download', item.id, 'move-down')}
             {@const startKey = actionKey('download', item.id, 'start-now')}
             {@const cancelKey = actionKey('download', item.id, 'cancel')}
-            <article class="bp-card transfer-card compact">
+            <article class="bp-card transfer-card compact" data-bp-item={item.id}>
               <div class="card-heading">
                 <h3>{item.name}</h3>
                 <span class="status">{statusLabels(item.status)}</span>
@@ -873,13 +873,13 @@
     {#if $completed.length > 0}
       <section class="transfer-section" aria-labelledby="transfers-completed-heading">
         <h2 id="transfers-completed-heading">{$t('bp.transfers.completed')} <span class="count">{$completed.length}</span></h2>
-        <div class="transfer-list">
+        <div class="transfer-list" data-bp-list="completed">
           {#each $completed as item (item.id)}
             {@const installation = $installationsByDownload.get(item.id)}
             {@const stage = transferJourneyStage(item.status, installation?.status, installation?.gameId)}
             {@const removeKey = actionKey('download', item.id, 'remove')}
             {@const folderKey = actionKey('download', item.id, 'open-folder')}
-            <article class="bp-card transfer-card">
+            <article class="bp-card transfer-card" data-bp-item={item.id}>
               <div class="card-heading">
                 <h3>{item.name}</h3>
                 <span class="complete-label"><CircleCheck size={21} />{bytesSize(item.total)}</span>
@@ -944,11 +944,11 @@
     {#if failedDownloads.length > 0}
       <section class="transfer-section" aria-labelledby="transfers-failed-heading">
         <h2 id="transfers-failed-heading">{$t('bp.transfers.failed')} <span class="count">{failedDownloads.length}</span></h2>
-        <div class="transfer-list">
+        <div class="transfer-list" data-bp-list="failed">
           {#each failedDownloads as item (item.id)}
             {@const resumeKey = actionKey('download', item.id, 'resume')}
             {@const cancelKey = actionKey('download', item.id, 'cancel')}
-            <article class="bp-card transfer-card">
+            <article class="bp-card transfer-card" data-bp-item={item.id}>
               <div class="card-heading"><h3>{item.name}</h3><span class="status danger-text">{statusLabels(item.status)}</span></div>
               <p class="bp-error" role="alert">{item.error ? installErrorText(item.error) : $t('bp.transfers.actionError')}</p>
               {#if actionError(resumeKey)}<div class="bp-error" role="alert"><span>{actionError(resumeKey)}</span><button data-bp-focus={`retry:${resumeKey}`} onclick={() => retryAction(resumeKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
@@ -970,10 +970,10 @@
     {#if orphanInstallations.length > 0}
       <section class="transfer-section" aria-labelledby="transfers-history-heading">
         <h2 id="transfers-history-heading">{$t('bp.transfers.installHistory')} <span class="count">{orphanInstallations.length}</span></h2>
-        <div class="transfer-list">
+        <div class="transfer-list" data-bp-list="history">
           {#each orphanInstallations as installation (installation.id)}
             {@const stage = transferJourneyStage(undefined, installation.status, installation.gameId)}
-            <article class="bp-card transfer-card compact">
+            <article class="bp-card transfer-card compact" data-bp-item={installation.id}>
               <div class="card-heading">
                 <h3>{installation.name}</h3>
                 <span class:complete-label={stage === 'library' || stage === 'installed'} class:status={stage !== 'library' && stage !== 'installed'}>

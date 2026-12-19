@@ -100,20 +100,22 @@
   async function chooseGenre(value: string) {
     if (genre === value) return;
     genre = value;
-    resetQueryPage();
+    resetQueryPage(true);
     await loadPage(1);
   }
 
   async function chooseSort(value: (typeof sortOptions)[number]['id']) {
     if (sort === value) return;
     sort = value;
-    resetQueryPage();
+    resetQueryPage(true);
     await loadPage(1);
   }
 
-  function resetQueryPage() {
+  // A genre or a sort keeps the query, and so its genres: the chips stay on screen through the
+  // reload, and the pressed one keeps focus.
+  function resetQueryPage(keepFacets = false) {
     items = [];
-    facets = [];
+    if (!keepFacets) facets = [];
     page = 0;
     total = 0;
     offline = false;
@@ -159,12 +161,12 @@
       <span>{bp('bp.catalog.genres')}</span>
       <span class="count">{total > 0 ? bp('bp.catalog.results', { count: total }) : ''}</span>
     </div>
-    <div class="filter-strip" aria-label={bp('bp.catalog.genres')}>
-      <button class="filter-chip" class:selected={!genre} data-bp-focus="catalog:genre:all" onclick={() => void chooseGenre('')}>
+    <div class="filter-strip" aria-label={bp('bp.catalog.genres')} data-bp-list="genres">
+      <button class="filter-chip" class:selected={!genre} data-bp-focus="catalog:genre:all" data-bp-item="all" onclick={() => void chooseGenre('')}>
         {bp('bp.catalog.allGenres')}
       </button>
       {#each shownFacets as facet (facet.label)}
-        <button class="filter-chip" class:selected={genre === facet.label} data-bp-focus={`catalog:genre:${focusId(facet.label)}`} onclick={() => void chooseGenre(facet.label)}>
+        <button class="filter-chip" class:selected={genre === facet.label} data-bp-focus={`catalog:genre:${focusId(facet.label)}`} data-bp-item={focusId(facet.label)} onclick={() => void chooseGenre(facet.label)}>
           {genreLabel(facet.label)}<span>{facet.count}</span>
         </button>
       {/each}

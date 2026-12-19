@@ -615,9 +615,9 @@ import { friendsPage as sharedFriendsPage, needsSocialConsent } from '../../stor
       {:else}
         {#if friendsPage.incoming.length > 0}
           <section class="request-section"><h2>{$t('bp.social.incomingCount')} <span>{friendsPage.incoming.length}</span></h2>
-            <div class="request-list">
+            <div class="request-list" data-bp-list="incoming">
               {#each friendsPage.incoming as request (request.id)}
-                <div class="request-card bp-card">
+                <div class="request-card bp-card" data-bp-item={encodeURIComponent(request.id)}>
                   <button class="person-link" data-bp-focus={`social-incoming-profile-${encodeURIComponent(request.id)}`} disabled={!!actionBusy} onclick={() => void openUser(request, `social-incoming-profile-${encodeURIComponent(request.id)}`)}><Avatar size="md" name={request.displayName || request.username} src={request.avatarUrl} {...cardFrame(request.card)} /><span><strong>{request.displayName || request.username}</strong><small>@{request.username}</small></span><ChevronRight size="1.2em" /></button>
                   <div class="request-actions">
                     <button class="bp-button bp-primary" data-bp-focus={`social-accept-${encodeURIComponent(request.id)}`} disabled={!!actionBusy || friendsLoading} onclick={() => void runAction(`accept:${request.id}`, () => accept(request.id), $t('bp.social.requestAccepted'))}>{actionBusy === `accept:${request.id}` ? $t('bp.social.searching') : $t('bp.social.accept')}</button>
@@ -630,9 +630,9 @@ import { friendsPage as sharedFriendsPage, needsSocialConsent } from '../../stor
         {/if}
         {#if friendsPage.outgoing.length > 0}
           <section class="request-section"><h2>{$t('bp.social.outgoingCount')} <span>{friendsPage.outgoing.length}</span></h2>
-            <div class="request-list">
+            <div class="request-list" data-bp-list="outgoing">
               {#each friendsPage.outgoing as request (request.id)}
-                <div class="request-card bp-card">
+                <div class="request-card bp-card" data-bp-item={encodeURIComponent(request.id)}>
                   <button class="person-link" data-bp-focus={`social-outgoing-profile-${encodeURIComponent(request.id)}`} disabled={!!actionBusy} onclick={() => void openUser(request, `social-outgoing-profile-${encodeURIComponent(request.id)}`)}><Avatar size="md" name={request.displayName || request.username} src={request.avatarUrl} {...cardFrame(request.card)} /><span><strong>{request.displayName || request.username}</strong><small>@{request.username}</small></span><ChevronRight size="1.2em" /></button>
                   <div class="request-actions"><button class="bp-button" data-bp-focus={`social-cancel-${encodeURIComponent(request.id)}`} disabled={!!actionBusy || friendsLoading} onclick={() => void runAction(`cancel:${request.id}`, () => decline(request.id), $t('bp.social.requestCancelled'))}>{$t('bp.social.cancel')}</button></div>
                 </div>

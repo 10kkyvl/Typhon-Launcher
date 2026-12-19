@@ -6,6 +6,7 @@
   import { layerCommand, layerTakesInput } from '../bigpicture/layers';
   import { exitBigPicture, restoreBigPictureWindow } from '../bigpicture/mode';
   import { createBigPictureSession } from '../bigpicture/session';
+  import { createItemFocus, type ItemPlace } from '../bigpicture/itemFocus';
   import { entry, popPage, pushPage, type Page, type Section } from '../bigpicture/router';
   import type { BigPicturePageHandle, RequestText, TextRequest } from '../bigpicture/contracts';
   import { launchGame } from '../services/library';
@@ -67,13 +68,26 @@
   });
 
   // Buttons, and links with an address (a store page) that A opens through the same click.
-  function controls(root: HTMLElement | undefined): HTMLElement[] {
-    return root ? [...root.querySelectorAll<HTMLElement>('button[data-bp-focus]:not(:disabled), a[href][data-bp-focus]')]
+  function controls(root: HTMLElement | undefined, pending = false): HTMLElement[] {
+    const buttons = pending ? 'button[data-bp-focus]' : 'button[data-bp-focus]:not(:disabled)';
+    return root ? [...root.querySelectorAll<HTMLElement>(`${buttons}, a[href][data-bp-focus]`)]
       .filter((node) => node.getClientRects().length > 0 && !node.closest('[inert], [hidden], [aria-hidden="true"]')) : [];
   }
   function scope(): HTMLElement | undefined {
     return [...shell.querySelectorAll<HTMLElement>('[data-bp-scope]')]
       .filter((node) => node.getClientRects().length > 0 && !node.closest('[hidden], [inert]')).at(-1) ?? stage;
+  }
+  function activePage(root = scope()): HTMLElement | undefined {
+    return root === stage ? stage?.querySelector<HTMLElement>(`[data-bp-page="${active.key}"]`) ?? stage : root;
+  }
+  // Where focus stood in a list, per part of the screen (the stage, each dialog): a dialog that closes
+  // after taking an item away hands focus on from the item the page had focused before it opened.
+  const items = createItemFocus(() => activePage(), (row) => controls(row.parentElement ?? row, true).filter((node) => row.contains(node)));
+  const places = new WeakMap<Element, ItemPlace | null>();
+  function remember(node: HTMLElement) {
+    lastFocused = node; lastFocusKey = node.dataset.bpFocus ?? '';
+    const part = node.closest('[data-bp-scope]') ?? stage;
+    if (part) places.set(part, items.placeOf(node));
   }
   function currentFocus(): string { return (document.activeElement as HTMLElement)?.dataset?.bpFocus ?? ''; }
   function focusKey(key: string, root = scope()): boolean {
@@ -86,8 +100,7 @@
     if (disposed || applyingUpdate) return;
     const root = scope();
     if (key && focusKey(key, root)) return;
-    const page = root === stage ? stage?.querySelector<HTMLElement>(`[data-bp-page="${active.key}"]`) : root;
-    const buttons = controls(page ?? root);
+    const buttons = controls(activePage(root) ?? root);
     focusControl(buttons.find((node) => node.hasAttribute('data-bp-default')) ?? buttons[0] ?? controls(root)[0]);
   }
   async function navigate(page: Page) {
@@ -216,9 +229,7 @@
     const unsubscribe = runningGames.subscribe((ids) => session.observe(ids));
     const stopInput = startBigPictureInput({ onCommand: command, isEnabled: () => !applyingUpdate && !exiting, onDevice: (next) => device = next });
     const rememberFocus = (event: FocusEvent) => {
-      if (event.target instanceof HTMLElement && event.target.dataset.bpFocus) {
-        lastFocused = event.target; lastFocusKey = event.target.dataset.bpFocus;
-      }
+      if (event.target instanceof HTMLElement && event.target.dataset.bpFocus) remember(event.target);
     };
     shell.addEventListener('focusin', rememberFocus);
     void focusPage();
@@ -226,12 +237,18 @@
     // when focus is actually lost, never when live progress changes elsewhere.
     const observer = new MutationObserver(() => {
       if (disposed || applyingUpdate || !document.hasFocus() || textRequest || layerTakesInput()) return;
-      const buttons = controls(scope());
-      if (buttons.includes(document.activeElement as HTMLElement)) return;
+      const root = scope();
+      const focused = document.activeElement as HTMLElement;
+      if (controls(root).includes(focused)) { remember(focused); return; }
       // Pending controls are often disabled for one RPC. Wait for that same
       // control to return instead of moving the user back to the page header.
       if (lastFocused instanceof HTMLButtonElement && lastFocused.isConnected && lastFocused.disabled && !lastFocused.closest('[hidden], [inert]')) return;
-      if (!focusKey(lastFocusKey)) void focusPage();
+      if (focusKey(lastFocusKey, root)) return;
+      const place = root ? places.get(root) : null;
+      const next = place ? items.target(place) : null;
+      if (next instanceof HTMLButtonElement && next.disabled) { lastFocused = next; lastFocusKey = next.dataset.bpFocus ?? ''; return; }
+      if (next) focusControl(next);
+      else void focusPage();
     });
     observer.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'inert'] });
     return () => {
