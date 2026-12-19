@@ -301,7 +301,7 @@ func (s *Service) registerLocked(job Job) ([]Job, error) {
 	if s.closing {
 		return nil, uierr.New("relocate.shutting_down", "операция переноса недоступна: сервис завершает работу")
 	}
-	if err := s.conflictsLocked(job.GameID, job.Source, job.Target); err != nil {
+	if err := s.conflictsLocked(job.Scope, job.GameID, job.Source, job.Target); err != nil {
 		return nil, err
 	}
 	if job.Scope == ScopeLibrary {
@@ -430,9 +430,12 @@ func pathsConflict(aSource, aTarget, bSource, bTarget string) bool {
 	return false
 }
 
-func (s *Service) conflictsLocked(gameID, source, target string) error {
+func (s *Service) conflictsLocked(scope Scope, gameID, source, target string) error {
 	for _, j := range s.jobs {
 		if !jobActiveStage(j.Stage) {
+			if scope == ScopeLibrary && redoneByLibraryMove(j) {
+				continue
+			}
 			if target != "" && keepsCopy(j) && pathsConflict(target, target+stagingSuffix, j.Target, j.Staging) {
 				return fmt.Errorf("%s: %w", target, ErrTargetNotEmpty)
 			}
@@ -446,6 +449,18 @@ func (s *Service) conflictsLocked(gameID, source, target string) error {
 		}
 	}
 	return nil
+}
+
+// redoneByLibraryMove tells a library move left at the repoint of its
+// downloads or settings step. A new library move redoes that step itself
+// (Repoint proves a copy it finds in the new folder and never writes over it;
+// the settings write is the same write) and ends the old move in the journal
+// write that registers it (supersedeLibraryLocked), so the folder the old one
+// waits on is no conflict for it: the player's retry of the same move
+// finishes it instead of being refused for its own copy.
+func redoneByLibraryMove(j Job) bool {
+	return j.Scope == ScopeLibrary && !j.Orphaned && j.Stage == StageFailed && j.FailedAt == StageRepoint &&
+		(j.GameID == itemDownloads || j.GameID == itemSettings)
 }
 
 // keepsCopy tells a finished job that still holds a copy at its target or
@@ -463,7 +478,7 @@ func keepsCopy(j Job) bool {
 func (s *Service) gameConflict(gameID, source, target string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.conflictsLocked(gameID, source, target)
+	return s.conflictsLocked(ScopeGame, gameID, source, target)
 }
 
 // libraryConflictLocked refuses a second concurrent MoveLibrary: it would
