@@ -118,6 +118,7 @@ describe('actionErrorText over every clause code and every action its callers pa
     expect(callers.map(([path]) => path).sort()).toEqual([
       '../bigpicture/components/GamePage.svelte',
       '../bigpicture/components/HomePage.svelte',
+      '../bigpicture/components/LibrarySetup.svelte',
       '../bigpicture/components/RandomGamePicker.svelte',
       '../components/AchievementsCard.svelte',
       '../components/AddImageModal.svelte',
