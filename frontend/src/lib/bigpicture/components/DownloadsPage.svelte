@@ -483,14 +483,16 @@
     if (value !== null && isCurrentInstallView(downloadId, request)) installDestination = value.trim();
   }
 
-  async function inspectForInstall(downloadId: string) {
+  // `dismissed`: an attempt the player has just dismissed. Go removes it with an event that may come
+  // after its answer, and the dialog must not take it up again meanwhile and lose it then.
+  async function inspectForInstall(downloadId: string, dismissed = '') {
     const key = actionKey('install', downloadId, 'inspect');
     const request = ++installRequest;
     const currentRequest = () => !disposed && pageIsActive() && dialog === 'install' && installDownloadId === downloadId && request === installRequest;
     planInfo = null;
     installId = '';
     const existing = $installationsByDownload.get(downloadId);
-    if (existing) {
+    if (existing && existing.id !== dismissed) {
       installId = existing.id;
       chosenExecutable = existing.executable || existing.candidates?.[0]?.path || '';
       if (currentRequest()) await focusDialog();
@@ -693,6 +695,12 @@
       pageReturnFocus = '';
       return;
     }
+    // An attempt whose download is gone leaves nothing to install from: its dialog closes.
+    if (current.kind === 'dismiss-install' && !$downloadsById.has(dismissedDownloadId)) {
+      parentDialog = null;
+      await closeDialog();
+      return;
+    }
     confirmation = null;
     if (current.kind === 'cancel-install' || current.kind === 'dismiss-install' || current.kind === 'delete-files') {
       const next = parentDialog ?? 'install';
@@ -702,7 +710,7 @@
       if (current.kind === 'dismiss-install' && dismissedDownloadId) {
         installId = '';
         planInfo = null;
-        await inspectForInstall(dismissedDownloadId);
+        await inspectForInstall(dismissedDownloadId, current.installId);
       } else if (current.kind === 'delete-files') {
         cleanupResolved = true;
       }
