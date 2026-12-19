@@ -237,6 +237,12 @@ func TestListenStopsWithoutLeakingGoroutines(t *testing.T) {
 	if err := sendToReceiver(id, "late"); err == nil {
 		t.Fatal("the receiver window survived Close")
 	}
+	// A goroutine that has returned is still counted until the scheduler retires
+	// it: the count is read until it settles, and a real leak never settles.
+	deadline := time.Now().Add(5 * time.Second)
+	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
+		runtime.Gosched()
+	}
 	if after := runtime.NumGoroutine(); after > before {
 		t.Fatalf("goroutines: %d before, %d after", before, after)
 	}
