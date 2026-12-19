@@ -91,7 +91,7 @@ export async function initInstalls() {
   on('install:failed', (event) => {
     const item = event.data as Installation;
     upsertInstallation(item);
-    toast(msg('state.installFailedToast', { name: item.name, error: installErrorText(item.error, item.error) }), 'danger');
+    toast(msg('state.installFailedToast', { name: item.name, error: installErrorText(item.error) }), 'danger');
   });
   on('install:cancelled', (event) => {
     upsertInstallation(event.data as Installation);
