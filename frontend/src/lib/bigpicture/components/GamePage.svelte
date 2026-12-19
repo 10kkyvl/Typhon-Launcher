@@ -5,6 +5,7 @@
   import Artwork from '../../components/Artwork.svelte';
   import StoreLinks from '../../components/StoreLinks.svelte';
   import ProgressBar from '../../components/ProgressBar.svelte';
+  import LibrarySetup from './LibrarySetup.svelte';
   import { galleryShots, languageLabel, pickHero, primaryAction } from '../../game/view';
   import { genreLabel } from '../../metadata/labels';
   import { downloadActive, gameDownloads, gameInstalls } from '../../game/transfers';
@@ -821,6 +822,7 @@
           {:else if torrent}
             <div class="torrent-summary"><strong>{torrent.name}</strong><span>{formattedSize(torrent.totalBytes)}</span></div>
             {#if restartNeeded}<p class="muted" role="status">{$t('modals.addDownloadRestartNeeded')}</p>{/if}
+            {#if !$settings?.libraryPath}<LibrarySetup focusPrefix="game:dialog:" {requestText} next={() => dialogRoot?.querySelector<HTMLButtonElement>('[data-bp-focus="game:dialog:start"]:not(:disabled)')} />{/if}
             {#if consoleDownload.platform}
               <p class="muted">{bp('bp.game.consoleNote')}</p>
               {#if dialogError}<div class="dialog-error" role="alert">{dialogError}</div>{/if}
@@ -835,7 +837,6 @@
               {/each}
             </div>
             <div class="selected-summary">{bp('bp.game.selectedFiles', { count: selectedCount, size: formattedSize(selectedBytes) })}</div>
-            {#if !$settings?.libraryPath}<div class="notice error" role="alert">{bp('bp.game.librarySetupRequired')}</div>{/if}
             <button class="option-row" role="checkbox" aria-checked={autoInstall} data-bp-focus="game:dialog:auto-install" onclick={() => autoInstall = !autoInstall}>
               <span class="check-box" class:on={autoInstall}>{#if autoInstall}<Check size="1.76rem" />{/if}</span><span><strong>{bp('bp.game.autoInstall')}</strong><small>{bp('bp.game.autoInstallHint')}</small></span>
             </button>

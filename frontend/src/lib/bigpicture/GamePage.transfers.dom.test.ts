@@ -202,3 +202,55 @@ describe('Big Picture game page: a release pressed while the game downloads', ()
     expect(ondownloads).not.toHaveBeenCalled();
   });
 });
+
+describe('Big Picture game page: a console image without a library folder', () => {
+  it('says the library folder is missing and creates one through the on-screen keyboard', async () => {
+    settings.set({ ...(await getSettings()), libraryPath: '', downloadsPath: '/downloads' });
+    vi.mocked(getReleasesForGame).mockResolvedValue([release('ps2')]);
+    vi.mocked(setupLibrary).mockImplementation(async (parent: string) => ({ ...(get(settings) as Settings), libraryPath: `${parent}/Typhon Library` }));
+    const requestText = vi.fn(async () => '/games');
+    renderPage({ requestText });
+
+    await user().click(await releaseCard());
+    const dialog = await screen.findByRole('dialog');
+    await vi.waitFor(() => expect(dialog.textContent).toContain(msg('bp.game.consoleNote')));
+    const start = screen.getByRole('button', { name: msg('bp.game.downloadStart') });
+    expect(start.hasAttribute('disabled') || start.getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(dialog.textContent).toContain(msg('modals.librarySetupIntro'));
+
+    const create = screen.getByRole('button', { name: msg('modals.librarySetupCreate') });
+    create.focus();
+    await user().keyboard('{Enter}');
+
+    expect(requestText).toHaveBeenCalledTimes(1);
+    expect(setupLibrary).toHaveBeenCalledWith('/games');
+    await vi.waitFor(() => expect(dialog.textContent).not.toContain(msg('modals.librarySetupIntro')));
+    expect(start.hasAttribute('disabled')).toBe(false);
+    expect(document.activeElement).toBe(start);
+  });
+
+  it('offers the same setup for a PC release, whose Start waits for the library', async () => {
+    settings.set({ ...(await getSettings()), libraryPath: '', downloadsPath: '/downloads' });
+    renderPage();
+
+    await user().click(await releaseCard());
+    const dialog = await screen.findByRole('dialog');
+    await vi.waitFor(() => expect(dialog.textContent).toContain(msg('modals.librarySetupIntro')));
+    expect(screen.getByRole('button', { name: msg('modals.librarySetupCreate') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: msg('bp.game.downloadStart') }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('says a library that could not be created, and keeps the choice open', async () => {
+    settings.set({ ...(await getSettings()), libraryPath: '', downloadsPath: '/downloads' });
+    vi.mocked(getReleasesForGame).mockResolvedValue([release('ps2')]);
+    vi.mocked(setupLibrary).mockRejectedValue(new Error('read-only'));
+    renderPage({ requestText: vi.fn(async () => '/games') });
+
+    await user().click(await releaseCard());
+    await screen.findByRole('dialog');
+    await user().click(await screen.findByRole('button', { name: msg('modals.librarySetupCreate') }));
+
+    expect((await screen.findByRole('alert')).textContent?.trim()).toBe(msg('modals.librarySetupCreateFailed'));
+    expect(screen.getByRole('button', { name: msg('modals.librarySetupCreate') })).toBeTruthy();
+  });
+});
