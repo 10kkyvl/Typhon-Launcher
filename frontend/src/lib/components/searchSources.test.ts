@@ -26,10 +26,12 @@ describe('the top bar search and its results', () => {
     expect([...source(SEARCH).matchAll(/<svelte:window\b[^>]*>/g)].map((m) => m[0])).toEqual(['<svelte:window onkeydown={onShortcut} />']);
   });
 
-  it('stacks the results on the layer token, and the top bar on nothing', () => {
+  it('stacks results on the layer token and only the decorative glass behind the top bar', () => {
     expect(zIndexes(source(SEARCH))).toEqual(['var(--z-layer)']);
     expect(zIndexes(source(FIELD))).toEqual([]);
-    expect(zIndexes(source(TOPBAR))).toEqual([]);
+    const glass = /:is\(\.history, \.right\)::before\s*\{[^}]*\}/;
+    expect(style(source(TOPBAR)).match(glass)?.[0]).toContain('z-index: var(--z-backdrop)');
+    expect(zIndexes(source(TOPBAR).replace(glass, ''))).toEqual([]);
   });
 
   it('declares no keyframes of its own: the results enter with the shared popup-in', () => {

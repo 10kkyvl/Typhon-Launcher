@@ -67,7 +67,7 @@
 
 <DropdownMenu items={profileMenu} placement="down" align="right" onselect={onProfileSelect}>
   {#snippet trigger({ props })}
-    <Tooltip text={[avatarName || msg('ui.notAuthorized'), presence.line, chipHint].filter(Boolean).join(' · ')} placement="bottom" describe={false}>
+    <Tooltip text={chipHint || [avatarName || msg('ui.notAuthorized'), presence.line].filter(Boolean).join(' · ')} placement="bottom" describe={Boolean(chipHint)}>
     <button
       {...props}
       type="button"
@@ -94,7 +94,6 @@
         {:else}
           <span class="chip-name">{msg('ui.notAuthorized')}</span>
         {/if}
-        {#if chipHint}<span>{chipHint}</span>{/if}
       </span>
     </button>
     </Tooltip>
