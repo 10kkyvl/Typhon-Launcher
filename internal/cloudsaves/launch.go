@@ -73,7 +73,8 @@ func (s *Service) SessionStarting(ctx context.Context, game library.Game) error 
 	case err != nil:
 		return checkError(err)
 	}
-	if duplicateKeys(s.lib.GetGames())[key] {
+	games := s.lib.GetGames()
+	if duplicateKeys(games)[key] {
 		return nil
 	}
 	// A recorded conflict is known without the network, so it is read for the
@@ -85,7 +86,7 @@ func (s *Service) SessionStarting(ctx context.Context, game library.Game) error 
 	if stored == "" {
 		return nil
 	}
-	st, stop, err := s.launchGate(game, stored)
+	st, stop, err := s.launchGate(game, games, stored)
 	if stop {
 		return err
 	}
@@ -94,7 +95,7 @@ func (s *Service) SessionStarting(ctx context.Context, game library.Game) error 
 		return checkError(err)
 	}
 	if owner != stored {
-		if st, stop, err = s.launchGate(game, owner); stop {
+		if st, stop, err = s.launchGate(game, games, owner); stop {
 			return err
 		}
 	}
@@ -110,13 +111,13 @@ func (s *Service) SessionStarting(ctx context.Context, game library.Game) error 
 // is decided by it alone: a game passes leave alone (leftAlone) starts, a
 // recorded conflict blocks it unless the player let this launch past it, an
 // unreadable state starts it with the cause.
-func (s *Service) launchGate(game library.Game, owner string) (st gameState, stop bool, err error) {
+func (s *Service) launchGate(game library.Game, games []library.Game, owner string) (st gameState, stop bool, err error) {
 	gameID, key := game.ID, game.CanonicalGameID
-	st, err = s.recordedState(owner, key)
+	st, on, err := s.recordedState(owner, game, games)
 	switch {
 	case err != nil:
 		return st, true, checkError(err)
-	case leftAlone(game, st):
+	case leftAlone(game, st, on):
 		return st, true, nil
 	case st.Conflict != nil && s.usePermit(gameID, owner, key, st.Conflict):
 		return st, true, nil
@@ -152,21 +153,22 @@ func (s *Service) awaitCheck(ctx context.Context, c *launchCheck, limit time.Dur
 	}
 }
 
-// recordedState reads one game's record without installing a state: the
-// launch check runs outside opMu, under which alone a state is installed.
-func (s *Service) recordedState(owner, key string) (gameState, error) {
+// recordedState reads one game's record and the player's turn-on of the
+// entry without installing a state: the launch check runs outside opMu, under
+// which alone a state is installed.
+func (s *Service) recordedState(owner string, g library.Game, games []library.Game) (gameState, bool, error) {
 	s.mu.Lock()
 	if s.loaded && s.owner == owner && s.loadErr == nil {
-		st := s.state.Games[key]
+		st, on := s.state.Games[g.CanonicalGameID], s.state.steamOn(g, games)
 		s.mu.Unlock()
-		return st, nil
+		return st, on, nil
 	}
 	s.mu.Unlock()
 	st, err := s.store.load(owner)
 	if err != nil {
-		return gameState{}, fmt.Errorf("%w: %w", errStateBroken, err)
+		return gameState{}, false, fmt.Errorf("%w: %w", errStateBroken, err)
 	}
-	return st.Games[key], nil
+	return st.Games[g.CanonicalGameID], st.steamOn(g, games), nil
 }
 
 // joinRunning adds a launch to the running check of its game, if there is
@@ -329,7 +331,7 @@ func (s *Service) runCheck(ctx context.Context, c *launchCheck, g library.Game, 
 	r.list, r.remote = listed.list, listed.remote
 	st = s.gameState(key)
 	switch {
-	case leftAlone(g, st):
+	case leftAlone(g, st, s.steamOn(g)):
 		return nil
 	case st.Conflict != nil:
 		return blocked(ErrConflictUnresolved)
@@ -424,19 +426,20 @@ func (s *Service) AllowLaunchOnce(gameID string) error {
 		return err
 	}
 	key := g.CanonicalGameID
+	games := s.lib.GetGames()
 	switch {
 	case key == "":
 		return errNoCanonicalID
 	case !account.ValidSaveGameID(key):
 		return errInvalidID
-	case duplicateKeys(s.lib.GetGames())[key]:
+	case duplicateKeys(games)[key]:
 		return errDuplicate
 	}
 	owner := s.storedAccount(token)
 	if owner == "" {
 		return errNotSignedIn
 	}
-	st, err := s.recordedState(owner, key)
+	st, on, err := s.recordedState(owner, g, games)
 	if err != nil {
 		return err
 	}
@@ -445,12 +448,12 @@ func (s *Service) AllowLaunchOnce(gameID string) error {
 		// record when the stored credential names another one.
 		if confirmed, cerr := s.confirmedOwner(token); cerr == nil && confirmed != owner {
 			owner = confirmed
-			if st, err = s.recordedState(owner, key); err != nil {
+			if st, on, err = s.recordedState(owner, g, games); err != nil {
 				return err
 			}
 		}
 	}
-	if leftAlone(g, st) || st.Conflict == nil {
+	if leftAlone(g, st, on) || st.Conflict == nil {
 		return errNoConflict
 	}
 	p := launchPermit{owner: owner, key: key, local: st.Conflict.LocalDigest, remote: st.Conflict.RemoteDigest, until: s.now().Add(launchPermitTTL)}

@@ -274,6 +274,13 @@ describe('NetworkSettingsCard: the proxy', () => {
     expect(plate?.getAttribute('data-tone')).toBe('warning');
   });
 
+  it('says beside the proxy warning that the proxy resolves the host names', async () => {
+    renderDom(NetworkSettingsCard, {});
+    const plate = screen.getByText(msg('settings.networkProxyResolveNote')).closest('[data-tone]');
+    expect(plate?.getAttribute('data-tone')).toBe('info');
+    expect(plate?.getAttribute('role')).toBeNull();
+  });
+
   it('announces the result of a proxy check', async () => {
     vi.mocked(testProxy).mockResolvedValueOnce();
     const { user } = renderDom(NetworkSettingsCard, {});

@@ -666,6 +666,24 @@ func (h *harness) markGame(id string, uninstalled, archived bool) {
 	}
 }
 
+// removeGame takes the entry out of the library, as removing its card does.
+func (h *harness) removeGame(id string) {
+	h.lib.mu.Lock()
+	defer h.lib.mu.Unlock()
+	h.lib.games = slices.DeleteFunc(h.lib.games, func(g library.Game) bool { return g.ID == id })
+}
+
+// rematch points the entry at another catalog game, as matching it anew does.
+func (h *harness) rematch(id, key string) {
+	h.lib.mu.Lock()
+	defer h.lib.mu.Unlock()
+	for i := range h.lib.games {
+		if h.lib.games[i].ID == id {
+			h.lib.games[i].CanonicalGameID = key
+		}
+	}
+}
+
 // markExternal makes the game one the library imported from provider.
 func (h *harness) markExternal(id, provider string) {
 	h.lib.mu.Lock()
@@ -867,5 +885,13 @@ func (s *Service) permitHeld(gameID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, ok := s.permits[gameID]
+	return ok
+}
+
+// steamTurnedOn reports whether memory holds a turn-on of entry id.
+func (s *Service) steamTurnedOn(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.state.SteamOn[id]
 	return ok
 }

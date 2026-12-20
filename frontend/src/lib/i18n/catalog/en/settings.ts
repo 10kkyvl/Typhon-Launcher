@@ -369,6 +369,7 @@ export const settings: Record<SettingsKey, Message> = {
   'settings.networkProxyPasswordDelete': 'Delete password',
   'settings.networkProxyPasswordDeletedToast': 'Proxy password deleted',
   'settings.networkProxyWarning': 'DHT and UDP are disabled in proxy mode: torrents without trackers will not find peers, and seeding works over outgoing connections only.',
+  'settings.networkProxyResolveNote': 'Tracker and web seed host names are resolved by the proxy: the launcher rejects local addresses but does not check which address the proxy resolves a name to.',
   'settings.networkProxyTest': 'Test connection',
   'settings.networkProxyTestNeedsApply': 'Apply first',
   'settings.networkProxyTestOk': 'The proxy responds and the login was accepted',

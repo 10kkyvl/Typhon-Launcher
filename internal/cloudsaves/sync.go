@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -107,26 +108,98 @@ func fromSteam(g library.Game) bool {
 
 // steamOff says whether a Steam game waits for the player to turn sync on:
 // Steam keeps its own cloud for most of its games, and a second copy here
-// would fight it. A game this account already synced on this device keeps
-// syncing as it did before the rule.
-func steamOff(g library.Game, st gameState) bool {
-	return fromSteam(g) && !st.SteamOptIn && st.SyncedAt.IsZero()
+// would fight it. on is the player's turn-on of this very entry
+// (syncState.steamOn); a sync of the game through another entry is not one.
+func steamOff(g library.Game, on bool) bool {
+	return fromSteam(g) && !on
 }
 
 // leftAlone says whether passes and the launch check leave the game alone
 // until the player syncs it by hand; skipReason names why.
-func leftAlone(g library.Game, st gameState) bool {
-	return skipReason(g, st) != nil
+func leftAlone(g library.Game, st gameState, on bool) bool {
+	return skipReason(g, st, on) != nil
 }
 
-func skipReason(g library.Game, st gameState) error {
+func skipReason(g library.Game, st gameState, on bool) error {
 	switch {
-	case steamOff(g, st):
+	case steamOff(g, on):
 		return errSteamOff
 	case st.Excluded:
 		return errExcluded
 	}
 	return nil
+}
+
+// steamOn says whether the player turned sync on for the entry g with its
+// current catalog id. A turn-on version 1 recorded for the catalog id counts
+// for the one Steam entry that carries it (heir), the entry handOver gives it
+// to for good.
+func (st syncState) steamOn(g library.Game, games []library.Game) bool {
+	key := g.CanonicalGameID
+	if key == "" {
+		return false
+	}
+	if st.SteamOn[g.ID] == key {
+		return true
+	}
+	return st.SteamHandOver[key] && heir(games, key) == g.ID
+}
+
+// heir names the Steam entry of key that takes over a turn-on recorded per
+// catalog game: the only one installed, or else the only one in the library;
+// "" when that does not name one entry, since such a turn-on cannot tell
+// which of two entries it was given for.
+func heir(games []library.Game, key string) string {
+	var live, all []string
+	for _, g := range games {
+		if g.CanonicalGameID != key || !fromSteam(g) {
+			continue
+		}
+		all = append(all, g.ID)
+		if eligible(g) {
+			live = append(live, g.ID)
+		}
+	}
+	switch {
+	case len(live) == 1:
+		return live[0]
+	case len(live) == 0 && len(all) == 1:
+		return all[0]
+	}
+	return ""
+}
+
+// handOver gives each turn-on version 1 recorded per catalog game to its
+// heir and reports whether it gave any. One with no heir waits: an empty or
+// not yet loaded library must not take a turn-on away.
+func (st *syncState) handOver(games []library.Game) bool {
+	changed := false
+	for key := range st.SteamHandOver {
+		id := heir(games, key)
+		if id == "" {
+			continue
+		}
+		st.turnOn(id, key)
+		changed = true
+	}
+	return changed
+}
+
+// turnOn records the player's turn-on of entry id with key; it also settles
+// a turn-on of key still waiting for its entry, so no later entry takes it.
+func (st *syncState) turnOn(id, key string) {
+	if st.SteamOn == nil {
+		st.SteamOn = map[string]string{}
+	}
+	st.SteamOn[id] = key
+	delete(st.SteamHandOver, key)
+}
+
+// turnOff forgets every turn-on given with key, as its record is replaced or
+// dropped.
+func (st *syncState) turnOff(key string) {
+	maps.DeleteFunc(st.SteamOn, func(_, k string) bool { return k == key })
+	delete(st.SteamHandOver, key)
 }
 
 func fail(err error) outcome {
@@ -228,7 +301,7 @@ func (s *Service) syncGame(ctx context.Context, r *run, g library.Game, m mode) 
 	}
 	st := s.gameState(key)
 	if m == modeAuto {
-		if err := skipReason(g, st); err != nil {
+		if err := skipReason(g, st, s.steamOn(g)); err != nil {
 			return fail(err)
 		}
 	}

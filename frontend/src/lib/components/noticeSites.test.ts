@@ -415,6 +415,8 @@ const SITES: Record<string, Site[]> = {
     ['warning', true],
     // What the proxy mode turns off, shown with the proxy fields.
     ['warning', false],
+    // Who resolves tracker names behind the proxy: a standing fact beside the warning.
+    ['info', false],
     ['dynamic', true],
     ['danger', true],
   ],
