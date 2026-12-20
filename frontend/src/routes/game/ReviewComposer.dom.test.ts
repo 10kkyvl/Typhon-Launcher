@@ -268,7 +268,8 @@ describe('Publish and Cancel that cannot act now', () => {
     expect(held(publish)).toEqual({ tabbable: true, refused: 'true', why: msg('reviews.errorTooShort', { min: 10 }) });
     publish.focus();
     await keys.keyboard('{Enter}');
-    await keys.type(screen.getByRole('textbox'), 'x'.repeat(2000));
+    await keys.click(screen.getByRole('textbox'));
+    await keys.paste('x'.repeat(2000));
     expect(held(publish)).toEqual({ tabbable: true, refused: 'true', why: msg('reviews.errorTooLong', { max: 2000 }) });
     await keys.click(publish);
 
