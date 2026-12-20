@@ -23,7 +23,7 @@
   import { msg } from '../../lib/i18n';
   import { lateErrorText } from '../../lib/library/errors';
   import type { CatalogPageData } from './catalogPageData.svelte';
-  import { ownersByCatalogGame } from './catalogOwners';
+  import { ownersByCatalogGame } from '../../lib/catalog/catalogOwners';
 
   // The games of the loaded pages, as a grid of cards or a list of rows; while the first page loads, its
   // skeleton; with none, why. The view switch's animation is the page's. Only the rows near the

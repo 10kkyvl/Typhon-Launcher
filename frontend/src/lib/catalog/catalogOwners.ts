@@ -1,4 +1,4 @@
-import type { CatalogGame } from '../../lib/services/sources';
+import type { CatalogGame } from '../services/sources';
 
 /**
  * Which library game stands for each catalog game: the library game's canonical id, and every loaded
