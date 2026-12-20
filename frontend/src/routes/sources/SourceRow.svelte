@@ -168,7 +168,7 @@
           </span>
         </span>
       {:else}
-        <StatusBadge kind={badge.kind} label={badge.label} plain />
+        <StatusBadge kind={badge.kind} label={badge.label} plain wrap />
         {#if source.status === 'updating'}
           <Spinner size="sm" />
         {/if}
@@ -268,7 +268,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-    font-size: var(--font-md);
+    font-size: var(--font-xl);
     font-weight: 500;
     color: var(--text);
     overflow-wrap: anywhere;
@@ -285,13 +285,13 @@
   }
 
   .source-url {
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--text-3);
     overflow-wrap: anywhere;
   }
 
   .source-error {
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--danger);
     overflow-wrap: anywhere;
   }
@@ -301,7 +301,7 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--space-1) var(--space-3);
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
@@ -315,6 +315,7 @@
   }
 
   .status {
+    --plain-status-size: var(--font-lg);
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -330,7 +331,7 @@
   }
 
   .live-label {
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--text-2);
     overflow-wrap: anywhere;
   }
@@ -343,13 +344,14 @@
 
   .live-percent {
     flex-shrink: 0;
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
 
   .when {
-    font-size: var(--font-xs);
+    overflow-wrap: anywhere;
+    font-size: var(--font-lg);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
@@ -369,5 +371,23 @@
   .actions {
     display: flex;
     align-items: center;
+  }
+
+  @container page (width < 86rem) {
+    .row {
+      grid-template-columns: var(--row-thumb-w) minmax(0, 1fr) auto auto;
+      row-gap: var(--space-1);
+    }
+
+    .state {
+      grid-row: 2;
+      grid-column: 2 / -1;
+      flex-direction: row;
+      align-items: center;
+      flex-wrap: wrap;
+      column-gap: var(--space-4);
+    }
+
+    .count { white-space: normal; }
   }
 </style>

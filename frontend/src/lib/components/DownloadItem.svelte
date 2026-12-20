@@ -380,7 +380,7 @@
     align-items: center;
     gap: var(--space-2) var(--space-3);
     color: var(--text-2);
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
   }
 
   .tags:empty {
@@ -393,21 +393,21 @@
 
   .title {
     margin: 0;
-    font-size: var(--font-lg);
+    font-size: var(--font-xl);
     font-weight: 650;
     letter-spacing: var(--tracking-heading);
     overflow-wrap: anywhere;
   }
 
   .compact .title {
-    font-size: var(--font-md);
+    font-size: var(--font-xl);
   }
 
   .amount,
   .note {
     margin: 0;
     color: var(--text-2);
-    font-size: var(--font-sm);
+    font-size: var(--font-lg);
   }
 
   .stats {
@@ -428,7 +428,7 @@
 
   .sub {
     color: var(--text-2);
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
   }
 
   .rest {
@@ -436,7 +436,7 @@
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-3);
     color: var(--text-2);
-    font-size: var(--font-sm);
+    font-size: var(--font-lg);
   }
 
   .dim {

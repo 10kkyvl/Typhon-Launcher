@@ -77,7 +77,7 @@
     border: 0;
     gap: 0.7rem;
     background: none;
-    font-size: var(--font-xs);
+    font-size: var(--plain-status-size, var(--font-xs));
     font-weight: 400;
     color: var(--text-2);
   }

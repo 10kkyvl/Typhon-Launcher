@@ -167,15 +167,15 @@
   .title {
     margin: 0;
     min-width: 0;
-    font-size: var(--font-sm);
-    font-weight: 500;
+    font-size: var(--font-lg);
+    font-weight: 600;
     color: var(--text);
     overflow-wrap: anywhere;
   }
 
   .detail {
     margin: 0;
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--text-3);
     overflow-wrap: anywhere;
   }
@@ -185,7 +185,7 @@
   }
 
   .when {
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--text-3);
     white-space: nowrap;
     font-variant-numeric: tabular-nums;

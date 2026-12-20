@@ -298,7 +298,7 @@
 
   .title {
     margin: 0;
-    font-size: var(--font-md);
+    font-size: var(--font-xl);
     font-weight: 600;
     letter-spacing: var(--tracking-heading);
   }
@@ -318,7 +318,7 @@
     gap: var(--space-1) var(--space-3);
     margin: 0;
     color: var(--text-2);
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     font-variant-numeric: tabular-nums;
   }
 
@@ -329,7 +329,7 @@
     gap: var(--space-2);
     margin: 0;
     color: var(--text-2);
-    font-size: var(--font-sm);
+    font-size: var(--font-lg);
     font-variant-numeric: tabular-nums;
   }
 

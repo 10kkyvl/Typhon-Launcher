@@ -306,20 +306,20 @@
   .title {
     display: flex;
     min-width: 0;
-    font-size: var(--font-lg);
+    font-size: var(--font-xl);
     font-weight: 600;
     letter-spacing: var(--tracking-heading);
   }
 
   /* A path is shown whole: it wraps at any character rather than being cut. */
   .path {
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--text-3);
     overflow-wrap: anywhere;
   }
 
   .size {
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
@@ -332,7 +332,7 @@
   }
 
   .status-label {
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--text-3);
     white-space: nowrap;
   }

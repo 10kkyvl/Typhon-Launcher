@@ -205,7 +205,7 @@
     align-items: center;
     gap: var(--space-2);
     max-width: 100%;
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--danger);
   }
 
@@ -219,7 +219,7 @@
   }
 
   .amount {
-    font-size: var(--font-xs);
+    font-size: var(--font-lg);
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
@@ -243,7 +243,7 @@
   .title {
     min-width: 0;
     max-width: 100%;
-    font-size: var(--font-md);
+    font-size: var(--font-xl);
     font-weight: 600;
     letter-spacing: var(--tracking-heading);
   }

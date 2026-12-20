@@ -33,6 +33,13 @@ async function menuItems(name: string) {
 }
 
 describe('Sources: a row shows its source', () => {
+  it('uses readable list text for paths, counts, progress and timestamps', () => {
+    const css = styleOf(row, 'SourceRow');
+    for (const selector of ['.source-url', '.source-error', '.facts', '.live-label', '.live-percent', '.when']) {
+      expect(ruleBody(css, selector)['font-size'], selector).toBe('var(--font-lg)');
+    }
+  });
+
   it('lists every source by name, in the order Go gave them', () => {
     sources.set([MAIN, MIRROR]);
     show();
