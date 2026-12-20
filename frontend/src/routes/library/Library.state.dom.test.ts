@@ -2,6 +2,10 @@
 // inside that cycle would keep the real service instead of the mock below.
 import { libraryGames, libraryLoaded, libraryLoadError, runningGames } from '../../lib/stores/library';
 import { screen, within } from '@testing-library/svelte';
+import { get } from 'svelte/store';
+import { resetHistory, route } from '../../lib/stores/router';
+import { importExternalGames } from '../../lib/services/extlib';
+import { appInfo } from '../../lib/services/system';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { locale, msg } from '../../lib/i18n';
@@ -21,6 +25,11 @@ import { renderDom } from '../../lib/testing/dom';
 import Library from './Library.svelte';
 import { shownTitles } from './libraryTesting';
 
+vi.mock('../../lib/services/system', async (original) => ({
+  ...(await original<typeof import('../../lib/services/system')>()),
+  appInfo: vi.fn(async () => ({ platform: 'windows' })),
+}));
+vi.mock('../../lib/services/extlib', () => ({ importExternalGames: vi.fn() }));
 vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).wailsRuntime());
 vi.mock('../../lib/services/backend', () => ({ inWails: false }));
 vi.mock('../../lib/services/library', async (importOriginal) => ({
@@ -118,6 +127,33 @@ describe('Library: why the list is empty', () => {
     renderDom(Library);
 
     expect(heading(msg('games.libraryEmptyTitle'))).not.toBeNull();
+  });
+
+  it('imports only on request, allows retry and moves focus to the new game', async () => {
+    libraryGames.set([]);
+    vi.mocked(importExternalGames).mockRejectedValueOnce(new Error('unavailable')).mockImplementationOnce(async () => {
+      libraryGames.set([hades]);
+      return { providers: [], added: 1, updated: 0, metadataErrors: [] };
+    });
+    const { user } = renderDom(Library);
+    const find = await screen.findByRole('button', { name: msg('settings.extlibLabel') });
+    expect(importExternalGames).not.toHaveBeenCalled();
+    await user.click(find);
+    expect(toast).toHaveBeenCalledWith(expect.any(String), 'danger');
+    await user.click(find);
+    expect(importExternalGames).toHaveBeenCalledTimes(2);
+    expect(find.isConnected).toBe(false);
+    expect(document.activeElement?.closest('[data-results]')).toBeTruthy();
+  });
+
+  it('opens the local sources page even where external import is unavailable', async () => {
+    libraryGames.set([]);
+    vi.mocked(appInfo).mockResolvedValueOnce({ platform: 'linux' } as Awaited<ReturnType<typeof appInfo>>);
+    const { user } = renderDom(Library);
+    await user.click(screen.getByRole('button', { name: msg('games.manageSources') }));
+    expect(get(route).name).toBe('sources');
+    expect(screen.queryByRole('button', { name: msg('settings.extlibLabel') })).toBeNull();
+    resetHistory();
   });
 
   it('says every game is hidden when "All" has none to show', () => {

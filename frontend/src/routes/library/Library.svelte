@@ -50,6 +50,7 @@
   import LibraryCarousel from './LibraryCarousel.svelte';
   import RecentRow from './RecentRow.svelte';
   import LibraryToolbar from './LibraryToolbar.svelte';
+  import LibraryStart from './LibraryStart.svelte';
   import LibraryGrid from './LibraryGrid.svelte';
   import LibraryList from './LibraryList.svelte';
   import { narrowingText } from './entryText';
@@ -70,6 +71,7 @@
   let libraryRetrying = $state(false);
   let collectionsRetrying = $state(false);
   let results = $state<HTMLElement>();
+  let startBox = $state<HTMLElement>();
   let listSection = $state<HTMLElement>();
   let collectionsRow = $state<HTMLElement>();
 
@@ -290,6 +292,12 @@
     untrack(() => {
       const list = resultsList();
       const active = document.activeElement;
+      if (startBox?.contains(active) && visibleGames.length > 0) {
+        void handOffInView(focusHandOff(), () => {
+          const results = resultsList();
+          return (results && focusableIn(results)[0]) ?? (listSection && focusableIn(listSection)[0]);
+        });
+      }
       const item = list && active instanceof HTMLElement && list.contains(active) ? itemOf(list, active) : null;
       const index = list && item ? [...list.children].indexOf(item) : -1;
       leaving = {
@@ -481,7 +489,7 @@
       {#if reason?.kind === 'loading'}
         <EmptyState level={3} title={msg('library.loadingTitle')} />
       {:else if reason?.kind === 'empty'}
-        <EmptyState level={3} title={msg('games.libraryEmptyTitle')} description={msg('games.libraryEmptyDescription')} />
+        <div bind:this={startBox}><LibraryStart /></div>
       {:else if reason?.kind === 'all-hidden'}
         <EmptyState level={3} title={msg('library.allHiddenTitle')} description={msg('library.allHiddenDescription')} />
       {:else if reason?.kind === 'no-match'}
