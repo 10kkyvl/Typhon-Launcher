@@ -47,8 +47,8 @@ The top bar's search field and button groups are rounded by `--radius-control` (
 to get square controls back, set it to a small length such as `0.8rem`.
 
 Built-in themes place search on the right beside the bell and avatar. Custom themes retain
-their search position and action order from `layout.topbar`. Hiding Library, All games or
-Downloads in the sidebar also hides its header shortcut. Pressing the logo hides or reveals
+their search position and action order from `layout.topbar`. Library, All games and
+Downloads appear only in the sidebar. Pressing the logo hides or reveals
 sidebar labels without changing the theme file.
 
 Behind the main window's interface a blurred picture of the game's art shows. It is always dimmed

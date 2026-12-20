@@ -42,8 +42,8 @@ layout with nothing in it is dropped, so a theme without layout wishes has no `l
 
 ## Top bar
 
-Library, All games and Downloads have shortcuts in the header. Hiding a destination
-in the sidebar also hides its shortcut. The logo switches between labels and icons
+Library, All games and Downloads appear only in the sidebar.
+The logo switches between labels and icons
 for the current desktop shell. Until the first press, the sidebar follows the window
 width and collapses at 114rem.
 
