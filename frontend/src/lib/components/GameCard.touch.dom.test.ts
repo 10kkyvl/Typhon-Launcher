@@ -1,4 +1,4 @@
-import { Heart } from '@lucide/svelte';
+import { Heart, ThumbsDown } from '@lucide/svelte';
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CompatInfo } from '../services/sources';
@@ -32,6 +32,38 @@ function card(props: Record<string, unknown> = {}) {
   const part = (selector: string) => document.querySelector(selector) as HTMLElement;
   return { ...rendered, part };
 }
+
+describe('GameCard dismissal', () => {
+  const dismiss = { id: 'dismiss', label: 'Not interested', icon: ThumbsDown, onclick: vi.fn() };
+
+  it('keeps the hidden corner clear for a cover click and reveals the action without a spring', async () => {
+    const { part, user } = card({ actions: [dismiss] });
+    const button = part('.quick-btn');
+    applyStyles(button, mediaMatching(source, '(hover: hover)'));
+    expect(getComputedStyle(part('.quick')).pointerEvents).toBe('none');
+    expect(getComputedStyle(button).pointerEvents).toBe('none');
+    expect(getComputedStyle(button).transform).toBe('none');
+    expect(getComputedStyle(button).transition).not.toContain('spring');
+    await user.click(part('.cover'));
+    expect(get(route)).toMatchObject({ name: 'game', params: { id: 'g1' } });
+    expect(dismiss.onclick).not.toHaveBeenCalled();
+    await user.unhover(part('.cover'));
+    expect(document.activeElement).toBe(part('.cover'));
+    expect(getComputedStyle(button).opacity).toBe('0');
+    expect(getComputedStyle(button).pointerEvents).toBe('none');
+  });
+
+  it('keeps dismissal available immediately on touch', async () => {
+    const onclick = vi.fn();
+    const { part, user } = card({ actions: [{ ...dismiss, onclick }] });
+    const button = part('.quick-btn');
+    applyStyles(button, mediaMatching(source, HOVER_NONE));
+    expect(getComputedStyle(button).opacity).toBe('1');
+    expect(getComputedStyle(button).pointerEvents).toBe('auto');
+    await user.click(button);
+    expect(onclick).toHaveBeenCalledOnce();
+  });
+});
 
 describe('GameCard on a screen without hover', () => {
   it('shows Play and the quick actions at rest, and they take a tap', () => {

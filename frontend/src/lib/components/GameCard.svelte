@@ -211,10 +211,11 @@
             <button
               {...action.menu}
               class="quick-btn"
+              class:dismiss={action.id === 'dismiss'}
               class:active={action.active}
               class:pinned={action.pinned}
               class:quiet={action.pinned && action.quiet}
-              class:pop={action.active && popped === action.id}
+              class:pop={action.id !== 'dismiss' && action.active && popped === action.id}
               aria-label={action.label}
               aria-describedby="{uid}-title"
               aria-disabled={unavailable ? 'true' : undefined}
@@ -361,6 +362,7 @@
     right: 0.8rem;
     display: flex;
     gap: 0.4rem;
+    pointer-events: none;
   }
 
   .quick-btn {
@@ -389,6 +391,30 @@
     opacity: 1;
     transform: scale(1);
     pointer-events: auto;
+  }
+
+  .cover-wrap .quick-btn.dismiss {
+    transform: none;
+    border: 1px solid var(--border-strong);
+    transition:
+      opacity var(--dur-fast) var(--ease),
+      background var(--dur-fast) var(--ease),
+      pointer-events 0s;
+    transition-behavior: allow-discrete;
+  }
+
+  /* A passing pointer should still hit the cover until the action is visible. */
+  @media (hover: hover) {
+    .cover-wrap:hover .quick-btn.dismiss:not(.pinned, :focus, [aria-busy='true']) {
+      transition-delay: var(--dur-fast), 0s, var(--dur-panel);
+    }
+
+    .cover-wrap:not(:hover) .cover:focus ~ .quick .quick-btn.dismiss:not(.pinned),
+    .cover:active ~ .quick .quick-btn.dismiss:not(.pinned) {
+      opacity: 0;
+      pointer-events: none;
+      transition-delay: 0s;
+    }
   }
 
   .quick-btn:hover:not([aria-disabled='true']) {
