@@ -43,9 +43,9 @@ export function rowTops(layout: RowLayout): number[] {
   return tops;
 }
 
-export function totalHeight(layout: RowLayout): number {
+export function totalHeight(layout: RowLayout, tops: readonly number[] = rowTops(layout)): number {
   const rows = rowsOf(layout.count, layout.columns);
-  return rows > 0 ? (rowTops(layout)[rows] ?? 0) - layout.gap : 0;
+  return rows > 0 ? tops[rows] - layout.gap : 0;
 }
 
 /** Where the row holding item `index` starts, from the list's top. */
@@ -60,13 +60,17 @@ export function itemTop(layout: RowLayout, index: number): number {
 export type RowRange = readonly [number, number];
 
 /** The rows across the viewport and its overscan. */
-export function rowRange(layout: RowLayout, view: Viewport): RowRange {
+export function rowRange(layout: RowLayout, view: Viewport, tops: readonly number[] = rowTops(layout)): RowRange {
   const rows = rowsOf(layout.count, layout.columns);
-  const tops = rowTops(layout);
   const low = view.top - view.overscan;
   const high = view.top + view.height + view.overscan;
   let first = 0;
-  while (first < rows && tops[first] + heightOf(layout, first) <= low) first++;
+  let end = rows;
+  while (first < end) {
+    const mid = Math.floor((first + end) / 2);
+    if (tops[mid] + heightOf(layout, mid) <= low) first = mid + 1;
+    else end = mid;
+  }
   let last = first;
   while (last < rows && tops[last] < high) last++;
   return [first, last];

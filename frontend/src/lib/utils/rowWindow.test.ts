@@ -18,6 +18,24 @@ describe('the rows a window binds', () => {
     expect(tops[25] - rows.gap).toBeCloseTo(totalHeight(rows), 6);
   });
 
+  it('shares the row offsets across both ranges and total height without walking from the top', () => {
+    let reads = 0;
+    const heights = new Proxy(Array(600).fill(300), {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const rows = layout({ count: 600, columns: 1, heights });
+    const tops = rowTops(rows);
+    reads = 0;
+    const view = { top: 590 * 320, height: 640 };
+    expect(rowRange(rows, { ...view, overscan: 320 }, tops)).toEqual([589, 593]);
+    expect(rowRange(rows, { ...view, overscan: 0 }, tops)).toEqual([590, 592]);
+    expect(totalHeight(rows, tops)).toBe(600 * 320 - 20);
+    expect(reads).toBeLessThan(30);
+  });
+
   it('takes nothing of an empty list', () => {
     expect(rowRange(layout({ count: 0 }), { top: 0, height: 800, overscan: 400 })).toEqual([0, 0]);
     expect(totalHeight(layout({ count: 0 }))).toBe(0);

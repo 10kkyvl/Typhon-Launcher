@@ -106,6 +106,9 @@ class FakeResizeObserver {
   constructor(private readonly callback: (entries: ResizeObserverEntry[], observer: unknown) => void) {
     FakeResizeObserver.live.add(this);
   }
+  observes(target: Element) {
+    return this.targets.has(target);
+  }
   observe(target: Element) {
     this.targets.set(target, '');
   }
@@ -386,11 +389,14 @@ describe('Catalog: the recycled grid', () => {
     const cells = new Set(shown());
     const rows = new Set(document.querySelectorAll('.grid > .row'));
 
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     for (let top = 12_400; top <= 30_000; top += 400) {
       scrollTo(top);
       await frame();
       for (const cell of shown()) expect(cells.has(cell)).toBe(true);
     }
+    // A fast drag can leave the layout still while the cards await the rest timer.
+    vi.advanceTimersByTime(100);
     await settle();
 
     for (const row of document.querySelectorAll('.grid > .row')) expect(rows.has(row)).toBe(true);
@@ -821,7 +827,7 @@ describe('Catalog: a drag of the scrollbar thumb', () => {
     expect(blankRows().length).toBeGreaterThan(0);
   });
 
-  it.each([60, 144])('recognises a fast drag from rest on the second step at %i Hz', { timeout: 60_000 }, async (rate) => {
+  it.each([60, 144, 240])('recognises a fast drag from rest on the second step at %i Hz', { timeout: 60_000 }, async (rate) => {
     hz = rate;
     await open(games(0, 600));
     frameTime += 2_000;
@@ -833,7 +839,7 @@ describe('Catalog: a drag of the scrollbar thumb', () => {
     expect(blankRows().length).toBeGreaterThan(0);
   });
 
-  it.each([30, 60, 144])('defers new cards on a one-second sweep through 600 games at %i Hz', async (rate) => {
+  it.each([30, 60, 144, 240])('defers new cards on a one-second sweep through 600 games at %i Hz', async (rate) => {
     hz = rate;
     await open(games(0, 600));
     // Travel the same distance beyond the initial overscan at every refresh rate.
@@ -841,14 +847,14 @@ describe('Catalog: a drag of the scrollbar thumb', () => {
     expect(blankRows().some(crossesView)).toBe(true);
   });
 
-  it.each([30, 60, 144])('keeps showing games during wheel scrolling at 50 viewports per second at %i Hz', { timeout: 60_000 }, async (rate) => {
+  it.each([30, 60, 144, 240])('keeps showing games during wheel scrolling at 50 viewports per second at %i Hz', { timeout: 60_000 }, async (rate) => {
     hz = rate;
     await open(games(0, 600));
     scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: 500 }));
     await drag(6, (50 * VIEW) / hz, () => expect(blankRows()).toHaveLength(0));
   });
 
-  it.each([30, 60, 144])('keeps cards visible on a slow thumb drag at %i Hz', async (rate) => {
+  it.each([30, 60, 144, 240])('keeps cards visible on a slow thumb drag at %i Hz', async (rate) => {
     hz = rate;
     await open(games(0, 600));
     await drag(6, (18 * VIEW) / hz, () => expect(blankRows()).toHaveLength(0));
@@ -986,6 +992,16 @@ describe('Catalog: a drag of the scrollbar thumb', () => {
     await settle();
 
     expect(blankRows()).toEqual([]);
+  });
+
+  it('stops observing hidden card bodies while dragging and measures them again at rest', async () => {
+    await open(games(0, 600));
+    await drag(5);
+    const observed = (row: Element) => [...FakeResizeObserver.live].some((item) => item.observes(row.querySelector('.row-body')!));
+    expect(blankRows().length).toBeGreaterThan(0);
+    expect(blankRows().some(observed)).toBe(false);
+    await rest();
+    expect(gridRows().filter(crossesView).every(observed)).toBe(true);
   });
 
   it('a jump to the end and back draws no placeholder', { timeout: 60_000 }, async () => {

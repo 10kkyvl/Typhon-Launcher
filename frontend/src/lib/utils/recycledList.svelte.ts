@@ -297,14 +297,13 @@ export function createRecycledList(options: RecycledListOptions) {
   // Binds the pool to `range` and the pinned rows, and places every slot on its row. While the list
   // moves fast a slot keeps the items its elements show, and a row it takes is a placeholder until it
   // is in `range` at rest. A pinned row is always bound.
-  function bind(rows: RowLayout, range: RowRange) {
+  function bind(rows: RowLayout, range: RowRange, tops: readonly number[]) {
     const count = rowsOf(rows.count, rows.columns);
     const want = new Set<number>();
     for (let row = range[0]; row < range[1]; row++) want.add(row);
     const pinned = new Set(pins().map((index) => Math.floor(index / rows.columns)));
     for (const row of pinned) want.add(row);
     slotRows = bindSlots(slotRows, want, count, Math.floor((range[0] + range[1]) / 2));
-    const tops = rowTops(rows);
     const before = new Map(current.map((slot) => [slot.slot, slot]));
     const next: RowSlot[] = [];
     let changed = false;
@@ -312,11 +311,14 @@ export function createRecycledList(options: RecycledListOptions) {
       if (row < 0) return;
       const start = row * rows.columns;
       const end = Math.min(rows.count, start + rows.columns);
-      const items = Array.from({ length: end - start }, (_, i) => start + i);
       const height = rows.heights[row] ?? rows.estimate;
       const last = before.get(slot);
       const held = options.placeholders && !pinned.has(row) && (fast || (last?.placeholder === true && (row < range[0] || row >= range[1])));
-      const cards = held ? (last?.cards.filter((index) => index < rows.count) ?? []) : items;
+      const items = last && last.items[0] === start && last.items.length === end - start
+        ? last.items : Array.from({ length: end - start }, (_, i) => start + i);
+      // Keep the hidden card array stable while the slot moves. Only a shorter result can trim it.
+      const kept = last?.cards ?? [];
+      const cards = !held ? items : (kept.at(-1) ?? -1) < rows.count ? kept : kept.filter((index) => index < rows.count);
       if (last && last.row === row && last.top === tops[row] && last.height === height && sameItems(last.items, items) && sameItems(last.cards, cards)) {
         next.push(last);
         return;
@@ -326,7 +328,7 @@ export function createRecycledList(options: RecycledListOptions) {
       next.push({ slot, row, top: tops[row], height, items, cards: placeholder ? cards : items, placeholder });
     });
     if (changed || next.length !== current.length) current = next;
-    total = totalHeight(rows);
+    total = totalHeight(rows, tops);
     shownColumns = rows.columns;
   }
 
@@ -366,13 +368,14 @@ export function createRecycledList(options: RecycledListOptions) {
     }
     const rows = layout();
     const view = { top: top - offset, height: viewHeight, overscan: overscan(rows) };
-    const full = rowRange(rows, view);
-    const seen = rowRange(rows, { ...view, overscan: 0 });
+    const tops = rowTops(rows);
+    const full = rowRange(rows, view, tops);
+    const seen = rowRange(rows, { ...view, overscan: 0 }, tops);
     // The drag rested: the rows in view are bound first, the overscan a step a frame after them.
     const next = stepRange(calmed && !fast ? seen : mounted, seen, full, STEP);
     calmed = false;
     mounted = next;
-    bind(rows, next);
+    bind(rows, next, tops);
     if (moved) {
       // Moved by the list, not by the player: not a step of a drag.
       gauged += top - scrollTop;
@@ -413,8 +416,8 @@ export function createRecycledList(options: RecycledListOptions) {
       }
       const key = watched.get(entry.target);
       if (key === undefined || !entry.target.isConnected || size.height <= 0) continue;
-      const [row, measuredIn, blank] = key.split(':').map(Number);
-      if (row < 0 || measuredIn !== columns || blank) continue;
+      const [row, measuredIn] = key.split(':').map(Number);
+      if (row < 0 || measuredIn !== columns) continue;
       const known = pending.get(row) ?? heights[row];
       if (known === undefined || Math.abs(known - size.height) >= 0.5) pending.set(row, size.height);
     }
@@ -451,7 +454,11 @@ export function createRecycledList(options: RecycledListOptions) {
       const body = child.firstElementChild;
       if (!body) continue;
       const slot = Number(child.dataset.slot);
-      const key = `${slotRows[slot] ?? -1}:${columns}:${blank.has(slot) ? 1 : 0}`;
+      if (blank.has(slot)) {
+        if (watched.delete(body)) sizes.unobserve(body);
+        continue;
+      }
+      const key = `${slotRows[slot] ?? -1}:${columns}`;
       if (watched.get(body) === key) continue;
       if (watched.has(body)) sizes.unobserve(body);
       watched.set(body, key);
