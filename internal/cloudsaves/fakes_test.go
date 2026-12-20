@@ -534,11 +534,12 @@ type harness struct {
 	svc     *Service
 	events  chan Event
 
-	mu      sync.Mutex
-	cfg     settings.Settings
-	token   string
-	clock   time.Time
-	acctErr error
+	mu        sync.Mutex
+	cfg       settings.Settings
+	token     string
+	nextToken string
+	clock     time.Time
+	acctErr   error
 	// stored is the account of the stored credential; storedCalls counts
 	// who asked for it.
 	stored      string
@@ -586,7 +587,17 @@ func (h *harness) config() settings.Settings {
 func (h *harness) tokenFn() (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.token, nil
+	token := h.token
+	if h.nextToken != "" {
+		h.token, h.nextToken = h.nextToken, ""
+	}
+	return token, nil
+}
+
+func (h *harness) switchAfterCredentialRead(token string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.nextToken = token
 }
 
 func (h *harness) accountFn(string) (string, error) {

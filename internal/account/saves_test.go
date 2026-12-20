@@ -56,6 +56,19 @@ func TestSavesRequireToken(t *testing.T) {
 	}
 }
 
+func TestSaveRequestsCannotFollowAnAccountSwitch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("a stale request reached the new player's saves")
+	}))
+	defer srv.Close()
+	client := newTestClient(t, srv.URL, tokenOK("replacement"))
+	ctx := WithSaveSession(t.Context(), "original")
+	var apiErr *Error
+	if err := client.DeleteSave(ctx, "g1"); !errors.As(err, &apiErr) || apiErr.Code != CodeUnauthenticated {
+		t.Fatalf("delete after session change = %v, want unauthenticated", err)
+	}
+}
+
 func TestSaveGameIDIsValidated(t *testing.T) {
 	c := newTestClient(t, "https://api.example.com", tokenOK("tok"))
 	for _, id := range []string{"", "../x", "a/b", "a b", strings.Repeat("a", 65)} {

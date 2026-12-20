@@ -80,6 +80,16 @@ func savePath(gameID string) (string, error) {
 	return APIPrefix + "/me/saves/" + gameID, nil
 }
 
+type saveSessionKey struct{}
+type saveSession struct{ token string }
+
+// WithSaveSession binds a sequence of save requests to the credential that
+// identified the state file. A later sign-in must not redirect a pending
+// upload or delete into a different account.
+func WithSaveSession(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, saveSessionKey{}, saveSession{token})
+}
+
 func (c *Client) saveRequest(
 	ctx context.Context,
 	method, path string,
@@ -92,7 +102,8 @@ func (c *Client) saveRequest(
 	if err != nil {
 		return nil, err
 	}
-	if tok == "" {
+	session, pinned := ctx.Value(saveSessionKey{}).(saveSession)
+	if tok == "" || (pinned && tok != session.token) {
 		return nil, &Error{Code: CodeUnauthenticated, Status: http.StatusUnauthorized}
 	}
 	return c.doWith(ctx, method, path, body, contentType, hc, tok, adjust)

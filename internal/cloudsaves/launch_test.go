@@ -862,7 +862,7 @@ func TestTheLaunchCheckRestoresThroughTheLaunchPath(t *testing.T) {
 }
 
 // behindAnotherTransfer leaves gameLocal unchanged here with a newer copy in
-// the cloud, and a pass of another game holding opMu in the middle of its
+// the cloud, and a pass of another game in the middle of its
 // upload. release lets that upload finish and waits for the pass.
 func (h *harness) behindAnotherTransfer() (remote string, release func()) {
 	h.t.Helper()
@@ -903,31 +903,119 @@ func (h *harness) wantDownloaded(remote string) {
 	}
 }
 
-// A launch that proved a download is needed but waits behind another game's
-// transfer is told the saves are syncing, not let through.
-func TestLaunchNeedingADownloadBehindAnotherTransferIsSyncing(t *testing.T) {
+func TestLaunchDownloadsBeforeAnotherGamesTransferFinishes(t *testing.T) {
 	h := newHarness(t)
 	remote, release := h.behindAnotherTransfer()
 	limitLaunch(h, shortLimit)
 	downloads := h.client.requestsFor(gameCloud)
 
-	wantBlock(t, h.starting(gameLocal), wantSyncingCode)
-	if got := readTree(t, h.saves()); !mapsEqual(got, baseFiles) {
-		t.Fatalf("saves = %v while the check waits", got)
+	if err := h.starting(gameLocal); err != nil {
+		t.Fatalf("unrelated upload delayed launch: %v", err)
 	}
-
+	if got := readTree(t, h.saves()); !mapsEqual(got, otherDevice) {
+		t.Fatalf("saves = %v before launch, want the cloud copy", got)
+	}
+	if h.client.inFlightNow() != 1 {
+		t.Fatal("the other upload must still be in flight")
+	}
 	release()
 	h.wantDownloaded(remote)
 	if n := h.client.requestsFor(gameCloud) - downloads; n != 1 {
-		t.Fatalf("%d downloads, want the one the first launch proved", n)
+		t.Fatalf("%d downloads, want one", n)
 	}
+	if st := h.persisted("cloud-2"); st.RemoteDigest != contractDigest(changedBase) {
+		t.Fatalf("lost the other upload: %+v", st)
+	}
+	if st := h.persisted(gameCloud); st.LocalDigest != remote {
+		t.Fatalf("lost the launch download: %+v", st)
+	}
+}
+
+func TestLaunchOvertakesAnOlderPassWithoutReplayingItsList(t *testing.T) {
+	h := newHarness(t)
+	other := h.addGame("local-2", "cloud-2")
+	writeTree(t, other, baseFiles)
+	h.newerInCloud()
+	h.open()
+	limitLaunch(h, shortLimit)
+	release := h.client.hold(gameCloud)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.pass()
+	}()
+	t.Cleanup(func() {
+		release()
+		awaitClosed(t, done, "other game's download")
+	})
+	h.client.waitHeld(t, gameCloud)
+	fresh := contractDigest(changedBase)
+	h.client.seed("cloud-2", "other-device", zipOf(t, changedBase), fresh, time.Now())
+	if err := h.starting("local-2"); err != nil {
+		t.Fatalf("unrelated download delayed launch: %v", err)
+	}
+	if got := readTree(t, other); !mapsEqual(got, changedBase) {
+		t.Fatalf("saves = %v before launch, want the new cloud copy", got)
+	}
+	release()
+	awaitClosed(t, done, "the old pass")
+	if st := h.persisted("cloud-2"); st.RemoteDigest != fresh || st.LocalDigest != fresh || st.Conflict != nil {
+		t.Fatalf("the old pass undid the launch sync: %+v", st)
+	}
+	if got := h.status("local-2"); got.State != StateSynced {
+		t.Fatalf("the old list regressed status: %+v", got)
+	}
+}
+
+func TestManualForgetCannotMoveToANewSessionWhileWaiting(t *testing.T) {
+	h := newHarness(t)
+	writeTree(t, h.saves(), baseFiles)
+	h.pass()
+	h.open()
+	h.switchAfterCredentialRead("replacement")
+	if err := h.svc.Forget(); err == nil {
+		t.Error("forget was accepted after a session change")
+	}
+	if _, exists := h.client.remoteOf(gameCloud); !exists {
+		t.Error("remote save was deleted")
+	}
+}
+
+func TestLaunchDoesNotRestoreSavesAcrossSessionChange(t *testing.T) {
+	for _, key := range []string{listKey, gameCloud} {
+		t.Run(key, func(t *testing.T) {
+			h := newHarness(t)
+			h.newerInCloud()
+			h.open()
+			before := h.stateBytes()
+			release := h.client.hold(key)
+			defer release()
+			starting := h.startingAsync(context.Background(), gameLocal)
+			h.client.waitHeld(t, key)
+			h.setToken("replacement")
+			release()
+			_ = await(t, starting, "launch after account switch")
+			if h.backups.restoreCount() != 0 || !bytes.Equal(before, h.stateBytes()) {
+				t.Fatal("the old session's download overwrote saves after an account switch")
+			}
+		})
+	}
+}
+
+func (h *harness) heldLaunchDownload() (string, func()) {
+	h.t.Helper()
+	remote := h.newerInCloud()
+	h.open()
+	release := h.client.hold(gameCloud)
+	h.t.Cleanup(release)
+	return remote, release
 }
 
 // A second launch while the first one's check still runs waits on that check
 // instead of starting another.
 func TestSecondLaunchJoinsTheCheckTheFirstLeftRunning(t *testing.T) {
 	h := newHarness(t)
-	remote, release := h.behindAnotherTransfer()
+	remote, release := h.heldLaunchDownload()
 	limitLaunch(h, shortLimit)
 	lists, downloads := h.client.requestsFor(listKey), h.client.requestsFor(gameCloud)
 	wantBlock(t, h.starting(gameLocal), wantSyncingCode)
@@ -962,7 +1050,7 @@ func TestSecondLaunchJoinsTheCheckTheFirstLeftRunning(t *testing.T) {
 // lost its catalog id after the first launch proved the download.
 func TestLaunchWaitsOnARunningCheckWhateverTheGatesSayNow(t *testing.T) {
 	h := newHarness(t)
-	remote, release := h.behindAnotherTransfer()
+	remote, release := h.heldLaunchDownload()
 	limitLaunch(h, shortLimit)
 	wantBlock(t, h.starting(gameLocal), wantSyncingCode)
 	h.lib.mu.Lock()
@@ -996,7 +1084,7 @@ func TestLaunchWaitsOnARunningCheckWhateverTheGatesSayNow(t *testing.T) {
 // that joined it must not stop it.
 func TestCancelledSecondLaunchLeavesThePromisedDownloadRunning(t *testing.T) {
 	h := newHarness(t)
-	remote, release := h.behindAnotherTransfer()
+	remote, release := h.heldLaunchDownload()
 	limitLaunch(h, shortLimit)
 	downloads := h.client.requestsFor(gameCloud)
 	wantBlock(t, h.starting(gameLocal), wantSyncingCode)

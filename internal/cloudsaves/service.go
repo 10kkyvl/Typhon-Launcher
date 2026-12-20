@@ -78,9 +78,12 @@ type Service struct {
 	// launchTimeout is how long SessionStarting waits for its check.
 	launchTimeout time.Duration
 
-	// opMu serializes everything that reads or changes the cloud and the
-	// recorded state: a pass, a manual sync, a conflict resolution, a delete.
-	opMu sync.Mutex
+	// opMu protects state changes, including the table of network transfers
+	// that temporarily yield it to launch checks for other games.
+	opMu      sync.Mutex
+	transfers map[string]chan struct{}
+	// A launch that acted during a pass supersedes that pass's older list.
+	launchedDuringPass map[string]bool
 	// cache maps a saves folder to its last digest; it is read and written
 	// under mu, the hashing itself runs outside any lock.
 	cache map[string]cachedTree
@@ -171,6 +174,7 @@ func NewService(
 		launchTimeout: defaultLaunchTimeout,
 		enabled:       config().CloudSaves,
 		cache:         map[string]cachedTree{},
+		transfers:     map[string]chan struct{}{},
 		refused:       map[string]refusal{},
 		build:         buildArchive,
 		statuses:      map[string]GameStatus{},
@@ -244,6 +248,36 @@ func (s *Service) begin() (context.Context, func(), error) {
 		cancel()
 		s.wg.Done()
 	}, nil
+}
+
+// Read the credential before queuing a manual operation. In particular a
+// queued Forget must never start under a replacement account.
+func (s *Service) beginManual(needEnabled bool) (context.Context, *run, func(), error) {
+	ctx, end, err := s.begin()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	pinned, err := s.credential(needEnabled)
+	if err == nil {
+		err = s.lockOperation(ctx, "", "")
+	}
+	if err != nil {
+		end()
+		return nil, nil, nil, err
+	}
+	finish := func() {
+		s.opMu.Unlock()
+		end()
+	}
+	token, owner, err := s.signedIn(needEnabled)
+	if err == nil && token != pinned {
+		err = errAccountUnk
+	}
+	if err != nil {
+		finish()
+		return nil, nil, nil, err
+	}
+	return ctx, s.loadRun(token, owner), finish, nil
 }
 
 func (s *Service) loop(ctx context.Context) {
@@ -453,7 +487,7 @@ func (s *Service) recordedStatuses(token, stored string) map[string]GameStatus {
 }
 
 // recordsOf reads owner's state without installing it: a state is installed
-// only under opMu, which a pass holds for its whole length. False when the
+// only under opMu, which can be busy with an ongoing sync. False when the
 // state cannot be read.
 func (s *Service) recordsOf(owner string) (syncState, bool) {
 	s.mu.Lock()
@@ -547,16 +581,19 @@ func (s *Service) prepare(ctx context.Context, needEnabled bool) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.listSaves(ctx, r)
+	return r, s.listSaves(ctx, r)
 }
 
-func (s *Service) listSaves(ctx context.Context, r *run) (*run, error) {
+func (s *Service) listSaves(ctx context.Context, r *run) error {
 	if r.stateErr != nil {
-		return r, r.stateErr
+		return r.stateErr
 	}
-	list, err := s.client.ListSaves(ctx)
+	list, err := s.client.ListSaves(account.WithSaveSession(ctx, r.token))
 	if err != nil {
-		return nil, err
+		return err
+	}
+	if err := s.checkSession(r); err != nil {
+		return err
 	}
 	r.list = list
 	r.remote = make(map[string]account.Save, len(list.Games))
@@ -566,7 +603,7 @@ func (s *Service) listSaves(ctx context.Context, r *run) (*run, error) {
 	s.mu.Lock()
 	s.usage = list
 	s.mu.Unlock()
-	return r, nil
+	return nil
 }
 
 // loadState runs under opMu, the only lock under which a state is installed,
@@ -718,11 +755,10 @@ func eligible(g library.Game) bool {
 // pass reports whether it should run again soon: it could not tell whose
 // account is signed in yet, which is expected right after the app starts.
 func (s *Service) pass(ctx context.Context, only map[string]struct{}) (retry bool) {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
-	if ctx.Err() != nil {
+	if err := s.lockOperation(ctx, "", ""); err != nil {
 		return false
 	}
+	defer s.opMu.Unlock()
 	r, err := s.prepare(ctx, true)
 	switch {
 	case errors.Is(err, errDisabled), errors.Is(err, errNotSignedIn):
@@ -739,6 +775,8 @@ func (s *Service) pass(ctx context.Context, only map[string]struct{}) (retry boo
 		return false
 	}
 	s.record("", outcome{state: StateSynced})
+	s.launchedDuringPass = make(map[string]bool)
+	defer func() { s.launchedDuringPass = nil }()
 	s.seedConflicts()
 	games := s.lib.GetGames()
 	dups := duplicateKeys(games)
@@ -746,7 +784,7 @@ func (s *Service) pass(ctx context.Context, only map[string]struct{}) (retry boo
 		if ctx.Err() != nil {
 			return false
 		}
-		if !eligible(g) {
+		if !eligible(g) || s.launchedDuringPass[g.CanonicalGameID] {
 			continue
 		}
 		if only != nil {

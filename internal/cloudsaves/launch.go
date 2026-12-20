@@ -100,7 +100,7 @@ func (s *Service) SessionStarting(ctx context.Context, game library.Game) error 
 		}
 	}
 	//nolint:contextcheck // the check belongs to the service and outlives this launch's wait, so it runs under s.ctx; ctx only ends the wait
-	c, err := s.joinCheck(game, st)
+	c, err := s.joinCheck(game, st, token, owner)
 	if err != nil {
 		return err
 	}
@@ -191,7 +191,7 @@ func (s *Service) joinLocked(gameID string) *launchCheck {
 // joinCheck returns the running check of the game or starts one in a
 // goroutine owned by the service, which outlives the launch's wait when a
 // download has to finish.
-func (s *Service) joinCheck(game library.Game, st gameState) (*launchCheck, error) {
+func (s *Service) joinCheck(game library.Game, st gameState, token, owner string) (*launchCheck, error) {
 	key := game.CanonicalGameID
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -211,7 +211,7 @@ func (s *Service) joinCheck(game library.Game, st gameState) (*launchCheck, erro
 	go func() {
 		defer s.wg.Done()
 		defer cancel()
-		err := s.runCheck(ctx, c, game, st)
+		err := s.runCheck(ctx, c, game, st, token, owner)
 		s.mu.Lock()
 		if s.launches[game.ID] == c {
 			delete(s.launches, game.ID)
@@ -282,14 +282,12 @@ func (s *Service) releaseFetch(key string) {
 }
 
 // runCheck looks without opMu and acts under it. The listing and the hash
-// run unlocked, so a pass or a transfer of another game, which holds opMu for
-// its whole length, delays the launch by no more than the limit. A download
-// or a new conflict changes the saves or the state, so it runs under opMu
-// like a pass and decides again there from the state as it is then; a pass,
-// SyncNow or ResolveConflict that got there first has settled the game.
-func (s *Service) runCheck(ctx context.Context, c *launchCheck, g library.Game, st gameState) error {
+// run unlocked. A download or a new conflict changes the saves or the
+// state. Reserve that game under opMu and decide again from the current
+// record in case a pass, SyncNow or ResolveConflict already settled it.
+func (s *Service) runCheck(ctx context.Context, c *launchCheck, g library.Game, st gameState, token, owner string) error {
 	key := g.CanonicalGameID
-	list, err := s.client.ListSaves(ctx)
+	list, err := s.client.ListSaves(account.WithSaveSession(ctx, token))
 	if err != nil {
 		return checkFailed(ctx, err)
 	}
@@ -314,18 +312,21 @@ func (s *Service) runCheck(ctx context.Context, c *launchCheck, g library.Game, 
 	c.known = known
 	s.mu.Unlock()
 
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
-	if err := ctx.Err(); err != nil {
+	if err := s.lockOperation(ctx, owner, key); err != nil {
 		return err
 	}
-	r, err := s.identify(true)
+	defer s.opMu.Unlock()
+	current, id, err := s.signedIn(true)
 	switch {
 	case errors.Is(err, errDisabled), errors.Is(err, errNotSignedIn):
 		return nil
 	case err != nil:
 		return checkFailed(ctx, err)
-	case r.stateErr != nil:
+	case current != token || id != owner:
+		return checkFailed(ctx, errAccountUnk)
+	}
+	r := s.loadRun(token, owner)
+	if r.stateErr != nil {
 		return checkFailed(ctx, r.stateErr)
 	}
 	r.list, r.remote = listed.list, listed.remote
@@ -339,6 +340,9 @@ func (s *Service) runCheck(ctx context.Context, c *launchCheck, g library.Game, 
 	act, t, err := s.decideAtLaunch(ctx, g, st, r)
 	if err != nil {
 		return checkFailed(ctx, err)
+	}
+	if s.launchedDuringPass != nil && (act.kind == actDownload || act.kind == actConflict) {
+		s.launchedDuringPass[key] = true
 	}
 	switch act.kind {
 	case actDownload:

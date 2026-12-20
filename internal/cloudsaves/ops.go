@@ -66,20 +66,17 @@ func (s *Service) gameForSync(id string) (library.Game, error) {
 // (running, saves folder not found) returns the reason as an error: the
 // player asked for it.
 func (s *Service) SyncNow(gameID string) error {
-	ctx, end, err := s.begin()
+	ctx, r, end, err := s.beginManual(true)
 	if err != nil {
 		return err
 	}
 	defer end()
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
 
 	g, err := s.gameForSync(gameID)
 	if err != nil {
 		return err
 	}
-	r, err := s.prepare(ctx, true)
-	if err != nil {
+	if err := s.listSaves(ctx, r); err != nil {
 		return coded(err)
 	}
 	s.seedConflicts()
@@ -106,20 +103,17 @@ func (s *Service) SyncNow(gameID string) error {
 // cloud copy with this device's saves, otherwise the cloud copy replaces the
 // local saves after a safety snapshot of them.
 func (s *Service) ResolveConflict(gameID string, keepLocal bool) error {
-	ctx, end, err := s.begin()
+	ctx, r, end, err := s.beginManual(true)
 	if err != nil {
 		return err
 	}
 	defer end()
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
 
 	g, err := s.gameForSync(gameID)
 	if err != nil {
 		return err
 	}
-	r, err := s.prepare(ctx, true)
-	if err != nil {
+	if err := s.listSaves(ctx, r); err != nil {
 		return coded(err)
 	}
 	if err := s.refuseSteamOff(g); err != nil {
@@ -141,20 +135,17 @@ func (s *Service) ResolveConflict(gameID string, keepLocal bool) error {
 // downloaded and restored through savebackup, which keeps a pre-restore copy of
 // the current files.
 func (s *Service) PullRemote(gameID string) error {
-	ctx, end, err := s.begin()
+	ctx, r, end, err := s.beginManual(true)
 	if err != nil {
 		return err
 	}
 	defer end()
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
 
 	g, err := s.gameForSync(gameID)
 	if err != nil {
 		return err
 	}
-	r, err := s.prepare(ctx, true)
-	if err != nil {
+	if err := s.listSaves(ctx, r); err != nil {
 		return coded(err)
 	}
 	if err := s.refuseSteamOff(g); err != nil {
@@ -186,26 +177,20 @@ func (s *Service) refuseSteamOff(g library.Game) error {
 // Steam game is off again. It works with the setting off: switching sync off
 // must not leave the player unable to delete what is stored.
 func (s *Service) DeleteRemote(gameID string) error {
-	ctx, end, err := s.begin()
+	ctx, r, end, err := s.beginManual(false)
 	if err != nil {
 		return err
 	}
 	defer end()
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
 
 	g, err := s.gameForOp(gameID)
-	if err != nil {
-		return err
-	}
-	r, err := s.identify(false)
 	if err != nil {
 		return err
 	}
 	if r.stateErr != nil {
 		return r.stateErr
 	}
-	if err := s.client.DeleteSave(ctx, g.CanonicalGameID); err != nil && !isNotFound(err) {
+	if err := s.client.DeleteSave(account.WithSaveSession(ctx, r.token), g.CanonicalGameID); err != nil && !isNotFound(err) {
 		return coded(err)
 	}
 	gone := gameState{Excluded: true}
@@ -224,18 +209,13 @@ func (s *Service) DeleteRemote(gameID string) error {
 // is for switching the setting off together with removal; it keeps going past
 // a failed delete and returns what failed, leaving those games recorded.
 func (s *Service) Forget() error {
-	ctx, end, err := s.begin()
+	ctx, r, end, err := s.beginManual(false)
 	if err != nil {
 		return err
 	}
 	defer end()
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
 
-	r, err := s.identify(false)
-	if err != nil {
-		return err
-	}
+	ctx = account.WithSaveSession(ctx, r.token)
 	list, err := s.client.ListSaves(ctx)
 	if err != nil {
 		return coded(err)

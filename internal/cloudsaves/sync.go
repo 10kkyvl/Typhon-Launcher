@@ -388,6 +388,7 @@ func (s *Service) upload(ctx context.Context, r *run, key string, t tree, act ac
 	delete(s.refused, key)
 	defer removeTemp(a.path)
 
+	ctx = account.WithSaveSession(ctx, r.token)
 	saved, err := s.send(ctx, key, a, act)
 	var clash *account.ErrSaveConflict
 	if errors.As(err, &clash) && clash.Current == nil && act.ifMatch != "" {
@@ -435,6 +436,7 @@ func (s *Service) send(ctx context.Context, key string, a archive, act action) (
 	if err != nil {
 		return account.Save{}, err
 	}
+	defer s.startTransfer(key)()
 	saved, err := s.client.UploadSave(ctx, key, f, a.size, account.SaveUpload{
 		Digest:   a.digest,
 		DeviceID: s.deviceID(),
@@ -485,7 +487,7 @@ func (s *Service) download(ctx context.Context, r *run, gameID, key string, remo
 	defer removeTemp(work)
 
 	zipPath := filepath.Join(work, "save.zip")
-	if err := s.fetch(ctx, key, zipPath, limit, remote); err != nil {
+	if err := s.fetch(account.WithSaveSession(ctx, r.token), key, zipPath, limit, remote); err != nil {
 		return fail(err)
 	}
 	files := filepath.Join(work, "files")
@@ -503,6 +505,9 @@ func (s *Service) download(ctx context.Context, r *run, gameID, key string, remo
 		return fail(errDigest)
 	}
 
+	if err := s.checkSession(r); err != nil {
+		return fail(err)
+	}
 	snap, err := s.backups.SnapshotPath(ctx, gameID, files, savebackup.KindCloud)
 	if err != nil {
 		rotationOnly := snap.ID != "" && uierr.Code(err) == codeRotationFailed
@@ -515,6 +520,9 @@ func (s *Service) download(ctx context.Context, r *run, gameID, key string, remo
 		// The launch the check holds has the game starting; it cannot get
 		// past the hook until this download ends (RestoreBeforeLaunch).
 		restore = s.backups.RestoreBeforeLaunch
+	}
+	if err := s.checkSession(r); err != nil {
+		return fail(err)
 	}
 	if err := restore(ctx, gameID, snap.ID); err != nil {
 		if uierr.Code(err) == codeBackupRunning {
@@ -542,6 +550,7 @@ func (s *Service) fetch(ctx context.Context, key, zipPath string, limit int64, r
 	if err != nil {
 		return err
 	}
+	defer s.startTransfer(key)()
 	dl, err := s.client.DownloadSave(ctx, key, f, limit)
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
