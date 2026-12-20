@@ -1,4 +1,11 @@
 export const profile = {
+  'profile.firstGame': 'Начните с первой игры',
+  'profile.firstGameHint': 'Добавьте игру в библиотеку. Отметьте любимые сердцем, и они появятся здесь.',
+  'profile.openLibrary': 'Открыть библиотеку',
+  'profile.startShowcase': 'Соберите свою витрину',
+  'profile.startShowcaseHint': 'Отметьте любимые игры сердцем или запустите игру, чтобы здесь появилась история.',
+  'profile.tasteTitle': 'Игровой почерк',
+  'profile.tasteHint': 'Доля времени в играх по жанрам',
   'profile.black': 'Чёрная',
   'profile.cropTitle': 'Выберите кадр обложки',
   'profile.cropHint': 'Перетащите изображение и настройте масштаб. В баннер попадёт область 4:1; двигать кадр можно и стрелками.',

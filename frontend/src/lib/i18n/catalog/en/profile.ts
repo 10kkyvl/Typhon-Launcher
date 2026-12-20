@@ -2,6 +2,13 @@ import type { Message } from '../../types';
 import type { ProfileKey } from '../ru/profile';
 
 export const profile: Record<ProfileKey, Message> = {
+  'profile.firstGame': 'Start with your first game',
+  'profile.firstGameHint': 'Add a game to your library. Mark your favorites with a heart to display them here.',
+  'profile.openLibrary': 'Open library',
+  'profile.startShowcase': 'Build your showcase',
+  'profile.startShowcaseHint': 'Mark games with a heart or play a game to start your history here.',
+  'profile.tasteTitle': 'Gaming fingerprint',
+  'profile.tasteHint': 'Share of playtime by genre',
   'profile.black': 'Black',
   'profile.cropTitle': 'Choose your cover crop',
   'profile.cropHint': 'Drag the image and adjust the zoom. The 4:1 area becomes your banner; arrow keys also move the image.',

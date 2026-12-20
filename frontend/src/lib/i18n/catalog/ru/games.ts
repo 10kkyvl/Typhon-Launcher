@@ -403,7 +403,8 @@ export const games = {
   'games.librarySearchPlaceholder': 'Поиск в библиотеке',
   'games.libraryEmptyTitle': 'Здесь пока пусто',
   'games.libraryEmptyDescription':
-    'Игры появятся тут после установки или загрузки. Каталог Steam и IGDB — в разделе «Все игры».',
+    'Добавьте уже установленные игры или подключите свой источник в разделе «Источники».',
+  'games.manageSources': 'Настроить источники',
 
   'library.loadingTitle': 'Загружаем библиотеку…',
   'library.loadFailedTitle': 'Не удалось загрузить библиотеку',

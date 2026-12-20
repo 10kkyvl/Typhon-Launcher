@@ -405,7 +405,8 @@ export const games: Record<GamesKey, Message> = {
   'games.librarySearchPlaceholder': 'Search library',
   'games.libraryEmptyTitle': 'Nothing here yet',
   'games.libraryEmptyDescription':
-    'Games will appear here once installed or downloaded. Browse sources under "All games".',
+    'Add games already installed on this PC or set up your own source in Sources.',
+  'games.manageSources': 'Manage sources',
 
   'library.loadingTitle': 'Loading the library…',
   'library.loadFailedTitle': 'Could not load the library',
