@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Page from '../../lib/components/Page.svelte';
-  import { Download, Plus, Store } from '@lucide/svelte';
+  import { Download, Store } from '@lucide/svelte';
   import AddDownloadModal from '../../lib/components/AddDownloadModal.svelte';
   import Button from '../../lib/components/Button.svelte';
   import DownloadDetailsModal from '../../lib/components/DownloadDetailsModal.svelte';
@@ -147,10 +147,6 @@
         <Button variant="primary" onclick={() => navigate('catalog')}>
           <Store size="1.5rem" strokeWidth={1.8} />
           {$t('downloads.page.stores')}
-        </Button>
-        <Button onclick={() => (addOpen = true)}>
-          <Plus size="1.5rem" strokeWidth={2} />
-          {msg('transfers.downloadsAddAction')}
         </Button>
       {/snippet}
     </EmptyState>

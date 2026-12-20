@@ -90,8 +90,8 @@ export const downloads = {
   'downloads.page.loadFailed': 'Не удалось прочитать список загрузок',
   'downloads.page.loadFailedText': 'Попробуйте ещё раз. Если не выйдет, перезапустите лаунчер.',
   'downloads.page.emptyTitle': 'Штиль. Сейчас ничего не загружается',
-  'downloads.page.emptyText': 'Выберите игру в магазинах или добавьте торрент — загрузка и установка появятся здесь.',
-  'downloads.page.stores': 'Открыть магазины',
+  'downloads.page.emptyText': 'Выберите игру в каталоге или добавьте загрузку кнопкой вверху.',
+  'downloads.page.stores': 'Открыть каталог',
   'downloads.page.calm': 'Сейчас ничего не загружается',
   // ── end of stage 6-6 ──
 

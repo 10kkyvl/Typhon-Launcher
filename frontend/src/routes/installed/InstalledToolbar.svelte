@@ -15,6 +15,7 @@
   let {
     search = $bindable(),
     sort = $bindable(),
+    showActions = true,
     scanLabel,
     onfind,
     onaddimage,
@@ -22,6 +23,7 @@
   }: {
     search: string;
     sort: Sort;
+    showActions?: boolean;
     scanLabel: string;
     onfind: () => void;
     onaddimage: () => void;
@@ -68,20 +70,22 @@
       {/snippet}
     </SegmentedControl>
   </div>
-  <div class="add">
-    <Button onclick={onfind} busy={$scanning}>
-      {#if !$scanning}<RefreshCw size="1.5rem" strokeWidth={2} />{/if}
-      {$scanning ? scanLabel : msg('games.installedFindGames')}
-    </Button>
-    <Button onclick={onaddimage}>
-      <Plus size="1.5rem" strokeWidth={2} />
-      {msg('emul.addButton')}
-    </Button>
-    <Button variant="primary" onclick={onaddgame}>
-      <Plus size="1.5rem" strokeWidth={2} />
-      {msg('games.installedAddGameButton')}
-    </Button>
-  </div>
+  {#if showActions}
+    <div class="add">
+      <Button onclick={onfind} busy={$scanning}>
+        {#if !$scanning}<RefreshCw size="1.5rem" strokeWidth={2} />{/if}
+        {$scanning ? scanLabel : msg('games.installedFindGames')}
+      </Button>
+      <Button onclick={onaddimage}>
+        <Plus size="1.5rem" strokeWidth={2} />
+        {msg('emul.addButton')}
+      </Button>
+      <Button variant="primary" onclick={onaddgame}>
+        <Plus size="1.5rem" strokeWidth={2} />
+        {msg('games.installedAddGameButton')}
+      </Button>
+    </div>
+  {/if}
 </div>
 
 <style>

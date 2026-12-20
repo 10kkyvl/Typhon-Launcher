@@ -189,12 +189,6 @@
       {#snippet icon()}
         <Database size="2rem" strokeWidth={1.8} />
       {/snippet}
-      {#snippet actions()}
-        <Button variant="primary" onclick={startAddSource}>
-          <Plus size="1.5rem" strokeWidth={2} />
-          {msg('transfers.sourcesAddAction')}
-        </Button>
-      {/snippet}
     </EmptyState>
   {:else}
     <SegmentedControl options={statusTabs} label={msg('transfers.sourcesStatusFilterLabel')} variant="pill" bind:value={statusFilter} />

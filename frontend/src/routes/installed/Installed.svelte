@@ -291,7 +291,7 @@
   >
     {#snippet actions()}
       <div bind:this={toolbar}>
-        <InstalledToolbar bind:search bind:sort {scanLabel} onfind={findGames} onaddimage={openImageDialog} onaddgame={openAddDialog} />
+        <InstalledToolbar showActions={!$libraryLoaded || $installedGames.length > 0} bind:search bind:sort {scanLabel} onfind={findGames} onaddimage={openImageDialog} onaddgame={openAddDialog} />
       </div>
     {/snippet}
   </PageHeader>

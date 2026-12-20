@@ -344,13 +344,13 @@ describe('Sources: the header actions', () => {
     expect(screen.queryByRole('dialog', { name: msg('modals.sourcesNoticeGateTitle') })).toBeNull();
   });
 
-  it('the empty list’s own Add goes through the same notice', async () => {
+  it('the only Add on an empty list still opens the notice', async () => {
     acceptNotice(false);
     show();
 
     const adds = screen.getAllByRole('button', { name: msg('transfers.sourcesAddAction') });
-    expect(adds).toHaveLength(2);
-    await user().click(adds[1]);
+    expect(adds).toHaveLength(1);
+    await user().click(adds[0]);
 
     expect(screen.getByRole('dialog', { name: msg('modals.sourcesNoticeGateTitle') })).toBeTruthy();
   });

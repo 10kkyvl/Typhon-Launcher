@@ -275,7 +275,7 @@ describe('the Installed toolbar keeps one group, under the title or beside it', 
     const adding = html.slice(add);
     expect([...adding.matchAll(/<Button\b/g)]).toHaveLength(3);
     expect(html.slice(0, add)).not.toMatch(/<Button\b/);
-    expect(adding).toMatch(/<Button variant="primary"[^>]*>[\s\S]*?<\/Button>\s*<\/div>\s*<\/div>$/);
+    expect(adding).toMatch(/<Button variant="primary"[^>]*>[\s\S]*?<\/Button>\s*<\/div>\s*\{\/if\}\s*<\/div>$/);
   });
 
   for (const density of DENSITIES) {

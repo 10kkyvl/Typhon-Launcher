@@ -158,7 +158,7 @@
       <div class="load-error"><Notice tone="danger">{failure || msg('stats.loadError')}</Notice></div>
     {/if}
     {#if summary.empty}
-      <EmptyState level={2} title={msg('stats.title')} description={msg('stats.empty')}>
+      <EmptyState level={2} title={msg('stats.empty')}>
         {#snippet icon()}<ChartColumn size="3.2rem" strokeWidth={1.6} />{/snippet}
       </EmptyState>
     {:else}

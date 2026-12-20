@@ -85,8 +85,8 @@ export const downloads: Record<DownloadsKey, Message> = {
   'downloads.page.loadFailed': 'The downloads list could not be read',
   'downloads.page.loadFailedText': 'Try again. If that fails, restart the launcher.',
   'downloads.page.emptyTitle': 'Dead calm. Nothing is downloading',
-  'downloads.page.emptyText': 'Pick a game in Stores or add a torrent — its download and install will show up here.',
-  'downloads.page.stores': 'Open Stores',
+  'downloads.page.emptyText': 'Choose a game in the catalog or use Add download above.',
+  'downloads.page.stores': 'Open catalog',
   'downloads.page.calm': 'Nothing is downloading right now',
   // ── end of stage 6-6 ──
 

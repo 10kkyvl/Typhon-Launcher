@@ -138,7 +138,8 @@ describe('Stats: retrying a failed first load', () => {
 
     answer({ period: 'week', from: '2026-11-05', to: '2026-11-11', totalSeconds: 0, sessions: 0, days: [], top: [], longest: null });
     await vi.waitFor(() => expect(notice.isConnected).toBe(false));
-    expect(getByRole('heading', { level: 2, name: msg('stats.title') })).toBeTruthy();
+    expect(getByRole('heading', { name: msg('stats.title') })).toBeTruthy();
+    expect(getByRole('heading', { level: 2, name: msg('stats.empty') })).toBeTruthy();
   });
 
   it('says the failure once, in the notice, not again in a toast', async () => {

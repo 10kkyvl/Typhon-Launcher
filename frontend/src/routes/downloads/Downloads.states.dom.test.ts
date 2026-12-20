@@ -125,7 +125,7 @@ describe('Downloads: before the list has answered', () => {
 
 
 describe('Downloads: nothing at all', () => {
-  it('says so, leads to the stores and offers to add a download', async () => {
+  it('leads to the catalog and keeps one way to add a download', async () => {
     downloadsLoaded.set(true);
     const { user } = renderDom(Downloads);
     const heading = emptyHeading() as HTMLElement;
@@ -134,7 +134,7 @@ describe('Downloads: nothing at all', () => {
     expect(empty.textContent).toContain(msg('downloads.page.emptyText'));
     expect(calmLine()).toBeNull();
 
-    await user.click(within(empty).getByRole('button', { name: msg('transfers.downloadsAddAction') }));
+    await user.click(screen.getByRole('button', { name: msg('transfers.downloadsAddAction') }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
     await user.keyboard('{Escape}');
 

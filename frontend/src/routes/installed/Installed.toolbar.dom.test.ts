@@ -57,6 +57,14 @@ afterEach(() => {
 });
 
 describe('Installed: Find games', () => {
+  it('offers each action just once on an empty installation list', () => {
+    libraryGames.set([]);
+    renderDom(Installed);
+    for (const key of ['games.installedFindGames', 'games.installedAddGameButton', 'emul.addButton'] as const) {
+      expect(screen.getAllByRole('button', { name: msg(key) })).toHaveLength(1);
+    }
+  });
+
   it('runs the scan, says its progress on the button, then says what it found', async () => {
     let answer!: (result: Awaited<ReturnType<typeof rescan>>) => void;
     vi.mocked(rescan).mockImplementation(() => {
