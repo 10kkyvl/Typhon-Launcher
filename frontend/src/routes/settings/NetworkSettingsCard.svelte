@@ -345,7 +345,10 @@
       {/snippet}
     </SettingsRow>
     <div class="part">
-      <div class="wide"><Notice tone="warning" compact announce={false}>{msg('settings.networkProxyWarning')}</Notice></div>
+      <div class="wide">
+        <Notice tone="warning" compact announce={false}>{msg('settings.networkProxyWarning')}</Notice>
+        <Notice compact announce={false}>{msg('settings.networkProxyResolveNote')}</Notice>
+      </div>
     </div>
     <div class="part test">
       <div class="result">
@@ -408,6 +411,8 @@
   }
 
   .wide {
+    display: grid;
+    gap: var(--space-2);
     flex: 1;
     min-width: 0;
   }
