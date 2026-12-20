@@ -44,7 +44,9 @@
   const count = () => data.displayedItems.length;
   // A switch of the view keeps the game at the viewport's top there.
   const place: SharedPlace = {};
-  const grid = createRecycledList({ count, keyOf, indexOf: indexOfGame, estimate: 380, memory: 'catalog-grid', hold: menuSource, place });
+  // A card costs its binding: a drag of the scrollbar's thumb draws grey cards in the rows it brings in
+  // and binds them when it rests. A row of the list costs a tenth of that and keeps its games.
+  const grid = createRecycledList({ count, keyOf, indexOf: indexOfGame, estimate: 380, memory: 'catalog-grid', hold: menuSource, place, placeholders: true });
   const list = createRecycledList({ count, keyOf, indexOf: indexOfGame, estimate: 60, columns: 1, memory: 'catalog-list', hold: menuSource, place });
 
   /** Brings the game into view, mounting it first; the control focus goes to on it. */
@@ -156,14 +158,14 @@
     style:height="{grid.total}px" style:--columns={grid.columns}>
     <div class="probe" data-probe aria-hidden="true"></div>
     {#each grid.rows as row (row.slot)}
-      <div class="row" data-slot={row.slot} style:transform="translateY({row.top}px)" style:height="{row.height}px"><div class="row-body">
-        {#each row.items as index}
+      <div class="row" class:blank={row.placeholder} data-slot={row.slot} style:transform="translateY({row.top}px)" style:height="{row.height}px"><div class="row-body">
+        {#each row.cards as index}
           {@const game = data.displayedItems[index]}
           {@const shown = mergeCatalogDisplay(game, $gameInfo[game.id])}
           {@const libId = libraryByGame.get(game.id)}
           {@const isFav = libId ? Boolean(favoriteByLibraryId.get(libId)) : false}
           {@const isInstalled = installedByGame.has(game.id)}
-          <div class="cell" data-index={index}>
+          <div class="cell" data-index={row.placeholder ? undefined : index}>
             <GameCard
               id={game.id}
               libraryId={libId ?? ''}
@@ -180,7 +182,17 @@
             />
           </div>
         {/each}
-      </div></div>
+      </div>{#if row.placeholder}<div class="tiles" aria-hidden="true">
+        {#each row.items as _}
+          <div class="tile">
+            <div class="tile-part loading-cover"></div>
+            <div class="loading-copy">
+              <div class="tile-part loading-title"></div>
+              <div class="tile-part loading-meta"></div>
+            </div>
+          </div>
+        {/each}
+      </div>{/if}</div>
     {/each}
   </div>
 {:else}
@@ -228,6 +240,9 @@
   @media (hover: none) { .list-action { opacity: 1; pointer-events: auto; } }
 
   .catalog-skeleton { margin-top: var(--space-4); }
+  /* The first page's skeleton, still: a placeholder row lasts a drag, and a row bound anew starts no
+     animation. Before the shapes below, which round the cover wider. */
+  .tile-part { background: var(--surface-3); border-radius: var(--radius-sm); }
   .loading-item { min-width: 0; }
   .loading-cover { aspect-ratio: 3 / 4; border-radius: var(--radius-md); }
   .loading-copy { margin-top: 0.9rem; }
@@ -262,10 +277,29 @@
     contain: size layout style;
   }
 
-  .grid .row-body {
+  .grid .row-body,
+  .tiles {
     display: grid;
     grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
     column-gap: var(--space-5);
+  }
+
+  /* A row brought in by a drag: its cards still show the games they showed, under the placeholders
+     laid over them in the same columns. */
+  .row.blank .row-body {
+    visibility: hidden;
+  }
+
+  .tiles {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    pointer-events: none;
+  }
+
+  .tile {
+    min-width: 0;
   }
 
   /* One column at its narrowest: the window counts the columns by it. */

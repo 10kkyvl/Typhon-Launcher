@@ -26,6 +26,8 @@ export interface RecycledListOptions {
   hold?: () => Element | null | undefined;
   /** Shared by lists that show the same items in turn (a grid and its list view): see `SharedPlace`. */
   place?: SharedPlace;
+  /** Rows brought in while the list is dragged fast are drawn as placeholders (`RowSlot.placeholder`). */
+  placeholders?: boolean;
 }
 
 /**
@@ -44,6 +46,13 @@ export interface RowSlot {
   top: number;
   height: number;
   items: readonly number[];
+  /** The items the slot's elements are bound to: `items`, but in a placeholder whatever they showed before, or none. */
+  cards: readonly number[];
+  /**
+   * Brought in while the list was dragged fast: drawn as one placeholder per item over its elements,
+   * which stay hidden, unmeasured and without `data-index`, bound to `cards`, until the drag rests.
+   */
+  placeholder: boolean;
 }
 
 interface Memory {
@@ -57,6 +66,11 @@ export type RecycledList = ReturnType<typeof createRecycledList>;
 
 // Rows bound past the viewport per frame on either side while the overscan fills.
 const STEP = 1;
+// One fast step is a jump (End, a click in the track). Two in a row are a drag.
+const FAST_VIEWPORTS_PER_SECOND = 60;
+// From the drag's last fast frame to the binding of the rows in view: longer than a hand's pause
+// mid-drag, short enough to read as a stop.
+const SETTLE_MS = 100;
 
 function scrollParent(node: HTMLElement): HTMLElement {
   let parent = node.parentElement;
@@ -126,6 +140,11 @@ const sameItems = (a: readonly number[], b: readonly number[]) => a.length === b
  * observed anew when its slot is bound to another row; a measured height moves the rows below it and
  * the scroll position in the same frame, so the item at the viewport's top stays where it is.
  *
+ * With `placeholders`, a drag of the scrollbar's thumb (`FAST_VIEWPORTS_PER_SECOND`) binds nothing: a slot that takes
+ * a row meanwhile keeps its elements on the games they showed and is a `placeholder`; `SETTLE_MS`
+ * after the drag's last fast frame the rows in view are bound, then the overscan a step a frame. The
+ * markup iterates `cards` for its elements and `items` for the placeholders drawn over them.
+ *
  * The row holding focus and the `hold` row stay bound. Focus never stays on a slot whose item the
  * list replaced (a game put away, a new order), nor comes back to one from a menu or another window:
  * it follows the item where it moved, or goes to the item that followed it in the list where it left. Tab and Shift+Tab walk the items in their order, whatever slots hold
@@ -162,6 +181,14 @@ export function createRecycledList(options: RecycledListOptions) {
   let mounted: RowRange | undefined;
   let tabbing: 'forward' | 'back' | undefined;
   let frame = 0;
+  let gauged = 0;
+  let lastFrame: number | undefined;
+  let firstStep = 0;
+  let leapt = false;
+  let fast = false;
+  let calmTimer: ReturnType<typeof setTimeout> | undefined;
+  let calmed = false;
+  let keyboardUntil = 0;
   let lastCount = untrack(() => options.count());
   let slotRows: number[] = [];
 
@@ -174,9 +201,11 @@ export function createRecycledList(options: RecycledListOptions) {
   // anew: a slot never names an item past the end.
   const rows = $derived.by(() => {
     const count = options.count();
-    if (current.every((slot) => (slot.items.at(-1) ?? -1) < count)) return current;
+    const within = (slot: RowSlot) => (slot.items.at(-1) ?? -1) < count && (slot.cards.at(-1) ?? -1) < count;
+    if (current.every(within)) return current;
+    const kept = (items: readonly number[]) => items.filter((index) => index < count);
     return current
-      .map((slot) => ((slot.items.at(-1) ?? -1) < count ? slot : { ...slot, items: slot.items.filter((index) => index < count) }))
+      .map((slot) => (within(slot) ? slot : { ...slot, items: kept(slot.items), cards: kept(slot.cards) }))
       .filter((slot) => slot.items.length > 0);
   });
   let total = $state(0);
@@ -206,7 +235,56 @@ export function createRecycledList(options: RecycledListOptions) {
   }
 
   function schedule() {
-    if (!frame && container) frame = requestAnimationFrame(() => pass());
+    if (!frame && container) frame = requestAnimationFrame(onFrame);
+  }
+
+  function onFrame(time: number) {
+    const again = gauge(time);
+    pass();
+    if (again) schedule();
+    if (!frame && !fast) lastFrame = undefined;
+  }
+
+  function gauge(time: number): boolean {
+    if (!options.placeholders) return false;
+    const step = Math.abs(scrollTop - gauged);
+    gauged = scrollTop;
+    if (time < keyboardUntil) return false;
+    const elapsed = lastFrame === undefined ? 0 : time - lastFrame;
+    lastFrame = time;
+    // The list asks for no frames at rest. Use the next frame's duration for the first step
+    // rather than counting the idle time as part of the drag.
+    if (elapsed <= 0) {
+      firstStep = step;
+      leapt = false;
+      return step > 0;
+    }
+    const threshold = (viewHeight * FAST_VIEWPORTS_PER_SECOND * elapsed) / 1000;
+    const previousFast = leapt || firstStep > threshold;
+    firstStep = 0;
+    leapt = step > threshold;
+    if (!leapt) return false;
+    if (!previousFast && !fast) return true;
+    fast = true;
+    clearTimeout(calmTimer);
+    calmTimer = setTimeout(calm, SETTLE_MS);
+    return false;
+  }
+
+  function calm() {
+    calmTimer = undefined;
+    fast = false;
+    calmed = true;
+    schedule();
+  }
+
+  function still() {
+    clearTimeout(calmTimer);
+    calmTimer = undefined;
+    fast = false;
+    lastFrame = undefined;
+    firstStep = 0;
+    leapt = false;
   }
 
   function measuredColumns(): number {
@@ -215,12 +293,15 @@ export function createRecycledList(options: RecycledListOptions) {
     return Math.max(1, Math.floor((listWidth + columnGap + 0.01) / (columnMin + columnGap)));
   }
 
-  // Binds the pool to `range` and the pinned rows, and places every slot on its row.
+  // Binds the pool to `range` and the pinned rows, and places every slot on its row. While the list
+  // moves fast a slot keeps the items its elements show, and a row it takes is a placeholder until it
+  // is in `range` at rest. A pinned row is always bound.
   function bind(rows: RowLayout, range: RowRange) {
     const count = rowsOf(rows.count, rows.columns);
     const want = new Set<number>();
     for (let row = range[0]; row < range[1]; row++) want.add(row);
-    for (const index of pins()) want.add(Math.floor(index / rows.columns));
+    const pinned = new Set(pins().map((index) => Math.floor(index / rows.columns)));
+    for (const row of pinned) want.add(row);
     slotRows = bindSlots(slotRows, want, count, Math.floor((range[0] + range[1]) / 2));
     const tops = rowTops(rows);
     const before = new Map(current.map((slot) => [slot.slot, slot]));
@@ -233,12 +314,15 @@ export function createRecycledList(options: RecycledListOptions) {
       const items = Array.from({ length: end - start }, (_, i) => start + i);
       const height = rows.heights[row] ?? rows.estimate;
       const last = before.get(slot);
-      if (last && last.row === row && last.top === tops[row] && last.height === height && sameItems(last.items, items)) {
+      const held = options.placeholders && !pinned.has(row) && (fast || (last?.placeholder === true && (row < range[0] || row >= range[1])));
+      const cards = held ? (last?.cards.filter((index) => index < rows.count) ?? []) : items;
+      if (last && last.row === row && last.top === tops[row] && last.height === height && sameItems(last.items, items) && sameItems(last.cards, cards)) {
         next.push(last);
         return;
       }
       changed = true;
-      next.push({ slot, row, top: tops[row], height, items });
+      const placeholder = !sameItems(cards, items);
+      next.push({ slot, row, top: tops[row], height, items, cards: placeholder ? cards : items, placeholder });
     });
     if (changed || next.length !== current.length) current = next;
     total = totalHeight(rows);
@@ -283,10 +367,14 @@ export function createRecycledList(options: RecycledListOptions) {
     const view = { top: top - offset, height: viewHeight, overscan: overscan(rows) };
     const full = rowRange(rows, view);
     const seen = rowRange(rows, { ...view, overscan: 0 });
-    const next = stepRange(mounted, seen, full, STEP);
+    // The drag rested: the rows in view are bound first, the overscan a step a frame after them.
+    const next = stepRange(calmed && !fast ? seen : mounted, seen, full, STEP);
+    calmed = false;
     mounted = next;
     bind(rows, next);
     if (moved) {
+      // Moved by the list, not by the player: not a step of a drag.
+      gauged += top - scrollTop;
       flushSync();
       scroller.scrollTop = top;
       scrollTop = top;
@@ -324,8 +412,8 @@ export function createRecycledList(options: RecycledListOptions) {
       }
       const key = watched.get(entry.target);
       if (key === undefined || !entry.target.isConnected || size.height <= 0) continue;
-      const [row, measuredIn] = key.split(':').map(Number);
-      if (row < 0 || measuredIn !== columns) continue;
+      const [row, measuredIn, blank] = key.split(':').map(Number);
+      if (row < 0 || measuredIn !== columns || blank) continue;
       const known = pending.get(row) ?? heights[row];
       if (known === undefined || Math.abs(known - size.height) >= 0.5) pending.set(row, size.height);
     }
@@ -338,7 +426,9 @@ export function createRecycledList(options: RecycledListOptions) {
       gap = px(getComputedStyle(list).rowGap);
       // Content above the list changed: the list moved, the item at the viewport's top stays.
       if (anchor !== undefined && Math.abs(offset - was) >= 0.5) {
+        const from = scrollTop;
         scrollTop = Math.max(0, scrollTop + offset - was);
+        gauged += scrollTop - from;
         scroller.scrollTop = scrollTop;
       }
     }
@@ -350,14 +440,17 @@ export function createRecycledList(options: RecycledListOptions) {
   }
 
   // Every slot is observed for the row it shows, by its child: a slot bound to another row is observed
-  // anew, so its height is heard even when it did not change.
+  // anew, so its height is heard even when it did not change. A placeholder's child holds the elements
+  // of another row: it is observed, and heard, once it is bound.
   function watchRows() {
     if (!sizes || !container) return;
+    const blank = new Set(current.filter((slot) => slot.placeholder).map((slot) => slot.slot));
     for (const child of container.children) {
       if (!(child instanceof HTMLElement) || child.dataset.slot === undefined) continue;
       const body = child.firstElementChild;
       if (!body) continue;
-      const key = `${slotRows[Number(child.dataset.slot)] ?? -1}:${columns}`;
+      const slot = Number(child.dataset.slot);
+      const key = `${slotRows[slot] ?? -1}:${columns}:${blank.has(slot) ? 1 : 0}`;
       if (watched.get(body) === key) continue;
       if (watched.has(body)) sizes.unobserve(body);
       watched.set(body, key);
@@ -381,7 +474,10 @@ export function createRecycledList(options: RecycledListOptions) {
     else if (bottom > target + viewHeight) target = Math.min(top, bottom - viewHeight);
     let cell = cellAt(index);
     if (!cell || target !== scrollTop) {
+      // Not a drag: the item is about to take focus, and its row is bound now.
+      still();
       scrollTop = target;
+      gauged = target;
       // Bound at once, around the item: it is about to take focus.
       if (!cell) mounted = undefined;
       pass();
@@ -413,6 +509,12 @@ export function createRecycledList(options: RecycledListOptions) {
   // Slots stand in the page in pool order, not in the items' order: Tab out of an item goes to the
   // next item (or past the list), as it would in the whole list.
   function onkeydown(event: KeyboardEvent) {
+    if (options.placeholders && !event.defaultPrevented && ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+      // A native jump can span several fast frames. Bound the wait if the key cannot scroll.
+      still();
+      keyboardUntil = performance.now() + 600;
+      schedule();
+    }
     if (event.key !== 'Tab' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const back = event.shiftKey;
     tabbing = back ? 'back' : 'forward';
@@ -625,12 +727,14 @@ export function createRecycledList(options: RecycledListOptions) {
       page.scrollTop = target;
       scrollTop = page.scrollTop;
     }
+    gauged = scrollTop;
     const offs = [
       on(scrolling, 'scroll', () => {
         scrollTop = page.scrollTop;
         schedule();
       }, { passive: true }),
       on(page, 'keydown', onkeydown),
+      on(scrolling, 'scrollend', () => { keyboardUntil = 0; }),
       on(node, 'focusin', onfocusin),
       on(node, 'focusout', onfocusout),
     ];
@@ -654,6 +758,9 @@ export function createRecycledList(options: RecycledListOptions) {
       boxes.clear();
       cancelAnimationFrame(frame);
       frame = 0;
+      still();
+      calmed = false;
+      keyboardUntil = 0;
       untrack(leavePlace);
       if (options.memory) stashRoute(routeKey, options.memory, { columns, heights: [...heights], estimate, gap } satisfies Memory);
       container = undefined;

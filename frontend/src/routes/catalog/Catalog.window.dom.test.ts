@@ -43,7 +43,12 @@ const WIDTH = 1000;
 const CARD = { width: 250, height: 400 };
 let cardWidth = CARD.width;
 let width = WIDTH;
+let offset = OFFSET;
+let frameTime = 0;
+let hz = 60;
 let taller = 0;
+// What the hidden cards of a placeholder row measure, when set.
+let hiddenHeight: number | undefined;
 // The page under the results, as tall as the controls after the list.
 const FOOT = 200;
 // Off by default: as in a browser, the scroll position never passes the end of the content laid out
@@ -71,7 +76,7 @@ const rowHeightOf = (row: Element) => (row.closest('.grid') ? CARD.height : Math
 function laidOut(list: Element): Map<Element, { top: number; height: number }> {
   const placed = new Map<Element, { top: number; height: number }>();
   for (const row of list.querySelectorAll(':scope > .row')) {
-    for (const cell of row.querySelectorAll('.cell, .list-entry')) placed.set(cell, { top: OFFSET + rowTop(row), height: rowHeightOf(row) });
+    for (const cell of row.querySelectorAll('.cell, .list-entry')) placed.set(cell, { top: offset + rowTop(row), height: rowHeightOf(row) });
   }
   return placed;
 }
@@ -88,10 +93,10 @@ const listHeight = (list: HTMLElement) => parseFloat(list.style.height) || 0;
 function sizeOf(target: Element): { width: number; height: number } {
   if (target === scroller) return { width: WIDTH, height: VIEW };
   const list = results();
-  if (list && target === list.parentElement) return { width, height: OFFSET + listHeight(list) };
+  if (list && target === list.parentElement) return { width, height: offset + listHeight(list) };
   if (target === list) return { width, height: listHeight(list) };
   if (target.matches('.probe')) return { width: cardWidth, height: 0 };
-  if (target.matches('.row-body')) return { width, height: rowHeightOf(target) };
+  if (target.matches('.row-body')) return { width, height: hiddenHeight !== undefined && target.closest('.row.blank') ? hiddenHeight : rowHeightOf(target) };
   return { width: 0, height: 0 };
 }
 
@@ -130,6 +135,7 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 
 // One frame of the browser: the frame callbacks, the page laid out, then its sizes reported.
 async function frame(): Promise<boolean> {
+  frameTime += 1000 / hz;
   await nextFrame();
   await tick();
   let heard = false;
@@ -159,7 +165,7 @@ beforeEach(() => {
   Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => VIEW });
   const end = () => {
     const list = results();
-    return Math.max(0, OFFSET + (list ? listHeight(list) : 0) + FOOT - VIEW);
+    return Math.max(0, offset + (list ? listHeight(list) : 0) + FOOT - VIEW);
   };
   Object.defineProperty(scroller, 'scrollTop', {
     configurable: true,
@@ -179,6 +185,9 @@ beforeEach(() => {
   });
   document.body.append(scroller);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+  // Keep scroll speed independent of the time jsdom takes to render a frame.
+  const request = window.requestAnimationFrame.bind(window);
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => request(() => run(frameTime)));
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
     return this.matches('.grid, .list') ? width : 0;
   });
@@ -187,8 +196,8 @@ beforeEach(() => {
     ({ top, left: 0, right: width, bottom: top + height, width, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     if (this === scroller) return box(0, WIDTH, VIEW);
-    if (this.matches('.grid:not(.catalog-skeleton), .list')) return box(OFFSET - position, WIDTH, 0);
-    if (this.matches('.probe')) return box(OFFSET - position, cardWidth, 0);
+    if (this.matches('.grid:not(.catalog-skeleton), .list')) return box(offset - position, WIDTH, 0);
+    if (this.matches('.probe')) return box(offset - position, cardWidth, 0);
     if (this.matches('.row-body > .cell, .row-body > .list-entry')) {
       const place = placeOf(this);
       return box((place?.top ?? 0) - position, this.matches('.cell') ? cardWidth : WIDTH, place?.height ?? 0);
@@ -200,7 +209,11 @@ beforeEach(() => {
 afterEach(() => {
   cardWidth = CARD.width;
   width = WIDTH;
+  offset = OFFSET;
+  frameTime = 0;
+  hz = 60;
   taller = 0;
+  hiddenHeight = undefined;
   bounded = false;
   vi.unstubAllGlobals();
   closeGameMenu();
@@ -761,6 +774,331 @@ describe('Catalog: the windowed list', () => {
     await scrollAndSettle(at);
 
     expect(gameAtViewTop()).toBe(left);
+  });
+});
+
+// A drag of the scrollbar's thumb: the scroll position moves by more than a viewport a frame, frame
+// after frame (a jump is one such step).
+const DRAG = 2_000;
+
+const gridRows = () => [...document.querySelectorAll<HTMLElement>('.grid > .row')];
+const blankRows = () => gridRows().filter((row) => row.classList.contains('blank'));
+// The cards the player sees: those of the rows not drawn as placeholders.
+const liveCells = () => [...document.querySelectorAll<HTMLElement>('.grid > .row:not(.blank) > .row-body > .cell')];
+const crossesView = (row: HTMLElement) => offset + rowTop(row) < position + VIEW && offset + rowTop(row) + parseFloat(row.style.height) > position;
+// Every card element of the grid, hidden or not, and the game it is bound to.
+const bindings = () => new Map(shown().map((cell) => [cell, numberOf(cell)]));
+
+// Bindings of a card element to another game, or a card element made, since `before`.
+function rebound(before: Map<HTMLElement, number>): number {
+  let count = 0;
+  for (const [cell, n] of bindings()) if (before.get(cell) !== n) count++;
+  return count;
+}
+
+async function drag(steps: number, by = DRAG, each?: () => void) {
+  for (let i = 0; i < steps; i++) {
+    scrollTo(position + by);
+    await frame();
+    each?.();
+  }
+}
+
+// The drag has stopped: frames until no row in view is a placeholder, then until the page is still.
+async function rest() {
+  await vi.waitFor(() => expect(blankRows().filter(crossesView)).toEqual([]), { timeout: 3000 });
+  await settle();
+}
+
+describe('Catalog: a drag of the scrollbar thumb', () => {
+  it('does not mistake smooth keyboard scrolling for a drag', async () => {
+    await open(games(0, 600));
+    await fireEvent.keyDown(scroller, { key: 'End' });
+    await drag(3, DRAG, () => expect(blankRows()).toHaveLength(0));
+    scroller.dispatchEvent(new Event('scrollend'));
+    await drag(3);
+    expect(blankRows().length).toBeGreaterThan(0);
+  });
+
+  it.each([60, 144])('recognises a fast drag from rest on the second step at %i Hz', { timeout: 60_000 }, async (rate) => {
+    hz = rate;
+    await open(games(0, 600));
+    frameTime += 2_000;
+    const step = (90 * VIEW) / hz;
+
+    await drag(1, step);
+    expect(blankRows()).toHaveLength(0);
+    await drag(1, step);
+    expect(blankRows().length).toBeGreaterThan(0);
+  });
+
+  it.each([30, 60, 144])('keeps showing games at 50 viewports per second at %i Hz', { timeout: 60_000 }, async (rate) => {
+    hz = rate;
+    await open(games(0, 600));
+    await drag(6, (50 * VIEW) / hz, () => expect(blankRows()).toHaveLength(0));
+  });
+
+  it('Tab during a drag reveals the next game across a row boundary', { timeout: 60_000 }, async () => {
+    const keys = await open(games(0, 600));
+    focusableIn(entryOf(3) as HTMLElement).at(-1)?.focus();
+    await drag(5);
+    expect(blankRows().length).toBeGreaterThan(0);
+
+    await keys.tab();
+
+    const cell = document.activeElement?.closest<HTMLElement>('.cell');
+    expect(numberOf(cell)).toBe(4);
+    expect(cell?.dataset.index).toBe('4');
+    expect(cell?.closest('.row')?.classList.contains('blank')).toBe(false);
+    expect(document.activeElement).toBe(focusableIn(cell as HTMLElement)[0]);
+    expect(placeInView(4)).toBe(true);
+  });
+
+  it('only bound cards advertise their game indices during and after a drag', { timeout: 60_000 }, async () => {
+    await open(games(0, 600));
+    await drag(6);
+    expect(document.querySelector('.row.blank .cell')).not.toBeNull();
+    expect(document.querySelectorAll('.row.blank [data-index]')).toHaveLength(0);
+
+    await rest();
+
+    const indices = [...document.querySelectorAll<HTMLElement>('.grid [data-index]')].map((cell) => cell.dataset.index);
+    expect(new Set(indices).size).toBe(indices.length);
+    expectBound();
+  });
+
+  it('binds the whole viewport but only one row beyond each edge on the first frame at rest', { timeout: 60_000 }, async () => {
+    await open(games(0, 600));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await drag(6);
+    await frame();
+    expect(blankRows().filter(crossesView)).toHaveLength(3);
+    const before = bindings();
+
+    vi.advanceTimersByTime(100);
+    await frame();
+
+    // At 12,000 px the viewport crosses rows 29 to 31. Rows 28 and 32 flank them.
+    const live = liveCells().map(numberOf);
+    expect(live).toEqual(expect.arrayContaining(Array.from({ length: 12 }, (_, i) => 116 + i)));
+    expect(blankRows().filter(crossesView)).toHaveLength(0);
+    expect(rebound(before)).toBeLessThanOrEqual(20);
+    await frame();
+    expectBound();
+  });
+
+  it('keeps cards visible when resizing repeatedly across a column boundary', { timeout: 60_000 }, async () => {
+    await open(games(0, 600));
+    // Game 360 begins a row at both four and five columns.
+    await scrollAndSettle(36_423);
+    const first = gameAtViewTop();
+    for (const next of [1260, 1000, 1260, 1000]) {
+      width = next;
+      await frame();
+      expect(blankRows()).toHaveLength(0);
+      expect(atViewTop(first)).toBe(true);
+    }
+    await frame();
+    expect(blankRows()).toHaveLength(0);
+    expect(atViewTop(first)).toBe(true);
+  });
+
+  it('keeps cards visible as content above the grid grows and shrinks', { timeout: 60_000 }, async () => {
+    await open(games(0, 600));
+    await scrollAndSettle(36_123);
+    const first = gameAtViewTop();
+    for (const next of [OFFSET + 1200, OFFSET]) {
+      offset = next;
+      await frame();
+      await frame();
+      expect(blankRows()).toHaveLength(0);
+      expect(gameAtViewTop()).toBe(first);
+    }
+    await drag(1);
+    expect(blankRows()).toHaveLength(0);
+  });
+
+  it('draws the rows it brings in as placeholders and binds no card to another game', { timeout: 60_000 }, async () => {
+    await open(games(0, 600));
+    // The first step is a jump: bound as it is today.
+    await drag(1);
+    const before = bindings();
+
+    await drag(10, DRAG, () => {
+      const inView = gridRows().filter(crossesView);
+      expect(inView.length).toBeGreaterThan(0);
+      for (const row of inView) {
+        expect(row.classList.contains('blank')).toBe(true);
+        const tiles = row.querySelector<HTMLElement>('.tiles');
+        expect(tiles?.getAttribute('aria-hidden')).toBe('true');
+        expect(tiles?.textContent?.trim()).toBe('');
+        expect(tiles?.querySelectorAll('.tile').length).toBe(4);
+      }
+    });
+
+    expect(rebound(before)).toBe(0);
+    expect(liveCells().filter((cell) => crossesView(cell.closest('.row') as HTMLElement))).toEqual([]);
+  });
+
+  it('once it rests, every row in view shows the cards of the games at the scroll position', { timeout: 60_000 }, async () => {
+    await open(games(0, 600));
+    await drag(12);
+    expect(blankRows().length).toBeGreaterThan(0);
+
+    await rest();
+
+    // 24 300 px into the grid: rows 60 to 62 cross the viewport.
+    for (const row of gridRows().filter(crossesView)) expect(row.classList.contains('blank')).toBe(false);
+    const live = liveCells().map(numberOf);
+    expect(live).toEqual(expect.arrayContaining(Array.from({ length: 12 }, (_, i) => 240 + i)));
+    for (const cell of liveCells()) {
+      expect(cell.dataset.index).toBe(String(numberOf(cell)));
+      expect(placeOf(cell)?.top).toBe(OFFSET + Math.floor(numberOf(cell) / 4) * CARD.height);
+    }
+  });
+
+  it.each([
+    ['a wheel', 120],
+    ['a fast wheel', 600],
+    ['a page key', 700],
+  ])('%s never draws a placeholder', { timeout: 60_000 }, async (_, by) => {
+    await open(games(0, 600));
+
+    await drag(30, by, () => expect(blankRows()).toEqual([]));
+    await settle();
+
+    expect(blankRows()).toEqual([]);
+  });
+
+  it('a jump to the end and back draws no placeholder', { timeout: 60_000 }, async () => {
+    await open(games(0, 600));
+
+    for (const top of [59_000, 0, 30_000]) {
+      scrollTo(top);
+      for (let i = 0; i < 6; i++) {
+        await frame();
+        expect(blankRows()).toEqual([]);
+      }
+    }
+  });
+
+  it('keeps a focused card mounted and focused through the drag and after it', { timeout: 60_000 }, async () => {
+    await open(games(0, 600));
+    const control = focusableIn(entryOf(5) as HTMLElement)[0];
+    control.focus();
+
+    await drag(10, DRAG, () => {
+      expect(document.activeElement).toBe(control);
+      expect(control.closest('.row')?.classList.contains('blank')).toBe(false);
+    });
+    expect(blankRows().length).toBeGreaterThan(0);
+    await rest();
+
+    expect(control.isConnected).toBe(true);
+    expect(document.activeElement).toBe(control);
+    expect(numberOf(control.closest('.cell'))).toBe(5);
+    expect(control.closest<HTMLElement>('.cell')?.dataset.index).toBe('5');
+  });
+
+  it('keeps the card of an open game menu bound through the drag', { timeout: 60_000 }, async () => {
+    libraryGames.set([owned(0)]);
+    const keys = await open(games(0, 600));
+    const more = screen.getByRole('button', { name: msg('games.installedMenuFor', { title: 'Game 0' }) });
+    await keys.click(more);
+    expect(get(gameMenu)?.gameId).toBe('c-0');
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    await drag(10, DRAG, () => {
+      expect(more.isConnected).toBe(true);
+      expect(more.closest('.row')?.classList.contains('blank')).toBe(false);
+    });
+    expect(blankRows().length).toBeGreaterThan(0);
+    await rest();
+
+    expect(more.closest<HTMLElement>('.cell')?.dataset.index).toBe('0');
+  });
+
+  it('keeps the focused card bound when the columns change mid-drag and its row takes other games', { timeout: 60_000 }, async () => {
+    await open(games(0, 600));
+    const control = focusableIn(entryOf(5) as HTMLElement)[0];
+    control.focus();
+    await drag(4);
+    expect(blankRows().length).toBeGreaterThan(0);
+
+    // Five across: game 5 opens row 1 now.
+    cardWidth = 200;
+    await drag(3);
+
+    const cell = document.activeElement?.closest<HTMLElement>('.cell');
+    expect(numberOf(cell)).toBe(5);
+    expect(cell?.dataset.index).toBe('5');
+    expect(cell?.closest('.row')?.classList.contains('blank')).toBe(false);
+  });
+
+  it('keeps the rows and the columns of the grid: a placeholder row is not measured by what it hides', { timeout: 60_000 }, async () => {
+    await open(games(0, 600));
+    const height = listHeight(results() as HTMLElement);
+    // The hidden cards of a placeholder row still show the games they showed: in a browser they lay
+    // out at another height than the row's own games would.
+    hiddenHeight = CARD.height + 120;
+    await drag(1);
+
+    await drag(10, DRAG, () => {
+      expect(blankRows().length).toBeGreaterThan(0);
+      for (const row of gridRows()) expect(row.style.height).toBe(`${CARD.height}px`);
+      expect(results()?.style.getPropertyValue('--columns')).toBe('4');
+      expect(listHeight(results() as HTMLElement)).toBe(height);
+    });
+    hiddenHeight = undefined;
+    await rest();
+
+    for (const row of gridRows()) expect(row.style.height).toBe(`${CARD.height}px`);
+    expect(listHeight(results() as HTMLElement)).toBe(height);
+  });
+
+  it('asks for no frame once it has rested', { timeout: 60_000 }, async () => {
+    await open(games(0, 600));
+    await drag(10);
+    expect(blankRows().length).toBeGreaterThan(0);
+    await rest();
+    const frames = vi.spyOn(window, 'requestAnimationFrame');
+
+    for (let i = 0; i < 10; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      for (const observer of [...FakeResizeObserver.live]) observer.deliver();
+      await tick();
+    }
+
+    expect(frames).not.toHaveBeenCalled();
+  });
+
+  it('leaves no timer behind when the page goes mid-drag', { timeout: 60_000 }, async () => {
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games(0, 600)));
+    const { unmount } = render(Catalog, { target: scroller });
+    await screen.findAllByText('Game 0');
+    await settle();
+    const pending = new Set<unknown>();
+    const set = globalThis.setTimeout;
+    const clear = globalThis.clearTimeout;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => {
+      const id: unknown = set(() => {
+        pending.delete(id);
+        run();
+      }, ms);
+      if ((ms ?? 0) > 0) pending.add(id);
+      return id;
+    }) as typeof setTimeout);
+    vi.spyOn(globalThis, 'clearTimeout').mockImplementation(((id: unknown) => {
+      pending.delete(id);
+      clear(id as Parameters<typeof clearTimeout>[0]);
+    }) as typeof clearTimeout);
+
+    await drag(6);
+    expect(blankRows().length).toBeGreaterThan(0);
+    expect(pending.size).toBeGreaterThan(0);
+    unmount();
+
+    expect(pending.size).toBe(0);
   });
 });
 
