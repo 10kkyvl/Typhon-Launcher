@@ -7,6 +7,7 @@ import heroSource from '../lib/components/HeroCarousel.svelte?raw';
 import noticeSource from '../lib/components/Notice.svelte?raw';
 import statusBadgeSource from '../lib/components/StatusBadge.svelte?raw';
 import textLinkSource from '../lib/components/TextLink.svelte?raw';
+import titleBarSource from '../lib/components/TitleBar.svelte?raw';
 import { cssColor, ruleBody, styleOf, topLevel } from '../lib/testing/css';
 import { goSources } from '../lib/testing/sources';
 import { luminance, rgb } from '../lib/theme/accent';
@@ -745,6 +746,27 @@ describe("the stage's top bar scrim", () => {
       const bare = Math.min(...[BLACK, WHITE].map((art) => ratio(text, art)));
       const shaded = Math.min(...[BLACK, WHITE].map((art) => ratio(text, over(shade, art))));
       expect(shaded, `${shaded.toFixed(2)} vs ${bare.toFixed(2)} on the bare picture`).toBeGreaterThan(bare + 1);
+    });
+  }
+});
+
+describe('window controls over game artwork', () => {
+  const bar = styleOf(titleBarSource, 'TitleBar.svelte');
+  const panel = ruleBody(bar, '.window-controls');
+  const button = ruleBody(bar, '.wb');
+  const hover = ruleBody(bar, '.wb:hover');
+  const shell = ruleBody(fs.readFileSync(new URL('./shell.css', import.meta.url), 'utf8'), ':root');
+
+  for (const { id, tokens } of builtIns()) {
+    it(`${id} keeps window icons legible on light and dark pictures, including on hover`, () => {
+      const palette = { ...tokens, ...shell };
+      for (const art of [BLACK, WHITE]) {
+        const base = over(cssColor(panel.background ?? 'transparent', palette), art);
+        const rest = over(cssColor(button.background ?? 'transparent', palette), base);
+        const hovered = over(cssColor(hover.background, palette), base);
+        expect(ratio(over(cssColor(button.color, palette), rest), rest)).toBeGreaterThanOrEqual(3);
+        expect(ratio(over(cssColor(hover.color ?? button.color, palette), hovered), hovered)).toBeGreaterThanOrEqual(3);
+      }
     });
   }
 });

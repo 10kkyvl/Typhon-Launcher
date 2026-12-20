@@ -67,6 +67,8 @@
 
   .window-controls {
     display: flex;
+    background: var(--scrim-copy);
+    border-bottom-left-radius: var(--radius-md);
   }
 
   .no-drag {
@@ -78,21 +80,24 @@
     place-items: center;
     width: var(--titlebar-btn-w);
     height: 100%;
-    color: var(--text-2);
+    color: var(--text);
     transition:
       background var(--dur-fast) var(--ease),
       color var(--dur-fast) var(--ease);
   }
 
+  .wb:first-child {
+    border-bottom-left-radius: inherit;
+  }
+
   .wb :global(svg) {
     width: var(--titlebar-btn-icon);
     height: var(--titlebar-btn-icon);
-    stroke-width: 1.6;
+    stroke-width: 2;
   }
 
   .wb:hover {
     background: var(--titlebar-btn-hover);
-    color: var(--text);
   }
 
   .wb.close:hover {
