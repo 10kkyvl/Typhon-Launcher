@@ -6,18 +6,24 @@
   import ProgressBar from '../../lib/components/ProgressBar.svelte';
   import SettingsRow from '../../lib/components/SettingsRow.svelte';
   import { moveErrorText } from '../../lib/relocate/moveMessages';
-  import { movePercent, moveSummary, stageLabel } from '../../lib/relocate/moveText';
+  import { movePercent, moveSummary, moveTitle, stageLabel } from '../../lib/relocate/moveText';
   import { inWails } from '../../lib/services/backend';
   import { cancelMove, moveLibrary, selectMoveTargetFolder, type MoveJob } from '../../lib/services/relocate';
-  import { activeMoves } from '../../lib/stores/relocate';
+  import { activeMoves, moves } from '../../lib/stores/relocate';
   import { settings } from '../../lib/stores/settings';
   import { toast } from '../../lib/stores/toasts';
 
   let starting = $state(false);
   let cancelling = $state(false);
-  let failure = $state('');
-
+  let startError = $state('');
   const job = $derived($activeMoves.find((move) => move.scope === 'library') ?? null);
+  const latest = $derived($moves.findLast((move) => move.scope === 'library'));
+  const failure = $derived(startError || (
+    !starting && !job && latest?.stage === 'failed' && latest.gameId === '@downloads'
+      ? moveErrorText(latest.error, msg('state.relocateFailedNamed', { title: moveTitle(latest) }))
+      : ''
+  ));
+
   const libraryPath = $derived($settings?.libraryPath ?? '');
 
   // The running move in one sentence: its stage, the game being copied, the games after it, the totals.
@@ -25,8 +31,9 @@
     const stage = stageLabel(move.stage);
     const summary = moveSummary(move);
     const count = move.queue?.length ?? 0;
-    if (move.title && count > 0) return msg('settings.generalLibraryMoveProgressQueue', { stage, title: move.title, count, summary });
-    if (move.title) return msg('settings.generalLibraryMoveProgress', { stage, title: move.title, summary });
+    const title = moveTitle(move);
+    if (title && count > 0) return msg('settings.generalLibraryMoveProgressQueue', { stage, title, count, summary });
+    if (title) return msg('settings.generalLibraryMoveProgress', { stage, title, summary });
     if (count > 0) return msg('settings.generalLibraryMoveProgressQueueNoTitle', { stage, count, summary });
     return msg('settings.generalLibraryMoveProgressNoTitle', { stage, summary });
   }
@@ -46,11 +53,11 @@
     }
     if (!parent) return;
     starting = true;
-    failure = '';
+    startError = '';
     try {
       await moveLibrary(parent);
     } catch (err) {
-      failure = moveErrorText(err, msg('settings.generalLibraryMoveStartFailed'));
+      startError = moveErrorText(err, msg('settings.generalLibraryMoveStartFailed'));
     } finally {
       starting = false;
     }

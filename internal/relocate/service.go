@@ -1596,9 +1596,16 @@ func (s *Service) runDownloadsItem(ctx context.Context, jobID string, rest []str
 		// Same reasoning as repointGame: the tree may already be at
 		// newDownloads by the time Repoint fails on its own bookkeeping, so
 		// the job fails at StageRepoint, which the next start retries.
-		return s.failRepoint(jobID, err)
+		return s.failRepoint(jobID, downloadsMoveError(err))
 	}
 	return s.cleanupItem(jobID, oldDownloads)
+}
+
+func downloadsMoveError(err error) error {
+	if uierr.Code(err) == "download.unavailable" {
+		return uierr.Wrap("relocate.downloads_unavailable", err)
+	}
+	return err
 }
 
 // runSettingsItem is the queue's last item: once every directory has moved,

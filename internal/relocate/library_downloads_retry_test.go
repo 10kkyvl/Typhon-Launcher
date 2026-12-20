@@ -189,7 +189,7 @@ func TestLibraryMoveDownloadsRefusalSpendsNoAttempt(t *testing.T) {
 			t.Fatalf("start %d: move = %s/%q, attempts %d (%q); want failed at %s with no attempt spent",
 				start+1, got.Stage, got.FailedAt, got.RecoveryAttempts, got.Error, StageRepoint)
 		}
-		if !strings.Contains(got.Error, "download.unavailable") {
+		if !strings.HasPrefix(got.Error, "typhon:relocate.downloads_unavailable:") || !strings.Contains(got.Error, "download.unavailable") {
 			t.Fatalf("start %d: move error = %q, want the refusal's code", start+1, got.Error)
 		}
 		journal = journalOf(t, next)
@@ -217,12 +217,24 @@ func TestLibraryMoveDownloadsFailureSpendsAnAttempt(t *testing.T) {
 	// of the manager.
 	journal := []Job{failedDownloadsJob("lib", cfg.DownloadsPath, filepath.Clean(cfg.DownloadsPath))}
 
-	next := nextStart(t, journal, set, nil, &download.Manager{})
-
-	got := next.soleJob(t)
-	if got.Stage != StageFailed || got.FailedAt != StageRepoint || got.RecoveryAttempts != 1 {
-		t.Fatalf("move = %s/%q, attempts %d (%q); want failed at %s after one counted retry",
-			got.Stage, got.FailedAt, got.RecoveryAttempts, got.Error, StageRepoint)
+	for attempt := 1; attempt <= maxRecoveryAttempts; attempt++ {
+		next := nextStart(t, journal, set, nil, &download.Manager{})
+		got := next.soleJob(t)
+		want := StageRepoint
+		if attempt == maxRecoveryAttempts {
+			want = ""
+			if !strings.HasPrefix(got.Error, "typhon:relocate.retries_exhausted:") {
+				t.Errorf("no final status: %q", got.Error)
+			}
+		}
+		if got.Stage != StageFailed || got.FailedAt != want || got.RecoveryAttempts != attempt {
+			t.Fatalf("move = %s/%q, attempts %d (%q); want failed at %s after attempt %d",
+				got.Stage, got.FailedAt, got.RecoveryAttempts, got.Error, want, attempt)
+		}
+		if strings.Count(got.Error, "typhon:download.repoint_same_path:") != 1 || strings.Contains(got.Error, "old_root_left") {
+			t.Errorf("attempt %d lost the current reason: %q", attempt, got.Error)
+		}
+		journal = journalOf(t, next)
 	}
 }
 

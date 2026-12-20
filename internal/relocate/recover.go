@@ -307,8 +307,11 @@ func (s *Service) runAttempt(ctx context.Context, job Job, stage Stage, resume f
 		s.markRecoveryFailed(job.ID, exhausted(job.Error))
 		return
 	}
-	if fErr := s.failOrCancel(job.ID, fmt.Errorf("повторная попытка не удалась: %s", job.Error)); fErr != nil {
-		slog.Warn("recovery attempt did not finish", "job", job.ID, "stage", stage, "error", fErr)
+	// A resume that left no new reason keeps the previous one once.
+	if job.Error == "" {
+		s.markRecoveryRetryable(job.ID, errRetryFailed)
+	} else {
+		s.markRecoveryRetryable(job.ID, errors.New(job.Error))
 	}
 }
 
@@ -626,10 +629,19 @@ func (s *Service) recoverRepoint(ctx context.Context, job Job) {
 		if s.dl != nil {
 			if err := s.dl.Repoint(ctx, job.Source, job.Target); err != nil {
 				if download.RepointRefused(err) {
-					s.leaveRefused(job, err)
+					s.leaveRefused(job, downloadsMoveError(err))
 					return
 				}
-				slog.Warn("retry downloads repoint on recovery", "job", job.ID, "error", err)
+				// The current attempt can fail for a different reason. A
+				// shutdown leaves the stage intact for runAttempt to refund.
+				if ctx.Err() != nil {
+					return
+				}
+				if job.RecoveryAttempts >= maxRecoveryAttempts {
+					s.markRecoveryFailed(job.ID, exhausted(err.Error()))
+				} else {
+					s.markRecoveryRetryable(job.ID, err)
+				}
 				return
 			}
 		}

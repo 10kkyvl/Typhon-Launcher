@@ -104,6 +104,7 @@ var (
 	ErrSourceUnverifiable = uierr.New("relocate.source_unverifiable", "не удалось убедиться, что исходная папка не изменилась; она сохранена, перенос не завершён")
 	ErrSourceDamaged      = uierr.New("relocate.source_damaged", "исходная папка повреждена или недоступна; обе папки сохранены, перенос не завершён")
 	ErrGameRemoved        = uierr.New("relocate.game_removed", "игра удалена из библиотеки, перенос не завершён; файлы не тронуты")
+	errRetryFailed        = uierr.New("relocate.retry_failed", "could not resume the move")
 	ErrRetriesExhausted   = uierr.New("relocate.retries_exhausted", "перенос не удалось завершить после нескольких попыток")
 	ErrMoveInProgress     = uierr.New("relocate.already_running", "перенос уже выполняется")
 	ErrFolderShared       = uierr.New("relocate.folder_shared", "в папке игры лежит другая игра библиотеки, её файлы переехали бы вместе с этой")

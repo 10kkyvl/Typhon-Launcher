@@ -2,6 +2,24 @@ import { msg } from '../i18n';
 import type { MoveJob, MoveStage } from '../services/relocate';
 import { bytesSize, progressPercent } from '../utils/format';
 
+// The move journal can outlive a language change. Translate its folder
+// identifiers and keep game titles exactly as the player saved them.
+export function moveTitle(job: Pick<MoveJob, 'scope' | 'gameId' | 'title'>): string {
+  if (job.scope !== 'library') return job.title;
+  switch (job.gameId) {
+    case '@downloads':
+      return msg('settings.generalLibraryFolderDownloads');
+    case '@screenshots':
+      return msg('settings.generalLibraryFolderScreenshots');
+    case '@settings':
+    case '':
+    case undefined:
+      return '';
+    default:
+      return job.title;
+  }
+}
+
 export function stageLabel(stage: MoveStage): string {
   switch (stage) {
     case 'prepare':

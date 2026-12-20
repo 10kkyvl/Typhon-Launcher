@@ -19,7 +19,7 @@ vi.mock('../../lib/services/relocate', async (importOriginal) => ({
   cancelMove: vi.fn(),
 }));
 
-import { msg } from '../../lib/i18n';
+import { locale, msg } from '../../lib/i18n';
 import { moveSummary, stageLabel } from '../../lib/relocate/moveText';
 import { cancelMove, moveLibrary, selectMoveTargetFolder, type MoveJob } from '../../lib/services/relocate';
 import {
@@ -52,6 +52,7 @@ const JOB: MoveJob = {
   scope: 'library',
   stage: 'copy',
   title: 'Some Game',
+  gameId: 'g1',
   source: '/lib',
   target: '/new/lib',
   staging: '',
@@ -234,6 +235,30 @@ describe('the library move row', () => {
     renderDom(LibraryLocationRow, {});
     expect(screen.queryByRole('progressbar', { name: msg('settings.generalLibraryMoveLabel') })).toBeNull();
     expect(screen.getByRole('button', { name: msg('settings.generalLibraryMoveButtonLabel') })).toBeTruthy();
+  });
+
+  it('shows the latest folder failure after reopening settings and clears it on retry', async () => {
+    const failed: MoveJob = {
+      ...JOB, gameId: '@downloads', title: 'Загрузки', stage: 'failed', failedAt: 'repoint',
+      error: 'typhon:download.repoint_same_path: /private',
+    };
+    locale.set('en');
+    try {
+      moves.set([failed]);
+      renderDom(LibraryLocationRow, {});
+      const reason = msg('transfers.moveErrDownloadsSamePath');
+      expect(screen.getByText(reason)).toBeTruthy();
+      const retry: MoveJob = { ...failed, id: 'm2', stage: 'repoint', error: '' };
+      moves.set([failed, retry]);
+      await screen.findByText(/Downloads/);
+      expect(screen.queryByText(reason)).toBeNull();
+      expect(screen.queryByText(/Загрузки|private/)).toBeNull();
+      moves.set([failed, { ...retry, stage: 'done' }]);
+      await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+      expect(screen.queryByText(reason)).toBeNull();
+    } finally {
+      locale.set('ru');
+    }
   });
 
   it('words the move line without a title or a queue', () => {

@@ -233,6 +233,7 @@ export const transfers = {
   'transfers.moveErrStagingLeft': 'Рядом с папкой назначения осталась временная папка другого переноса. Удалите её на экране «Место на диске» или выберите другую папку',
   'transfers.moveErrMovedOn': 'Игра уже лежит в другой папке: этот перенос остановлен, его копии сохранены',
   'transfers.moveErrLibraryMovedOn': 'Библиотека с тех пор перенесена в другую папку или выбрана заново в настройках: этот перенос остановлен, его папки не тронуты',
+  'transfers.moveErrRetryFailed': 'Не удалось продолжить перенос',
   'transfers.moveErrRetriesExhausted': 'Перенос не удалось завершить после нескольких попыток',
   'transfers.moveErrExecutableOutside': 'Исполняемый файл лежит вне папки игры, перенос невозможен',
   'transfers.moveErrRelocating': 'Игра уже переносится',
@@ -248,6 +249,7 @@ export const transfers = {
   'transfers.moveErrDownloadsTargetIsFile': 'На месте новой папки загрузок лежит файл. Уберите его и повторите',
   'transfers.moveErrDownloadsNotFolder': 'Папка загрузок повреждена: на её месте лежит файл',
   'transfers.moveErrDownloadsUnsupportedFile': 'В папке загрузок есть файл неподдерживаемого типа. Загрузки остались на прежнем месте',
+  'transfers.moveErrDownloadsUnavailable': 'Загрузки недоступны. Перезапустите Typhon, чтобы продолжить перенос',
   'transfers.moveErrDownloadsBusy': 'Папку загрузок нельзя перенести, пока идут загрузки или их проверка. Дождитесь их завершения или поставьте загрузки на паузу',
   'transfers.moveErrDownloadsOldFolderLeft': 'Загрузки уже в новой папке, но старую удалить не удалось, и лаунчер пока ищет их на прежнем месте. Перенос не завершён и требует ручной проверки: опишите ситуацию в разделе «Поддержка»',
   // 7-H history

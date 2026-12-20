@@ -3,6 +3,12 @@ import { msg } from '../i18n';
 import { moveErrorText } from './moveMessages';
 
 describe('moveErrorText', () => {
+  it('keeps the downloads refusal after retry exhaustion', () => {
+    const text = moveErrorText('typhon:relocate.retries_exhausted: typhon:download.repoint_same_path: detail');
+    expect(text).toContain(msg('transfers.moveErrRetriesExhausted'));
+    expect(text).toContain(msg('transfers.moveErrDownloadsSamePath'));
+  });
+
   it.each([
     ['game-id-123: typhon:relocate.game_running: игра сейчас запущена', 'Игра запущена'],
     ['game-id-123: typhon:relocate.updating: для игры выполняется обновление', 'выполняется обновление'],

@@ -1,5 +1,6 @@
 import { derived, get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
+import { moveTitle } from '../relocate/moveText';
 import { moveErrorText } from '../relocate/moveMessages';
 import { inWails } from '../services/backend';
 import { listMoves, type MoveJob } from '../services/relocate';
@@ -66,9 +67,10 @@ export async function initMoves() {
   on('move:completed', (event) => {
     const job = event.data as MoveJob;
     upsertMove(job);
+    const title = moveTitle(job);
     toast(
-      job.title
-        ? msg('state.relocateTransferredNamed', { title: job.title })
+      title
+        ? msg('state.relocateTransferredNamed', { title })
         : msg('state.relocateTransferredLibrary'),
       'success',
     );
@@ -76,8 +78,9 @@ export async function initMoves() {
   on('move:failed', (event) => {
     const job = event.data as MoveJob;
     upsertMove(job);
-    const fallback = job.title
-      ? msg('state.relocateFailedNamed', { title: job.title })
+    const title = moveTitle(job);
+    const fallback = title
+      ? msg('state.relocateFailedNamed', { title })
       : msg('state.relocateFailedLibrary');
     toast(moveErrorText(job.error, fallback), 'danger');
   });

@@ -151,6 +151,28 @@ describe('move jobs', () => {
 });
 
 describe('move notifications', () => {
+  it('names library folders in the current language and keeps actual game titles', async () => {
+    const { toast } = await load();
+    const { locale } = await import('../i18n');
+    locale.set('en');
+    try {
+      for (const [gameId, title, word] of [
+        ['@downloads', 'Загрузки', 'Downloads'],
+        ['@screenshots', 'Скриншоты', 'Screenshots'],
+        ['@settings', 'Библиотека', 'Library'],
+        ['g1', 'Загрузки', 'Загрузки'],
+      ]) {
+        const entry = job({ scope: 'library', gameId, title });
+        handlers['move:completed']({ data: { ...entry, stage: 'done' } });
+        expect(toast.mock.lastCall?.[0]).toContain(word);
+        handlers['move:failed']({ data: { ...entry, stage: 'failed' } });
+        expect(String(toast.mock.lastCall?.[0]).toLowerCase()).toContain(word.toLowerCase());
+      }
+    } finally {
+      locale.set('ru');
+    }
+  });
+
   it('names the game when a move to another drive finishes', async () => {
     const { toast } = await load();
 
