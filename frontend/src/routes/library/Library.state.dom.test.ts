@@ -304,6 +304,47 @@ describe('Library: the recent games', () => {
     expect(within(recentRow()).getAllByRole('button', { name: msg('ui.play') })).toHaveLength(12);
   });
 
+  it('shows only complete columns and keeps keyboard focus in the row when it narrows', async () => {
+    let columns = 4;
+    let resize = () => {};
+    const styles = window.getComputedStyle;
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = styles(element, pseudo);
+      if (element.classList.contains('recent-row')) style.gridTemplateColumns = Array(columns).fill('270px').join(' ');
+      return style;
+    });
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private run: () => void) {}
+      observe(node: Element) {
+        if (node.classList.contains('recent-row')) resize = this.run;
+      }
+      unobserve() {}
+      disconnect() {}
+    });
+    try {
+      libraryGames.set(Array.from({ length: 12 }, (_, i) => game(`g-${i}`, `Game ${i}`, { lastPlayed: `2026-10-${String(i + 1).padStart(2, '0')}T10:00:00Z` })));
+      renderDom(Library);
+      const cards = () => recentRow().querySelectorAll('.recent-item');
+      resize();
+      await tick();
+      expect(cards()).toHaveLength(4);
+      cards()[3].querySelector('button')!.focus();
+      columns = 3;
+      resize();
+      await tick();
+      await tick();
+      expect(cards()).toHaveLength(3);
+      expect(cards()[2].contains(document.activeElement)).toBe(true);
+      columns = 7;
+      resize();
+      await tick();
+      expect(cards()).toHaveLength(7);
+    } finally {
+      spy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('moves focus on when a game started from its capsule leaves the row for the carousel', async () => {
     const { user } = renderDom(Library);
     const play = within(recentRow()).getAllByRole('button', { name: msg('ui.play') })[0];

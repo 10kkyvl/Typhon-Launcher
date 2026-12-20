@@ -29,12 +29,28 @@
 
   const uid = $props.id();
   let section = $state<HTMLElement>();
+  let columns = $state<number>();
+  const visible = $derived(entries.slice(0, columns));
+
+  // auto-fill resolves to the actual tracks, including empty ones. Mount a single row
+  // so Tab cannot reach a game outside it and the extra covers do not load.
+  function fitRow(row: HTMLElement) {
+    const measure = () => {
+      const tracks = getComputedStyle(row).gridTemplateColumns;
+      if (tracks && tracks !== 'none') columns = tracks.split(' ').length;
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }
 
   // A game started from its capsule can leave the row for the carousel: focus that was on the capsule
   // moves to the capsule now in its place (the one before it at the end), else to the row's first
   // control. The row's last capsule leaving takes the row with it: the page hands focus on then.
   $effect.pre(() => {
-    void entries;
+    void visible;
     const row = section;
     if (!row?.contains(document.activeElement)) return;
     const capsules = () => [...row.querySelectorAll<HTMLElement>('.recent-item')];
@@ -72,8 +88,8 @@
       </TextLink>
     </span>
   </div>
-  <div class="recent-row">
-    {#each entries as entry (entry.id)}
+  <div class="recent-row" {@attach fitRow}>
+    {#each visible as entry (entry.id)}
       <div class="recent-item">
         <GameCard
           id={entry.id}
@@ -82,7 +98,7 @@
           coverFallback={entry.game?.cover}
           artSeed={entry.catalogId ?? entry.id}
           variant="capsule"
-          artWidth={270}
+          artWidth={320}
           ambient
           installed={entry.installed}
           running={running.has(entry.id)}
@@ -125,21 +141,14 @@
   }
 
   .recent-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
     gap: var(--space-4);
-    overflow-x: auto;
-    scrollbar-width: none;
-    margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
-    padding: var(--space-2) var(--space-2) var(--space-3);
-  }
-
-  .recent-row::-webkit-scrollbar {
-    display: none;
+    padding-bottom: var(--space-3);
   }
 
   .recent-item {
-    flex: 0 0 auto;
-    width: 27rem;
+    min-width: 0;
   }
 
   .recent-meta {

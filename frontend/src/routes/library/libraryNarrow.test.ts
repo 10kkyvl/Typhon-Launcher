@@ -85,17 +85,14 @@ describe('the library at the smallest window', () => {
     expect(len(declared(body(toolbar, '.search-wrap'), 'min-width'))).toBeLessThanOrEqual(inner(FLOOR.width));
   });
 
-  it('shows two whole recent games in the strip at 960 px; the strip scrolls in itself, with Show all beside it', () => {
+  it('fits whole recent games without a scroll strip, with Show all beside it', () => {
     const row = body(recent, '.recent-row');
-    expect(declared(row, 'overflow-x')).toBe('auto');
-    expect(declared(row, 'scrollbar-width')).toBe('none');
-    expect(declared(body(recent, '.recent-row::-webkit-scrollbar'), 'display')).toBe('none');
-    const item = len(declared(body(recent, '.recent-item'), 'width'));
+    expect(declared(row, 'display')).toBe('grid');
+    expect(row).not.toMatch(/overflow/);
+    expect(declared(row, 'grid-template-columns')).toBe('repeat(auto-fill, minmax(min(100%, 24rem), 1fr))');
+    expect(len(declared(body(recent, '.recent-item'), 'min-width'))).toBe(0);
     const gap = len(declared(row, 'gap'));
-    // The strip reaches out by --space-2 on each side and pads back in by the same: its view is the row.
-    expect(declared(row, 'margin')).toBe('calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0');
-    expect(declared(row, 'padding')).toBe('var(--space-2) var(--space-2) var(--space-3)');
-    expect(Math.floor((inner(FLOOR.width) + gap) / (item + gap))).toBe(2);
+    expect(Math.floor((inner(FLOOR.width) + gap) / (24 + gap))).toBe(3);
     expect(read('routes/library/RecentRow.svelte')).toContain("msg('games.libraryShowAllButton')");
   });
 });
