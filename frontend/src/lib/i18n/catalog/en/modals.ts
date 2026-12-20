@@ -181,6 +181,7 @@ export const modals: Record<ModalsKey, Message> = {
   'modals.librarySetupFolderLabel': 'Library folder',
   'modals.librarySetupFolderPlaceholder': 'No folder selected',
   'modals.librarySetupBrowse': 'Browse',
+  'modals.librarySetupTypePath': 'Type a path',
   'modals.librarySetupDiskName': 'Drive {volume}',
   'modals.librarySetupDiskFree': '{free} free of {total}',
   'modals.librarySetupCreate': 'Create library',

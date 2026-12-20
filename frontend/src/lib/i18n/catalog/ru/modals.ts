@@ -178,6 +178,7 @@ export const modals = {
   'modals.librarySetupFolderLabel': 'Папка библиотеки',
   'modals.librarySetupFolderPlaceholder': 'Папка не выбрана',
   'modals.librarySetupBrowse': 'Обзор',
+  'modals.librarySetupTypePath': 'Ввести путь',
   'modals.librarySetupDiskName': 'Диск {volume}',
   'modals.librarySetupDiskFree': 'Свободно {free} из {total}',
   'modals.librarySetupCreate': 'Создать библиотеку',
