@@ -54,7 +54,7 @@ The file is exactly this object and nothing else (unknown keys are refused):
    `--shadow-pop`: `0 0.8rem 2.4rem rgba(15, 23, 32, 0.12), 0 1px 0 rgba(255, 255, 255, 0.6) inset`,
    `--shadow-modal`: `0 2.4rem 6rem rgba(15, 23, 32, 0.16)`,
    `--shadow-lift`: `0 1.2rem 2.8rem -0.8rem rgba(15, 23, 32, 0.22)` (tint them to the theme if you like).
-   For square controls instead of pills, set `--radius-control` to a small length such as `0.8rem`.
+   Buttons, filled tabs and top bar search use `--radius-control` (default `1.2rem`). Set it to `999px` for pill shapes.
    With `"base": "light"` also set `--ambient-dim` to `0.74`: the game art behind the interface
    is dimmed toward `--bg` by that share, and a light page needs more of itself over the art.
    `1` turns the art off; the launcher limits the art's brightness for the text itself.

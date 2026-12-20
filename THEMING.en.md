@@ -43,8 +43,8 @@ own colour, fitted to the theme's `--bg` and `--text` (the bar and the graph's l
 the bar's track: 3:1 or better on each). These are not theme tokens (`--play-*`, `--game-*`): a theme does
 not set them, and outside a game they are drawn in the theme's accent.
 
-The top bar's search field and button groups are rounded by `--radius-control` (`999px`, pills);
-to get square controls back, set it to a small length such as `0.8rem`.
+The `--radius-control` token sets the corners of buttons, filled tabs and the top bar search field.
+Built-in themes use `1.2rem`. Set it to `999px` for fully rounded ends.
 
 Built-in themes place search on the right beside the bell and avatar. Custom themes retain
 their search position and action order from `layout.topbar`. Library, All games and
