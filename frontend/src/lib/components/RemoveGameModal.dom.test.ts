@@ -281,6 +281,19 @@ describe('RemoveGameModal: messages', () => {
     expect(vi.mocked(removeGame)).toHaveBeenCalledTimes(1);
   });
 
+  it('says a removal that went only part of the way and lets it be repeated', async () => {
+    vi.mocked(removeGame).mockRejectedValueOnce(coded('install.removed_partially')).mockResolvedValueOnce(undefined);
+    const { dialog } = await openDialog();
+    const remove = confirmButton(dialog, 'modals.removeGameModeDiskLabel');
+    await user().click(remove);
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent?.trim()).toBe(msg('errInstall.installRemovedPartially'));
+    expect(get(toasts)).toEqual([]);
+    await user().click(confirmButton(dialog, 'modals.removeGameModeDiskLabel'));
+    await vi.waitFor(() => expect(vi.mocked(removeGame)).toHaveBeenCalledTimes(2));
+  });
+
   it('says an uncoded failure in its own words, never the error text', async () => {
     vi.mocked(removeGame).mockRejectedValueOnce(new Error('rename C:\\Games\\Hades: access is denied'));
     const { dialog } = await openDialog();

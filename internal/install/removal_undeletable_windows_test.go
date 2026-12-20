@@ -4,6 +4,7 @@ package install
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -31,9 +32,10 @@ func undeletable(t *testing.T, dir string) func(at string) {
 }
 
 // A file that cannot be deleted stops the removal after the folder was
-// renamed aside. The card must not be left naming a folder that is gone: what
-// is left goes back under the card's folder, the journal forgets it, and the
-// player gets a code the window can say.
+// renamed aside and part of the files went. The card must not be left naming
+// a folder that is gone: what is left goes back under the card's folder, the
+// journal forgets it, and the player hears that the game was removed only in
+// part, not that its folder is busy.
 func TestRemoveGameThatCannotDeleteAFilePutsTheFolderBack(t *testing.T) {
 	s, _, registrar := newTestService(t)
 	dir := gameDir(t, "Game")
@@ -51,8 +53,8 @@ func TestRemoveGameThatCannotDeleteAFilePutsTheFolderBack(t *testing.T) {
 	if err == nil {
 		t.Fatal("RemoveGame succeeded with a file it could not delete")
 	}
-	if code := uierr.Code(err); code != "install.files_locked" {
-		t.Fatalf("code = %q (%v), want install.files_locked", code, err)
+	if code := uierr.Code(err); code != "install.removed_partially" {
+		t.Fatalf("code = %q (%v), want install.removed_partially", code, err)
 	}
 	if missing(t, dir) {
 		t.Fatal("the game folder is gone while its card stays")
@@ -84,4 +86,41 @@ func TestRemoveGameThatCannotDeleteAFilePutsTheFolderBack(t *testing.T) {
 	if _, err := registrar.Find("g1"); !errors.Is(err, errFakeNoGame) {
 		t.Fatalf("card after the second removal: %v", err)
 	}
+}
+
+// A folder Windows will not rename, because a program holds a file in it,
+// stops the removal before anything is deleted: that is the busy folder, not
+// a partial removal.
+func TestRemoveGameWhoseFolderCannotBeRenamedSaysItIsBusy(t *testing.T) {
+	s, _, registrar := newTestService(t)
+	dir := gameDir(t, "Game")
+	registrar.put(library.Game{
+		ID: "g1", Title: "Game", InstallDir: dir, Executable: filepath.Join(dir, "Game.exe"),
+		Owned: true, InstallType: string(TypePortable),
+	})
+	held, err := os.Open(filepath.Join(dir, "data", "content.pak"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := held.Close(); err != nil {
+			t.Errorf("close the held file: %v", err)
+		}
+	})
+
+	err = s.RemoveGame("g1", RemoveOptions{DeleteFiles: true})
+	if code := uierr.Code(err); code != "install.files_locked" {
+		t.Fatalf("code = %q (%v), want install.files_locked", code, err)
+	}
+	if !exists(filepath.Join(dir, "Game.exe")) || !exists(filepath.Join(dir, "data", "content.pak")) {
+		t.Fatal("files went although the folder could not be renamed")
+	}
+	if !missing(t, dir+removingSuffix) {
+		t.Fatal("a staged folder is left beside the game")
+	}
+	game, err := registrar.Find("g1")
+	if err != nil || game.Uninstalled || game.InstallDir != dir {
+		t.Fatalf("card = %+v, %v, want it as before the removal", game, err)
+	}
+	requireJournalEmpty(t, s)
 }

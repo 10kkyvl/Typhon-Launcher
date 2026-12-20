@@ -51,6 +51,7 @@ export const REASONS: Record<string, MessageKey> = {
   'install.installer_no_output': 'errInstall.installInstallerNoOutput',
   'install.installer_not_confirmed_stopped': 'errInstall.installInstallerNotConfirmedStopped',
   'install.installer_still_running': 'errInstall.installInstallerStillRunning',
+  'install.removed_partially': 'errInstall.installRemovedPartially',
   'install.worker_state_unknown': 'errInstall.installWorkerStateUnknown',
   'install.mixed_installers': 'errInstall.installMixedInstallers',
   'install.mode_invalid': 'errInstall.installModeInvalid',

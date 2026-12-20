@@ -47,6 +47,9 @@ var (
 	errGameMoving         = uierr.New("install.game_moving", "игра переносится на другой диск, удалить её можно после переноса")
 	errFolderShared       = uierr.New("install.folder_shared", "в папке игры лежит другая игра библиотеки, её файлы удалились бы вместе с этой")
 	errFolderChanged      = uierr.New("install.folder_changed", "папка игры изменилась, пока готовилось удаление, повторите удаление")
+	// Part of the files is gone and the rest could not be deleted: the card
+	// stays, and removing the game again or removing only its card settles it.
+	errRemovedPartially = uierr.New("install.removed_partially", "the game was removed only in part, a file in its folder could not be deleted")
 	// The uninstaller runs for every removal of its game, "remove from the
 	// library" included, so this refusal cannot advise that.
 	errFolderSharedUninstaller = uierr.New("install.folder_shared_uninstaller", "в папке игры лежит другая игра библиотеки, а деинсталлятор этой игры может удалить всю папку: сначала уберите другую игру из библиотеки")
@@ -499,7 +502,8 @@ func (s *Service) deleteStaged(entry removalEntry) (string, error) {
 // the card's folder and the journal forgets it, so the card does not name a
 // folder that is gone and removing the game again starts over. When the rest
 // cannot go back, the journal keeps it and the next start finishes the files
-// and the card both.
+// and the card both. Either way the files are no longer whole, which is what
+// the player is told.
 func (s *Service) deleteGameFolder(entry removalEntry) (string, error) {
 	staged, err := s.stageForRemoval(entry)
 	if err != nil || staged == "" {
@@ -509,7 +513,7 @@ func (s *Service) deleteGameFolder(entry removalEntry) (string, error) {
 	if removeErr == nil {
 		return staged, nil
 	}
-	failed := fmt.Errorf("%w: delete %s: %w", errFilesLocked, entry.InstallDir, removeErr)
+	failed := fmt.Errorf("%w: delete %s: %w", errRemovedPartially, entry.InstallDir, removeErr)
 	if err := os.Rename(staged, entry.InstallDir); err != nil {
 		return "", errors.Join(failed, fmt.Errorf("put back %s: %w", entry.InstallDir, err))
 	}
