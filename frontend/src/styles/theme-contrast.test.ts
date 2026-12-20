@@ -787,6 +787,18 @@ describe('the text plate on the stage', () => {
     }
   });
 
+  it('feathers the carousel shade in an ellipse outside all four corners of the text', () => {
+    const shade = ruleBody(hero, '.stand.stage-copy::before');
+    expect(shade.inset).toBe('-100% -75%');
+    const mask = shade['--shade'];
+    expect(mask).toMatch(/^radial-gradient\(ellipse 50% 50%, var\(--mask-solid\) (\d+)%, .*transparent 100%\)$/);
+    const solid = Number(mask.match(/var\(--mask-solid\) (\d+)%/)?.[1]);
+    expect(solid).toBeGreaterThanOrEqual(100 * Math.hypot(1 / 2.5, 1 / 3));
+    expect(solid).toBeLessThan(60);
+    expect(shade['mask-image']).toBe('var(--shade)');
+    expect(shade['-webkit-mask-image']).toBe('var(--shade)');
+  });
+
   // The plate eases out past the words on every side; the carousel ends at the stage's foot, closer to
   // its words than that, so a clipped block would cut the plate off in a line across the art.
   it("lets the plate ease out past the carousel's own box", () => {

@@ -325,6 +325,14 @@
     min-width: 0;
   }
 
+  /* The corners of the words reach 52.1% of the ellipse, even when the title wraps. */
+  .stand.stage-copy::before {
+    inset: -100% -75%;
+    --shade: radial-gradient(ellipse 50% 50%, var(--mask-solid) 53%, var(--mask-most) 70%, var(--mask-some) 82%, transparent 100%);
+    -webkit-mask-image: var(--shade);
+    mask-image: var(--shade);
+  }
+
   .title {
     max-width: var(--prose-max);
     margin: 0;
