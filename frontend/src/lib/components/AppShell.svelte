@@ -24,6 +24,8 @@
   import Toasts from './Toasts.svelte';
   import Topbar from './Topbar.svelte';
 
+  let sidebarMode = $state<'auto' | 'rail' | 'full'>('auto');
+
   let { children }: { children?: Snippet } = $props();
 
   // A pick that changes the page can leave focus on <body>: the control pressed went with its page, or
@@ -135,9 +137,9 @@
   });
 </script>
 
-<div class="shell" class:right={$themeLayout.side === 'right'} data-part="app-shell">
+<div class="shell" class:right={$themeLayout.side === 'right'} class:rail={sidebarMode === 'rail'} class:full={sidebarMode === 'full'} data-part="app-shell">
   <ShellBackdrop />
-  <Sidebar />
+  <Sidebar bind:mode={sidebarMode} />
   <div class="main" data-part="main">
     <Topbar />
     {#if $isOffline}
@@ -261,6 +263,14 @@
     .shell ~ :global(*) {
       --sidebar-now: calc(var(--sidebar-rail-w) + var(--island-gap));
     }
+  }
+
+  .shell.rail ~ :global(*) {
+    --sidebar-now: calc(var(--sidebar-rail-w) + var(--island-gap));
+  }
+
+  .shell.full ~ :global(*) {
+    --sidebar-now: calc(var(--sidebar-w) + var(--island-gap));
   }
 
   /* The page column: a page's own steps are container queries on it, in rem, so they follow the

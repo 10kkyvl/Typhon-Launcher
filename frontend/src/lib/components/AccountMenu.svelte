@@ -67,7 +67,7 @@
 
 <DropdownMenu items={profileMenu} placement="down" align="right" onselect={onProfileSelect}>
   {#snippet trigger({ props })}
-    <Tooltip text={chipHint} placement="bottom">
+    <Tooltip text={[avatarName || msg('ui.notAuthorized'), presence.line, chipHint].filter(Boolean).join(' · ')} placement="bottom" describe={false}>
     <button
       {...props}
       type="button"
@@ -84,7 +84,7 @@
           {...ownFrame($currentUser)}
         />
       </span>
-      <span class="chip-text">
+      <span class="chip-text sr-only">
         {#if $currentUser}
           <span class="chip-name">{$currentUser.displayName}</span>
           <span class="chip-status">{presence.line}{#if $isOffline}<span class="offline-mark">{msg('ui.offlineSuffix')}</span>{/if}</span>
@@ -94,6 +94,7 @@
         {:else}
           <span class="chip-name">{msg('ui.notAuthorized')}</span>
         {/if}
+        {#if chipHint}<span>{chipHint}</span>{/if}
       </span>
     </button>
     </Tooltip>
@@ -108,13 +109,10 @@
   .chip {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    min-width: 0;
-    max-width: var(--topbar-chip-max);
+    justify-content: center;
+    width: var(--control-md);
     height: var(--control-md);
-    padding: 0 var(--space-3) 0 0.2rem;
-    border-radius: var(--radius-control);
-    text-align: left;
+    border-radius: var(--radius-round);
     color: var(--text-3);
     transition: background var(--dur) var(--ease);
   }
@@ -129,68 +127,5 @@
     display: block;
     flex-shrink: 0;
     --avatar-ring: var(--bg-sidebar);
-  }
-
-  .chip-text {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .chip-name,
-  .chip-status {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    line-height: 1.3;
-  }
-
-  .chip-name {
-    font-size: var(--font-sm);
-    font-weight: 500;
-    color: var(--text);
-  }
-
-  .chip-status {
-    font-size: var(--font-xs);
-    color: var(--text-3);
-  }
-
-  .offline-mark {
-    color: var(--warning);
-  }
-
-  /* Where the search would start to shrink below its full width (topbarWidths.test.ts): the history pill,
-     the right island with three actions and a full chip, two gaps and the full search. The text stays in
-     the button's name for assistive tech. */
-  @container topbar (max-width: 87.2rem) {
-    .chip {
-      padding: 0.2rem;
-    }
-
-    .chip-text {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-  }
-
-  /* The centred search needs the right island's width on both sides of it. */
-  @container topbar-centred (max-width: 112rem) {
-    .chip {
-      padding: 0.2rem;
-    }
-
-    .chip-text {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
   }
 </style>

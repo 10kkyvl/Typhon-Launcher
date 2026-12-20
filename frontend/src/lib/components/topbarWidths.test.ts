@@ -2,10 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pageAt, SIDEBAR_NOW } from '../testing/shellGeometry';
 
 /**
- * The top bar row never wraps or clips. As the main column narrows, the account chip drops its text
- * first (exactly where the search would otherwise start shrinking below its full width), then the search
- * pill shrinks down to its minimum. The widths are read from the styles, in rem at the default interface
- * scale (1rem = 10px); the page column follows the sidebar's container step (shellGeometry.ts).
+ * Check both the default row and a theme moving every action to the right.
  */
 
 type Fs = { readFileSync(path: URL, encoding: 'utf8'): string };
@@ -39,16 +36,9 @@ function rem(expr: string, vars: Record<string, string>): number {
   return Function(`return ${js}`)() as number;
 }
 
-function container(source: string, name: string): { at: number; rules: string } {
-  const m = new RegExp(`@container ${name} \\(max-width: ([\\d.]+)rem\\) \\{([\\s\\S]*?)\\n {2}\\}`).exec(source);
-  expect(m, name).not.toBeNull();
-  return { at: Number((m as RegExpExecArray)[1]), rules: (m as RegExpExecArray)[2] };
-}
-
 describe('top bar widths', () => {
   const tokens = read('styles/tokens.css');
   const shell = read('styles/shell.css');
-  const appShell = read('lib/components/AppShell.svelte');
   const topbar = read('lib/components/Topbar.svelte');
   const search = read('lib/components/TopbarSearch.svelte');
   const account = read('lib/components/AccountMenu.svelte');
@@ -56,91 +46,59 @@ describe('top bar widths', () => {
   const avatar = read('lib/components/Avatar.svelte');
 
   const vars: Record<string, string> = {};
-  for (const name of ['--space-1', '--space-3', '--page-x', '--sidebar-w', '--island-gap', '--control-md']) vars[name] = declared(tokens, name);
-  for (const name of ['--sidebar-rail-w', '--topbar-search-min', '--topbar-search-max', '--topbar-chip-max']) vars[name] = declared(shell, name);
+  for (const name of ['--space-1', '--space-2', '--space-3', '--space-6', '--space-8', '--page-x', '--sidebar-w', '--island-gap', '--control-md']) vars[name] = declared(tokens, name);
+  for (const name of ['--sidebar-rail-w', '--topbar-search-min', '--topbar-search-max']) vars[name] = declared(shell, name);
   const len = (expr: string) => rem(expr, vars);
 
   const bar = body(topbar, '.topbar');
-  const island = body(topbar, '.island');
   const gap = len(declared(bar, 'gap'));
-  const pad = len(declared(island, 'padding'));
-  const edge = len(/^(\S+) solid/.exec(declared(island, 'border'))?.[1] ?? 'none');
   const button = len(declared(body(iconButton, '.icon-btn'), 'width'));
   const actionsGap = len(declared(body(topbar, '.actions'), 'gap'));
   const rightGap = len(declared(body(topbar, '.right'), 'gap'));
   const historyGap = len(declared(body(topbar, '.history'), 'gap'));
   const searchMin = len('var(--topbar-search-min)');
   const searchMax = len('var(--topbar-search-max)');
-  const chipFull = len(declared(body(account, '.chip'), 'max-width'));
-  const avatarSize = len(declared(body(avatar, '.avatar.sm'), '--size'));
-  const leftRule = container(account, 'topbar');
-  const centredRule = container(account, 'topbar-centred');
-  const compactPad = len(declared(body(account, '.chip', leftRule.rules), 'padding'));
-  const chipCompact = avatarSize + 2 * compactPad;
+  const chip = len(declared(body(account, '.chip'), 'width'));
+  const history = 2 * button + historyGap;
+  const right = (n: number) => n * button + (n - 1) * actionsGap + rightGap + chip;
+  const inner = (main: number) => main - 2 * len('var(--page-x)');
+  const compact = /@container topbar \(width < ([\d.]+)rem\) \{([\s\S]*?)\n  \}/.exec(topbar);
 
-  const history = 2 * pad + 2 * edge + 2 * button + historyGap;
-  const right = (chip: number, actions = 3) =>
-    2 * pad + 2 * edge + actions * button + Math.max(0, actions - 1) * actionsGap + rightGap + chip;
-
-  // The search's width in a row of the given inner width, or how far it falls short of its minimum.
-  function searchWidth(width: number, centred: boolean, chip: number): number {
-    const free = centred ? width - 2 * Math.max(history, right(chip)) - 2 * gap : width - history - right(chip) - 2 * gap;
-    return Math.min(searchMax, free);
-  }
-
-  it('reads a sane geometry', () => {
-    expect(history).toBeCloseTo(8);
-    expect(right(chipFull)).toBeCloseTo(32.8);
-    expect(right(chipCompact)).toBeCloseTo(16.4);
-    expect(searchMin).toBeLessThan(searchMax);
+  it('reserves the avatar and the search at every width', () => {
+    expect(chip).toBeGreaterThanOrEqual(len(declared(body(avatar, '.avatar.sm'), '--size')));
     expect(declared(bar, 'padding')).toBe('0 var(--page-x)');
     expect(declared(bar, 'container')).toBe('topbar / inline-size');
-    expect(declared(body(topbar, '.topbar.centered'), 'container-name')).toBe('topbar-centred');
-  });
-
-  it('sizes the search and the chip from the shell geometry', () => {
-    const wrap = body(search, '.search-wrap');
-    expect(declared(wrap, 'min-width')).toBe('var(--topbar-search-min)');
-    expect(declared(wrap, 'max-width')).toBe('var(--topbar-search-max)');
-    expect(declared(body(account, '.chip'), 'max-width')).toBe('var(--topbar-chip-max)');
+    expect(declared(body(search, '.search-wrap'), 'min-width')).toBe('var(--topbar-search-min)');
+    expect(declared(body(search, '.search-wrap'), 'max-width')).toBe('var(--topbar-search-max)');
+    expect(searchMin).toBeLessThan(searchMax);
     expect(declared(body(topbar, '.topbar.centered'), 'grid-template-columns')).toBe(
       '1fr minmax(var(--topbar-search-min), var(--topbar-search-max)) 1fr',
     );
   });
 
-  it('drops the chip text exactly where the search would start to shrink, search on the left', () => {
-    expect(leftRule.at).toBeCloseTo(history + right(chipFull) + 2 * gap + searchMax);
+  it('keeps the account name available to assistive tech at every width', () => {
+    expect(account).toContain('class="chip-text sr-only"');
+    expect(body(account, '.chip')).toContain('border-radius: var(--radius-round)');
   });
 
-  it('drops the chip text exactly where the centred search would start to shrink', () => {
-    expect(centredRule.at).toBeCloseTo(2 * right(chipFull) + 2 * gap + searchMax);
-  });
-
-  it('hides the chip text from sight only: the button keeps its name for assistive tech', () => {
-    for (const rule of [leftRule, centredRule]) {
-      const text = body(account, '.chip-text', rule.rules);
-      expect(text).not.toMatch(/display:\s*none/);
-      expect(text).toMatch(/clip-path: inset\(50%\)/);
-      expect(declared(body(account, '.chip', rule.rules), 'padding')).toBe(declared(body(account, '.chip', leftRule.rules), 'padding'));
-    }
-  });
-
-  const inner = (main: number) => main - 2 * len('var(--page-x)');
-
-  // From the smallest window the launcher allows (960 px, main.go) up.
   const windows = [960, 1000, 1024, 1100, 1120, 1140, 1141, 1200, 1280, 1366, 1440, 1920, 2560];
   for (const px of windows) {
-    for (const side of ['left', 'right']) {
-      for (const centred of [false, true]) {
-        it(`fits at ${px}px, sidebar ${side}, search ${centred ? 'centred' : 'left'}`, () => {
-          const width = inner(pageAt(px));
-          const compact = width <= (centred ? centredRule.at : leftRule.at);
-          const chip = compact ? chipCompact : chipFull;
-          const s = searchWidth(width, centred, chip);
-          expect(s, `search ${s.toFixed(1)}rem`).toBeGreaterThanOrEqual(searchMin);
-          if (!compact) expect(s).toBeCloseTo(searchMax);
-        });
-      }
+    for (const custom of [false, true]) {
+      it(`fits at ${px}px with ${custom ? 'all actions on the right' : 'default actions'}`, () => {
+        for (const main of [pageAt(px), px / 10 - SIDEBAR_NOW.full, px / 10 - SIDEBAR_NOW.rail]) {
+          const width = inner(main);
+          const small = width < Number(compact?.[1]);
+          const styles = small ? compact?.[2] : topbar;
+          // Russian Onest labels total 20.1rem and 23rem in WebView2. Leave room for rounding.
+          const tabs = (small ? 21 : 24) + 2 * len(declared(body(topbar, '.shortcuts', styles), 'gap'));
+          const startGap = small ? len('var(--space-2)') : len(declared(body(topbar, '.start'), 'gap'));
+          const start = tabs + startGap + history + (custom ? 0 : button);
+          const n = custom ? 3 : 1;
+          const edgeGap = main < 84 ? len('var(--space-1)') : gap;
+          const free = width - start - 2 * edgeGap - (small ? n * button + chip : right(n));
+          expect(free).toBeGreaterThanOrEqual(searchMin);
+        }
+      });
     }
   }
 
@@ -162,22 +120,15 @@ describe('top bar widths', () => {
     expect(from).toBeGreaterThanOrEqual(at('var(--traffic-lights-w)'));
 
     const page = len('var(--page-x)');
-    const pills = right(chipCompact);
-    // At 960 px the chip has dropped its text in either search layout.
-    expect(inner(vw - SIDEBAR_NOW.rail)).toBeLessThanOrEqual(Math.min(leftRule.at, centredRule.at));
-    // Sidebar on the left, then on the right: the history pill ends before the island, the right one starts after it.
+    const pills = right(3);
     expect(from).toBeGreaterThan(SIDEBAR_NOW.rail + page + history);
     expect(to).toBeLessThan(vw - page - pills);
     expect(from).toBeGreaterThan(page + history);
     expect(to).toBeLessThan(vw - SIDEBAR_NOW.rail - page - pills);
   });
 
-  it('fits at the narrowest the shell allows at any interface scale', () => {
-    const shellMin = len(declared(body(appShell, '.shell'), 'min-width'));
-    const width = inner(shellMin - SIDEBAR_NOW.full);
-    for (const centred of [false, true]) {
-      expect(width).toBeLessThanOrEqual(centred ? centredRule.at : leftRule.at);
-      expect(searchWidth(width, centred, chipCompact)).toBeGreaterThanOrEqual(searchMin);
-    }
+  it('makes room for the search hint when the panel expands in a small window', () => {
+    const field = read('lib/components/SearchInput.svelte');
+    expect(field).toMatch(/@container topbar \(width < 76rem\)\s*\{\s*\.search\.island kbd\s*\{\s*display: none/);
   });
 });

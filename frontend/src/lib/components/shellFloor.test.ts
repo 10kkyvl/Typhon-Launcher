@@ -91,10 +91,14 @@ describe('the window steps follow the interface scale', () => {
     ['Sidebar', sidebar],
     ['SidebarStatus', status],
     ['ActivityWidget', read('lib/components/ActivityWidget.svelte')],
-  ])('%s takes the rail by the window’s width in rem, and holds no media query by size', (_, source) => {
+  ])('%s follows the sidebar width in rem, with no media query by size', (_, source) => {
     const css = style(source);
     expect(blocks(css).filter((b) => b.at === 'media' && /width|height/.test(b.query))).toEqual([]);
-    expect(blocks(css).filter((b) => b.query.startsWith('window (width')).map((b) => b.query)).toEqual([`window (width <= ${RAIL.rem}rem)`]);
+    expect(blocks(css).map(b => b.query)).toContain('sidebar (width < 10rem)');
+    if (source === sidebar) {
+      expect(declared(body(css, '.sidebar'), 'container')).toBe('sidebar / inline-size');
+      expect(blocks(css).map(b => b.query)).toContain(`window (width <= ${RAIL.rem}rem)`);
+    }
   });
 
   it('switches at 1140 / 1141 px at the default scale, as the window query did, and at 1140 px × the scale at the others', () => {
@@ -123,7 +127,7 @@ describe('the window steps follow the interface scale', () => {
 });
 
 describe('the sidebar in a short window', () => {
-  const RAIL_QUERY = `window (width <= ${RAIL.rem}rem)`;
+  const RAIL_QUERY = 'sidebar (width < 10rem)';
   const rail = under(style(sidebar), RAIL_QUERY);
   const railStatus = under(style(status), RAIL_QUERY);
   const shortBlock = blocks(style(sidebar)).find((b) => b.query.startsWith('window (height'));

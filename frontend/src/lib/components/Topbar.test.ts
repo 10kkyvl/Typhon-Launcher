@@ -102,7 +102,7 @@ describe('Topbar layout', () => {
   it('renders every part and every action in the default order', () => {
     activeTheme.set(null);
     const body = html();
-    expect(ids(body)).toEqual(['bigpicture', 'notifications', 'friends']);
+    expect(ids(body)).toEqual(['bigpicture', 'notifications']);
     for (const part of ['topbar', 'topbar-history', 'topbar-search', 'topbar-actions', 'topbar-account']) {
       expect(body).toContain(`data-part="${part}"`);
     }
@@ -113,6 +113,13 @@ describe('Topbar layout', () => {
   it('orders and hides actions', () => {
     withLayout({ topbar: { order: ['friends', 'bigpicture'], hidden: ['notifications'] } });
     expect(ids(html())).toEqual(['friends', 'bigpicture']);
+  });
+
+  it('keeps the theme editor’s left search and full action list in a saved custom theme', () => {
+    activeTheme.set({ id: 'personal', builtIn: false } as Theme);
+    const body = html();
+    expect(ids(body)).toEqual(['bigpicture', 'notifications', 'friends']);
+    expect(body).toMatch(/class="topbar[^"]*\bleft-search\b/);
   });
 
   it('centres the search', () => {
@@ -157,13 +164,12 @@ describe('Topbar window behaviour', () => {
 });
 
 describe('Topbar islands', () => {
-  it('draws the history, the search and the right group as islands rounded by the control radius', () => {
-    const island = /\n {2}\.island \{([^}]*)\}/.exec(source('./Topbar.svelte'))?.[1] ?? '';
-    expect(island).toContain('background: var(--island-fill)');
-    expect(island).toContain('border-radius: var(--radius-control)');
+  it('keeps the rounded glass behind the actions, history and search with an avatar-only account', () => {
     const body = html();
-    expect(body).toMatch(/<div class="[^"]*\bisland\b[^"]*"[^>]*data-part="topbar-history"/);
-    expect(body).toMatch(/<div class="[^"]*\bisland\b[^"]*"[^>]*>(<!--[^>]*-->|\s)*<div class="actions[^"]*" data-part="topbar-actions"/);
+    const glass = /:is\(\.history, \.right, \.staged \.shortcuts\)::before \{([^}]*)\}/.exec(source('./Topbar.svelte'))?.[1] ?? '';
+    expect(glass).toContain('background: var(--island-fill)');
+    expect(glass).toContain('border-radius: var(--radius-control)');
+    expect(body).toContain('class="chip-text sr-only');
     const search = body.slice(body.indexOf('data-part="topbar-search"'));
     expect(search.slice(0, search.indexOf('<input'))).toMatch(/<div class="search [^"]*\bisland\b/);
     const pill = /\n {2}\.search\.island \{([^}]*)\}/.exec(source('./SearchInput.svelte'))?.[1] ?? '';
@@ -172,7 +178,8 @@ describe('Topbar islands', () => {
   });
 
   // The notifications badge is held by NotificationsPanel.dom.test.ts through the bell's name.
-  it('shows the friend requests badge', () => {
+  it('shows the friend requests badge when the theme puts Friends in the top bar', () => {
+    withLayout({ topbar: { order: ['friends'] } });
     incoming.set(3);
     const body = html();
     const slot = (id: string) => {

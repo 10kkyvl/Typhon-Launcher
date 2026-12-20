@@ -217,7 +217,7 @@
     border: 0;
   }
 
-  @container window (width <= 114rem) {
+  @container sidebar (width < 10rem) {
     .status {
       flex-direction: column;
       height: auto;

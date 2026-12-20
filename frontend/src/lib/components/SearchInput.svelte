@@ -123,6 +123,12 @@
     display: none;
   }
 
+  @container topbar (width < 76rem) {
+    .search.island kbd {
+      display: none;
+    }
+  }
+
   .wait {
     display: inline-flex;
     flex: none;

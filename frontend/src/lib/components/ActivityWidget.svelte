@@ -414,7 +414,7 @@
 
   /* The rail: the icon and the count stay; the name and its reading leave sight only, and stay the
      head's name (hidden as the shared .sr-only hides text). */
-  @container window (width <= 114rem) {
+  @container sidebar (width < 10rem) {
     .head {
       position: relative;
       justify-content: center;

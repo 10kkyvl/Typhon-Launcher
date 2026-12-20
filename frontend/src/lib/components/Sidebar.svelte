@@ -14,6 +14,23 @@
   import CountBadge from './CountBadge.svelte';
   import LogoMark from './LogoMark.svelte';
   import SidebarStatus from './SidebarStatus.svelte';
+  import Tooltip from './Tooltip.svelte';
+  import { refuseRepeat } from './refuse';
+
+  let { mode = $bindable('auto') }: { mode?: 'auto' | 'rail' | 'full' } = $props();
+  let wordmark = $state<HTMLElement>();
+  let autoRail = $state(false);
+  const rail = $derived(mode === 'auto' ? autoRail : mode === 'rail');
+  const toggleLabel = $derived(rail ? msg('ui.expandSidebar') : msg('ui.collapseSidebar'));
+
+  // The wordmark disappears at the CSS breakpoint, including when only the UI scale changes.
+  $effect(() => {
+    if (!sidebar || !wordmark || mode !== 'auto' || typeof ResizeObserver !== 'function') return;
+    const label = wordmark;
+    const observer = new ResizeObserver(() => { autoRail = getComputedStyle(label).display === 'none'; });
+    observer.observe(sidebar);
+    return () => observer.disconnect();
+  });
 
   let sidebar = $state<HTMLElement>();
   let plateEl = $state<HTMLElement>();
@@ -110,29 +127,36 @@
 </script>
 
 {#snippet navButton(item: NavItem)}
-  <button
-    class="nav-item"
-    data-part="sidebar-item"
-    data-id={item.name}
-    class:active={isActive(item.name)}
-    aria-current={isActive(item.name) ? 'page' : undefined}
-    onclick={() => navigate(item.name)}
-  >
-    <item.icon size="2rem" strokeWidth={1.8} />
-    <span class="nav-label">{item.label}</span>
-    {#if item.name === 'friends' && $incomingCount > 0}
-      <span class="count"><CountBadge count={$incomingCount} label={msg('social.requestsCount', { count: $incomingCount })} /></span>
-    {:else if item.name === 'support' && $unreadReplies > 0}
-      <span class="count"><CountBadge count={$unreadReplies} label={msg('tickets.unreadCount', { count: $unreadReplies })} /></span>
-    {/if}
-  </button>
+  <Tooltip text={rail ? item.label : ''} placement={$themeLayout.side === 'right' ? 'left' : 'right'} describe={false}>
+    <button
+      class="nav-item"
+      data-part="sidebar-item"
+      data-id={item.name}
+      class:active={isActive(item.name)}
+      aria-current={isActive(item.name) ? 'page' : undefined}
+      onclick={() => navigate(item.name)}
+    >
+      <item.icon size="2rem" strokeWidth={1.8} />
+      <span class="nav-label">{item.label}</span>
+      {#if item.name === 'friends' && $incomingCount > 0}
+        <span class="count"><CountBadge count={$incomingCount} label={msg('social.requestsCount', { count: $incomingCount })} /></span>
+      {:else if item.name === 'support' && $unreadReplies > 0}
+        <span class="count"><CountBadge count={$unreadReplies} label={msg('tickets.unreadCount', { count: $unreadReplies })} /></span>
+      {/if}
+    </button>
+  </Tooltip>
 {/snippet}
 
-<aside class="sidebar" class:right={$themeLayout.side === 'right'} data-part="sidebar" bind:this={sidebar}>
+<aside class="sidebar" class:rail={mode === 'rail'} class:full={mode === 'full'} class:right={$themeLayout.side === 'right'} data-part="sidebar" bind:this={sidebar}>
   <span class="plate" bind:this={plateEl} aria-hidden="true"></span>
   <div class="logo">
-    <LogoMark />
-    <span class="wordmark">Typhon</span>
+    <Tooltip text={toggleLabel} placement={$themeLayout.side === 'right' ? 'left' : 'right'} describe={false}>
+      <button type="button" class="brand" aria-label={toggleLabel} aria-expanded={!rail}
+        {@attach refuseRepeat} onclick={() => mode = rail ? 'full' : 'rail'}>
+        <LogoMark />
+        <span class="wordmark" bind:this={wordmark}>Typhon</span>
+      </button>
+    </Tooltip>
     <BetaBadge />
   </div>
 
@@ -169,6 +193,7 @@
 
 <style>
   .sidebar {
+    container: sidebar / inline-size;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -178,7 +203,8 @@
     margin: var(--island-gap) 0 var(--island-gap) var(--island-gap);
     padding: 1.8rem 1.2rem 1.2rem;
     background: var(--island-fill);
-    border: 1px solid var(--border);
+    background-image: linear-gradient(145deg, var(--hover), transparent 42%, var(--hover));
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-xl);
   }
 
@@ -193,6 +219,18 @@
     gap: var(--space-2);
     padding: 0.2rem 0.6rem 0;
     margin-bottom: var(--space-8);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    border-radius: var(--radius-md);
+    transition: background var(--motion-fast) var(--ease-out);
+  }
+
+  .brand:hover {
+    background: var(--hover);
   }
 
   .wordmark {
@@ -246,7 +284,8 @@
     height: 4rem;
     padding: 0 1rem;
     border-radius: var(--radius-md);
-    font-size: var(--font-md);
+    font-size: var(--font-lg);
+    letter-spacing: var(--tracking-heading);
     font-weight: 500;
     color: var(--text-2);
     transition:
@@ -276,6 +315,7 @@
 
   .nav-item.active {
     color: var(--text);
+    font-weight: 600;
   }
 
   .nav-item.active:hover {
@@ -305,7 +345,7 @@
     bottom: 1.1rem;
     width: 0.3rem;
     border-radius: var(--cut);
-    background: var(--accent-bright);
+    background: var(--text);
   }
 
   .nav-label {
@@ -335,15 +375,22 @@
     height: var(--activity-zone-h);
   }
 
-  /* The rail: a window of 114rem and narrower (1140 px at the default scale), on the app root, so the
-     step follows the interface scale; the status line and the activity widget take the same one. */
+  /* Keep the automatic step until the player chooses a width with the logo. */
   @container window (width <= 114rem) {
     .sidebar {
       width: var(--sidebar-rail-w);
-      padding: 1.8rem 1rem 1.2rem;
-      align-items: center;
     }
+  }
 
+  .sidebar.full {
+    width: var(--sidebar-w);
+  }
+
+  .sidebar.rail {
+    width: var(--sidebar-rail-w);
+  }
+
+  @container sidebar (width < 10rem) {
     .logo {
       flex-direction: column;
       gap: 0.4rem;

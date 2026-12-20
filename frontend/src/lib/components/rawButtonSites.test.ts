@@ -14,7 +14,7 @@ import { frontendSources } from '../testing/sources';
 
 type Kind =
   | 'row' // a row or a card that opens what it shows (a game, a profile, a dialog)
-  | 'nav item' // the sidebar's navigation
+  | 'nav item' // the sidebar's navigation and the header shortcuts
   | 'radio tile' // one choice of a radio group, drawn as a tile or a swatch (roving.ts)
   | 'list option' // one pick from a list of candidates in a dialog or a panel
   | 'tile' // a tile that selects what the panel beside it shows
@@ -26,7 +26,7 @@ type Kind =
   | 'drag handle' // grabbed to move a block
   | 'copies itself' // a value that copies its own text when pressed
   | 'panel trigger' // a summary line that opens a popover panel about what it shows (the activity widget's head)
-  | 'disclosure'; // the live island's message: the pill that opens into its card, the card's head that closes it
+  | 'disclosure'; // the live island's message or the sidebar brand that reveals destination labels
 
 /** The base components that own a raw <button>: the only place a button's look is written. */
 const BASE = ['Button', 'Checkbox', 'Chip', 'IconButton', 'MenuList', 'OptionList', 'SegmentedControl', 'Select', 'Tabs', 'TextLink', 'Toggle'].map(
@@ -53,7 +53,8 @@ const ALLOWED: Record<string, Record<string, Kind>> = {
   'lib/components/HeroCarousel.svelte': { pick: 'tile' },
   'lib/components/LiveIsland.svelte': { head: 'disclosure', top: 'disclosure' },
   'lib/components/NotificationsPanel.svelte': { notification: 'row' },
-  'lib/components/Sidebar.svelte': { 'nav-item': 'nav item' },
+  'lib/components/Sidebar.svelte': { 'nav-item': 'nav item', brand: 'disclosure' },
+  'lib/components/Topbar.svelte': { shortcut: 'nav item' },
   'lib/components/SidebarStatus.svelte': { item: 'row' },
   'lib/components/SourceReleases.svelte': { row: 'row' },
   'lib/components/TitleBar.svelte': { wb: 'title bar' },

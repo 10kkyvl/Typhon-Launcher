@@ -8,6 +8,10 @@ import Sidebar from './Sidebar.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
 vi.mock('../services/backend', () => ({ inWails: false }));
+vi.mock('../services/system', async (original) => ({
+  ...(await original<typeof import('../services/system')>()),
+  appInfo: vi.fn(async () => ({ channel: 'beta', version: '1.5.0-beta.2' })),
+}));
 
 // jsdom lays nothing out: the nav is given a 200px view and an item its place inside the nav's
 // scrolled content, the numbers Sidebar reads when the route changes.
@@ -33,6 +37,34 @@ function sidebar() {
 afterEach(() => {
   resetHistory();
   unreadReplies.set(0);
+});
+
+describe('Sidebar logo', () => {
+  it('opens the beta report menu without also collapsing the sidebar', async () => {
+    const { user, getByRole, findByRole } = sidebar();
+    const badge = await findByRole('button', { name: msg('ui.betaBadgeTitle', { version: '1.5.0-beta.2' }) });
+    await user.click(badge);
+    expect(getByRole('menuitem', { name: msg('ui.betaReport') })).toBeTruthy();
+    expect(getByRole('button', { name: msg('ui.collapseSidebar') }).contains(badge)).toBe(false);
+  });
+
+  it('switches to icons and back without replacing the focused control or losing the current page', async () => {
+    const { user, getByRole, nav } = sidebar();
+    const toggle = getByRole('button', { name: msg('ui.collapseSidebar') });
+    const friends = getByRole('button', { name: msg('ui.friends') });
+    expect(toggle.querySelector('[data-logo-origin]')).not.toBeNull();
+    await user.click(friends);
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(getByRole('button', { name: msg('ui.expandSidebar') })).toBe(toggle);
+    expect(nav.closest('aside')?.classList.contains('rail')).toBe(true);
+    expect(friends.getAttribute('aria-current')).toBe('page');
+    expect(document.activeElement).toBe(toggle);
+    await user.keyboard('{Enter}');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(nav.closest('aside')?.classList.contains('rail')).toBe(false);
+    expect(document.activeElement).toBe(toggle);
+  });
 });
 
 describe('Sidebar plate in a DOM', () => {

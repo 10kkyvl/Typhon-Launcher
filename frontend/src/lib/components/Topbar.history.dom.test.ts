@@ -11,6 +11,8 @@ vi.mock('../bigpicture/mode', async (importOriginal) => ({
 }));
 
 import { enterBigPicture } from '../bigpicture/mode';
+import { activeTheme } from '../stores/theme';
+import type { Theme } from '../services/theme';
 import { locale, msg } from '../i18n';
 import { navigate, resetHistory, route } from '../stores/router';
 import { renderDom } from '../testing/dom';
@@ -27,6 +29,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  activeTheme.set(null);
   resetHistory();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
@@ -39,6 +42,37 @@ function history() {
     forward: () => within(bar).getByRole('button', { name: msg('ui.forward') }),
   };
 }
+
+describe('Topbar quick navigation', () => {
+  it('tracks game details, history and keyboard navigation through the real router', async () => {
+    navigate('game', { id: 'celeste' });
+    const { user } = renderDom(Topbar);
+    const shortcuts = within(screen.getByRole('navigation', { name: msg('ui.quickNavigation') }));
+    const library = shortcuts.getByRole('button', { name: msg('ui.library') });
+    const catalog = shortcuts.getByRole('button', { name: msg('ui.allGames') });
+    const downloads = shortcuts.getByRole('button', { name: msg('ui.downloadsNav') });
+    expect(library.getAttribute('aria-current')).toBe('page');
+    await user.click(catalog);
+    expect(get(route).name).toBe('catalog');
+    expect(library.hasAttribute('aria-current')).toBe(false);
+    await user.tab();
+    expect(document.activeElement).toBe(downloads);
+    await user.keyboard('{Enter}');
+    expect(get(route).name).toBe('downloads');
+    await user.click(history().back());
+    expect(catalog.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('combobox').getAttribute('placeholder')).toBe(msg('search.placeholder'));
+  });
+
+  it('respects hidden destinations and leaves friends in the sidebar by default', async () => {
+    const { container } = renderDom(Topbar);
+    expect(container.querySelector('[data-id="friends"]')).toBeNull();
+    activeTheme.set({ layout: { sidebar: { hidden: ['catalog'] } } } as Theme);
+    await tick();
+    expect(screen.queryByRole('button', { name: msg('ui.allGames') })).toBeNull();
+    expect(screen.getByRole('button', { name: msg('ui.library') })).toBeTruthy();
+  });
+});
 
 // A disabled button cannot hold focus: the browser drops it to <body> once the button is disabled.
 // The history buttons stay focusable when they have nowhere to go, and say why.

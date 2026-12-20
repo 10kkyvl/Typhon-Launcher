@@ -26,8 +26,7 @@
   --live-island-clear: calc(3 * var(--titlebar-btn-w) + var(--space-4));
 
   --topbar-search-min: 18rem;
-  --topbar-search-max: 44rem;
-  --topbar-chip-max: 20rem;
+  --topbar-search-max: 32rem;
 
   /* The least distance between a popup (menu, listbox, tooltip) and the window edge; at the top it is
      added below the title bar (utils/position.ts). */

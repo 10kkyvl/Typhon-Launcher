@@ -74,8 +74,8 @@
   }
 
   h1 {
-    font-size: var(--font-title);
-    font-weight: 600;
+    font-size: max(var(--font-title), var(--font-hero));
+    font-weight: 650;
     line-height: 1.1;
     letter-spacing: var(--tracking-title);
   }

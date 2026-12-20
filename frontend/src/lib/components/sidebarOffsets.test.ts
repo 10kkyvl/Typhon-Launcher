@@ -71,6 +71,14 @@ describe('offsets beside the sidebar island', () => {
     { name: 'collapsed to icons', vars: collapsed, width: 'var(--sidebar-rail-w)', edge: 7.2 },
   ];
 
+  it('matches the manual width to the offset regardless of the automatic step', () => {
+    for (const [mode, width] of [['full', 'var(--sidebar-w)'], ['rail', 'var(--sidebar-rail-w)']]) {
+      expect(rule(sidebar, '.sidebar.' + mode, 'width')).toBe(width);
+      const offset = rule(appShell, '.shell.' + mode + ' ~ :global(*)', '--sidebar-now');
+      expect(rem(offset, base)).toBeCloseTo(islandEdge(base, width));
+    }
+  });
+
   for (const c of cases) {
     it(`keeps 2.4rem from the island ${c.name}, on the left and on the right`, () => {
       expect(islandEdge(c.vars, c.width)).toBeCloseTo(c.edge);
