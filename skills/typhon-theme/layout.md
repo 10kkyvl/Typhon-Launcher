@@ -42,6 +42,15 @@ layout with nothing in it is dropped, so a theme without layout wishes has no `l
 
 ## Top bar
 
+Library, All games and Downloads have shortcuts in the header. Hiding a destination
+in the sidebar also hides its shortcut. The logo switches between labels and icons
+for the current desktop shell. Until the first press, the sidebar follows the window
+width and collapses at 114rem.
+
+Built-in themes place Big Picture beside the history arrows and search beside the
+bell and avatar. Friends remains in the sidebar. Custom themes keep the search
+position and the action list below, including when a layout omits its defaults.
+
 - `search`: `left` (default) or `center`.
 - `order`: action buttons left to right, each at most once; buttons left out are appended in the
   default order `bigpicture`, `notifications`, `friends`.
@@ -92,8 +101,8 @@ them with attribute selectors in `theme.css`:
 [data-part="game-section"][data-id="notes"] { border: 1px solid var(--accent-ring); }
 ```
 
-The account chip (avatar, name, the account menu) sits in the top bar since theme contract 2:
-its part is `topbar-account`. In a theme with `"contract": 2` write `topbar-account`; the 1.x
+The avatar opens the account menu. Its tooltip includes the name and status.
+The avatar button uses `topbar-account`. In a theme with `"contract": 2` write `topbar-account`. The 1.x
 name `sidebar-account` matches nothing there. Typhon renames it by itself only in themes without
 `contract` (1.x themes), inside `[data-part=…]` selectors whose value is the whole old name.
 
