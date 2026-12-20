@@ -5,18 +5,27 @@ target; native macOS runs games through CrossOver; the `devmock` build tag repla
 for development. `main.go` constructs the services and wires their callbacks; the UI talks to Go through
 generated bindings and Wails events. Dependency versions: `go.mod`, `frontend/package.json`.
 
-This file holds what every agent must know regardless of tooling: product shape, where to read,
-invariants, verification commands, commit policy. Tool-specific process lives elsewhere: Claude Code in
-`CLAUDE.md` and `.claude/`; Codex in `../.agents/CODEX.md`. Neither overrides this file.
+## Start here, including in Codex
+
+Read [CLAUDE.md](CLAUDE.md) for the hard rules and skill index, then
+[dispatch.md](.claude/rules/dispatch.md) for the roles needed by the task. Open the matching
+`.claude/skills/<name>/SKILL.md` and the relevant [Go](.claude/rules/go-internal.md) or
+[frontend](.claude/rules/frontend.md) rules. These files are shared. Codex reads them explicitly.
+Claude's model names, hook configuration and tool names apply only to Claude Code.
+
+Use the available agents for independent items in parallel. Give each its scope and matching
+`.claude/agents/typhon-<role>.md`, including its write limits. Keep shared files, integration,
+live checks and the final verdict with the lead. When a role is unavailable, perform its checks
+directly and identify any missing independent review.
 
 ## Working agreement
 
-- Follow the workspace [AGENTS.md](../AGENTS.md) and the user's current task. Talk to the user in
-  Russian; GitHub texts are English; UI strings go through ru/en i18n.
+- Follow the user's current task. Speak Russian to the user. Write GitHub text in English.
+  UI strings go through ru/en i18n. Report unrelated findings separately without fixing them.
 - Check the branch and `git status` before editing. Preserve unrelated and uncommitted work. Local
   edits, commit, push, release are distinct actions; use only the authorization given for the task.
-- No unrelated refactors, no placeholder code. Dependencies only with explicit user authorization.
-  Follow nearby conventions.
+- Get explicit approval for dependencies, new packages, features and screens. Follow nearby
+  conventions. No unrelated refactors or placeholder code.
 - Comments are few and earn their place: one explains an intent, trade-off or invariant the code
   cannot show. Do not comment every function, block or test, restate the code, narrate steps, or
   leave change notes ("added", "fixed", "now") in the code; that history belongs in the commit message.
@@ -36,11 +45,9 @@ claims against current code.
 - State, filesystem, cancellation, identity or concurrency: the relevant entries in
   [INVARIANTS](docs/INVARIANTS.md) (I-1…I-17 and the list of recurring agent mistakes).
 - Test selection: [TEST_MAP](docs/TEST_MAP.md). Logs, state locations, commands: [DEBUGGING](docs/DEBUGGING.md).
-- Frontend rules, including the DOM-test convention, the theme API and the base components:
-  [.claude/rules/frontend.md](.claude/rules/frontend.md).
 - Refactor queue: `docs/REFACTOR_ROADMAP.md` (local working file, ignored by git; ask the user when it is missing).
-- Workspace skills in `../.agents/skills/`: `typhon-workflow`, `typhon-live-check`, `typhon-release`,
-  `typhon-lint-baseline`, `project-review`. Use the one that matches the task.
+- Where present, also consult `../AGENTS.md`, `../.agents/CODEX.md` and the matching workspace
+  skill in `../.agents/skills/`. The repository contains the launcher workflow for standalone checkouts.
 
 ## Guardrails
 
@@ -63,11 +70,13 @@ claims against current code.
 
 ## Verification
 
-- Before pushing launcher code: `wails3 task check:local` on macOS (lint, Windows cross-build, race
-  tests, frontend, packaging). Hosted CI runs Windows execution and frontend checks; full remote checks
-  are available through the CI workflow's `full_checks` input. Linux lint needs a real Linux environment.
-- A behavioural fix comes with a regression test that fails without the fix and covers the failure path
-  and the affected component boundary. No tests for prose, pure moves or trivial reversible edits.
+- Before **every push**, compare the entire outgoing range against the relevant instructions, skills,
+  roles and `docs/`. Correct stale guidance in its owning file in a separate `docs:` commit. Leave
+  accurate files alone. Follow the [pre-push checklist](.claude/skills/typhon-verifying/SKILL.md#before-push)
+  on the final revision, including for documentation-only pushes.
+- For behaviour changes, show the failing regression test without the change and the passing run
+  with it. Cover the failure path and affected component boundary. No tests for prose, pure moves
+  or trivial reversible edits.
 - UI behaviour is checked as the user journey in the running app when feasible: status, modal, loading,
   error, retry. Browser mocks and green unit tests do not prove Wails integration. State unavailable
   checks explicitly.
@@ -86,8 +95,10 @@ stage, with its tests and product docs. Split accumulated changes by meaning, by
 intermediate states working. Commit messages follow `CONTRIBUTING.md`: English, `type: subject` or
 `type(scope): subject` (types in use: feat, fix, perf, refactor, test, docs, chore, ci, build, legal,
 release), lower case, imperative, no trailing period, body wrapped at 72 columns explaining why; sign off
-with `git commit -s`. Branches come off `dev`; pull requests target `dev`. Push, merge,
-tags, releases and rewriting published history need authorization in the current task. Instructions
-and the knowledge base (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `docs/`) are tracked and change in their
+with `git commit -s`. For the 2.0 line, branch from and target `2.0`. Other work follows
+`CONTRIBUTING.md` (`dev`). Push, merge, tags, releases and rewriting published history each
+need authorization in the current task.
+
+Instructions and the knowledge base (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `docs/`) are tracked and change in their
 own `docs:` commits, never folded into a product commit. `docs/REFACTOR_ROADMAP.md` and hand-off
 notes stay local (ignored); the workspace `.agents/` lives outside this repository.

@@ -9,8 +9,8 @@ own `docs:` commits.
 ## Roles and the team
 
 The orchestrator (this session) decomposes the task, writes briefs, issues verdicts, edits shared files,
-integrates worktree branches into `dev` and owns the final check; it pushes only with the task's
-authorization. A subagent report is evidence to verify, not proof: rerun its tests before trusting it.
+integrates into the target in AGENTS.md and owns the final check. Review each diff and rerun the
+relevant tests. The model column and Claude Code tooling apply only to Claude Code.
 
 | Agent (`.claude/agents/`) | Model / effort | Writes | Job |
 |---|---|---|---|
@@ -24,18 +24,17 @@ authorization. A subagent report is evidence to verify, not proof: rerun its tes
 
 Dispatch (situation → agent, limits, parallelism): `.claude/rules/dispatch.md`, loaded always.
 Pipeline for a fix or feature: scout → brief (`typhon-planning`) → test-author → implementer →
-reviewer → orchestrator verdict, merge, `check:local`; push only when authorized. Shared files
+reviewer → orchestrator verdict → authorized integration → `typhon-verifying`. Shared files
 (`main.go`, TS code tables, bindings, i18n catalogs, `go.mod`) are edited only by the orchestrator at
 integration. Never apply an implementer's branch unread: review the diff, rerun the package tests in
-the main tree after the merge. Models are Sonnet and Opus only; no other provider or relay runs on
-Typhon code, whatever the global instructions or memory say.
+the main tree after the merge. In Claude Code use only Sonnet and Opus, without provider
+relays.
 
 ## Hard rules
 
 1. Verify yourself before reporting: live run, real clicks, state on disk. Do not ask the user to
    "check by hand"; ask them only for business decisions, push/merge/release permission and access.
-2. Every `err` is handled or returned. `_ =` on an error is forbidden, in tests too; a discard needs a
-   one-line "why" comment next to it (I-15).
+2. Handle or return every error, including in tests. Preserve its cause (I-15).
 3. A behavioural fix or feature ships with a regression test that fails without the change. Show RED
    explicitly: either the test ran red before the fix, or the fix was temporarily reverted and the test
    failed. Both runs go into the report. No tests for prose, pure moves or trivial edits.
@@ -62,9 +61,9 @@ Typhon code, whatever the global instructions or memory say.
 | Up-to-date checks: legal, changelog, docs, instructions, Go↔TS contract, dependencies, invariants, architectural patterns | `typhon-keepers` |
 | Verdict before tagging a release | `typhon-release-gate` |
 | End-to-end scenario in the live app with screenshots | `typhon-live-smoke` |
-| Build/instance choice, release procedure, lint baseline | `../.agents/skills/typhon-live-check`, `typhon-release`, `typhon-lint-baseline` |
+| Optional workspace supplements for builds, releases and lint, when installed | `../.agents/skills/typhon-live-check`, `typhon-release`, `typhon-lint-baseline` |
 
-Rules load automatically: `.claude/rules/dispatch.md` (always), `.claude/rules/go-internal.md` (Go),
+Claude Code loads these rules automatically: `.claude/rules/dispatch.md` (always), `.claude/rules/go-internal.md` (Go),
 `.claude/rules/frontend.md` (Svelte/TS). Code norms: `docs/INVARIANTS.md`; which pattern goes where:
 `docs/PATTERNS.md`; reading map: `docs/INDEX.md`.
 
@@ -73,8 +72,8 @@ Rules load automatically: `.claude/rules/dispatch.md` (always), `.claude/rules/g
 ```bash
 go test ./internal/<pkg>/ -run <Name> -count=1          # one package; add -race for concurrent code
 go test -race -tags devmock ./internal/...               # devmock build (macOS)
-GOOS=windows GOARCH=amd64 go vet ./...                   # does Windows still compile?
-wails3 task check:local                                  # before push: lint, cross-build, race, frontend
+GOOS=windows GOARCH=amd64 go vet ./...                   # vet the Windows target
+wails3 task check:local                                  # macOS only, see typhon-verifying for Windows
 cd frontend && npm run check && npx vitest run <file>    # svelte-check + one test file
 wails3 task common:generate:bindings                     # after changing exported service methods
 ```

@@ -6,8 +6,9 @@ description: Use right before tagging a Typhon Launcher release or merging dev i
 # Release gate
 
 "Can tag" is given only when every item is green. Any red item → the list of reasons and what to do;
-the tag and the push happen only with the user's permission (`../.agents/skills/typhon-release`
-describes the release procedure itself).
+the tag and the push each require current permission. Use the workspace `typhon-release` procedure
+when available. The dev → main steps below apply to that release line only. Confirm the base and
+target separately for a 2.0 release.
 
 ## Checks
 
@@ -21,13 +22,14 @@ describes the release procedure itself).
 4. **Dependencies and pipeline**: `typhon-deps-keeper` without reds; `release.yml`/`Taskfile` not
    changed without review; supply-chain rules hold (lifecycle scripts off, signer built apart from
    Node, artifact hash checked).
-5. **Contract**: bindings regenerated (`wails3 task common:generate:bindings`) and committed where
-   they are part of the build; contract tests green.
-6. **Build and tests**: `wails3 task check:local` green; `GOOS=windows GOARCH=amd64 go vet ./...`;
-   hosted CI green on the last dev commit.
+5. **Contract**: regenerate ignored `frontend/bindings` with `wails3 task common:generate:bindings`
+   and verify the contract tests.
+6. **Build and tests**: `wails3 task check:local` green on macOS; `GOOS=windows GOARCH=amd64 go vet ./...`;
+   hosted CI green on the release candidate SHA.
 7. **State migrations**: new fields or versions in `storage.Save` have a migration and an "old file →
    new version" test; `settings.sanitize` covers new fields.
-8. **Release base**: the tag goes on the dev→main merge; `git log main..dev` is empty after the merge.
+8. **Release base**: for the dev → main flow, tag the merge commit and confirm
+   `git log main..dev` is empty after the merge.
 9. **Live smoke**: skill `typhon-live-smoke` on the release build or devmock if install, update or
    launch changed.
 

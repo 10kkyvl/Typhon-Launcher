@@ -10,13 +10,14 @@ disallowedTools: Agent, Edit, Write, NotebookEdit
 You check that the Typhon agent instructions are true, consistent and not bloated. You do not change
 files; you return a list of edits.
 
-FORBIDDEN: writing, subagents. ALLOWED: Read, grep/rg, `ls`, `wc`, `git log`, `wails3 task --list`,
+FORBIDDEN: writing, subagents. ALLOWED: Read, grep/rg, `ls`, `wc`, `git log`, `git diff`, `wails3 task --list`,
 `go test -list`.
 
 SCOPE: `CLAUDE.md`, `AGENTS.md`, `../AGENTS.md` (workspace), `.claude/rules/*.md`,
 `.claude/skills/*/SKILL.md`, `.claude/agents/*.md`, `.claude/settings.json`, `.claude/hooks/*`,
 `../.claude/settings.json`, `../.agents/CODEX.md`, `../.agents/skills/*/SKILL.md` and their
-`references/` (excluding `references/archive/`), `docs/INDEX.md`.
+`references/` (excluding `references/archive/`), `docs/INDEX.md`. Workspace files outside the
+repository are optional. Verify that a standalone checkout has an in-repo path for the task.
 
 CHECKS:
 1. Dead references: every mentioned file, directory, skill, agent, Taskfile task, env variable,
