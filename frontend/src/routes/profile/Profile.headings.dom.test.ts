@@ -44,6 +44,21 @@ afterEach(() => {
 });
 
 describe('the own profile headings', () => {
+  it.each([3, 4, 5])('labels every axis of a %i-genre chart once, in polygon order', async (count) => {
+    const genres = ['Simulator', 'Indie', 'Strategy', 'Arcade', 'Shooter']
+      .slice(0, count).map((name, i) => ({ name, share: [0.29, 0.25, 0.14, 0.07, 0.07][i] }));
+    authState.set('authenticated');
+    currentUser.set(player());
+    vi.mocked(getProfileSnapshot).mockResolvedValue({ ...SNAPSHOT, genres: { genres, other: 0, unknown: 0 } });
+    renderDom(Profile);
+    const section = (await screen.findByText(msg('profile.tasteTitle'))).closest('section')!;
+    expect(section.querySelectorAll('svg line')).toHaveLength(count);
+    expect(section.querySelectorAll('dt')).toHaveLength(count);
+    const labels = [...section.querySelectorAll('.radar dl > div')];
+    expect(labels.map((pair) => pair.querySelector('dt')?.textContent)).toEqual(genres.map((g) => g.name));
+    expect(labels.map((pair) => pair.querySelector('dd')?.textContent)).toEqual(['29%', '25%', '14%', '7%', '7%'].slice(0, count));
+  });
+
   it('shows the handle once and replaces first steps when the first game arrives', async () => {
     authState.set('authenticated');
     currentUser.set(player());
