@@ -207,6 +207,11 @@
     border-radius: var(--radius-xl);
   }
 
+  .sidebar.rail .nav-label,
+  .sidebar.rail .wordmark {
+    opacity: 0;
+  }
+
   .sidebar.right {
     margin: var(--island-gap) var(--island-gap) var(--island-gap) 0;
   }
@@ -216,7 +221,7 @@
     flex: none;
     align-items: center;
     gap: var(--space-2);
-    padding: 0.2rem 0.6rem 0;
+    padding: 0.2rem var(--space-1) 0;
     margin-bottom: var(--space-8);
   }
 
@@ -347,6 +352,11 @@
     background: var(--text);
   }
 
+  .nav-label,
+  .wordmark {
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+
   .nav-label {
     white-space: nowrap;
   }
@@ -389,12 +399,25 @@
     width: var(--sidebar-rail-w);
   }
 
+  .sidebar.rail,
+  .sidebar.full {
+    overflow: clip;
+    transition: width var(--motion-fast) var(--ease-out);
+  }
+
+  /* Keep the icon column still while the labels give way. */
+  .sidebar .nav-item {
+    min-width: 0;
+    overflow: clip;
+    justify-content: flex-start;
+    padding-inline-start: calc((var(--sidebar-rail-w) - 2.4rem - 2px - 2rem) / 2);
+  }
+
   @container sidebar (width < 10rem) {
     .logo {
       flex-direction: column;
+      align-items: flex-start;
       gap: 0.4rem;
-      padding: 0.2rem 0 0;
-      margin-bottom: var(--space-6);
     }
 
     .wordmark {

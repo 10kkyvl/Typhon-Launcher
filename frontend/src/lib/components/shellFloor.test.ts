@@ -162,10 +162,11 @@ describe('the sidebar in a short window', () => {
   const mark = len(declared(body(logoMark, '.mark'), 'height'));
   // The beta badge is the kit's compact chip: as tall as the compact height, a fixed token.
   const badge = rem(declared(body(chip, '.chip.compact'), 'height'), { ...vars, '--chip-compact-h': declared(shell, '--chip-compact-h') });
+  const logo = body(sidebar, '.logo');
   const railLogo = body(rail, '.logo');
   // The rail's brand at its tallest (the beta badge under the mark) and at its least.
   const railBrand = (beta: boolean) =>
-    sides(declared(railLogo, 'padding')).top + mark + (beta ? len(declared(railLogo, 'gap')) + badge : 0) + len(declared(railLogo, 'margin-bottom'));
+    sides(declared(logo, 'padding')).top + mark + (beta ? len(declared(railLogo, 'gap')) + badge : 0) + len(declared(logo, 'margin-bottom'));
   const statusRow = body(status, '.status');
   const statusTop = len(declared(statusRow, 'margin-top'));
   // The rail stacks the cloud and the update line; at its tallest both are buttons.
@@ -247,8 +248,8 @@ describe('the sidebar in a short window', () => {
     it('the top fade lies over the brand’s empty margin, rail or full width: at rest nothing moves or dims', () => {
       expect(declared(list(), 'margin-top')).toBe('calc(-1 * var(--nav-fade))');
       expect(declared(list(), 'padding-top')).toBe('var(--nav-fade)');
-      expect(len(fade())).toBeLessThanOrEqual(len(declared(railLogo, 'margin-bottom')));
-      expect(len(fade())).toBeLessThanOrEqual(len(declared(body(sidebar, '.logo'), 'margin-bottom')));
+      expect(railLogo).not.toMatch(/margin|padding/);
+      expect(len(fade())).toBeLessThanOrEqual(len(declared(logo, 'margin-bottom')));
     });
 
     it('the last item scrolls clear of the bottom fade, and a focused one is kept clear of both', () => {

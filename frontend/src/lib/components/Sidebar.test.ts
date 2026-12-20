@@ -97,6 +97,15 @@ describe('Sidebar layout', () => {
     expect(list.at(-1)).toBe('settings');
   });
 
+  it('animates manual width changes both ways without animating the automatic breakpoint', () => {
+    const css = fs.readFileSync(new URL('./Sidebar.svelte', import.meta.url), 'utf8').split('<style>')[1];
+    const widthRules = [...css.matchAll(/([^{}]+)\{[^{}]*transition:\s*width\s+([^;}]+)/g)];
+    expect(widthRules.map((match) => match[1].trim().split(/,\s*/))).toEqual([['.sidebar.rail', '.sidebar.full']]);
+    expect(widthRules[0][2]).toContain('var(--motion-fast)');
+    const compact = css.slice(css.indexOf('@container sidebar (width < 10rem)'));
+    expect(/\.logo \{([^}]*)\}/.exec(compact)?.[1]).not.toMatch(/padding|margin-bottom/);
+  });
+
   it('marks the right side', () => {
     withLayout({ sidebar: { side: 'right' } });
     const body = html();
