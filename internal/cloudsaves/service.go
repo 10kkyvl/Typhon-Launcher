@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -411,9 +410,14 @@ func (s *Service) recordedStatuses(token string) map[string]GameStatus {
 	if confirmed, err := s.confirmedOwner(token); err == nil && confirmed != stored {
 		owners = append(owners, confirmed)
 	}
-	records := make([]map[string]gameState, 0, len(owners))
+	type record struct {
+		state    syncState
+		readable bool
+	}
+	records := make([]record, 0, len(owners))
 	for _, owner := range owners {
-		records = append(records, s.recordsOf(owner))
+		state, ok := s.recordsOf(owner)
+		records = append(records, record{state, ok})
 	}
 	games := s.lib.GetGames()
 	dups := duplicateKeys(games)
@@ -423,10 +427,10 @@ func (s *Service) recordedStatuses(token string) map[string]GameStatus {
 		if key == "" || !account.ValidSaveGameID(key) || dups[key] {
 			continue
 		}
-		for _, record := range records {
-			gs := record[key]
-			if reason := skipReason(g, gs); reason != nil {
-				if record != nil && eligible(g) {
+		for _, rec := range records {
+			gs := rec.state.Games[key]
+			if reason := skipReason(g, gs, rec.state.steamOn(g, games)); reason != nil {
+				if rec.readable && eligible(g) {
 					out[g.ID] = GameStatus{GameID: g.ID, State: StateSkipped, Code: uierr.Code(reason), Message: reason.Error(), At: s.now(), SyncedAt: gs.SyncedAt}
 				}
 				break
@@ -441,22 +445,22 @@ func (s *Service) recordedStatuses(token string) map[string]GameStatus {
 	return out
 }
 
-// recordsOf reads owner's records without installing a state: a state is
-// installed only under opMu, which a pass holds for its whole length. Nil
-// when the state cannot be read.
-func (s *Service) recordsOf(owner string) map[string]gameState {
+// recordsOf reads owner's state without installing it: a state is installed
+// only under opMu, which a pass holds for its whole length. False when the
+// state cannot be read.
+func (s *Service) recordsOf(owner string) (syncState, bool) {
 	s.mu.Lock()
 	if s.loaded && s.owner == owner && s.loadErr == nil {
-		games := maps.Clone(s.state.Games)
+		state := s.state.clone()
 		s.mu.Unlock()
-		return games
+		return state, true
 	}
 	s.mu.Unlock()
 	state, err := s.store.load(owner)
 	if err != nil {
-		return nil
+		return syncState{}, false
 	}
-	return state.Games
+	return state, true
 }
 
 type run struct {
@@ -477,7 +481,26 @@ func (s *Service) identify(needEnabled bool) (*run, error) {
 	}
 	r := &run{token: token, owner: owner}
 	r.stateErr = s.loadState(owner)
+	if r.stateErr == nil {
+		s.handOver()
+	}
 	return r, nil
+}
+
+// handOver records for good the turn-ons version 1 left per catalog game
+// that found their entry. A failed write changes nothing the player sees:
+// steamOn counts such a turn-on for the same entry until it is written.
+func (s *Service) handOver() {
+	s.mu.Lock()
+	waiting := len(s.state.SteamHandOver) > 0
+	s.mu.Unlock()
+	if !waiting {
+		return
+	}
+	games := s.lib.GetGames()
+	if err := s.commitState(func(st *syncState) bool { return st.handOver(games) }); err != nil {
+		slog.Warn("cloud saves: record the Steam turn-ons of the previous version", "error", err)
+	}
 }
 
 // signedIn checks the gates and names the signed-in account.
@@ -568,6 +591,22 @@ func (s *Service) gameState(key string) gameState {
 	return s.state.Games[key]
 }
 
+// steamOn reads the installed state's turn-on of g (syncState.steamOn). The
+// library is read only for a turn-on still waiting for its entry, and never
+// under mu.
+func (s *Service) steamOn(g library.Game) bool {
+	s.mu.Lock()
+	waiting := s.state.SteamHandOver[g.CanonicalGameID]
+	s.mu.Unlock()
+	var games []library.Game
+	if waiting {
+		games = s.lib.GetGames()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state.steamOn(g, games)
+}
+
 func (s *Service) deviceID() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -578,25 +617,40 @@ func (s *Service) deviceID() string {
 // write fails, puts memory back: a state that exists only in memory would let
 // the next successful write record something the disk never confirmed.
 func (s *Service) commit(key string, change func(*gameState)) error {
+	return s.commitState(func(st *syncState) bool {
+		next := st.Games[key]
+		change(&next)
+		st.Games[key] = next
+		return true
+	})
+}
+
+// commitState is commit for a change of the whole state; a change that
+// reports nothing changed writes nothing.
+func (s *Service) commitState(change func(*syncState) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.loadErr != nil {
 		return s.loadErr
 	}
-	prev, had := s.state.Games[key]
-	next := prev
-	change(&next)
-	s.state.Games[key] = next
+	prev := s.state.clone()
+	if !change(&s.state) {
+		s.state = prev
+		return nil
+	}
 	if err := s.store.save(s.owner, s.state); err != nil {
-		if had {
-			s.state.Games[key] = prev
-		} else {
-			delete(s.state.Games, key)
-		}
+		s.state = prev
 		return fmt.Errorf("save cloud saves state: %w", err)
 	}
-	if !sameConflict(prev.Conflict, next.Conflict) {
-		s.dropPermitsLocked(key)
+	for key, next := range s.state.Games {
+		if !sameConflict(prev.Games[key].Conflict, next.Conflict) {
+			s.dropPermitsLocked(key)
+		}
+	}
+	for key, old := range prev.Games {
+		if _, kept := s.state.Games[key]; !kept && old.Conflict != nil {
+			s.dropPermitsLocked(key)
+		}
 	}
 	return nil
 }
@@ -614,23 +668,19 @@ func (s *Service) drop(keys []string) error {
 	if s.loadErr != nil {
 		return s.loadErr
 	}
-	prev := make(map[string]gameState, len(keys))
+	prev := s.state.clone()
 	for _, k := range keys {
-		if g, ok := s.state.Games[k]; ok {
-			prev[k] = g
-			delete(s.state.Games, k)
-		}
+		delete(s.state.Games, k)
+		s.state.turnOff(k)
 	}
-	if len(prev) == 0 {
+	if len(s.state.Games) == len(prev.Games) && len(s.state.SteamOn) == len(prev.SteamOn) && len(s.state.SteamHandOver) == len(prev.SteamHandOver) {
 		return nil
 	}
 	if err := s.store.save(s.owner, s.state); err != nil {
-		for k, g := range prev {
-			s.state.Games[k] = g
-		}
+		s.state = prev
 		return fmt.Errorf("save cloud saves state: %w", err)
 	}
-	for k := range prev {
+	for _, k := range keys {
 		s.dropPermitsLocked(k)
 	}
 	return nil
@@ -739,8 +789,9 @@ func (s *Service) SettingsChanged(cfg settings.Settings) {
 // seedConflicts shows conflicts recorded by an earlier run before the pass
 // reaches their games.
 func (s *Service) seedConflicts() {
+	games := s.lib.GetGames()
 	byKey := map[string]library.Game{}
-	for _, g := range s.lib.GetGames() {
+	for _, g := range games {
 		if g.CanonicalGameID != "" {
 			byKey[g.CanonicalGameID] = g
 		}
@@ -749,7 +800,7 @@ func (s *Service) seedConflicts() {
 	defer s.mu.Unlock()
 	for key, gs := range s.state.Games {
 		g, ok := byKey[key]
-		if !ok || gs.Conflict == nil || leftAlone(g, gs) {
+		if !ok || gs.Conflict == nil || leftAlone(g, gs, s.state.steamOn(g, games)) {
 			continue
 		}
 		id := g.ID

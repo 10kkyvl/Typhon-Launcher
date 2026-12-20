@@ -287,6 +287,12 @@ func TestStatusListsAGameLeftAloneBeforeAnyPass(t *testing.T) {
 			h.markExternal(gameLocal, library.ProviderSteam)
 			h.restart()
 		}, wantSteamOff},
+		{"steam game synced before, never turned on", func(h *harness) {
+			writeTree(h.t, h.saves(), baseFiles)
+			h.pass()
+			h.markExternal(gameLocal, library.ProviderSteam)
+			h.restart()
+		}, wantSteamOff},
 		{"cloud copy deleted, restarted", func(h *harness) {
 			writeTree(h.t, h.saves(), baseFiles)
 			h.pass()
@@ -330,15 +336,17 @@ func TestStatusListsNoOtherGameBeforeAnyPass(t *testing.T) {
 		name string
 		arm  func(h *harness)
 	}{
-		{"steam game synced before", func(h *harness) {
-			writeTree(h.t, h.saves(), baseFiles)
-			h.pass()
-			h.markExternal(gameLocal, library.ProviderSteam)
-			h.restart()
-		}},
 		{"steam game the player turned on", func(h *harness) {
 			h.markExternal(gameLocal, library.ProviderSteam)
-			st := syncState{DeviceID: "device", Games: map[string]gameState{gameCloud: {SteamOptIn: true}}}
+			st := syncState{DeviceID: "device", Games: map[string]gameState{gameCloud: {}}, SteamOn: map[string]string{gameLocal: gameCloud}}
+			if err := h.svc.store.save(ownerID, st); err != nil {
+				h.t.Fatalf("write the state: %v", err)
+			}
+			h.restart()
+		}},
+		{"steam game turned on by version 1, not yet handed over", func(h *harness) {
+			h.markExternal(gameLocal, library.ProviderSteam)
+			st := syncState{DeviceID: "device", Games: map[string]gameState{gameCloud: {}}, SteamHandOver: map[string]bool{gameCloud: true}}
 			if err := h.svc.store.save(ownerID, st); err != nil {
 				h.t.Fatalf("write the state: %v", err)
 			}

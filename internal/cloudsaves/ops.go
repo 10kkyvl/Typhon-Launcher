@@ -83,11 +83,16 @@ func (s *Service) SyncNow(gameID string) error {
 		return coded(err)
 	}
 	s.seedConflicts()
-	if leftAlone(g, s.gameState(g.CanonicalGameID)) {
+	if key := g.CanonicalGameID; leftAlone(g, s.gameState(key), s.steamOn(g)) {
 		steam := fromSteam(g)
-		if err := s.commit(g.CanonicalGameID, func(st *gameState) {
-			st.Excluded = false
-			st.SteamOptIn = st.SteamOptIn || steam
+		if err := s.commitState(func(st *syncState) bool {
+			record := st.Games[key]
+			record.Excluded = false
+			st.Games[key] = record
+			if steam {
+				st.turnOn(g.ID, key)
+			}
+			return true
 		}); err != nil {
 			return err
 		}
@@ -168,7 +173,7 @@ func (s *Service) PullRemote(gameID string) error {
 // on (steamOff) without the player turning it on. An excluded game has no
 // such refusal, its exclusion outlives a transfer.
 func (s *Service) refuseSteamOff(g library.Game) error {
-	if !steamOff(g, s.gameState(g.CanonicalGameID)) {
+	if !steamOff(g, s.steamOn(g)) {
 		return nil
 	}
 	s.record(g.ID, fail(errSteamOff))
@@ -177,9 +182,9 @@ func (s *Service) refuseSteamOff(g library.Game) error {
 
 // DeleteRemote removes the game's archive from the cloud and excludes the game
 // from passes, otherwise the next one would upload the saves again. The record
-// is replaced, so a Steam game also loses the player's turn-on and is off
-// again. It works with the setting off: switching sync off must not leave the
-// player unable to delete what is stored.
+// is replaced and every turn-on given with the catalog id goes with it, so a
+// Steam game is off again. It works with the setting off: switching sync off
+// must not leave the player unable to delete what is stored.
 func (s *Service) DeleteRemote(gameID string) error {
 	ctx, end, err := s.begin()
 	if err != nil {
@@ -204,10 +209,14 @@ func (s *Service) DeleteRemote(gameID string) error {
 		return coded(err)
 	}
 	gone := gameState{Excluded: true}
-	if err := s.commit(g.CanonicalGameID, func(st *gameState) { *st = gone }); err != nil {
+	if err := s.commitState(func(st *syncState) bool {
+		st.Games[g.CanonicalGameID] = gone
+		st.turnOff(g.CanonicalGameID)
+		return true
+	}); err != nil {
 		return err
 	}
-	s.record(g.ID, outcome{state: StateSkipped, code: uierr.Code(skipReason(g, gone))})
+	s.record(g.ID, outcome{state: StateSkipped, code: uierr.Code(skipReason(g, gone, false))})
 	return nil
 }
 
@@ -247,8 +256,18 @@ func (s *Service) Forget() error {
 		return coded(errors.Join(errs...))
 	}
 	s.mu.Lock()
-	keys := make([]string, 0, len(s.state.Games))
+	known := map[string]bool{}
 	for k := range s.state.Games {
+		known[k] = true
+	}
+	for _, k := range s.state.SteamOn {
+		known[k] = true
+	}
+	for k := range s.state.SteamHandOver {
+		known[k] = true
+	}
+	keys := make([]string, 0, len(known))
+	for k := range known {
 		if !failed[k] {
 			keys = append(keys, k)
 		}
