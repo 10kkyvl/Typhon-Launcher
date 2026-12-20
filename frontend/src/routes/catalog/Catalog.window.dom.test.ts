@@ -611,6 +611,7 @@ describe('Catalog: what scrolling the windowed grid costs', () => {
     await scrollAndSettle(10_000);
 
     for (let step = 0; step < 15; step++) {
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: 600 }));
       scrollTo(position + 600);
       await frame();
       const first = Math.floor((position - OFFSET) / CARD.height) * 4;
@@ -832,10 +833,25 @@ describe('Catalog: a drag of the scrollbar thumb', () => {
     expect(blankRows().length).toBeGreaterThan(0);
   });
 
-  it.each([30, 60, 144])('keeps showing games at 50 viewports per second at %i Hz', { timeout: 60_000 }, async (rate) => {
+  it.each([30, 60, 144])('defers new cards on a one-second sweep through 600 games at %i Hz', async (rate) => {
     hz = rate;
     await open(games(0, 600));
+    // Travel the same distance beyond the initial overscan at every refresh rate.
+    await drag(Math.ceil(hz / 6), (39 * VIEW) / hz);
+    expect(blankRows().some(crossesView)).toBe(true);
+  });
+
+  it.each([30, 60, 144])('keeps showing games during wheel scrolling at 50 viewports per second at %i Hz', { timeout: 60_000 }, async (rate) => {
+    hz = rate;
+    await open(games(0, 600));
+    scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: 500 }));
     await drag(6, (50 * VIEW) / hz, () => expect(blankRows()).toHaveLength(0));
+  });
+
+  it.each([30, 60, 144])('keeps cards visible on a slow thumb drag at %i Hz', async (rate) => {
+    hz = rate;
+    await open(games(0, 600));
+    await drag(6, (18 * VIEW) / hz, () => expect(blankRows()).toHaveLength(0));
   });
 
   it('Tab during a drag reveals the next game across a row boundary', { timeout: 60_000 }, async () => {
@@ -964,6 +980,8 @@ describe('Catalog: a drag of the scrollbar thumb', () => {
   ])('%s never draws a placeholder', { timeout: 60_000 }, async (_, by) => {
     await open(games(0, 600));
 
+    if (by === 700) await fireEvent.keyDown(scroller, { key: 'PageDown' });
+    else scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: by }));
     await drag(30, by, () => expect(blankRows()).toEqual([]));
     await settle();
 

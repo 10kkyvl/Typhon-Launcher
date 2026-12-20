@@ -67,7 +67,7 @@ export type RecycledList = ReturnType<typeof createRecycledList>;
 // Rows bound past the viewport per frame on either side while the overscan fills.
 const STEP = 1;
 // One fast step is a jump (End, a click in the track). Two in a row are a drag.
-const FAST_VIEWPORTS_PER_SECOND = 60;
+const FAST_VIEWPORTS_PER_SECOND = 24;
 // From the drag's last fast frame to the binding of the rows in view: longer than a hand's pause
 // mid-drag, short enough to read as a stop.
 const SETTLE_MS = 100;
@@ -189,6 +189,7 @@ export function createRecycledList(options: RecycledListOptions) {
   let calmTimer: ReturnType<typeof setTimeout> | undefined;
   let calmed = false;
   let keyboardUntil = 0;
+  let wheelUntil = 0;
   let lastCount = untrack(() => options.count());
   let slotRows: number[] = [];
 
@@ -249,7 +250,7 @@ export function createRecycledList(options: RecycledListOptions) {
     if (!options.placeholders) return false;
     const step = Math.abs(scrollTop - gauged);
     gauged = scrollTop;
-    if (time < keyboardUntil) return false;
+    if (time < keyboardUntil || time < wheelUntil) return false;
     const elapsed = lastFrame === undefined ? 0 : time - lastFrame;
     lastFrame = time;
     // The list asks for no frames at rest. Use the next frame's duration for the first step
@@ -734,6 +735,15 @@ export function createRecycledList(options: RecycledListOptions) {
         schedule();
       }, { passive: true }),
       on(page, 'keydown', onkeydown),
+      on(page, 'wheel', () => {
+        if (!options.placeholders) return;
+        // A fast wheel or trackpad can cross the same distance as a thumb drag.
+        wheelUntil = performance.now() + 250;
+        if (fast) {
+          still();
+          schedule();
+        }
+      }, { passive: true }),
       on(scrolling, 'scrollend', () => { keyboardUntil = 0; }),
       on(node, 'focusin', onfocusin),
       on(node, 'focusout', onfocusout),
@@ -761,6 +771,7 @@ export function createRecycledList(options: RecycledListOptions) {
       still();
       calmed = false;
       keyboardUntil = 0;
+      wheelUntil = 0;
       untrack(leavePlace);
       if (options.memory) stashRoute(routeKey, options.memory, { columns, heights: [...heights], estimate, gap } satisfies Memory);
       container = undefined;
