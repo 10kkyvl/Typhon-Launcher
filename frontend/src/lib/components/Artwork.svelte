@@ -40,17 +40,36 @@
     width?: number;
   } = $props();
 
-  let failed = $state<Record<string, true>>({});
+  const delays = [1000, 3000, 8000, 20000];
+  let attempt = $state(0);
+  let probing = $state(false);
+  let failed = $state.raw<Record<string, true>>({});
 
-  $effect(() => {
+  $effect.pre(() => {
     void src;
     void fallback;
+    attempt = 0;
+    probing = false;
     failed = {};
   });
 
   const shown = $derived(
     [src, fallback].map((url) => artAt(url, width, displayDensity())).find((url) => url && !(url in failed)) ?? '',
   );
+
+  // Keep a working fallback. Once both choices fail, retry only remote pictures and
+  // keep the generated tile visible until a retry actually loads.
+  $effect(() => {
+    if (shown || attempt >= delays.length) return;
+    const remote = Object.keys(failed).filter((url) => /^https?:\/\//i.test(url));
+    if (!remote.length) return;
+    const timer = setTimeout(() => {
+      attempt++;
+      probing = true;
+      failed = Object.fromEntries(Object.entries(failed).filter(([url]) => !remote.includes(url)));
+    }, delays[attempt]);
+    return () => clearTimeout(timer);
+  });
 
   const shape = $derived.by((): ArtShape => {
     const [w, h] = (ratio ?? '').split('/').map((part) => Number(part.trim()));
@@ -73,23 +92,32 @@
       <img
         src={shown}
         {alt}
+        aria-hidden={probing || undefined}
         class="media-reveal"
         use:revealImage
         loading="lazy"
         decoding="async"
         draggable="false"
-        onerror={() => (failed = { ...failed, [shown]: true })}
+        onload={(event) => {
+          if (event.currentTarget.getAttribute('src') === shown) probing = false;
+        }}
+        onerror={(event) => {
+          if (event.currentTarget.getAttribute('src') === shown) failed = { ...failed, [shown]: true };
+        }}
       />
     {/key}
-  {:else if seed}
-    <div class="fallback" role={alt ? 'img' : undefined} aria-label={alt || undefined}>
-      <span class="art"><GeneratedArt {seed} {shape} /></span>
-      {#if initials}<span class="letters" aria-hidden="true">{initials}</span>{/if}
-    </div>
-  {:else}
-    <div class="plain" role={alt ? 'img' : undefined} aria-label={alt || undefined}>
-      <span aria-hidden="true">{initials || '?'}</span>
-    </div>
+  {/if}
+  {#if !shown || probing}
+    {#if seed}
+      <div class="fallback" role={alt ? 'img' : undefined} aria-label={alt || undefined}>
+        <span class="art"><GeneratedArt {seed} {shape} /></span>
+        {#if initials}<span class="letters" aria-hidden="true">{initials}</span>{/if}
+      </div>
+    {:else}
+      <div class="plain" role={alt ? 'img' : undefined} aria-label={alt || undefined}>
+        <span aria-hidden="true">{initials || '?'}</span>
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -102,7 +130,7 @@
     height: 100%;
   }
 
-  .artwork:has(img:not([data-ready]))::after {
+  .artwork:has(img:not([data-ready]):not([aria-hidden]))::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -115,6 +143,12 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+
+  img[aria-hidden] {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
   }
 
   .fallback {

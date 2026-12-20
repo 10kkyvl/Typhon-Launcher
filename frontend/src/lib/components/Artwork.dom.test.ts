@@ -1,10 +1,63 @@
 import { fireEvent, screen } from '@testing-library/svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderDom } from '../testing/dom';
 import Artwork from './Artwork.svelte';
 
 const picture = (root: ParentNode) => root.querySelector('img');
 const generated = (root: ParentNode) => root.querySelector('svg.generated-art');
+
+describe('Artwork: transient remote failures', () => {
+  const src = 'https://covers.example/game.jpg';
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('keeps the generated tile until the same URL loads and stops retrying on success', async () => {
+    const { container } = renderDom(Artwork, { src, alt: 'Hades', seed: 'g1' });
+    await fireEvent.error(picture(container)!);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(picture(container)).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    const retry = picture(container);
+    expect(retry?.getAttribute('src')).toBe(src);
+    expect(generated(container)).not.toBeNull();
+    expect(screen.getAllByRole('img', { name: 'Hades' })).toHaveLength(1);
+    await fireEvent.load(retry!);
+    expect(generated(container)).toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(picture(container)).toBe(retry);
+  });
+
+  it('limits a broken remote to five attempts and resets for a different game', async () => {
+    const { container, rerender } = renderDom(Artwork, { src, fallback: src });
+    for (const delay of [1000, 3000, 8000, 20000]) {
+      await fireEvent.error(picture(container)!);
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(picture(container)).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(picture(container)?.getAttribute('src')).toBe(src);
+    }
+    await fireEvent.error(picture(container)!);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(picture(container)).toBeNull();
+    await rerender({ src: src + '2', fallback: '' });
+    await fireEvent.error(picture(container)!);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(picture(container)?.getAttribute('src')).toBe(src + '2');
+  });
+
+  it('leaves a working fallback alone and cancels a pending retry on recycling', async () => {
+    const { container, rerender } = renderDom(Artwork, { src, fallback: '/media/local' });
+    await fireEvent.error(picture(container)!);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(picture(container)?.getAttribute('src')).toBe('/media/local');
+    await fireEvent.error(picture(container)!);
+    await rerender({ src: 'new.jpg', fallback: '' });
+    const next = picture(container);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(picture(container)).toBe(next);
+    expect(next?.getAttribute('src')).toBe('new.jpg');
+  });
+});
 
 describe('Artwork: what shows when a picture is missing or fails', () => {
   it('draws the generated art of the game, with its letters on top, when there is no picture', () => {
