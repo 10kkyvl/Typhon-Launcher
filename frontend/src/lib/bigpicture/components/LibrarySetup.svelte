@@ -25,7 +25,12 @@
   let proposed = $state('');
   let choice = 0;
   let alive = true;
-  onDestroy(() => { alive = false; });
+  let handOff: ReturnType<typeof focusHandOff> | undefined;
+  onDestroy(() => {
+    alive = false;
+    // settings:updated can remove setup before the create call returns.
+    if (handOff) void handOff(next);
+  });
 
   async function choose(pick: () => Promise<string | null>) {
     if (busy) return;
@@ -56,19 +61,19 @@
 
   async function create() {
     if (busy || !parent) return;
-    const handOff = focusHandOff(() => root);
+    handOff = focusHandOff(() => root);
     choice += 1;
     failure = '';
     busy = true;
     try {
       await createLibrary(parent);
     } catch (error) {
+      handOff = undefined;
       if (alive) failure = actionErrorText(error, $t('modals.librarySetupCreateFailed'));
       return;
     } finally {
       busy = false;
     }
-    await handOff(next);
   }
 
   const typed = () => requestText({ title: $t('modals.librarySetupChooseFolder'), initialValue: parent, maxLength: 2048 });

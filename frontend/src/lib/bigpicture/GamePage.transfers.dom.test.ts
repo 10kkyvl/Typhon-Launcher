@@ -251,6 +251,25 @@ describe('Big Picture game page: a console image without a library folder', () =
     expect(screen.getByRole('dialog').textContent).toContain('/games/Typhon Library/Downloads');
   });
 
+  it('hands focus to Start when settings:updated arrives before the setup call returns', async () => {
+    const next = { ...(await getSettings()), libraryPath: '/games', downloadsPath: '/games/Downloads' };
+    settings.set({ ...next, libraryPath: '', downloadsPath: '' });
+    let finish!: (value: Settings) => void;
+    vi.mocked(setupLibrary).mockReturnValueOnce(new Promise<Settings>((resolve) => { finish = resolve; }));
+    renderPage({ requestText: vi.fn(async () => '/games') });
+    const keys = user();
+    await keys.click(await releaseCard());
+    await keys.click(await screen.findByRole('button', { name: msg('modals.librarySetupTypePath') }));
+    await keys.click(await screen.findByRole('button', { name: msg('modals.librarySetupCreate') }));
+    settings.set(next);
+    const start = screen.getByRole('button', { name: msg('bp.game.downloadStart') });
+    try {
+      await vi.waitFor(() => expect(document.activeElement === start).toBe(true));
+    } finally {
+      finish(next);
+    }
+  });
+
   it('offers the same setup for a PC release, whose Start waits for the library', async () => {
     settings.set({ ...(await getSettings()), libraryPath: '', downloadsPath: '/downloads' });
     renderPage();
