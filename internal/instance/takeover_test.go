@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 type stubListener struct{ closed bool }
@@ -28,6 +30,36 @@ func TestTakeoverClaimsTheEarlyMutexThenListens(t *testing.T) {
 	if len(sys.asked) != 1 || sys.asked[0] != "typhon-abc-early" {
 		t.Fatalf("claimed %v, want only typhon-abc-early", sys.asked)
 	}
+}
+
+func TestTakeoverWaitsForLastMutexHandle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sys := &fakeAPI{exitsAt: 3}
+		want := &stubListener{}
+		start := time.Now()
+		listen := func(context.Context, string, func([]string)) (Listener, error) {
+			if sys.claims != 3 {
+				t.Fatalf("listened before acquiring the mutex: %d claims", sys.claims)
+			}
+			return want, nil
+		}
+		got, err := takeover(t.Context(), sys, listen, "abc", nil)
+		if err != nil || got != want || time.Since(start) != 2*pollEvery {
+			t.Fatalf("takeover after %v = %v, %v", time.Since(start), got, err)
+		}
+	})
+}
+
+func TestTakeoverStopsWaitingOnCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		time.AfterFunc(pollEvery/2, cancel)
+		sys := &fakeAPI{exitsAt: 2}
+		if _, err := takeover(ctx, sys, nil, "abc", nil); !errors.Is(err, context.Canceled) || sys.claims != 1 {
+			t.Fatalf("takeover after cancellation: %v, %d claims", err, sys.claims)
+		}
+	})
 }
 
 func TestTakeoverRefusesWhenAnotherLauncherIsFirst(t *testing.T) {

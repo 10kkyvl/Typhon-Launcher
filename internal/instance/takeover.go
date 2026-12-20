@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // ErrNotFirst means another launcher became the first instance between the
@@ -19,12 +20,27 @@ func takeover(ctx context.Context, sys api, listen listenFunc, id string, sink f
 	if id == "" {
 		return nil, ErrNoID
 	}
-	first, err := sys.Claim(earlyPrefix + id + earlySuffix)
-	if err != nil {
-		return nil, fmt.Errorf("claim the first instance: %w", err)
-	}
-	if !first {
-		return nil, ErrNotFirst
+	// The parent has exited, but a temporary handle can still keep the
+	// named mutex alive. Only a fresh claim permits opening the receiver.
+	const grace = 500 * time.Millisecond
+	name := earlyPrefix + id + earlySuffix
+	for waited := time.Duration(0); ; waited += pollEvery {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		first, err := sys.Claim(name)
+		if err != nil {
+			return nil, fmt.Errorf("claim the first instance: %w", err)
+		}
+		if first {
+			break
+		}
+		if waited >= grace {
+			return nil, ErrNotFirst
+		}
+		if err := sleep(ctx, pollEvery); err != nil {
+			return nil, err
+		}
 	}
 	l, err := listen(ctx, id, sink)
 	if err != nil {
