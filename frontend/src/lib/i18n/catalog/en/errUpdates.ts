@@ -22,6 +22,7 @@ export const errUpdates: Record<ErrUpdatesKey, Message> = {
   'errUpdates.updatesManifestUnsaved': 'Could not save the game file list for verification',
   'errUpdates.updatesVerifyFailed': 'Could not check the game files',
   'errUpdates.updatesInterrupted': 'The update was interrupted. Try again',
+  'errUpdates.updatesPatchStep': 'Could not apply the patch',
   'errUpdates.updatesPatchInterrupted': 'The patch was interrupted. The previous version has been restored',
   'errUpdates.updatesRegistrationPending': 'The new files are in place. Repeat the update to save the version in your library',
   'errUpdates.updatesSwapFailed': 'Failed to replace the game files',

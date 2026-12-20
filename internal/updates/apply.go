@@ -302,16 +302,19 @@ type patchStepError struct {
 	err      error
 }
 
-func (e *patchStepError) Error() string {
-	return "патч " + e.from + " → " + e.to + ": " + e.err.Error()
+func (e *patchStepError) message(cause string) string {
+	versions := uierr.New("updates.patch_step", e.from+" → "+e.to)
+	return versions.Error() + "\n" + cause
 }
+
+func (e *patchStepError) Error() string { return e.message(e.err.Error()) }
 
 func (e *patchStepError) Unwrap() error { return e.err }
 
 func interruptedAt(err error) string {
 	var step *patchStepError
 	if errors.As(err, &step) {
-		return "патч " + step.from + " → " + step.to + ": " + interruptedUpdateText
+		return step.message(interruptedUpdateText)
 	}
 	return interruptedUpdateText
 }

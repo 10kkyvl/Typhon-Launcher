@@ -94,6 +94,8 @@ export const errInstall: Record<ErrInstallKey, Message> = {
   'errInstall.installWorkerStateMissing': 'Could not prepare the install with administrator rights: its state file is missing',
   'errInstall.installWorkerSpecRejected': 'Installation stopped: the job handed to the administrator process was changed after it was written, start the installation again',
 
+  'errInstall.downloadNoInstallDir': 'The game installation folder is missing from the settings',
+  'errInstall.downloadInstallDirUnavailable': 'The game installation folder is unavailable',
   'errInstall.downloadAddTorrentFailed': 'Could not add the torrent',
   'errInstall.downloadBadPaths': 'The torrent has invalid file paths',
   'errInstall.downloadBadSizes': 'The torrent has invalid file sizes',

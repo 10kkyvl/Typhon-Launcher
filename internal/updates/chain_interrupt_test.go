@@ -23,6 +23,9 @@ func assertChainStoppedAt11(t *testing.T, svc *Service, got Update, wantInError 
 	if got.State != StateFailed {
 		t.Fatalf("state = %q, want %q: the chain stopped on its second patch and must not look like a clean offer", got.State, StateFailed)
 	}
+	if !strings.HasPrefix(got.Error, "typhon:updates.patch_step: 1.1 → 1.2\n") {
+		t.Errorf("patch failure without a separate localized step: %q", got.Error)
+	}
 	for _, want := range wantInError {
 		if !strings.Contains(got.Error, want) {
 			t.Fatalf("Error = %q, want it to name %q", got.Error, want)

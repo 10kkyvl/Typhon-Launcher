@@ -19,6 +19,7 @@ export const errUpdates = {
   'errUpdates.updatesManifestUnsaved': 'не удалось сохранить список файлов игры для проверки',
   'errUpdates.updatesVerifyFailed': 'не удалось проверить файлы игры',
   'errUpdates.updatesInterrupted': 'обновление прервано. Повторите попытку',
+  'errUpdates.updatesPatchStep': 'не удалось применить патч',
   'errUpdates.updatesPatchInterrupted': 'установка патча прервалась. Предыдущая версия восстановлена',
   'errUpdates.updatesRegistrationPending': 'новые файлы на месте. Повторите обновление, чтобы сохранить версию в библиотеке',
   'errUpdates.updatesSwapFailed': 'не удалось заменить файлы игры',

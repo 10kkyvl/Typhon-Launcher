@@ -37,6 +37,9 @@ describe('library codes reach the table of the screen that receives them', () =>
 describe('download codes reach the update table', () => {
   it.each([
     'download.duplicate_download',
+    'download.no_install_dir',
+    'download.install_dir_unavailable',
+    'download.add_torrent_failed',
     'download.empty_destination',
     'download.destination_permission',
     'download.destination_unavailable',
@@ -48,6 +51,15 @@ describe('download codes reach the update table', () => {
     const key = install[code];
     expect(key).toBeDefined();
     expect(updateErrorText(`typhon:${code}: detail`, 'fallback')).toBe(msg(key));
+  });
+
+  it('names the patch where an update stopped and translates the cause', () => {
+    const stored = 'typhon:updates.patch_step: 1.1 → 1.2\ntyphon:download.torrent_read_failed: /tmp/private';
+    const text = updateErrorText(stored);
+    expect(text).toContain('1.1 → 1.2');
+    expect(text).toContain(msg('errInstall.downloadTorrentReadFailed'));
+    expect(text).not.toMatch(/private|typhon:/);
+    expect(updateErrorText('typhon:updates.patch_step: /private → 1.2\nraw')).not.toContain('private');
   });
 
   it('words a download code behind the patch the chain stopped at', () => {

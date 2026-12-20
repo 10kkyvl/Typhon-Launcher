@@ -95,6 +95,8 @@ export const REASONS: Record<string, MessageKey> = {
   'install.worker_state_missing': 'errInstall.installWorkerStateMissing',
   'install.worker_spec_rejected': 'errInstall.installWorkerSpecRejected',
 
+  'download.no_install_dir': 'errInstall.downloadNoInstallDir',
+  'download.install_dir_unavailable': 'errInstall.downloadInstallDirUnavailable',
   'download.add_torrent_failed': 'errInstall.downloadAddTorrentFailed',
   'download.bad_paths': 'errInstall.downloadBadPaths',
   'download.bad_sizes': 'errInstall.downloadBadSizes',

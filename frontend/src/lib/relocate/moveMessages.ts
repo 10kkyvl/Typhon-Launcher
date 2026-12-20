@@ -45,7 +45,6 @@ export const REASONS: Record<string, MessageKey> = {
   'library.relocating': 'transfers.moveErrRelocating',
   'library.state_unreadable': 'library.state_unreadable',
   // A library move hands the downloads folder to internal/download Repoint; the codes are that package's.
-  'download.unavailable': 'errInstall.downloadUnavailable',
   'download.repoint_no_path': 'transfers.moveErrInvalidPath',
   'download.repoint_same_path': 'transfers.moveErrDownloadsSamePath',
   'download.repoint_nested': 'transfers.moveErrDownloadsNested',

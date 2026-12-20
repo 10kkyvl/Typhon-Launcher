@@ -103,7 +103,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 	lt, err := cl.addMetainfo(mi, destination, opts)
 	if err != nil {
 		slog.Error("add torrent", "operation", "start_task", "error", err)
-		return Download{}, fmt.Errorf("не удалось добавить торрент: %w", err)
+		return Download{}, fmt.Errorf("%w: %w", errAddTorrentFailed, err)
 	}
 
 	name := strings.TrimSpace(req.Name)
@@ -144,7 +144,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 	if err := m.keepMetainfo(infoHash, mi, req.Source, d.ID); err != nil {
 		m.mu.Unlock()
 		lt.drop()
-		return Download{}, fmt.Errorf("добавить загрузку: %w", err)
+		return Download{}, err
 	}
 	if area, ok := areaOf(d); ok && m.claimedLocked(area) {
 		m.mu.Unlock()
@@ -168,7 +168,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		}
 		m.mu.Unlock()
 		lt.drop()
-		return Download{}, fmt.Errorf("добавить загрузку: %w", err)
+		return Download{}, err
 	}
 	m.recordUsage(usagestats.Event{
 		Type:      usagestats.TypeDownloadStarted,
@@ -186,7 +186,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 			}
 			m.mu.Unlock()
 			lt.drop()
-			return Download{}, fmt.Errorf("добавить загрузку: %w", err)
+			return Download{}, err
 		}
 		transferred = true
 	} else {

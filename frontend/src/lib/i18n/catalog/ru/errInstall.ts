@@ -91,6 +91,8 @@ export const errInstall = {
   'errInstall.installWorkerStateMissing': 'установку с правами администратора не удалось подготовить: нет файла состояния',
   'errInstall.installWorkerSpecRejected': 'установка остановлена: задание для процесса с правами администратора было изменено после записи, запустите установку заново',
 
+  'errInstall.downloadNoInstallDir': 'не указана папка установки игры',
+  'errInstall.downloadInstallDirUnavailable': 'папка установки игры недоступна',
   'errInstall.downloadAddTorrentFailed': 'не удалось добавить торрент',
   'errInstall.downloadBadPaths': 'недопустимые пути файлов в торренте',
   'errInstall.downloadBadSizes': 'недопустимые размеры файлов в торренте',

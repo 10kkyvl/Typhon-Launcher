@@ -1,5 +1,5 @@
 import { errorCode, msg, type MessageKey } from '../i18n';
-import { errorCodes } from '../i18n/errors';
+import { errorCodes, errorDetail } from '../i18n/errors';
 import { REASONS as INSTALL_REASONS } from '../install/installErrors';
 
 const REASONS: Record<string, MessageKey> = {
@@ -22,6 +22,7 @@ const REASONS: Record<string, MessageKey> = {
   'updates.manifest_unsaved': 'errUpdates.updatesManifestUnsaved',
   'updates.verify_failed': 'errUpdates.updatesVerifyFailed',
   'updates.interrupted': 'errUpdates.updatesInterrupted',
+  'updates.patch_step': 'errUpdates.updatesPatchStep',
   'updates.patch_interrupted': 'errUpdates.updatesPatchInterrupted',
   'updates.registration_pending': 'errUpdates.updatesRegistrationPending',
   'updates.swap_failed': 'errUpdates.updatesSwapFailed',
@@ -50,9 +51,16 @@ export function updateErrorText(raw: unknown, fallback: string = msg('errUpdates
 
   // Go joins a failed restore before the original failure and a failed save
   // after it. Show only known reasons, never filesystem or tracker details.
-  const reasons = new Set([msg(key)]);
-  for (const detail of errorCodes(raw).slice(1)) {
-    if (code !== 'updates.put_back_failed' && detail !== 'updates.verify_state_unsaved') continue;
+  const step = code === 'updates.patch_step';
+  const versions = step ? errorDetail(raw) : '';
+  const label = /^[\p{L}\p{N}._+ -]{1,64} → [\p{L}\p{N}._+ -]{1,64}$/u.test(versions)
+    ? msg(key) + ' ' + versions
+    : msg(key);
+  const reasons = new Set([label]);
+  const nested = errorCodes(raw).slice(1);
+  const restore = code === 'updates.put_back_failed' || (step && nested[0] === 'updates.put_back_failed');
+  for (const [index, detail] of nested.entries()) {
+    if (!restore && !(step && index === 0) && detail !== 'updates.verify_state_unsaved') continue;
     const cause = reasonOf(detail);
     if (cause) reasons.add(msg(cause));
   }

@@ -376,10 +376,14 @@ func (m *Manager) InspectReuse(ctx context.Context, req ReuseRequest, onProgress
 	}
 	root := strings.TrimSpace(req.Path)
 	if root == "" {
-		return ReuseReport{}, errors.New("папка установки не указана")
+		return ReuseReport{}, uierr.New("download.no_install_dir", "missing installation folder")
 	}
-	if stat, err := os.Stat(root); err != nil || !stat.IsDir() {
-		return ReuseReport{}, errors.New("папка установки недоступна")
+	stat, err := os.Stat(root)
+	if err != nil {
+		return ReuseReport{}, uierr.Wrap("download.install_dir_unavailable", err)
+	}
+	if !stat.IsDir() {
+		return ReuseReport{}, uierr.New("download.install_dir_unavailable", "installation path is not a directory")
 	}
 
 	mi, err := m.metainfoFor(ctx, cl, req.Source, req.InfoHash)
