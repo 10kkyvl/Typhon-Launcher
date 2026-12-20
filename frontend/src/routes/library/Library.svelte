@@ -72,6 +72,7 @@
   let collectionsRetrying = $state(false);
   let results = $state<HTMLElement>();
   let startBox = $state<HTMLElement>();
+  let importDetails = $state<string[]>([]);
   let listSection = $state<HTMLElement>();
   let collectionsRow = $state<HTMLElement>();
 
@@ -485,11 +486,20 @@
       </div>
     {/if}
 
+    {#if importDetails.length}
+      <details class="import-details">
+        <summary>{msg('settings.extlibDetailsTitle')}</summary>
+        {#each importDetails as line}
+          <p>{line}</p>
+        {/each}
+      </details>
+    {/if}
+
     {#if visibleGames.length === 0}
       {#if reason?.kind === 'loading'}
         <EmptyState level={3} title={msg('library.loadingTitle')} />
       {:else if reason?.kind === 'empty'}
-        <div bind:this={startBox}><LibraryStart /></div>
+        <div bind:this={startBox}><LibraryStart ondetails={(lines) => (importDetails = lines)} /></div>
       {:else if reason?.kind === 'all-hidden'}
         <EmptyState level={3} title={msg('library.allHiddenTitle')} description={msg('library.allHiddenDescription')} />
       {:else if reason?.kind === 'no-match'}
@@ -543,6 +553,12 @@
 </Page>
 
 <style>
+  .import-details {
+    margin-bottom: var(--space-3);
+    overflow-wrap: anywhere;
+    color: var(--text-2);
+  }
+
   .section {
     margin-bottom: var(--space-8);
   }

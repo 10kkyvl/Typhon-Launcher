@@ -133,7 +133,7 @@ describe('Library: why the list is empty', () => {
     libraryGames.set([]);
     vi.mocked(importExternalGames).mockRejectedValueOnce(new Error('unavailable')).mockImplementationOnce(async () => {
       libraryGames.set([hades]);
-      return { providers: [], added: 1, updated: 0, metadataErrors: [] };
+      return { providers: [], added: 1, updated: 0, metadataErrors: ['art offline'] };
     });
     const { user } = renderDom(Library);
     const find = await screen.findByRole('button', { name: msg('settings.extlibLabel') });
@@ -144,6 +144,7 @@ describe('Library: why the list is empty', () => {
     expect(importExternalGames).toHaveBeenCalledTimes(2);
     expect(find.isConnected).toBe(false);
     expect(document.activeElement?.closest('[data-results]')).toBeTruthy();
+    expect(screen.getByText(/art offline/).closest('details')).toBeTruthy();
   });
 
   it('opens the local sources page even where external import is unavailable', async () => {

@@ -10,9 +10,9 @@
   import { navigate } from '../../lib/stores/router';
   import { toast } from '../../lib/stores/toasts';
 
+  let { ondetails }: { ondetails: (lines: string[]) => void } = $props();
   let windows = $state(false);
   let importing = $state(false);
-  let details = $state<string[]>([]);
 
   onMount(() => {
     void appInfo().then((info) => {
@@ -23,10 +23,10 @@
   async function findGames() {
     if (importing) return;
     importing = true;
-    details = [];
+    ondetails([]);
     try {
       const report = summarizeImport(await importExternalGames());
-      details = report.details;
+      ondetails(report.details);
       toast(report.text, report.kind);
     } catch (err) {
       toast(importErrorText(err), 'danger');
@@ -50,14 +50,6 @@
         {msg('games.manageSources')}
       </Button>
     </div>
-    {#if details.length}
-      <details>
-        <summary>{msg('settings.extlibDetailsTitle')}</summary>
-        {#each details as line}
-          <p>{line}</p>
-        {/each}
-      </details>
-    {/if}
   {/snippet}
 </EmptyState>
 
@@ -67,12 +59,5 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     justify-content: center;
-  }
-
-  details {
-    margin-top: var(--space-3);
-    text-align: start;
-    overflow-wrap: anywhere;
-    color: var(--text-2);
   }
 </style>
