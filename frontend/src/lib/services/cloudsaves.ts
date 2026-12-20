@@ -36,6 +36,7 @@ export interface CloudStatus {
 }
 
 export interface CloudEvent {
+  accountId?: string;
   gameId: string;
   status: CloudState;
   code: string;

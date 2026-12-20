@@ -424,3 +424,15 @@ it('clears an account error when the cloud recovers without any game event', asy
   emit({ gameId: '', status: 'synced', code: '', message: '', usedBytes: 8, quotaBytes: 10 });
   expect(get(store.cloudStatus)).toEqual({ ...status(inConflict()), pending: false, usedBytes: 8, quotaBytes: 10 });
 });
+
+it('ignores a cloud event delayed across a switch to another player', async () => {
+  const store = await init(status());
+  const user = await import('./user');
+  user.currentUser.set(account('b'));
+  await vi.waitFor(() => expect(get(store.cloudStatus)).toEqual(status()));
+  const late = { accountId: 'a', gameId: 'g1', status: 'conflict' as const, code: '', message: '', usedBytes: 8, quotaBytes: 10 };
+  emit(late);
+  expect(get(store.cloudStatus)).toEqual(status());
+  emit({ ...late, accountId: 'b' });
+  expect(get(store.conflictedGames).has('g1')).toBe(true);
+});

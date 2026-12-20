@@ -356,28 +356,36 @@ func (s *Service) Status() Status {
 	case token != "":
 		st.SignedIn = true
 	}
+	var stored string
 	var recorded map[string]GameStatus
-	if cfg.CloudSaves && st.SignedIn {
-		recorded = s.recordedStatuses(token)
+	if st.SignedIn {
+		stored = s.storedAccount(token)
+		if cfg.CloudSaves {
+			recorded = s.recordedStatuses(token, stored)
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st.UsedBytes, st.QuotaBytes, st.MaxBytes = s.usage.UsedBytes, s.usage.QuotaBytes, s.usage.MaxBytes
-	st.Pending = s.pending != ""
-	switch {
-	case s.loadErr != nil:
-		st.Error = codeStateBroken
-	case st.Error == "":
+	// The previous player's state stays installed until a pass can confirm
+	// the new account. The launch gate can already see the new records.
+	st.Pending = st.SignedIn && s.pending != ""
+	var session map[string]GameStatus
+	if stored != "" && s.owner == stored {
+		session = s.statuses
+		st.UsedBytes, st.QuotaBytes, st.MaxBytes = s.usage.UsedBytes, s.usage.QuotaBytes, s.usage.MaxBytes
 		st.Error = s.global
+		if s.loadErr != nil {
+			st.Error = codeStateBroken
+		}
 	}
-	for _, g := range s.statuses {
+	for _, g := range session {
 		if rec, ok := recorded[g.GameID]; ok && rec.State == StateConflict && g.State != StateConflict {
 			g = rec
 		}
 		st.Games = append(st.Games, g)
 	}
 	for id, g := range recorded {
-		if _, seen := s.statuses[id]; !seen {
+		if _, seen := session[id]; !seen {
 			st.Games = append(st.Games, g)
 		}
 	}
@@ -401,8 +409,7 @@ func (s *Service) Status() Status {
 // a pass would reach and leave alone by that record is listed skipped with
 // the pass's reason. An unreadable state lists nothing here; the pass
 // reports it.
-func (s *Service) recordedStatuses(token string) map[string]GameStatus {
-	stored := s.storedAccount(token)
+func (s *Service) recordedStatuses(token, stored string) map[string]GameStatus {
 	if stored == "" {
 		return nil
 	}
@@ -568,6 +575,7 @@ func (s *Service) loadState(owner string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.owner != owner {
+		s.global = ""
 		s.statuses = map[string]GameStatus{}
 		s.usage = account.SaveList{}
 	}
@@ -859,12 +867,16 @@ func (s *Service) record(gameID string, o outcome) {
 		}
 		s.statuses[gameID] = st
 	}
-	used, quota := s.usage.UsedBytes, s.usage.QuotaBytes
+	owner, used, quota := s.owner, s.usage.UsedBytes, s.usage.QuotaBytes
+	if gameID == "" && o.state == StatePending {
+		// Identity is not confirmed yet, so no quota belongs to this event.
+		owner, used, quota = "", 0, 0
+	}
 	s.mu.Unlock()
 	if o.state == StateFailed && (changed || (gameID != "" && prev.Message != msg)) {
 		slog.Warn("cloud saves", "game", gameID, "code", code, "error", o.err)
 	}
 	if changed {
-		s.emit(Event{GameID: gameID, Status: o.state, Code: code, Message: msg, UsedBytes: used, QuotaBytes: quota})
+		s.emit(Event{AccountID: owner, GameID: gameID, Status: o.state, Code: code, Message: msg, UsedBytes: used, QuotaBytes: quota})
 	}
 }

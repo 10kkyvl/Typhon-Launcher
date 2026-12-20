@@ -25,6 +25,7 @@ const (
 // Event is the saves:cloud payload. GameID is the library id of the game and
 // is empty for an account-wide change, including recovery after a failed list.
 type Event struct {
+	AccountID  string `json:"accountId,omitempty"`
 	GameID     string `json:"gameId"`
 	Status     State  `json:"status"`
 	Code       string `json:"code"`

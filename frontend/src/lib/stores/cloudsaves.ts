@@ -315,7 +315,7 @@ export function initCloudSaves() {
   void refreshCloudStatus();
   const offEvents = onCloudEvent((event) => {
     // Heard after a sign-out, it is about the account that left.
-    if (account === '') return;
+    if (account === '' || (account && event.accountId && event.accountId !== account)) return;
     applyEvent(event);
     if (event.status !== 'conflict' || !event.gameId) return;
     void refreshCloudStatus();

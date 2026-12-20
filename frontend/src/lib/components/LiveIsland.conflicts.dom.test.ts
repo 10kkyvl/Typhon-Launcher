@@ -117,6 +117,18 @@ async function motion(on: boolean) {
 }
 
 describe('a save conflict in the island', () => {
+  it.each(['signedIn', 'enabled'] as const)('withdraws a stale conflict and its action when %s is false', async (field) => {
+    setup();
+    const status = cloud(conflict('g1'));
+    cloudStatus.set(status);
+    await tick();
+    expect(conflictMessages()).toHaveLength(1);
+    cloudStatus.set({ ...status, [field]: false });
+    await tick();
+    expect(conflictMessages()).toEqual([]);
+    expect(get(toasts)).toEqual([]);
+  });
+
   it('is one message: "save conflict", the game as its detail, a warning, one action "choose a version", 12 s', async () => {
     const { island } = setup();
     cloudStatus.set(cloud(conflict('g1')));

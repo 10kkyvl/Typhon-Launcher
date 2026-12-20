@@ -1,9 +1,12 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
   import { Search, ChevronLeft, ChevronRight, RotateCw, X, ArrowLeft } from '@lucide/svelte';
+  import SaveConflictBadge from '../../components/SaveConflictBadge.svelte';
   import Artwork from '../../components/Artwork.svelte';
   import { errorCode, t, type MessageKey, type Params } from '../../i18n';
   import { type CatalogGame, type CatalogPage, type GenreFacet } from '../../services/sources';
+  import { ownersByCatalogGame } from '../../catalog/catalogOwners';
+  import { libraryGames } from '../../stores/library';
   import { CatalogController, type CatalogLoadResult } from '../catalogController';
   import { genreLabel } from '../../metadata/labels';
   import type { RequestText } from '../contracts';
@@ -28,6 +31,7 @@
   ] as const;
 
   let items = $state<CatalogGame[]>([]);
+  const libraryByGame = $derived(ownersByCatalogGame($libraryGames, items));
   let facets = $state<GenreFacet[]>([]);
   let page = $state(0);
   let total = $state(0);
@@ -215,6 +219,7 @@
           <span class="cover"><Artwork src={game.coverUrl ?? ''} alt={game.title} label={game.title} ratio="3 / 4" radius="1.32rem" /></span>
           <span class="game-copy">
             <strong>{game.title}</strong>
+            <SaveConflictBadge gameId={libraryByGame.get(game.id) ?? ''} wrap />
             <span class="meta">{[game.releaseYear, game.developer].filter(Boolean).join(' · ') || bp('bp.catalog.noDetails')}</span>
           </span>
         </button>

@@ -12,6 +12,7 @@
   import { t } from '../../i18n';
   import { actionErrorText } from '../../library/errors';
   import { stopGame } from '../../services/library';
+  import SaveConflictBadge from '../../components/SaveConflictBadge.svelte';
   import Artwork from '../../components/Artwork.svelte';
   let { ongame, oncatalog, onlaunch }: { ongame: (id: string) => void; oncatalog: () => void; onlaunch: (id: string) => Promise<boolean> } = $props();
   let root: HTMLElement;
@@ -84,7 +85,10 @@
                   <Artwork src={(game.canonicalGameId ? $gameArt[game.canonicalGameId]?.cover : '') || game.cover} alt="" label={game.title} ratio="3 / 4" radius="12px" />
                   {#if $runningGames.has(game.id)}<span class="running-badge"><span class="dot"></span>{$t('bp.running')}</span>{/if}
                 </div>
-                <span class="game-title"><span>{game.title}</span></span>
+                <span class="game-title">
+                  <span>{game.title}</span>
+                  <SaveConflictBadge gameId={game.id} wrap />
+                </span>
               </button>
             {/each}
           </div>

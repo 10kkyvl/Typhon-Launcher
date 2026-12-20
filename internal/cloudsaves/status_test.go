@@ -415,3 +415,44 @@ func TestStatusListsNoGameLeftAloneWhileCloudSavesCannotRun(t *testing.T) {
 		})
 	}
 }
+
+func TestStatusForgetsThePreviousSessionBeforeANewPass(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(h *harness)
+	}{
+		{"sign out", func(h *harness) { h.setToken("") }},
+		{"credential rejected", func(h *harness) { h.setStored("") }},
+		{"switch", func(h *harness) {
+			h.setToken("other")
+			h.setStored(otherAccount)
+			h.setAccountErr(errors.New("not confirmed yet"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.recordConflict()
+			h.client.listErr = &account.Error{Code: account.CodeNetwork}
+			h.pass()
+			before := h.svc.Status()
+			wantListedConflict(t, before, h.recorded(gameCloud).Conflict)
+			if before.Error == "" || before.UsedBytes == 0 {
+				t.Fatal("need a previous error and usage")
+			}
+			tc.change(h)
+			if got := h.svc.Status(); len(got.Games) != 0 || got.UsedBytes != 0 || got.QuotaBytes != 0 || got.MaxBytes != 0 || got.Error != "" {
+				t.Fatalf("previous session leaked into status: %+v", got)
+			}
+		})
+	}
+}
+
+func TestGameEventNamesTheAccountThatSynced(t *testing.T) {
+	h := newHarness(t)
+	writeTree(t, h.saves(), baseFiles)
+	h.pass()
+	events := h.drain()
+	if len(events) != 1 || events[0].AccountID != ownerID {
+		t.Fatalf("event should be bound to %s, got %+v", ownerID, events)
+	}
+}

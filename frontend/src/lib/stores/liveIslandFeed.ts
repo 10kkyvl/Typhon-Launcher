@@ -1,10 +1,10 @@
 import { derived, get, type Readable } from 'svelte/store';
 import { msg } from '../i18n';
-import type { CloudGameStatus } from '../services/cloudsaves';
+import type { CloudConflict } from '../services/cloudsaves';
 import { launchesInFlight } from '../services/library';
 import { openGameByIGDB } from '../social/openGame';
 import { isPlaying } from '../social/presence';
-import { cloudConflictTarget, cloudStatus, conflictsHeldByPage, conflictsOnPage, openCloudConflict } from './cloudsaves';
+import { cloudConflictTarget, cloudStatus, conflictsHeldByPage, conflictsOnPage, openCloudConflict, unsettledConflicts } from './cloudsaves';
 import { downloads, failedMessageId } from './downloads';
 import { libraryGames } from './library';
 import { liveIsland, liveIslandCurrent, liveIslandHeld, liveIslandMessages, type LiveIslandMessage, type LiveIslandTone } from './liveIsland';
@@ -153,7 +153,7 @@ const saidConflicts = new Map<string, string>();
 // The toast that says a game's conflict where the island is not on screen, to take it back once resolved.
 const conflictToasts = new Map<string, number>();
 
-const copiesOf = (g: CloudGameStatus) => (g.conflict ? `${g.conflict.localDigest}:${g.conflict.remoteDigest}` : '');
+const copiesOf = (conflict: CloudConflict | undefined) => (conflict ? `${conflict.localDigest}:${conflict.remoteDigest}` : '');
 
 function unsayConflict(gameId: string): void {
   const id = conflictMessageId(gameId);
@@ -213,14 +213,15 @@ function trackConflicts(say: (gameId: string, title: string) => void, takeBack =
     const held = get(conflictsHeldByPage);
     const launching = get(launchesInFlight);
     const titles = new Map(get(libraryGames).map((g) => [g.id, g.title]));
-    const conflicts = new Map((get(cloudStatus)?.games ?? []).filter((g) => g.state === 'conflict').map((g) => [g.gameId, copiesOf(g)]));
+    const conflicts = get(unsettledConflicts);
     for (const [gameId, copies] of [...saidConflicts]) {
       if (conflicts.has(gameId)) continue;
       unsayConflict(gameId);
       // Without its copies it cannot be told from the next conflict of the game.
-      if (copies === '') saidConflicts.delete(gameId);
+      if (copies === '' || !get(cloudStatus)?.signedIn) saidConflicts.delete(gameId);
     }
-    for (const [gameId, copies] of conflicts) {
+    for (const [gameId, conflict] of conflicts) {
+      const copies = copiesOf(conflict);
       const before = saidConflicts.get(gameId);
       const newer = before !== undefined && before !== '' && copies !== '' && before !== copies;
       if (gameId === open || page.has(gameId)) {
@@ -247,7 +248,7 @@ function trackConflicts(say: (gameId: string, title: string) => void, takeBack =
     }
   };
   const offs = [
-    cloudStatus.subscribe(sync),
+    unsettledConflicts.subscribe(sync),
     cloudConflictTarget.subscribe(sync),
     conflictsOnPage.subscribe(sync),
     conflictsHeldByPage.subscribe(sync),
