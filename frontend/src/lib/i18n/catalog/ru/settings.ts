@@ -368,6 +368,7 @@ export const settings = {
   'settings.networkProxyPasswordDelete': 'Удалить пароль',
   'settings.networkProxyPasswordDeletedToast': 'Пароль прокси удалён',
   'settings.networkProxyWarning': 'В режиме прокси отключены DHT и UDP: раздачи без трекеров не найдут пиров, раздача идёт только по исходящим соединениям.',
+  'settings.networkProxyResolveNote': 'Имена трекеров и вебсидов разрешает сам прокси: лаунчер отклоняет локальные адреса, но не проверяет, в какой адрес прокси разрешит имя.',
   'settings.networkProxyTest': 'Проверить подключение',
   'settings.networkProxyTestNeedsApply': 'Сначала примените',
   'settings.networkProxyTestOk': 'Прокси отвечает, логин принят',
