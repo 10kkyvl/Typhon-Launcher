@@ -234,6 +234,10 @@ html:has(.big-picture) ::-webkit-scrollbar-thumb:hover {
   outline-offset: 2px;
 }
 
+.quiet-focus:focus-visible {
+  outline: none;
+}
+
 /* Text for assistive technology only: read in place, not shown. */
 .sr-only {
   position: absolute;

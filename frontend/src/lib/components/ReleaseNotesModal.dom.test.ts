@@ -11,6 +11,7 @@ import { renderDom } from '../testing/dom';
 import { resetBindings } from '../testing/fakeBinding';
 import { sentToGo } from '../testing/gameDialogsTesting';
 import ReleaseNotesModal from './ReleaseNotesModal.svelte';
+import PageHeader from './PageHeader.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/gameDialogsTesting')).goRuntime());
 vi.mock('../services/backend', () => ({ inWails: false }));
@@ -101,6 +102,32 @@ describe('the rollback offered beside the notes', () => {
 });
 
 describe('the notes of the version the launcher was updated to', () => {
+  it('keeps automatic focus quiet until the keyboard is used and restores it quietly on pointer dismissal', async () => {
+    vi.mocked(acknowledgeReleaseNotes).mockResolvedValue(undefined);
+    const { user } = renderDom(PageHeader, { title: 'Library' });
+    const heading = screen.getByRole('heading', { level: 1 });
+    heading.focus();
+    releaseNotes.set({ currentVersion: '1.5.0', unseen: [NOTE], history: [NOTE] });
+    renderDom(ReleaseNotesModal);
+    const notes = screen.getByRole('document');
+    expect(document.activeElement).toBe(notes);
+    expect(notes.classList.contains('quiet-focus')).toBe(true);
+
+    await user.keyboard('{PageDown}');
+    expect(notes.classList.contains('quiet-focus')).toBe(false);
+    await user.tab();
+    expect(document.activeElement).not.toBe(notes);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(notes);
+    expect(notes.classList.contains('quiet-focus')).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: msg('common.gotIt') }));
+    expect(document.activeElement).toBe(heading);
+    expect(heading.classList.contains('quiet-focus')).toBe(true);
+    await user.keyboard('{ArrowDown}');
+    expect(heading.classList.contains('quiet-focus')).toBe(false);
+  });
+
   it('open at once when no update show is up', () => {
     releaseNotes.set({ currentVersion: '1.5.0', unseen: [NOTE], history: [NOTE] });
     renderDom(ReleaseNotesModal);

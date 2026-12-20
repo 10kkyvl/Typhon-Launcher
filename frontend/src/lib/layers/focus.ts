@@ -1,3 +1,18 @@
+import { readable } from 'svelte/store';
+
+// WebView can match :focus-visible on startup without any keyboard input.
+// Only passive reading targets opt in. Controls keep their native focus rules.
+export const quietReadingFocus = readable(true, (set) => {
+  const keyboard = () => set(false);
+  const pointer = () => set(true);
+  window.addEventListener('keydown', keyboard, true);
+  window.addEventListener('pointerdown', pointer, true);
+  return () => {
+    window.removeEventListener('keydown', keyboard, true);
+    window.removeEventListener('pointerdown', pointer, true);
+  };
+});
+
 const FOCUSABLE = [
   'a[href]',
   'area[href]',

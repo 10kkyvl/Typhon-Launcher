@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { quietReadingFocus } from '../layers/focus';
 
   let {
     title,
@@ -22,7 +23,7 @@
     <div class="heading">
       <!-- Focusable by script only: focus lands here when the item it was on is gone (a removed game, the
            page left by a pick: AppShell). -->
-      <h1 tabindex="-1">{title}</h1>
+      <h1 tabindex="-1" class:quiet-focus={$quietReadingFocus}>{title}</h1>
       {#if count}
         <span class="count">{count}</span>
       {/if}
