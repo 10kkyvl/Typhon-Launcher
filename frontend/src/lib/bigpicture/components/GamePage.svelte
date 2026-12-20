@@ -905,7 +905,7 @@
   .game-content { max-width: 176rem; margin: 0 auto; padding: 2.2rem clamp(2.2rem, 4vw, 6.6rem) 5.5rem; }
   .page-head { display: flex; align-items: center; gap: 2.2rem; margin-bottom: 2.2rem; }
   .head-tabs { display: flex; align-items: center; gap: .88rem; }
-  .large-button { min-height: 6.16rem; display: inline-flex; align-items: center; justify-content: center; gap: .99rem; padding: 0 1.98rem; border: 1px solid transparent; border-radius: 1.32rem; background: var(--surface-2); color: var(--text); font-size: 1.705rem; font-weight: 700; line-height: 1.2; text-align: center; cursor: pointer; transition: transform 120ms ease, border-color 120ms ease, background 120ms ease; }
+  .large-button { min-height: 6.16rem; display: inline-flex; align-items: center; justify-content: center; gap: .99rem; padding: 0 1.98rem; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--surface-2); color: var(--text); font-size: 1.705rem; font-weight: 700; line-height: 1.2; text-align: center; cursor: pointer; transition: transform 120ms ease, border-color 120ms ease, background 120ms ease; }
   .large-button:hover:not(:disabled), .tab:hover, .status-option:hover { border-color: color-mix(in srgb, var(--text) 35%, transparent); }
   .large-button.primary { background: var(--accent); color: var(--accent-on, white); }
   .large-button.secondary { border-color: var(--border); background: color-mix(in srgb, var(--surface-2) 86%, transparent); }
@@ -914,7 +914,7 @@
   .large-button[aria-busy='true'] { cursor: progress; }
   :global([data-bp-focus]:focus-visible) { outline: 3px solid var(--accent-ring); outline-offset: 4px; }
   .back-button { min-height: 5.28rem; padding: 0 1.54rem; font-size: 1.485rem; }
-  .tab { min-height: 5.28rem; display: inline-flex; align-items: center; gap: .88rem; padding: 0 1.65rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: 1.595rem; font-weight: 700; cursor: pointer; }
+  .tab { min-height: 5.28rem; display: inline-flex; align-items: center; gap: .88rem; padding: 0 1.65rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text-2); font-size: 1.595rem; font-weight: 700; cursor: pointer; }
   .tab.selected { border-color: var(--accent-bright); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--text); }
   .tab span { min-width: 2.53rem; padding: .22rem .55rem; border-radius: 999px; background: var(--surface-3); color: var(--text-3); font-size: 1.32rem; text-align: center; }
   .hero { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(19.8rem, 28.6rem) minmax(0, 1fr); gap: clamp(2.64rem, 4vw, 6.6rem); align-items: center; min-height: 50.6rem; padding: clamp(2.64rem, 4vw, 5.5rem); overflow: hidden; border: 1px solid var(--border); border-radius: 2.2rem; background-color: var(--surface); background-size: cover; background-position: center; }

@@ -223,14 +223,14 @@
     height: var(--control-sm);
     padding: 0 var(--space-3) 0 var(--space-4);
     border: 1px solid transparent;
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-control);
     font-size: var(--font-md);
     font-weight: 500;
   }
 
   .pill .plate {
     border: 2px solid var(--border);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-control);
     background: var(--surface-3);
   }
 

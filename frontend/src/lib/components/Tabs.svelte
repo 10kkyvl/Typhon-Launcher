@@ -227,12 +227,12 @@
   .pill .tab {
     height: var(--control-sm);
     padding: 0 var(--space-3) 0 var(--space-4);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-control);
     border: 1px solid transparent;
   }
 
   .pill .plate {
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-control);
     border: 2px solid var(--border);
     background: var(--surface-3);
   }

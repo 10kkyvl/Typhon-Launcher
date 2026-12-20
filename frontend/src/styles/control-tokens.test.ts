@@ -49,6 +49,33 @@ function sizes(source: string, css: string): string[] {
   return [...icons, ...boxes];
 }
 
+describe('control corners', () => {
+  it('matches sidebar corners before the theme loads', () => {
+    const defaults = ruleBody(read('styles/tokens.css'), ':root');
+    expect(defaults['--radius-control']).toBe(defaults['--radius-md']);
+  });
+
+  it.each([
+    ['Button', '.btn'],
+    ['IconButton', '.icon-btn'],
+    ['Tabs', '.pill .tab', '.pill .plate'],
+    ['SegmentedControl', '.pill .segment', '.pill .plate'],
+  ])('uses the theme control radius for %s and its selection', (component, ...selectors) => {
+    const css = style(`lib/components/${component}.svelte`);
+    for (const selector of selectors) {
+      expect(ruleBody(css, selector)['border-radius']).toBe('var(--radius-control)');
+    }
+  });
+
+  it.each([
+    ['GamePage', '.tab', '.large-button'],
+    ['CatalogPage', '.filter-chip, .sort-button', '.bp-button'],
+  ])('matches the other Big Picture buttons on %s', (page, selector, reference) => {
+    const css = style(`lib/bigpicture/components/${page}.svelte`);
+    expect(ruleBody(css, selector)['border-radius']).toBe(ruleBody(css, reference)['border-radius']);
+  });
+});
+
 describe('base controls take their look from tokens', () => {
   for (const path of CONTROLS) {
     const css = style(path);

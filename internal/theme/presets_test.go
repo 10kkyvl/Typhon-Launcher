@@ -8,6 +8,14 @@ import (
 	"testing"
 )
 
+func TestPresetControlsMatchSidebarCorners(t *testing.T) {
+	for _, preset := range presets {
+		if got, want := preset.Tokens["--radius-control"], preset.Tokens["--radius-md"]; got != want {
+			t.Errorf("%s control radius = %q, want sidebar radius %q", preset.ID, got, want)
+		}
+	}
+}
+
 func TestPresetsForkAndRoundTrip(t *testing.T) {
 	for _, preset := range presets {
 		t.Run(preset.ID, func(t *testing.T) {

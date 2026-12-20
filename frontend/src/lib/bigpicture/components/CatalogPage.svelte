@@ -243,7 +243,7 @@
   h1 { margin: 0; font-size: clamp(3.52rem, 4vw, 5.5rem); line-height: 1.04; letter-spacing: -.035em; }
   .heading-copy p { margin: 1.1rem 0 0; color: var(--text-2); font-size: 1.98rem; }
   .head-actions { display: flex; align-items: center; gap: 1.1rem; }
-  .bp-button { min-height: 6.38rem; display: inline-flex; align-items: center; justify-content: center; gap: 1.1rem; padding: 0 2.2rem; border: 1px solid transparent; border-radius: 1.32rem; background: var(--accent); color: var(--accent-on, white); font-size: 1.87rem; font-weight: 700; cursor: pointer; }
+  .bp-button { min-height: 6.38rem; display: inline-flex; align-items: center; justify-content: center; gap: 1.1rem; padding: 0 2.2rem; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-on, white); font-size: 1.87rem; font-weight: 700; cursor: pointer; }
   .bp-button.secondary { border-color: var(--border); background: var(--surface-2); color: var(--text); }
   .bp-button:disabled, .bp-button[aria-disabled='true'], .filter-chip:disabled { opacity: .45; cursor: default; }
   :global([data-bp-focus]:focus-visible) { outline: 3px solid var(--accent-ring); outline-offset: 4px; }
@@ -255,7 +255,7 @@
   .filter-caption { justify-content: space-between; color: var(--text-2); font-size: 1.65rem; font-weight: 700; }
   .count, .filter-chip span { color: var(--text-3); font-size: 1.43rem; font-weight: 500; }
   .filter-strip, .sort-strip { display: flex; align-items: center; flex-wrap: wrap; gap: .88rem; }
-  .filter-chip, .sort-button { min-height: 5.06rem; display: inline-flex; align-items: center; justify-content: center; gap: .88rem; padding: 0 1.65rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: 1.595rem; font-weight: 650; cursor: pointer; }
+  .filter-chip, .sort-button { min-height: 5.06rem; display: inline-flex; align-items: center; justify-content: center; gap: .88rem; padding: 0 1.65rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text-2); font-size: 1.595rem; font-weight: 650; cursor: pointer; }
   .filter-chip.selected, .sort-button.selected { border-color: color-mix(in srgb, var(--accent-bright) 75%, white); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--text); }
   .sort-strip { padding-top: .55rem; }
   .sort-label { margin-right: .55rem; color: var(--text-3); font-size: 1.54rem; }
