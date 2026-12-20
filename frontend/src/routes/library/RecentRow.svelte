@@ -128,8 +128,13 @@
     display: flex;
     gap: var(--space-4);
     overflow-x: auto;
+    scrollbar-width: none;
     margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
     padding: var(--space-2) var(--space-2) var(--space-3);
+  }
+
+  .recent-row::-webkit-scrollbar {
+    display: none;
   }
 
   .recent-item {

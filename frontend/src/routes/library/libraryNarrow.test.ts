@@ -88,6 +88,8 @@ describe('the library at the smallest window', () => {
   it('shows two whole recent games in the strip at 960 px; the strip scrolls in itself, with Show all beside it', () => {
     const row = body(recent, '.recent-row');
     expect(declared(row, 'overflow-x')).toBe('auto');
+    expect(declared(row, 'scrollbar-width')).toBe('none');
+    expect(declared(body(recent, '.recent-row::-webkit-scrollbar'), 'display')).toBe('none');
     const item = len(declared(body(recent, '.recent-item'), 'width'));
     const gap = len(declared(row, 'gap'));
     // The strip reaches out by --space-2 on each side and pads back in by the same: its view is the row.
