@@ -486,12 +486,16 @@ func (s *Service) identify(needEnabled bool) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.loadRun(token, owner), nil
+}
+
+func (s *Service) loadRun(token, owner string) *run {
 	r := &run{token: token, owner: owner}
 	r.stateErr = s.loadState(owner)
 	if r.stateErr == nil {
 		s.handOver()
 	}
-	return r, nil
+	return r
 }
 
 // handOver records for good the turn-ons version 1 left per catalog game
@@ -543,6 +547,10 @@ func (s *Service) prepare(ctx context.Context, needEnabled bool) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.listSaves(ctx, r)
+}
+
+func (s *Service) listSaves(ctx context.Context, r *run) (*run, error) {
 	if r.stateErr != nil {
 		return r, r.stateErr
 	}
