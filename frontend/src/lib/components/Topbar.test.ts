@@ -157,7 +157,7 @@ describe('Topbar window behaviour', () => {
     expect(header).toContain('--wails-draggable: drag');
     expect(header).not.toMatch(/\bno-drag\b/);
     const list = controls(body);
-    expect(list.filter((c) => c.tag === 'button').length).toBeGreaterThanOrEqual(6);
+    expect(list.filter((c) => c.tag === 'button')).toHaveLength(5);
     expect(list.filter((c) => c.tag === 'input')).toHaveLength(1);
     expect(list.filter((c) => !c.noDrag).map((c) => `<${c.tag}${c.attrs}>`)).toEqual([]);
   });
@@ -166,14 +166,16 @@ describe('Topbar window behaviour', () => {
 describe('Topbar islands', () => {
   it('keeps the rounded glass behind the actions, history and search with an avatar-only account', () => {
     const body = html();
-    const glass = /:is\(\.history, \.right, \.staged \.shortcuts\)::before \{([^}]*)\}/.exec(source('./Topbar.svelte'))?.[1] ?? '';
+    const glass = /:is\(\.history, \.right\)::before \{([^}]*)\}/.exec(source('./Topbar.svelte'))?.[1] ?? '';
     expect(glass).toContain('background: var(--island-fill)');
+    expect(glass).not.toContain('gradient(');
     expect(glass).toContain('border-radius: var(--radius-control)');
     expect(body).toContain('class="chip-text sr-only');
     const search = body.slice(body.indexOf('data-part="topbar-search"'));
     expect(search.slice(0, search.indexOf('<input'))).toMatch(/<div class="search [^"]*\bisland\b/);
     const pill = /\n {2}\.search\.island \{([^}]*)\}/.exec(source('./SearchInput.svelte'))?.[1] ?? '';
     expect(pill).toContain('background: var(--island-fill)');
+    expect(pill).not.toContain('gradient(');
     expect(pill).toContain('border-radius: var(--radius-control)');
   });
 

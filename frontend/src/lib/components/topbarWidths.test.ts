@@ -62,7 +62,6 @@ describe('top bar widths', () => {
   const history = 2 * button + historyGap;
   const right = (n: number) => n * button + (n - 1) * actionsGap + rightGap + chip;
   const inner = (main: number) => main - 2 * len('var(--page-x)');
-  const compact = /@container topbar \(width < ([\d.]+)rem\) \{([\s\S]*?)\n  \}/.exec(topbar);
 
   it('reserves the avatar and the search at every width', () => {
     expect(chip).toBeGreaterThanOrEqual(len(declared(body(avatar, '.avatar.sm'), '--size')));
@@ -87,16 +86,10 @@ describe('top bar widths', () => {
       it(`fits at ${px}px with ${custom ? 'all actions on the right' : 'default actions'}`, () => {
         for (const main of [pageAt(px), px / 10 - SIDEBAR_NOW.full, px / 10 - SIDEBAR_NOW.rail]) {
           const width = inner(main);
-          const small = width < Number(compact?.[1]);
-          const styles = small ? compact?.[2] : topbar;
-          // Russian Onest labels total 20.1rem and 23rem in WebView2. Leave room for rounding.
-          const tabs = (small ? 21 : 24) + 2 * len(declared(body(topbar, '.shortcuts', styles), 'gap'));
-          const startGap = small ? len('var(--space-2)') : len(declared(body(topbar, '.start'), 'gap'));
-          const start = tabs + startGap + history + (custom ? 0 : button);
-          const n = custom ? 3 : 1;
-          const edgeGap = main < 84 ? len('var(--space-1)') : gap;
-          const free = width - start - 2 * edgeGap - (small ? n * button + chip : right(n));
-          expect(free).toBeGreaterThanOrEqual(searchMin);
+          const start = history + (custom ? 0 : button);
+          const end = right(custom ? 3 : 1);
+          expect(width - start - end - 2 * gap).toBeGreaterThanOrEqual(searchMax);
+          expect(width - 2 * Math.max(start, end) - 2 * gap).toBeGreaterThanOrEqual(searchMin);
         }
       });
     }
@@ -127,8 +120,7 @@ describe('top bar widths', () => {
     expect(to).toBeLessThan(vw - SIDEBAR_NOW.rail - page - pills);
   });
 
-  it('makes room for the search hint when the panel expands in a small window', () => {
-    const field = read('lib/components/SearchInput.svelte');
-    expect(field).toMatch(/@container topbar \(width < 76rem\)\s*\{\s*\.search\.island kbd\s*\{\s*display: none/);
+  it('keeps the shortcut hint available in narrow windows', () => {
+    expect(read('lib/components/SearchInput.svelte')).not.toContain('@container topbar');
   });
 });

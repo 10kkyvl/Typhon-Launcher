@@ -144,6 +144,7 @@ describe('Sidebar island', () => {
     const source = fs.readFileSync(new URL('./Sidebar.svelte', import.meta.url), 'utf8');
     const rule = /\n {2}\.sidebar \{([^}]*)\}/.exec(source)?.[1] ?? '';
     expect(rule).toContain('background: var(--island-fill)');
+    expect(rule).not.toContain('gradient(');
     expect(rule).toContain('border-radius: var(--radius-xl)');
     expect(rule).toMatch(/margin: var\(--island-gap\)/);
     expect(rule).toContain('width: var(--sidebar-w)');

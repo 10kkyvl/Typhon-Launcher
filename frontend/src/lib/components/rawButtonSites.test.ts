@@ -14,7 +14,7 @@ import { frontendSources } from '../testing/sources';
 
 type Kind =
   | 'row' // a row or a card that opens what it shows (a game, a profile, a dialog)
-  | 'nav item' // the sidebar's navigation and the header shortcuts
+  | 'nav item' // the sidebar's navigation
   | 'radio tile' // one choice of a radio group, drawn as a tile or a swatch (roving.ts)
   | 'list option' // one pick from a list of candidates in a dialog or a panel
   | 'tile' // a tile that selects what the panel beside it shows
@@ -54,7 +54,6 @@ const ALLOWED: Record<string, Record<string, Kind>> = {
   'lib/components/LiveIsland.svelte': { head: 'disclosure', top: 'disclosure' },
   'lib/components/NotificationsPanel.svelte': { notification: 'row' },
   'lib/components/Sidebar.svelte': { 'nav-item': 'nav item', brand: 'disclosure' },
-  'lib/components/Topbar.svelte': { shortcut: 'nav item' },
   'lib/components/SidebarStatus.svelte': { item: 'row' },
   'lib/components/SourceReleases.svelte': { row: 'row' },
   'lib/components/TitleBar.svelte': { wb: 'title bar' },

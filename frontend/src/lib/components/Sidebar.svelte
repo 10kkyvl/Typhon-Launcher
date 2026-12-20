@@ -203,7 +203,6 @@
     margin: var(--island-gap) 0 var(--island-gap) var(--island-gap);
     padding: 1.8rem 1.2rem 1.2rem;
     background: var(--island-fill);
-    background-image: linear-gradient(145deg, var(--hover), transparent 42%, var(--hover));
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-xl);
   }
