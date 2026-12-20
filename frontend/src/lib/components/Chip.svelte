@@ -190,7 +190,7 @@
     height: var(--control-lg);
     padding: 0 var(--space-4);
     gap: var(--space-2);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-md);
     font-size: var(--font-md);
     font-weight: 600;
   }

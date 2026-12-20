@@ -22,6 +22,13 @@ afterEach(() => {
 });
 
 describe('Chip', () => {
+  it('keeps large catalog filters tall with rounded rectangular corners', () => {
+    expect(ruleBody(styleOf(chipSource, 'Chip.svelte'), '.chip.large')).toMatchObject({
+      height: 'var(--control-lg)',
+      'border-radius': 'var(--radius-md)',
+    });
+  });
+
   it('a toggle says whether it is on, and flips', async () => {
     render(ChipHarness, { target: app });
     const chip = screen.getByRole('button', { name: 'Installed' });
