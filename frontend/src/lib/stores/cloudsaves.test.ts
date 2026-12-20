@@ -134,7 +134,7 @@ describe('cloud saves store', () => {
     expect(get(store.cloudStatus)?.usedBytes).toBe(300);
   });
 
-  it('clears the global error once a game syncs again, and only then', async () => {
+  it('also clears the global error on a game sync from an older backend', async () => {
     load = async () => status({ error: 'cloud.network' });
     const { store } = await init();
     emit(event({ gameId: '', status: 'pending', code: 'cloud.account_unknown' }));
@@ -144,9 +144,7 @@ describe('cloud saves store', () => {
     expect(get(store.cloudStatus)?.error).toBe('');
   });
 
-  // The backend clears a pending account with no event of its own; a game syncing proves the session
-  // is confirmed. A pending status left behind would open every conflict dialog offline.
-  it('clears a pending account once a game syncs again, and only then', async () => {
+  it('also clears a pending account on a game sync from an older backend', async () => {
     load = async () => status({ pending: true });
     const { store } = await init();
     emit(event({ gameId: 'g1', status: 'failed', code: 'cloud.quota' }));

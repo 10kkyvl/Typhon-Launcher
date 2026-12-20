@@ -722,9 +722,7 @@ func (s *Service) pass(ctx context.Context, only map[string]struct{}) (retry boo
 		}
 		return false
 	}
-	s.mu.Lock()
-	s.global, s.pending = "", ""
-	s.mu.Unlock()
+	s.record("", outcome{state: StateSynced})
 	s.seedConflicts()
 	games := s.lib.GetGames()
 	dups := duplicateKeys(games)
@@ -842,6 +840,9 @@ func (s *Service) record(gameID string, o outcome) {
 	changed := o.changed || !had || prev.State != o.state || prev.Code != code
 	if gameID == "" {
 		switch o.state {
+		case StateSynced:
+			changed = s.global != "" || s.pending != ""
+			s.global, s.pending = "", ""
 		case StateFailed:
 			changed = s.global != code
 			s.global = code

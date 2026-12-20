@@ -267,10 +267,10 @@ function applyEvent(event: CloudEvent) {
     if (!event.gameId) {
       next.pending = event.status === 'pending';
       if (event.status === 'failed') next.error = event.code;
+      if (event.status === 'synced') next.error = '';
       return next;
     }
-    // The backend clears a failed pass and a pending account without an event of its own; a game
-    // syncing again proves both are over.
+    // Older backends only signalled recovery through a game sync.
     if (event.status === 'synced') {
       next.error = '';
       next.pending = false;

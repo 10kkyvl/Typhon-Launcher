@@ -418,3 +418,9 @@ describe('conflicts the game page shows', () => {
     expect(get(store.conflictsOnPage).has('g1')).toBe(false);
   });
 });
+
+it('clears an account error when the cloud recovers without any game event', async () => {
+  const store = await init({ ...status(inConflict()), error: 'cloud.network', pending: true });
+  emit({ gameId: '', status: 'synced', code: '', message: '', usedBytes: 8, quotaBytes: 10 });
+  expect(get(store.cloudStatus)).toEqual({ ...status(inConflict()), pending: false, usedBytes: 8, quotaBytes: 10 });
+});

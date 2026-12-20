@@ -1470,6 +1470,26 @@ func TestEnablingTheSettingSyncsWithoutWaitingForTheTimer(t *testing.T) {
 	}
 }
 
+func TestAccountRecoveryEmitsOnceWithoutAGameToSync(t *testing.T) {
+	h := newHarness(t)
+	h.markGame(gameLocal, true, false)
+	h.client.listErr = &account.Error{Code: account.CodeNetwork}
+	h.pass()
+	if got := h.drain(); len(got) != 1 || got[0].Status != StateFailed {
+		t.Fatalf("failed list events = %+v", got)
+	}
+	h.client.listErr = nil
+	h.pass()
+	h.pass()
+	got := h.drain()
+	if len(got) != 1 || got[0].GameID != "" || got[0].Status != StateSynced || got[0].Code != "" {
+		t.Fatalf("want one account recovery, got %+v", got)
+	}
+	if st := h.svc.Status(); st.Error != "" || st.Pending || st.QuotaBytes != got[0].QuotaBytes {
+		t.Fatalf("recovered status = %+v, event = %+v", st, got[0])
+	}
+}
+
 func TestUnknownAccountIsPendingAndRetriedWithoutAGlobalError(t *testing.T) {
 	h := newHarness(t)
 	h.setAccountErr(errors.New("not bound yet"))
@@ -1498,6 +1518,9 @@ func TestUnknownAccountIsPendingAndRetriedWithoutAGlobalError(t *testing.T) {
 	}
 
 	h.setAccountErr(nil)
+	if ready := waitEvent(t, h.events); ready.Status != StateSynced || ready.GameID != "" {
+		t.Fatalf("want account recovery before the next game, got %+v", ready)
+	}
 	next := waitEvent(t, h.events)
 	if next.Status != StateSynced || next.GameID != gameLocal {
 		t.Fatalf("next event = %+v, want the retry to sync the game (a repeated pending event means no dedupe)", next)
