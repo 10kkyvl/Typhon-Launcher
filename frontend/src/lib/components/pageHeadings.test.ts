@@ -13,6 +13,7 @@ describe('every page heading can take focus', () => {
     expect(headings.map(({ path }) => path).sort()).toEqual([
       'lib/components/PageHeader.svelte',
       'routes/game/GamePageHero.svelte',
+      'routes/profile/Profile.svelte',
       'routes/support/TicketView.svelte',
     ]);
     expect(headings.filter(({ tag }) => !/\btabindex="-1"/.test(tag)).map(({ path }) => path)).toEqual([]);

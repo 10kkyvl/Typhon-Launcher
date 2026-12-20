@@ -4,7 +4,8 @@ import { locale, msg } from '../../lib/i18n';
 import type { ProfileBlock } from '../../lib/services/account';
 import { EMPTY_SNAPSHOT, getProfileSnapshot } from '../../lib/services/profile';
 import { profileSnapshot } from '../../lib/stores/profile';
-import { navigate, resetHistory } from '../../lib/stores/router';
+import { get } from 'svelte/store';
+import { navigate, resetHistory, route } from '../../lib/stores/router';
 import { authState, currentUser } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
@@ -20,11 +21,6 @@ vi.mock('../../lib/services/account', async (original) => (await import('./profi
 vi.mock('../../lib/services/profile', async (original) => (await import('./profileTesting')).profileService(await original()));
 vi.mock('../../lib/services/profileCover', async (original) => (await import('./profileTesting')).coverService(await original()));
 vi.mock('../../lib/stores/messaging', async (original) => (await import('./profileTesting')).messagingStore(await original()));
-
-// The own profile's headings, as another player's page has them: the page's h1 is the player's
-// @username (the one the shell focuses on arrival), the display name under it an h2, the cards of the
-// blocks h3 (the kit's Card fixes its title there). The markup read from the source is in
-// Profile.markup.test.ts.
 
 const block = (type: string): ProfileBlock => ({ id: `b-${type}`, type, width: 'full', config: {} });
 const headings = () => screen.getAllByRole('heading').map((heading) => [heading.tagName, heading.textContent?.trim()]);
@@ -48,14 +44,31 @@ afterEach(() => {
 });
 
 describe('the own profile headings', () => {
-  it('the page is titled by the @username, the display name is an h2 and the blocks are h3', async () => {
+  it('shows the handle once and replaces first steps when the first game arrives', async () => {
+    authState.set('authenticated');
+    currentUser.set(player());
+    vi.mocked(getProfileSnapshot).mockResolvedValue({ ...EMPTY_SNAPSHOT });
+    const { user } = renderDom(Profile);
+    const open = await screen.findByRole('button', { name: msg('profile.openLibrary') });
+    expect(screen.getAllByText('@ann')).toHaveLength(1);
+    expect(screen.getByText(msg('profile.firstGame'))).toBeTruthy();
+    expect(screen.queryByText('0')).toBeNull();
+    await user.click(open);
+    expect(get(route).name).toBe('library');
+    profileSnapshot.set({ ...SNAPSHOT, genres: { genres: [{ name: 'Adventure', share: 1 }], other: 0, unknown: 0 } });
+    expect(await screen.findByText(msg('profile.tasteTitle'))).toBeTruthy();
+    expect(screen.queryByText(msg('profile.firstGame'))).toBeNull();
+    expect(screen.getByText('Celeste')).toBeTruthy();
+  });
+
+  it('keeps the page heading, display name and custom block hierarchy', async () => {
     authState.set('authenticated');
     currentUser.set(player({ layout: { version: 1, blocks: [block('stats'), block('recent')] } }));
     renderDom(Profile);
     await screen.findByText(msg('profile.blockStats'));
 
     expect(headings()).toEqual([
-      ['H1', '@ann'],
+      ['H1', msg('social.profileLabel')],
       ['H2', 'Ann'],
       ['H3', msg('profile.blockStats')],
       ['H3', msg('social.recentlyPlayedTitle')],

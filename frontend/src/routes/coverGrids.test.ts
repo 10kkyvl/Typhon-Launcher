@@ -21,6 +21,7 @@ const NOT_COVER_GRIDS = [
   'routes/game/GameScreenshots.svelte', // screenshots
   'routes/game/GameShots.svelte', // screenshots
   'routes/library/RecentRow.svelte', // one row of wide recent capsules, independent of poster size
+  'routes/profile/ProfileExternalBlock.svelte', // recent capsules follow the width of the profile block
   'routes/settings/LayoutEditor.svelte',
   'routes/settings/ThemePreview.svelte',
   'routes/settings/ThemeTiles.svelte',

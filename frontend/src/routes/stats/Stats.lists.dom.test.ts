@@ -37,6 +37,7 @@ import { navigate } from '../../lib/stores/router';
 import { renderDom } from '../../lib/testing/dom';
 import { clockTime, playtime, relativeDate } from '../../lib/utils/format';
 import Stats from './Stats.svelte';
+import StatsUnlocks from './StatsUnlocks.svelte';
 
 const stats = (period: StatsPeriod = 'week'): StatsData => ({
   period,
@@ -355,6 +356,18 @@ describe('Stats: the sessions of the period', () => {
 describe('Stats: the new achievements', () => {
   beforeEach(() => {
     vi.mocked(getSessions).mockResolvedValue(list([]));
+  });
+
+  it('keeps the profile shelf out of the way until there is an achievement', async () => {
+    renderDom(StatsUnlocks, { compact: true });
+    await vi.waitFor(() => expect(recentUnlocks).toHaveBeenCalledWith(3));
+    expect(screen.queryByTestId('stats-unlocks')).toBeNull();
+
+    vi.mocked(recentUnlocks).mockResolvedValue([unlock('g1', 'Hades', 'A', 'Escape', new Date().toISOString())]);
+    achievementsStamp.set({ g1: 1 });
+    const region = await screen.findByTestId('stats-unlocks');
+    expect(within(region).getByRole('heading', { level: 3 }).textContent).toContain(msg('stats.unlocksTitle'));
+    expect(within(region).getByText('Escape')).toBeTruthy();
   });
 
   it('asks for the eight latest and lists each with its icon, its name, the game and when', async () => {

@@ -14,7 +14,8 @@
   import { actionErrorText } from '../../lib/library/errors';
   import { msg } from '../../lib/i18n';
 
-  const LIMIT = 8;
+  let { compact = false }: { compact?: boolean } = $props();
+  const limit = $derived(compact ? 3 : 8);
 
   const uid = $props.id();
 
@@ -33,7 +34,7 @@
     const id = ++requestId;
     loading = true;
     try {
-      const next = await recentUnlocks(LIMIT);
+      const next = await recentUnlocks(limit);
       if (id !== requestId) return;
       items = next;
       failure = '';
@@ -58,8 +59,9 @@
   const titleOf = (item: RecentUnlock) => gameTitle(item.title, libraryById.get(item.gameId)?.title, msg('stats.deletedGame'));
 </script>
 
+{#if !compact || items?.length || failure || retrying}
 <section aria-labelledby="{uid}-unlocks" data-testid="stats-unlocks">
-  <SectionHeader id="{uid}-unlocks" title={msg('stats.unlocksTitle')} />
+  <SectionHeader level={compact ? 3 : 2} id="{uid}-unlocks" title={msg('stats.unlocksTitle')} />
   {#if (failure || retrying) && !items}
     <Notice tone="danger" bind:retrying retry={{ label: msg('stats.retry'), run: retry, within: () => list }}>
       {failure || msg('stats.unlocksError')}
@@ -97,6 +99,7 @@
     {/if}
   {/if}
 </section>
+{/if}
 
 <style>
   .note {

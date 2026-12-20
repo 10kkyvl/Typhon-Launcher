@@ -70,16 +70,15 @@
 
 <style>
   .recent-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
     gap: var(--space-4);
-    overflow-x: auto;
     margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
     padding: var(--space-2) var(--space-2) var(--space-3);
   }
 
   .recent-item {
-    flex: 0 0 auto;
-    width: 22rem;
+    min-width: 0;
   }
 
   .recent-meta {

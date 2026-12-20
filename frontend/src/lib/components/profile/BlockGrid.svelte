@@ -24,6 +24,7 @@
 
   let {
     blocks,
+    empty,
     external,
     flag,
     masked,
@@ -37,6 +38,7 @@
     onremove,
   }: {
     blocks: GridBlock[];
+    empty?: Snippet;
     external?: Snippet<[GridBlock]>;
     flag?: Snippet;
     masked?: Snippet;
@@ -305,6 +307,8 @@
         {/if}
       {/if}
     </div>
+  {:else}
+    {#if empty}<div class="cell w-full">{@render empty()}</div>{/if}
   {/each}
 </div>
 {#if editing}

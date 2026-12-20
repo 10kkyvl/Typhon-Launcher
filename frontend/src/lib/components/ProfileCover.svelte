@@ -4,7 +4,7 @@
 
   const REACH = 12;
 
-  let { appearance, autoArt }: { appearance?: ProfileAppearance; autoArt?: string } = $props();
+  let { appearance, autoArt, landscape = false }: { appearance?: ProfileAppearance; autoArt?: string; landscape?: boolean } = $props();
   const a = $derived(appearanceOf(appearance));
   const fromArt = $derived(!a.coverUrl && a.theme === AUTO_THEME && !!autoArt);
   const image = $derived(a.coverUrl || (fromArt ? autoArt ?? '' : ''));
@@ -46,7 +46,7 @@
     };
   });
 </script>
-<div class="cover" bind:this={el} class:has-image={image && !failed}>
+<div class="cover" class:coast={landscape && a.theme === 'midnight' && (!image || failed)} bind:this={el} class:has-image={image && !failed}>
   {#if image && !failed}
     <div class="media">
       <div class="layer" class:moving style:transform={moving ? `translate3d(${shift.x}px, ${shift.y}px, 0)` : undefined}>
@@ -59,6 +59,12 @@
 <style>
   .cover { position: relative; height: 11rem; margin: 0 -2rem -4.8rem; overflow: hidden; }
   .cover:first-child { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .cover.coast {
+    height: clamp(16rem, min(22vw, 32vh), 35rem);
+    margin-bottom: -7rem;
+    background: url('/typhon-coast.webp') center 60% / cover;
+    mask-image: linear-gradient(var(--mask-solid) 58%, transparent);
+  }
   .cover.has-image { height: auto; aspect-ratio: 4 / 1; }
   .media { position: absolute; inset: 0; mask-image: linear-gradient(#000 35%, transparent); }
   .media > .layer, .dim { position: absolute; inset: 0; width: 100%; height: 100%; }

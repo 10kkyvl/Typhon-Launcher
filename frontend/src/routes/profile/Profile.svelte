@@ -4,7 +4,7 @@
   import { get } from 'svelte/store';
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
   import Notice from '../../lib/components/Notice.svelte';
-  import PageHeader from '../../lib/components/PageHeader.svelte';
+  import ProfileOverview from './ProfileOverview.svelte';
   import Spinner from '../../lib/components/Spinner.svelte';
   import ProfileCanvas from '../../lib/components/ProfileCanvas.svelte';
   import ProfileCover from '../../lib/components/ProfileCover.svelte';
@@ -386,8 +386,7 @@
 {/snippet}
 
 <Page>
-  <!-- Titled as another player's page is: by the @username, the display name an h2 under it. -->
-  <PageHeader title={!isGuest && $currentUser ? `@${$currentUser.username}` : msg('social.profileLabel')} />
+  <h1 class="sr-only" tabindex="-1">{msg('social.profileLabel')}</h1>
 
   {#if $isOffline}
     <div class="note"><Notice tone="warning">{msg('profile.offlineNote')}</Notice></div>
@@ -421,7 +420,7 @@
             onsave={save}
           />
         {/if}
-        <ProfileCover {appearance} {autoArt} />
+        <ProfileCover {appearance} {autoArt} landscape />
         <ProfileHeader
           running={$profileSnapshot.running}
           stats={answered ? $profileSnapshot.stats : null}
@@ -440,6 +439,10 @@
         {#if !isGuest && !answered && !editing}
           {#if !$profileFailed && !snapshotRetrying}
             <div class="blocks"><Spinner label={msg('profile.loadingStats')} /></div>
+          {/if}
+        {:else if !isGuest && !editing && !settings.layout}
+          {#if answered}
+            <ProfileOverview blocks={gridBlocks} {external} {flag} />
           {/if}
         {:else if !isGuest}
           <div class="blocks">

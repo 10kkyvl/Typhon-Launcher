@@ -32,6 +32,13 @@ describe("the own profile's parts", () => {
     expect(screens.flatMap(([path, source]) => offScale(style(source)).map((rule) => `${path}: ${rule}`))).toEqual([]);
   });
 
+  it('fits recent games in full columns even when a second panel shares the page', () => {
+    const css = style(screens.find(([path]) => path.endsWith('/ProfileExternalBlock.svelte'))?.[1] ?? '');
+    const row = /\.recent-row\s*\{([^}]*)/.exec(css)?.[1] ?? '';
+    expect(row).toMatch(/grid-template-columns:\s*repeat\(auto-fill, minmax\(min\(100%,/);
+    expect(row).not.toMatch(/overflow-x/);
+  });
+
   it('write no native hint on an element', () => {
     expect(screens.filter(([, source]) => /<[a-z][\w-]*\b[^>]*\stitle=/.test(markup(source))).map(([path]) => path)).toEqual([]);
   });

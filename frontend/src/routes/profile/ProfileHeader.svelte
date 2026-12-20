@@ -336,9 +336,11 @@
           {/if}
         </div>
         {#if !isGuest && stats}
-          <div class="stats">
-            <ProfileStats {stats} hidden={!showStats} friends={$friendsLoaded ? $friendsPage.friends.length : null} />
-          </div>
+          {#if stats.games || stats.hours || stats.completed || !showStats || ($friendsLoaded && $friendsPage.friends.length)}
+            <div class="stats">
+              <ProfileStats {stats} hidden={!showStats} friends={$friendsLoaded ? $friendsPage.friends.length : null} />
+            </div>
+          {/if}
         {:else if !isGuest && !statsFailed}
           <!-- The page's status says what is loading; this mark only holds the figures' place. -->
           <div class="stats"><Spinner size="sm" /></div>
@@ -420,7 +422,7 @@
 {/if}
 
 <style>
-  .header-surface { padding: 0 0 var(--space-5); position: relative; }
+  .header-surface { padding: 0 0 var(--space-5); position: relative; border-bottom: 1px solid var(--border); }
   .profile-header {
     container-type: inline-size;
     display: block;
