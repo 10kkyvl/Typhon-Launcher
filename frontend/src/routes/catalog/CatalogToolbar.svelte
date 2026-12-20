@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowDownUp, ChevronDown, LayoutGrid, List } from '@lucide/svelte';
+  import { ArrowDownUp, ChevronDown, EyeOff, LayoutGrid, Library, List } from '@lucide/svelte';
   import Chip from '../../lib/components/Chip.svelte';
   import DropdownMenu from '../../lib/components/DropdownMenu.svelte';
   import SearchInput from '../../lib/components/SearchInput.svelte';
@@ -96,16 +96,23 @@
 </div>
 <div class="chips">
   {#each data.chips as label (label)}
-    <Chip variant="outline" selected={(label === data.allGenres ? '' : label) === data.genre} disabled={held} reason={why} onclick={() => data.onGenre(label)}>
+    <Chip size="large" variant="filled" selected={(label === data.allGenres ? '' : label) === data.genre} disabled={held} reason={why} onclick={() => data.onGenre(label)}>
       {label === data.allGenres ? label : genreLabel(label)}
     </Chip>
   {/each}
   <span class="chips-sep" aria-hidden="true"></span>
-  <Chip variant="outline" selected={data.hideLibrary} disabled={held} reason={why} onclick={data.onHideLibrary}>{msg('games.catalogHideLibrary')}</Chip>
-  <Chip variant="outline" selected={data.hideNotInterested} disabled={held} reason={why} onclick={data.onHideNotInterested}>{msg('games.catalogHideDismissed')}</Chip>
+  <Chip size="large" variant="filled" selected={data.hideLibrary} disabled={held} reason={why} onclick={data.onHideLibrary}>
+    <Library size="1.7rem" strokeWidth={1.8} aria-hidden="true" />
+    {msg('games.catalogHideLibrary')}
+  </Chip>
+  <Chip size="large" variant="filled" selected={data.hideNotInterested} disabled={held} reason={why} onclick={data.onHideNotInterested}>
+    <EyeOff size="1.7rem" strokeWidth={1.8} aria-hidden="true" />
+    {msg('games.catalogHideDismissed')}
+  </Chip>
   {#if data.compatRelevant}
     <Chip
-      variant="outline"
+      size="large"
+      variant="filled"
       selected={data.compatOnly}
       disabled={held}
       reason={why}
@@ -178,7 +185,7 @@
   }
 
   .chips {
-    gap: 0.6rem;
+    gap: var(--space-2);
     margin-bottom: var(--space-6);
     padding: var(--space-3);
     background: var(--surface-2);

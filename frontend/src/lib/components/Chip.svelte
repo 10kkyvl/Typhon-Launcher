@@ -74,7 +74,7 @@
     /** `accent`: filled in the accent at rest, as the primary button is, for a mark that must stand out (the beta badge). */
     variant?: 'filled' | 'outline' | 'quiet' | 'accent';
     /** `compact`: smaller than every other chip, for a mark in a narrow place (the sidebar rail). */
-    size?: 'regular' | 'compact';
+    size?: 'regular' | 'compact' | 'large';
     /** What pressing the chip does, when its text does not say it: shown as a tooltip, its description. */
     hint?: string;
     /** Out of reach (native disabled); with `reason` it stays reachable and says why, as Button does. */
@@ -107,6 +107,7 @@
   const tip = $derived(refused ? reason : hint);
   const removable = $derived(onremove !== undefined && removeLabel !== undefined);
   const compact = $derived(size === 'compact');
+  const large = $derived(size === 'large');
   // The attributes a link takes from what a button would: handlers and aria-* read the same.
   const linkRest = $derived(rest as HTMLAnchorAttributes);
 </script>
@@ -119,9 +120,9 @@
 
 {#snippet chip()}
   {#if href !== undefined}
-    <a {...linkRest} class="chip {variant}" class:compact {href} {target} {rel} {onclick}>{@render content()}</a>
+    <a {...linkRest} class="chip {variant}" class:compact class:large {href} {target} {rel} {onclick}>{@render content()}</a>
   {:else if removable}
-    <span class="chip removable {variant}" class:compact class:selected>
+    <span class="chip removable {variant}" class:compact class:large class:selected>
       <span class="text">{@render children?.()}</span>
       <Tooltip text={refused ? (reason ?? '') : (removeLabel ?? '')} describe={refused}>
         <button
@@ -145,6 +146,7 @@
       {type}
       class="chip {variant}"
       class:compact
+      class:large
       class:selected
       aria-pressed={toggle ? selected : undefined}
       aria-disabled={unavailable}
@@ -182,6 +184,15 @@
       border-color var(--dur) var(--ease),
       color var(--dur) var(--ease),
       transform var(--dur-fast) var(--ease);
+  }
+
+  .chip.large {
+    height: var(--control-lg);
+    padding: 0 var(--space-4);
+    gap: var(--space-2);
+    border-radius: var(--radius-control);
+    font-size: var(--font-md);
+    font-weight: 600;
   }
 
   .chip.compact {
@@ -238,6 +249,11 @@
   .filled.selected,
   .filled[aria-expanded='true'] {
     background: var(--accent);
+    color: var(--accent-on, var(--accent-on-default));
+  }
+
+  button.large.filled.selected:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--accent-hover);
     color: var(--accent-on, var(--accent-on-default));
   }
 

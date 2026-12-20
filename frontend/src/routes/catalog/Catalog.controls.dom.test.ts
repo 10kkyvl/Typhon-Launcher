@@ -3,7 +3,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
 import { playGame, setFavorite, stopGame, type LibraryGame } from '../../lib/services/library';
-import { defaultPreferences, emptyProfile, getDiscovery, getRecommendationPreferences, getRecommendationProfile, setNotInterested } from '../../lib/services/recommendations';
+import { defaultPreferences, emptyProfile, getDiscovery, getRecommendationPreferences, getRecommendationProfile, saveRecommendationPreferences, setNotInterested } from '../../lib/services/recommendations';
 import { queryCatalogGames, type CatalogGame } from '../../lib/services/sources';
 import { libraryGames, runningGames } from '../../lib/stores/library';
 import { resetHistory } from '../../lib/stores/router';
@@ -19,6 +19,7 @@ vi.mock('../../lib/services/recommendations', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/recommendations')>()),
   setNotInterested: vi.fn(),
   getRecommendationPreferences: vi.fn(),
+  saveRecommendationPreferences: vi.fn(),
   getRecommendationProfile: vi.fn(),
   getDiscovery: vi.fn(),
 }));
@@ -103,6 +104,30 @@ describe('Catalog: loading', () => {
 });
 
 describe('Catalog: the toolbar while the catalog loads', () => {
+  it('uses the larger controls only for filters and keeps the two visibility choices independent', async () => {
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games));
+    vi.mocked(saveRecommendationPreferences).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
+    const { user } = renderDom(Catalog);
+    const filters = within(document.querySelector('.chips') as HTMLElement);
+    const all = filters.getByRole('button', { name: msg('games.filterAll') });
+    const library = filters.getByRole('button', { name: msg('games.catalogHideLibrary') });
+    const dismissed = filters.getByRole('button', { name: msg('games.catalogHideDismissed') });
+    await vi.waitFor(() => expect(library.hasAttribute('aria-disabled')).toBe(false));
+    for (const control of [all, library, dismissed]) {
+      expect(control.matches('.chip.large.filled')).toBe(true);
+    }
+    expect(document.querySelector('.controls .chip.large')).toBeNull();
+    const pressed = () => [library, dismissed].map(button => button.getAttribute('aria-pressed') === 'true');
+    const [a, b] = pressed();
+    await user.click(library);
+    expect(pressed()).toEqual([!a, b]);
+    dismissed.focus();
+    await user.keyboard('{Enter}');
+    expect(pressed()).toEqual([!a, !b]);
+    expect(saveRecommendationPreferences).toHaveBeenLastCalledWith(expect.objectContaining({ hideLibrary: !a, hideNotInterested: !b }));
+    expect(document.activeElement).toBe(dismissed);
+  });
+
   it('holds every filter, the sorting and the view: each stays reachable, says why, and a press does nothing; then lets them go', async () => {
     let read!: (preferences: ReturnType<typeof defaultPreferences>) => void;
     vi.mocked(getRecommendationPreferences).mockReturnValue(new Promise((resolve) => (read = resolve)));
