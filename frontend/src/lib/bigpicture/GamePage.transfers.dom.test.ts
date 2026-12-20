@@ -9,7 +9,7 @@ import { fetchMetadata, type Download, type TorrentInfo } from '../services/down
 import type { Installation, InstallStatus } from '../services/install';
 import type { LibraryGame } from '../services/library';
 import { getMetadataView, type MetadataView } from '../services/metadata';
-import { getSettings, setupLibrary, type Settings } from '../services/settings';
+import { getSettings, proposeLibraryPath, setupLibrary, type Settings } from '../services/settings';
 import { getCatalogGame, getReleasesForGame, prepareReleaseDownload, type CatalogGame, type ReleaseGroup } from '../services/sources';
 import { appInfo, type AppInfo } from '../services/system';
 import { downloads } from '../stores/downloads';
@@ -42,6 +42,7 @@ vi.mock('../services/downloads', async (importOriginal) => ({
 vi.mock('../services/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/settings')>()),
   setupLibrary: vi.fn(),
+  proposeLibraryPath: vi.fn(async (parent: string) => `${parent}/Typhon Library`),
 }));
 vi.mock('../services/system', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/system')>()),
@@ -218,11 +219,16 @@ describe('Big Picture game page: a console image without a library folder', () =
     expect(start.hasAttribute('disabled') || start.getAttribute('aria-disabled') === 'true').toBe(true);
     expect(dialog.textContent).toContain(msg('modals.librarySetupIntro'));
 
+    expect(screen.queryByRole('button', { name: msg('modals.librarySetupCreate') })).toBeNull();
+    await user().click(screen.getByRole('button', { name: msg('modals.librarySetupTypePath') }));
+    expect(requestText).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(dialog.textContent).toContain('/games/Typhon Library'));
+    expect(setupLibrary).not.toHaveBeenCalled();
+
     const create = screen.getByRole('button', { name: msg('modals.librarySetupCreate') });
     create.focus();
     await user().keyboard('{Enter}');
 
-    expect(requestText).toHaveBeenCalledTimes(1);
     expect(setupLibrary).toHaveBeenCalledWith('/games');
     await vi.waitFor(() => expect(dialog.textContent).not.toContain(msg('modals.librarySetupIntro')));
     expect(start.hasAttribute('disabled')).toBe(false);
@@ -236,7 +242,8 @@ describe('Big Picture game page: a console image without a library folder', () =
     await user().click(await releaseCard());
     const dialog = await screen.findByRole('dialog');
     await vi.waitFor(() => expect(dialog.textContent).toContain(msg('modals.librarySetupIntro')));
-    expect(screen.getByRole('button', { name: msg('modals.librarySetupCreate') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: msg('modals.librarySetupTypePath') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: msg('modals.librarySetupBrowse') })).toBeTruthy();
     expect(screen.getByRole('button', { name: msg('bp.game.downloadStart') }).hasAttribute('disabled')).toBe(true);
   });
 
@@ -248,6 +255,7 @@ describe('Big Picture game page: a console image without a library folder', () =
 
     await user().click(await releaseCard());
     await screen.findByRole('dialog');
+    await user().click(await screen.findByRole('button', { name: msg('modals.librarySetupTypePath') }));
     await user().click(await screen.findByRole('button', { name: msg('modals.librarySetupCreate') }));
 
     expect((await screen.findByRole('alert')).textContent?.trim()).toBe(msg('modals.librarySetupCreateFailed'));

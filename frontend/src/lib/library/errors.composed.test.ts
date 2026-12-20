@@ -64,6 +64,7 @@ const ANSWERS: Record<string, RegExp> = {
   '../stores/watchlist.ts': /^watchlist\./,
   './extlibSummary.ts': /^(extlib|library)\./,
   '../components/LibrarySetupModal.svelte': /^settings\./,
+  '../bigpicture/components/LibrarySetup.svelte': /^settings\./,
   '../components/SourcesNoticeModal.svelte': /^settings\./,
   '../../routes/settings/LibraryFoldersRow.svelte': /^settings\./,
   '../../routes/settings/GeneralTab.svelte': /^(settings|overlay)\./,
