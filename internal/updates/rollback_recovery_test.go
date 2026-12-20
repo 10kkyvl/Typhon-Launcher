@@ -111,7 +111,7 @@ func TestRecoveryRetainsOlderRollback(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := restoreSwapFiles(j); err != nil {
+			if _, err := restoreSwapFiles(j); err != nil {
 				t.Fatal(err)
 			}
 			if readMarker(t, current) != "v2" || readMarker(t, previous) != "v1" {

@@ -325,6 +325,13 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 	s.recoverJournals(startupCtx)
 
 	for _, gameID := range interrupted {
+		// A failed recovery can still need staging as its only intact copy.
+		s.mu.Lock()
+		pending := s.journals[gameID] != nil
+		s.mu.Unlock()
+		if pending {
+			continue
+		}
 		if game, ok := s.installedGame(gameID); ok {
 			staging, err := stagingDir(game.InstallDir, gameID)
 			if err != nil {

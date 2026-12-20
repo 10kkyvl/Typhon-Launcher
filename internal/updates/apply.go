@@ -786,7 +786,7 @@ func (s *Service) undoSwapAndClear(gameID, installDir, previous string) error {
 		journal = SwapJournal{InstallDir: installDir, Previous: previous}
 	}
 	s.mu.Unlock()
-	if err := restoreSwapFiles(journal); err != nil {
+	if _, err := restoreSwapFiles(journal); err != nil {
 		slog.Error("restore previous version", "game", gameID, "error", err)
 		return fmt.Errorf("%w: put the previous files back: %w", errSwapFailed, err)
 	}
@@ -1123,11 +1123,17 @@ func (s *Service) Rollback(ctx context.Context, gameID string) error {
 	if !found || filepath.Clean(current.InstallDir) != filepath.Clean(entry.InstallDir) {
 		return fmt.Errorf("%w: installation location changed", errSwapFailed)
 	}
-	if stat, err := os.Stat(entry.Path); err != nil || !stat.IsDir() {
+	stat, err := os.Stat(entry.Path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%w: %w", errNoRollback, err)
+	}
+	if err != nil || !stat.IsDir() {
 		return errNoRollback
 	}
 	j := SwapJournal{GameID: gameID, Kind: JournalRollback, InstallDir: entry.InstallDir, Staging: entry.Path, Previous: entry.InstallDir + replacedSuffix, Rollback: entry, StartedAt: time.Now()}
-	if exists(j.Previous) {
+	if replaced, err := present(j.Previous); err != nil {
+		return err
+	} else if replaced {
 		return fmt.Errorf("%w: previous rollback recovery is required", errSwapFailed)
 	}
 	if err := s.setJournal(j); err != nil {
@@ -1192,7 +1198,9 @@ func (s *Service) swapDirectories(gameID, current, staging, previous, version st
 	j := SwapJournal{GameID: gameID, Kind: JournalSwap, InstallDir: current, Staging: staging, Previous: previous, Version: version, StartedAt: time.Now()}
 	if _, err := os.Stat(previous); err == nil {
 		j.RetainedPrevious = previous + ".retained"
-		if exists(j.RetainedPrevious) {
+		if retained, err := present(j.RetainedPrevious); err != nil {
+			return err
+		} else if retained {
 			// Older builds cleared the journal before best-effort cleanup.
 			// Reclaim an orphan only after reserving it in a cleanup journal;
 			// any unfinished transaction prevents this reservation.
@@ -1210,7 +1218,7 @@ func (s *Service) swapDirectories(gameID, current, staging, previous, version st
 		return err
 	}
 	undo := func(cause error) error {
-		if err := restoreSwapFiles(j); err != nil {
+		if _, err := restoreSwapFiles(j); err != nil {
 			return errors.Join(cause, err)
 		}
 		if err := s.clearJournal(gameID); err != nil {
@@ -1239,53 +1247,60 @@ func (s *Service) swapDirectories(gameID, current, staging, previous, version st
 // An older rollback is retained until the replacement has been registered.
 // Presence of retained distinguishes the old .previous from the current
 // version renamed aside by this transaction.
-func restoreSwapFiles(j SwapJournal) error {
+// The result reports whether staging was the only remaining installation.
+func restoreSwapFiles(j SwapJournal) (bool, error) {
+	promoted := false
 	shifted, err := present(j.RetainedPrevious)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if j.RetainedPrevious == "" || shifted {
 		previous, err := present(j.Previous)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if previous {
 			if err := restoreDirectories(j.InstallDir, j.Previous); err != nil {
-				return err
+				return false, err
 			}
 		} else {
 			installed, err := present(j.InstallDir)
 			if err != nil {
-				return err
+				return false, err
 			}
 			staged := false
 			if !installed {
 				if staged, err = present(j.Staging); err != nil {
-					return err
+					return false, err
 				}
 			}
 			if staged {
 				if err := os.Rename(j.Staging, j.InstallDir); err != nil {
-					return err
+					return false, err
 				}
+				promoted = true
 			}
 		}
 	}
 	if shifted {
 		if err := os.Rename(j.RetainedPrevious, j.Previous); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return promoted, nil
 }
 
 func restoreDirectories(current, previous string) error {
 	if _, err := os.Stat(previous); err != nil {
 		return err
 	}
+	installed, err := present(current)
+	if err != nil {
+		return err
+	}
 	broken := current + replacedSuffix
-	removeTree(broken)
-	if _, err := os.Stat(current); err == nil {
+	if installed {
+		removeTree(broken)
 		if err := os.Rename(current, broken); err != nil {
 			return err
 		}
@@ -1372,7 +1387,12 @@ func (s *Service) recoverPatchJournal(ctx context.Context, j SwapJournal) {
 }
 
 func (s *Service) recoverInplaceJournal(ctx context.Context, j SwapJournal) {
-	if exists(j.Previous) {
+	previous, err := present(j.Previous)
+	if err != nil {
+		s.failJournalRecovery(j, err)
+		return
+	}
+	if previous {
 		if err := restoreDirectories(j.InstallDir, j.Previous); err != nil {
 			s.failJournalRecovery(j, err)
 			return
@@ -1398,13 +1418,14 @@ func (s *Service) recoverInplaceJournal(ctx context.Context, j SwapJournal) {
 }
 
 func (s *Service) recoverSwapJournal(ctx context.Context, j SwapJournal) {
-	msg := interruptedUpdateText
-	if !exists(j.Previous) && !exists(j.InstallDir) && exists(j.Staging) {
-		msg = journalMissingRenameText
-	}
-	if err := restoreSwapFiles(j); err != nil {
+	promoted, err := restoreSwapFiles(j)
+	if err != nil {
 		s.failJournalRecovery(j, err)
 		return
+	}
+	msg := interruptedUpdateText
+	if promoted {
+		msg = journalMissingRenameText
 	}
 	if err := s.restoreSwapRollbackMetadata(j); err != nil {
 		s.failJournalRecovery(j, err)
@@ -1436,18 +1457,8 @@ func (s *Service) failJournalRecovery(j SwapJournal, err error) {
 	s.updateFieldsBestEffort(j.GameID, func(u *Update) { u.Error = err.Error() })
 }
 
-func exists(path string) bool {
-	if path == "" {
-		return false
-	}
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-// present is exists for a path whose absence decides whether files are put
-// back: only fs.ErrNotExist reads as missing, and any other error (no rights,
-// an I/O error) is returned, because a copy that cannot be looked at is not a
-// copy that is gone.
+// Only a missing path means a copy is gone. An unreadable directory
+// must leave recovery pending until the copy can be inspected.
 func present(path string) (bool, error) {
 	if path == "" {
 		return false, nil

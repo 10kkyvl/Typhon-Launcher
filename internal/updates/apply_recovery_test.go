@@ -18,6 +18,11 @@ import (
 	"typhon/internal/sources"
 )
 
+func exists(path string) bool {
+	found, _ := present(path)
+	return found
+}
+
 func mkTree(t *testing.T, dir, marker string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {

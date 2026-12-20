@@ -26,9 +26,21 @@ func (s *Service) finishRollback(ctx context.Context, j SwapJournal) error {
 	if r == nil || j.InstallDir == "" || j.Staging == "" || j.Previous == "" {
 		return fmt.Errorf("%w: incomplete rollback journal", errSwapFailed)
 	}
-	if exists(j.Staging) {
-		if exists(j.InstallDir) {
-			if exists(j.Previous) {
+	backup, err := present(j.Staging)
+	if err != nil {
+		return err
+	}
+	installed, err := present(j.InstallDir)
+	if err != nil {
+		return err
+	}
+	if backup {
+		if installed {
+			replaced, err := present(j.Previous)
+			if err != nil {
+				return err
+			}
+			if replaced {
 				return fmt.Errorf("%w: ambiguous rollback directories", errSwapFailed)
 			}
 			if err := os.Rename(j.InstallDir, j.Previous); err != nil {
@@ -38,7 +50,7 @@ func (s *Service) finishRollback(ctx context.Context, j SwapJournal) error {
 		if err := os.Rename(j.Staging, j.InstallDir); err != nil {
 			return err
 		}
-	} else if !exists(j.InstallDir) {
+	} else if !installed {
 		return fmt.Errorf("%w: rollback files missing", errSwapFailed)
 	}
 	if s.library == nil {
