@@ -226,7 +226,7 @@
     if (!info) return '';
     if (info.sizeUnknown) return msg('modals.removeGameSizeUnknown');
     if (info.sizeBytes > 0) return msg('modals.removeGameFreedSize', { size: bytesSize(info.sizeBytes) });
-    return msg('modals.removeGameFreedByUninstaller');
+    return info.method === 'installer' ? msg('modals.removeGameFreedByUninstaller') : msg('modals.removeGameSizeUnknown');
   });
 
   // Why the removal cannot be pressed now: the same words the dialog shows for it.
@@ -297,7 +297,7 @@
                 {msg('modals.removeGameFolderRemovedByUninstaller')}
               {:else if !info.owned}
                 {msg('modals.removeGameFilesNotOwned')}
-              {:else if info.sizeUnknown}
+              {:else if info.sizeUnknown || (info.method === 'files' && info.sizeBytes <= 0)}
                 {msg('modals.removeGameSizeUnknown')}
               {:else if info.method === 'installer'}
                 {msg('modals.removeGameUninstallerLeftover', { size: bytesSize(info.sizeBytes) })}

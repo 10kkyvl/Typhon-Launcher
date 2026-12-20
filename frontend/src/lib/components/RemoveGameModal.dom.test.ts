@@ -101,6 +101,19 @@ const confirmButton = (dialog: HTMLElement, key: 'modals.removeGameModeDiskLabel
   within(dialog).getByRole('button', { name: msg(key) });
 
 describe('RemoveGameModal: where the game goes', () => {
+  it('does not promise an uninstaller for a portable game without a recorded size', async () => {
+    const { dialog } = await openDialog({ sizeBytes: 0 });
+    expect(dialog.textContent).not.toContain(msg('modals.removeGameFreedByUninstaller'));
+    expect(dialog.textContent).toContain(msg('modals.removeGameSizeUnknown'));
+    await user().click(radio(dialog, 'modals.removeGameModeLibraryLabel'));
+    expect(dialog.textContent).toContain(msg('modals.removeGameSizeUnknown'));
+  });
+
+  it('keeps the uninstaller explanation for a registered installer', async () => {
+    const { dialog } = await openDialog({ method: 'installer', sizeBytes: 0 });
+    expect(dialog.textContent).toContain(msg('modals.removeGameFreedByUninstaller'));
+  });
+
   it('is one named radio group: Tab reaches the chosen tile', async () => {
     const { dialog } = await openDialog();
     const group = within(dialog).getByRole('radiogroup', { name: msg('modals.removeGameTitle') });
