@@ -27,9 +27,17 @@
   $effect(() => {
     if (!sidebar || !wordmark || mode !== 'auto' || typeof ResizeObserver !== 'function') return;
     const label = wordmark;
-    const observer = new ResizeObserver(() => { autoRail = getComputedStyle(label).display === 'none'; });
+    // Enabling the focused button's tooltip during resize delivery can resize its layer again.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { autoRail = getComputedStyle(label).display === 'none'; });
+    });
     observer.observe(sidebar);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   });
 
   let sidebar = $state<HTMLElement>();

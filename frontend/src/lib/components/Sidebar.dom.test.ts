@@ -131,6 +131,22 @@ describe('Sidebar in a short window: the active item clear of the nav’s fades'
     vi.restoreAllMocks();
   });
 
+  it('defers the focused item’s rail hint until resize delivery has finished', async () => {
+    const { container, item } = sidebar();
+    const control = item(msg('ui.downloadsNav'), 80);
+    control.focus();
+    const logo = container.querySelector('.brand')!;
+    container.querySelector<HTMLElement>('.wordmark')!.style.display = 'none';
+
+    for (const notify of resized) notify();
+    await tick();
+    expect(logo.getAttribute('aria-expanded')).toBe('true');
+    await new Promise(requestAnimationFrame);
+    await tick();
+    expect(logo.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(control);
+  });
+
   function short() {
     const view = sidebar();
     const real = window.getComputedStyle.bind(window);
