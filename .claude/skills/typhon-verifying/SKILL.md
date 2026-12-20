@@ -41,7 +41,9 @@ request matching observable behaviour, with the evidence next to it.
    `.github/workflows/ci.yml` for formatting, vet, build, tag guards and `go test ./...`. Run
    `-race` on affected concurrent packages. Linux lint needs a real Linux environment.
 3. Before pushing frontend changes, run both test projects. Generate bindings at the root
-   with `wails3 task common:generate:bindings`.
+   with `wails3 task common:generate:bindings`. Match the CLI version in `.github/workflows/ci.yml`.
+   On Windows make `cat` available on the task PATH (Git for Windows `usr/bin`) and verify
+   `frontend/bindings/events/index.ts` exists before running the contract tests.
    In `frontend/` run `npm run check`, `npm test -- --maxWorkers=2` (node and DOM), then `npm run build`.
    Compare suspected environment failures with the same tests on the base. Report failures and skips.
 4. Recheck the final SHA and outgoing paths. Push only the approved target and verify its remote SHA.
