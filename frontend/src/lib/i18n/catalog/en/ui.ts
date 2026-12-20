@@ -85,6 +85,9 @@ export const ui: Record<UiKey, Message> = {
   'ui.search': 'Search',
 
   'ui.allGames': 'All games',
+  'ui.expandSidebar': 'Expand sidebar',
+  'ui.collapseSidebar': 'Collapse sidebar',
+  'ui.quickNavigation': 'Quick navigation',
   'ui.downloadsNav': 'Downloads',
   'ui.sourcesNav': 'Sources',
   'ui.friends': 'Friends',

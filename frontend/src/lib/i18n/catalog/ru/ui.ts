@@ -83,6 +83,9 @@ export const ui = {
   'ui.search': 'Поиск',
 
   'ui.allGames': 'Все игры',
+  'ui.expandSidebar': 'Развернуть боковую панель',
+  'ui.collapseSidebar': 'Свернуть боковую панель',
+  'ui.quickNavigation': 'Быстрый переход',
   'ui.downloadsNav': 'Загрузки',
   'ui.sourcesNav': 'Источники',
   'ui.friends': 'Друзья',
