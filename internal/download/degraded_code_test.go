@@ -67,3 +67,29 @@ func TestDegradedNoticeCarriesTheCodeOfItsCause(t *testing.T) {
 		})
 	}
 }
+
+func TestSuccessfulSaveClearsTheWindowNoticeOnlyOnce(t *testing.T) {
+	log := recordEmits(t)
+	m := newTestManager(t, 2)
+	m.addTestItem("a", StatusQueued)
+	m.addTestItem("b", StatusQueued)
+	m.mu.Lock()
+	dir := m.store.dir
+	m.mu.Unlock()
+	breakStore(t, m)
+	if err := m.MoveTo("b", 0); err == nil {
+		t.Fatal("expected a failed save")
+	}
+	m.mu.Lock()
+	m.store.dir = dir
+	m.mu.Unlock()
+	for _, id := range []string{"b", "a"} {
+		if err := m.MoveTo(id, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notices := log.degraded()
+	if len(notices) != 2 || !notices[0].Degraded || notices[1] != (DegradedStatus{}) {
+		t.Fatalf("want one failed save and one recovery, got %+v", notices)
+	}
+}

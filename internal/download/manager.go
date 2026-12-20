@@ -583,7 +583,10 @@ func (m *Manager) persistLocked() error {
 		emit(eventDegraded, m.degraded)
 		return fmt.Errorf("%w: persist downloads: %w", errSaveFailed, err)
 	}
-	m.degraded = DegradedStatus{}
+	if m.degraded.Degraded {
+		m.degraded = DegradedStatus{}
+		emit(eventDegraded, m.degraded)
+	}
 	return nil
 }
 
