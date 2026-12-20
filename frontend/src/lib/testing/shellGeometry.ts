@@ -11,7 +11,7 @@ import { WINDOW_FLOOR, windowFloorAt } from '../utils/windowFloor';
 type Fs = { readFileSync(path: URL, encoding: 'utf8'): string; readdirSync(path: URL, options?: { recursive: true }): string[] };
 export const fs = (globalThis as unknown as { process: { getBuiltinModule(id: 'node:fs'): Fs } }).process.getBuiltinModule('node:fs');
 export const SRC = new URL('../../', import.meta.url);
-export const read = (path: string) => fs.readFileSync(new URL(path, SRC), 'utf8');
+export const read = (path: string) => fs.readFileSync(new URL(path, SRC), 'utf8').replace(/\r\n/g, '\n');
 
 export { WINDOW_FLOOR, windowFloorAt };
 
