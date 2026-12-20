@@ -44,6 +44,8 @@ export interface BackupNotice {
 
 export function backupNotice(event: BackupEvent, title: string): BackupNotice | null {
   if (event.kind === 'manual') return null;
+  // The launch itself reports this hold. The game did not start.
+  if (event.kind === 'launch' && event.code === 'savebackup.recovery_pending') return null;
   const reason = () => saveBackupCodeText(event.code, msg('savebackup.fallback'));
   if (event.status === 'failed') {
     const key = event.kind === 'launch' ? 'saves.launchFailed' : 'saves.autoFailed';

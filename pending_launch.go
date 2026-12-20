@@ -8,6 +8,7 @@ import (
 	"typhon/internal/cloudsaves"
 	"typhon/internal/emulators"
 	"typhon/internal/library"
+	"typhon/internal/savebackup"
 	"typhon/internal/uierr"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -16,7 +17,7 @@ import (
 const eventLaunchPending = "launch:pending"
 
 // PendingLaunch is a launch the page did not start that waits for the
-// player: an emulator to pick (Platform is set) or cloud saves to settle.
+// player: an emulator to pick (Platform is set) or saves to settle.
 // Code is the full code of the launch error, such as emulators.not_configured
 // or cloud.conflict_unresolved. ProfileLaunch is a launch through
 // PlayGameProfile, where an empty ProfileID is the game's own executable and
@@ -43,6 +44,7 @@ var emulatorPromptCodes = []string{
 var savesHoldCodes = []string{
 	uierr.Code(cloudsaves.ErrConflictUnresolved),
 	uierr.Code(cloudsaves.ErrSyncing),
+	uierr.Code(savebackup.ErrRecoveryPending),
 }
 
 func emulatorPromptCode(err error) (string, bool) {
@@ -56,7 +58,7 @@ func savesHoldCode(err error) (string, bool) {
 }
 
 // noteLaunchHeld reports a launch held back for the player, by a missing
-// emulator or by the cloud saves: an expected state, not a failure of the
+// emulator or by a save check: an expected state, not a failure of the
 // launcher. False leaves err to the caller.
 func noteLaunchHeld(id string, err error) bool {
 	if code, ok := emulatorPromptCode(err); ok {
@@ -64,7 +66,7 @@ func noteLaunchHeld(id string, err error) bool {
 		return true
 	}
 	if code, ok := savesHoldCode(err); ok {
-		slog.Warn("play held back by cloud saves", "id", id, "code", code)
+		slog.Warn("play held back by saves", "id", id, "code", code)
 		return true
 	}
 	return false
@@ -76,7 +78,7 @@ type gameFinder interface {
 
 // PendingLaunchService carries launches the page did not start and the
 // player has to finish in the window: an emulator prompt or a launch the
-// cloud saves held back. An event emitted while the page is still loading
+// save checks held back. An event emitted while the page is still loading
 // finds no listener, so the launch also waits here until the page takes it, as
 // NavigationService does for routes. A newer launch replaces an older one.
 type PendingLaunchService struct {

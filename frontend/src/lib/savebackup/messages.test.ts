@@ -71,6 +71,10 @@ describe('snapshotPlayedAfter', () => {
 });
 
 describe('backupNotice', () => {
+  it('leaves a blocked launch to the launch error instead of claiming the game started', () => {
+    expect(backupNotice(event({ status: 'failed', code: 'savebackup.recovery_pending' }), 'Hades')).toBeNull();
+  });
+
   const event = (patch: Partial<BackupEvent>): BackupEvent => ({
     gameId: 'g1',
     kind: 'launch',

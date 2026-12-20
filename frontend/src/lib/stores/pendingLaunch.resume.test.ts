@@ -87,6 +87,25 @@ const entries = [
 const heldBack = (code: string, held: { profileId: string; profileLaunch: boolean }, gameId = 'g1') => ({ gameId, platform: '', code, ...held });
 
 describe.each(entries)('$name: a launch the save conflict held back outside the window', ({ held, binding, args }) => {
+  it('retries a pending rollback once, then names the game without opening a cloud dialog', async () => {
+    const code = 'savebackup.recovery_pending';
+    takePending.mockResolvedValueOnce(heldBack(code, held));
+    binding.mockRejectedValueOnce(fails(code));
+    dispose = initPendingLaunch();
+    passSignIn();
+    await flush();
+    expect(binding).not.toHaveBeenCalled();
+    loadLibrary();
+    await vi.waitFor(() => expect(binding).toHaveBeenCalledTimes(1));
+    expect(binding).toHaveBeenLastCalledWith(...args);
+    await flush();
+    expect(get(cloudConflictTarget)).toBeNull();
+    expect(toastList()).toHaveLength(1);
+    expect(toastList()[0][0]).toBe('danger');
+    expect(toastList()[0][1]).toContain('Hades');
+    expect(toastList()[0][1]).toContain('откат сохранений');
+  });
+
   it('waits for the window, makes the same launch, and launches once more after the choice', async () => {
     takePending.mockResolvedValueOnce(heldBack('cloud.conflict_unresolved', held));
     binding.mockRejectedValueOnce(fails('cloud.conflict_unresolved')).mockResolvedValueOnce(undefined);

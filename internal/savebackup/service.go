@@ -488,8 +488,8 @@ type launchResult struct {
 
 func (s *Service) launchTimedOut(gameID string) error {
 	if _, err := os.Lstat(s.journalPath(gameID)); !errors.Is(err, fs.ErrNotExist) {
-		s.emit(Event{GameID: gameID, Kind: KindLaunch, Status: StatusFailed, Code: uierr.Code(errRecoveryPending), Error: errRecoveryPending.Error()})
-		return &library.LaunchBlockedError{Err: errRecoveryPending}
+		s.emit(Event{GameID: gameID, Kind: KindLaunch, Status: StatusFailed, Code: uierr.Code(ErrRecoveryPending), Error: ErrRecoveryPending.Error()})
+		return &library.LaunchBlockedError{Err: ErrRecoveryPending}
 	}
 	s.emit(Event{GameID: gameID, Kind: KindLaunch, Status: StatusFailed, Code: uierr.Code(errLaunchTimeout), Error: errLaunchTimeout.Error()})
 	return errLaunchTimeout
@@ -549,7 +549,7 @@ func (s *Service) launchCapture(ctx context.Context, gameID string) (Snapshot, b
 	}
 	defer unlock()
 	if err := s.recoverJournal(gameID); err != nil {
-		return Snapshot{}, false, &library.LaunchBlockedError{Err: fmt.Errorf("%w: %w", errRecoveryPending, err)}
+		return Snapshot{}, false, &library.LaunchBlockedError{Err: fmt.Errorf("%w: %w", ErrRecoveryPending, err)}
 	}
 	if err := s.recoverGame(ctx, gameID); err != nil {
 		return Snapshot{}, false, err

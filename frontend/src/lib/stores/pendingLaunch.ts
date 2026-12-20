@@ -91,7 +91,7 @@ export function setWindowReady(next: boolean) {
 }
 
 // An emulator prompt is asked at once, before the window is ready, as it
-// always was; a launch held back by the cloud saves waits for the window.
+// always was; a launch held back by save checks waits for the window.
 export function initPendingLaunch() {
   if (!inWails) return () => {};
   void takePendingLaunch();

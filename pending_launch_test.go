@@ -15,6 +15,7 @@ import (
 	"typhon/internal/cloudsaves"
 	"typhon/internal/emulators"
 	"typhon/internal/library"
+	"typhon/internal/savebackup"
 	"typhon/internal/uierr"
 )
 
@@ -242,11 +243,11 @@ func TestSavesHoldCodesMatchTheFrontend(t *testing.T) {
 
 var nativeGame = library.Game{ID: "g1"}
 
-// What the library hands back for a launch the cloud check stopped:
+// What the library hands back for a launch a save check stopped:
 // LaunchBlockedError's cause, wrapped as the hook wrapped it.
 func heldBySaves(cause error) error { return fmt.Errorf("launch check: %w", cause) }
 
-func TestLaunchSurfacesHeldBackByCloudSaves(t *testing.T) {
+func TestLaunchSurfacesHeldBackBySaves(t *testing.T) {
 	surfaces := []struct {
 		name string
 		play func(player promptingPlayer, reveal func())
@@ -266,7 +267,7 @@ func TestLaunchSurfacesHeldBackByCloudSaves(t *testing.T) {
 			handleSecondLaunch([]string{"typhon.exe", "--play", "g1", "--profile", "ab12cd34"}, p, openerFunc(reveal), &NavigationService{}, func(string) {})
 		}, PendingLaunch{GameID: "g1", ProfileID: "ab12cd34", ProfileLaunch: true}},
 	}
-	for _, cause := range []error{cloudsaves.ErrConflictUnresolved, cloudsaves.ErrSyncing} {
+	for _, cause := range []error{cloudsaves.ErrConflictUnresolved, cloudsaves.ErrSyncing, savebackup.ErrRecoveryPending} {
 		code := uierr.Code(cause)
 		for _, surface := range surfaces {
 			t.Run(surface.name+"/"+code, func(t *testing.T) {
@@ -344,7 +345,7 @@ func TestANewerHeldBackLaunchReplacesTheOlder(t *testing.T) {
 }
 
 func TestLaunchHeldBackForAGameTheLibraryDoesNotKnow(t *testing.T) {
-	for _, cause := range []error{cloudsaves.ErrConflictUnresolved, cloudsaves.ErrSyncing} {
+	for _, cause := range []error{cloudsaves.ErrConflictUnresolved, cloudsaves.ErrSyncing, savebackup.ErrRecoveryPending} {
 		t.Run(uierr.Code(cause), func(t *testing.T) {
 			log := captureLog(t)
 			prompts, events := promptsFor(fakeGames{err: errors.New("game not in the library")})

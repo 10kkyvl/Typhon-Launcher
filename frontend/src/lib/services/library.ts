@@ -339,9 +339,8 @@ async function launchAfterBios(id: string, first: unknown, answered: Answered): 
   }
 }
 
-// The cloud saves held the game back. Saves still on their way are a wait,
-// not a failure. A conflict is put to the player once per launch, and the
-// same launch is made again after their choice.
+// Only a cloud conflict asks a question. A pending rollback is reported
+// through the launch error, with no second automatic retry.
 async function launchAfterSaves(
   id: string,
   first: unknown,
@@ -352,7 +351,7 @@ async function launchAfterSaves(
     toast(libraryErrorText(first, ''), 'info');
     return false;
   }
-  if (answered.has('conflict')) throw first;
+  if (errorCode(first) !== 'cloud.conflict_unresolved' || answered.has('conflict')) throw first;
   const resolved = askToResolveConflict(id);
   if (!resolved) throw first;
   if (!(await resolved)) return false;
