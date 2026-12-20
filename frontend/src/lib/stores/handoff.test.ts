@@ -80,6 +80,30 @@ describe('an ordinary start', () => {
 });
 
 describe('a successor', () => {
+  it.each(['loaded', 'stalled'])('avoids revealing fallback text while fonts settle (%s)', async (outcome) => {
+    const { service, handoff } = await load();
+    vi.mocked(service.getHandoffInfo).mockResolvedValue(ACTIVE);
+    await handoff.loadHandoff();
+    const { frame, step } = frames();
+    const fonts = { status: 'loading' };
+    vi.stubGlobal('document', { fonts });
+    vi.useFakeTimers({ toFake: ['performance'] });
+    try {
+      handoff.curtainDrawn(frame);
+      step();
+      step();
+      expect(service.handoffRendered).not.toHaveBeenCalled();
+      if (outcome === 'loaded') fonts.status = 'loaded';
+      else vi.advanceTimersByTime(500);
+      step();
+      step();
+      expect(service.handoffRendered).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('goes on with the old launcher\'s show on its clock, held, whatever its own status says', async () => {
     const { service, handoff, show, store } = await load();
     vi.mocked(service.getHandoffInfo).mockResolvedValue(ACTIVE);

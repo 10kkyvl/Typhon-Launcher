@@ -13,7 +13,7 @@ import { releaseShow, takeOverShow } from './updateShow';
  * 1. `loadHandoff` (main.ts, before the app mounts): Go says whether this launcher is a successor;
  *    if so the show is taken over on the old launcher's clock and held.
  * 2. `curtainDrawn` (UpdateShow, every frame drawn with the curtain closed): after two more animation
- *    frames, so that frame is really on screen, Go is told once.
+ *    frames and a bounded wait for the caption fonts, Go is told once.
  * 3. The show is released when both have happened: Go says the old launcher is gone and the
  *    held-back services have started (`launcher:handoff_done`), and the shell has its first data
  *    (`setShellReady`, App.svelte). Then the show plays its finish and the result is said.
@@ -88,14 +88,20 @@ export async function loadHandoff(): Promise<HandoffInfo | null> {
 export function curtainDrawn(frame: Frame = (next) => requestAnimationFrame(next)): void {
   if (!successor || reported) return;
   reported = true;
-  frame(() =>
-    frame(() => {
-      handoffRendered().catch((err: unknown) => {
-        // The window is still hidden, so there is no one to tell; Go's own time limit rolls back.
-        console.error('report the first frame of the update hand-over', err);
-      });
-    }),
-  );
+  // The fallback font can wrap the caption onto a different number of lines.
+  // Check after layout, but never let a slow font block the restart.
+  const deadline = performance.now() + 500;
+  const reveal = () => {
+    if (typeof document !== 'undefined' && document.fonts?.status === 'loading' && performance.now() < deadline) {
+      frame(reveal);
+      return;
+    }
+    handoffRendered().catch((err: unknown) => {
+      // The window is still hidden, so there is no one to tell; Go's own time limit rolls back.
+      console.error('report the first frame of the update hand-over', err);
+    });
+  };
+  frame(() => frame(reveal));
 }
 
 /**
