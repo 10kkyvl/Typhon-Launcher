@@ -1,5 +1,6 @@
 <script lang="ts">
   import { RotateCcw } from '@lucide/svelte';
+  import { flushSync } from 'svelte';
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
   import { handoffFailed, handoffUndoFailed, requestApply, requestHandoff, selfUpdateApplying, selfUpdateStatus } from '../stores/selfupdate';
@@ -20,15 +21,17 @@
   });
 
   function confirm() {
+    // Mount the cover before dismissing the dialog. Otherwise the whole page briefly
+    // becomes interactive and gets focus and layout back during the first frame.
+    flushSync(() => { void requestHandoff(); });
     open = false;
     waiting = true;
-    void requestHandoff();
   }
 
   function restartInstead() {
+    flushSync(() => { void requestApply(); });
     open = false;
     waiting = false;
-    void requestApply();
   }
 </script>
 

@@ -15,6 +15,12 @@ const moved = (frame: ShowFrame, i: number) => Math.hypot(frame.arcs[i].x, frame
 const isRest = (frame: ShowFrame) => frame.arcs.every((pose) => Object.entries(REST_POSE).every(([key, value]) => Math.abs(pose[key as keyof typeof pose] - value) < 1e-6));
 
 describe('the flight', () => {
+  it('visibly lifts the first arc in the first three frames at 60 Hz, keeping the stagger', () => {
+    const frame = run(50);
+    expect(moved(frame, 0)).toBeGreaterThan(2);
+    expect(moved(frame, 1)).toBe(0);
+  });
+
   it('starts with every arc on the logo, the page still undimmed and the funnel empty', () => {
     const frame = run(0);
     expect(frame.stage).toBe('fly');

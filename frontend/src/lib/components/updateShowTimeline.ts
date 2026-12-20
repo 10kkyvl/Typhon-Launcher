@@ -118,7 +118,7 @@ export interface ShowFrame {
 }
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
-const easeInOut = (p: number) => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2);
+const easeInOut = (p: number) => p * p * (3 - 2 * p);
 const easeOut = (p: number) => 1 - (1 - p) ** 4;
 const lerp = (from: number, to: number, p: number) => from + (to - from) * p;
 const count = LOGO_ARCS.length;

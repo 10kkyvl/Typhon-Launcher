@@ -19,6 +19,14 @@ const picture = () => document.querySelector('img.logo-mark') as HTMLImageElemen
 const arcs = () => [...document.querySelectorAll<SVGPathElement>('[data-logo-origin] [data-arc]')];
 
 describe('the sidebar logo', () => {
+  it('paints the moving arcs without compiling SVG gradient fills on the first update frame', async () => {
+    renderDom(LogoMark);
+    logoArcsAway.set([false, false, false, false, false]);
+    await tick();
+    expect(arcs()).toHaveLength(5);
+    expect(document.querySelector('[data-logo-mark] [fill^="url("]')).toBeNull();
+  });
+
   it('rests as the picture, with no vector arcs drawn, and says nothing to a screen reader', () => {
     renderDom(LogoMark);
     expect(picture().getAttribute('src')).toBe('/typhon.png');

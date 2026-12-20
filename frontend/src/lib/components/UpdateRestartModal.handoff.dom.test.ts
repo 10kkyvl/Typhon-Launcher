@@ -67,6 +67,25 @@ async function rolledBack() {
 const failureDialog = () => screen.findByRole('dialog', { name: msg('ui.handoffFailedTitle') });
 
 describe('confirming the restart', () => {
+  it('keeps the page inert from the restart confirmation through the first frame of the show', async () => {
+    selfUpdateStatus.set(READY);
+    vi.mocked(beginHandoff).mockResolvedValue(undefined);
+    const root = document.createElement('div');
+    root.id = 'app';
+    const page = root.appendChild(document.createElement('main'));
+    document.body.append(root);
+    const { user } = renderDom(UpdateBanner);
+    renderDom(UpdateShow);
+    await user.click(screen.getByRole('button', { name: msg('ui.restartAndUpdate') }));
+    const dialog = screen.getByRole('dialog', { name: msg('ui.restartLauncherTitle') });
+    expect(page.hasAttribute('inert')).toBe(true);
+    const removed = vi.spyOn(page, 'removeAttribute');
+    await user.click(within(dialog).getByRole('button', { name: msg('ui.restartAndUpdate') }));
+    expect(removed).not.toHaveBeenCalledWith('inert');
+    expect(screen.getByTestId('update-show').contains(document.activeElement)).toBe(true);
+    expect(dialog.isConnected).toBe(false);
+  });
+
   it('tries the seamless update first, with no worker restart behind it', async () => {
     vi.mocked(beginHandoff).mockResolvedValue(undefined);
     await confirmRestart();
