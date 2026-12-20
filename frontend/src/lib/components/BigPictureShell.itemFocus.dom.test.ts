@@ -9,6 +9,7 @@ import type { Settings } from '../services/settings';
 import { settings } from '../stores/settings';
 import { authState, currentUser } from '../stores/user';
 import { user } from '../testing/dom';
+import { focusHandOff } from '../utils/focusHandOff';
 import BigPictureHarness from '../testing/BigPictureHarness.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
@@ -164,6 +165,36 @@ describe('Big Picture: focus after an action takes the focused item away', () =>
     await pressA(keys, 'queue:b:up');
 
     await vi.waitFor(() => expect(focused()).toBe('queue:b:down'));
+  });
+
+  it('respects a dialog handing focus to Start after its library setup disappears', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    await openSection('downloads');
+    const dialog = document.createElement('div');
+    dialog.setAttribute('data-bp-scope', '');
+    dialog.innerHTML = '<button data-bp-focus="create">Create</button><button data-bp-focus="cancel" data-bp-default>Cancel</button><button data-bp-focus="start">Start</button>';
+    control('nav-downloads').parentElement!.append(dialog);
+    const create = control('create');
+    create.focus();
+    const handOff = focusHandOff();
+    create.remove();
+    await handOff(() => control('start'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(focused()).toBe('start');
+  });
+
+  it('returns from the on-screen keyboard to its opener even when another button is the default', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    vi.mocked(queryCatalogGames).mockResolvedValue({ items: [], total: 0, page: 1, facets: [] } as unknown as CatalogPage);
+    const keys = await openSection('catalog');
+    await vi.waitFor(() => control('catalog:search'));
+    // In download setup the equivalent opener is Type path and the default is Cancel.
+    control('catalog:search').removeAttribute('data-bp-default');
+    control('catalog:back').setAttribute('data-bp-default', '');
+    await pressA(keys, 'catalog:search');
+    await vi.waitFor(() => expect(focused()).toMatch(/^key-/));
+    await keys.keyboard('{Escape}');
+    await vi.waitFor(() => expect(focused()).toBe('catalog:search'));
   });
 
   it('Catalog: the genre chip that was pressed keeps focus across the reload', async () => {

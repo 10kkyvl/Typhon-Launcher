@@ -95,10 +95,12 @@
     if (!target) return false;
     focusControl(target); return true;
   }
-  async function focusPage(key = active.focus) {
+  async function focusPage(key = active.focus, recoveryRoot?: HTMLElement) {
     await tick();
     if (disposed || applyingUpdate) return;
     const root = scope();
+    // A dialog or the on-screen keyboard may already have handed focus on during the tick.
+    if (recoveryRoot && (root !== recoveryRoot || controls(root).includes(document.activeElement as HTMLElement))) return;
     if (key && focusKey(key, root)) return;
     const buttons = controls(activePage(root) ?? root);
     focusControl(buttons.find((node) => node.hasAttribute('data-bp-default')) ?? buttons[0] ?? controls(root)[0]);
@@ -248,7 +250,7 @@
       const next = place ? items.target(place) : null;
       if (next instanceof HTMLButtonElement && next.disabled) { lastFocused = next; lastFocusKey = next.dataset.bpFocus ?? ''; return; }
       if (next) focusControl(next);
-      else void focusPage();
+      else void focusPage(active.focus, root);
     });
     observer.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'inert'] });
     return () => {

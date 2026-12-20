@@ -78,7 +78,8 @@
   let dialogError = $state('');
   let torrent = $state<TorrentInfo | null>(null);
   let selectedFiles = $state<boolean[]>([]);
-  let destination = $state('');
+  let customDestination = $state<string>();
+  const destination = $derived(customDestination ?? $settings?.downloadsPath ?? '');
   let autoInstall = $state(false);
   let elevateAhead = $state(false);
   let platform = $state<AppInfo | null>(null);
@@ -428,7 +429,7 @@
     selectedFiles = [];
     restartNeeded = false;
     const currentSettings = $settings;
-    destination = currentSettings?.downloadsPath ?? '';
+    customDestination = undefined;
     autoInstall = currentSettings?.autoInstall ?? false;
     elevateAhead = currentSettings?.elevateAhead ?? false;
     platform = null;
@@ -498,13 +499,13 @@
       maxLength: 2048,
     });
     if (value === null) return;
-    destination = value.trim();
+    customDestination = value.trim();
   }
 
   async function browseDestination() {
     try {
       const path = await selectFolder(bp('bp.game.downloadDestinationTitle'));
-      if (path) destination = path;
+      if (path) customDestination = path;
     } catch {
       dialogError = bp('bp.game.errorFallback');
     }
