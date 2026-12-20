@@ -60,6 +60,22 @@ describe('download codes reach the update table', () => {
     expect(updateErrorText(stored, 'fallback')).toBe(msg('errUpdates.updatesSwapFailed'));
   });
 
+  it('explains the failed restore before its original cause without exposing paths', () => {
+    const stored = 'typhon:updates.put_back_failed: /tmp/private\ntyphon:download.duplicate_download: x';
+    const text = updateErrorText(new Error(stored));
+    expect(text.startsWith(msg('errUpdates.updatesPutBackFailed'))).toBe(true);
+    expect(text).toContain(msg(install['download.duplicate_download']));
+    expect(text).not.toMatch(/typhon:|private/);
+  });
+
+  it('keeps the check failure when saving its result also failed', () => {
+    const stored = 'typhon:updates.verify_failed: /tmp/private\ntyphon:updates.verify_state_unsaved: disk';
+    const text = updateErrorText(stored);
+    expect(text.startsWith(msg('errUpdates.updatesVerifyFailed'))).toBe(true);
+    expect(text).toContain(msg('errUpdates.updatesVerifyStateUnsaved'));
+    expect(text).not.toMatch(/typhon:|private/);
+  });
+
   it('leaves a code of another table to the fallback', () => {
     expect(updateErrorText('typhon:install.busy: busy', 'fallback')).toBe('fallback');
   });

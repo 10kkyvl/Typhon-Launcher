@@ -70,6 +70,9 @@ describe('a removal that went through with something left behind', () => {
   });
 
   it('says what was left by the cause when the cause has words, as before the outer code', () => {
+    expect(installErrorText(new Error('typhon:install.removed_with_leftovers: delete download d1: disk busy\ntyphon:download.cleanup_in_use: x'))).toBe(
+      msg('errInstall.downloadCleanupInUse'),
+    );
     expect(installErrorText('typhon:install.removed_with_leftovers: delete download d1: typhon:download.cleanup_in_use: x')).toBe(
       msg('errInstall.downloadCleanupInUse'),
     );

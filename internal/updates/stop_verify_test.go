@@ -457,7 +457,7 @@ func TestCancelVerifyReportsAFailedPutBackAsAnError(t *testing.T) {
 	h.awaitJob(t, "local-1")
 
 	completed := events.last(t, eventRepairCompleted)
-	if completed.Stopped || !strings.HasPrefix(completed.Error, "typhon:"+uierr.Code(errSwapFailed)+":") {
+	if completed.Stopped || !strings.HasPrefix(completed.Error, "typhon:updates.put_back_failed:") {
 		t.Fatalf("repair:completed = %+v, want the put-back error with its code", completed)
 	}
 	list, err := h.service.store.loadJournals()

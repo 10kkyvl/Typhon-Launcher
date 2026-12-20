@@ -1,5 +1,5 @@
 import { errorCode, msg } from '../i18n';
-import { errorDetail } from '../i18n/errors';
+import { errorCodes, errorDetail } from '../i18n/errors';
 import type { MessageKey } from '../i18n';
 
 export const REASONS: Record<string, MessageKey> = {
@@ -209,8 +209,10 @@ export function installErrorText(err: unknown, fallback: string = msg('errInstal
   }
   if (code === 'install.removed_with_leftovers') {
     // Go wraps the cause (internal/install/removal.go); a cause with words of its own says what was left.
-    const cause = REASONS[errorCode(errorDetail(err))];
-    if (cause) return msg(cause);
+    for (const nested of errorCodes(err).slice(1)) {
+      const cause = REASONS[nested];
+      if (cause) return msg(cause);
+    }
   }
   const key = REASONS[code];
   return key ? msg(key) : fallback;

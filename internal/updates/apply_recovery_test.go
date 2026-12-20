@@ -212,7 +212,7 @@ func (c *crashScenario) assertRolledBack(t *testing.T) {
 		}
 	}
 	u, ok := c.svc.snapshot("g1")
-	if !ok || u.State != StateFailed || u.Error != interruptedUpdateText {
+	if !ok || u.State != StateFailed || !strings.HasPrefix(u.Error, "typhon:updates.interrupted:") {
 		t.Fatalf("update state = %+v", u)
 	}
 	journals, err := c.svc.store.loadJournals()
@@ -554,7 +554,7 @@ func TestRecoverPatchJournalRestoresBackupAndMarksFailed(t *testing.T) {
 		t.Fatal("backup directory must be gone")
 	}
 	u, ok := svc.snapshot("g1")
-	if !ok || u.State != StateFailed || !strings.Contains(u.Error, "1.2") {
+	if !ok || u.State != StateFailed || !strings.Contains(u.Error, "1.2") || !strings.HasPrefix(u.Error, "typhon:updates.patch_interrupted:") {
 		t.Fatalf("update state = %+v", u)
 	}
 	journals, err := svc.store.loadJournals()
@@ -715,7 +715,7 @@ func TestRecoverInplaceJournalRestoresBackup(t *testing.T) {
 		t.Fatal(".previous must be consumed by the restore")
 	}
 	u, ok := svc.snapshot("g1")
-	if !ok || u.State != StateFailed || u.Error != interruptedUpdateText {
+	if !ok || u.State != StateFailed || !strings.HasPrefix(u.Error, "typhon:updates.interrupted:") {
 		t.Fatalf("update state = %+v", u)
 	}
 	if _, ok := svc.rollbacks["g1"]; ok {

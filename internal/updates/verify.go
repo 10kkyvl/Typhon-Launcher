@@ -305,6 +305,9 @@ func (s *Service) failVerify(ctx context.Context, gameID string, cause error) {
 		v.Repairable = false
 		v.CheckedAt = nil
 		if ctx.Err() == nil && cause != nil {
+			if uierr.Code(cause) == "" {
+				cause = uierr.Wrap("updates.verify_failed", cause)
+			}
 			v.Error = cause.Error()
 		}
 	})
@@ -641,7 +644,7 @@ func (s *Service) stopRepair(
 	taskID, previous string,
 ) {
 	if err := s.putBackRepair(game.ID, game.InstallDir, taskID, previous); err != nil {
-		err = fmt.Errorf("%w: %w", errSwapFailed, err)
+		err = fmt.Errorf("%w: %w", errPutBackFailed, err)
 		slog.Error("put a stopped repair back", "game", game.ID, "error", err)
 		s.recordRepairFailure(game.CanonicalGameID, started, err)
 		s.failRepair(game.ID, err)
@@ -848,7 +851,7 @@ func (s *Service) runManifest(ctx context.Context, game library.Game) {
 	manifest.ReleaseID = game.ReleaseID
 	manifest.Version = game.Version
 	if err := s.store.saveManifest(manifest); err != nil {
-		s.failVerify(ctx, game.ID, fmt.Errorf("сохранение манифеста: %w", err))
+		s.failVerify(ctx, game.ID, uierr.Wrap("updates.manifest_unsaved", err))
 		return
 	}
 	now := time.Now()

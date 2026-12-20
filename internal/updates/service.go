@@ -44,16 +44,17 @@ const (
 	eventRepairUpdated   = "repair:updated"
 	eventRepairCompleted = "repair:completed"
 
-	progressPeriodEvents  = 300 * time.Millisecond
-	minSuccessfulSession  = 60 * time.Second
-	previousKeepDuration  = 24 * time.Hour
-	housekeepingInterval  = 15 * time.Minute
-	stagingDirName        = ".staging"
-	previousSuffix        = ".previous"
-	replacedSuffix        = ".replaced"
-	patchBackupSuffix     = ".patch-backup"
-	interruptedUpdateText = "обновление было прервано"
+	progressPeriodEvents = 300 * time.Millisecond
+	minSuccessfulSession = 60 * time.Second
+	previousKeepDuration = 24 * time.Hour
+	housekeepingInterval = 15 * time.Minute
+	stagingDirName       = ".staging"
+	previousSuffix       = ".previous"
+	replacedSuffix       = ".replaced"
+	patchBackupSuffix    = ".patch-backup"
 )
+
+var interruptedUpdateText = uierr.New("updates.interrupted", "обновление было прервано").Error()
 
 var pollInterval = time.Second
 

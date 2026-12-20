@@ -183,8 +183,8 @@ func TestFailedUndoOfAnInPlaceUpdateKeepsItsJournal(t *testing.T) {
 	if !errors.Is(err, refusal) || !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("update = %v, want both the refusal and the failed put-back", err)
 	}
-	if code := uierr.Code(err); code != "updates.swap_failed" {
-		t.Fatalf("code = %q (%v), want updates.swap_failed", code, err)
+	if code := uierr.Code(err); code != "updates.put_back_failed" {
+		t.Fatalf("code = %q (%v), want updates.put_back_failed", code, err)
 	}
 	if got := journalsOnDisk(t, svc); len(got) != 1 {
 		t.Fatalf("journals = %+v, want the update's journal kept", got)
@@ -239,9 +239,9 @@ func TestFailedUndoOfARepairSaysTheFilesWereNotPutBack(t *testing.T) {
 	locking.opener(t)()
 
 	end := events.last(t, eventRepairCompleted)
-	if !strings.HasPrefix(end.Error, "typhon:updates.swap_failed:") || !strings.Contains(end.Error, refusal.Error()) ||
+	if !strings.HasPrefix(end.Error, "typhon:updates.put_back_failed:") || !strings.Contains(end.Error, refusal.Error()) ||
 		!strings.Contains(end.Error, "permission denied") {
-		t.Fatalf("repair:completed error = %q, want updates.swap_failed with both causes", end.Error)
+		t.Fatalf("repair:completed error = %q, want updates.put_back_failed with both causes", end.Error)
 	}
 	if got := journalsOnDisk(t, h.service); len(got) != 1 {
 		t.Fatalf("journals = %+v, want the repair's journal kept", got)
@@ -264,7 +264,7 @@ func TestUndoThatCannotClearItsJournalStillReportsTheFailureItUndid(t *testing.T
 
 	err := svc.applyTorrentReuse(context.Background(), inPlacePlan("g1"))
 
-	if !errors.Is(err, refusal) || errors.Is(err, errSwapFailed) {
+	if !errors.Is(err, refusal) || errors.Is(err, errSwapFailed) || uierr.Code(err) == "updates.put_back_failed" {
 		t.Fatalf("update = %v, want the refusal alone: the files are back", err)
 	}
 	locking.opener(t)()
@@ -319,5 +319,5 @@ func TestUnsavedEndOfAFailedUndoSaysTheFilesWereNotPutBackFirst(t *testing.T) {
 	if !strings.Contains(end.Error, refusal.Error()) || !strings.Contains(end.Error, "permission denied") {
 		t.Fatalf("repair:completed error = %q, want both causes of the failed undo", end.Error)
 	}
-	endedUnsaved(t, h, events, eventRepairCompleted, "updates.swap_failed", locking.opener(t), true)
+	endedUnsaved(t, h, events, eventRepairCompleted, "updates.put_back_failed", locking.opener(t), true)
 }

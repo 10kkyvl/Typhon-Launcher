@@ -1,4 +1,5 @@
 import { errorCode, msg, type MessageKey } from '../i18n';
+import { errorCodes } from '../i18n/errors';
 import { REASONS as INSTALL_REASONS } from '../install/installErrors';
 
 const REASONS: Record<string, MessageKey> = {
@@ -17,6 +18,12 @@ const REASONS: Record<string, MessageKey> = {
   'updates.install_failed': 'errUpdates.updatesInstallFailed',
   'updates.staging_empty': 'errUpdates.updatesStagingEmpty',
   'updates.no_launch_target': 'errUpdates.updatesNoLaunchTarget',
+  'updates.put_back_failed': 'errUpdates.updatesPutBackFailed',
+  'updates.manifest_unsaved': 'errUpdates.updatesManifestUnsaved',
+  'updates.verify_failed': 'errUpdates.updatesVerifyFailed',
+  'updates.interrupted': 'errUpdates.updatesInterrupted',
+  'updates.patch_interrupted': 'errUpdates.updatesPatchInterrupted',
+  'updates.registration_pending': 'errUpdates.updatesRegistrationPending',
   'updates.swap_failed': 'errUpdates.updatesSwapFailed',
   'updates.carry_over_failed': 'errUpdates.updatesCarryOverFailed',
   'updates.prefetch_unavailable': 'errUpdates.updatesPrefetchUnavailable',
@@ -37,6 +44,17 @@ function reasonOf(code: string): MessageKey | undefined {
 }
 
 export function updateErrorText(raw: unknown, fallback: string = msg('errUpdates.fallback')): string {
-  const key = reasonOf(errorCode(raw));
-  return key ? msg(key) : fallback;
+  const code = errorCode(raw);
+  const key = reasonOf(code);
+  if (!key) return fallback;
+
+  // Go joins a failed restore before the original failure and a failed save
+  // after it. Show only known reasons, never filesystem or tracker details.
+  const reasons = new Set([msg(key)]);
+  for (const detail of errorCodes(raw).slice(1)) {
+    if (code !== 'updates.put_back_failed' && detail !== 'updates.verify_state_unsaved') continue;
+    const cause = reasonOf(detail);
+    if (cause) reasons.add(msg(cause));
+  }
+  return [...reasons].join(' · ');
 }

@@ -259,17 +259,18 @@ func closeStateDirOnEvent(t *testing.T, h *harness, name string) <-chan func() {
 // check by the manifest, and the manifest a check builds.
 func TestOtherEndsOfACheckEndWhenTheirStateCannotBeSaved(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		setup func(t *testing.T, h *harness)
-		start func(h *harness) error
+		name      string
+		firstCode string
+		setup     func(t *testing.T, h *harness)
+		start     func(h *harness) error
 	}{
-		{"failed check", func(_ *testing.T, h *harness) {
+		{"failed check", "updates.verify_failed", func(_ *testing.T, h *harness) {
 			h.withTorrent(damagedTorrentReport())
 			h.downloads.reuseErr = errors.New("the torrent cannot be read")
 		}, func(h *harness) error { return h.service.VerifyGame("local-1") }},
-		{"check by the manifest", func(t *testing.T, h *harness) { h.seedManifest(t) },
+		{"check by the manifest", "updates.verify_state_unsaved", func(t *testing.T, h *harness) { h.seedManifest(t) },
 			func(h *harness) error { return h.service.VerifyGame("local-1") }},
-		{"manifest build", func(_ *testing.T, h *harness) { h.withTorrent(damagedTorrentReport()) },
+		{"manifest build", "updates.manifest_unsaved", func(_ *testing.T, h *harness) { h.withTorrent(damagedTorrentReport()) },
 			func(h *harness) error { return h.service.BuildManifest("local-1") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -284,7 +285,7 @@ func TestOtherEndsOfACheckEndWhenTheirStateCannotBeSaved(t *testing.T) {
 			}
 			h.awaitJob(t, "local-1")
 
-			endedUnsaved(t, h, events, eventVerifyCompleted, "updates.verify_state_unsaved", closedBy(t, opened), false)
+			endedUnsaved(t, h, events, eventVerifyCompleted, tc.firstCode, closedBy(t, opened), false)
 		})
 	}
 }

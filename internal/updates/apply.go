@@ -36,6 +36,7 @@ var (
 	errInstallFailed    = uierr.New("updates.install_failed", "не удалось установить обновление")
 	errStagingEmpty     = uierr.New("updates.staging_empty", "временная установка пуста")
 	errNoLaunchTarget   = uierr.New("updates.no_launch_target", "исполняемый файл не найден после обновления")
+	errPutBackFailed    = uierr.New("updates.put_back_failed", "не удалось вернуть прежние файлы игры")
 	errSwapFailed       = uierr.New("updates.swap_failed", "не удалось заменить файлы игры")
 	errCarryOver        = uierr.New("updates.carry_over_failed", "не удалось перенести пользовательские файлы из предыдущей версии")
 
@@ -607,7 +608,10 @@ func (s *Service) applyFullRelease(ctx context.Context, plan UpdatePlan) error {
 	}
 	if err := s.swapDirectories(plan.GameID, game.InstallDir, staging, previous, plan.TargetVersion); err != nil {
 		slog.Error("swap install directory", "game", plan.GameID, "error", err)
-		return errSwapFailed
+		if errors.Is(err, errPutBackFailed) {
+			return err
+		}
+		return fmt.Errorf("%w: %w", errSwapFailed, err)
 	}
 
 	executable, err := resolveExecutable(ctx, game.InstallDir, relativeExecutable(game.InstallDir, game.Executable), item.Executable, staging)
@@ -772,7 +776,7 @@ func (s *Service) releaseBackupSlot(gameID, path string) error {
 // undoSwapAndClear rolls a swap or in-place write back to previous and only
 // then clears the journal, so a crash between the two still leaves the
 // journal for ServiceStartup to finish. A restore that fails is returned as
-// errSwapFailed with its cause; the caller joins it to the failure it was
+// errPutBackFailed with its cause; the caller joins it to the failure it was
 // undoing (undone). A clear that fails after a good restore is only logged:
 // the files are back, and the next start clears the journal it finds with the
 // copy already gone.
@@ -788,7 +792,7 @@ func (s *Service) undoSwapAndClear(gameID, installDir, previous string) error {
 	s.mu.Unlock()
 	if _, err := restoreSwapFiles(journal); err != nil {
 		slog.Error("restore previous version", "game", gameID, "error", err)
-		return fmt.Errorf("%w: put the previous files back: %w", errSwapFailed, err)
+		return fmt.Errorf("%w: %w", errPutBackFailed, err)
 	}
 
 	if err := s.clearJournal(gameID); err != nil {
@@ -1219,7 +1223,7 @@ func (s *Service) swapDirectories(gameID, current, staging, previous, version st
 	}
 	undo := func(cause error) error {
 		if _, err := restoreSwapFiles(j); err != nil {
-			return errors.Join(cause, err)
+			return undone(fmt.Errorf("%w: %w", errSwapFailed, cause), fmt.Errorf("%w: %w", errPutBackFailed, err))
 		}
 		if err := s.clearJournal(gameID); err != nil {
 			return errors.Join(cause, err)
@@ -1312,7 +1316,7 @@ func restoreDirectories(current, previous string) error {
 	return nil
 }
 
-const journalMissingRenameText = "Обновление прервано: файлы новой версии на месте, повторите обновление, чтобы зарегистрировать её"
+var journalMissingRenameText = uierr.New("updates.registration_pending", "файлы новой версии на месте, повторите обновление, чтобы зарегистрировать её").Error()
 
 // recoverJournals finishes or rolls back every multi-rename operation left in
 // flight by a crash. It runs once from ServiceStartup, before any new job
@@ -1377,7 +1381,7 @@ func (s *Service) recoverPatchJournal(ctx context.Context, j SwapJournal) {
 		s.failJournalRecovery(j, err)
 		return
 	}
-	msg := fmt.Sprintf("Обновление прервано на патче до %s; предыдущая версия восстановлена", j.Version)
+	msg := uierr.New("updates.patch_interrupted", j.Version).Error()
 	s.updateFieldsBestEffort(j.GameID, func(u *Update) {
 		u.State = StateFailed
 		u.Error = msg
