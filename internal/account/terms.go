@@ -86,7 +86,7 @@ func (s *Service) syncTermsOf(token string, user CurrentUser) {
 func (s *Service) startTermsSync(token, userID string, known *TermsAcceptance, haveKnown bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ctx == nil || s.ctx.Err() != nil {
+	if s.ctx == nil || s.ctx.Err() != nil || s.syncToken != token || s.syncUserID != userID {
 		return
 	}
 	if current := s.termsRun; current != nil {

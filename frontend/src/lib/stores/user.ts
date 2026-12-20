@@ -38,6 +38,26 @@ export const isOffline = derived(authState, (state) => state === 'offline');
 const retryingBootstrap = writable(false);
 export const bootSplash = derived([authState, retryingBootstrap], ([state, retrying]) => state === 'bootstrapping' && !retrying);
 
+// Profile edits keep the session. Signing out and back in can bring the
+// very same user id, but no answer from the old session belongs to it.
+let session = 0;
+let owner: string | undefined;
+
+function changeSession() {
+  session++;
+  savingProfile.set(false);
+  pickingAvatar.set(false);
+  uploadingAvatar.set(false);
+  removingAvatar.set(false);
+}
+
+currentUser.subscribe((user) => {
+  if (owner !== user?.id) {
+    owner = user?.id;
+    changeSession();
+  }
+});
+
 let bootstrapping: Promise<void> | null = null;
 
 export function initAuth(): Promise<void> {
@@ -60,8 +80,10 @@ export function retryBootstrap(): Promise<void> {
 }
 
 async function runBootstrap(): Promise<void> {
+  const started = session;
   try {
     const state = await bootstrapSession();
+    if (session !== started) return;
     if (state.status === 'authenticated') {
       currentUser.set(state.user);
       authReason.set('');
@@ -82,6 +104,7 @@ async function runBootstrap(): Promise<void> {
     }
     authState.set('unauthenticated');
   } catch (err) {
+    if (session !== started) return;
     currentUser.set(null);
     authReason.set(err instanceof AccountError ? err.code : 'server_error');
     authState.set('unavailable');
@@ -151,51 +174,47 @@ authState.subscribe((state) => {
 });
 
 export async function enterAsGuest(): Promise<void> {
+  const started = session;
   await continueAsGuest();
+  if (session !== started) return;
+  if (!owner) changeSession();
   currentUser.set(null);
   authReason.set('');
   resetHistory();
   authState.set('guest');
 }
 
-export async function leaveGuest(view: AuthView = 'login'): Promise<void> {
+async function endSession(view: AuthView): Promise<void> {
+  const started = session;
   try {
     await logout();
   } finally {
-    currentUser.set(null);
-    authReason.set('');
-    authView.set(view);
-    resetHistory();
-    authState.set('unauthenticated');
+    if (session === started) leaveSession(view);
   }
+}
+
+export function leaveGuest(view: AuthView = 'login'): Promise<void> {
+  return endSession(view);
+}
+
+function acceptSession(user: CurrentUser) {
+  if (user.id === owner) changeSession();
+  currentUser.set(user);
+  authReason.set('');
+  resetHistory();
+  authState.set('authenticated');
 }
 
 export async function signUp(input: RegisterInput): Promise<void> {
-  const user = await register(input);
-  currentUser.set(user);
-  authReason.set('');
-  resetHistory();
-  authState.set('authenticated');
+  acceptSession(await register(input));
 }
 
 export async function signIn(input: LoginInput): Promise<void> {
-  const user = await login(input);
-  currentUser.set(user);
-  authReason.set('');
-  resetHistory();
-  authState.set('authenticated');
+  acceptSession(await login(input));
 }
 
-export async function signOut(): Promise<void> {
-  try {
-    await logout();
-  } finally {
-    currentUser.set(null);
-    authReason.set('');
-    authView.set('login');
-    resetHistory();
-    authState.set('unauthenticated');
-  }
+export function signOut(): Promise<void> {
+  return endSession('login');
 }
 
 const ACCOUNT_INTACT_CODES = new Set([
@@ -227,36 +246,33 @@ async function accountAfter(err: unknown): Promise<'intact' | 'deleted' | 'unkno
   }
 }
 
-function leaveSession() {
+function leaveSession(view: AuthView = 'login') {
+  if (!owner) changeSession();
   currentUser.set(null);
   authReason.set('');
-  authView.set('login');
+  authView.set(view);
   resetHistory();
   authState.set('unauthenticated');
 }
 
 export async function deleteAccount(password: string): Promise<void> {
+  const started = session;
   try {
     await requestAccountDeletion(password);
   } catch (err) {
+    if (session !== started) throw err;
     const account = await accountAfter(err);
-    if (account === 'intact') throw err;
+    if (session !== started || account === 'intact') throw err;
     leaveSession();
     // The account is gone and only this computer's cleanup failed: for the player the deletion landed.
     if (account === 'deleted') return;
     throw err;
   }
-  leaveSession();
+  if (session === started) leaveSession();
 }
 
 function onUnauthenticated(err: unknown) {
-  if (err instanceof AccountError && err.code === 'unauthenticated') {
-    currentUser.set(null);
-    authReason.set('');
-    authView.set('login');
-    resetHistory();
-    authState.set('unauthenticated');
-  }
+  if (err instanceof AccountError && err.code === 'unauthenticated') leaveSession();
 }
 
 /** Runs the signed-out path for a call that found the session gone. */
@@ -268,60 +284,64 @@ export function handleSessionLost() {
 // after a sign-out or under another account is refused as a lost session, and only the sender's own
 // failure may sign the session out.
 async function writeUser(send: () => Promise<CurrentUser>): Promise<void> {
-  const owner = get(currentUser)?.id;
+  const started = session;
   try {
     const updated = await send();
-    if (get(currentUser)?.id !== owner) throw new AccountError('unauthenticated');
+    if (session !== started) throw new AccountError('unauthenticated');
     currentUser.set(updated);
   } catch (err) {
-    if (get(currentUser)?.id === owner) onUnauthenticated(err);
+    if (session === started) onUnauthenticated(err);
     throw err;
   }
 }
 
 export async function saveProfile(patch: ProfilePatch): Promise<boolean> {
   if (get(savingProfile)) return false;
+  const started = session;
   savingProfile.set(true);
   try {
     await writeUser(() => updateProfile(patch));
     return true;
   } finally {
-    savingProfile.set(false);
+    if (session === started) savingProfile.set(false);
   }
 }
 
 export async function chooseAvatar(): Promise<string> {
   if (get(pickingAvatar)) return '';
+  const started = session;
   pickingAvatar.set(true);
   try {
     const image = await pickAvatar();
-    if (!image.data || !image.mime) return '';
+    if (session !== started || !image.data || !image.mime) return '';
     return `data:${image.mime};base64,${image.data}`;
   } catch (err) {
-    onUnauthenticated(err);
+    if (session === started) onUnauthenticated(err);
     throw err;
   } finally {
-    pickingAvatar.set(false);
+    if (session === started) pickingAvatar.set(false);
   }
 }
 
 export async function saveAvatar(encoded: string, crop: CropRect): Promise<void> {
   if (!encoded) throw new AccountError('invalid_avatar');
   if (get(uploadingAvatar)) return;
+  const started = session;
   uploadingAvatar.set(true);
   try {
     await writeUser(() => uploadAvatar(encoded, crop));
   } finally {
-    uploadingAvatar.set(false);
+    if (session === started) uploadingAvatar.set(false);
   }
 }
 
 export async function deleteAvatar(): Promise<void> {
   if (get(removingAvatar)) return;
+  const started = session;
   removingAvatar.set(true);
   try {
     await writeUser(() => removeAvatar());
   } finally {
-    removingAvatar.set(false);
+    if (session === started) removingAvatar.set(false);
   }
 }

@@ -364,6 +364,20 @@ describe('deleteAccount', () => {
     return mods;
   }
 
+  it('keeps the replacement session when deletion finishes after a new login', async () => {
+    const { accountMock, userStore } = await signedIn();
+    let finish!: () => void;
+    vi.mocked(accountMock.deleteAccount).mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+    const pending = userStore.deleteAccount('password');
+    const next = makeUser({ id: 'u2', username: 'new' });
+    vi.mocked(accountMock.login).mockResolvedValue(next);
+    await userStore.signIn({ emailOrUsername: 'new', password: 'password' });
+    finish();
+    await pending;
+    expect(get(userStore.currentUser)).toEqual(next);
+    expect(get(userStore.authState)).toBe('authenticated');
+  });
+
   it('signs the user out locally after the account is deleted', async () => {
     const { accountMock, userStore } = await signedIn();
     vi.mocked(accountMock.deleteAccount).mockResolvedValue(undefined);
@@ -737,6 +751,46 @@ describe('offline mode and reconnect', () => {
 
 
 describe('profile customization session ownership', () => {
+  it('keeps a new profile save busy until its own reply arrives', async () => {
+    const { accountMock, userStore } = await loadModules();
+    userStore.currentUser.set(makeUser());
+    type User = ReturnType<typeof makeUser>;
+    let old!: (user: User) => void;
+    let fresh!: (user: User) => void;
+    vi.mocked(accountMock.updateProfile)
+      .mockReturnValueOnce(new Promise((resolve) => { old = resolve; }))
+      .mockReturnValueOnce(new Promise((resolve) => { fresh = resolve; }));
+    const previous = userStore.saveProfile({ bio: 'old reply' });
+    const next = makeUser({ id: 'u2', username: 'next' });
+    userStore.currentUser.set(next);
+    const current = userStore.saveProfile({ bio: 'new reply' });
+    old(makeUser());
+    await expect(previous).rejects.toMatchObject({ code: 'unauthenticated' });
+    expect(get(userStore.savingProfile)).toBe(true);
+    fresh({ ...next, bio: 'new reply' });
+    expect(await current).toBe(true);
+    expect(get(userStore.savingProfile)).toBe(false);
+    expect(get(userStore.currentUser)?.bio).toBe('new reply');
+  });
+
+  it('ignores a saved profile from an earlier login of the same account', async () => {
+    const { accountMock, userStore } = await loadModules();
+    const user = makeUser();
+    userStore.currentUser.set(user);
+    userStore.authState.set('authenticated');
+    let finish!: (user: ReturnType<typeof makeUser>) => void;
+    vi.mocked(accountMock.updateProfile).mockReset().mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const pending = userStore.saveProfile({ bio: 'old reply' });
+    vi.mocked(accountMock.logout).mockResolvedValueOnce(undefined);
+    await userStore.signOut();
+    vi.mocked(accountMock.login).mockResolvedValue(user);
+    await userStore.signIn({ emailOrUsername: user.username, password: 'password' });
+    finish({ ...user, bio: 'old reply' });
+    await expect(pending).rejects.toMatchObject({ code: 'unauthenticated' });
+    expect(get(userStore.currentUser)).toEqual(user);
+    expect(get(userStore.authState)).toBe('authenticated');
+  });
+
   it('does not restore the previous account when saving finishes after an account switch', async () => {
     const { accountMock, userStore } = await loadModules();
     const first = makeUser();
@@ -799,6 +853,18 @@ describe('avatar session ownership', () => {
         expect(get(userStore[flag])).toBe(false);
       });
     }
+
+    it(`ignores a late ${which} refusal after signing in again to the same user`, async () => {
+      const { accountMock, userStore, answer, pending } = await inFlight(which);
+      change(userStore, 'a sign-out');
+      const replacement = makeUser();
+      userStore.currentUser.set(replacement);
+      userStore.authState.set('authenticated');
+      answer.reject(new accountMock.AccountError('unauthenticated'));
+      await expect(pending).rejects.toMatchObject({ code: 'unauthenticated' });
+      expect(get(userStore.authState)).toBe('authenticated');
+      expect(get(userStore.currentUser)).toEqual(replacement);
+    });
 
     it(`the old session's failed ${which} does not sign the new account out`, async () => {
       const { accountMock, userStore, answer, pending } = await inFlight(which);

@@ -83,10 +83,53 @@ func (s *Service) setProfile(epoch uint64, next cachedProfile) error {
 	return nil
 }
 
+// Capture the generation with the credential before a request leaves.
+// Only local credential changes and cache writes share profileMu. A slow
+// logout, deletion or avatar request must never hold up another sign-in.
+func (s *Service) sessionSnapshot() (Credential, uint64, error) {
+	s.profileMu.Lock()
+	defer s.profileMu.Unlock()
+	cred, err := s.store.Load()
+	return cred, s.profileEpoch, err
+}
+
+func (s *Service) profileClient() (*Client, uint64) {
+	cred, epoch, err := s.sessionSnapshot()
+	c := *s.client
+	c.token = func() (string, error) { return cred.Token, err }
+	return &c, epoch
+}
+
+func (s *Service) saveSession(session Session) (uint64, error) {
+	s.profileMu.Lock()
+	defer s.profileMu.Unlock()
+	if err := s.store.Save(Credential{Token: session.Token, Username: session.User.Username}); err != nil {
+		return 0, err
+	}
+	s.mu.Lock()
+	s.profileEpoch++
+	changed := s.profile.User.ID != "" && s.profile.User.ID != session.User.ID
+	if changed {
+		s.profile = cachedProfile{}
+	}
+	s.syncToken, s.syncUserID = "", ""
+	s.mu.Unlock()
+	s.bindSyncIdentity(session.Token, session.User.ID)
+	if changed {
+		if err := removeProfileFile(s.profilePath); err != nil {
+			slog.Warn("discard the previous profile on account change", "error", err)
+		}
+	}
+	return s.profileEpoch, nil
+}
+
 func (s *Service) forgetProfile() error {
 	s.profileMu.Lock()
 	defer s.profileMu.Unlock()
+	return s.forgetProfileLocked()
+}
 
+func (s *Service) forgetProfileLocked() error {
 	s.mu.Lock()
 	s.profile = cachedProfile{}
 	s.profileEpoch++
@@ -97,9 +140,12 @@ func (s *Service) forgetProfile() error {
 	return removeProfileFile(path)
 }
 
-func (s *Service) rememberProfile(ctx context.Context, user CurrentUser) error {
+func (s *Service) rememberProfile(ctx context.Context, user CurrentUser, epoch uint64) error {
 	s.mu.Lock()
-	epoch := s.profileEpoch
+	if s.profileEpoch != epoch {
+		s.mu.Unlock()
+		return nil
+	}
 	previous := s.profile
 	s.mu.Unlock()
 
@@ -139,6 +185,10 @@ func (s *Service) SyncAccountID(token string) string {
 //
 //wails:ignore
 func (s *Service) DurableAccountID(token string) string {
+	// A sign-in replaces the credential before publishing its profile.
+	// Never pair the new token with the previous account's offline cache.
+	s.profileMu.Lock()
+	defer s.profileMu.Unlock()
 	if id := s.SyncAccountID(token); id != "" {
 		return id
 	}

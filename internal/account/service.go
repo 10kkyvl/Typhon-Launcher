@@ -126,6 +126,8 @@ func (s *Service) SessionToken() (string, error) {
 //
 //wails:ignore
 func (s *Service) BetaToken() (string, bool, error) {
+	s.profileMu.Lock()
+	defer s.profileMu.Unlock()
 	if !s.currentProfile().User.Tester {
 		return "", false, nil
 	}
@@ -169,7 +171,7 @@ func (s *Service) requestContext() (context.Context, context.CancelFunc, error) 
 }
 
 func (s *Service) Bootstrap() (State, error) {
-	cred, err := s.store.Load()
+	cred, epoch, err := s.sessionSnapshot()
 	if errors.Is(err, ErrNoCredential) {
 		return s.signedOutState(), nil
 	}
@@ -191,7 +193,7 @@ func (s *Service) Bootstrap() (State, error) {
 	user, err := client.Me(ctx)
 	if err == nil {
 		s.bindSyncIdentity(cred.Token, user.ID)
-		if rememberErr := s.rememberProfile(ctx, user); rememberErr != nil {
+		if rememberErr := s.rememberProfile(ctx, user, epoch); rememberErr != nil {
 			return State{}, rememberErr
 		}
 		s.syncTermsOf(cred.Token, user)
@@ -204,10 +206,15 @@ func (s *Service) Bootstrap() (State, error) {
 	}
 
 	if apiErr.Code == CodeUnauthenticated {
+		s.profileMu.Lock()
+		defer s.profileMu.Unlock()
+		if epoch != s.profileEpoch {
+			return s.signedOutState(), nil
+		}
 		if delErr := s.store.Delete(); delErr != nil {
 			return State{}, fmt.Errorf("discard rejected credential: %w", delErr)
 		}
-		if delErr := s.forgetProfile(); delErr != nil {
+		if delErr := s.forgetProfileLocked(); delErr != nil {
 			return State{}, fmt.Errorf("discard cached profile: %w", delErr)
 		}
 		return s.signedOutState(), nil
@@ -334,10 +341,9 @@ func (s *Service) Login(input LoginInput) (CurrentUser, error) {
 }
 
 func (s *Service) adopt(ctx context.Context, session Session) (CurrentUser, error) {
-	saveErr := s.store.Save(Credential{Token: session.Token, Username: session.User.Username})
+	epoch, saveErr := s.saveSession(session)
 	if saveErr == nil {
-		s.bindSyncIdentity(session.Token, session.User.ID)
-		if err := s.rememberProfile(ctx, session.User); err != nil {
+		if err := s.rememberProfile(ctx, session.User, epoch); err != nil {
 			// The credential is already stored, so the session is real: a cache failure only
 			// costs offline mode on the next launch and must not read as a failed sign-in.
 			slog.Warn("cache profile after sign-in", "error", err)
@@ -365,11 +371,10 @@ func (s *Service) revoke(token string) error {
 }
 
 func (s *Service) Logout() error {
+	cred, epoch, err := s.sessionSnapshot()
 	if err := s.setGuest(false); err != nil {
 		return err
 	}
-
-	cred, err := s.store.Load()
 	if err != nil && !errors.Is(err, ErrNoCredential) {
 		return fmt.Errorf("load stored credential: %w", err)
 	}
@@ -383,12 +388,17 @@ func (s *Service) Logout() error {
 		}
 	}
 
+	s.profileMu.Lock()
+	defer s.profileMu.Unlock()
+	if epoch != s.profileEpoch {
+		return revokeErr
+	}
 	deleteErr := s.store.Delete()
 	if deleteErr != nil {
 		deleteErr = fmt.Errorf("delete stored credential: %w", deleteErr)
 	}
 
-	forgetErr := s.forgetProfile()
+	forgetErr := s.forgetProfileLocked()
 	if forgetErr != nil {
 		forgetErr = fmt.Errorf("delete cached profile: %w", forgetErr)
 	}
@@ -400,7 +410,7 @@ func (s *Service) DeleteAccount(password string) error {
 	if password == "" {
 		return &Error{Code: CodeBadRequest, Field: "password"}
 	}
-	cred, err := s.store.Load()
+	cred, epoch, err := s.sessionSnapshot()
 	if errors.Is(err, ErrNoCredential) || (err == nil && cred.Token == "") {
 		return &Error{Code: CodeUnauthenticated, Status: http.StatusUnauthorized}
 	}
@@ -420,13 +430,18 @@ func (s *Service) DeleteAccount(password string) error {
 		return err
 	}
 
+	s.profileMu.Lock()
+	defer s.profileMu.Unlock()
+	if epoch != s.profileEpoch {
+		return nil
+	}
 	// The account is gone on the server: every step below runs even if an earlier one fails.
 	guestErr := s.setGuest(false)
 	deleteErr := s.store.Delete()
 	if deleteErr != nil {
 		deleteErr = fmt.Errorf("delete stored credential: %w", deleteErr)
 	}
-	forgetErr := s.forgetProfile()
+	forgetErr := s.forgetProfileLocked()
 	if forgetErr != nil {
 		forgetErr = fmt.Errorf("delete cached profile: %w", forgetErr)
 	}
@@ -460,11 +475,12 @@ func (s *Service) UpdateProfile(patch Patch) (CurrentUser, error) {
 		return CurrentUser{}, err
 	}
 	defer cancel()
-	user, err := s.client.UpdateProfile(ctx, patch)
+	client, epoch := s.profileClient()
+	user, err := client.UpdateProfile(ctx, patch)
 	if err != nil {
 		return CurrentUser{}, err
 	}
-	if err := s.rememberProfile(ctx, user); err != nil {
+	if err := s.rememberProfile(ctx, user, epoch); err != nil {
 		return CurrentUser{}, err
 	}
 	return user, nil
@@ -500,11 +516,12 @@ func (s *Service) UploadAvatar(encoded string, crop AvatarCrop) (CurrentUser, er
 		return CurrentUser{}, err
 	}
 	defer cancel()
-	user, err := s.client.UploadAvatar(ctx, data, crop)
+	client, epoch := s.profileClient()
+	user, err := client.UploadAvatar(ctx, data, crop)
 	if err != nil {
 		return CurrentUser{}, err
 	}
-	if err := s.rememberProfile(ctx, user); err != nil {
+	if err := s.rememberProfile(ctx, user, epoch); err != nil {
 		return CurrentUser{}, err
 	}
 	return user, nil
@@ -547,11 +564,12 @@ func (s *Service) RemoveAvatar() (CurrentUser, error) {
 		return CurrentUser{}, err
 	}
 	defer cancel()
-	user, err := s.client.RemoveAvatar(ctx)
+	client, epoch := s.profileClient()
+	user, err := client.RemoveAvatar(ctx)
 	if err != nil {
 		return CurrentUser{}, err
 	}
-	if err := s.rememberProfile(ctx, user); err != nil {
+	if err := s.rememberProfile(ctx, user, epoch); err != nil {
 		return CurrentUser{}, err
 	}
 	return user, nil
