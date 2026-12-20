@@ -103,7 +103,9 @@ func TestRepointRefusedTellsTheManagersOwnRefusals(t *testing.T) {
 			root := t.TempDir()
 			writeTree(t, filepath.Join(root, "old"), files)
 			writeTree(t, filepath.Join(root, "new"), map[string]string{"GameA/file.bin": "DATA"})
-			return mustManagerAt(t, t.TempDir()).Repoint(t.Context(), filepath.Join(root, "old"), filepath.Join(root, "new"))
+			m := mustManagerAt(t, t.TempDir())
+			defer m.wg.Wait() // A failed move restores the engines and writes the list in the background.
+			return m.Repoint(t.Context(), filepath.Join(root, "old"), filepath.Join(root, "new"))
 		}, false},
 	}
 	for _, c := range cases {
