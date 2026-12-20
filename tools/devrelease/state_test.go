@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"typhon/internal/selfupdate"
+	"typhon/internal/storage"
 )
 
 func TestParseFlagsAcceptsAStateDir(t *testing.T) {
@@ -121,8 +123,12 @@ func waitForEnvFile(t *testing.T, path string, done <-chan error) []byte {
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		data, err := os.ReadFile(path)
+		file, err := storage.OpenRead(path)
 		if err == nil {
+			data, readErr := io.ReadAll(file)
+			if err := errors.Join(readErr, file.Close()); err != nil {
+				t.Fatalf("read %s: %v", path, err)
+			}
 			return data
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
