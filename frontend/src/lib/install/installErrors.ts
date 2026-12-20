@@ -21,6 +21,7 @@ export const REASONS: Record<string, MessageKey> = {
   'install.dest_not_empty': 'errInstall.installDestNotEmpty',
   'install.dest_not_folder': 'errInstall.installDestNotFolder',
   'install.dest_unreadable': 'errInstall.installDestUnreadable',
+  'install.drive_missing': 'errInstall.installDriveMissing',
   'install.no_free_folder': 'errInstall.installNoFreeFolder',
   'install.broker_outside_pin': 'errInstall.installBrokerOutsidePin',
   'install.elevation_declined': 'errInstall.installElevationDeclined',

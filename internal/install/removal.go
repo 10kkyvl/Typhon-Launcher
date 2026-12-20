@@ -50,6 +50,7 @@ var (
 	// Part of the files is gone and the rest could not be deleted: the card
 	// stays, and removing the game again or removing only its card settles it.
 	errRemovedPartially = uierr.New("install.removed_partially", "the game was removed only in part, a file in its folder could not be deleted")
+	errDriveMissing     = uierr.New("install.drive_missing", "the place the game folder lies in cannot be reached, its drive is not connected")
 	// The uninstaller runs for every removal of its game, "remove from the
 	// library" included, so this refusal cannot advise that.
 	errFolderSharedUninstaller = uierr.New("install.folder_shared_uninstaller", "в папке игры лежит другая игра библиотеки, а деинсталлятор этой игры может удалить всю папку: сначала уберите другую игру из библиотеки")
@@ -104,6 +105,11 @@ func (s *Service) InspectRemoval(gameID string) (RemovalInfo, error) {
 	missing, err := dirMissing(plan.game.InstallDir)
 	if err != nil {
 		return RemovalInfo{}, err
+	}
+	if missing && unreachable(plan.game.InstallDir) != nil {
+		// Offering to drop only the card would leave the files on the drive
+		// without a word; the removal with files says why it cannot run.
+		missing = false
 	}
 	info := RemovalInfo{
 		GameID:           plan.game.ID,
@@ -167,6 +173,9 @@ func (s *Service) RemoveGame(gameID string, opts RemoveOptions) error {
 	}
 	if deleteFiles {
 		if err := removableDir(game.InstallDir); err != nil {
+			return err
+		}
+		if err := unreachable(game.InstallDir); err != nil {
 			return err
 		}
 		if err := s.removals.ready(); err != nil {
@@ -503,11 +512,17 @@ func (s *Service) deleteStaged(entry removalEntry) (string, error) {
 // folder that is gone and removing the game again starts over. When the rest
 // cannot go back, the journal keeps it and the next start finishes the files
 // and the card both. Either way the files are no longer whole, which is what
-// the player is told.
+// the player is told. RemoveGame saw the folder or its location in place
+// before it got here, so a folder missing now went in this removal: an
+// uninstaller may take the emptied folder around it along, and only a volume
+// that is gone (the drive unplugged meanwhile) keeps the card.
 func (s *Service) deleteGameFolder(entry removalEntry) (string, error) {
 	staged, err := s.stageForRemoval(entry)
-	if err != nil || staged == "" {
+	if err != nil {
 		return "", err
+	}
+	if staged == "" {
+		return "", volumePresent(entry.InstallDir)
 	}
 	removeErr := os.RemoveAll(staged)
 	if removeErr == nil {
@@ -752,6 +767,40 @@ func (s *Service) finishRemoval(entry removalEntry) error {
 		return s.library.MarkUninstalled(entry.GameID)
 	}
 	return s.library.RemoveGame(entry.GameID)
+}
+
+// unreachable refuses a missing dir whose location is missing too: on a drive
+// that is unplugged, or a library folder that cannot be reached, the files may
+// still be there, so the folder does not read as deleted. It is the test the
+// startup sweep applies to a pending removal, on the same parent folder.
+func unreachable(dir string) error {
+	if strings.TrimSpace(dir) == "" {
+		return nil
+	}
+	missing, err := dirMissing(dir)
+	if err != nil || !missing {
+		return err
+	}
+	if err := locationPresent(dir); err != nil {
+		return fmt.Errorf("%w: %w", errDriveMissing, err)
+	}
+	return nil
+}
+
+// volumePresent refuses a dir whose volume cannot be reached: the drive root or
+// the UNC share of a Windows path. A path without a volume name (macOS, Linux)
+// lies under "/", which is always there; the only caller has seen the dir's
+// location in place in the same removal.
+func volumePresent(dir string) error {
+	volume := filepath.VolumeName(filepath.Clean(dir))
+	if volume == "" {
+		return nil
+	}
+	root := volume + string(filepath.Separator)
+	if _, err := os.Stat(root); err != nil {
+		return fmt.Errorf("%w: stat %s: %w", errDriveMissing, root, err)
+	}
+	return nil
 }
 
 func dirMissing(path string) (bool, error) {
