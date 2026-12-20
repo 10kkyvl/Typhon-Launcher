@@ -2,11 +2,16 @@ package updates
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"typhon/internal/handoffgate"
+	"typhon/internal/library"
+	"typhon/internal/uierr"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -95,4 +100,100 @@ func TestUnstartedUpdatesShutdownKeepsTheList(t *testing.T) {
 		t.Fatalf("ServiceShutdown: %v", err)
 	}
 	assertUpdatesUntouched(t, path, orig)
+}
+
+type heldRollbackLibrary struct {
+	*library.Service
+	pause *gate
+	fail  bool
+}
+
+func (l *heldRollbackLibrary) ApplyInstalledUpdate(ctx context.Context, u library.InstalledUpdate) (library.Game, error) {
+	l.pause.pass()
+	if l.fail {
+		return library.Game{}, errors.New("cannot save the restored version")
+	}
+	return l.Service.ApplyInstalledUpdate(ctx, u)
+}
+
+func TestSuccessorChecksRecoveryBeforeChoosingALaunchProfile(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(map[bool]string{false: "recovered", true: "pending"}[fail], func(t *testing.T) {
+			root := t.TempDir()
+			l, err := library.NewServiceAt(filepath.Join(root, "library.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := l.ServiceShutdown(); err != nil {
+					t.Error(err)
+				}
+			})
+			add := func(name string) library.Game {
+				dir := filepath.Join(root, name)
+				mkTree(t, dir, "new")
+				game, err := l.RegisterInstalled(t.Context(), library.InstalledGame{Title: name, InstallDir: dir, Executable: filepath.Join(dir, "marker.txt"), Version: "2"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return game
+			}
+			game, other := add("Game"), add("Other")
+			backup := game.InstallDir + previousSuffix
+			mkTree(t, backup, "old")
+			s, err := newServiceAt(t.TempDir(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pause := newGate()
+			pause.arm()
+			s.library = &heldRollbackLibrary{Service: l, pause: pause, fail: fail}
+			entry := &Rollback{GameID: game.ID, Path: backup, InstallDir: game.InstallDir, Executable: game.Executable, Version: "1"}
+			j := SwapJournal{GameID: game.ID, Kind: JournalRollback, InstallDir: game.InstallDir, Staging: backup, Previous: game.InstallDir + replacedSuffix, Rollback: entry}
+			if err := s.store.saveJournals([]SwapJournal{j}); err != nil {
+				t.Fatal(err)
+			}
+
+			handoffgate.Arm()
+			resume := sync.OnceFunc(func() { close(pause.release) })
+			t.Cleanup(func() {
+				resume()
+				handoffgate.Open()
+				if err := s.ServiceShutdown(); err != nil {
+					t.Error(err)
+				}
+			})
+			if err := s.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			// An absent profile is a safe stop just beyond the recovery check.
+			check := func(id, want string) {
+				t.Helper()
+				if err := l.PlayGameProfile(id, "absent"); uierr.Code(err) != want {
+					t.Errorf("launch %s: %v, want %s", id, err, want)
+				}
+			}
+			check(game.ID, "library.updating")
+			handoffgate.Open()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			select {
+			case <-pause.entered:
+			case <-ctx.Done():
+				t.Fatal("recovery did not reach the library")
+			}
+			check(game.ID, "library.updating")
+			check(other.ID, "library.profile_not_found")
+			resume()
+			if err := handoffgate.Settled(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if fail {
+				check(game.ID, "library.updating")
+			} else {
+				check(game.ID, "library.profile_not_found")
+			}
+			check(other.ID, "library.profile_not_found")
+		})
+	}
 }

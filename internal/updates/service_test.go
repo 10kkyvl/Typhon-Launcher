@@ -31,6 +31,8 @@ type fakeLibrary struct {
 	held   int
 }
 
+func (f *fakeLibrary) SetUpdateRecoveryCheck(func(string) bool) {}
+
 func (f *fakeLibrary) BeginUpdate(id string) (func(), error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

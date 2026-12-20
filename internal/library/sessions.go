@@ -228,6 +228,15 @@ func (s *Service) PlayGameProfile(id, profileID string) error {
 }
 
 func (s *Service) play(id, profileID string, explicit bool) error {
+	// Startup recovery can change the profile and files before launch hooks
+	// run. Ask outside the library lock: recovery writes back to the card.
+	s.mu.Lock()
+	pending := s.recoveryPending
+	s.mu.Unlock()
+	if pending != nil && pending(id) {
+		return errLaunchUpdating
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

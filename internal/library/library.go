@@ -197,6 +197,7 @@ type Service struct {
 	relocating      map[string]struct{}
 	removing        map[string]struct{}
 	updating        map[string]int
+	recoveryPending func(string) bool
 	holds           []*folderHold
 	sameCanonical   func(string, string) bool
 	onUpdated       func([]Game)
@@ -786,6 +787,13 @@ func (s *Service) RegisterInstalled(ctx context.Context, g InstalledGame) (Game,
 	slog.Info("game installed", "id", game.ID, "title", game.Title)
 	s.emitUpdated()
 	return game, nil
+}
+
+//wails:ignore
+func (s *Service) SetUpdateRecoveryCheck(pending func(string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.recoveryPending = pending
 }
 
 //wails:ignore

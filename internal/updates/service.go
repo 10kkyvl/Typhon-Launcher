@@ -94,6 +94,7 @@ func degradedBy(err error) DegradedStatus {
 }
 
 type librarySource interface {
+	SetUpdateRecoveryCheck(func(string) bool)
 	GetInstalledGames() []library.Game
 	GetRunningGames() []string
 	ApplyInstalledUpdate(ctx context.Context, u library.InstalledUpdate) (library.Game, error)
@@ -265,7 +266,20 @@ func (s *Service) clearDegradedLocked() {
 // ServiceStartup runs the startup at once, or after the old launcher has
 // exited when this one is the successor of a seamless update.
 func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	if s.library != nil {
+		s.library.SetUpdateRecoveryCheck(s.recoveryPending)
+	}
 	return handoffgate.Startup(ctx, gateName, func() error { return s.startService(ctx, opts) })
+}
+
+// Until the store loads we don't know which games are safe. After that,
+// only unfinished file transactions block play. Cleanup only removes an
+// older backup and can safely finish later.
+func (s *Service) recoveryPending(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j := s.journals[id]
+	return s.ctx == nil || s.closing || (j != nil && j.Kind != JournalCleanup)
 }
 
 func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
