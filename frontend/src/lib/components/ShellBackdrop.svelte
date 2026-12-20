@@ -4,7 +4,7 @@
   import { ambientState, pickAmbient } from '../stores/ambient';
   import type { Attachment } from 'svelte/attachments';
   import { stageGame, stagePicture, stagePictureFailed, stageScroll } from '../stores/stage';
-  import { stageDrift } from '../backdrop/stageDrift';
+  import { stageOpacity } from '../backdrop/stageOpacity';
   import { libraryGames } from '../stores/library';
   import { gameArt, requestArt } from '../stores/metadata';
   import { themeApplied } from '../theme/apply';
@@ -96,13 +96,11 @@
     return way === 'in' ? tokenMs('--motion-backdrop', 600) : tokenMs('--dur-panel', 200);
   }
 
-  // The stage drifts up and fades as the page scrolls, so the grid below never lies on a busy picture.
+  // Fade the artwork in place so the grid below never lies on a busy picture.
   // Written straight on the element: a custom property on the shell would restyle every card each frame.
-  const drift: Attachment<HTMLElement> = (node) =>
+  const fadeOnScroll: Attachment<HTMLElement> = (node) =>
     stageScroll.subscribe((top) => {
-      const { shift, opacity } = stageDrift(top);
-      node.style.transform = `translate3d(0, ${shift}px, 0)`;
-      node.style.opacity = String(opacity);
+      node.style.opacity = String(stageOpacity(top));
     });
 
   $effect(() => {
@@ -118,7 +116,7 @@
 <div class="backdrop" aria-hidden="true">
   <canvas bind:this={canvas} width={BACKDROP_W} height={BACKDROP_H}></canvas>
   {#if $stagePicture}
-    <div class="stage" data-game={$stagePicture.id} {@attach drift}>
+    <div class="stage" data-game={$stagePicture.id} {@attach fadeOnScroll}>
       {#key $stagePicture.src}
         {#if $stagePicture.src}
           {@const src = $stagePicture.src}
@@ -161,7 +159,7 @@
     height: calc(var(--stage-foot) + var(--stage-tail));
     -webkit-mask-image: linear-gradient(180deg, var(--mask-solid) 0, var(--mask-solid) 78%, var(--mask-most) 87%, var(--mask-some) 94%, transparent 100%);
     mask-image: linear-gradient(180deg, var(--mask-solid) 0, var(--mask-solid) 78%, var(--mask-most) 87%, var(--mask-some) 94%, transparent 100%);
-    will-change: transform, opacity;
+    will-change: opacity;
   }
 
   /* Taller than the stage: a picture's own bottom edge (a caption band, a hard crop) never shows

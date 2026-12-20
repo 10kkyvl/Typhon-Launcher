@@ -52,14 +52,14 @@ const content = () => app.querySelector<HTMLElement>('main.content') as HTMLElem
 const stage = () => app.querySelector<HTMLElement>('.stage') as HTMLElement;
 
 describe('the stage follows the page scroll', () => {
-  it('drifts up and fades by transform and opacity written on the stage itself', async () => {
+  it('keeps the artwork still while fading it behind the page', async () => {
     render(AppShell, { target: app });
     release = claimStage('elden');
     await tick();
     expect(stage().style.opacity).toBe('1');
     content().scrollTop = 110;
     await frame();
-    expect(stage().style.transform).toMatch(/^translate3d\(0(px)?, -55px, 0(px)?\)$/);
+    expect(stage().style.transform).toBe('');
     expect(stage().style.opacity).toBe('0.5');
     // Not through a custom property on the shell, which would restyle every card on every frame.
     expect(app.querySelector<HTMLElement>('.shell')?.getAttribute('style') ?? '').not.toMatch(/--/);

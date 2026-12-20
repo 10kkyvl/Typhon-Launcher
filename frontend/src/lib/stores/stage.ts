@@ -51,7 +51,7 @@ const scrolled = writable(0);
 /** How far the page under the stage is scrolled, px, as the page will settle (utils/scrollmemory.ts). */
 export const stageScroll: Readable<number> = { subscribe: scrolled.subscribe };
 
-/** The shell's page scroller reports its position here; the stage drifts and fades with it. */
+/** The shell's page scroller reports its position here to fade the stage in place. */
 export function setStageScroll(top: number): void {
   scrolled.set(top);
 }
