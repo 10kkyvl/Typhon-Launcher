@@ -139,7 +139,7 @@ let authKey = '';
 let toastId = 0;
 let panelVisible = false;
 let typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
-let typingSentAt = new Map<string, number>();
+const outgoingTyping = new Map<string, { sentAt: number; active: boolean }>();
 let notifyIds = new Set<string>();
 let messageLoad = new Map<string, number>();
 let reactionChanges = new Map<string, { mine: boolean; tail: Promise<void> }>();
@@ -148,6 +148,8 @@ let loadingMorePeer = '';
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let startRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let unreadMessageIds = new Map<string, Set<string>>();
+// The last incoming message acknowledged by this account, or currently being marked read.
+const readThrough = new Map<string, string>();
 let messageRevisions = new Map<string, number>();
 let sessionQueue = Promise.resolve();
 let sessionSerial = 0;
@@ -307,11 +309,6 @@ function clearTyping(peerId: string): void {
   });
 }
 
-function stopTyping(peerId: string): void {
-  clearTyping(peerId);
-  void typingCall(peerId, false).catch(() => undefined);
-}
-
 function scheduleStartRetry(expectedGeneration: number): void {
   if (startRetryTimer || !authKey) return;
   startRetryTimer = setTimeout(() => {
@@ -382,7 +379,10 @@ async function reloadConversations(expected = generation): Promise<void> {
     const loaded = (await fetchConversations()).filter((conversation) => !conversation.lastMessage || isMessageAlive(conversation.lastMessage));
     if (expected === generation) {
       conversations.set(loaded);
-      for (const conversation of loaded) knownPeers.set(conversation.peer.id, conversation.peer);
+      for (const { peer, lastMessage, unread } of loaded) {
+        knownPeers.set(peer.id, peer);
+        if (!unread && lastMessage?.senderId === peer.id) readThrough.set(peer.id, lastMessage.id);
+      }
       chatConversationsError.set('');
     }
   } catch (err) {
@@ -488,7 +488,7 @@ export function openChatById(peerId: string): void {
 
 export function closeChat(): void {
   const peer = get(activePeer);
-  if (peer) stopTyping(peer.id);
+  if (peer) void setTyping(peer.id, false);
   resetPanel();
 }
 
@@ -518,14 +518,21 @@ export async function markPeerRead(peerId: string): Promise<void> {
   const list = get(messagesByPeer)[peerId] ?? [];
   const ownId = get(currentUser)?.id;
   const last = [...list].reverse().find((message) => message.senderId !== ownId && !message.id.startsWith('local:'));
-  if (!last) return;
+  if (!last || readThrough.get(peerId) === last.id) return;
   const expectedGeneration = generation;
+  readThrough.set(peerId, last.id);
+  const current = () => expectedGeneration === generation && readThrough.get(peerId) === last.id;
   try {
     await read(peerId, last.id);
-    if (expectedGeneration !== generation || !visibleOpenPeer(peerId)) return;
+    if (!current()) return;
+    if (!visibleOpenPeer(peerId)) {
+      readThrough.delete(peerId);
+      return;
+    }
     unreadMessageIds.delete(peerId);
     updateConversation(peerId, (conversation) => ({ ...conversation, unread: 0 }));
   } catch (err) {
+    if (current()) readThrough.delete(peerId);
     console.warn('messaging read failed', err);
   }
 }
@@ -546,7 +553,7 @@ export async function sendMessage(
   setMessage(peerId, optimistic);
   markPending(clientId, true);
   markFailed(clientId, false);
-  stopTyping(peerId);
+  void setTyping(peerId, false);
   try {
     const sent = await sendMessageCall(peerId, clientId, value, attachments.map((item) => item.id));
     if (expectedGeneration !== generation) throw new Error('session_changed');
@@ -635,15 +642,17 @@ export async function toggleReaction(peerId: string, message: Message, emoji: Re
 }
 
 export async function setTyping(peerId: string, value: boolean): Promise<void> {
-  if (!value) {
-    clearTyping(peerId);
-    await typingCall(peerId, false).catch(() => undefined);
-    return;
+  const previous = outgoingTyping.get(peerId);
+  if (value) {
+    const now = Date.now();
+    if (previous && now - previous.sentAt < TYPING_THROTTLE_MS) return;
+    outgoingTyping.set(peerId, { sentAt: now, active: true });
+  } else {
+    // Clearing the draft, sending and closing can all stop the same burst.
+    if (!previous?.active) return;
+    previous.active = false;
   }
-  const now = Date.now();
-  if (now - (typingSentAt.get(peerId) ?? 0) < TYPING_THROTTLE_MS) return;
-  typingSentAt.set(peerId, now);
-  await typingCall(peerId, true).catch(() => undefined);
+  await typingCall(peerId, value).catch(() => undefined);
 }
 
 function showChatToast(peer: ChatPeer, message: Message): void {
@@ -725,8 +734,15 @@ async function handleEvent(event: ChatEvent): Promise<void> {
     if (peer) await loadMessages(peer.id).catch(() => undefined);
     return;
   }
-  if (event.kind === 'updated' && event.message) setMessage(event.peerId, event.message);
-  if (event.kind === 'updated' || event.kind === 'read') {
+  if (event.kind === 'read') {
+    // The server only notifies the reader's sessions. Receipts can lower an unread
+    // count on another device, but never change the history or add unread items.
+    const conversation = get(conversations).find((item) => item.peer.id === event.peerId);
+    if (conversation?.unread !== 0) await reloadConversations(expectedGeneration);
+    return;
+  }
+  if (event.kind === 'updated') {
+    if (event.message) setMessage(event.peerId, event.message);
     await reloadConversations(expectedGeneration);
     if (expectedGeneration !== generation) return;
     const peer = get(activePeer);
@@ -744,13 +760,14 @@ function resetSession(nextKey: string) {
   authKey = nextKey;
   generation += 1;
   clearTimeout(toastTimer);
-  typingSentAt.clear();
+  outgoingTyping.clear();
   if (startRetryTimer) {
     clearTimeout(startRetryTimer);
     startRetryTimer = null;
   }
   notifyIds = new Set();
   unreadMessageIds = new Map();
+  readThrough.clear();
   knownPeers = new Map();
   loadingMorePeer = '';
   chatLoading.set(false);
