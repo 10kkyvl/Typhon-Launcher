@@ -24,6 +24,7 @@
   } = $props();
   let value = $state(untrack(() => initial));
   let field = $state<HTMLInputElement>();
+  let browseButton = $state<HTMLButtonElement>();
 
   async function browse() {
     const picked = await pick();
@@ -43,9 +44,11 @@
   {disabledReason}
   bind:value
   bind:input={field}
+  bind:browseButton
 >
   {#snippet facts()}<span>Free: 12 GB</span>{/snippet}
 </PathField>
 <output>{value}</output>
 <button type="button" onclick={() => (value = 'set from outside')}>Set</button>
 <button type="button" onclick={() => field?.focus()}>Focus the field</button>
+<button type="button" onclick={() => browseButton?.focus()}>Focus Browse</button>

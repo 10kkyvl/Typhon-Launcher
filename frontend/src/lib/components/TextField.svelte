@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import type { HTMLInputAttributes } from 'svelte/elements';
+  import FieldCounter from './FieldCounter.svelte';
+  import type { TextAreaCounter } from './textArea';
 
   /**
    * A single-line text field with its name, its description and its error, tied to it by id.
@@ -17,9 +19,8 @@
    * answer) is `readonly`: a disabled field drops the focus it holds.
    *
    * `trailing` is one control at the field's end (a reveal or a clear button), after the field in the
-   * Tab order. The field draws itself with the shared `.input` rule of global.css, the same look as the
-   * raw fields not moved here yet; it adds only the red edge of an invalid value and room for the
-   * trailing control. It holds no rule of its own about the value: no validation, no mask.
+   * Tab order. The shared .input styles supply the look. A caller supplies any range, validation
+   * message or counter, and reads a string even when the field has a numeric range.
    */
   type Named = { label: string; labelledby?: undefined } | { labelledby: string; label?: undefined };
 
@@ -33,6 +34,13 @@
     hint,
     error,
     type = 'text',
+    errorRevision = 0,
+    invalid = false,
+    size = 'md',
+    range,
+    spellcheck,
+    dir,
+    counter,
     autocomplete,
     inputmode,
     name,
@@ -59,6 +67,16 @@
     hint?: string;
     /** What is wrong with the value; empty while nothing is. */
     error?: string;
+    /** A repeated refusal can announce the same error again without replacing the input. */
+    errorRevision?: number;
+    /** For an error already shown by the caller and tied to the field by describedby. */
+    invalid?: boolean;
+    size?: 'md' | 'sm';
+    /** A bounded number editor. Its value stays a string, including a cleared field. */
+    range?: { min: number; max: number; step: number };
+    spellcheck?: HTMLInputAttributes['spellcheck'];
+    dir?: 'auto' | 'ltr' | 'rtl';
+    counter?: TextAreaCounter;
     type?: 'text' | 'email' | 'password' | 'url' | 'tel';
     autocomplete?: HTMLInputAttributes['autocomplete'];
     inputmode?: HTMLInputAttributes['inputmode'];
@@ -84,6 +102,10 @@
   const errorId = $derived(error ? `${uid}-error` : undefined);
   const description = $derived([hintId, describedby, errorId].filter(Boolean).join(' ') || undefined);
 
+  // Numeric bindings compare numbers and null. Passing the string back to
+  // them resets a partially typed decimal before its next digit arrives.
+  const boundValue = () => range ? (value === '' ? null : Number(value)) : value;
+
   // Announced from the first time the field is seen without an error.
   let announce = $state(untrack(() => !error));
   $effect(() => {
@@ -92,18 +114,29 @@
 </script>
 
 <div class="text-field">
-  {#if label}
+  {#if counter}
+    <div class="head">
+      {#if label}<label class="label" for={fieldId}>{label}</label>{/if}
+      <FieldCounter {value} {counter} />
+    </div>
+  {:else if label}
     <label class="label" for={fieldId}>{label}</label>
   {/if}
   <div class="box">
     <input
       bind:this={input}
-      bind:value
+      bind:value={boundValue, (next) => (value = input?.value ?? String(next ?? ''))}
       id={fieldId}
       class="input"
-      class:invalid={!!error}
+      class:invalid={invalid || !!error}
+      class:sm={size === 'sm'}
       class:trailed={!!trailing}
-      {type}
+      type={range ? 'number' : type}
+      min={range?.min}
+      max={range?.max}
+      step={range?.step}
+      {spellcheck}
+      {dir}
       {autocomplete}
       {inputmode}
       {name}
@@ -114,7 +147,7 @@
       disabled={disabled || !!disabledReason}
       aria-labelledby={labelledby}
       aria-describedby={description}
-      aria-invalid={error ? 'true' : undefined}
+      aria-invalid={error || invalid ? 'true' : undefined}
       {oninput}
       {onchange}
       {onkeydown}
@@ -130,7 +163,7 @@
     <p class="hint" id={hintId}>{#if disabledReason}<span class="reason">{disabledReason}</span>{' '}{/if}{#if hint}<span>{hint}</span>{/if}</p>
   {/if}
   {#if error}
-    {#key error}
+    {#key String(errorRevision) + ':' + error}
       <p class="error" id={errorId} role={announce ? 'alert' : undefined}>{error}</p>
     {/key}
   {/if}
@@ -142,6 +175,12 @@
     flex-direction: column;
     gap: 0.6rem;
     min-width: 0;
+  }
+
+  .head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
   }
 
   .label {

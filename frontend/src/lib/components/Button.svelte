@@ -7,6 +7,7 @@
 
   // Other attributes (id, aria-*, data-*, handlers, attachments) go to the <button>.
   let {
+    element = $bindable<HTMLButtonElement | undefined>(undefined),
     variant = 'secondary',
     size = 'md',
     type = 'button',
@@ -23,6 +24,7 @@
     children,
     ...rest
   }: Omit<HTMLButtonAttributes, 'class' | 'onclick' | 'children' | 'title'> & {
+    element?: HTMLButtonElement;
     /**
      * `play` is the button that launches a game (Play, and its Stop on the same button): inside a game's
      * scope (stores/gameTone.ts) it is filled with the game's colour, anywhere else it is `primary`.
@@ -82,6 +84,7 @@
 
 {#snippet button(guarded: boolean)}
   <button
+    bind:this={element}
     {...rest}
     {type}
     class="btn {variant} {size}"

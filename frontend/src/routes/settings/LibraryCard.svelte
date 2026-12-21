@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TextField from '../../lib/components/TextField.svelte';
   import { FolderOpen, HardDrive, RefreshCw } from '@lucide/svelte';
   import Button from '../../lib/components/Button.svelte';
   import Card from '../../lib/components/Card.svelte';
@@ -64,16 +65,18 @@
 
 <Card title={msg('settings.generalLibraryCardTitle')}>
   <SettingsRow label={msg('settings.generalLibraryPathLabel')} labelFor="{uid}-library" stack>
-    {#snippet children()}
+    {#snippet children({ labelId })}
       <div class="path-field">
-        <input
-          id="{uid}-library"
-          class="input sm"
-          type="text"
-          readonly
-          placeholder={msg('settings.generalLibraryPathPlaceholder')}
-          value={current?.libraryPath ?? ''}
-        />
+        <div class="path-value">
+          <TextField
+            id="{uid}-library"
+            labelledby={labelId}
+            size="sm"
+            readonly
+            placeholder={msg('settings.generalLibraryPathPlaceholder')}
+            value={current?.libraryPath ?? ''}
+          />
+        </div>
         <Button size="sm" onclick={page.openLibrarySetup}>
           {current?.libraryPath ? msg('common.edit') : msg('common.select')}
         </Button>
@@ -92,9 +95,11 @@
   {#if current?.libraryPath}
     {#each folderRows as folder (folder.key)}
       <SettingsRow label={folder.label} labelFor="{uid}-{folder.key}" stack>
-        {#snippet children()}
+        {#snippet children({ labelId })}
           <div class="path-field">
-            <input id="{uid}-{folder.key}" class="input sm" type="text" readonly value={current?.[folder.key] ?? ''} />
+            <div class="path-value">
+              <TextField id="{uid}-{folder.key}" labelledby={labelId} size="sm" readonly value={current?.[folder.key] ?? ''} />
+            </div>
             <IconButton
               label={msg('settings.generalLibraryOpenNamedFolderLabel', { folder: folder.label })}
               size="sm"
@@ -146,7 +151,7 @@
     width: 100%;
   }
 
-  .path-field input {
+  .path-value {
     flex: 1;
     min-width: 0;
   }

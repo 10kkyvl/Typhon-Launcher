@@ -359,3 +359,11 @@ describe('TextArea: no warning', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 });
+
+it('supports code editing without a spellchecker or ligatures', () => {
+  renderDom(TextArea, { label: 'CSS', spellcheck: false, mono: true, dir: 'ltr' });
+  expect(box().getAttribute('spellcheck')).toBe('false');
+  expect(box().classList.contains('mono')).toBe(true);
+  expect(box().dir).toBe('ltr');
+  expect(textAreaSource).toMatch(/\.mono\s*\{[^}]*font-family:\s*var\(--font-mono\)[^}]*font-variant-ligatures:\s*none/);
+});

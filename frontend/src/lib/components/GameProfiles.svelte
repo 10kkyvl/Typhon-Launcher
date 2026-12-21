@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { FolderOpen, Pencil, Plus, Trash2 } from '@lucide/svelte';
+  import TextField from './TextField.svelte';
   import Tooltip from './Tooltip.svelte';
   import Button from './Button.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
@@ -315,19 +316,16 @@
 
   {#if editor}
     <div class="editor">
-      <label class="field">
-        <span class="label">{msg('modals.profilesName')}</span>
-        <input
-          class="input sm"
-          type="text"
-          maxlength="40"
-          bind:this={nameInput}
-          spellcheck="false"
-          autocomplete="off"
-          placeholder={msg('modals.profilesNamePlaceholder')}
-          bind:value={editor.name}
-        />
-      </label>
+      <TextField
+        label={msg('modals.profilesName')}
+        size="sm"
+        maxlength={40}
+        bind:input={nameInput}
+        spellcheck={false}
+        autocomplete="off"
+        placeholder={msg('modals.profilesNamePlaceholder')}
+        bind:value={editor.name}
+      />
 
       <div class="field">
         <span class="label" id="{uid}-exe-label">{msg('modals.profilesExe')}</span>
@@ -359,17 +357,14 @@
         </div>
       </div>
 
-      <label class="field">
-        <span class="label">{msg('modals.profilesArgs')}</span>
-        <input
-          class="input sm"
-          type="text"
-          spellcheck="false"
-          autocomplete="off"
-          placeholder={msg('modals.propertiesArgsPlaceholder')}
-          bind:value={editor.argsLine}
-        />
-      </label>
+      <TextField
+        label={msg('modals.profilesArgs')}
+        size="sm"
+        spellcheck={false}
+        autocomplete="off"
+        placeholder={msg('modals.propertiesArgsPlaceholder')}
+        bind:value={editor.argsLine}
+      />
 
       {#if adminShown}
         <div class="row spread">

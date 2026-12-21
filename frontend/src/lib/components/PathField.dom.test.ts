@@ -277,3 +277,9 @@ describe('PathField: no warning', () => {
     warn.mockRestore();
   });
 });
+
+it('hands focus back to the Browse button, also on a read-only path', async () => {
+  const { user } = renderDom(PathFieldHarness, { pick: async () => '' });
+  await user.click(screen.getByRole('button', { name: 'Focus Browse' }));
+  expect(document.activeElement).toBe(browse());
+});

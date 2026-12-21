@@ -28,7 +28,6 @@
   import { attachLogsByDefault, isTopic, parseTopic, topicOptions } from '../../lib/support/topics';
   import { goBack, navigate } from '../../lib/stores/router';
   import { handleSessionLost } from '../../lib/stores/user';
-  import { runeCount } from '../../lib/profile/layout';
   import AttachLogs from './AttachLogs.svelte';
   import {
     account,
@@ -380,13 +379,13 @@
     </div>
 
     <!-- While the request is on its way the fields refuse edits by being read-only: a field that turns
-         disabled drops the focus a send shortcut was pressed in. TextField has no counter, so the
-         subject's count is its hint. -->
+         disabled drops the focus a send shortcut was pressed in. -->
     <TextField
       id="{uid}-subject"
       label={msg('tickets.subjectLabel')}
       autocomplete="off"
-      hint={msg('tickets.counter', { count: runeCount(subject.trim()), max: limits.maxSubjectRunes })}
+      dir="auto"
+      counter={bodyCounter(limits.maxSubjectRunes)}
       readonly={sending}
       error={errors.subject}
       bind:value={subject}

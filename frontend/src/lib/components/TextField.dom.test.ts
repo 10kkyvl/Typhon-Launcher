@@ -197,3 +197,41 @@ describe('TextField: no warning', () => {
     warn.mockRestore();
   });
 });
+
+describe('TextField: shared editing options', () => {
+  it('respects direction, compact size, spellchecking and a code point limit', async () => {
+    const counter = { max: 3, text: (n: number) => String(n), limitText: (n: number) => 'limit ' + n };
+    const { user } = renderDom(TextField, { label: 'Subject', dir: 'auto', size: 'sm', spellcheck: false, counter });
+    const field = box();
+    expect(field.dir).toBe('auto');
+    expect(field.getAttribute('spellcheck')).toBe('false');
+    expect(field.classList.contains('sm')).toBe(true);
+    await user.type(field, '🚀ab');
+    expect(screen.getByText('3').getAttribute('aria-hidden')).toBe('true');
+    expect(screen.getByRole('status').textContent).toBe('limit 3');
+  });
+
+  it('keeps focus and remounts the alert when the same error is refused again', async () => {
+    const { rerender } = renderDom(TextField, { label: 'Port', error: '', errorRevision: 0 });
+    const field = box();
+    field.focus();
+    await rerender({ label: 'Port', error: 'Invalid port', errorRevision: 1 });
+    const first = screen.getByRole('alert');
+    await rerender({ label: 'Port', error: 'Invalid port', errorRevision: 2 });
+    expect(screen.getByRole('alert')).not.toBe(first);
+    expect(document.activeElement).toBe(field);
+    expect(description(field)).toBe('Invalid port');
+  });
+
+  it('keeps fractional ranges and reports edits as strings, including a cleared value', async () => {
+    const values: string[] = [];
+    const { user } = renderDom(TextField, { label: 'Opacity', range: { min: 0, max: 1, step: 0.01 },
+      oninput: (event) => values.push(event.currentTarget.value) });
+    const field = screen.getByRole('spinbutton') as HTMLInputElement;
+    expect([field.min, field.max, field.step]).toEqual(['0', '1', '0.01']);
+    await user.type(field, '0.35');
+    expect(field.value).toBe('0.35');
+    await user.clear(field);
+    expect(values.slice(-2)).toEqual(['0.35', '']);
+  });
+});

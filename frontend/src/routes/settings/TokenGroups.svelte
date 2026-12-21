@@ -53,7 +53,7 @@
           {@const fieldId = `theme-token-${tokenKey(name)}`}
           <div class="token-row">
             <div class="token-text">
-              <label class="token-label" for={fieldId}>{label}</label>
+              <label class="token-label" id="{fieldId}-label" for={fieldId}>{label}</label>
               {#if known}
                 <span class="token-hint" id={`${fieldId}-hint`}>{msg(tokenHintKey(name))}</span>
               {/if}

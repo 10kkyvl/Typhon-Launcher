@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TextField from '../../lib/components/TextField.svelte';
   import Tooltip from '../../lib/components/Tooltip.svelte';
   import { TOKEN_RANGES, tokenRangeProblem, tokenRangeText } from '../../lib/theme/tokenRanges';
 
@@ -28,38 +29,25 @@
 </script>
 
 <!-- The token's CSS name is the field's description: a theme author looks it up in THEMING.md. -->
-<span class="token-field">
+<div class="token-field">
   <Tooltip text={name}>
-  {#if range}
-    <input
+    <TextField
       {id}
-      class="input sm token-value"
-      type="number"
-      min={range.min}
-      max={range.max}
-      step={range.step}
-      aria-invalid={problem ? 'true' : undefined}
-      aria-describedby={described}
+      labelledby="{id}-label"
+      size="sm"
+      {range}
+      invalid={!!problem}
+      describedby={described}
       {value}
-      oninput={(e) => onchange((e.currentTarget as HTMLInputElement).value)}
+      oninput={(e) => onchange(e.currentTarget.value)}
       onfocus={() => (typing = true)}
       onblur={() => (typing = false)}
     />
-  {:else}
-    <input
-      {id}
-      class="input sm token-value"
-      type="text"
-      aria-describedby={describedBy}
-      {value}
-      oninput={(e) => onchange((e.currentTarget as HTMLInputElement).value)}
-    />
-  {/if}
   </Tooltip>
   {#if problem}
     <span class="token-problem" id={problemId} role="alert">{tokenRangeText(problem)}</span>
   {/if}
-</span>
+</div>
 
 <style>
   .token-field {
@@ -68,15 +56,6 @@
     flex-direction: column;
     gap: var(--space-1);
     min-width: 0;
-  }
-
-  .token-value {
-    width: 100%;
-    min-width: 0;
-  }
-
-  .token-value[aria-invalid='true'] {
-    border-color: var(--danger);
   }
 
   .token-problem {

@@ -13,6 +13,7 @@
   import Card from '../../lib/components/Card.svelte';
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
   import ThemeTextImportModal from '../../lib/components/ThemeTextImportModal.svelte';
+  import TextArea from '../../lib/components/TextArea.svelte';
   import TextField from '../../lib/components/TextField.svelte';
   import ThemeContrast from '../../lib/components/ThemeContrast.svelte';
   import { onDestroy, untrack } from 'svelte';
@@ -377,10 +378,14 @@
             </div>
             <div id="{uid}-advanced" class="advanced-body">
               {#if advancedOpen}
-                <label class="field">
-                  <span class="row-label">{msg('settings.appearanceCustomCssLabel')}</span>
-                  <textarea class="textarea" rows="8" bind:value={cssDraft}></textarea>
-                </label>
+                <TextArea
+                  label={msg('settings.appearanceCustomCssLabel')}
+                  rows={8}
+                  mono
+                  spellcheck={false}
+                  dir="ltr"
+                  bind:value={cssDraft}
+                />
               {/if}
             </div>
 
@@ -508,20 +513,6 @@
 
   .advanced-body:empty {
     display: none;
-  }
-
-  .textarea {
-    width: 100%;
-    min-height: 14rem;
-    padding: var(--space-2);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    font-size: var(--font-xs);
-    font-family: var(--font-mono);
-    font-variant-ligatures: none;
-    color: var(--text);
-    resize: vertical;
   }
 
   .errors {

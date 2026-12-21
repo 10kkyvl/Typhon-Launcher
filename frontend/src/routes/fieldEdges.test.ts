@@ -186,6 +186,11 @@ const ON_TEXT_FIELD = [
   'routes/support/NewTicket.svelte',
   'routes/support/TicketView.svelte',
   'lib/components/CollectionModal.svelte',
+  'lib/components/GameProfiles.svelte',
+  'routes/settings/NetworkSettingsCard.svelte',
+  'routes/settings/LibraryCard.svelte',
+  'routes/settings/TokenValueInput.svelte',
+  'routes/settings/AppearanceTab.svelte',
 ];
 
 describe('the forms on the base text fields', () => {

@@ -293,35 +293,48 @@
       {/snippet}
     </SettingsRow>
     <SettingsRow label={msg('settings.networkProxyHostLabel')} hint={msg('settings.networkProxyHostSub')} labelFor="{uid}-host">
-      {#snippet children({ hintId })}
-        <input id="{uid}-host" class="input field" type="text" autocomplete="off" spellcheck="false" aria-describedby={hintId} placeholder="proxy.example.com" bind:value={host} />
+      {#snippet children({ labelId, hintId })}
+        <div class="field">
+          <TextField
+            id="{uid}-host"
+            labelledby={labelId}
+            describedby={hintId}
+            autocomplete="off"
+            spellcheck={false}
+            placeholder="proxy.example.com"
+            bind:value={host}
+          />
+        </div>
       {/snippet}
     </SettingsRow>
     <SettingsRow label={msg('settings.networkProxyPortLabel')} labelFor="{uid}-port">
-      {#snippet children()}
-        <input
-          id="{uid}-port"
-          class="input field port"
-          type="text"
-          inputmode="numeric"
-          autocomplete="off"
-          aria-invalid={portError ? 'true' : undefined}
-          aria-describedby={portError ? `${uid}-port-error` : undefined}
-          placeholder="1080"
-          bind:value={port}
-        />
-      {/snippet}
-      {#snippet below()}
-        {#if portError}
-          {#key portRefusals}
-            <span class="field-error" id="{uid}-port-error" role="alert">{portError}</span>
-          {/key}
-        {/if}
+      {#snippet children({ labelId })}
+        <div class="field port">
+          <TextField
+            id="{uid}-port"
+            labelledby={labelId}
+            inputmode="numeric"
+            autocomplete="off"
+            error={portError}
+            errorRevision={portRefusals}
+            placeholder="1080"
+            bind:value={port}
+          />
+        </div>
       {/snippet}
     </SettingsRow>
     <SettingsRow label={msg('settings.networkProxyUsernameLabel')} hint={msg('settings.networkProxyUsernameSub')} labelFor="{uid}-username">
-      {#snippet children({ hintId })}
-        <input id="{uid}-username" class="input field" type="text" autocomplete="off" spellcheck="false" aria-describedby={hintId} bind:value={username} />
+      {#snippet children({ labelId, hintId })}
+        <div class="field">
+          <TextField
+            id="{uid}-username"
+            labelledby={labelId}
+            describedby={hintId}
+            autocomplete="off"
+            spellcheck={false}
+            bind:value={username}
+          />
+        </div>
       {/snippet}
     </SettingsRow>
     <SettingsRow label={msg('settings.networkProxyPasswordLabel')} hint={msg('settings.networkProxyPasswordSub')} labelFor="{uid}-password">
@@ -456,14 +469,5 @@
 
   .field.port {
     width: 12rem;
-  }
-
-  .field-error {
-    font-size: var(--font-xs);
-    color: var(--danger);
-  }
-
-  .port[aria-invalid='true'] {
-    border-color: var(--danger);
   }
 </style>

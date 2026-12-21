@@ -37,6 +37,7 @@
 
   let {
     value = $bindable(''),
+    browseButton = $bindable<HTMLButtonElement | undefined>(undefined),
     input = $bindable<HTMLInputElement | undefined>(undefined),
     label,
     labelledby,
@@ -55,6 +56,8 @@
     value?: string;
     /** The text field of an `editable` path, for a page that moves focus to it. */
     input?: HTMLInputElement;
+    /** The picker trigger, including when the path itself cannot take focus. */
+    browseButton?: HTMLButtonElement;
     /** The text field's id when `editable`; one is made when it is left out. */
     id?: string;
     /** The words shown while there is no path ("No folder chosen"). */
@@ -142,7 +145,7 @@
       <p class="path" class:empty={!value} id={pathId}>{value || placeholder || ''}</p>
     {/if}
     <span class="browse">
-      <Button size="sm" busy={browsing} disabled={off} reason={disabledReason ?? ''} aria-describedby={browseDescription} onclick={browse}>
+      <Button bind:element={browseButton} size="sm" busy={browsing} disabled={off} reason={disabledReason ?? ''} aria-describedby={browseDescription} onclick={browse}>
         {browseLabel}
       </Button>
     </span>

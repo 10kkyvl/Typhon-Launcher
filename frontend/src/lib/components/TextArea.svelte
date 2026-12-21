@@ -42,6 +42,8 @@
     counter,
     maxlength,
     dir = 'auto',
+    mono = false,
+    spellcheck,
     required = false,
     readonly = false,
     disabled = false,
@@ -73,6 +75,8 @@
     maxlength?: number;
     /** The direction of the text; `auto` follows the first strong letter the player types. */
     dir?: 'auto' | 'ltr' | 'rtl';
+    mono?: boolean;
+    spellcheck?: HTMLTextareaAttributes['spellcheck'];
     required?: boolean;
     readonly?: boolean;
     disabled?: boolean;
@@ -155,6 +159,8 @@
     class="input area"
     class:invalid={!!error}
     class:grows={!!grow}
+    class:mono
+    {spellcheck}
     {name}
     {placeholder}
     {rows}
@@ -212,6 +218,11 @@
     padding: 0.9rem 1.2rem;
     line-height: 1.55;
     resize: vertical;
+  }
+
+  .area.mono {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
   }
 
   .area.grows {
