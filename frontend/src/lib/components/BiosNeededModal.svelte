@@ -86,7 +86,7 @@
 </script>
 
 <!-- Closing while a check runs lets the player go; the launch goes on and a "still missing" asks again. -->
-<Modal open={Boolean(prompt)} busy={checking} title={msg('emul.biosTitle')} width="48rem" onclose={() => prompt?.settle(false)}>
+<Modal open={Boolean(prompt)} busy={checking} title={msg('emul.biosTitle')} width="56rem" onclose={() => prompt?.settle(false)}>
   {#if prompt}
     <p class="text">
       {msg('emul.biosText', { emulator: info?.emulator ?? prompt.platform, console: info?.name ?? prompt.platform })}

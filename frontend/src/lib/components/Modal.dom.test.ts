@@ -157,6 +157,13 @@ describe('Modal in a DOM', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('lets action rows wrap in a narrow panel and leaves the body scrollable', () => {
+    const footer = /\.foot \{([^}]*)\}/.exec(modalSource)?.[1] ?? '';
+    const body = /\.body \{([^}]*)\}/.exec(modalSource)?.[1] ?? '';
+    expect(footer).toContain('flex-wrap: wrap;');
+    expect(body).toContain('overflow-y: auto;');
+  });
+
   // jsdom lays nothing out, so this holds the rules and the element they read the room from; that
   // the footer really ends above a toast is checked in the running app.
   it('leaves the room a toast stack asks for: its layer root reads --toast-room and the panel ends that far above the bottom', async () => {

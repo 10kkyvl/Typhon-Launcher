@@ -159,9 +159,19 @@
 
   .foot {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 0.8rem;
     padding: 1.4rem 2.4rem;
     border-top: 1px solid var(--border);
+  }
+
+  /* Keep the scrollable text reachable when a translated footer takes two lines. */
+  @container dialog (max-height: 34rem) {
+    .head,
+    .body,
+    .foot {
+      padding-block: var(--space-2);
+    }
   }
 </style>
