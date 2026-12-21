@@ -18,12 +18,15 @@ function deferred<T>() {
 let app: HTMLDivElement;
 
 beforeEach(() => {
+  // Let focusControl see visible buttons. jsdom has no layout of its own.
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(() => [{}] as unknown as DOMRectList);
   app = document.createElement('div');
   document.body.append(app);
   libraryGames.set([{ id: 'g1', title: 'Hades', uninstalled: false, installDir: '/games/hades', executable: 'Hades.exe', lastPlayed: '2026-11-01T10:00:00Z', playtimeSeconds: 0 } as LibraryGame]);
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   app.remove();
   libraryGames.set([]);
 });
@@ -72,6 +75,17 @@ describe('Big Picture home page: a launch that waits on a question', () => {
     shown.resolve(true);
     await vi.waitFor(() => expect(playButton()!.hasAttribute('aria-busy')).toBe(false));
     expect(document.activeElement).toBe(playButton());
+  });
+
+  it('leaves focus on Details if the player moved there before the answer', async () => {
+    const shown = deferred<boolean>();
+    render(HomePage, { target: app, props: { ongame: vi.fn(), oncatalog: vi.fn(), onlaunch: () => shown.promise } });
+    await user().click(playButton()!);
+    const details = screen.getByRole('button', { name: msg('bp.details') });
+    details.focus();
+    shown.resolve(false);
+    await vi.waitFor(() => expect(playButton()!.hasAttribute('aria-busy')).toBe(false));
+    expect(document.activeElement).toBe(details);
   });
 
   it('shows a conflict that held the launch back again in its own words', async () => {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { Clock, Gamepad2, Play, Square, Star } from '@lucide/svelte';
   import { buildShelves, resolveSelection, type ShelfID } from '../library';
   import type { BigPictureCommand } from '../input';
@@ -41,7 +41,8 @@
     busy = true; stopping = stop; failure = '';
     try { if (stop) await stopGame(id); else await onlaunch(id); }
     catch (error) { failure = actionErrorText(error, $t(stop ? 'games.errorStopFailed' : 'games.errorPlayFailed')); }
-    finally { busy = false; stopping = false; await tick(); focusControl(root.querySelector<HTMLButtonElement>('[data-bp-focus="home-play"]') ?? undefined); }
+    // Play stays mounted and focusable while busy. A late answer must not pull the player back to it.
+    finally { busy = false; stopping = false; }
   }
   export function handleCommand(command: BigPictureCommand): boolean {
     if (command !== 'next' && command !== 'previous') return false;
