@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 
@@ -32,30 +31,22 @@ func TestCloudSavesCheckRunsBeforeThePreLaunchBackup(t *testing.T) {
 }
 
 func TestMainAddsLaunchHooksOnlyThroughAddLaunchHooks(t *testing.T) {
-	body, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(body)
-	if !strings.Contains(src, "addLaunchHooks(libraryService, cloudSavesService, saveBackupService)") {
-		t.Fatal("main.go does not add the cloud saves and save backup hooks through addLaunchHooks")
+	src := launcherWiring(t)
+	if !strings.Contains(src, "addLaunchHooks(d.libraryService, d.cloudSavesService, d.saveBackupService)") {
+		t.Fatal("launcher wiring does not add the cloud saves and save backup hooks through addLaunchHooks")
 	}
 	if n := strings.Count(src, "libraryService.AddLaunchHook("); n != 0 {
-		t.Fatalf("main.go adds %d launch hooks directly, outside the order addLaunchHooks keeps", n)
+		t.Fatalf("launcher wiring adds %d launch hooks directly, outside the order addLaunchHooks keeps", n)
 	}
 }
 
 // The cloud saves launch check finds a recorded conflict offline only through
 // the stored credential's account; passes keep the confirmed one.
 func TestMainGivesCloudSavesTheConfirmedAndTheStoredAccount(t *testing.T) {
-	body, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(body)
+	src := launcherWiring(t)
 	start := strings.Index(src, "cloudsaves.NewService(")
 	if start < 0 {
-		t.Fatal("main.go does not build the cloud saves service")
+		t.Fatal("launcher wiring does not build the cloud saves service")
 	}
 	end := strings.Index(src[start:], "\n\t)\n")
 	if end < 0 {
@@ -63,7 +54,7 @@ func TestMainGivesCloudSavesTheConfirmedAndTheStoredAccount(t *testing.T) {
 	}
 	call := src[start : start+end]
 	confirmed := strings.Index(call, "accountService.SyncAccountID(token)")
-	stored := strings.Index(call, "\n\t\taccountService.DurableAccountID,\n")
+	stored := strings.Index(call, "\n\t\td.accountService.DurableAccountID,\n")
 	if confirmed < 0 || stored < confirmed {
 		t.Fatalf("cloudsaves.NewService call = %s\nwant the confirmed account (SyncAccountID), then the stored one (DurableAccountID)", call)
 	}

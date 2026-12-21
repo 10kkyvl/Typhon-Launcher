@@ -8,7 +8,7 @@ import overlay from '../components/UpdateOverlay.svelte?raw';
 type Fs = { readFileSync(path: URL, encoding: 'utf8'): string };
 const fs = (globalThis as unknown as { process: { getBuiltinModule(id: 'node:fs'): Fs } }).process.getBuiltinModule('node:fs');
 const tokens = fs.readFileSync(new URL('../../styles/tokens.css', import.meta.url), 'utf8');
-const mainGo = fs.readFileSync(new URL('../../../../main.go', import.meta.url), 'utf8');
+const shellGo = fs.readFileSync(new URL('../../../../wire_shell.go', import.meta.url), 'utf8');
 
 // Tripwires over the shared files that wire a successor of a seamless restart: the parts that only a
 // running Wails window exercises. They do not prove the behaviour; the live run does.
@@ -28,7 +28,7 @@ describe('the wiring of a successor', () => {
     expect(bg).not.toBe('');
     expect(html).toContain(`background: ${bg};`);
     const [r, g, b] = [1, 3, 5].map((at) => parseInt(bg.slice(at, at + 2), 16));
-    expect(mainGo).toContain(`windowBackground := application.NewRGB(${r}, ${g}, ${b})`);
+    expect(shellGo).toContain(`windowBackground := application.NewRGB(${r}, ${g}, ${b})`);
   });
 
   it('leaves the in-game overlay window transparent from its first frame', () => {

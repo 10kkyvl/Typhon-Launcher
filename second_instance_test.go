@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -341,14 +340,10 @@ func TestHandOffTakesTheRoadOfEachAnswer(t *testing.T) {
 // added, and a launch the launcher takes while an earlier hook runs is dropped.
 // The refusal itself is proved by TestQuitRefusesSecondLaunchesOnlyWhenNoUpdateOwnsIt.
 func TestTripwireMainRefusesLaunchesInItsFirstShutdownHook(t *testing.T) {
-	body, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(body)
+	src := launcherWiring(t)
 	refusal := strings.Index(src, "wails.OnShutdown(func() { refuseLaunchesOnQuit(")
 	if refusal < 0 || strings.Index(src, "wails.OnShutdown(") != refusal {
-		t.Fatal("tripwire: main.go does not refuse second launches in its first shutdown hook")
+		t.Fatal("tripwire: launcher wiring does not refuse second launches in its first shutdown hook")
 	}
 }
 

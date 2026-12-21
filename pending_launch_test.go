@@ -369,12 +369,8 @@ func TestLaunchHeldBackForAGameTheLibraryDoesNotKnow(t *testing.T) {
 // come back into the slot. The behaviour is proved on the frontend, where the
 // resume calls the library binding's PlayGame or PlayGameProfile.
 func TestTripwireMainBindsTheLibraryNotTheOutsidePlayer(t *testing.T) {
-	body, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(body)
-	if !strings.Contains(src, "application.NewService(libraryService),") || strings.Contains(src, "application.NewService(outsidePlayer") {
-		t.Fatal("tripwire: main.go binds the outside player for the page instead of the library itself")
+	src := launcherWiring(t)
+	if !strings.Contains(src, "application.NewService(d.libraryService),") || strings.Contains(src, "application.NewService(d.outsidePlayer") || strings.Contains(src, "application.NewService(outsidePlayer") {
+		t.Fatal("tripwire: launcher wiring binds the outside player for the page instead of the library itself")
 	}
 }
