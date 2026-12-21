@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
   import { X } from '@lucide/svelte';
-  import { refuseWhile } from './refuse';
+  import { refuseRepeat, refuseWhile } from './refuse';
   import Spinner from './Spinner.svelte';
   import Tooltip from './Tooltip.svelte';
 
@@ -134,6 +134,7 @@
           aria-busy={busy || undefined}
           disabled={disabled && !refused}
           onclick={onremove}
+          {@attach refuseRepeat}
           {@attach reason !== undefined || busy ? guard : undefined}
         >
           {#if busy}<Spinner size="sm" tone="current" />{:else}<X strokeWidth={2} aria-hidden="true" />{/if}

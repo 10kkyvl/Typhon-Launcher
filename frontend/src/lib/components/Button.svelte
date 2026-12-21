@@ -58,7 +58,7 @@
      * For a button whose press hands focus to a neighbour of the same kind (every Remove of a list
      * whose removal moves focus to the next Remove): a repeat of a held Enter or Space, and the click it
      * makes, are ignored, so one held key presses once. A key let go and pressed again, and a pointer
-     * click, press it as usual.
+     * click, press it as usual. The danger variant always has this protection.
      */
     once?: boolean;
     /** Fills the width of its row. */
@@ -99,7 +99,7 @@
     aria-pressed={pressed}
     {onclick}
     {@attach guarded || busy ? guard : undefined}
-    {@attach once ? refuseRepeat : undefined}
+    {@attach once || variant === 'danger' ? refuseRepeat : undefined}
   >
     {#if busy}<Spinner size="sm" tone="current" />{/if}{@render children?.()}
   </button>

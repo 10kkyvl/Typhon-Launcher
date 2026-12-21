@@ -215,6 +215,16 @@ describe.each([
 
 // jsdom repeats no key: a held Enter is its repeated keydown and the click the browser makes of it.
 describe('Button held down', () => {
+  it('protects destructive buttons even when the caller has not requested once', async () => {
+    const { button, keys, onclick, onsubmit } = setup({ variant: 'danger' });
+    button().focus();
+    await keys.keyboard('{Enter>4/}');
+    expect(onclick).toHaveBeenCalledTimes(1);
+    expect(onsubmit).toHaveBeenCalledTimes(1);
+    await keys.keyboard('{Enter}');
+    expect(onclick).toHaveBeenCalledTimes(2);
+  });
+
   it('without once takes the click a repeated Enter makes as a press, as a native button does', async () => {
     const { button, onclick } = setup({});
     button().focus();

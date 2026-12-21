@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -84,6 +84,14 @@ describe('DeleteAccountModal: what it does today', () => {
   it('keeps the words that say what is deleted', () => {
     const { dialog } = openDialog();
     expect(within(dialog).getByText(msg('profile.deleteAccountConfirmText'))).toBeTruthy();
+  });
+
+  it('rejects a held Enter reaching the password field after a refusal', async () => {
+    const { keys, password } = openDialog();
+    await keys.type(password, 'secret');
+    expect(await fireEvent.keyDown(password, { key: 'Enter', repeat: true })).toBe(false);
+    expect(deleteAccount).not.toHaveBeenCalled();
+    expect(await fireEvent.keyDown(password, { key: 'Enter', repeat: false })).toBe(true);
   });
 
   it('sends one deletion per press, with the typed password, while the press runs', async () => {

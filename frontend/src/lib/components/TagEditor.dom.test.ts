@@ -23,6 +23,21 @@ const remove = (tag: string) => screen.getByRole('button', { name: msg('modals.g
 const chips = () => [...app.querySelectorAll('.chip')].map((chip) => chip.textContent?.trim());
 
 describe('TagEditor', () => {
+  it.each(['Enter', ' '])('a held %j reaching the next tag does not remove it', async (key) => {
+    render(TagEditor, { target: app, props: { tags: ['coop', 'indie'], placeholder: 'Tag', label: 'New tag' } });
+    remove('coop').focus();
+    const keys = user();
+    await keys.keyboard('{Enter}');
+    const next = remove('indie');
+    expect(document.activeElement).toBe(next);
+    await fireEvent.keyDown(next, { key, repeat: true });
+    await fireEvent.click(next, { detail: 0 });
+    expect(chips()).toEqual(['indie']);
+    await fireEvent.keyUp(next, { key });
+    await keys.keyboard('{Enter}');
+    expect(chips()).toEqual([]);
+  });
+
   it('removes a tag by its remove button and keeps focus in the list: the next tag, else the previous, else the field', async () => {
     render(TagEditor, { target: app, props: { tags: ['coop', 'rpg', 'indie'], placeholder: 'Tag', label: 'New tag' } });
     const keys = user();

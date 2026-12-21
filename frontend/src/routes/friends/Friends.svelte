@@ -287,6 +287,7 @@
       <Button
         variant="primary"
         size="sm"
+        once
         data-row-control="accept"
         busy={busyAs('accept', request.id)}
         onclick={() =>
@@ -296,6 +297,7 @@
       </Button>
       <Button
         size="sm"
+        once
         data-row-control="decline"
         busy={busyAs('decline', request.id)}
         onclick={() => run('decline', request.id, () => decline(request.id), msg('social.declineRequestFailed'))}
@@ -414,6 +416,7 @@
                     <Button
                       variant="ghost"
                       size="sm"
+                      once
                       data-row-control="cancel"
                       busy={busyAs('cancel', request.id)}
                       onclick={() => run('cancel', request.id, () => decline(request.id), msg('social.cancelRequestFailed'))}
@@ -464,6 +467,7 @@
               {#snippet actions(user)}
                 <Button
                   size="sm"
+                  once
                   data-row-control="unblock"
                   busy={busyAs('unblock', user.id)}
                   onclick={() =>

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
@@ -120,6 +120,10 @@ describe('Friends: focus when a card leaves', () => {
 
     await vi.waitFor(() => expect(document.activeElement).toBe(within(cardOf('Inna')).getByRole('button', { name: msg('social.declineButton') })));
     expect(decline).toHaveBeenCalledWith('r-kirill');
+    const next = within(cardOf('Inna')).getByRole('button', { name: msg('social.declineButton') });
+    await fireEvent.keyDown(next, { key: 'Enter', repeat: true });
+    await fireEvent.click(next);
+    expect(decline).not.toHaveBeenCalledWith('r-inna');
   });
 
   it('the only card of its list hands it to the chosen tab when the list goes', async () => {

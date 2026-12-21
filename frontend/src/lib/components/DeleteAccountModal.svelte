@@ -103,6 +103,10 @@
       readonly={running}
       error={wrongPassword ? error : ''}
       bind:value={password}
+      onkeydown={(event) => {
+        // Enter submits from this field without going through Delete.
+        if (event.key === 'Enter' && event.repeat) event.preventDefault();
+      }}
     />
     {#if error && !wrongPassword}<Notice tone="danger" compact id={failureId} tabindex={-1}>{error}</Notice>{/if}
   </form>

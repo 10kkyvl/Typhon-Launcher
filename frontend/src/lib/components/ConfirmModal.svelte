@@ -71,10 +71,10 @@
   </div>
   {#snippet footer()}
     <span class="action" data-autofocus={destructive ? '' : undefined}>
-      <Button disabled={running} reason={running ? msg('modals.actionRunning') : ''} onclick={cancel}>{prompt.cancel ?? msg('common.cancel')}</Button>
+      <Button once disabled={running} reason={running ? msg('modals.actionRunning') : ''} onclick={cancel}>{prompt.cancel ?? msg('common.cancel')}</Button>
     </span>
     <span class="action" data-autofocus={destructive ? undefined : ''} bind:this={confirmSlot}>
-      <Button variant={prompt.tone ?? 'danger'} busy={running} onclick={confirm}>
+      <Button once variant={prompt.tone ?? 'danger'} busy={running} onclick={confirm}>
         {running ? (prompt.busy ?? prompt.confirm) : error ? msg('common.retry') : prompt.confirm}
       </Button>
     </span>
