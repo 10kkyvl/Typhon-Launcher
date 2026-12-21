@@ -1,6 +1,7 @@
 import { untrack } from 'svelte';
 import { writable, type Readable } from 'svelte/store';
 import type { Attachment } from 'svelte/attachments';
+import { fadeLayer } from './exit';
 import { portal } from '../utils/portal';
 import { focusableIn, focusQuietly, initialFocus, nextFocusTarget } from './focus';
 import { LayerStack, type Closed } from './stack';
@@ -387,6 +388,7 @@ export function layer(options: LayerOptions): Attachment<HTMLElement> {
     return () => {
       close();
       unportal?.();
+      if (!options.cover) fadeLayer(node);
     };
   };
 }

@@ -324,6 +324,13 @@ html:has(.big-picture) ::-webkit-scrollbar-thumb:hover {
   100% { transform: scale(1); }
 }
 
+/* Reattaching a closing layer must not replay its entrance. */
+[data-layer-exit],
+[data-layer-exit] [data-part='dialog'] {
+  animation: none !important;
+  pointer-events: none !important;
+}
+
 /* A layer entering: its scrim fades in, a dialog rises into place (Modal, Lightbox). */
 @keyframes scrim-in {
   from { opacity: 0; }
