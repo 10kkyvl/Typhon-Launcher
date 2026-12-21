@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { focusQuietly } from '../layers/focus';
   import { tick, untrack } from 'svelte';
   import { inWails } from '../services/backend';
   import { getLegalDocument, type LegalDocument } from '../services/legal';
@@ -256,9 +257,7 @@
     // The dialog took the focus on its own while the document loaded: it goes to the document. A
     // control the player moved to meanwhile keeps it.
     await tick();
-    const active = document.activeElement;
-    if (!region || region.closest('[role="dialog"]')?.contains(active)) return;
-    region.focus();
+    if (region && document.activeElement === region.closest('[role="dialog"]')) focusQuietly(region);
   }
 
   const retry = $derived(
