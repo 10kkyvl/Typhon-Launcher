@@ -237,13 +237,8 @@ func (c *variantCache) make(ctx context.Context, src io.ReadSeeker, base string,
 	if full, err := c.lookup(base); err != nil || full != "" {
 		return full, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := c.acquire(ctx); err != nil {
 		return "", err
-	}
-	select {
-	case c.gate <- struct{}{}:
-	case <-ctx.Done():
-		return "", ctx.Err()
 	}
 	defer func() { <-c.gate }()
 	if err := ctx.Err(); err != nil {
@@ -251,16 +246,48 @@ func (c *variantCache) make(ctx context.Context, src io.ReadSeeker, base string,
 	}
 
 	started := time.Now()
-	display, larger, err := variantSize(src, width)
-	if err != nil || !larger {
+	data, ext, err := encodeVariant(src, width)
+	if err != nil || len(data) == 0 {
 		return "", err
 	}
+	full, err = assetPath(c.root, base+ext)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil { //nolint:gosec // G703: full is a path assetPath resolved under the media root
+		return "", fmt.Errorf("create media variant folder: %w", err)
+	}
+	if err := storage.WriteAtomic(full, data); err != nil {
+		return "", fmt.Errorf("write media variant: %w", err)
+	}
+	c.dropStale(full, base+ext)
+	slog.Debug("media variant made", "path", full, "width", width, "bytes", len(data), "took", time.Since(started))
+	return full, nil
+}
+
+func (c *variantCache) acquire(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case c.gate <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return nil
+}
+
+func encodeVariant(src io.ReadSeeker, width int) ([]byte, string, error) {
+	display, larger, err := variantSize(src, width)
+	if err != nil || !larger {
+		return nil, "", err
+	}
 	if _, err := src.Seek(0, io.SeekStart); err != nil {
-		return "", fmt.Errorf("rewind media original: %w", err)
+		return nil, "", fmt.Errorf("rewind media original: %w", err)
 	}
 	decoded, _, err := image.Decode(src)
 	if err != nil {
-		return "", fmt.Errorf("%w: decode: %w", errVariantSource, err)
+		return nil, "", fmt.Errorf("%w: decode: %w", errVariantSource, err)
 	}
 	scaled := scaleBox(decoded, width, display.orientation)
 
@@ -273,23 +300,9 @@ func (c *variantCache) make(ctx context.Context, src io.ReadSeeker, base string,
 		err = jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: variantQuality})
 	}
 	if err != nil {
-		return "", fmt.Errorf("encode media variant: %w", err)
+		return nil, "", fmt.Errorf("encode media variant: %w", err)
 	}
-
-	full, err = assetPath(c.root, base+ext)
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil { //nolint:gosec // G703: full is a path assetPath resolved under the media root
-		return "", fmt.Errorf("create media variant folder: %w", err)
-	}
-	data := display.withColor(buf.Bytes())
-	if err := storage.WriteAtomic(full, data); err != nil {
-		return "", fmt.Errorf("write media variant: %w", err)
-	}
-	c.dropStale(full, base+ext)
-	slog.Debug("media variant made", "path", full, "width", width, "bytes", len(data), "took", time.Since(started))
-	return full, nil
+	return display.withColor(buf.Bytes()), ext, nil
 }
 
 // dropStale removes the variants of the same picture and width made for an
