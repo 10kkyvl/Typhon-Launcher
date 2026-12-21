@@ -92,6 +92,19 @@ describe('ConfirmModal in a DOM', () => {
     expect(onclose).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['resolved', 'rejected'])('ignores a %s action after the dialog was replaced', async (answer) => {
+    const action = deferred();
+    const errorText = vi.fn(() => 'Failed');
+    const { keys, onclose, button, unmount } = confirmDialog({ onconfirm: () => action.promise, errorText });
+    await keys.click(button('Remove'));
+    await unmount();
+    if (answer === 'resolved') action.resolve();
+    else action.reject(new Error('late answer'));
+    await Promise.resolve();
+    expect(onclose).not.toHaveBeenCalled();
+    expect(errorText).not.toHaveBeenCalled();
+  });
+
   it('while the action runs it cannot be dismissed and shows it is busy', async () => {
     const action = deferred();
     const { keys, dialog, onclose, button } = confirmDialog({ onconfirm: () => action.promise });

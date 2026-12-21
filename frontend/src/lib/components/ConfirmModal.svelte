@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
   import { codeText, msg } from '../i18n';
@@ -38,20 +38,25 @@
   let error = $state('');
   let confirmSlot = $state<HTMLElement>();
 
+  let destroyed = false;
+  onDestroy(() => { destroyed = true; });
+
   async function confirm() {
-    if (running) return;
+    if (running || destroyed) return;
     running = true;
     error = '';
     try {
       await onconfirm();
     } catch (err) {
+      if (destroyed) return;
       console.error('confirm action', err);
       error = errorText(err);
       running = false;
       await tick();
-      confirmSlot?.querySelector('button')?.focus();
+      if (!destroyed) confirmSlot?.querySelector('button')?.focus();
       return;
     }
+    if (destroyed) return;
     running = false;
     onclose();
   }
