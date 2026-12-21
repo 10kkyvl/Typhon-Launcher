@@ -1,20 +1,17 @@
 package social
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
 
 	"typhon/internal/account"
-	"typhon/internal/app"
 )
 
 const (
@@ -289,45 +286,19 @@ func (c *client) do(ctx context.Context, method, path string, reqBody, out any) 
 		return err
 	}
 
-	var reader io.Reader
-	if reqBody != nil {
-		encoded, err := json.Marshal(reqBody)
-		if err != nil {
-			return fmt.Errorf("encode social request: %w", err)
-		}
-		reader = bytes.NewReader(encoded)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
+	req, err := account.NewJSONRequest(ctx, method, c.baseURL+path, tok, reqBody)
 	if err != nil {
 		return fmt.Errorf("build social request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("User-Agent", account.UserAgent)
-	req.Header.Set("X-Typhon-Version", app.Version)
-	if reqBody != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return &NetworkError{cause: err}
 	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.Debug("close social response body", "error", err)
+	reply := account.JSONResponse{Limit: maxResponseBytes, DecodeError: decodeError, Out: out}
+	if err := reply.Read(resp); err != nil {
+		if status, ok := errors.AsType[*account.StatusError](err); ok {
+			return status
 		}
-	}()
-
-	limited := io.LimitReader(resp.Body, maxResponseBytes)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return decodeError(resp.StatusCode, limited)
-	}
-	if out == nil || resp.StatusCode == http.StatusNoContent {
-		return nil
-	}
-	if err := json.NewDecoder(limited).Decode(out); err != nil {
 		return fmt.Errorf("%w: %w", errBadResponse, err)
 	}
 	return nil

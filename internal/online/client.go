@@ -1,18 +1,15 @@
 package online
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"time"
 
 	"typhon/internal/account"
-	"typhon/internal/app"
 )
 
 const (
@@ -88,54 +85,29 @@ func newClient(baseURL string, token func() (string, error)) (*client, error) {
 }
 
 func (c *client) report(ctx context.Context, p payload) error {
-	return c.do(ctx, http.MethodPut, &p)
+	return c.do(ctx, http.MethodPut, p)
 }
 
 func (c *client) clear(ctx context.Context) error {
 	return c.do(ctx, http.MethodDelete, nil)
 }
 
-func (c *client) do(ctx context.Context, method string, body *payload) error {
+func (c *client) do(ctx context.Context, method string, body any) error {
 	tok, err := c.resolveToken()
 	if err != nil {
 		return err
 	}
 
-	var reader io.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return fmt.Errorf("encode presence payload: %w", err)
-		}
-		reader = bytes.NewReader(encoded)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+account.APIPrefix+"/me/presence", reader)
+	req, err := account.NewJSONRequest(ctx, method, c.baseURL+account.APIPrefix+"/me/presence", tok, body)
 	if err != nil {
 		return fmt.Errorf("build presence request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("User-Agent", account.UserAgent)
-	req.Header.Set("X-Typhon-Version", app.Version)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return &NetworkError{cause: err}
 	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.Debug("close presence response body", "error", err)
-		}
-	}()
-
-	limited := io.LimitReader(resp.Body, maxResponseBytes)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return decodeError(resp.StatusCode, limited)
-	}
-	return nil
+	reply := account.JSONResponse{Limit: maxResponseBytes, DecodeError: decodeError}
+	return reply.Read(resp)
 }
 
 func (c *client) resolveToken() (string, error) {

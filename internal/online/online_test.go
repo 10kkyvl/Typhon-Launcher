@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/app"
 	"typhon/internal/library"
 	"typhon/internal/settings"
@@ -1004,6 +1005,10 @@ func TestReportAndClearPreserveServerErrors(t *testing.T) {
 	for _, status := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Retry-After", "73")
+				if r.Method == http.MethodDelete && (r.ContentLength != 0 || r.Header.Get("Content-Type") != "") {
+					t.Errorf("clear sent a body or a content type")
+				}
 				w.WriteHeader(status)
 				if r.Method != http.MethodDelete {
 					if _, err := io.WriteString(w, `{"error":{"code":"internal"}}`); err != nil {
@@ -1020,6 +1025,10 @@ func TestReportAndClearPreserveServerErrors(t *testing.T) {
 				"report": c.report(t.Context(), payload{Status: "online"}),
 				"clear":  c.clear(t.Context()),
 			} {
+				var reply *account.StatusError
+				if !errors.As(err, &reply) || reply.Status != status || reply.RetryAfter != 73*time.Second {
+					t.Errorf("%s: lost Retry-After for status %d: %v", action, status, err)
+				}
 				var serverErr *ServerError
 				if !errors.As(err, &serverErr) || serverErr.Status != status {
 					t.Errorf("%s: got %v, want ServerError with status %d", action, err, status)

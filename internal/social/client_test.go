@@ -529,6 +529,7 @@ func TestClient_DecodesErrorEnvelope(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "120")
 				w.WriteHeader(tc.status)
 				if _, err := io.WriteString(w, tc.body); err != nil {
 					t.Errorf("write response: %v", err)
@@ -536,6 +537,10 @@ func TestClient_DecodesErrorEnvelope(t *testing.T) {
 			})
 
 			err := c.accept(t.Context(), "u1")
+			var status *account.StatusError
+			if !errors.As(err, &status) || status.Status != tc.status || status.RetryAfter != 2*time.Minute {
+				t.Fatalf("missing response status or retry delay for %d: %v", tc.status, err)
+			}
 			var apiErr *APIError
 			if !errors.As(err, &apiErr) {
 				t.Fatalf("error = %v (%T), want *APIError", err, err)
