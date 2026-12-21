@@ -49,7 +49,7 @@
   const slideIds = $derived(entries.map((entry) => entry.id).join('\n'));
   const noWide = $derived.by(() => {
     const ids = slideIds ? slideIds.split('\n') : [];
-    return derived(ids.map(stageWide), (answers) => new Set(ids.filter((_, index) => answers[index].state === 'no')));
+    return derived(ids.map((id) => stageWide(id)), (answers) => new Set(ids.filter((_, index) => answers[index].state === 'no')));
   });
 
   function slideLine(entry: LibraryEntry): string {
