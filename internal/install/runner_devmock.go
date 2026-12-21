@@ -36,10 +36,13 @@ var (
 var devmockSetupSuffixes = []string{"-setup", "_setup", " setup", "setup"}
 
 type mockRunner struct {
+	elevated  elevatedRunner
 	gamesPath func() string
 }
 
-func newRunner(gamesPath func() string) runner { return mockRunner{gamesPath: gamesPath} }
+func newRunner(gamesPath func() string) runner {
+	return mockRunner{gamesPath: gamesPath, elevated: defaultElevatedRunner()}
+}
 
 func (r mockRunner) run(ctx context.Context, spec runSpec) (int, error) {
 	if err := ctx.Err(); err != nil {
@@ -77,7 +80,7 @@ func (r mockRunner) run(ctx context.Context, spec runSpec) (int, error) {
 				}
 				spec.Destination = dest
 			}
-			return runElevated(ctx, spec)
+			return r.elevated.run(ctx, spec)
 		}
 	}
 	return r.install(ctx, spec)

@@ -28,7 +28,7 @@ func newRunner(func() string) runner { return processRunner{} }
 // run сначала пытается разведать компоненты Inno (если движок и опции того
 // требуют) под своими текущими правами — так GOG-репаки, которым UAC не
 // нужен, тоже получают /COMPONENTS, а не только установки, ушедшие в
-// runElevated. Требование повышения на разведке значит, что и основной
+// elevatedRunner. Требование повышения на разведке значит, что и основной
 // установщик его потребует: тогда всей установкой целиком занимается воркер.
 func (processRunner) run(ctx context.Context, spec runSpec) (int, error) {
 	outcome, err := attemptDiscovery(ctx, spec.discovery())
@@ -36,7 +36,7 @@ func (processRunner) run(ctx context.Context, spec runSpec) (int, error) {
 		return 0, err
 	}
 	if outcome.elevate {
-		return runElevated(ctx, spec)
+		return defaultElevatedRunner().run(ctx, spec)
 	}
 	if outcome.reason != "" {
 		slog.Warn("component discovery skipped", "path", spec.Path, "reason", outcome.reason)
@@ -53,7 +53,7 @@ func (processRunner) run(ctx context.Context, spec runSpec) (int, error) {
 	cmd.SysProcAttr = startupAttr(execSpec)
 	if err := cmd.Start(); err != nil {
 		if needsElevation(err) {
-			return runElevated(ctx, spec)
+			return defaultElevatedRunner().run(ctx, spec)
 		}
 		return 0, err
 	}

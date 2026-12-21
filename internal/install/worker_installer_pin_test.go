@@ -85,7 +85,7 @@ func TestRunElevatedSendsTheInstallerDigest(t *testing.T) {
 	spec := runSpec{Path: installer, InstallerPath: installer, ID: "dg2", StatePath: statePath, CancelPath: filepath.Join(dir, "cancel")}
 
 	var sent string
-	withWorkerSeams(t, func(launch runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(launch runSpec) (workerHandle, error) {
 		ws, err := readVerifiedWorkerSpec(ParseWorkerArgs(launch.Args[1:]))
 		if err != nil {
 			return nil, err
@@ -97,7 +97,7 @@ func TestRunElevatedSendsTheInstallerDigest(t *testing.T) {
 		return quickExitProcess(t), nil
 	})
 
-	if _, err := runElevated(context.Background(), spec); err != nil {
+	if _, err := elev.run(context.Background(), spec); err != nil {
 		t.Fatalf("runElevated: %v", err)
 	}
 	if want := fileDigest(t, installer); sent != want {
@@ -124,12 +124,12 @@ func TestRunElevatedDoesNotStartWorkerWithoutInstallerDigest(t *testing.T) {
 			installer := tc.installer(t, dir)
 			spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installer, ID: "nd", StatePath: filepath.Join(dir, "state.json"), CancelPath: filepath.Join(dir, "cancel")}
 			started := false
-			withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+			elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 				started = true
 				return quickExitProcess(t), nil
 			})
 
-			_, err := runElevated(tc.ctx, spec)
+			_, err := elev.run(tc.ctx, spec)
 
 			if !errors.Is(err, tc.reason) {
 				t.Fatalf("runElevated = %v, want %v", err, tc.reason)
@@ -152,7 +152,7 @@ func TestWorkerRefusesInstallerSwappedAfterHandoff(t *testing.T) {
 		ID: "swap", StatePath: filepath.Join(dir, "state.json"), CancelPath: filepath.Join(dir, "cancel"),
 	}
 	calls := countWorkerInstalls(t)
-	withWorkerSeams(t, func(launch runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(launch runSpec) (workerHandle, error) {
 		mkText(t, installer, "payload planted by an unelevated process")
 		if err := RunWorker(ParseWorkerArgs(launch.Args[1:])); !errors.Is(err, errInstallerChanged) {
 			t.Errorf("RunWorker = %v, want errInstallerChanged", err)
@@ -160,7 +160,7 @@ func TestWorkerRefusesInstallerSwappedAfterHandoff(t *testing.T) {
 		return quickExitProcess(t), nil
 	})
 
-	_, err := runElevated(context.Background(), spec)
+	_, err := elev.run(context.Background(), spec)
 
 	if err == nil || !strings.Contains(err.Error(), "установщик изменился") {
 		t.Fatalf("runElevated = %v, want the worker's refusal", err)

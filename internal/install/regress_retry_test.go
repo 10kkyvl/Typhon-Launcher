@@ -115,8 +115,7 @@ func retryCases() []retryCase {
 		{"silent installer in the elevated worker exits with an error", func(t *testing.T, r *rig) retryPlan {
 			dest := silentSource(t, r, rgInnoMarker)
 			failing := &rgWorker{t: t, act: func(workerSpec) workerState { return workerState{Code: 1} }}
-			failing.install()
-			r.setRunner(elevatingRunner{})
+			r.setRunner(failing.runner())
 			return retryPlan{
 				opts: StartOptions{Destination: dest}, failCode: "install.installer_failed", wantStatus: StatusCompleted,
 				exe: filepath.Join(dest, "Game.exe"),
@@ -125,7 +124,7 @@ func retryCases() []retryCase {
 						mkFile(t, filepath.Join(dest, "Game.exe"), 8192)
 						return workerState{}
 					}}
-					working.install()
+					r.setRunner(working.runner())
 				},
 			}
 		}},

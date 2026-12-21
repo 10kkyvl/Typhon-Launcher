@@ -227,14 +227,12 @@ func TestHandOffPrefersTheLiveBroker(t *testing.T) {
 	}
 
 	spawned := false
-	old := startElevatedWorker
-	startElevatedWorker = func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		spawned = true
 		return newFakeProc(), nil
-	}
-	t.Cleanup(func() { startElevatedWorker = old })
+	})
 
-	exited, cleanup, _, err := handOffToWorker(context.Background(), spec, ws, filepath.Join(dir, "worker-spec.json"))
+	exited, cleanup, _, err := elev.handOffToWorker(context.Background(), spec, ws, filepath.Join(dir, "worker-spec.json"))
 	if err != nil {
 		t.Fatalf("handOffToWorker: %v", err)
 	}

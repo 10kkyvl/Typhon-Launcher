@@ -113,7 +113,7 @@ func (h *rgGateHandle) stop() {
 	h.once.Do(func() { close(h.release) })
 }
 
-// rgWorker подставляется вместо startElevatedWorker: запуска UAC нет, а то, что
+// rgWorker подставляется вместо startElevated: запуска UAC нет, а то, что
 // сделал бы повышенный воркер, выполняет act. Состояние в файл пишет сам рабочий,
 // поэтому помеченное токеном прогона Done: true читается так же, как настоящее.
 type rgWorker struct {
@@ -125,9 +125,8 @@ type rgWorker struct {
 	startErr error
 }
 
-func (w *rgWorker) install() {
-	w.t.Helper()
-	withWorkerSeams(w.t, w.launch)
+func (w *rgWorker) runner() elevatedRunner {
+	return testElevatedRunner(w.launch)
 }
 
 func (w *rgWorker) all() []workerSpec {

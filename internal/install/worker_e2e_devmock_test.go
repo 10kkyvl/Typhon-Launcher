@@ -85,9 +85,9 @@ func TestElevatedWorkerEndToEndInProcess(t *testing.T) {
 		InfPath:    filepath.Join(dir, "discover.ini"),
 	}
 
-	withWorkerSeams(t, startInProcessWorker(t))
+	elev := testElevatedRunner(startInProcessWorker(t))
 
-	code, err := runElevated(context.Background(), spec)
+	code, err := elev.run(context.Background(), spec)
 	if err != nil {
 		t.Fatalf("runElevated: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestElevatedWorkerEndToEndInProcessCancel(t *testing.T) {
 	workerCancelPollInterval = 10 * time.Millisecond
 	t.Cleanup(func() { workerCancelPollInterval = restorePoll })
 
-	withWorkerSeams(t, startInProcessWorker(t))
+	elev := testElevatedRunner(startInProcessWorker(t))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
@@ -143,7 +143,7 @@ func TestElevatedWorkerEndToEndInProcessCancel(t *testing.T) {
 		cancel()
 	}()
 
-	_, err := runElevated(ctx, spec)
+	_, err := elev.run(ctx, spec)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("runElevated error = %v, want errors.Is(err, context.Canceled)", err)
 	}

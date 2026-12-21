@@ -140,8 +140,8 @@ func TestVerifyRepackSettingReachesTheGuard(t *testing.T) {
 				spec.CancelPath = filepath.Join(dir, "cancel")
 				spec.InfPath = filepath.Join(dir, "probe.inf")
 				if tc.elevated {
-					withWorkerSeams(t, startInlineWorker(t))
-					_, err = runElevated(context.Background(), spec)
+					elev := testElevatedRunner(startInlineWorker(t))
+					_, err = elev.run(context.Background(), spec)
 				} else {
 					_, err = (processRunner{}).run(context.Background(), spec)
 				}

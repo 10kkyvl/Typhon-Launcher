@@ -775,7 +775,7 @@ func TestRunElevatedCarriesShellJobAndReport(t *testing.T) {
 			spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "sh1", StatePath: statePath, CancelPath: filepath.Join(dir, "cancel"), Shell: handoff}
 
 			var sent *shellJob
-			withWorkerSeams(t, func(launch runSpec) (workerHandle, error) {
+			elev := testElevatedRunner(func(launch runSpec) (workerHandle, error) {
 				ws, err := readWorkerSpec(launch.Args[1])
 				if err != nil {
 					return nil, err
@@ -787,7 +787,7 @@ func TestRunElevatedCarriesShellJobAndReport(t *testing.T) {
 				return tc.start(t), nil
 			})
 
-			if _, err := runElevated(context.Background(), spec); err != nil {
+			if _, err := elev.run(context.Background(), spec); err != nil {
 				t.Fatalf("runElevated error = %v", err)
 			}
 			if sent == nil || !sent.Game || sent.Before[`c:\users\public\desktop\a.lnk`] != (shellEntryWire{Size: 3, ModNsec: 9}) {
@@ -805,7 +805,7 @@ func TestRunElevatedWithoutShellJobSendsNone(t *testing.T) {
 	statePath := filepath.Join(dir, "state.json")
 	spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "sh2", StatePath: statePath, CancelPath: filepath.Join(dir, "cancel")}
 	var sent *shellJob
-	withWorkerSeams(t, func(launch runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(launch runSpec) (workerHandle, error) {
 		ws, err := readWorkerSpec(launch.Args[1])
 		if err != nil {
 			return nil, err
@@ -816,7 +816,7 @@ func TestRunElevatedWithoutShellJobSendsNone(t *testing.T) {
 		}
 		return quickExitProcess(t), nil
 	})
-	if _, err := runElevated(context.Background(), spec); err != nil {
+	if _, err := elev.run(context.Background(), spec); err != nil {
 		t.Fatalf("runElevated error = %v", err)
 	}
 	if sent != nil {

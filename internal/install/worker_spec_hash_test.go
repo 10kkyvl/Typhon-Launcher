@@ -214,7 +214,7 @@ func TestRunElevatedPassesDigestOfTheWrittenSpec(t *testing.T) {
 	statePath := filepath.Join(dir, "state.json")
 	spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "dg1", StatePath: statePath, CancelPath: filepath.Join(dir, "cancel")}
 
-	withWorkerSeams(t, func(launch runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(launch runSpec) (workerHandle, error) {
 		if len(launch.Args) != 4 || launch.Args[0] != installWorkerFlag {
 			t.Fatalf("launch args = %v, want [%s <spec> %s <sha256>]", launch.Args, installWorkerFlag, workerSpecHashFlag)
 		}
@@ -229,7 +229,7 @@ func TestRunElevatedPassesDigestOfTheWrittenSpec(t *testing.T) {
 		return quickExitProcess(t), nil
 	})
 
-	if _, err := runElevated(context.Background(), spec); err != nil {
+	if _, err := elev.run(context.Background(), spec); err != nil {
 		t.Fatalf("runElevated: %v", err)
 	}
 }
@@ -238,7 +238,7 @@ func TestRunElevatedReportsRejectedWorker(t *testing.T) {
 	dir := t.TempDir()
 	spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "rj1", StatePath: filepath.Join(dir, "state.json"), CancelPath: filepath.Join(dir, "cancel")}
 
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		if runtime.GOOS == "windows" {
 			cmdExe := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
 			return startStandInProcess(t, cmdExe, "/C", "exit", strconv.Itoa(WorkerSpecRejectedExit)), nil
@@ -246,7 +246,7 @@ func TestRunElevatedReportsRejectedWorker(t *testing.T) {
 		return startStandInProcess(t, "/bin/sh", "-c", "exit "+strconv.Itoa(WorkerSpecRejectedExit)), nil
 	})
 
-	_, err := runElevated(context.Background(), spec)
+	_, err := elev.run(context.Background(), spec)
 	if !errors.Is(err, ErrWorkerSpecRejected) {
 		t.Fatalf("runElevated = %v, want ErrWorkerSpecRejected", err)
 	}

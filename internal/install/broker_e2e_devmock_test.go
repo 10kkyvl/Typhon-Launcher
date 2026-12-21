@@ -78,12 +78,12 @@ func TestBrokerEndToEndInProcess(t *testing.T) {
 	}
 
 	spawned := false
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		spawned = true
 		return nil, errWorkerStatePath
 	})
 
-	code, err := runElevated(context.Background(), spec)
+	code, err := elev.run(context.Background(), spec)
 	if err != nil {
 		t.Fatalf("runElevated: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestBrokerServesTheWholeChain(t *testing.T) {
 		wg.Wait()
 	})
 
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		t.Error("поднят новый повышенный воркер вместо живого брокера")
 		return nil, errWorkerStatePath
 	})
@@ -170,7 +170,7 @@ func TestBrokerServesTheWholeChain(t *testing.T) {
 			InfPath:    filepath.Join(stateDir, "discover.ini"),
 			Broker:     &brokerHandoff{Key: brokerTestPrivate, Dir: brokerDir, Gone: gone},
 		}
-		code, err := runElevated(context.Background(), spec)
+		code, err := elev.run(context.Background(), spec)
 		if err != nil {
 			t.Fatalf("runElevated %s: %v", name, err)
 		}

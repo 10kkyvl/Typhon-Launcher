@@ -244,7 +244,7 @@ func TestMockRunnerRunElevateEnabledUsesWorkerProtocol(t *testing.T) {
 		Path: filepath.Join(dir, "setup.exe"), InstallerPath: installerFixture(t, dir),
 		StatePath: statePath, CancelPath: filepath.Join(dir, "cancel"), ID: "e1",
 	}
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return newFakeWorkerHandle(t), nil
 	})
 
@@ -255,7 +255,7 @@ func TestMockRunnerRunElevateEnabledUsesWorkerProtocol(t *testing.T) {
 		}
 	}()
 
-	r := newRunner(func() string { return "" })
+	r := mockRunner{gamesPath: func() string { return "" }, elevated: elev}
 	code, err := r.run(context.Background(), spec)
 	if err != nil {
 		t.Fatalf("run: %v", err)
@@ -282,7 +282,7 @@ func TestMockRunnerRunElevateEnabledCancelWritesMarker(t *testing.T) {
 		Path: filepath.Join(dir, "setup.exe"), InstallerPath: installerFixture(t, dir),
 		StatePath: filepath.Join(dir, "state.json"), CancelPath: cancelPath, ID: "e2",
 	}
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return newFakeWorkerHandle(t), nil
 	})
 
@@ -292,7 +292,7 @@ func TestMockRunnerRunElevateEnabledCancelWritesMarker(t *testing.T) {
 		cancel()
 	}()
 
-	r := newRunner(func() string { return "" })
+	r := mockRunner{gamesPath: func() string { return "" }, elevated: elev}
 	if _, err := r.run(ctx, spec); err == nil {
 		t.Fatal("run returned nil error after cancellation")
 	}

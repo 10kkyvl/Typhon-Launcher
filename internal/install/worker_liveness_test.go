@@ -32,7 +32,7 @@ func TestUnreadableWorkerStateIsNotTreatedAsADeadWorker(t *testing.T) {
 	t.Run("retry refuses instead of starting a second installer", func(t *testing.T) {
 		s := newCase(t)
 		spawned := false
-		withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+		s.runner = testElevatedRunner(func(runSpec) (workerHandle, error) {
 			spawned = true
 			return nil, errWorkerStatePath
 		})
