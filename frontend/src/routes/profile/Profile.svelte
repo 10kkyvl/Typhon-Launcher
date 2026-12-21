@@ -357,10 +357,13 @@
       if (first) first = false;
       else answered = true;
     });
-    initProfile();
+    const release = initProfile();
     const stash = get(profileDraft);
     if (stash && stash.owner === get(currentUser)?.id) startEditing();
-    return stop;
+    return () => {
+      stop();
+      release();
+    };
   });
 
   onDestroy(() => {

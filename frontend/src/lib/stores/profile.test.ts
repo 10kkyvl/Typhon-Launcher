@@ -9,7 +9,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: () => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return vi.fn(() => {
+        if (handlers[name] === cb) delete handlers[name];
+      });
     }),
   },
 }));
@@ -183,6 +185,33 @@ describe('profile snapshot failures', () => {
 });
 
 describe('profile refresh triggers', () => {
+  it('shares listeners until the last page leaves and restarts on the next mount', async () => {
+    const { store, currentUser } = await load();
+    fetchSnapshot.mockResolvedValue(snapshot('open'));
+    const page = store.initProfile();
+    const activity = store.initProfile();
+    page();
+    page();
+    expect(Object.keys(handlers)).toHaveLength(4);
+    handlers['game:started']();
+    await Promise.resolve();
+    const delayed = deferred<ProfileSnapshot>();
+    fetchSnapshot.mockReturnValueOnce(delayed.promise);
+    const last = store.refreshProfile();
+    activity();
+    expect(Object.keys(handlers)).toHaveLength(0);
+    fetchSnapshot.mockClear();
+    currentUser.set(user(['a']));
+    expect(fetchSnapshot).not.toHaveBeenCalled();
+    delayed.resolve(snapshot('stale'));
+    await last;
+    expect(get(store.profileSnapshot)).toEqual(snapshot('open'));
+    const next = store.initProfile();
+    expect(Object.keys(handlers)).toHaveLength(4);
+    expect(fetchSnapshot).toHaveBeenCalledOnce();
+    next();
+  });
+
   it('reloads on library, session and play log events', async () => {
     const { store } = await load();
     fetchSnapshot.mockResolvedValue(snapshot('x'));

@@ -118,9 +118,7 @@
     if (ids.length > 0) void loadArt(ids);
   });
 
-  onMount(() => {
-    initProfile();
-  });
+  onMount(initProfile);
 </script>
 
 <Page>

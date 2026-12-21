@@ -3,6 +3,7 @@ import { get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
 import { EMPTY_SNAPSHOT, getProfileSnapshot, type ProfileSnapshot } from '../services/profile';
+import { subscriptions } from './listenFirst';
 import { currentUser } from './user';
 import type { CurrentUser, ProfileSettings } from '../services/account';
 
@@ -27,7 +28,8 @@ export interface HeaderDraft {
 
 export const profileHeaderDraft = writable<HeaderDraft | null>(null);
 
-let started = false;
+let readers = 0;
+let unsubscribe: (() => void) | undefined;
 let seq = 0;
 let newest: Promise<boolean> = Promise.resolve(true);
 
@@ -58,19 +60,35 @@ function snapshotKey(user: CurrentUser | null): string | null {
   return user ? JSON.stringify([user.profile?.showcase ?? [], user.profile?.layout ?? null]) : null;
 }
 
-export function initProfile() {
-  void refreshProfile();
-  if (started) return;
-  started = true;
-  if (!inWails) return;
+function listenForProfileChanges() {
+  const { track, dispose } = subscriptions();
   for (const name of [AppEvents.LibraryUpdated, AppEvents.GameStarted, AppEvents.GameStopped, AppEvents.PlaylogRecorded]) {
-    Events.On(name, () => void refreshProfile());
+    track(Events.On(name, () => void refreshProfile()));
   }
   let seen = snapshotKey(get(currentUser));
-  currentUser.subscribe((user) => {
+  track(currentUser.subscribe((user) => {
     const key = snapshotKey(user);
     if (key === seen) return;
     seen = key;
     void refreshProfile();
-  });
+  }));
+  return dispose;
+}
+
+// The profile, activity and Big Picture views can overlap during navigation.
+export function initProfile() {
+  void refreshProfile();
+  if (inWails && !unsubscribe) unsubscribe = listenForProfileChanges();
+  readers += 1;
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    readers -= 1;
+    if (readers !== 0) return;
+    unsubscribe?.();
+    unsubscribe = undefined;
+    seq += 1;
+    newest = Promise.resolve(false);
+  };
 }

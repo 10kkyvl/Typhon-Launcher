@@ -84,8 +84,9 @@
   }
 
   onMount(() => {
-    initProfile();
+    const release = initProfile();
     void focusInitial();
+    return release;
   });
 </script>
 
