@@ -196,13 +196,15 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <SegmentedControl options={statusTabs} label={msg('transfers.sourcesStatusFilterLabel')} variant="pill" bind:value={statusFilter} />
+    <div class="compact">
+      <SegmentedControl options={statusTabs} label={msg('transfers.sourcesStatusFilterLabel')} variant="pill" bind:value={statusFilter} />
+    </div>
 
     {#if filteredSources.length === 0}
       <EmptyState level={2} title={msg('transfers.sourcesEmptyFilteredTitle')} description={msg('transfers.sourcesEmptyFilteredDescription')} />
     {:else}
       {#key statusFilter}
-      <ul class="list" aria-label={msg('transfers.sourcesTitle')} data-source-list bind:this={list}>
+      <ul class="list compact" aria-label={msg('transfers.sourcesTitle')} data-source-list bind:this={list}>
         {#each filteredSources as source (source.id)}
           <SourceRow
             {source}
@@ -243,6 +245,12 @@
 
   .load-failed {
     margin-bottom: var(--space-5);
+  }
+
+  .compact {
+    zoom: calc(2 / 3);
+    --control-sm: var(--control-md);
+    --toggle-target: var(--control-md);
   }
 
   .list {
