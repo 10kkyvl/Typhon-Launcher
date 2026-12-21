@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -81,21 +80,18 @@ func New(baseURL string, access account.SessionAccess) (*Client, error) {
 	if access.Token == nil {
 		return nil, errors.New("не задан источник токена сессии")
 	}
+	transport := account.NewTransport()
+	transport.ResponseHeaderTimeout = 30 * time.Second
+	transport.ForceAttemptHTTP2 = true
+	transport.MaxIdleConnsPerHost = 8
+	transport.IdleConnTimeout = 90 * time.Second
 	return &Client{
 		baseURL:  base,
 		token:    access.Token,
 		rejected: access.Rejected,
 		http: &http.Client{
-			Timeout: requestTimeout,
-			Transport: &http.Transport{
-				DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-				TLSHandshakeTimeout:   10 * time.Second,
-				ResponseHeaderTimeout: 30 * time.Second,
-				ExpectContinueTimeout: 5 * time.Second,
-				ForceAttemptHTTP2:     true,
-				MaxIdleConnsPerHost:   8,
-				IdleConnTimeout:       90 * time.Second,
-			},
+			Timeout:       requestTimeout,
+			Transport:     transport,
 			CheckRedirect: account.CheckRedirect,
 		},
 	}, nil

@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -57,19 +56,12 @@ type Service struct {
 	wg      sync.WaitGroup
 }
 
-// Словарь приезжает с нашего же API, а не из пользовательского фида, поэтому
-// он ходит клиентом типа typhonapi, а не guard-клиентом фидов: тот намеренно
-// режет loopback и приватные сети, и на локальном бэкенде словарь бы не
-// загрузился ни разу. Токен не отправляется, редиректы запрещены.
+// The dictionary uses the configured API, including local development
+// backends. No account token is sent.
 func newClient() *http.Client {
 	return &http.Client{
-		Timeout: refreshTimeout,
-		Transport: &http.Transport{
-			DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ResponseHeaderTimeout: 20 * time.Second,
-			ExpectContinueTimeout: 5 * time.Second,
-		},
+		Timeout:       refreshTimeout,
+		Transport:     account.NewTransport(),
 		CheckRedirect: account.CheckRedirect,
 	}
 }

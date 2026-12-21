@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"typhon/internal/account"
 	"typhon/internal/netguard"
 )
 
@@ -260,8 +261,8 @@ func TestFetchImageRedirectRejectsUnsafeScheme(t *testing.T) {
 			defer srv.Close()
 
 			_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
-			if !errors.Is(err, errImageURL) {
-				t.Fatalf("err = %v, want errImageURL", err)
+			if !errors.Is(err, errImageURL) || !errors.Is(err, account.ErrInsecureBaseURL) {
+				t.Fatalf("err = %v, want both the image and scheme errors", err)
 			}
 		})
 	}
@@ -423,5 +424,33 @@ func TestAssetPathInvalid(t *testing.T) {
 				t.Fatalf("err = %v, want errAssetPath", err)
 			}
 		})
+	}
+}
+
+func TestImageClientAppliesRedirectPolicyWithoutOpeningAConnection(t *testing.T) {
+	client := newImageClient()
+	request := func(raw string) *http.Request {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "fixture")
+		return req
+	}
+	origin := request("https://covers.example/a")
+	next := request("https://cdn.example/b")
+	if err := client.CheckRedirect(next, []*http.Request{origin}); err != nil {
+		t.Fatal(err)
+	}
+	if next.Header.Get("Authorization") != "" {
+		t.Fatal("authorization crossed hosts")
+	}
+	via := []*http.Request{origin, origin, origin, origin, origin}
+	if err := client.CheckRedirect(next, via); !errors.Is(err, errImageURL) {
+		t.Fatalf("redirect limit returned %v", err)
+	}
+	if _, err := validateImageURL("http://covers.example/first"); !errors.Is(err, errImageURL) || !errors.Is(err, account.ErrInsecureBaseURL) {
+		t.Fatalf("initial scheme error lost: %v", err)
 	}
 }

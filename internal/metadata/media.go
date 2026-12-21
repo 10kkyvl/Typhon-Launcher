@@ -19,14 +19,12 @@ import (
 	"strings"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/netguard"
 	"typhon/internal/storage"
 )
 
-const (
-	maxImageBytes     = 12 << 20
-	maxImageRedirects = 5
-)
+const maxImageBytes = 12 << 20
 
 var (
 	errImageURL      = errors.New("некорректный адрес изображения")
@@ -46,33 +44,21 @@ type fetchedImage struct {
 }
 
 func newImageClient() *http.Client {
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	transport := account.NewTransport()
+	dial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		return netguard.Dial(ctx, dial, nil, network, address)
+	}
 	return &http.Client{
-		Timeout: 30 * time.Second,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-				return netguard.Dial(ctx, dialer.DialContext, nil, network, address)
-			},
-			TLSHandshakeTimeout:   10 * time.Second,
-			ResponseHeaderTimeout: 20 * time.Second,
-			ExpectContinueTimeout: 5 * time.Second,
+		Timeout:   30 * time.Second,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if err := account.CheckRedirect(req, via); err != nil {
+				return fmt.Errorf("%w: %w", errImageURL, err)
+			}
+			return nil
 		},
-		CheckRedirect: checkImageRedirect,
 	}
-}
-
-func checkImageRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= maxImageRedirects {
-		return fmt.Errorf("%w: превышено число редиректов (%d)", errImageURL, maxImageRedirects)
-	}
-	if err := validateImageURLScheme(req.URL); err != nil {
-		return err
-	}
-	prev := via[len(via)-1].URL
-	if req.URL.Scheme != prev.Scheme || req.URL.Host != prev.Host {
-		req.Header.Del("Authorization")
-	}
-	return nil
 }
 
 func validateImageURL(raw string) (*url.URL, error) {
@@ -86,32 +72,10 @@ func validateImageURL(raw string) (*url.URL, error) {
 	if u.Host == "" {
 		return nil, fmt.Errorf("%w: отсутствует хост", errImageURL)
 	}
-	if err := validateImageURLScheme(u); err != nil {
-		return nil, err
+	if err := account.CheckURLScheme(u); err != nil {
+		return nil, fmt.Errorf("%w: %w", errImageURL, err)
 	}
 	return u, nil
-}
-
-func validateImageURLScheme(u *url.URL) error {
-	switch u.Scheme {
-	case "https":
-		return nil
-	case "http":
-		if isLoopbackImageHost(u.Hostname()) {
-			return nil
-		}
-		return fmt.Errorf("%w: незащищённый http для хоста %q", errImageURL, u.Hostname())
-	default:
-		return fmt.Errorf("%w: неподдерживаемая схема %q", errImageURL, u.Scheme)
-	}
-}
-
-func isLoopbackImageHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 func fetchImage(ctx context.Context, client *http.Client, rawURL string) (fetchedImage, error) {
