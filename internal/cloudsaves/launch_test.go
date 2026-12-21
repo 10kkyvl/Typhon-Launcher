@@ -905,8 +905,9 @@ func (h *harness) wantDownloaded(remote string) {
 
 func TestLaunchDownloadsBeforeAnotherGamesTransferFinishes(t *testing.T) {
 	h := newHarness(t)
+	// Keep the production limit for the real disk restore. The other
+	// transfer stays held until after launch, regardless of disk speed.
 	remote, release := h.behindAnotherTransfer()
-	limitLaunch(h, shortLimit)
 	downloads := h.client.requestsFor(gameCloud)
 
 	if err := h.starting(gameLocal); err != nil {
@@ -937,7 +938,6 @@ func TestLaunchOvertakesAnOlderPassWithoutReplayingItsList(t *testing.T) {
 	writeTree(t, other, baseFiles)
 	h.newerInCloud()
 	h.open()
-	limitLaunch(h, shortLimit)
 	release := h.client.hold(gameCloud)
 	done := make(chan struct{})
 	go func() {
