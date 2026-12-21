@@ -26,10 +26,8 @@ const FORMS: Record<string, Allowed> = {
   'lib/components/TextField.svelte': {
     '.error': "a field message's plate over the backdrop",
   },
-  // The base multi-line field: the red edge of a bad value; its message's and its count's plates.
+  // The base multi-line field: the red edge of a bad value and its message's plate.
   'lib/components/TextArea.svelte': {
-    '.counter': "the character count's plate over the backdrop",
-    '.counter.over': 'the count past its limit',
     '.error': "a field message's plate over the backdrop",
   },
   // The base path field: the red edge of a typed path that is wrong; its message's plate.
@@ -160,6 +158,14 @@ function fieldLookOffences(source: string, allowed: Allowed): string[] {
 }
 
 describe("the base text field's and the raw forms' fields", () => {
+  it('keeps the shared counter separate from the fields it describes', () => {
+    const counter = frontendSources['lib/components/FieldCounter.svelte'] ?? '';
+    const allowed = { '.counter': 'the count over the backdrop', '.counter.over': 'the count past its limit' };
+    expect(rules(counter).map(([selector]) => selector)).toEqual(Object.keys(allowed));
+    expect(fieldTags(counter)).toEqual([]);
+    expect(fieldLookOffences(counter, allowed)).toEqual([]);
+  });
+
   it.each(Object.keys(FORMS))('%s gives its fields no look of its own', (path) => {
     const source = frontendSources[path] ?? '';
     expect(fieldTags(source).length, path).toBeGreaterThan(0);
