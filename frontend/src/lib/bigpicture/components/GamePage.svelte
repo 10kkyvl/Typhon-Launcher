@@ -1,39 +1,23 @@
 <script lang="ts">
-  import { createDialogLifetime } from '../../components/dialogLifetime';
-  import { onDestroy, tick } from 'svelte';
   import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronLeft, ChevronRight, Download, Heart, Play, RotateCw, Square, X } from '@lucide/svelte';
   import Artwork from '../../components/Artwork.svelte';
   import StoreLinks from '../../components/StoreLinks.svelte';
   import ProgressBar from '../../components/ProgressBar.svelte';
   import LibrarySetup from './LibrarySetup.svelte';
-  import { galleryShots, languageLabel, pickHero, primaryAction } from '../../game/view';
-  import { genreLabel } from '../../metadata/labels';
-  import { downloadActive, gameDownloads, gameInstalls } from '../../game/transfers';
-  import { consoleGroupStart, consoleOrigin, firstWebUrl, orderReleases, sharedPlatform, splitReleases } from '../../game/releases';
-  import { dlcView, hasRequirements, requirementColumns } from '../../game/extras';
-  import { GAME_STATUSES, statusLabel, type GameStatus } from '../../game/status';
-  import { msg, t, type MessageKey, type Params } from '../../i18n';
-  import { installActive, installStatusLabels, installations } from '../../stores/install';
-  import { downloads } from '../../stores/downloads';
-  import { libraryGames, runningGames } from '../../stores/library';
+  import { languageLabel } from '../../game/view';
+  import { hasRequirements } from '../../game/extras';
+  import { GAME_STATUSES, statusLabel } from '../../game/status';
+  import { t, type MessageKey, type Params } from '../../i18n';
+  import { installActive, installStatusLabels } from '../../stores/install';
   import { settings } from '../../stores/settings';
-  import { addCatalogGame, launchesInFlight, setFavorite, setStatus, stopGame } from '../../services/library';
-  import { cancelDownload, pauseDownload, resumeDownload, type Download as DownloadItem } from '../../services/downloads';
-  import { openStoreLink, type StoreId } from '../../services/metadata';
   import { platformBadge } from '../../library/emulation';
-  import { canPlay } from '../../library/launch';
   import type { BigPictureCommand } from '../input';
-  import { focusControl } from '../navigation';
   import type { RequestText } from '../contracts';
   import { bytesSize, progressPercent, relativeDate } from '../../utils/format';
   import { installErrorText } from '../../install/installErrors';
   import { installTotalUnknown } from '../../install/progress';
-  import { metadataErrorText } from '../../metadata/metadataErrors';
-  import { actionErrorText, lateErrorText, lateGameErrorText } from '../../library/errors';
-  import { toast } from '../../stores/toasts';
   import { bigpictureCatalog } from '../../i18n/catalog/en/bigpictureCatalog';
-  import { createGameDetails } from './gameDetails.svelte';
-  import { createGameDownloadPrompt } from './gameDownloadPrompt.svelte';
+  import { createGameScreen } from './gameScreen.svelte';
 
   let { id, onback, ondownloads, onlaunch, requestText }: {
     id: string;
@@ -45,416 +29,101 @@
 
   type CatalogMessage = keyof typeof bigpictureCatalog;
   const bp = (key: CatalogMessage, params?: Params) => $t(key as MessageKey, params);
-  type Dialog = 'download' | 'status' | 'stop' | 'cancel-download' | 'screenshot' | 'description' | null;
 
-  let activeTab = $state<'overview' | 'releases'>('overview');
-  let pageError = $state('');
-  const dialogLifetime = createDialogLifetime();
-  let dialog = $state<Dialog>(null);
-  let dialogRoot: HTMLElement | undefined = $state();
-  let dialogReturnFocus = '';
-  let cancelDownloadId = '';
-  let dialogError = $state('');
-  let changingFavorite = $state(false);
-  let changingStatus = $state(false);
-  let launching = $state(false);
-  let stopping = $state(false);
-  let changingDownloadState = $state(false);
-  let cancelingDownload = $state(false);
-  let addingToLibrary = $state(false);
-  let screenshotIndex = $state(0);
-  let dlcExpanded = $state(false);
-  let descriptionReader: HTMLDivElement | undefined = $state();
-  let alive = true;
-
-  const details = createGameDetails({
+  const page = createGameScreen({
     get id() { return id; },
-    get games() { return $libraryGames; },
-    reset() { activeTab = 'overview'; pageError = ''; },
-  });
-  const localGame = $derived(details.localGame);
-  const metadata = $derived(details.metadata);
-  const catalogGame = $derived(details.catalogGame);
-  const canonicalId = $derived(details.canonicalId);
-  const title = $derived(localGame?.title || metadata?.game.title || catalogGame?.title || bp('bp.game.unknownTitle'));
-  const running = $derived(Boolean(localGame && $runningGames.has(localGame.id)));
-  // A launch from this page or from another screen: Play stays focused and busy, and ignores presses.
-  // The desktop page's and the library's rule: an installed game with nothing to start offers no Launch.
-  const launchable = $derived(Boolean(localGame && canPlay(localGame)));
-  const launchBusy = $derived(launching || Boolean(localGame && $launchesInFlight.has(localGame.id)));
-  const cover = $derived(metadata?.cover || catalogGame?.coverUrl || localGame?.cover || '');
-  const shots = $derived(metadata?.screenshots ?? []);
-  const hero = $derived(pickHero(metadata) || cover);
-  const displayShots = $derived(galleryShots(shots, hero));
-  const requirements = $derived(requirementColumns(metadata?.steam));
-  const dlc = $derived(dlcView(metadata?.steam?.dlc, dlcExpanded));
-  const summary = $derived(metadata?.game.summary || catalogGame?.summary || '');
-  const year = $derived(metadata?.game.releaseYear || catalogGame?.releaseYear || (metadata?.game.releaseDate ? new Date(metadata.game.releaseDate).getFullYear() : 0));
-  const gameMeta = $derived([year || '', metadata?.game.developer || catalogGame?.developer, metadata?.game.publisher || catalogGame?.publisher].filter(Boolean).join(' · '));
-  const genres = $derived([...new Set([...(metadata?.game.genres ?? []), ...(catalogGame?.genres ?? [])].map(genreLabel))]);
-  const availableReleases = $derived(details.releaseGroups.filter((group) => group.release.availability !== 'removed'));
-  const releaseSplit = $derived(splitReleases(availableReleases));
-  const orderedReleases = $derived(orderReleases(details.releaseGroups));
-  const consoleStart = $derived(consoleGroupStart(details.releaseGroups));
-  const heroDownloadLabel = $derived(
-    releaseSplit.pc.length === 0 && releaseSplit.console.length > 0
-      ? primaryAction({
-          installed: false,
-          running: false,
-          updateAvailable: false,
-          releaseCount: 0,
-          releasesLoading: false,
-          consoleCount: releaseSplit.console.length,
-          consolePlatform: sharedPlatform(releaseSplit.console),
-        }).label
-      : bp('bp.game.tabReleases'),
-  );
-  const owner = $derived({ gameIds: [id, canonicalId, catalogGame?.id, localGame?.canonicalGameId], libraryId: localGame?.id });
-  const downloadRows = $derived(gameDownloads($downloads, owner));
-  const currentDownload = $derived(downloadRows[0]);
-  const currentInstall = $derived(gameInstalls($installations, downloadRows, localGame?.id)[0]);
-  // A release card then leads to the running transfer: a second download of the game is not offered.
-  const transferRunning = $derived(
-    Boolean((currentDownload && downloadActive(currentDownload.status)) || (currentInstall && installActive(currentInstall.status))),
-  );
-
-  const prompt = createGameDownloadPrompt({
-    get root() { return dialogRoot; },
-    get open() { return dialog === 'download'; },
-    show() { showDialog('download'); },
-    close: closeDialog,
+    ondownloads: () => ondownloads(),
+    onlaunch: (gameId) => onlaunch(gameId),
     requestText: (input) => requestText(input),
+    bp,
   });
-
-  onDestroy(() => { alive = false; });
-
-  function focusKey(key: string) {
-    const nodes = [...document.querySelectorAll<HTMLButtonElement>('[data-bp-focus]')];
-    const found = nodes.find((node) => node.dataset.bpFocus === key && node.getClientRects().length > 0 && !node.disabled);
-    if (found) focusControl(found);
-  }
-
-  async function focusDialogDefault() {
-    await tick();
-    if (!dialog || !dialogRoot) return;
-    const target = dialogRoot.querySelector<HTMLButtonElement>('[data-bp-default]') ?? dialogRoot.querySelector<HTMLButtonElement>('[data-bp-focus]:not(:disabled)');
-    focusControl(target ?? undefined);
-  }
-
-  function rememberFocus() {
-    const active = document.activeElement as HTMLElement | null;
-    dialogReturnFocus = active?.dataset?.bpFocus ?? '';
-  }
-
-  function showDialog(next: Exclude<Dialog, null>) {
-    if (!dialog) rememberFocus();
-    dialogError = '';
-    dialogLifetime.advance();
-    dialog = next;
-    void focusDialogDefault();
-  }
-
-  function openScreenshot(index: number) {
-    screenshotIndex = index;
-    showDialog('screenshot');
-  }
-
-  function openDescription() {
-    showDialog('description');
-  }
-
-  function scrollDescription(direction: 'up' | 'down') {
-    const reader = descriptionReader;
-    if (!reader) return;
-    const reducedMotion = document.documentElement.classList.contains('no-anim') ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-    const distance = Math.max(220, Math.round(reader.clientHeight * 0.72));
-    reader.scrollBy({ top: direction === 'down' ? distance : -distance, behavior: reducedMotion ? 'instant' : 'smooth' });
-  }
-
-  async function closeDialog() {
-    if (prompt.startingDownload) return;
-    dialogLifetime.advance();
-    const closing = dialog;
-    dialog = null;
-    if (closing === 'download') prompt.reset();
-    await tick();
-    if (dialogReturnFocus) focusKey(dialogReturnFocus);
-    dialogReturnFocus = '';
-  }
+  const { details, prompt } = page;
 
   export function handleCommand(command: BigPictureCommand): boolean {
-    if (command === 'back' && dialog) {
-      void closeDialog();
-      return true;
-    }
-    if (dialog === 'description' && (command === 'up' || command === 'down')) {
-      scrollDescription(command);
-      return true;
-    }
-    if (dialog === 'screenshot' && (command === 'previous' || command === 'next')) {
-      if (displayShots.length) screenshotIndex = (screenshotIndex + (command === 'next' ? 1 : displayShots.length - 1)) % displayShots.length;
-      return true;
-    }
-    if (dialog) return false;
-    if (command === 'previous' || command === 'next') {
-      activeTab = command === 'previous' || details.sideloaded ? 'overview' : 'releases';
-      return true;
-    }
-    return false;
-  }
-
-  async function addToLibrary() {
-    if (localGame || !canonicalId || addingToLibrary) return;
-    addingToLibrary = true;
-    pageError = '';
-    const gameTitle = title;
-    try {
-      await addCatalogGame(canonicalId, title, cover);
-    } catch (error) {
-      if (alive) pageError = actionErrorText(error, bp('bp.game.installAddError'));
-      else toast(lateErrorText(error, msg('games.addToLibraryFailedFor', { title: gameTitle })), 'danger');
-    } finally {
-      addingToLibrary = false;
-    }
-  }
-
-  async function openStore(store: StoreId) {
-    pageError = '';
-    try {
-      await openStoreLink(canonicalId, store);
-    } catch (error) {
-      pageError = metadataErrorText(error, bp('bp.game.loadFailed'));
-    }
-  }
-
-  async function toggleFavorite() {
-    if (!localGame || changingFavorite) return;
-    changingFavorite = true;
-    const gameTitle = title;
-    const next = !localGame.favorite;
-    pageError = '';
-    try {
-      await setFavorite(localGame.id, next);
-    } catch (error) {
-      if (alive) pageError = actionErrorText(error, bp('bp.game.favoriteError'));
-      else toast(lateErrorText(error, msg(next ? 'games.favoriteAddFailedFor' : 'games.favoriteRemoveFailedFor', { title: gameTitle })), 'danger');
-    } finally {
-      changingFavorite = false;
-    }
-  }
-
-  async function updateStatus(value: GameStatus) {
-    if (!localGame || changingStatus) return;
-    changingStatus = true;
-    const current = dialogLifetime.capture();
-    const gameTitle = localGame.title;
-    dialogError = '';
-    try {
-      await setStatus(localGame.id, value);
-      if (current()) await closeDialog();
-    } catch (error) {
-      if (current()) dialogError = actionErrorText(error, bp('bp.game.statusError'));
-      else toast(lateGameErrorText(error, gameTitle, 'modals.gameStatusFailedFor', 'modals.gameStatusUpdateFailed'), 'danger');
-    } finally {
-      changingStatus = false;
-    }
-  }
-
-  async function launch() {
-    if (!localGame || !details.installed || !launchable || running || launchBusy) return;
-    const gameTitle = localGame.title;
-    launching = true;
-    pageError = '';
-    try {
-      await onlaunch(localGame.id);
-    } catch (error) {
-      // The shell answers a launch only once the game shows up: a player who left the page meanwhile
-      // learns of the failure from a toast, as the desktop's late failures are said.
-      if (alive) pageError = actionErrorText(error, bp('bp.game.launchFailed'));
-      else toast(lateGameErrorText(error, gameTitle, 'games.errorPlayFailedFor', 'games.errorPlayFailed'), 'danger');
-    } finally {
-      launching = false;
-    }
-  }
-
-  async function stop() {
-    if (!localGame || !running || stopping) return;
-    stopping = true;
-    const current = dialogLifetime.capture();
-    const gameTitle = localGame.title;
-    dialogError = '';
-    pageError = '';
-    try {
-      await stopGame(localGame.id);
-      if (current()) await closeDialog();
-    } catch (error) {
-      if (current()) dialogError = actionErrorText(error, bp('bp.game.stopFailed'));
-      else toast(lateGameErrorText(error, gameTitle, 'games.errorStopFailedFor', 'games.errorStopFailed'), 'danger');
-    } finally {
-      stopping = false;
-    }
-  }
-
-  function openReleases() {
-    if (details.sideloaded) return;
-    activeTab = 'releases';
-  }
-
-  async function beginDownload(releaseId: string) {
-    if (transferRunning) {
-      ondownloads();
-      return;
-    }
-    const picked = details.releaseGroups.find((group) => group.release.id === releaseId);
-    const origin = picked ? consoleOrigin(picked.release, title, firstWebUrl(catalogGame?.coverUrl, metadata?.cover, localGame?.cover), canonicalId) : {};
-    await prompt.begin(releaseId, origin);
-  }
-
-  async function requestCancelDownload() {
-    if (!currentDownload || !['queued', 'metadata', 'downloading', 'paused', 'verifying'].includes(currentDownload.status)) return;
-    cancelDownloadId = currentDownload.id;
-    showDialog('cancel-download');
-  }
-
-  async function confirmCancelDownload() {
-    if (!cancelDownloadId || cancelingDownload) return;
-    cancelingDownload = true;
-    dialogError = '';
-    try {
-      await cancelDownload(cancelDownloadId);
-      cancelDownloadId = '';
-      await closeDialog();
-    } catch (error) {
-      dialogError = installErrorText(error, bp('bp.game.cancelDownloadFailed'));
-    } finally {
-      cancelingDownload = false;
-    }
-  }
-
-  async function setDownloadPaused(paused: boolean) {
-    if (!currentDownload || changingDownloadState) return;
-    const downloadId = currentDownload.id;
-    changingDownloadState = true;
-    try {
-      if (paused) await resumeDownload(downloadId);
-      else await pauseDownload(downloadId);
-      pageError = '';
-    } catch (error) {
-      pageError = installErrorText(error, bp('bp.game.errorFallback'));
-    } finally {
-      changingDownloadState = false;
-    }
-  }
-
-  function downloadStatus(item: DownloadItem) {
-    switch (item.status) {
-      case 'queued': return bp('bp.game.downloadQueued');
-      case 'metadata': return bp('bp.game.downloadMetadata');
-      case 'paused': return bp('bp.game.downloadPaused');
-      case 'verifying': return bp('bp.game.downloadVerifying');
-      case 'completed': return bp('bp.game.downloadCompleted');
-      case 'failed': return bp('bp.game.downloadFailed');
-      case 'downloading': return bp('bp.game.downloadProgress', { percent: progressPercent(item.progress) });
-    }
-  }
-
-  // As the desktop rows say it: a cancelled or interrupted install as stopped, only a failed one as
-  // needing attention.
-  function installStatusText() {
-    if (!currentInstall) return '';
-    if (currentInstall.status === 'completed') return bp('bp.game.installComplete');
-    if (currentInstall.status === 'failed') return bp('bp.game.installFailed');
-    if (currentInstall.status === 'cancelled') return $t('downloads.done.cancelled');
-    if (currentInstall.status === 'interrupted') return $t('downloads.done.interrupted');
-    return installStatusLabels(currentInstall.status);
-  }
-
-  function formattedSize(value: number) {
-    return bytesSize(value);
+    return page.handleCommand(command);
   }
 </script>
 
 <div class="bp-game">
-  <div class="game-content" inert={Boolean(dialog)}>
+  <div class="game-content" inert={Boolean(page.dialog)}>
     <header class="page-head">
       <button class="large-button secondary back-button" data-bp-focus="game:back" onclick={onback}><ArrowLeft size="2.2rem" />{bp('bp.game.back')}</button>
-      <div class="head-tabs" role="tablist" aria-label={title}>
-        <button class="tab" class:selected={activeTab === 'overview'} role="tab" aria-selected={activeTab === 'overview'} data-bp-focus="game:tab:overview" onclick={() => activeTab = 'overview'}>{bp('bp.game.tabOverview')}</button>
-        {#if !details.sideloaded}<button class="tab" class:selected={activeTab === 'releases'} role="tab" aria-selected={activeTab === 'releases'} data-bp-focus="game:tab:releases" onclick={openReleases}>{bp('bp.game.tabReleases')}<span>{availableReleases.length}</span></button>{/if}
+      <div class="head-tabs" role="tablist" aria-label={page.title}>
+        <button class="tab" class:selected={page.activeTab === 'overview'} role="tab" aria-selected={page.activeTab === 'overview'} data-bp-focus="game:tab:overview" onclick={() => page.activeTab = 'overview'}>{bp('bp.game.tabOverview')}</button>
+        {#if !details.sideloaded}<button class="tab" class:selected={page.activeTab === 'releases'} role="tab" aria-selected={page.activeTab === 'releases'} data-bp-focus="game:tab:releases" onclick={page.openReleases}>{bp('bp.game.tabReleases')}<span>{page.availableReleases.length}</span></button>{/if}
       </div>
     </header>
 
-    {#if details.loading && !catalogGame && !localGame}
+    {#if details.loading && !page.catalogGame && !page.localGame}
       <div class="loading-state" role="status"><span class="spinner"></span><span>{bp('bp.game.loading')}</span></div>
-    {:else if details.failed && !catalogGame && !localGame}
+    {:else if details.failed && !page.catalogGame && !page.localGame}
       <section class="bp-empty" role="alert">
         <h1>{bp('bp.game.loadFailed')}</h1>
         <button class="large-button primary" data-bp-focus="game:retry-details" data-bp-default onclick={() => void details.retryDetails()}><RotateCw size="1.98rem" />{bp('bp.game.retry')}</button>
       </section>
     {:else}
-      <section class="hero" style:background-image={`linear-gradient(90deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 85%, transparent) 55%, color-mix(in srgb, var(--bg) 40%, transparent) 100%), linear-gradient(0deg, var(--bg), transparent 70%), url("${hero}")`}>
-        <div class="hero-cover"><Artwork src={cover} alt={title} label={title} ratio="3 / 4" width={286} radius="1.54rem" /></div>
+      <section class="hero" style:background-image={`linear-gradient(90deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 85%, transparent) 55%, color-mix(in srgb, var(--bg) 40%, transparent) 100%), linear-gradient(0deg, var(--bg), transparent 70%), url("${page.hero}")`}>
+        <div class="hero-cover"><Artwork src={page.cover} alt={page.title} label={page.title} ratio="3 / 4" width={286} radius="1.54rem" /></div>
         <div class="hero-info">
           <span class="eyebrow">{bp('bp.game.eyebrow')}</span>
-          <h1>{title}</h1>
-          {#if gameMeta}<p class="meta-line">{gameMeta}</p>{/if}
-          {#if genres.length}<div class="genre-list">{#each genres.slice(0, 5) as genre (genre)}<span>{genre}</span>{/each}</div>{/if}
-          <StoreLinks links={metadata?.storeLinks} onopen={(store) => void openStore(store)} focusPrefix="game:store:" />
+          <h1>{page.title}</h1>
+          {#if page.gameMeta}<p class="meta-line">{page.gameMeta}</p>{/if}
+          {#if page.genres.length}<div class="genre-list">{#each page.genres.slice(0, 5) as genre (genre)}<span>{genre}</span>{/each}</div>{/if}
+          <StoreLinks links={page.metadata?.storeLinks} onopen={(store) => void page.openStore(store)} focusPrefix="game:store:" />
           <div class="badges">
-            {#if running}<span class="badge running"><span class="dot"></span>{bp('bp.game.running')}</span>
+            {#if page.running}<span class="badge running"><span class="dot"></span>{bp('bp.game.running')}</span>
             {:else if details.installed}<span class="badge installed">{bp('bp.game.installed')}</span>
-            {:else if localGame}<span class="badge">{bp('bp.game.notInstalled')}</span>{/if}
-            {#if details.emulated && localGame?.emulation}<span class="badge">{platformBadge(localGame.emulation.platform)}</span>{/if}
-            {#if localGame?.status}<span class="badge status">{statusLabel(localGame.status)}</span>{/if}
+            {:else if page.localGame}<span class="badge">{bp('bp.game.notInstalled')}</span>{/if}
+            {#if details.emulated && page.localGame?.emulation}<span class="badge">{platformBadge(page.localGame.emulation.platform)}</span>{/if}
+            {#if page.localGame?.status}<span class="badge status">{statusLabel(page.localGame.status)}</span>{/if}
           </div>
           <div class="hero-actions">
-            {#if details.installed && localGame}
-              {#if running}
-                <button class="large-button danger" data-bp-focus="game:play-toggle" data-bp-default onclick={() => { pageError = ''; showDialog('stop'); }}><Square size="1.98rem" fill="currentColor" />{bp('bp.game.stop')}</button>
-              {:else if launchable}
-                <button class="large-button primary" data-bp-focus="game:play-toggle" data-bp-default aria-busy={launchBusy || undefined} onclick={() => void launch()}>{#if launchBusy}<span class="spinner in-button" aria-hidden="true"></span>{$t('bp.starting')}{:else}<Play size="2.09rem" fill="currentColor" />{bp('bp.game.launch')}{/if}</button>
+            {#if details.installed && page.localGame}
+              {#if page.running}
+                <button class="large-button danger" data-bp-focus="game:play-toggle" data-bp-default onclick={() => { page.pageError = ''; page.showDialog('stop'); }}><Square size="1.98rem" fill="currentColor" />{bp('bp.game.stop')}</button>
+              {:else if page.launchable}
+                <button class="large-button primary" data-bp-focus="game:play-toggle" data-bp-default aria-busy={page.launchBusy || undefined} onclick={() => void page.launch()}>{#if page.launchBusy}<span class="spinner in-button" aria-hidden="true"></span>{$t('bp.starting')}{:else}<Play size="2.09rem" fill="currentColor" />{bp('bp.game.launch')}{/if}</button>
               {/if}
-            {:else if currentInstall && installActive(currentInstall.status)}
+            {:else if page.currentInstall && installActive(page.currentInstall.status)}
               <button class="large-button primary" data-bp-focus="game:hero:continue-install" data-bp-default onclick={ondownloads}><Download size="2.09rem" />{bp('bp.game.installContinue')}</button>
-            {:else if currentDownload?.status === 'completed'}
+            {:else if page.currentDownload?.status === 'completed'}
               <button class="large-button primary" data-bp-focus="game:hero:continue-install" data-bp-default onclick={ondownloads}><Download size="2.09rem" />{bp('bp.game.installContinue')}</button>
-            {:else if currentDownload}
+            {:else if page.currentDownload}
               <button class="large-button primary" data-bp-focus="game:download-status" data-bp-default onclick={ondownloads}><Download size="2.09rem" />{bp('bp.game.downloads')}</button>
             {:else}
-              <button class="large-button primary" data-bp-focus="game:see-releases" data-bp-default onclick={openReleases}><Download size="2.09rem" />{heroDownloadLabel}</button>
+              <button class="large-button primary" data-bp-focus="game:see-releases" data-bp-default onclick={page.openReleases}><Download size="2.09rem" />{page.heroDownloadLabel}</button>
             {/if}
-            {#if !localGame && canonicalId}
-              <button class="large-button secondary" data-bp-focus="game:add-library" onclick={() => void addToLibrary()}><Check size="1.98rem" />{bp('bp.game.addToLibrary')}</button>
+            {#if !page.localGame && page.canonicalId}
+              <button class="large-button secondary" data-bp-focus="game:add-library" onclick={() => void page.addToLibrary()}><Check size="1.98rem" />{bp('bp.game.addToLibrary')}</button>
             {/if}
-            {#if localGame}
-              <button class="large-button secondary" data-bp-focus="game:favorite" aria-pressed={Boolean(localGame.favorite)} disabled={changingFavorite} onclick={() => void toggleFavorite()}><Heart size="1.98rem" fill={localGame.favorite ? 'currentColor' : 'none'} />{localGame.favorite ? bp('bp.game.favoriteRemove') : bp('bp.game.favoriteAdd')}</button>
-              <button class="large-button secondary" data-bp-focus="game:status" onclick={() => { dialogError = ''; showDialog('status'); }}>{bp('bp.game.status')}: {statusLabel(localGame.status)}</button>
+            {#if page.localGame}
+              <button class="large-button secondary" data-bp-focus="game:favorite" aria-pressed={Boolean(page.localGame.favorite)} disabled={page.changingFavorite} onclick={() => void page.toggleFavorite()}><Heart size="1.98rem" fill={page.localGame.favorite ? 'currentColor' : 'none'} />{page.localGame.favorite ? bp('bp.game.favoriteRemove') : bp('bp.game.favoriteAdd')}</button>
+              <button class="large-button secondary" data-bp-focus="game:status" onclick={() => { page.dialogError = ''; page.showDialog('status'); }}>{bp('bp.game.status')}: {statusLabel(page.localGame.status)}</button>
             {/if}
           </div>
-          {#if details.installed && localGame && !running && !launchable}<p class="launch-note">{bp('bp.game.noExecutable')}</p>{/if}
+          {#if details.installed && page.localGame && !page.running && !page.launchable}<p class="launch-note">{bp('bp.game.noExecutable')}</p>{/if}
         </div>
       </section>
 
       {#if details.metadataError}<div class="page-error" role="alert">{details.metadataError}</div>{/if}
-      {#if pageError}<div class="page-error" role="alert">{pageError}</div>{/if}
+      {#if page.pageError}<div class="page-error" role="alert">{page.pageError}</div>{/if}
 
-      {#if currentDownload}
+      {#if page.currentDownload}
         <section class="state-card" aria-label={bp('bp.game.downloadStatus')}>
           <div class="state-heading">
-            <div><span class="section-kicker">{bp('bp.game.downloadStatus')}</span><h2>{currentDownload.name}</h2></div>
-            <span class="state-label">{downloadStatus(currentDownload)}</span>
+            <div><span class="section-kicker">{bp('bp.game.downloadStatus')}</span><h2>{page.currentDownload.name}</h2></div>
+            <span class="state-label">{page.downloadStatus(page.currentDownload)}</span>
           </div>
-          <div class="progress-track" role="progressbar" aria-valuenow={progressPercent(currentDownload.progress)} aria-valuemin="0" aria-valuemax="100"><span style:width={`${progressPercent(currentDownload.progress)}%`}></span></div>
-          <div class="progress-foot"><span>{formattedSize(currentDownload.downloaded)} / {formattedSize(currentDownload.total)}</span><span>{progressPercent(currentDownload.progress)}%</span></div>
+          <div class="progress-track" role="progressbar" aria-valuenow={progressPercent(page.currentDownload.progress)} aria-valuemin="0" aria-valuemax="100"><span style:width={`${progressPercent(page.currentDownload.progress)}%`}></span></div>
+          <div class="progress-foot"><span>{page.formattedSize(page.currentDownload.downloaded)} / {page.formattedSize(page.currentDownload.total)}</span><span>{progressPercent(page.currentDownload.progress)}%</span></div>
           <div class="state-actions">
-            {#if ['downloading', 'metadata', 'verifying'].includes(currentDownload.status)}
-              <button class="large-button secondary" data-bp-focus="game:download-toggle" disabled={changingDownloadState} onclick={() => void setDownloadPaused(false)}>{bp('bp.game.downloadPause')}</button>
-            {:else if ['queued', 'paused', 'failed'].includes(currentDownload.status)}
-              <button class="large-button secondary" data-bp-focus="game:download-toggle" disabled={changingDownloadState} onclick={() => void setDownloadPaused(true)}>{currentDownload.status === 'failed' ? bp('bp.game.downloadRetry') : bp('bp.game.downloadResume')}</button>
+            {#if ['downloading', 'metadata', 'verifying'].includes(page.currentDownload.status)}
+              <button class="large-button secondary" data-bp-focus="game:download-toggle" disabled={page.changingDownloadState} onclick={() => void page.setDownloadPaused(false)}>{bp('bp.game.downloadPause')}</button>
+            {:else if ['queued', 'paused', 'failed'].includes(page.currentDownload.status)}
+              <button class="large-button secondary" data-bp-focus="game:download-toggle" disabled={page.changingDownloadState} onclick={() => void page.setDownloadPaused(true)}>{page.currentDownload.status === 'failed' ? bp('bp.game.downloadRetry') : bp('bp.game.downloadResume')}</button>
             {/if}
-            {#if ['queued', 'metadata', 'downloading', 'paused', 'verifying'].includes(currentDownload.status)}
-              <button class="large-button secondary" data-bp-focus="game:download-cancel" onclick={() => void requestCancelDownload()}>{bp('bp.game.downloadCancel')}</button>
+            {#if ['queued', 'metadata', 'downloading', 'paused', 'verifying'].includes(page.currentDownload.status)}
+              <button class="large-button secondary" data-bp-focus="game:download-cancel" onclick={() => void page.requestCancelDownload()}>{bp('bp.game.downloadCancel')}</button>
             {:else}
               <button class="large-button primary" data-bp-focus="game:open-downloads" onclick={ondownloads}>{bp('bp.game.downloads')}</button>
             {/if}
@@ -462,52 +131,52 @@
         </section>
       {/if}
 
-      {#if currentInstall}
-        <section class="state-card install-card" aria-label={installStatusText()}>
-          <div class="state-heading"><div><span class="section-kicker">{bp('bp.game.installation')}</span><h2>{currentInstall.name}</h2></div><span class="state-label">{installStatusText()}</span></div>
-          {#if installActive(currentInstall.status)}
-            {#if installTotalUnknown(currentInstall)}
-              <div class="progress-unknown"><ProgressBar value={0} indeterminate height={11} label={currentInstall.name} /></div>
+      {#if page.currentInstall}
+        <section class="state-card install-card" aria-label={page.installStatusText()}>
+          <div class="state-heading"><div><span class="section-kicker">{bp('bp.game.installation')}</span><h2>{page.currentInstall.name}</h2></div><span class="state-label">{page.installStatusText()}</span></div>
+          {#if installActive(page.currentInstall.status)}
+            {#if installTotalUnknown(page.currentInstall)}
+              <div class="progress-unknown"><ProgressBar value={0} indeterminate height={11} label={page.currentInstall.name} /></div>
             {:else}
-              <div class="progress-track" role="progressbar" aria-valuenow={progressPercent(currentInstall.progress)} aria-valuemin="0" aria-valuemax="100"><span style:width={`${progressPercent(currentInstall.progress)}%`}></span></div>
+              <div class="progress-track" role="progressbar" aria-valuenow={progressPercent(page.currentInstall.progress)} aria-valuemin="0" aria-valuemax="100"><span style:width={`${progressPercent(page.currentInstall.progress)}%`}></span></div>
             {/if}
-            <div class="progress-foot"><span>{currentInstall.currentFile || installStatusLabels(currentInstall.status)}</span><span>{installTotalUnknown(currentInstall) ? $t('bp.transfers.installWritten', { size: bytesSize(currentInstall.bytesDone) }) : `${progressPercent(currentInstall.progress)}%`}</span></div>
-          {:else if currentInstall.status === 'failed'}
-            <p class="install-error" role="alert">{$t('downloads.done.failed', { error: installErrorText(currentInstall.error) })}</p>
+            <div class="progress-foot"><span>{page.currentInstall.currentFile || installStatusLabels(page.currentInstall.status)}</span><span>{installTotalUnknown(page.currentInstall) ? $t('bp.transfers.installWritten', { size: bytesSize(page.currentInstall.bytesDone) }) : `${progressPercent(page.currentInstall.progress)}%`}</span></div>
+          {:else if page.currentInstall.status === 'failed'}
+            <p class="install-error" role="alert">{$t('downloads.done.failed', { error: installErrorText(page.currentInstall.error) })}</p>
           {/if}
-          {#if currentInstall.status !== 'completed'}
+          {#if page.currentInstall.status !== 'completed'}
             <div class="state-actions"><button class="large-button primary" data-bp-focus="game:install:continue" onclick={ondownloads}>{bp('bp.game.installContinue')}</button></div>
           {/if}
         </section>
       {/if}
 
-      {#if activeTab === 'overview'}
+      {#if page.activeTab === 'overview'}
         <section class="detail-layout">
           <article class="description-card">
             <h2>{bp('bp.game.description')}</h2>
-            {#if summary}
-              <p class="summary summary-preview">{summary}</p>
-              <button class="large-button secondary description-open" data-bp-focus="game:description:open" onclick={openDescription}>{bp('bp.game.readDescription')}<ChevronRight size="1.98rem" /></button>
+            {#if page.summary}
+              <p class="summary summary-preview">{page.summary}</p>
+              <button class="large-button secondary description-open" data-bp-focus="game:description:open" onclick={page.openDescription}>{bp('bp.game.readDescription')}<ChevronRight size="1.98rem" /></button>
             {:else}<p class="muted">{bp('bp.game.noDescription')}</p>{/if}
           </article>
           <article class="screenshots-card">
             <h2>{bp('bp.game.screenshots')}</h2>
-            {#if displayShots.length}
+            {#if page.displayShots.length}
               <div class="screenshots">
-                {#each displayShots as shot, index (shot.id)}
-                  <button class="shot" data-bp-focus={`game:screenshot:${encodeURIComponent(shot.id)}`} aria-label={bp('bp.game.screenshotOpen', { number: index + 1 })} onclick={() => openScreenshot(index)}><Artwork src={shot.url || shot.path} alt="" width="auto" ratio="16 / 9" /></button>
+                {#each page.displayShots as shot, index (shot.id)}
+                  <button class="shot" data-bp-focus={`game:screenshot:${encodeURIComponent(shot.id)}`} aria-label={bp('bp.game.screenshotOpen', { number: index + 1 })} onclick={() => page.openScreenshot(index)}><Artwork src={shot.url || shot.path} alt="" width="auto" ratio="16 / 9" /></button>
                 {/each}
               </div>
             {:else}<p class="muted">{bp('bp.game.noScreenshots')}</p>{/if}
           </article>
         </section>
-        {#if hasRequirements(requirements) || dlc.total > 0}
+        {#if hasRequirements(page.requirements) || page.dlc.total > 0}
           <section class="detail-extras">
-            {#if hasRequirements(requirements)}
+            {#if hasRequirements(page.requirements)}
               <article class="description-card">
                 <h2>{bp('bp.game.requirements')}</h2>
                 <div class="requirement-columns">
-                  {#each [{ title: bp('bp.game.requirementsMinimum'), list: requirements.minimum }, { title: bp('bp.game.requirementsRecommended'), list: requirements.recommended }] as column (column.title)}
+                  {#each [{ title: bp('bp.game.requirementsMinimum'), list: page.requirements.minimum }, { title: bp('bp.game.requirementsRecommended'), list: page.requirements.recommended }] as column (column.title)}
                     {#if column.list.length}
                       <div>
                         <h3>{column.title}</h3>
@@ -520,24 +189,24 @@
                 </div>
               </article>
             {/if}
-            {#if dlc.total > 0}
+            {#if page.dlc.total > 0}
               <article class="description-card">
-                <h2>{bp('bp.game.dlc', { count: dlc.total })}</h2>
+                <h2>{bp('bp.game.dlc', { count: page.dlc.total })}</h2>
                 <ul class="dlc-list">
-                  {#each dlc.items as item (item.appId)}<li>{item.name}</li>{/each}
+                  {#each page.dlc.items as item (item.appId)}<li>{item.name}</li>{/each}
                 </ul>
-                {#if dlc.collapsible}
-                  <button class="large-button secondary description-open" data-bp-focus="game:dlc:toggle" onclick={() => dlcExpanded = !dlcExpanded}>{dlcExpanded ? bp('bp.game.dlcCollapse') : bp('bp.game.dlcShowAll')}</button>
+                {#if page.dlc.collapsible}
+                  <button class="large-button secondary description-open" data-bp-focus="game:dlc:toggle" onclick={() => page.dlcExpanded = !page.dlcExpanded}>{page.dlcExpanded ? bp('bp.game.dlcCollapse') : bp('bp.game.dlcShowAll')}</button>
                 {/if}
               </article>
             {/if}
           </section>
         {/if}
-        {#if localGame?.notes}
+        {#if page.localGame?.notes}
           <section class="detail-extras">
             <article class="description-card">
               <h2>{bp('bp.game.notes')}</h2>
-              <p class="summary">{localGame.notes}</p>
+              <p class="summary">{page.localGame.notes}</p>
             </article>
           </section>
         {/if}
@@ -550,21 +219,21 @@
             <div class="notice error" role="alert"><span>{bp('bp.game.releaseFailed')}</span><button class="large-button secondary" data-bp-focus="game:retry-releases" onclick={() => void details.retryReleases()}><RotateCw size="1.87rem" />{bp('bp.game.releaseRetry')}</button></div>
           {:else if details.releasesLoading && !details.releaseGroups.length}
             <div class="loading-state compact" role="status"><span class="spinner"></span><span>{bp('bp.game.releaseLoading')}</span></div>
-          {:else if !availableReleases.length}
+          {:else if !page.availableReleases.length}
             <div class="bp-empty small"><h2>{bp('bp.game.releaseEmpty')}</h2></div>
           {:else}
             <div class="release-grid">
-              {#each orderedReleases as group, index (group.release.id)}
+              {#each page.orderedReleases as group, index (group.release.id)}
                 {@const release = group.release}
                 {@const removed = release.availability === 'removed'}
-                {#if index === consoleStart}<h3 class="release-group">{bp('bp.game.consoleHeading')}</h3>{/if}
-                <button class="release-card" class:unavailable={removed} disabled={removed || Boolean(prompt.pendingReleaseId === release.id)} data-bp-focus={`game:release:${encodeURIComponent(release.id)}`} onclick={() => void beginDownload(release.id)}>
+                {#if index === page.consoleStart}<h3 class="release-group">{bp('bp.game.consoleHeading')}</h3>{/if}
+                <button class="release-card" class:unavailable={removed} disabled={removed || Boolean(prompt.pendingReleaseId === release.id)} data-bp-focus={`game:release:${encodeURIComponent(release.id)}`} onclick={() => void page.beginDownload(release.id)}>
                   <span class="release-heading"><strong>{release.version || release.rawTitle}</strong>{#if release.platform}<span class="console-chip">{platformBadge(release.platform)}</span>{/if}{#if release.new}<span class="new-badge">{$t('release.new')}</span>{/if}</span>
                   <span class="release-name">{release.rawTitle}</span>
                   {#if release.edition}<span class="release-edition">{release.edition}</span>{/if}
-                  <span class="release-info"><span>{formattedSize(release.size)}</span>{#if release.languages?.length}<span>{languageLabel(release.languages)}</span>{/if}<span>{relativeDate(release.uploadedAt)}</span></span>
+                  <span class="release-info"><span>{page.formattedSize(release.size)}</span>{#if release.languages?.length}<span>{languageLabel(release.languages)}</span>{/if}<span>{relativeDate(release.uploadedAt)}</span></span>
                   <span class="release-source">{group.sourceName}{#if release.repacker} · {release.repacker}{/if}{#if group.duplicates?.length}<span> · +{group.duplicates.length}</span>{/if}</span>
-                  {#if removed}<span class="release-unavailable">{bp('bp.game.releaseRemoved')}</span>{:else}<span class="release-cta">{prompt.pendingReleaseId === release.id ? bp('bp.game.prepareRelease') : transferRunning ? bp('bp.game.installContinue') : bp('bp.game.releaseDownload')}<ChevronRight size="1.98rem" /></span>{/if}
+                  {#if removed}<span class="release-unavailable">{bp('bp.game.releaseRemoved')}</span>{:else}<span class="release-cta">{prompt.pendingReleaseId === release.id ? bp('bp.game.prepareRelease') : page.transferRunning ? bp('bp.game.installContinue') : bp('bp.game.releaseDownload')}<ChevronRight size="1.98rem" /></span>{/if}
                 </button>
               {/each}
             </div>
@@ -574,25 +243,25 @@
     {/if}
   </div>
 
-  {#if dialog}
+  {#if page.dialog}
     <div class="dialog-backdrop">
-      <div class="bp-dialog" class:screenshot-dialog={dialog === 'screenshot'} class:description-dialog={dialog === 'description'} role="dialog" aria-modal="true" aria-labelledby="bp-game-dialog-title" tabindex="-1" bind:this={dialogRoot} data-bp-scope>
-        {#if dialog === 'download'}
-          <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.downloads')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.downloadTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.downloadClose')} data-bp-focus="game:dialog:download-close" onclick={() => void closeDialog()}><X size="2.2rem" /></button></header>
+      <div class="bp-dialog" class:screenshot-dialog={page.dialog === 'screenshot'} class:description-dialog={page.dialog === 'description'} role="dialog" aria-modal="true" aria-labelledby="bp-game-dialog-title" tabindex="-1" bind:this={page.dialogRoot} data-bp-scope>
+        {#if page.dialog === 'download'}
+          <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.downloads')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.downloadTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.downloadClose')} data-bp-focus="game:dialog:download-close" onclick={() => void page.closeDialog()}><X size="2.2rem" /></button></header>
           {#if prompt.downloadStep === 'preparing'}
             <div class="loading-state compact" role="status"><span class="spinner"></span><span>{bp('bp.game.prepareRelease')}</span></div>
           {:else if prompt.downloadStep === 'prepare-error'}
             <div class="dialog-error" role="alert">{prompt.dialogError}</div>
-            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:retry-prepare" data-bp-default onclick={() => void prompt.retry()}><RotateCw size="1.98rem" />{bp('bp.game.releaseRetry')}</button><button class="large-button secondary" data-bp-focus="game:dialog:close" onclick={() => void closeDialog()}>{bp('bp.game.cancel')}</button></div>
+            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:retry-prepare" data-bp-default onclick={() => void prompt.retry()}><RotateCw size="1.98rem" />{bp('bp.game.releaseRetry')}</button><button class="large-button secondary" data-bp-focus="game:dialog:close" onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button></div>
           {:else if prompt.downloadStep === 'fetching'}
             <div class="loading-state compact" role="status"><span class="spinner"></span><span>{bp('bp.game.downloadFetching')}</span></div>
           {:else if prompt.downloadStep === 'fetch-error'}
             <div class="dialog-error" role="alert">{prompt.dialogError}</div>
-            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:retry-metadata" data-bp-default onclick={() => void prompt.retry()}><RotateCw size="1.98rem" />{bp('bp.game.releaseRetry')}</button><button class="large-button secondary" data-bp-focus="game:dialog:close" onclick={() => void closeDialog()}>{bp('bp.game.cancel')}</button></div>
+            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:retry-metadata" data-bp-default onclick={() => void prompt.retry()}><RotateCw size="1.98rem" />{bp('bp.game.releaseRetry')}</button><button class="large-button secondary" data-bp-focus="game:dialog:close" onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button></div>
           {:else if prompt.torrent}
-            <div class="torrent-summary"><strong>{prompt.torrent.name}</strong><span>{formattedSize(prompt.torrent.totalBytes)}</span></div>
+            <div class="torrent-summary"><strong>{prompt.torrent.name}</strong><span>{page.formattedSize(prompt.torrent.totalBytes)}</span></div>
             {#if prompt.restartNeeded}<p class="muted" role="status">{$t('modals.addDownloadRestartNeeded')}</p>{/if}
-            {#if !$settings?.libraryPath}<LibrarySetup focusPrefix="game:dialog:" {requestText} next={() => dialogRoot?.querySelector<HTMLButtonElement>('[data-bp-focus="game:dialog:start"]:not(:disabled)')} />{/if}
+            {#if !$settings?.libraryPath}<LibrarySetup focusPrefix="game:dialog:" {requestText} next={() => page.dialogRoot?.querySelector<HTMLButtonElement>('[data-bp-focus="game:dialog:start"]:not(:disabled)')} />{/if}
             {#if prompt.consoleDownload.platform}
               <p class="muted">{bp('bp.game.consoleNote')}</p>
               {#if prompt.dialogError}<div class="dialog-error" role="alert">{prompt.dialogError}</div>{/if}
@@ -602,11 +271,11 @@
             <div class="file-list" role="group" aria-label={bp('bp.game.selectFiles')}>
               {#each prompt.torrent.files as file, index (`${index}:${file.path}`)}
                 <button class="file-row" role="checkbox" aria-checked={Boolean(prompt.selectedFiles[index])} data-bp-focus={`game:dialog:file:${index}`} onclick={() => prompt.selectedFiles[index] = !prompt.selectedFiles[index]}>
-                  <span class="check-box" class:on={prompt.selectedFiles[index]}>{#if prompt.selectedFiles[index]}<Check size="1.76rem" />{/if}</span><span class="file-path">{file.path}</span><span class="file-size">{formattedSize(file.size)}</span>
+                  <span class="check-box" class:on={prompt.selectedFiles[index]}>{#if prompt.selectedFiles[index]}<Check size="1.76rem" />{/if}</span><span class="file-path">{file.path}</span><span class="file-size">{page.formattedSize(file.size)}</span>
                 </button>
               {/each}
             </div>
-            <div class="selected-summary">{bp('bp.game.selectedFiles', { count: prompt.selectedCount, size: formattedSize(prompt.selectedBytes) })}</div>
+            <div class="selected-summary">{bp('bp.game.selectedFiles', { count: prompt.selectedCount, size: page.formattedSize(prompt.selectedBytes) })}</div>
             <button class="option-row" role="checkbox" aria-checked={prompt.autoInstall} data-bp-focus="game:dialog:auto-install" onclick={() => prompt.autoInstall = !prompt.autoInstall}>
               <span class="check-box" class:on={prompt.autoInstall}>{#if prompt.autoInstall}<Check size="1.76rem" />{/if}</span><span><strong>{bp('bp.game.autoInstall')}</strong><small>{bp('bp.game.autoInstallHint')}</small></span>
             </button>
@@ -617,46 +286,46 @@
             {#if prompt.dialogError}<div class="dialog-error" role="alert">{prompt.dialogError}</div>{/if}
             {#if prompt.selectedCount === 0}<p class="dialog-error" role="status">{bp('bp.game.noFilesSelected')}</p>{/if}
             {/if}
-            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:cancel" data-bp-default onclick={() => void closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button primary" data-bp-focus="game:dialog:start" disabled={!prompt.canStartDownload} onclick={() => void prompt.startDownload()}>{prompt.startingDownload ? bp('bp.game.downloadStarting') : bp('bp.game.downloadStart')}</button></div>
+            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:cancel" data-bp-default onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button primary" data-bp-focus="game:dialog:start" disabled={!prompt.canStartDownload} onclick={() => void prompt.startDownload()}>{prompt.startingDownload ? bp('bp.game.downloadStarting') : bp('bp.game.downloadStart')}</button></div>
           {/if}
-        {:else if dialog === 'screenshot'}
-          {@const shot = displayShots.length ? displayShots[screenshotIndex % displayShots.length] : undefined}
-          <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.screenshots')}</span><h2 id="bp-game-dialog-title">{title}</h2></div><button class="icon-button" aria-label={bp('bp.game.screenshotClose')} data-bp-focus="game:dialog:screenshot-close" data-bp-default onclick={() => void closeDialog()}><X size="2.2rem" /></button></header>
+        {:else if page.dialog === 'screenshot'}
+          {@const shot = page.displayShots.length ? page.displayShots[page.screenshotIndex % page.displayShots.length] : undefined}
+          <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.screenshots')}</span><h2 id="bp-game-dialog-title">{page.title}</h2></div><button class="icon-button" aria-label={bp('bp.game.screenshotClose')} data-bp-focus="game:dialog:screenshot-close" data-bp-default onclick={() => void page.closeDialog()}><X size="2.2rem" /></button></header>
           {#if shot}
             <div class="screenshot-viewer">
-              <button class="large-button secondary screenshot-nav" aria-label={bp('bp.game.screenshotPrevious')} data-bp-focus="game:dialog:screenshot-previous" onclick={() => screenshotIndex = (screenshotIndex + displayShots.length - 1) % displayShots.length}><ChevronLeft size="2.75rem" /></button>
-              <figure><img src={shot.url || shot.path} alt="" /><figcaption>{bp('bp.game.screenshotCounter', { current: screenshotIndex + 1, total: displayShots.length })}</figcaption></figure>
-              <button class="large-button secondary screenshot-nav" aria-label={bp('bp.game.screenshotNext')} data-bp-focus="game:dialog:screenshot-next" onclick={() => screenshotIndex = (screenshotIndex + 1) % displayShots.length}><ChevronRight size="2.75rem" /></button>
+              <button class="large-button secondary screenshot-nav" aria-label={bp('bp.game.screenshotPrevious')} data-bp-focus="game:dialog:screenshot-previous" onclick={() => page.screenshotIndex = (page.screenshotIndex + page.displayShots.length - 1) % page.displayShots.length}><ChevronLeft size="2.75rem" /></button>
+              <figure><img src={shot.url || shot.path} alt="" /><figcaption>{bp('bp.game.screenshotCounter', { current: page.screenshotIndex + 1, total: page.displayShots.length })}</figcaption></figure>
+              <button class="large-button secondary screenshot-nav" aria-label={bp('bp.game.screenshotNext')} data-bp-focus="game:dialog:screenshot-next" onclick={() => page.screenshotIndex = (page.screenshotIndex + 1) % page.displayShots.length}><ChevronRight size="2.75rem" /></button>
             </div>
             <p class="viewer-hint">{bp('bp.game.screenshotNavigationHint')}</p>
           {/if}
-        {:else if dialog === 'description'}
+        {:else if page.dialog === 'description'}
           <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.description')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.descriptionDialogTitle')}</h2></div></header>
-          <div class="description-reader" bind:this={descriptionReader} role="region" aria-label={bp('bp.game.description')} aria-describedby="bp-game-description-text">
-            <p id="bp-game-description-text">{summary}</p>
+          <div class="description-reader" bind:this={page.descriptionReader} role="region" aria-label={bp('bp.game.description')} aria-describedby="bp-game-description-text">
+            <p id="bp-game-description-text">{page.summary}</p>
           </div>
           <div class="description-actions">
-            <button class="large-button secondary" data-bp-focus="game:dialog:description-up" aria-label={bp('bp.game.descriptionScrollUp')} onclick={() => scrollDescription('up')}><ArrowUp size="1.98rem" />{bp('bp.game.descriptionScrollUp')}</button>
-            <button class="large-button secondary" data-bp-focus="game:dialog:description-down" aria-label={bp('bp.game.descriptionScrollDown')} onclick={() => scrollDescription('down')}><ArrowDown size="1.98rem" />{bp('bp.game.descriptionScrollDown')}</button>
-            <button class="large-button primary" data-bp-focus="game:dialog:description-close" data-bp-default onclick={() => void closeDialog()}><X size="1.98rem" />{bp('bp.game.descriptionClose')}</button>
+            <button class="large-button secondary" data-bp-focus="game:dialog:description-up" aria-label={bp('bp.game.descriptionScrollUp')} onclick={() => page.scrollDescription('up')}><ArrowUp size="1.98rem" />{bp('bp.game.descriptionScrollUp')}</button>
+            <button class="large-button secondary" data-bp-focus="game:dialog:description-down" aria-label={bp('bp.game.descriptionScrollDown')} onclick={() => page.scrollDescription('down')}><ArrowDown size="1.98rem" />{bp('bp.game.descriptionScrollDown')}</button>
+            <button class="large-button primary" data-bp-focus="game:dialog:description-close" data-bp-default onclick={() => void page.closeDialog()}><X size="1.98rem" />{bp('bp.game.descriptionClose')}</button>
           </div>
-        {:else if dialog === 'status' && localGame}
-          <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.status')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.statusTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.cancel')} data-bp-focus="game:dialog:status-close" data-bp-default onclick={() => void closeDialog()}><X size="2.2rem" /></button></header>
+        {:else if page.dialog === 'status' && page.localGame}
+          <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.status')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.statusTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.cancel')} data-bp-focus="game:dialog:status-close" data-bp-default onclick={() => void page.closeDialog()}><X size="2.2rem" /></button></header>
           <div class="status-options">
-            <button class="status-option" aria-pressed={!localGame.status} data-bp-focus="game:dialog:status:none" onclick={() => void updateStatus('')}>{bp('bp.game.statusNone')}</button>
-            {#each GAME_STATUSES as value (value)}<button class="status-option" aria-pressed={localGame.status === value} data-bp-focus={`game:dialog:status:${value}`} onclick={() => void updateStatus(value)}>{bp(`bp.game.status${value[0].toUpperCase()}${value.slice(1)}` as CatalogMessage)}</button>{/each}
+            <button class="status-option" aria-pressed={!page.localGame.status} data-bp-focus="game:dialog:status:none" onclick={() => void page.updateStatus('')}>{bp('bp.game.statusNone')}</button>
+            {#each GAME_STATUSES as value (value)}<button class="status-option" aria-pressed={page.localGame.status === value} data-bp-focus={`game:dialog:status:${value}`} onclick={() => void page.updateStatus(value)}>{bp(`bp.game.status${value[0].toUpperCase()}${value.slice(1)}` as CatalogMessage)}</button>{/each}
           </div>
-          {#if dialogError}<div class="dialog-error" role="alert">{dialogError}</div>{/if}
-        {:else if dialog === 'stop'}
-          <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.stop')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.stopTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.cancel')} data-bp-focus="game:dialog:stop-close" data-bp-default onclick={() => void closeDialog()}><X size="2.2rem" /></button></header>
+          {#if page.dialogError}<div class="dialog-error" role="alert">{page.dialogError}</div>{/if}
+        {:else if page.dialog === 'stop'}
+          <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.stop')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.stopTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.cancel')} data-bp-focus="game:dialog:stop-close" data-bp-default onclick={() => void page.closeDialog()}><X size="2.2rem" /></button></header>
           <p class="dialog-copy">{bp('bp.game.stopWarning')}</p>
-          {#if dialogError}<div class="dialog-error" role="alert">{dialogError}</div>{/if}
-          <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:stop-cancel" onclick={() => void closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button danger" data-bp-focus="game:dialog:stop-confirm" onclick={() => void stop()} disabled={stopping}>{bp('bp.game.confirmStop')}</button></div>
-        {:else if dialog === 'cancel-download'}
-          <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.downloads')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.cancelDownloadTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.cancel')} data-bp-focus="game:dialog:cancel-download-close" data-bp-default onclick={() => void closeDialog()}><X size="2.2rem" /></button></header>
+          {#if page.dialogError}<div class="dialog-error" role="alert">{page.dialogError}</div>{/if}
+          <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:stop-cancel" onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button danger" data-bp-focus="game:dialog:stop-confirm" onclick={() => void page.stop()} disabled={page.stopping}>{bp('bp.game.confirmStop')}</button></div>
+        {:else if page.dialog === 'cancel-download'}
+          <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.downloads')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.cancelDownloadTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.cancel')} data-bp-focus="game:dialog:cancel-download-close" data-bp-default onclick={() => void page.closeDialog()}><X size="2.2rem" /></button></header>
           <p class="dialog-copy">{bp('bp.game.cancelDownloadText')}</p>
-          {#if dialogError}<div class="dialog-error" role="alert">{dialogError}</div>{/if}
-          <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:cancel-download-keep" onclick={() => void closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button danger" data-bp-focus="game:dialog:cancel-download-confirm" onclick={() => void confirmCancelDownload()} disabled={cancelingDownload}>{bp('bp.game.confirmCancelDownload')}</button></div>
+          {#if page.dialogError}<div class="dialog-error" role="alert">{page.dialogError}</div>{/if}
+          <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:cancel-download-keep" onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button danger" data-bp-focus="game:dialog:cancel-download-confirm" onclick={() => void page.confirmCancelDownload()} disabled={page.cancelingDownload}>{bp('bp.game.confirmCancelDownload')}</button></div>
         {/if}
       </div>
     </div>

@@ -118,7 +118,7 @@ describe('actionErrorText over every clause code and every action its callers pa
 
   it('reads the callers: the emulator prompts, the image dialog, the properties dialog and its compatibility switch, the status dialog, the emulators card, the game page, the library, the catalog, the installed screen, the downloads, the game menu, the library dialogs, the stores, the external-library import, the search panel, the notes, the overlay, the statistics lists and Big Picture', () => {
     expect(callers.map(([path]) => path).sort()).toEqual([
-      '../bigpicture/components/GamePage.svelte',
+      '../bigpicture/components/gameScreen.svelte.ts',
       '../bigpicture/components/HomePage.svelte',
       '../bigpicture/components/LibrarySetup.svelte',
       '../bigpicture/components/RandomGamePicker.svelte',
