@@ -132,27 +132,92 @@ Invariants: I-5 (journal before the first rename; recovery at startup), I-4 (has
 
 ## 11. Migration between disks (relocate)
 
-Entry: UI `relocate.Service.MoveGame(gameID, target)`; `MoveLibrary(parent)` for the whole `<Library>`.
+`MoveGame(gameID, target)` and `MoveLibrary(parent)` enter `internal/relocate/service.go`.
+The journal is `moves.json`. A copied item also has a hash manifest at `moves/<jobID>.json`.
+The UI maps `relocate.*` through `lib/relocate/moveMessages.ts`.
 
-1. `MoveGame`: `context()` (no Background fallback) → `library.Find`, non-empty `InstallDir` → `checkBusy` (running, `updates.Busy`, `install.Busy`, unfinished downloads by origin) → `validateTarget` (absolute, not a volume root, not nested, missing or empty) → `install.DirSize` → `checkFreeSpace` (+5 %) → `startJob` (closing check, conflict check, append and persist of `moves.json`, `wg.Add` under one lock; then `move:started`) → goroutine `runGameJob`.
-2. `runPipeline`: `os.Rename(source, target)` fast path (`Renamed=true`, straight to repoint) or `copyAndVerify`: stage `copy` with `Staging=<target>.staging` → `hashdir.Build(source)` → manifest `moves/<jobID>.json` → `install.CopyDir(source → staging)` → stage `verify` → `hashdir.Verify(staging)`; any issue/extra ⇒ remove staging, `relocate.verify_failed`, source intact → stage `commit` → rename staging→target → stage `repoint`.
-3. Repoint: `library.Relocate(gameID, target)` (rebases Executable/SavesDir/Uninstall command, writes marker). Failure leaves the job at `repoint` for retry on next start.
-4. `cleanupItem`: stage `cleanup` → `RemoveAll(source)` → drop manifest → history `moved` → `completeJob` (`move:completed`, journal entry removed).
-5. `MoveLibrary`: `settings.ProposeLibraryPath` → busy checks for all games, no unfinished downloads → queue `[games…, @downloads, @screenshots, @settings]` → per game the same pipeline with rebased target; `@downloads` → `download/repoint.go::Repoint` (refuses active downloads, drops engines, rename or `.repoint-staging` verified copy, rebases destinations, `restore`); `@screenshots` generic; `@settings` → `settings.SaveSettings(LibraryPath=newRoot)` (derives Games/Downloads/Screenshots). A failure of the `@downloads` or `@settings` step (also one a cancel or a shutdown caused) ends the job `failed` at `repoint` (`failRepoint`); the next start retries it (`recoverAll`). A new library move ends earlier library moves left failed there (`relocate.moved_on`).
-6. Cancel: job ctx → copy/verify abort → `cancelled`, staging removed, source intact. After commit, cleanup is not cancellable (data already at target).
+1. Check that the game is idle and movable and the destination is empty or absent, absolute,
+   outside the source and off the volume root. Check size and free space. `reserveGame` coordinates
+   with the library and installer. `checkBusy` checks downloads by origin.
+   The library holds the game, destination and staging paths against overlapping writers.
+   `startJob` checks shutdown
+   and conflicts, persists the job and counts the worker under the same lock before `move:started`.
+2. `runPipeline` first tries a rename. On success it records `Renamed` and goes to `repoint`.
+   The copy path writes the manifest, copies to `<target>.staging`, verifies the tree including
+   unexpected files, then journals `commit` before renaming staging to target. A cancellation
+   during copy or verification leaves the source in place. A leftover staging folder remains
+   visible if cleanup fails.
+3. `library.Relocate` rebases the executable, saves and uninstall paths and writes the marker.
+   For a copy, `cleanupItem` records `cleanup` before removing the old tree. After commit a
+   cancellation must not discard the destination. On completion the job leaves the journal.
+4. A library move reserves installs and downloads and drains the game queue, then `@downloads`,
+   `@screenshots` and `@settings`. `download.Repoint` owns the torrent engines, destination
+   rebasing and verified copy through `.repoint-staging`. `writeLibraryPath` changes only
+   `LibraryPath` through `settings.Update`. Every retry checks the latest path and later moves
+   before writing. The settings service derives the three child paths from that root.
 
-Crash recovery (`recover.go::recoverAll` at startup): prepare → source gone & target present ⇒ rename landed, continue at repoint; copy/verify ⇒ drop staging + manifest, failed; commit ⇒ target only → repoint, staging only → redo rename, both/neither ⇒ `relocate.ambiguous_recovery` (nothing deleted); repoint ⇒ re-verify target against the manifest, retry the external repoint, cleanup; cleanup ⇒ verify target then delete source; a library job failed at `repoint` on `@downloads` ⇒ `Repoint` retried without a manifest (it verifies by hash itself), a refusal by the download manager (`download.repoint_active`, `download.unavailable`) spends no attempt, then the queue continues with roots taken from settings and the item's folders (`resumeLibraryQueue`); the move is ended `relocate.moved_on` instead when a later library move, a changed downloads folder or an installed game outside the new root shows the library has moved on (`libraryRoots`); any other library job with items left ⇒ failed on purpose (original roots not journaled). Invariants: I-4, I-5. Errors: `relocate.*` → `frontend/src/lib/relocate/moveMessages.ts`.
+**Startup and retry.** `recoverAll` starts from a snapshot. `reserveForRecovery` checks the
+journal and the game again under the reservation. A shared folder can block a retry without
+spending an attempt. Before repoint, the card must still name the source or target. After
+repoint it must name the target. If the game disappeared or moved elsewhere, recovery leaves
+the files alone and lists unclaimed copies. `RecoveryPending` protects unfinished work.
+
+| Interrupted stage | What recovery may do |
+|---|---|
+| `prepare` | A missing source with the target present indicates that the rename landed. Resume at `repoint`. |
+| `copy` or `verify` | Reserve staging before cleanup. Preserve it if the source disappeared and staging might be the only copy. |
+| `commit` | Target alone leads to repoint. Staging alone allows the rename. Both or neither are ambiguous. |
+| `repoint` | Check the manifest for a copied item. After a rename, a newly present source belongs to someone else. `keepReappearedSource` preserves it. |
+| `cleanup` | A rename has no source to delete. For a remaining copied source, verify the target again. Allow missing source files from an interrupted delete, retain additions or changes, and retry unreadable files on a later start. |
+
+A failed `@downloads` or `@settings` repoint records the reason even during shutdown.
+`download.Repoint` verifies its own data. A refusal by the download manager spends no attempt.
+`resumeLibraryQueue` proceeds only if `libraryRoots` can reconstruct the roots and installed
+games still agree. A newer library move or a different selected root ends the superseded
+operation with `relocate.library_moved_on`. A queued remainder whose roots cannot be recovered
+safely stays failed.
+
+**Leftover copies.** `orphans.go::OrphanedCopies` distinguishes staging, target and source.
+`MovedOn` requires a current card with files on disk. `OnlyCopy` and `HoldsGame` block removal.
+`copy_cleanup.go::RemoveOrphanedCopy` rechecks the journal and live game under reservations,
+compares all spare files with the live copy before deleting any, and removes only verified
+unchanged names, bottom up. A new save or a replaced directory must survive. See I-4, I-5 and I-10.
 
 ## 12. Uninstall / delete
 
-Entry: UI `install.Service.InspectRemoval(gameID)` → `RemoveGame(gameID, RemoveOptions{DeleteFiles, DeleteDownload, KeepInLibrary})`. Library-only removal: `library.Service.RemoveGame(id)` (archives the entry, excludes the dir in `library-excluded.json`, drops the shortcut, **never deletes files**).
+Library-only `library.RemoveGame(id)` archives the record, excludes the directory from discovery
+and drops the shortcut. Game files stay on disk. The uninstall dialog uses `install.InspectRemoval`
+then `install.RemoveGame` with `DeleteFiles`, `DeleteDownload` and `KeepInLibrary`.
 
-1. `removal.go::removalPlan`: `library.Find`; ownership from `Owned`/`InstallType`, or `library.ReadMarker` for legacy records; method `installer` (usable uninstall entry) > `files` (owned + dir exists) > `record`.
-2. Refusals: `DeleteFiles && !owned` ⇒ `install.unsafe_removal`; running ⇒ `install.game_running`; active install for the game, or an update, repair or rollback writing it (`library.BeginRemoval` ⇒ `ErrGameUpdating`) ⇒ `install.game_busy`; seeding into the dir ⇒ `install.remove_seeding`; `removableDir` (absolute, not volume root, not symlink, is a dir); with `DeleteFiles`, a missing dir whose parent folder is missing too (unplugged drive, unreachable library folder) ⇒ `install.drive_missing` (`unreachable`, built on `locationPresent`), before the uninstaller runs, and `InspectRemoval` does not report such a dir as `DirMissing`.
-3. Run the uninstaller (`uninstallSpec`: `msiexec /x <ProductCode> /qn /norestart` or the Inno/NSIS quiet command with `_?=<dir>`; exit 0/3010/1605 ok, 1602 cancelled) → `deleteGameFolder` (`stageForRemoval`: record in `removals.json`, rename to `<dir>.removing[-N]` — a rename failure surfaces `install.files_locked` before anything is gone → `RemoveAll`; when it fails part-way the folder is renamed back, the record dropped, the card stays and the answer is `install.removed_partially`; a folder the uninstaller took away, its parent included, counts as removed unless the volume itself is gone (`volumePresent` ⇒ `install.drive_missing`) → drop record) → `releaseRuntime` (darwin bottle removal, warn-only) → `forgetInstallations` (`install:removed`) → `library.RemoveGame` or `MarkUninstalled` → `download.DeleteData` if requested. After files are gone, a `forgetInstallations` failure is deferred so the library still updates; it and a `DeleteData` failure after the card left come back as `install.removed_with_leftovers` wrapping the cause (the removal stands).
-4. Startup: `sweepRemovals` finishes staged `.removing` paths only; one whose parent folder is missing waits (`locationPresent`, the test `unreachable` applies).
+1. `removalPlan` resolves ownership and the available method (vendor uninstaller, owned files or
+   record only). Recheck ownership, game activity, folder safety, the removal journal and any
+   protected game images. `library.BeginRemoval` guards the game and the affected directory
+   against updates, moves, recovery and overlapping cards. Stop seeding from that folder before
+   destructive work. Failure to stop it reports `install.remove_seeding`.
+2. File removal checks reachability before the uninstaller. `uninstallOnce` records a successful
+   vendor command so a retry can skip it. The record ends with removal or a new installation.
+   `deleteGameFolder` checks the volume again before staging and after disappearance. On macOS
+   the nearest surviving ancestor must have the original filesystem ID. Windows checks the
+   drive root or UNC share. An unreachable drive reports `install.drive_missing` and keeps
+   the card, even if the path lookup looks like an ordinary missing directory.
+3. `stageForRemoval` journals the intent before renaming to `<dir>.removing[-N]`. A locked
+   rename reports `install.files_locked`. If deletion fails partway, try to rename the remainder
+   back before dropping the entry. Keep the card and report `install.removed_partially`.
+   If the rename back fails, the journal still points to the staged directory.
+4. Release the runtime when applicable, forget installation records and waiting work, then
+   `MarkUninstalled` or `RemoveGame`. Delete the source download only when requested.
+   A cleanup error after the game is gone reports `install.removed_with_leftovers`.
+5. `sweepRemovals` ignores uninstaller notes, refuses invalid staging names and retains
+   entries with inaccessible parents. Only the latest eligible entry for a game decides the
+   card. `finishRemoval` re-reads it after reservation and requires the original path to be
+   missing. A reinstall or a card pointing elsewhere survives. A newly readable journal can
+   trigger `sweepLateRemovals`. Shutdown waits for a running sweep.
 
-Invariants: I-5 (intent recorded in `removals.json` before the rename), I-9 (marker proves ownership for legacy records), I-10 (destructive root from the library record and ownership flags, never from a name). Shortcuts created by installers are cleaned only right after install (`flow.go::dropShortcuts`), not here.
+`uninstallSpec` selects the MSI, Inno or NSIS command. `runUninstaller` accepts exit codes
+0, 3010 and 1605. Code 1602 means cancellation. Other failures keep the record for retry.
+
+See I-5, I-9 and I-10. Installer-created shortcuts are cleaned by `flow.go::dropShortcuts`
+immediately after installation.
 
 ## 13. Self-update
 
@@ -171,7 +236,7 @@ Invariants: I-7 (signature and hash before apply, re-verified at startup), I-5 f
 
 | Service | Load (constructor / startup) | Recovery at `ServiceStartup` | Journal / marker |
 |---|---|---|---|
-| settings, library, catalog, sources, history, playlog, theme, compat, account, accountsync, lan, relocate | constructor; corrupt ⇒ fatal | — | — |
+| settings, library, catalog, sources, history, playlog, theme, compat, account, accountsync, lan | constructor; corrupt ⇒ fatal | — | — |
 | download | startup (`loadLocked`); corrupt ⇒ startup fails | demote active → queued, `sweepMetainfo`, `restore` re-adds and re-verifies | `downloads.json`, `meta/piece-completion.json` (quarantined if corrupt) |
 | install | startup; corrupt ⇒ fails | resume live/done workers, finalize committed installs, interrupt the rest, `sweepPartial` (move-mode partials recovered), `sweepRemovals` | `installations.json`, `.partial`, `.removing`, worker state files, `removals.json` |
 | updates | startup (six files); corrupt ⇒ fails | demote in-flight states, `recoverJournals` (swap/patch/inplace), wipe failed `.staging`, `sweepPrevious` | `journal.json`, `.previous*`, `.staging/`, `.patch-backup`, `.replaced` |
