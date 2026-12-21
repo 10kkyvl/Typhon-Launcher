@@ -1068,6 +1068,17 @@ func (m *Manager) idleLocked(d *Download, status Status) {
 	delete(m.rates, d.ID)
 }
 
+// Completion and failure are real even when their journal write fails.
+// Keep the old queue readable during the write. Publish the outcome and
+// schedule its successor in the same lock hold on both paths.
+func (m *Manager) publishOutcomeLocked(d *Download, next Download) {
+	if err := m.replaceAndPersistLocked(d, next); err != nil {
+		*d = next
+		slog.Error("persist download outcome", "download_id", d.ID, "status", d.Status, "error", err)
+	}
+	delete(m.rates, d.ID)
+}
+
 func (m *Manager) markFailed(id, message string, cause error) {
 	m.lockQueue()
 	defer m.mu.Unlock()
@@ -1082,18 +1093,11 @@ func (m *Manager) markFailed(id, message string, cause error) {
 		// from a torrent the user sees as stopped.
 		eng.disallowUpload()
 	}
-	m.idleLocked(d, StatusFailed)
-	d.Error = message
+	next := *d
+	prepareIdle(&next, StatusFailed)
+	next.Error = message
+	m.publishOutcomeLocked(d, next)
 	m.notifyGoneLocked(id)
-	if err := m.persistLocked(); err != nil {
-		// Failed is itself the durable, user-actionable landing state (both
-		// Resume and ForceStart accept it); markFailed is reached from
-		// several backgrounds paths with no caller of its own, so there is
-		// nothing to roll this back to that would be safer than Failed, and
-		// persistLocked has already surfaced the write failure through the
-		// degraded state and EventDegraded.
-		slog.Error("persist failed download", "download_id", id, "error", err)
-	}
 	errorCode := usagestats.Classify(cause)
 	if cause == nil {
 		errorCode = usagestats.CodeUnknown
@@ -1274,33 +1278,22 @@ func updateStallLocked(d *Download, r *rateState, done int64, now time.Time, gat
 
 func (m *Manager) completeLocked(d *Download) {
 	now := time.Now()
+	next := *d
+	prepareIdle(&next, StatusCompleted)
+	next.IgnoreSchedule = false
+	next.CompletedAt = &now
+	next.Progress = 1
+	next.ETASeconds = 0
+	next.Seeding = m.config().SeedAfterDownload
+	m.publishOutcomeLocked(d, next)
 	m.markVerifiedLocked(d.ID)
-	m.idleLocked(d, StatusCompleted)
-	d.IgnoreSchedule = false
-	d.CompletedAt = &now
-	d.Progress = 1
-	d.ETASeconds = 0
-
-	seed := m.config().SeedAfterDownload
-	d.Seeding = seed
 	if eng := m.engines[d.ID]; eng != nil {
 		eng.disallowDownload()
-		if seed {
+		if d.Seeding {
 			m.allowUploadLocked(d, eng)
 		} else {
 			m.detachEngineLocked(d.ID, eng)
 		}
-	}
-	if err := m.persistLocked(); err != nil {
-		// The files are genuinely downloaded and verified by the time this
-		// runs (verifyCompletion only calls completeLocked after a clean
-		// verify), and the engine above may already have been irreversibly
-		// dropped (detachEngineLocked), so rolling d back to Verifying would
-		// describe a torrent that no longer exists and strand it with no
-		// job left to move it forward. Recording the real outcome and
-		// relying on persistLocked's degraded state/event is the honest
-		// choice here.
-		slog.Error("persist completed download", "download_id", d.ID, "error", err)
 	}
 	slog.Info("download completed", "download_id", d.ID, "name", d.Name)
 	duration := int64(now.Sub(d.AddedAt).Seconds())

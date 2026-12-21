@@ -1,6 +1,7 @@
 package download
 
 import (
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -66,4 +67,40 @@ func TestQueueSaveAllowsReadsAndSerializesWriters(t *testing.T) {
 			t.Fatalf("concurrent changes lost on disk: %v, %v", batch, err)
 		}
 	})
+}
+
+func TestGoneObserverSeesTheNewQueueOnFailure(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		name := "saved"
+		if broken {
+			name = "degraded"
+		}
+		t.Run(name, func(t *testing.T) {
+			m := newTestManager(t, 1)
+			m.addTestDownload("a")
+			m.addTestDownload("b")
+			observed := make(chan []Download, 1)
+			m.SetOnGone(func(id string) {
+				if id == "a" {
+					observed <- m.List()
+				}
+			})
+			if broken {
+				breakStore(t, m)
+			}
+			m.markFailed("a", "stopped", errors.New("failure"))
+			m.wg.Wait()
+			select {
+			case list := <-observed:
+				if len(list) != 2 || list[0].Status != StatusFailed || list[1].Status != StatusDownloading {
+					t.Fatalf("failure and queue promotion reached observers separately: %v", list)
+				}
+			default:
+				t.Fatal("missing removal notification")
+			}
+			if m.DegradedStatus().Degraded != broken {
+				t.Fatalf("wrong persistence state, broken=%t", broken)
+			}
+		})
+	}
 }
