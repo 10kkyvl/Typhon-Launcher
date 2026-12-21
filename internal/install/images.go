@@ -600,6 +600,12 @@ func (s *Service) registerImage(ctx context.Context, item Installation, version 
 	if item.Destination == "" {
 		return library.Game{}, errEmptyDestination
 	}
+	// Recovery can arrive here with files a previous launcher already
+	// committed, without passing through Start or planning a new copy.
+	// Refuse a known mismatch before it can change the library card.
+	if err := s.checkImageInstall(item.Origin, item.Platform); err != nil {
+		return library.Game{}, err
+	}
 	return s.library.RegisterEmulated(ctx, library.InstalledImage{
 		Title:            item.Name,
 		Cover:            item.Cover,

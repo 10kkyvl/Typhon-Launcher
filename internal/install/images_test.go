@@ -706,6 +706,11 @@ func TestImageRetryInspectsTheConsoleImageAgain(t *testing.T) {
 // the destination in the given state, then starts a new service over them.
 func crashedImage(t *testing.T, fill func(dest string), mode string) (imageRig, Installation) {
 	t.Helper()
+	return crashedImageOf(t, fill, mode, download.Origin{})
+}
+
+func crashedImageOf(t *testing.T, fill func(dest string), mode string, origin download.Origin) (imageRig, Installation) {
+	t.Helper()
 	first := mustServiceAt(t, t.TempDir())
 	root := t.TempDir()
 	plantImages(t, root, imageTree{"Game/game.iso": "big"})
@@ -713,7 +718,7 @@ func crashedImage(t *testing.T, fill func(dest string), mode string) (imageRig, 
 	dest := filepath.Join(cfg.GetSettings().GamesPath, "Consoles", emulators.PS2, "Game")
 	fill(dest)
 	item := Installation{
-		ID: "job", DownloadID: "d1", Name: "Game", Type: TypeImage, Status: StatusVerifying, Mode: mode,
+		ID: "job", DownloadID: "d1", Name: "Game", Type: TypeImage, Status: StatusVerifying, Mode: mode, Origin: origin,
 		SourcePath: filepath.Join(root, "Game"), ContentRoot: filepath.Join(root, "Game"), Destination: dest,
 		OwnedDestination: dest, Owned: true, Platform: emulators.PS2, Cover: "https://example.com/c.jpg",
 	}
@@ -735,6 +740,7 @@ func crashedImage(t *testing.T, fill func(dest string), mode string) (imageRig, 
 	downloads := newFakeDownloads()
 	downloads.add("d1", "Game", root)
 	s.downloads, s.library = downloads, lib
+	s.SetReleaseIdentity(releases, aliases)
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}

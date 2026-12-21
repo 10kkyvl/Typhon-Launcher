@@ -145,3 +145,58 @@ func TestFinishedImageOfItsOwnGameInstallsAsBefore(t *testing.T) {
 		})
 	}
 }
+
+// A pre-2.0 request can name the wrong game even after its files have
+// been copied. Both startup and Retry resume at registration in that case.
+func TestCommittedImageRecoveryChecksTheStoredRelease(t *testing.T) {
+	for _, tc := range []struct {
+		name, release, game string
+		refuse              bool
+	}{
+		{"another game", "r-b", "game-a", true},
+		{"another platform", "r-pc", "game-b", true},
+		{"same game", "r-b", "game-b", false},
+		{"alias", "r-b", "game-b-alias", false},
+		{"unknown release", "r-gone", "game-a", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			origin := consoleRequest(tc.release, tc.game, emulators.PS2, "Game")
+			origin.Platform = "" // Recovery uses the platform of the installed image.
+			r, item := crashedImageOf(t, func(dest string) {
+				mkFile(t, filepath.Join(dest, "game.iso"), 4096)
+			}, ModeMove, origin)
+			if !tc.refuse {
+				done := r.s.waitStatus(t, item.ID, StatusCompleted)
+				if game := r.card(t, done.GameID); game.Emulation == nil {
+					t.Fatal("missing emulated game")
+				}
+				return
+			}
+			assertRefused := func() {
+				t.Helper()
+				waitFor(t, "registration to settle", func() bool {
+					after, ok := r.s.snapshot(item.ID)
+					return ok && (after.Status == StatusFailed || after.Status == StatusCompleted)
+				})
+				after, ok := r.s.snapshot(item.ID)
+				if !ok || after.Status != StatusFailed || !strings.Contains(after.Error, "install.image_release_mismatch") {
+					t.Fatalf("recovery status = %s, error = %q", after.Status, after.Error)
+				}
+				if games := r.lib.GetGames(); len(games) != 0 {
+					t.Fatalf("registered a different game: %+v", games)
+				}
+			}
+			assertRefused()
+			if err := r.s.Retry(item.ID); err != nil {
+				t.Fatal(err)
+			}
+			assertRefused()
+			if err := r.s.Dismiss(item.ID); err != nil {
+				t.Fatal(err)
+			}
+			if info, err := os.Stat(filepath.Join(item.Destination, "game.iso")); err != nil || info.Size() != 4096 {
+				t.Fatalf("lost the committed copy: %v, %v", info, err)
+			}
+		})
+	}
+}
