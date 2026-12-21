@@ -989,14 +989,38 @@ func TestReceiveIsOpenAgainAfterTransferEnds(t *testing.T) {
 // The engine dials a peer once and forgets it on failure, so a sender that was
 // briefly unreachable used to leave the transfer waiting forever.
 func TestTransferRedialsSenderAfterFailedConnection(t *testing.T) {
+	// A pending uTP dial can last 20 s and connect when the sender
+	// comes back. Give the first real loopback dial less than one
+	// sampling interval and wait until the engine has discarded it.
+	stubOpenTorrentClient(t, func(cfg *torrent.ClientConfig) (*torrent.Client, error) {
+		cfg.NominalDialTimeout = transferSampleInterval / 2
+		cfg.MinDialTimeout = cfg.NominalDialTimeout
+		return torrent.NewClient(cfg)
+	})
 	p := newMarkerPair(t, 46049, nil, shareWhole)
 	p.svcA.disable()
-
-	_, done := p.receive(t)
-
+	tr, done := p.receive(t)
+	tor := p.svcB.transferTorrent(liveRun(p.svcB), tr.ID)
+	if tor == nil {
+		t.Fatal("transfer disappeared before retry")
+	}
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for tor.Stats().TotalPeers != 0 {
+		select {
+		case <-timer.C:
+			t.Fatalf("first dial did not finish: %+v", tor.Stats().TorrentGauges)
+		case <-tick.C:
+		}
+	}
 	p.svcA.torrentPort = p.offer.Port
 	if err := p.svcA.enable(context.Background()); err != nil {
-		t.Fatalf("enable A: %v", err)
+		t.Fatal(err)
+	}
+	if port := liveRun(p.svcA).cl.localPort(); port != p.offer.Port {
+		t.Fatalf("sender listening on %d, advertised %d", port, p.offer.Port)
 	}
 	if final := waitTransfer(t, done); final.Status != TransferCompleted {
 		t.Fatalf("transfer status = %s, error = %s", final.Status, final.Error)
