@@ -76,7 +76,7 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		}
 		snap := snapshotOf(item)
 		s.mu.Unlock()
-		s.spawnFinalize(base, id, nil)
+		s.spawnFinalize(base, id)
 		slog.Info("install retried, finalizing already-committed install", "id", id, "name", snap.Name)
 		platform.Emit(EventUpdated, snap)
 		return nil

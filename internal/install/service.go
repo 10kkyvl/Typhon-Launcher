@@ -428,7 +428,7 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 	}
 	for _, id := range toFinalize {
 		//nolint:contextcheck // тот же приём, что и для spawnResumeWatcher выше
-		s.spawnFinalize(base, id, nil)
+		s.spawnFinalize(base, id)
 	}
 	return nil
 }

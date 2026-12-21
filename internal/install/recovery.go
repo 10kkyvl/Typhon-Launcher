@@ -3,7 +3,6 @@ package install
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -33,20 +32,10 @@ func crashFinalizable(item Installation) bool {
 	return true
 }
 
-// spawnFinalize учтён в s.wg и работает по ctx жизни сервиса (инвариант 19),
-// как spawnResumeWatcher: pre, если задан, готовит файловую систему
-// (например, докатывает частично перенесённые файлы) перед тем, как
-// finalize() определит исполняемый файл и зарегистрирует игру.
-func (s *Service) spawnFinalize(ctx context.Context, id string, pre func(context.Context) error) {
+func (s *Service) spawnFinalize(ctx context.Context, id string) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		if pre != nil {
-			if err := pre(ctx); err != nil {
-				s.fail(id, err)
-				return
-			}
-		}
 		if err := s.finalize(ctx, id); err != nil {
 			s.fail(id, err)
 		}
@@ -357,14 +346,8 @@ func (s *Service) spawnCleanup(ctx context.Context, item Installation, release f
 	}()
 }
 
-// sweepPartialItem решает, можно ли стереть .partial записи, или он —
-// единственная копия данных пользователя (инвариант 9). Прежние версии в
-// ModeMove первым же MoveDir консумировали ContentRoot в .partial: если он уже
-// пропал, а .partial ещё жив, значит крах случился между этим MoveDir и вторым,
-// внутри commit() — стирать в этом случае можно только Destination (недописанный
-// второй перенос), а .partial обязан быть докатан, а не стёрт. Нынешний перенос
-// .partial не создаёт: на одном томе это одно переименование без него, на
-// разных — копия, источник которой цел до регистрации.
+// A legacy move could leave its only copy in .partial. Copy installs and
+// modern cross-volume moves retain their source until registration.
 func (s *Service) sweepPartialItem(ctx context.Context, item Installation) {
 	partial := partialPath(&item)
 	if partial == "" {
@@ -398,52 +381,4 @@ func (s *Service) sweepPartialItem(ctx context.Context, item Installation) {
 		return
 	}
 	slog.Info("removed partial install", "path", partial)
-}
-
-// recoverMovePartial докатывает Move-режим портативной установки, начатой
-// прежней версией и прерванной между MoveDir(ContentRoot -> partial) и
-// commit(partial -> Destination): ContentRoot уже убран, поэтому partial —
-// единственная копия данных. Destination либо недописан кросс-девайсным commit() (меньше
-// записей верхнего уровня — стираем и переносим заново), либо уже полная
-// копия, после которой процесс умер до RemoveAll(partial) — это проверяется
-// по хешу (инвариант 10), и тогда partial удаляется как дубликат. Любая
-// неясность оставляет оба каталога на месте: commitExtracted откажется
-// писать поверх занятого Destination, и ошибка дойдёт до UI.
-func (s *Service) recoverMovePartial(ctx context.Context, item Installation, partial string) {
-	slog.Info("recovering move-mode install after crash", "id", item.ID, "partial", partial)
-	s.spawnFinalize(ctx, item.ID, func(ctx context.Context) error {
-		destination, err := storage.Exists(item.Destination)
-		if err != nil {
-			return fmt.Errorf("check move destination: %w", err)
-		}
-		if destination {
-			full, err := sameTopLevelCount(partial, item.Destination)
-			if err != nil {
-				return err
-			}
-			if !full {
-				if err := os.RemoveAll(item.Destination); err != nil {
-					return fmt.Errorf("remove half-written destination: %w", err)
-				}
-			} else if verifyErr := platform.VerifyCopy(ctx, partial, item.Destination); verifyErr == nil {
-				if err := os.RemoveAll(partial); err != nil {
-					return fmt.Errorf("remove duplicate partial: %w", err)
-				}
-				return nil
-			}
-		}
-		return s.commitExtracted(ctx, partial, item.Destination)
-	})
-}
-
-func sameTopLevelCount(a, b string) (bool, error) {
-	ea, err := os.ReadDir(a)
-	if err != nil {
-		return false, err
-	}
-	eb, err := os.ReadDir(b)
-	if err != nil {
-		return false, err
-	}
-	return len(ea) == len(eb), nil
 }
