@@ -3,6 +3,7 @@ import { accountSyncReason } from './accountSyncMessages';
 
 describe('accountSyncReason', () => {
   it.each([
+    ['push account sync: unauthenticated', 'войдите заново'],
     ['accountsync: not authenticated', 'войдите заново'],
     ['push account sync: accountsync: settings revision conflict', 'изменились на другом устройстве'],
     ['accountsync: too many games in request', 'Слишком много игр'],

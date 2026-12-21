@@ -19,7 +19,7 @@ const (
 	requestTimeout   = 30 * time.Second
 )
 
-var ErrUnauthorized = errors.New("reviews: not authenticated")
+var ErrUnauthorized = account.ErrUnauthorized
 
 type APIError struct {
 	Code   string

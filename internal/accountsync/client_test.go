@@ -53,7 +53,7 @@ func TestHTTPClientGet(t *testing.T) {
 			t.Fatalf("newHTTPClient: %v", err)
 		}
 		_, err = c.get(context.Background())
-		if !errors.Is(err, ErrUnauthorized) {
+		if !errors.Is(err, ErrUnauthorized) || !errors.Is(err, account.ErrUnauthorized) {
 			t.Fatalf("expected ErrUnauthorized, got %v", err)
 		}
 	})

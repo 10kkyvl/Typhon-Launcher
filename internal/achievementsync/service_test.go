@@ -277,7 +277,7 @@ func TestClientClassifiesFailures(t *testing.T) {
 	}
 	r.srv.status = http.StatusUnauthorized
 	err = r.svc.client.report(context.Background(), "tok", request{})
-	if !errors.As(err, &retry) || !retry.Stop {
+	if !errors.Is(err, account.ErrUnauthorized) || !errors.As(err, &retry) || !retry.Stop {
 		t.Fatalf("401 = %#v", err)
 	}
 	if err := r.svc.client.report(context.Background(), "", request{}); !errors.Is(err, ErrNotSignedIn) {

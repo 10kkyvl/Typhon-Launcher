@@ -1,5 +1,9 @@
 package account
 
+import "errors"
+
+var ErrUnauthorized = errors.New(CodeUnauthenticated)
+
 const (
 	CodeUnauthenticated   = "unauthenticated"
 	CodeInvalidLogin      = "invalid_credentials"
@@ -42,6 +46,10 @@ type Error struct {
 
 func (e *Error) Error() string {
 	return e.Code
+}
+
+func (e *Error) Is(target error) bool {
+	return target == ErrUnauthorized && e.Code == CodeUnauthenticated
 }
 
 func (e *Error) Unwrap() error {

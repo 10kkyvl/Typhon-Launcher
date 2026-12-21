@@ -20,7 +20,7 @@ const (
 )
 
 var (
-	ErrUnauthorized = errors.New("social: not authenticated")
+	ErrUnauthorized = account.ErrUnauthorized
 	ErrUnsupported  = errors.New("social: not supported by this server")
 
 	// errBadResponse is a success reply whose body cannot be read as the

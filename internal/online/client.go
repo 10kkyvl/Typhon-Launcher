@@ -19,7 +19,7 @@ const (
 
 var (
 	ErrSignedOut    = errors.New("online: not signed in")
-	ErrUnauthorized = errors.New("online: not authenticated")
+	ErrUnauthorized = account.ErrUnauthorized
 	ErrUnsupported  = errors.New("online: presence not supported by this server")
 )
 

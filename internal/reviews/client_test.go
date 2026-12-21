@@ -363,7 +363,7 @@ func TestClient_Unauthorized(t *testing.T) {
 				t.Errorf("write response: %v", err)
 			}
 		})
-		if err := c.delete(t.Context(), "1942"); !errors.Is(err, ErrUnauthorized) {
+		if err := c.delete(t.Context(), "1942"); !errors.Is(err, ErrUnauthorized) || !errors.Is(err, account.ErrUnauthorized) {
 			t.Fatalf("error = %v, want ErrUnauthorized", err)
 		}
 	})

@@ -27,7 +27,7 @@ const (
 )
 
 var (
-	ErrUnauthorized = errors.New("accountsync: not authenticated")
+	ErrUnauthorized = account.ErrUnauthorized
 	ErrConflict     = errors.New("accountsync: settings revision conflict")
 	ErrTooManyGames = errors.New("accountsync: too many games in request")
 	ErrDeviceLimit  = errors.New("accountsync: device limit reached")

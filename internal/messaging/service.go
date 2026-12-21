@@ -20,7 +20,7 @@ import (
 	"typhon/internal/platform"
 )
 
-var errSignedOut = errors.New("unauthenticated")
+var errSignedOut = account.ErrUnauthorized
 
 const prefix = account.APIPrefix + "/me/chat"
 

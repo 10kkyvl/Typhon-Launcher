@@ -170,6 +170,12 @@ func TestClientMeUnauthenticated(t *testing.T) {
 
 	c := newTestClient(t, srv.URL, tokenOK("bad-token"))
 	_, err := c.Me(context.Background())
+	if !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("session failure did not match ErrUnauthorized: %v", err)
+	}
+	if errors.Is(&Error{Code: CodeInvalidLogin, Status: http.StatusUnauthorized}, ErrUnauthorized) {
+		t.Error("incorrect password reported as an expired session")
+	}
 	var accErr *Error
 	if !errors.As(err, &accErr) {
 		t.Fatalf("expected *Error, got %v (%T)", err, err)

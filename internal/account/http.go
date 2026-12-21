@@ -62,6 +62,10 @@ func (e *StatusError) Error() string {
 }
 func (e *StatusError) Unwrap() error { return e.cause }
 
+func (e *StatusError) Is(target error) bool {
+	return target == ErrUnauthorized && e.Status == http.StatusUnauthorized
+}
+
 type JSONResponse struct {
 	Limit       int64
 	Out         any
