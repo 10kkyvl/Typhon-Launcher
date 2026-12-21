@@ -100,6 +100,15 @@ describe('BlockGrid block types', () => {
     expect(out).toContain('hero.jpg');
   });
 
+  it('gives the pinned picture a height floor only in thirds', () => {
+    const pinned = (width: 'third' | 'half' | 'full') =>
+      html([cell('p', { kind: 'pinned', caption: '', game: game('1', {}) }, { width })]);
+    const compact = /<button[^>]*class="[^"]*\bhero\b[^"]*\bthird\b/;
+    expect(pinned('third')).toMatch(compact);
+    expect(pinned('half')).not.toMatch(compact);
+    expect(pinned('full')).not.toMatch(compact);
+  });
+
   it('falls back from the hero art to the cover', () => {
     const out = html([cell('p', { kind: 'pinned', caption: '', game: game('1', { cover: 'cover.jpg', hero: '' }) })]);
 

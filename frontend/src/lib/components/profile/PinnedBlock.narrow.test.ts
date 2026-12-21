@@ -1,14 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { blocks, body, declared, LEAST_WINDOWS, pageAt, read, rem, style, under } from '../../testing/shellGeometry';
+import { blocks, body, declared, LEAST_WINDOWS, pageAt, read, rem, style } from '../../testing/shellGeometry';
 
 /**
- * The pinned game on a narrow block. Its picture is 16:9 of the block's width, and the words over it
- * stand on a plate that fades in above them: on a third-width block a two-line title, the fade and the
- * meta covered the whole picture. Under a width step of its own, in rem on the block, the fade is
- * shorter and the title keeps one line with an ellipsis (the whole title stays in the text, read out
- * in full). The step sits above every third-width block of a grid that has columns and under every
- * half-width or full one, viewing and editing, so the wider sizes keep their look. jsdom lays nothing
- * out: a tripwire, the frame is for a browser.
+ * Third-width blocks need a height floor even above the one-line title threshold. Check both
+ * sides of the threshold with the view and edit gutters. The browser covers the rendered type.
  */
 
 describe('the pinned game on a narrow block', () => {
@@ -52,7 +47,8 @@ describe('the pinned game on a narrow block', () => {
     expect(edge).toBeGreaterThan(0);
   });
 
-  it('takes every third-width block of a grid with columns, and no half-width or full one', () => {
+  it('includes narrow thirds in view and edit without compacting a half-width block', () => {
+    expect(edge).toBeGreaterThan(28.9);
     for (const editing of [false, true]) {
       expect(narrowest(3, editing), `third, editing ${editing}`).toBeLessThan(edge);
       expect(narrowest(2, editing), `half, editing ${editing}`).toBeGreaterThanOrEqual(edge);
@@ -88,16 +84,22 @@ describe('the pinned game on a narrow block', () => {
 
   // The words' box: eyebrow and meta at the body's 1.5, the title's lines at its 1.2, the gaps between
   // them and the plate's foot padding. What is left of the 16:9 picture above the fade is the art seen.
-  it('leaves picture above the fade on the narrowest third-width block, where it left none', () => {
+  it('reserves at least 8rem of clear artwork above the caption across third widths', () => {
     const info = body(pinned, '.info');
     const pad = declared(info, 'padding').split(/\s+/);
     const foot = len(pad[2] ?? pad[0]);
     const gap = len(declared(info, 'gap'));
     const words = (lines: number) => 2 * len('var(--font-xs)') * 1.5 + lines * len('var(--font-xl)') * 1.2 + 2 * gap + foot;
-    const art = (narrowest(3, false) * 9) / 16;
-    const before = art - words(2) - len('var(--space-12)');
-    const after = art - words(1) - len(declared(body(narrow, '.info'), '--plate-fade'));
-    expect(before).toBeLessThan(0);
-    expect(after).toBeGreaterThan(0);
+    const height = declared(body(pinned, '.hero.third'), 'height');
+    const match = /^max\(([\d.]+rem), 56\.25cqi\)$/.exec(height);
+    expect(declared(body(pinned, '.third .title'), 'line-clamp')).toBe('2');
+    const minimum = len(match?.[1] ?? '');
+    for (const width of [narrowest(3, true), narrowest(3, false), 24.3, 28.9, 29, 29.4, 34.7, 51]) {
+      const art = Math.max(minimum, (width * 9) / 16);
+      const compact = width < edge;
+      const fade = len(declared(body(compact ? narrow : pinned, '.info'), '--plate-fade'));
+      const visible = art - words(compact ? 1 : 2) - fade;
+      expect(visible, 'visible art at ' + width + 'rem').toBeGreaterThanOrEqual(8);
+    }
   });
 });

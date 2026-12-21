@@ -198,7 +198,7 @@
     </Card>
   {:else if body.kind === 'pinned'}
     {#if body.game}
-      <PinnedBlock game={body.game} caption={body.caption} />
+      <PinnedBlock game={body.game} caption={body.caption} third={block.width === 'third'} />
     {:else}
       {@render placeholder(block, msg('profile.blockChooseGame'))}
     {/if}

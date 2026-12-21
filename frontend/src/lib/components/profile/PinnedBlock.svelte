@@ -6,7 +6,7 @@
   import { shortDate } from '../../profile/view';
   import { playtime } from '../../utils/format';
 
-  let { game, caption }: { game: BlockGame; caption: string } = $props();
+  let { game, caption, third }: { game: BlockGame; caption: string; third: boolean } = $props();
 
   const meta = $derived.by(() => {
     const parts: string[] = [];
@@ -18,7 +18,7 @@
 </script>
 
 <div class="pinned">
-  <button class="hero" type="button" onclick={game.open}>
+  <button class="hero" class:third type="button" onclick={game.open}>
     <Artwork src={game.hero || game.cover} alt="" label={game.title} ratio="16 / 9" />
     <span class="info">
       <span class="eyebrow">{msg('profile.pinnedEyebrow')}</span>
@@ -108,9 +108,21 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Under every half-width block, viewing or editing (29.4rem at the least), over every third-width
-     one in a grid with columns: the picture is too short for the long fade and a title in two lines,
-     which left none of it to see. The whole title stays in the text. */
+  /* A third can be wide enough for two title lines but too short for the picture
+     above them. Keep 16:9 as soon as it leaves room for both. */
+  .hero.third {
+    height: max(24rem, 56.25cqi);
+  }
+
+  .third .title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  /* The smallest thirds need one line and a shorter fade. The whole title stays in the text. */
   @container pinned (width < 29rem) {
     .info {
       --plate-fade: var(--space-4);
