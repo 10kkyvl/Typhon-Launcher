@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { locale, msg } from '../lib/i18n';
+import { locale, msg, type MessageKey } from '../lib/i18n';
 import { getGames, getRunningGames, stopGame, type LibraryGame } from '../lib/services/library';
 import { hideOverlay } from '../lib/services/overlay';
 import { user } from '../lib/testing/dom';
@@ -17,6 +17,8 @@ vi.mock('../lib/services/library', async (importOriginal) => ({
   stopGame: vi.fn(),
 }));
 vi.mock('../lib/services/overlay', () => ({ hideOverlay: vi.fn(async () => {}) }));
+
+const named = (action: MessageKey, game = 'Hades') => msg('overlay.gameControl', { label: msg(action), game });
 
 beforeEach(() => {
   vi.mocked(getRunningGames).mockResolvedValue(['g1']);
@@ -39,10 +41,10 @@ describe('the overlay: closing the running game', () => {
     render(OverlayGame, { props: { active: true } });
     const keys = user();
 
-    await keys.click(await screen.findByRole('button', { name: msg('overlay.closeGame') }));
-    await keys.click(screen.getByRole('button', { name: msg('overlay.closeGameConfirm') }));
+    await keys.click(await screen.findByRole('button', { name: named('overlay.closeGame') }));
+    await keys.click(screen.getByRole('button', { name: named('overlay.closeGameConfirm') }));
 
-    const section = screen.getByRole('region', { name: msg('overlay.gameLabel') });
+    const section = screen.getByRole('region', { name: named('overlay.gameLabel') });
     const action = msg('overlay.closeGameFailed');
     const reason = msg('library.process_gone');
     const said = lang === 'ru' ? msg('common.failedReason', { action, reason }) : msg('common.failedReasonSentence', { action, reason });
@@ -55,27 +57,27 @@ describe('the overlay: while the game closes', () => {
     vi.mocked(stopGame).mockReturnValueOnce(new Promise(() => {}));
     render(OverlayGame, { props: { active: true } });
     const keys = user();
-    await keys.click(await screen.findByRole('button', { name: msg('overlay.closeGame') }));
-    await keys.click(screen.getByRole('button', { name: msg('overlay.closeGameConfirm') }));
-    const cancel = screen.getByRole('button', { name: msg('common.cancel') });
+    await keys.click(await screen.findByRole('button', { name: named('overlay.closeGame') }));
+    await keys.click(screen.getByRole('button', { name: named('overlay.closeGameConfirm') }));
+    const cancel = screen.getByRole('button', { name: named('common.cancel') });
 
     expect(tabbable(cancel)).toBe(true);
     expect(cancel.getAttribute('aria-disabled')).toBe('true');
-    expect(description(cancel)).toBe(msg('modals.actionRunning'));
+    expect(description(cancel)).toBe([msg('overlay.closeGameNote'), msg('modals.actionRunning')].join(' '));
     cancel.focus();
     await keys.keyboard('{Enter}');
     await keys.click(cancel);
 
     expect(screen.getByText(msg('overlay.closeGameNote'))).toBeTruthy();
-    expect(screen.getByRole('button', { name: msg('overlay.closingGame') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: named('overlay.closingGame') })).toBeTruthy();
   });
 
   it('keeps the pressed close in focus and busy, under its own words, and closes once', async () => {
     vi.mocked(stopGame).mockReturnValueOnce(new Promise(() => {}));
     render(OverlayGame, { props: { active: true } });
     const keys = user();
-    await keys.click(await screen.findByRole('button', { name: msg('overlay.closeGame') }));
-    const confirm = screen.getByRole('button', { name: msg('overlay.closeGameConfirm') }) as HTMLButtonElement;
+    await keys.click(await screen.findByRole('button', { name: named('overlay.closeGame') }));
+    const confirm = screen.getByRole('button', { name: named('overlay.closeGameConfirm') }) as HTMLButtonElement;
     confirm.focus();
 
     await keys.keyboard('{Enter}');
@@ -97,15 +99,31 @@ describe('the overlay: which game is being closed', () => {
     ] as LibraryGame[]);
   });
 
+  it.each(['Same title', ''])('distinguishes duplicate titles even before the library loads: %s', async (title) => {
+    vi.mocked(getGames).mockResolvedValue(title ? [{ id: 'g1', title }, { id: 'g2', title }] as LibraryGame[] : []);
+    render(OverlayGame, { props: { active: true } });
+    const keys = user();
+    const game = title || msg('overlay.gameUntitled');
+    const one = msg('overlay.gamePosition', { game, number: 1 });
+    const two = msg('overlay.gamePosition', { game, number: 2 });
+    await screen.findByRole('button', { name: named('overlay.closeGame', one) });
+    await keys.click(screen.getByRole('button', { name: named('overlay.closeGame', two) }));
+    await keys.click(screen.getByRole('button', { name: named('overlay.closeGameConfirm', two) }));
+    expect(stopGame).toHaveBeenCalledExactlyOnceWith('g2');
+  });
+
   it('hands keyboard focus to Cancel and back to the same game', async () => {
     render(OverlayGame, { props: { active: true } });
     const keys = user();
-    const second = (await screen.findAllByRole('button', { name: msg('overlay.closeGame') }))[1];
+    const second = await screen.findByRole('button', { name: named('overlay.closeGame', 'Celeste') });
     second.focus();
     await keys.keyboard('{Enter}');
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: msg('common.cancel') }));
+    const cancel = screen.getByRole('button', { name: named('common.cancel', 'Celeste') });
+    expect(document.activeElement).toBe(cancel);
+    expect(description(cancel)).toBe(msg('overlay.closeGameNote'));
+    expect(description(screen.getByRole('button', { name: named('overlay.closeGameConfirm', 'Celeste') }))).toBe(msg('overlay.closeGameNote'));
     await keys.keyboard('{Enter}');
-    expect(document.activeElement).toBe(screen.getAllByRole('button', { name: msg('overlay.closeGame') })[1]);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: named('overlay.closeGame', 'Celeste') }));
     expect(stopGame).not.toHaveBeenCalled();
   });
 
@@ -114,10 +132,12 @@ describe('the overlay: which game is being closed', () => {
     vi.mocked(stopGame).mockReturnValueOnce(pending.promise);
     render(OverlayGame, { props: { active: true } });
     const keys = user();
-    const [first, other] = await screen.findAllByRole('button', { name: msg('overlay.closeGame') });
-    const [row, next] = screen.getAllByRole('region', { name: msg('overlay.gameLabel') });
+    const first = await screen.findByRole('button', { name: named('overlay.closeGame') });
+    const other = screen.getByRole('button', { name: named('overlay.closeGame', 'Celeste') });
+    const row = screen.getByRole('region', { name: named('overlay.gameLabel') });
+    const next = screen.getByRole('region', { name: named('overlay.gameLabel', 'Celeste') });
     await keys.click(first);
-    await keys.click(screen.getByRole('button', { name: msg('overlay.closeGameConfirm') }));
+    await keys.click(screen.getByRole('button', { name: named('overlay.closeGameConfirm') }));
     other.focus();
     await keys.keyboard('{Enter}');
     await keys.click(other);
@@ -127,7 +147,7 @@ describe('the overlay: which game is being closed', () => {
     expect((await within(row).findByRole('alert')).textContent).toContain(msg('overlay.closeGameFailed'));
     expect(within(next).queryByRole('alert')).toBeNull();
     await keys.click(other);
-    expect(within(next).getByRole('button', { name: msg('overlay.closeGameConfirm') })).toBeTruthy();
+    expect(within(next).getByRole('button', { name: named('overlay.closeGameConfirm', 'Celeste') })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(stopGame).toHaveBeenCalledExactlyOnceWith('g1');
   });
@@ -137,8 +157,8 @@ describe('the overlay: which game is being closed', () => {
     vi.mocked(stopGame).mockReturnValueOnce(pending.promise);
     const view = render(OverlayGame, { props: { active: true } });
     const keys = user();
-    await keys.click((await screen.findAllByRole('button', { name: msg('overlay.closeGame') }))[0]);
-    await keys.click(screen.getByRole('button', { name: msg('overlay.closeGameConfirm') }));
+    await keys.click(await screen.findByRole('button', { name: named('overlay.closeGame') }));
+    await keys.click(screen.getByRole('button', { name: named('overlay.closeGameConfirm') }));
     await view.rerender({ active: false });
     await view.rerender({ active: true });
     pending.reject(new Error('typhon:library.process_gone'));
@@ -152,8 +172,8 @@ describe('the overlay: which game is being closed', () => {
     vi.mocked(stopGame).mockReturnValueOnce(pending.promise);
     const view = render(OverlayGame, { props: { active: true } });
     const keys = user();
-    await keys.click((await screen.findAllByRole('button', { name: msg('overlay.closeGame') }))[0]);
-    await keys.click(screen.getByRole('button', { name: msg('overlay.closeGameConfirm') }));
+    await keys.click(await screen.findByRole('button', { name: named('overlay.closeGame') }));
+    await keys.click(screen.getByRole('button', { name: named('overlay.closeGameConfirm') }));
     vi.mocked(getRunningGames).mockReturnValueOnce(old.promise).mockResolvedValue(['g2']);
     await view.rerender({ active: false });
     await view.rerender({ active: true });

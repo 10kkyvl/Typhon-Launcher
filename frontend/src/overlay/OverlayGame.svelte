@@ -16,6 +16,20 @@
   let closing = $state('');
   let failure = $state('');
 
+  const warningId = $props.id();
+  // A stop action has to identify its game even outside the surrounding
+  // region. Distinguish rows with the same title, including missing titles.
+  const games = $derived.by(() => {
+    const names = rows.map((row) => row.title.trim() || msg('overlay.gameUntitled'));
+    const counts = new Map<string, number>();
+    for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return rows.map(({ id }, index) => {
+      const game = names[index];
+      const title = counts.get(game) === 1 ? game : msg('overlay.gamePosition', { game, number: index + 1 });
+      return { id, title };
+    });
+  });
+
   let visit = 0;
   let lastRead = 0;
 
@@ -76,17 +90,19 @@
   }
 </script>
 
-{#each rows as row (row.id)}
-  <section class="game" aria-label={msg('overlay.gameLabel')}>
+{#each games as row (row.id)}
+  {@const name = (label: string) => msg('overlay.gameControl', { label, game: row.title })}
+  <section class="game" aria-label={name(msg('overlay.gameLabel'))}>
     <div class="line">
       <div class="info">
         <span>{msg('overlay.gameRunning')}</span>
-        <strong title={row.title}>{row.title || msg('overlay.gameUntitled')}</strong>
+        <strong title={row.title}>{row.title}</strong>
       </div>
       {#if confirming !== row.id}
         <Button
           size="sm"
           data-close-toggle
+          aria-label={name(msg('overlay.closeGame'))}
           disabled={Boolean(closing)}
           reason={closing ? msg('modals.actionRunning') : ''}
           onclick={(event) => confirmGame(event, row.id)}
@@ -97,18 +113,26 @@
       {/if}
     </div>
     {#if confirming === row.id}
-      <p class="note">{msg('overlay.closeGameNote')}</p>
+      {@const action = closing === row.id ? msg('overlay.closingGame') : msg('overlay.closeGameConfirm')}
+      <p class="note" id={warningId}>{msg('overlay.closeGameNote')}</p>
       <div class="confirm">
         <Button
           size="sm"
+          aria-label={name(msg('common.cancel'))}
+          aria-describedby={warningId}
           disabled={closing === row.id}
           reason={closing === row.id ? msg('modals.actionRunning') : ''}
           data-close-toggle
           onclick={(event) => confirmGame(event, '')}
         >{msg('common.cancel')}</Button>
-        <Button size="sm" variant="danger" busy={closing === row.id} onclick={() => close(row.id)}>
-          {closing === row.id ? msg('overlay.closingGame') : msg('overlay.closeGameConfirm')}
-        </Button>
+        <Button
+          size="sm"
+          variant="danger"
+          aria-label={name(action)}
+          aria-describedby={warningId}
+          busy={closing === row.id}
+          onclick={() => close(row.id)}
+        >{action}</Button>
       </div>
     {/if}
     {#if failure && confirming === row.id}<p class="error" role="alert">{failure}</p>{/if}
