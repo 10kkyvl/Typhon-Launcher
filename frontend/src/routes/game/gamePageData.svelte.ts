@@ -159,7 +159,7 @@ export function createGamePageData(page: GamePageInputs) {
       try {
         view = await getMetadataView(gameId);
       } catch (err) {
-        if (current !== metaToken) return;
+        if (current !== metaToken || eventVersion !== metaEventVersion) return;
         metaReadFailed = true;
         metaFailure = metadataErrorText(err, msg('games.detailMetaLoadError'));
         return;
@@ -171,7 +171,8 @@ export function createGamePageData(page: GamePageInputs) {
       if (current !== metaToken || eventVersion !== metaEventVersion) return;
       metaSearching = started || view.match === 'searching';
     } catch (err) {
-      if (current === metaToken) toast(metadataErrorText(err, msg('games.detailMetaLoadError')), 'danger');
+      if (current !== metaToken || eventVersion !== metaEventVersion || gameId !== page.canonicalId) return;
+      toast(metadataErrorText(err, msg('games.detailMetaLoadError')), 'danger');
     } finally {
       if (current === metaToken) metaReading = false;
     }
@@ -193,6 +194,8 @@ export function createGamePageData(page: GamePageInputs) {
       }
       loadMetaView(metaGameId);
     });
+    // The shell replaces the entire page on navigation. No new load will invalidate the old page's requests.
+    return () => { metaToken++; };
   });
 
   onMount(async () => {
@@ -274,6 +277,7 @@ export function createGamePageData(page: GamePageInputs) {
       toast(msg('games.detailMetaRefreshedToast'), 'success');
       return true;
     } catch (err) {
+      if (gameId !== page.canonicalId || current !== metaToken) return false;
       if (!fromNotice) toast(metadataErrorText(err, msg('games.detailMetaRefreshError')), 'danger');
       else {
         metaFailure = metadataErrorText(err, msg('games.detailMetaFailedHint'));
@@ -342,6 +346,7 @@ export function createGamePageData(page: GamePageInputs) {
       if (gameId !== page.canonicalId || current !== metaToken) return;
       metaView = view;
     } catch (err) {
+      if (gameId !== page.canonicalId || current !== metaToken) return;
       toast(metadataErrorText(err, msg('games.detailMetaSkipError')), 'danger');
     } finally {
       metaSkipping = false;

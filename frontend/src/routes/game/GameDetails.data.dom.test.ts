@@ -16,7 +16,13 @@ import {
   type DownloadOrigin,
 } from '../../lib/services/downloads';
 import { downloads } from '../../lib/stores/downloads';
-import { getMetadataView, refreshMetadata, type MetadataView } from '../../lib/services/metadata';
+import {
+  dismissMetadataMatch,
+  ensureMetadataFresh,
+  getMetadataView,
+  refreshMetadata,
+  type MetadataView,
+} from '../../lib/services/metadata';
 import { metadataAvailable } from '../../lib/stores/metadata';
 import { missingImages as missingImagesStore } from '../../lib/stores/missingImages';
 import { get } from 'svelte/store';
@@ -162,6 +168,8 @@ afterEach(() => {
   // The page goes first: one left mounted would ask again when the stores below are emptied.
   cleanup();
   vi.mocked(getMetadataView).mockReset();
+  vi.mocked(ensureMetadataFresh).mockReset();
+  vi.mocked(dismissMetadataMatch).mockReset();
   vi.mocked(refreshMetadata).mockReset();
   metadataAvailable.set(false);
   vi.mocked(getCatalogGame).mockReset();
@@ -715,6 +723,45 @@ describe('GameDetails: going from one game to another in the shell', () => {
       view({ game: { id, title: id === 'c1' ? 'Hades' : 'Zagreus', summary: long(id) } as MetadataView['game'] }),
     );
     navigate('game', { id: 'g1' });
+  });
+
+  it.each(['leave', 'switch', 'newer view', 'stay'])('reports a late background failure only for the current view (%s)', async (action) => {
+    const pending = deferred<boolean>();
+    vi.mocked(ensureMetadataFresh).mockReturnValueOnce(pending.promise);
+    renderDom(GameRouteHarness, {});
+    await vi.waitFor(() => expect(ensureMetadataFresh).toHaveBeenCalledWith('c1'));
+
+    if (action === 'leave') cleanup();
+    if (action === 'switch') {
+      navigate('game', { id: 'g2' });
+      await screen.findByRole('heading', { level: 1, name: 'Zagreus' });
+    }
+    if (action === 'newer view') pushMetadata(view({ resolved: true, match: 'idle' }));
+
+    pending.reject(new Error('background request failed'));
+    await tick();
+    expect(toastsOf('danger')).toEqual(action === 'stay' ? [msg('games.detailMetaLoadError')] : []);
+  });
+
+  it.each(['refresh', 'skip'])('drops a failed manual %s after navigation', async (action) => {
+    const pending = deferred<MetadataView>();
+    const request = action === 'refresh' ? refreshMetadata : dismissMetadataMatch;
+    vi.mocked(request).mockReturnValueOnce(pending.promise);
+    if (action === 'skip') vi.mocked(getMetadataView).mockResolvedValueOnce(view({ resolved: false, match: 'unmatched' }));
+    const { user } = renderDom(GameRouteHarness, {});
+    await screen.findByRole('heading', { level: 1, name: 'Hades' });
+    if (action === 'refresh') {
+      await user.click(screen.getByRole('button', { name: msg('games.moreLabel') }));
+      await user.click(await screen.findByRole('menuitem', { name: msg('games.detailMetaRefreshLabel') }));
+    } else {
+      await user.click(await screen.findByRole('button', { name: msg('games.detailSkipSearch') }));
+    }
+    expect(request).toHaveBeenCalledWith('c1');
+    navigate('game', { id: 'g2' });
+    await screen.findByRole('heading', { level: 1, name: 'Zagreus' });
+    pending.reject(new Error('request failed'));
+    await tick();
+    expect(toastsOf('danger')).toEqual([]);
   });
 
   it('starts the next game from scratch: summary, tab, a refresh still running for the first', async () => {

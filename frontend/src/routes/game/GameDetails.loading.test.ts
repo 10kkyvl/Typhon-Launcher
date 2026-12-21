@@ -69,6 +69,7 @@ function metaHarness(deps: { getMetadataView: () => Promise<unknown>; ensureMeta
   const toast = vi.fn();
   const run = new Function('deps', 'toast', `
     const { getMetadataView, ensureMetadataFresh } = deps;
+    const page = { canonicalId: 'g1' };
     const metadataErrorText = (err, fallback) => fallback;
     const msg = (key) => key;
     const preferView = (current, next) => next;
