@@ -14,6 +14,8 @@
     run: () => Promise<boolean | undefined>;
     /** The label while it runs ("Checking connection…"); the label itself when absent. */
     pending?: string;
+    /** Include Retry in Big Picture's directional navigation. */
+    bpFocus?: string;
     focus?: () => HTMLElement | null | undefined;
     within?: () => HTMLElement | null | undefined;
   }
@@ -239,7 +241,7 @@
     <div class="action">
       {@render action?.()}
       {#if retry}
-        <Button size="sm" busy={retrying} onclick={runRetry}>
+        <Button size="sm" data-bp-focus={retry.bpFocus} busy={retrying} onclick={runRetry}>
           {#if !retrying}<RefreshCw size="1.4rem" strokeWidth={1.8} />{/if}
           {retrying && retry.pending ? retry.pending : retry.label}
         </Button>

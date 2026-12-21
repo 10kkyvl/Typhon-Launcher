@@ -12,6 +12,7 @@
   import { t } from '../../i18n';
   import { actionErrorText } from '../../library/errors';
   import { stopGame } from '../../services/library';
+  import GenreNotice from '../../components/GenreNotice.svelte';
   import SaveConflictBadge from '../../components/SaveConflictBadge.svelte';
   import Artwork from '../../components/Artwork.svelte';
   let { ongame, oncatalog, onlaunch }: { ongame: (id: string) => void; oncatalog: () => void; onlaunch: (id: string) => Promise<boolean> } = $props();
@@ -49,7 +50,8 @@
     if (next) focusControl([...root.querySelectorAll<HTMLButtonElement>('[data-game-id]')].find((node) => node.dataset.bpFocus === `${next.id}:${next.games[0].id}`));
     return true;
   }
-  $effect(() => { const ids = $libraryGames.map((game) => game.canonicalGameId ?? ''); untrack(() => void requestLibraryGenres(ids)); });
+  const genreIds = $derived($libraryGames.map((game) => game.canonicalGameId ?? ''));
+  $effect(() => { void requestLibraryGenres(genreIds); });
   $effect(() => { const ids = shelves.flatMap((shelf) => shelf.games.map((game) => game.canonicalGameId ?? '')); untrack(() => requestArt(ids)); });
 </script>
 
@@ -73,6 +75,7 @@
       {#if failure}<p class="bp-error" role="alert">{failure}</p>{/if}
     </section>
     <div class="shelves">
+      <GenreNotice ids={genreIds} bpDefault={() => root.querySelector<HTMLElement>('[data-bp-default]')} />
       {#each shelves as shelf (shelf.id)}
         <section class="shelf" aria-label={shelfTitle(shelf.id)}>
           <h2>{shelfTitle(shelf.id)}<span>{shelf.games.length}</span></h2>

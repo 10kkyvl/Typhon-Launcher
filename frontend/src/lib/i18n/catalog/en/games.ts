@@ -393,6 +393,7 @@ export const games: Record<GamesKey, Message> = {
   'games.installedFolderAutoHint': 'The install folder will be detected automatically from the file location.',
   'games.installedAddingLabel': 'Adding...',
 
+  'games.libraryGenresFailed': 'Could not load game genres',
   'games.libraryLoadGamesError': 'Failed to load game data',
   'games.librarySortRecent': 'By last played',
   'games.librarySortPlaytime': 'By playtime',

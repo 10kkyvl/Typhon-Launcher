@@ -16,6 +16,7 @@
   import type { GameCardAction } from '../../lib/components/GameCard.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import Notice from '../../lib/components/Notice.svelte';
+  import GenreNotice from '../../lib/components/GenreNotice.svelte';
   import RandomGameModal from '../../lib/components/RandomGameModal.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
   import { launchesInFlight, playGame, stopGame, type LibraryCollection } from '../../lib/services/library';
@@ -439,6 +440,8 @@
       watched={$watchlist.length > 0 || filter === 'watched'}
       onrandom={() => (randomOpen = true)}
     />
+
+    <GenreNotice ids={ids(genreIds)} />
 
     {#if $collectionsState === 'failed' || collectionsRetrying}
       <div class="collections-failed">

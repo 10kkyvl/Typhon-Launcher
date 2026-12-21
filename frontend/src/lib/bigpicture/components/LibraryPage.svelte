@@ -10,6 +10,7 @@
   import type { BigPictureCommand } from '../input';
   import type { RequestText } from '../contracts';
   import { focusControl } from '../navigation';
+  import GenreNotice from '../../components/GenreNotice.svelte';
   import SaveConflictBadge from '../../components/SaveConflictBadge.svelte';
   import Artwork from '../../components/Artwork.svelte';
   import RandomGamePicker from './RandomGamePicker.svelte';
@@ -39,7 +40,8 @@
     if (command === 'back' && randomOpen) { void closeRandom(); return true; }
     return false;
   }
-  $effect(() => { const ids = $libraryGames.map((game) => game.canonicalGameId ?? ''); untrack(() => void requestLibraryGenres(ids)); });
+  const genreIds = $derived($libraryGames.map((game) => game.canonicalGameId ?? ''));
+  $effect(() => { void requestLibraryGenres(genreIds); });
   $effect(() => { const ids = games.map((game) => game.canonicalGameId ?? ''); untrack(() => requestArt(ids)); });
 </script>
 
@@ -52,6 +54,7 @@
     <button class="bp-button" data-bp-focus="library-sort" onclick={() => sort = sorts[(sorts.indexOf(sort) + 1) % sorts.length]}>{$t('bp.sort')}: {sortLabels[sort]}</button>
     {#if query || filter !== 'all'}<button class="bp-button" data-bp-focus="library-reset" onclick={() => { query = ''; filter = 'all'; }}>{$t('bp.reset')}</button>{/if}
   </div>
+  <GenreNotice ids={genreIds} bpDefault={() => root.querySelector<HTMLElement>('[data-bp-default]')} />
   <div class="library-grid">
     {#each games as game (game.id)}
       <button class="library-card" data-bp-focus={`library-game:${game.id}`} onclick={() => ongame(game.id)}>

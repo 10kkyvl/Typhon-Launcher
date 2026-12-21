@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import type { LibraryGame } from '../services/library';
+import { readFilters } from '../game/randomPick';
+import { libraryGenres } from '../stores/genres';
 import { libraryGames } from '../stores/library';
 import { user } from '../testing/dom';
 import RandomGamePicker from './components/RandomGamePicker.svelte';
@@ -49,11 +51,25 @@ beforeEach(() => {
 afterEach(() => {
   document.documentElement.classList.remove('no-anim');
   libraryGames.set([]);
+  libraryGenres.set({});
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe('Big Picture random game: the pick', () => {
+  it('keeps a saved genre until every visible game has answered, and ignores it while unavailable', async () => {
+    storage({ 'typhon.randomPick': JSON.stringify({ genre: 'Horror' }) });
+    libraryGames.set([{ ...installed, canonicalGameId: 'a' }, { ...other, hidden: true, canonicalGameId: 'b' }]);
+    libraryGenres.set({ b: ['Horror'] });
+    open();
+    expect(control('genre')).toBeNull();
+    await user().click(control('spin')!);
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Hades');
+    expect(readFilters().genre).toBe('Horror');
+    libraryGenres.set({ a: [] });
+    await vi.waitFor(() => expect(readFilters().genre).toBe(''));
+  });
+
   it('says that nothing fits and keeps the spin as the default', async () => {
     libraryGames.set([]);
     open();

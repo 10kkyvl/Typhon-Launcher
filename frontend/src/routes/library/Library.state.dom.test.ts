@@ -237,6 +237,24 @@ describe('Library: a failed load', () => {
   });
 });
 
+describe('Library: genre lookup', () => {
+  it('offers a retry for a failed batch, says another failure and accepts an empty answer', async () => {
+    libraryGames.set([game('rerun', 'Hades', { canonicalGameId: 'c-rerun' })]);
+    vi.mocked(getCatalogGames).mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('again')).mockResolvedValueOnce([]);
+    const { user } = renderDom(Library);
+    const notice = (await screen.findByText(msg('games.libraryGenresFailed'))).closest('.notice') as HTMLElement;
+    const retry = within(notice).getByRole('button', { name: msg('common.retry') });
+    const said = sayingAgain(notice);
+    await user.click(retry);
+    await vi.waitFor(() => expect(said()).toContain(msg('games.libraryGenresFailed')));
+    expect(document.activeElement).toBe(retry);
+    await user.click(retry);
+    await vi.waitFor(() => expect(notice.isConnected).toBe(false));
+    expect(getCatalogGames).toHaveBeenLastCalledWith(['c-rerun']);
+    expect(toast).not.toHaveBeenCalled();
+  });
+});
+
 describe('Library: collections that failed to load', () => {
   it('say so in the row and load on Retry', async () => {
     collectionsState.set('failed');

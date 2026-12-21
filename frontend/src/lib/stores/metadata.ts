@@ -7,6 +7,7 @@ import { ensureArt, getGameArt, isMetadataAvailable, type GameArt } from '../ser
 import type { CatalogGame } from '../services/sources';
 import { msg } from '../i18n';
 import { metadataErrorText } from '../metadata/metadataErrors';
+import { updateLibraryGenres } from './genres';
 import { toast } from './toasts';
 
 export const metadataAvailable = writable(false);
@@ -57,7 +58,9 @@ export async function initMetadata() {
     const view = event.data;
     const id = view.game?.id;
     if (!id) return;
-    gameInfo.update((map) => ({ ...map, [id]: toCatalogGame(view.game) }));
+    const game = toCatalogGame(view.game);
+    updateLibraryGenres(game);
+    gameInfo.update((map) => ({ ...map, [id]: game }));
     gameArt.update((map) => {
       if (!view.cover && !view.hero) {
         if (!(id in map)) return map;

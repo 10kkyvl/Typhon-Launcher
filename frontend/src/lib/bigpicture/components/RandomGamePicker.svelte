@@ -6,6 +6,7 @@
   import { canPlay } from '../../library/launch';
   import {
     pickCandidates,
+    pickGenres,
     pickRandom,
     readFilters,
     reducedMotion,
@@ -42,10 +43,8 @@
   let cancelSpin: (() => void) | undefined;
 
   const sources = $derived<PickSource[]>(['installed', 'all', 'backlog', ...($collections.length > 0 ? ['collection' as const] : [])]);
-  const knownGenres = $derived(
-    [...new Set($libraryGames.flatMap((game) => (game.canonicalGameId ? ($libraryGenres[game.canonicalGameId] ?? []) : [])))]
-      .toSorted((a, b) => a.localeCompare(b)),
-  );
+  const { known: knownGenres, loaded: genresLoaded } = $derived(pickGenres($libraryGames, $libraryGenres));
+  const pickGenre = $derived(knownGenres.includes(filters.genre) ? filters.genre : '');
   const sourceLabels = $derived<Record<PickSource, string>>({
     installed: $t('games.randomSourceInstalled'),
     all: $t('games.randomSourceAll'),
@@ -58,7 +57,7 @@
     if (!sources.includes(filters.source)) filters.source = 'installed';
   });
   $effect(() => {
-    if (filters.genre && !knownGenres.includes(filters.genre)) filters.genre = '';
+    if (filters.genre && genresLoaded && !knownGenres.includes(filters.genre)) filters.genre = '';
   });
   $effect(() => {
     if (filters.source === 'collection' && !$collections.some((item) => item.id === filters.collectionId)) {
@@ -93,7 +92,7 @@
 
   function cycleGenre() {
     const options = ['', ...knownGenres];
-    filters.genre = options[(options.indexOf(filters.genre) + 1) % options.length];
+    filters.genre = options[(options.indexOf(pickGenre) + 1) % options.length];
   }
 
   function art(game: LibraryGame): string {
@@ -103,7 +102,7 @@
   function spin() {
     cancelSpin?.();
     failure = '';
-    const candidates = pickCandidates($libraryGames, filters, $libraryGenres, $collections, Date.now());
+    const candidates = pickCandidates($libraryGames, { ...filters, genre: pickGenre }, $libraryGenres, $collections, Date.now());
     const final = pickRandom(candidates, previousId);
     if (!final) {
       shown = null;
@@ -162,7 +161,7 @@
         {/if}
         <button class="bp-button" class:on={filters.stale} aria-pressed={filters.stale} data-bp-focus="random:stale" onclick={() => (filters.stale = !filters.stale)}>{$t('games.randomStale')}</button>
         {#if knownGenres.length > 0}
-          <button class="bp-button" data-bp-focus="random:genre" onclick={cycleGenre}>{$t('games.randomGenreLabel')}: {filters.genre || $t('games.randomGenreAny')}</button>
+          <button class="bp-button" data-bp-focus="random:genre" onclick={cycleGenre}>{$t('games.randomGenreLabel')}: {pickGenre || $t('games.randomGenreAny')}</button>
         {/if}
       </div>
       {#if phase === 'empty'}<p class="empty" role="alert">{$t('games.randomEmpty')}</p>{/if}

@@ -391,6 +391,7 @@ export const games = {
   'games.installedFolderAutoHint': 'Папка установки будет определена автоматически по расположению файла.',
   'games.installedAddingLabel': 'Добавление...',
 
+  'games.libraryGenresFailed': 'Не удалось загрузить жанры игр',
   'games.libraryLoadGamesError': 'Не удалось загрузить данные игр',
   'games.librarySortRecent': 'По последнему запуску',
   'games.librarySortPlaytime': 'По наигранному времени',

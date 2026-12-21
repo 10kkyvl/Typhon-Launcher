@@ -152,6 +152,7 @@ const SITES: Record<string, Site[]> = {
   ],
   'lib/components/PropertiesSaves.svelte': [['danger', true]],
   // A package that could not be read and a refused action just happened.
+  'lib/components/GenreNotice.svelte': [['danger', true]],
   'lib/components/InstallModal.svelte': [
     ['danger', true],
     ['danger', true],
