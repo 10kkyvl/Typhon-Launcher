@@ -32,7 +32,9 @@ type psEntry struct {
 // формате lstart, затем команда. Нас интересуют только строки, где команда
 // начинается с буквы диска — так wine печатает windows-программы, и это
 // единственный признак, отличающий их от нативных процессов.
-var psLine = regexp.MustCompile(`^\s*(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+\d+:\d+:\d+\s+\d{4})\s+([A-Za-z]:\\.*)$`)
+const psHeader = `^\s*(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+\d+:\d+:\d+\s+\d{4})\s+`
+
+var psLine = regexp.MustCompile(psHeader + `([A-Za-z]:\\.*)$`)
 
 // psExeSuffix отрезает аргументы: путь до exe кончается на .exe, а всё после —
 // параметры запуска. Пробелы внутри самого пути при этом сохраняются.
@@ -41,9 +43,13 @@ var psExeSuffix = regexp.MustCompile(`(?i)^(.*?\.exe)(\s.*)?$`)
 const lstartLayout = "Mon Jan _2 15:04:05 2006"
 
 func parsePS(out string) []psEntry {
+	return parseCommands(out, psLine)
+}
+
+func parseCommands(out string, pattern *regexp.Regexp) []psEntry {
 	entries := make([]psEntry, 0, 8)
 	for _, line := range strings.Split(out, "\n") {
-		match := psLine.FindStringSubmatch(strings.TrimRight(line, "\r"))
+		match := pattern.FindStringSubmatch(strings.TrimRight(line, "\r"))
 		if match == nil {
 			continue
 		}
