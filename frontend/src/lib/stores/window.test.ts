@@ -185,6 +185,38 @@ describe('window maximised state', () => {
 });
 
 describe('window fullscreen state', () => {
+  it.each(['darwin', 'windows'])('keeps Escape in a fullscreen macOS page (%s)', async (platform) => {
+    info = Promise.resolve(appInfoFor(platform));
+    const { store } = await load();
+    await store.initPlatform();
+    const page = new EventTarget();
+    const otherHandler = vi.fn();
+    const key = (overrides = {}) => {
+      const event = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape', ...overrides });
+      page.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    vi.stubGlobal('window', page);
+    try {
+      const dispose = store.initWindowState();
+      page.addEventListener('keydown', otherHandler);
+      expect(key()).toBe(false);
+      fire('common:WindowFullscreen');
+      expect(key()).toBe(platform === 'darwin');
+      expect(otherHandler).toHaveBeenCalledTimes(2);
+      expect(key({ key: 'Enter' })).toBe(false);
+      expect(key({ isComposing: true })).toBe(false);
+      expect(key({ keyCode: 229 })).toBe(false);
+      fire('common:WindowUnFullscreen');
+      expect(key()).toBe(false);
+      fire('common:WindowFullscreen');
+      dispose();
+      expect(key()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([
     ['mac:WindowDidEnterFullScreen', 'mac:WindowDidExitFullScreen'],
     ['common:WindowFullscreen', 'common:WindowUnFullscreen'],

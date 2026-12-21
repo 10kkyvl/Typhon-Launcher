@@ -1,9 +1,10 @@
 import { Events } from '@wailsio/runtime';
-import { derived, writable, type Readable } from 'svelte/store';
+import { derived, get, writable, type Readable } from 'svelte/store';
 import { msg } from '../i18n';
 import { inWails } from '../services/backend';
 import { appInfo } from '../services/system';
 import { isWindowFullscreen, isWindowMaximised, windowAction, type WindowAction } from '../services/window';
+import { composing } from '../utils/shortcut';
 import { toast } from './toasts';
 
 /**
@@ -85,6 +86,14 @@ export function initWindowState(): () => void {
     turned();
     fullscreen.set(value);
   };
+  // WKWebView can exit fullscreen even with Wails' DisableEscapeExitsFullscreen.
+  // Let controls and dialogs consume Escape first, including IME cancellation.
+  const keepFullscreen = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && !composing(event) && get(fullscreen) && get(platform) === 'darwin') {
+      event.preventDefault();
+    }
+  };
+  globalThis.window?.addEventListener('keydown', keepFullscreen);
   const { Common, Windows, Mac } = Events.Types;
   const listen = (names: string[], handler: () => void) => names.map((name) => Events.On(name, handler));
   // Windows reports a restore on every resize step, so restore and unmaximise set the state
@@ -112,6 +121,7 @@ export function initWindowState(): () => void {
     })
     .catch((err: unknown) => console.error('read window fullscreen state', err));
   return () => {
+    globalThis.window?.removeEventListener('keydown', keepFullscreen);
     for (const off of offs) off();
   };
 }
