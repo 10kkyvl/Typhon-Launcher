@@ -35,15 +35,13 @@ func (s *Service) RemoveExternal(refs []ExternalRef) (int, error) {
 		}
 		if sess != nil {
 			delete(s.running, id)
-			for _, w := range s.watchers {
-				w.SessionStopped(id)
-			}
+			s.queueStoppedLocked(id)
 			emitStopped(SessionEvent{GameID: id})
 		}
 		removed = append(removed, id)
 	}
 	ctx := s.ctx
-	s.mu.Unlock()
+	s.unlockAndNotify()
 	for _, id := range removed {
 		s.dropSteam(ctx, id)
 	}

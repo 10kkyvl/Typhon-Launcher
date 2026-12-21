@@ -222,6 +222,7 @@ type Service struct {
 	onLaunchFail  func(gameID, code, reason string)
 	playRecord    func(gameID string, startedAt, endedAt time.Time)
 	watchers      []SessionStopWatcher
+	notices       sessionNotices
 	launchHooks   []LaunchHook
 	usageRecord   func(ev usagestats.Event)
 	historyRecord func(r history.Record) error
@@ -844,11 +845,10 @@ func (s *Service) SetUsageRecorder(rec func(ev usagestats.Event)) {
 	s.usageRecord = rec
 }
 
-func (s *Service) recordUsage(ev usagestats.Event) {
-	if s.usageRecord == nil {
-		return
+func (s *Service) queueUsageLocked(ev usagestats.Event) {
+	if record := s.usageRecord; record != nil {
+		s.queueNoticeLocked(func() { record(ev) })
 	}
-	s.usageRecord(ev)
 }
 
 // ApplyInstalledUpdate records the version an update or a rollback wrote into
@@ -1009,7 +1009,7 @@ func (s *Service) RemoveGame(id string) error {
 	s.mu.Lock()
 	err := s.removeGameLocked(id)
 	ctx := s.ctx
-	s.mu.Unlock()
+	s.unlockAndNotify()
 	if err != nil {
 		return err
 	}
@@ -1024,7 +1024,7 @@ func (s *Service) RemoveGame(id string) error {
 //wails:ignore
 func (s *Service) RemoveSyncedGame(canonicalID string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	for _, game := range s.games {
 		if s.sameCanonicalLocked(game.CanonicalGameID, canonicalID) {
 			if game.InstallDir != "" || game.Executable != "" {
@@ -1086,17 +1086,7 @@ func (s *Service) removeGameLocked(id string) error {
 		// Игра уже удалена и сохранена. Вернуть отсюда ошибку журнала значит
 		// сказать пользователю «не удалось удалить» про удалённую игру; о сбое
 		// самого журнала он узнаёт из его признака degraded.
-		if s.historyRecord != nil {
-			if err := s.historyRecord(history.Record{
-				Kind:       history.KindRemoved,
-				GameID:     game.ID,
-				Title:      game.Title,
-				Bytes:      game.SizeBytes,
-				BytesKnown: !game.SizeUnknown,
-			}); err != nil {
-				slog.Error("record history", "kind", history.KindRemoved, "id", id, "error", err)
-			}
-		}
+		s.queueHistoryLocked(history.KindRemoved, game)
 		return nil
 	}
 	return errNotFound
@@ -1111,7 +1101,7 @@ func (s *Service) MarkUninstalled(id string) error {
 	s.mu.Lock()
 	err := s.markUninstalledLocked(id)
 	ctx := s.ctx
-	s.mu.Unlock()
+	s.unlockAndNotify()
 	if err != nil {
 		return err
 	}
@@ -1151,17 +1141,7 @@ func (s *Service) markUninstalledLocked(id string) error {
 		slog.Info("game uninstalled", "id", id, "title", s.games[i].Title)
 		s.emitUpdated()
 		// Запись уже обновлена и сохранена — см. комментарий в RemoveGame.
-		if s.historyRecord != nil {
-			if err := s.historyRecord(history.Record{
-				Kind:       history.KindUninstalled,
-				GameID:     previous.ID,
-				Title:      previous.Title,
-				Bytes:      previous.SizeBytes,
-				BytesKnown: !previous.SizeUnknown,
-			}); err != nil {
-				slog.Error("record history", "kind", history.KindUninstalled, "id", id, "error", err)
-			}
-		}
+		s.queueHistoryLocked(history.KindUninstalled, previous)
 		return nil
 	}
 	return errNotFound

@@ -77,7 +77,7 @@ func (s *Service) play(id, profileID string, explicit bool) error {
 	} else {
 		cancel()
 	}
-	s.mu.Unlock()
+	s.unlockAndNotify()
 	return err
 }
 
@@ -301,8 +301,8 @@ func (s *Service) commitSessionLocked(game Game, req launch, proc gameProcess, c
 	s.running[id] = &session{process: proc, pid: pid, exePath: program, gamePID: pid, startedAt: startedAt, lastSeen: startedAt, emulator: req.emulator}
 	slog.Info("game started", "id", id, "title", game.Title, "pid", proc.pid(),
 		"executable", program, "workDir", req.workDir)
-	notifyStarted(s.watchers, game)
-	s.recordUsage(usagestats.Event{
+	s.queueStartedLocked(game)
+	s.queueUsageLocked(usagestats.Event{
 		Type:      usagestats.TypeGameStarted,
 		Timestamp: time.Now(),
 		Properties: usagestats.Properties{

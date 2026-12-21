@@ -1,11 +1,6 @@
 package library
 
-import (
-	"context"
-	"log/slog"
-
-	"typhon/internal/history"
-)
+import "context"
 
 type ExternalRef struct {
 	Provider string
@@ -81,19 +76,4 @@ func (s *Service) dropGoneShortcutsLocked(gone []Game) bool {
 		}
 	}
 	return changed
-}
-
-func (s *Service) recordUninstalledLocked(previous Game) {
-	if s.historyRecord == nil {
-		return
-	}
-	if err := s.historyRecord(history.Record{
-		Kind:       history.KindUninstalled,
-		GameID:     previous.ID,
-		Title:      previous.Title,
-		Bytes:      previous.SizeBytes,
-		BytesKnown: !previous.SizeUnknown,
-	}); err != nil {
-		slog.Error("record history", "kind", history.KindUninstalled, "id", previous.ID, "error", err)
-	}
 }

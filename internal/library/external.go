@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"typhon/internal/history"
 	"typhon/internal/platform"
 	"typhon/internal/uierr"
 )
@@ -206,7 +207,7 @@ func (s *Service) applyExternal(ctx context.Context, items []ExternalGame, prese
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	if s.closed {
 		return ExternalSummary{}, nil, nil, errSessionNotRunning
 	}
@@ -279,7 +280,7 @@ func (s *Service) applyExternal(ctx context.Context, items []ExternalGame, prese
 	dropped := make([]string, 0, len(gone))
 	for _, g := range gone {
 		dropped = append(dropped, g.ID)
-		s.recordUninstalledLocked(g)
+		s.queueHistoryLocked(history.KindUninstalled, g)
 	}
 	return summary, dropped, s.ctx, saveErr
 }

@@ -75,7 +75,7 @@ func (s *Service) SetRunAsAdmin(id string, on bool) (Game, error) {
 
 func (s *Service) SetHidePresence(id string, on bool) (Game, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	game := s.findLocked(id)
 	if game == nil {
 		return Game{}, errNotFound
@@ -90,11 +90,7 @@ func (s *Service) SetHidePresence(id string, on bool) (Game, error) {
 	}
 	s.emitUpdated()
 	if sess, ok := s.running[id]; ok {
-		for _, w := range s.watchers {
-			if cw, ok := w.(SessionChangeWatcher); ok {
-				cw.SessionChanged(*game, sess.startedAt)
-			}
-		}
+		s.queueChangedLocked(*game, sess.startedAt)
 	}
 	return *game, nil
 }

@@ -314,10 +314,6 @@ func (s *Service) SetArmer(arm func(bool)) {
 	s.arm = arm
 }
 
-// SessionStarted and SessionStopped make the service a library session
-// watcher. The library calls them under its own lock, so they must not call
-// back into it.
-//
 //wails:ignore
 func (s *Service) SessionStarted(game library.Game) {
 	s.armMu.Lock()

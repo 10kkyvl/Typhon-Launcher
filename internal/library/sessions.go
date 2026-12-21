@@ -373,8 +373,11 @@ func exitCode(err error) (int, bool) {
 
 func (s *Service) finishSession(ctx context.Context, id string, startedAt time.Time) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
+	s.finishSessionLocked(ctx, id, startedAt)
+}
 
+func (s *Service) finishSessionLocked(ctx context.Context, id string, startedAt time.Time) {
 	// Проверка closed у вызывающего снимается до захвата мьютекса, поэтому
 	// Shutdown может успеть пройти между ней и этим местом: после него
 	// persist писать уже некуда.
@@ -395,9 +398,7 @@ func (s *Service) finishSession(ctx context.Context, id string, startedAt time.T
 		run = current.emulator
 	}
 	delete(s.running, id)
-	for _, w := range s.watchers {
-		w.SessionStopped(id)
-	}
+	s.queueStoppedLocked(id)
 	endedAt := s.now()
 	seconds := int64(endedAt.Sub(startedAt).Seconds())
 	game := s.findLocked(id)
@@ -441,7 +442,7 @@ func (s *Service) finishSession(ctx context.Context, id string, startedAt time.T
 	if game != nil {
 		usageGameID = game.CanonicalGameID
 	}
-	s.recordUsage(usagestats.Event{
+	s.queueUsageLocked(usagestats.Event{
 		Type:      usagestats.TypeGameStopped,
 		Timestamp: time.Now(),
 		Properties: usagestats.Properties{

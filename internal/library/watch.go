@@ -215,6 +215,10 @@ func (s *Service) detectTick(ctx context.Context) {
 	var toClose []string
 
 	s.mu.Lock()
+	if s.closed || ctx.Err() != nil {
+		s.mu.Unlock()
+		return
+	}
 	for id, proc := range matches {
 		if s.starting[id] != nil {
 			continue
@@ -299,10 +303,6 @@ func (s *Service) detectTick(ctx context.Context) {
 		}
 		startedGames = append(startedGames, *game)
 	}
-	var watchersSnap []SessionStopWatcher
-	if len(startedGames) > 0 {
-		watchersSnap = s.watchers
-	}
 	deferred := toClose[:0]
 	for _, id := range toClose {
 		// Лаунчер сам запускал процесс: код выхода придёт из wait() через
@@ -314,19 +314,25 @@ func (s *Service) detectTick(ctx context.Context) {
 		deferred = append(deferred, id)
 	}
 	toClose = deferred
-	closeStarts := make(map[string]time.Time, len(toClose))
+	closing := make(map[string]*session, len(toClose))
 	for _, id := range toClose {
-		closeStarts[id] = s.running[id].startedAt
+		closing[id] = s.running[id]
 	}
-	s.mu.Unlock()
-
 	for _, game := range startedGames {
-		notifyStarted(watchersSnap, game)
+		s.queueStartedLocked(game)
 		platform.Emit(EventGameStarted, SessionEvent{GameID: game.ID})
+	}
+	s.unlockAndNotify()
+	for _, game := range startedGames {
 		slog.Info("game session detected", "id", game.ID, "title", game.Title)
 	}
 	for _, id := range toClose {
-		s.finishSession(ctx, id, closeStarts[id])
+		// A start subscriber may have removed or replaced another session.
+		s.mu.Lock()
+		if expected := closing[id]; s.running[id] == expected {
+			s.finishSessionLocked(ctx, id, expected.startedAt)
+		}
+		s.unlockAndNotify()
 	}
 }
 
