@@ -995,3 +995,32 @@ func TestSetStatusKeepsASettingSavedWhileItWasInFlight(t *testing.T) {
 		t.Errorf("theme %q, downloads %d: SetStatus wrote a stale copy over a newer save", got.Theme, got.MaxActiveDownloads)
 	}
 }
+
+func TestReportAndClearPreserveServerErrors(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+				if r.Method != http.MethodDelete {
+					if _, err := io.WriteString(w, `{"error":{"code":"internal"}}`); err != nil {
+						t.Errorf("write error response: %v", err)
+					}
+				}
+			}))
+			defer srv.Close()
+			c, err := newClient(srv.URL, staticToken("tok"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for action, err := range map[string]error{
+				"report": c.report(t.Context(), payload{Status: "online"}),
+				"clear":  c.clear(t.Context()),
+			} {
+				var serverErr *ServerError
+				if !errors.As(err, &serverErr) || serverErr.Status != status {
+					t.Errorf("%s: got %v, want ServerError with status %d", action, err, status)
+				}
+			}
+		})
+	}
+}

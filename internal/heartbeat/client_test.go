@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -143,18 +144,21 @@ func TestClientDisconnectSendsExpectedRequest(t *testing.T) {
 }
 
 func TestClientHeartbeatServerError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	cl, err := newClient(srv.URL)
-	if err != nil {
-		t.Fatalf("newClient: %v", err)
-	}
-	err = cl.heartbeat(context.Background(), heartbeatPayload{SessionID: "s", InstallationID: "i", State: stateIdle})
-	if err == nil {
-		t.Fatal("expected error for 500 response")
+	for _, status := range []int{http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+			}))
+			defer srv.Close()
+			cl, err := newClient(srv.URL)
+			if err != nil {
+				t.Fatalf("newClient: %v", err)
+			}
+			err = cl.heartbeat(t.Context(), heartbeatPayload{SessionID: "s", InstallationID: "i", State: stateIdle})
+			if err == nil || !strings.Contains(err.Error(), "status "+strconv.Itoa(status)) {
+				t.Fatalf("error = %v, want HTTP status %d", err, status)
+			}
+		})
 	}
 }
 

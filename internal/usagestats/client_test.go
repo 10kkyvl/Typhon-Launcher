@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,17 +82,21 @@ func TestClientSendPostsExpectedRequest(t *testing.T) {
 }
 
 func TestClientSendServerError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	cl, err := newClient(srv.URL)
-	if err != nil {
-		t.Fatalf("newClient: %v", err)
-	}
-	if err := cl.send(context.Background(), batchPayload{}); err == nil {
-		t.Fatal("expected error for 500 response")
+	for _, status := range []int{http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+			}))
+			defer srv.Close()
+			cl, err := newClient(srv.URL)
+			if err != nil {
+				t.Fatalf("newClient: %v", err)
+			}
+			err = cl.send(t.Context(), batchPayload{})
+			if err == nil || !strings.Contains(err.Error(), "status "+strconv.Itoa(status)) {
+				t.Fatalf("error = %v, want HTTP status %d", err, status)
+			}
+		})
 	}
 }
 

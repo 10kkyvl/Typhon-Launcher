@@ -518,6 +518,7 @@ func TestClient_DecodesErrorEnvelope(t *testing.T) {
 		{name: "blocked", status: http.StatusForbidden, body: `{"error":{"code":"friend_blocked"}}`, code: "friend_blocked"},
 		{name: "self with field", status: http.StatusUnprocessableEntity, body: `{"error":{"code":"friend_self","field":"query"}}`, code: "friend_self", field: "query"},
 		{name: "not found", status: http.StatusNotFound, body: `{"error":{"code":"user_not_found"}}`, code: "user_not_found"},
+		{name: "throttled", status: http.StatusTooManyRequests, body: `{"error":{"code":"rate_limited"}}`, code: "rate_limited"},
 		{name: "limit", status: http.StatusRequestEntityTooLarge, body: `{"error":{"code":"friend_limit"}}`, code: "friend_limit"},
 		{name: "activity not found", status: http.StatusNotFound, body: `{"error":{"code":"activity_not_found"}}`, code: "activity_not_found"},
 		{name: "reaction invalid", status: http.StatusUnprocessableEntity, body: `{"error":{"code":"reaction_invalid","field":"emoji"}}`, code: "reaction_invalid", field: "emoji"},

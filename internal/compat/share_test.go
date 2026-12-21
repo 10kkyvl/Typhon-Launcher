@@ -143,43 +143,49 @@ func TestUnchangedJournalIsNotResent(t *testing.T) {
 // Неудачная отправка не должна считаться отправленной: иначе один отказ сервера
 // похоронил бы вердикт до следующего изменения журнала.
 func TestFailedSendIsRetriedNextRound(t *testing.T) {
-	rec := &recorder{}
-	var fail bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		body, err := io.ReadAll(req.Body)
-		if err != nil {
-			t.Errorf("read body: %v", err)
-		}
-		rec.add(t, body)
-		if fail {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	defer srv.Close()
+	for _, status := range []int{http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			rec := &recorder{}
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				body, err := io.ReadAll(req.Body)
+				if err != nil {
+					t.Errorf("read body: %v", err)
+				}
+				rec.add(t, body)
+				if requests.Add(1) == 1 {
+					w.WriteHeader(status)
+					return
+				}
+				w.WriteHeader(http.StatusAccepted)
+			}))
+			defer srv.Close()
 
-	dir := t.TempDir()
-	journal, err := NewServiceAt(filepath.Join(dir, "compat.json"))
-	if err != nil {
-		t.Fatalf("NewServiceAt: %v", err)
-	}
-	sharer, err := NewSharer(journal, NewStatsAt(filepath.Join(dir, "s.json")), srv.URL,
-		"c", "0.3.1", func() bool { return true },
-		func() (Env, error) { return Env{OSVersion: "15.6", Chip: "apple_m4"}, nil },
-		func(string) (Build, bool) { return Build{GameID: "1"}, true })
-	if err != nil {
-		t.Fatalf("NewSharer: %v", err)
-	}
-	journal.RecordSession("g1", 30*time.Minute, true)
+			dir := t.TempDir()
+			journal, err := NewServiceAt(filepath.Join(dir, "compat.json"))
+			if err != nil {
+				t.Fatalf("NewServiceAt: %v", err)
+			}
+			sharer, err := NewSharer(journal, NewStatsAt(filepath.Join(dir, "s.json")), srv.URL,
+				"c", "0.3.1", func() bool { return true },
+				func() (Env, error) { return Env{OSVersion: "15.6", Chip: "apple_m4"}, nil },
+				func(string) (Build, bool) { return Build{GameID: "1"}, true })
+			if err != nil {
+				t.Fatalf("NewSharer: %v", err)
+			}
+			journal.RecordSession("g1", 30*time.Minute, true)
 
-	fail = true
-	sharer.sendOnce(context.Background())
-	fail = false
-	sharer.sendOnce(context.Background())
+			sharer.sendOnce(t.Context())
+			sharer.sendOnce(t.Context())
 
-	if rec.count() != 2 {
-		t.Fatalf("попыток отправки %d, want 2", rec.count())
+			if rec.count() != 2 {
+				t.Fatalf("попыток отправки %d, want 2", rec.count())
+			}
+			sharer.sendOnce(t.Context())
+			if rec.count() != 2 {
+				t.Fatalf("unchanged report sent again after success")
+			}
+		})
 	}
 }
 
