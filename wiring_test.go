@@ -20,3 +20,12 @@ func launcherWiring(t *testing.T) string {
 	}
 	return code.String()
 }
+
+func TestWireDownloadOriginBeforeStartup(t *testing.T) {
+	code := launcherWiring(t)
+	create := strings.Index(code, "install.NewService(")
+	check := strings.Index(code, "d.downloadManager.SetOriginCheck(d.installService.CheckDownloadOrigin)")
+	if create < 0 || check < create || strings.Count(code, ".SetOriginCheck(") != 1 {
+		t.Fatal("wire the installer's origin check once after constructing the installer")
+	}
+}

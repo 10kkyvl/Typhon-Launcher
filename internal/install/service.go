@@ -198,7 +198,6 @@ func NewService(settingsService *settings.Service, downloads *download.Manager, 
 	}
 	if downloads != nil {
 		s.downloads = downloads
-		downloads.SetOriginCheck(s.checkDownloadOrigin)
 	}
 	if lib != nil {
 		s.library = lib

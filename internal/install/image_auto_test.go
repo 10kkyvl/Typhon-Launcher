@@ -455,9 +455,22 @@ func TestRefusalThatCouldNotBeSavedIsNotMarkedAsTried(t *testing.T) {
 	}
 }
 
-func TestNewServiceMakesTheManagerCheckOrigins(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+func TestNewServiceLeavesDownloadChecksToTheCaller(t *testing.T) {
+	for _, key := range []string{"APPDATA", "HOME", "XDG_CONFIG_HOME", "TYPHON_TEST_DATA_DIR"} {
+		t.Setenv(key, t.TempDir())
+	}
+	manager := new(download.Manager)
+	guard := errors.New("origin check owned by caller")
+	manager.SetOriginCheck(func(download.Origin) error { return guard })
+	if _, err := NewService(nil, manager, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.AddTask(t.Context(), download.AddRequest{}); !errors.Is(err, guard) {
+		t.Fatalf("origin check after constructing installer = %v, want %v", err, guard)
+	}
+}
+
+func TestManagerChecksImageOriginsBeforeAcceptingDownloads(t *testing.T) {
 	valid := imageOrigin()
 	overlong := imageOrigin()
 	overlong.Title = strings.Repeat("a", maxImageTitle+1)
@@ -490,9 +503,7 @@ func TestNewServiceMakesTheManagerCheckOrigins(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			manager := new(download.Manager)
-			if _, err := NewService(nil, manager, nil); err != nil {
-				t.Fatal(err)
-			}
+			manager.SetOriginCheck(new(Service).CheckDownloadOrigin)
 			_, started := manager.StartDownloadFrom("hash", t.TempDir(), nil, tc.origin)
 			_, added := manager.AddTask(t.Context(), download.AddRequest{Origin: tc.origin})
 			for name, err := range map[string]error{"start": started, "add task": added} {

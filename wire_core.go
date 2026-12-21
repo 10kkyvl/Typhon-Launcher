@@ -163,6 +163,7 @@ func (d *launcherDeps) wireCore(ctx context.Context) {
 	if err != nil {
 		fatal("start install service", err)
 	}
+	d.downloadManager.SetOriginCheck(d.installService.CheckDownloadOrigin)
 	d.downloadManager.SetDeleteGuard(d.installService.CheckDownloadDeletable)
 	d.titlesDictService, err = titlesdict.NewService()
 	if err != nil {

@@ -62,7 +62,11 @@ func (s *Service) SetReleaseIdentity(find func(releaseID string) (ReleaseIdentit
 	s.release, s.sameGame = find, sameGame
 }
 
-func (s *Service) checkDownloadOrigin(origin download.Origin) error {
+// CheckDownloadOrigin rejects invalid console images before the manager
+// accepts a download or consumes its pending metadata.
+//
+//wails:ignore
+func (s *Service) CheckDownloadOrigin(origin download.Origin) error {
 	if err := checkImageOrigin(origin); err != nil {
 		return err
 	}

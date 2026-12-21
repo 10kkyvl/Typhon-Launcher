@@ -33,8 +33,9 @@ func consoleRequest(releaseID, gameID, platform, title string) download.Origin {
 
 func releaseCheckedService(t *testing.T) (*Service, *download.Manager, *library.Service) {
 	t.Helper()
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, key := range []string{"APPDATA", "HOME", "XDG_CONFIG_HOME", "TYPHON_TEST_DATA_DIR"} {
+		t.Setenv(key, t.TempDir())
+	}
 	lib, err := library.NewServiceAt(filepath.Join(t.TempDir(), "library.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +45,7 @@ func releaseCheckedService(t *testing.T) (*Service, *download.Manager, *library.
 	if err != nil {
 		t.Fatal(err)
 	}
+	manager.SetOriginCheck(s.CheckDownloadOrigin)
 	s.SetReleaseIdentity(releases, aliases)
 	return s, manager, lib
 }
@@ -112,11 +114,7 @@ func TestConsoleReleaseOfItsOwnGameIsLetThrough(t *testing.T) {
 
 func TestReleaseCheckWaitsForTheSources(t *testing.T) {
 	manager := new(download.Manager)
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if _, err := NewService(nil, manager, nil); err != nil {
-		t.Fatal(err)
-	}
+	manager.SetOriginCheck(new(Service).CheckDownloadOrigin)
 	_, err := manager.StartDownloadFrom("hash", t.TempDir(), nil, consoleRequest("r-b", "game-a", emulators.PS2, "Game A"))
 	if errors.Is(err, errImageReleaseMismatch) {
 		t.Fatalf("refused without anything known about the release: %v", err)
