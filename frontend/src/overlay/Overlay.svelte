@@ -88,8 +88,8 @@
   }
 
   onMount(() => {
-    initMessaging({ passive: true });
     const offs = [
+      initMessaging({ passive: true }),
       initAchievements({ notify: false }),
       lastUnlock.subscribe((event) => {
         if (event) showUnlock(unlockMessage(event));

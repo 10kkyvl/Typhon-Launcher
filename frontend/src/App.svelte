@@ -100,7 +100,7 @@
   onDestroy(afterHandoff(initMetadata));
   onDestroy(startStore(initDiscovery));
   onDestroy(afterHandoff(initAuth));
-  initMessaging();
+  onDestroy(initMessaging());
   onDestroy(afterHandoff(initHistory));
   onDestroy(startStore(initWatchlist));
   onDestroy(initScreenshots());

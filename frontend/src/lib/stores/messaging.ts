@@ -2,6 +2,7 @@ import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
+import { subscriptions } from './listenFirst';
 import { needsSocialConsent } from './social';
 import { authState, currentUser } from './user';
 import { presenceStatus } from './presence';
@@ -145,8 +146,7 @@ let messageLoad = new Map<string, number>();
 let reactionChanges = new Map<string, { mine: boolean; tail: Promise<void> }>();
 let knownPeers = new Map<string, ChatPeer>();
 let loadingMorePeer = '';
-let expiryTimer: ReturnType<typeof setInterval> | null = null;
-let conversationRefreshTimer: ReturnType<typeof setInterval> | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let startRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let unreadMessageIds = new Map<string, Set<string>>();
 let messageRevisions = new Map<string, number>();
@@ -650,7 +650,8 @@ export async function setTyping(peerId: string, value: boolean): Promise<void> {
 function showChatToast(peer: ChatPeer, message: Message): void {
   const id = ++toastId;
   chatToast.set({ id, peer, message });
-  setTimeout(() => chatToast.update((current) => (current?.id === id ? null : current)), 5000);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => chatToast.update((current) => (current?.id === id ? null : current)), 5000);
 }
 
 async function incomingMessage(peerId: string, message: Message, expectedGeneration: number): Promise<void> {
@@ -719,14 +720,16 @@ async function handleEvent(event: ChatEvent): Promise<void> {
     return;
   }
   if (event.kind === 'sync') {
-    await reloadConversations();
+    await reloadConversations(expectedGeneration);
+    if (expectedGeneration !== generation) return;
     const peer = get(activePeer);
     if (peer) await loadMessages(peer.id).catch(() => undefined);
     return;
   }
   if (event.kind === 'updated' && event.message) setMessage(event.peerId, event.message);
   if (event.kind === 'updated' || event.kind === 'read') {
-    await reloadConversations();
+    await reloadConversations(expectedGeneration);
+    if (expectedGeneration !== generation) return;
     const peer = get(activePeer);
     if (peer && peer.id === event.peerId) await loadMessages(peer.id).catch(() => undefined);
   }
@@ -741,6 +744,8 @@ function setSession(nextKey: string): Promise<void> {
 function resetSession(nextKey: string) {
   authKey = nextKey;
   generation += 1;
+  clearTimeout(toastTimer);
+  typingSentAt.clear();
   if (startRetryTimer) {
     clearTimeout(startRetryTimer);
     startRetryTimer = null;
@@ -811,6 +816,7 @@ export async function retryMessaging(): Promise<void> {
     if (expectedGeneration !== generation) return;
     chatConnected.set(true);
     await reloadConversations(expectedGeneration);
+    if (expectedGeneration !== generation) return;
     const peer = get(activePeer);
     if (peer) await loadMessages(peer.id).catch(() => undefined);
   } catch (err) {
@@ -821,9 +827,9 @@ export async function retryMessaging(): Promise<void> {
   }
 }
 
-function listenChatEvents(): void {
-  if (!inWails) return;
-  Events.On(AppEvents.ChatEvent, (event) => {
+function listenChatEvents() {
+  if (!inWails) return () => {};
+  const offEvent = Events.On(AppEvents.ChatEvent, (event) => {
     const { kind, message } = event.data;
     switch (kind) {
       case 'sync':
@@ -835,24 +841,31 @@ function listenChatEvents(): void {
         void handleEvent({ ...event.data, kind, message: message ? normalizeMessage(message) : undefined });
     }
   });
-  Events.On(AppEvents.ChatOpen, (event) => {
+  const offOpen = Events.On(AppEvents.ChatOpen, (event) => {
     const data = event.data;
     if (!data || data.ownerId !== get(currentUser)?.id || !data.peerId) return;
     openChatById(data.peerId);
   });
+  return () => {
+    offEvent();
+    offOpen();
+  };
 }
 
-export function initMessaging(options: { passive?: boolean } = {}): void {
-  if (started) return;
+export function initMessaging(options: { passive?: boolean } = {}) {
+  if (started) return () => {};
   started = true;
+  const { track, dispose } = subscriptions();
   passive = options.passive === true;
   if (!passive) {
-    if (!expiryTimer) expiryTimer = setInterval(pruneExpired, 1000);
-    if (!conversationRefreshTimer) conversationRefreshTimer = setInterval(() => {
+    const expiry = setInterval(pruneExpired, 1000);
+    const refresh = setInterval(() => {
       if (authKey) void reloadConversations(generation);
     }, 60000);
+    track(() => clearInterval(expiry));
+    track(() => clearInterval(refresh));
   }
-  listenChatEvents();
+  track(listenChatEvents());
   let authStateValue = '';
   let consent = false;
   const kick = () => {
@@ -866,7 +879,18 @@ export function initMessaging(options: { passive?: boolean } = {}): void {
       authStateValue = next as string;
     }
   };
-  authState.subscribe(kick);
-  currentUser.subscribe(kick);
-  needsSocialConsent.subscribe(kick);
+  track(authState.subscribe(kick));
+  track(currentUser.subscribe(kick));
+  track(needsSocialConsent.subscribe(kick));
+  track(() => {
+    const ownsStream = !passive && !!authKey;
+    sessionSerial += 1;
+    resetSession('');
+    resetPanel();
+    chatConnected.set(false);
+    // Only the main window owns the stream. A new start waits for its stop.
+    if (ownsStream) sessionQueue = stop().catch((err) => console.warn('messaging stop failed', err));
+    started = false;
+  });
+  return dispose;
 }
