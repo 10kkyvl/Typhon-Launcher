@@ -26,7 +26,10 @@ const fakeEvents = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock('@wailsio/runtime', () => ({ Events: fakeEvents, Window: fakeWindow }));
+vi.mock('@wailsio/runtime', async () => ({
+  Events: { ...fakeEvents, Types: (await import('../testing/windowEventTypes')).Types },
+  Window: fakeWindow,
+}));
 vi.mock('../services/backend', () => ({
   get inWails() {
     return testState.inWails;

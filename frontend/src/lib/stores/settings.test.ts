@@ -12,8 +12,11 @@ globalThis.document = {
 } as unknown as Document;
 
 const listeners: { name: string; fn: (event: { data: unknown }) => void }[] = [];
-vi.mock('@wailsio/runtime', () => ({
-  Events: { On: (name: string, fn: (event: { data: unknown }) => void) => { listeners.push({ name, fn }); } },
+vi.mock('@wailsio/runtime', async () => ({
+  Events: {
+    Types: (await import('../testing/windowEventTypes')).Types,
+    On: (name: string, fn: (event: { data: unknown }) => void) => { listeners.push({ name, fn }); },
+  },
 }));
 vi.mock('../services/backend', () => ({ inWails: true }));
 vi.mock('./toasts', () => ({ toast: vi.fn() }));

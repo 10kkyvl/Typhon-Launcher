@@ -67,7 +67,6 @@ async function readWorkArea() {
 // The minimum is capped by the screen, so another screen may give another one. macOS names the change;
 // Windows only a DPI change, and otherwise a move (Wails debounces it), which reads the screen and asks
 // nothing while the minimum stays. Moves while a read waits share it.
-const SCREEN_MAY_CHANGE = ['mac:WindowDidChangeScreen', 'common:WindowDPIChanged', 'windows:WindowDidMove'] as const;
 let screenReadWaiting = false;
 
 function checkScreen() {
@@ -84,15 +83,14 @@ function checkScreen() {
 // the way in: one asked in between is lost, so the current one is asked again on every leave. Windows
 // sends only a restore for a maximised frameless window dragged out, and a restore on every step of a
 // live resize too, so a restore counts only after an entry.
-const FULL_SIZE_ENTERED = ['common:WindowMaximise', 'common:WindowFullscreen'] as const;
-const FULL_SIZE_LEFT = ['common:WindowUnMaximise', 'common:WindowUnFullscreen', 'common:WindowRestore'] as const;
 let fullSize = false;
 
 function watchFullSize() {
   fullSize = false;
-  for (const name of FULL_SIZE_ENTERED) Events.On(name, () => { fullSize = true; });
-  for (const name of FULL_SIZE_LEFT) Events.On(name, leaveFullSize);
-  for (const name of SCREEN_MAY_CHANGE) Events.On(name, checkScreen);
+  const { Common, Mac, Windows } = Events.Types;
+  for (const name of [Common.WindowMaximise, Common.WindowFullscreen]) Events.On(name, () => { fullSize = true; });
+  for (const name of [Common.WindowUnMaximise, Common.WindowUnFullscreen, Common.WindowRestore]) Events.On(name, leaveFullSize);
+  for (const name of [Mac.WindowDidChangeScreen, Common.WindowDPIChanged, Windows.WindowDidMove]) Events.On(name, checkScreen);
   isWindowFullSize().then(
     (full) => { if (full) fullSize = true; },
     (err) => console.error('window state', err),

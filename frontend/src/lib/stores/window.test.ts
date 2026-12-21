@@ -9,29 +9,6 @@ let fullscreenNow: Promise<boolean>;
 let info: Promise<AppInfo>;
 let wails = true;
 
-const Types = {
-  Common: {
-    WindowMaximise: 'common:WindowMaximise',
-    WindowUnMaximise: 'common:WindowUnMaximise',
-    WindowRestore: 'common:WindowRestore',
-    WindowFullscreen: 'common:WindowFullscreen',
-    WindowUnFullscreen: 'common:WindowUnFullscreen',
-  },
-  Windows: {
-    WindowMaximise: 'windows:WindowMaximise',
-    WindowUnMaximise: 'windows:WindowUnMaximise',
-    WindowRestore: 'windows:WindowRestore',
-    WindowFullscreen: 'windows:WindowFullscreen',
-    WindowUnFullscreen: 'windows:WindowUnFullscreen',
-  },
-  Mac: {
-    WindowMaximise: 'mac:WindowMaximise',
-    WindowUnMaximise: 'mac:WindowUnMaximise',
-    WindowDidEnterFullScreen: 'mac:WindowDidEnterFullScreen',
-    WindowDidExitFullScreen: 'mac:WindowDidExitFullScreen',
-  },
-};
-
 const windowApi = {
   Minimise: vi.fn(async () => {}),
   ToggleMaximise: vi.fn(async () => {}),
@@ -41,9 +18,9 @@ const windowApi = {
   IsFullscreen: vi.fn(() => fullscreenNow),
 };
 
-vi.mock('@wailsio/runtime', () => ({
+vi.mock('@wailsio/runtime', async () => ({
   Events: {
-    Types,
+    Types: (await import('../testing/windowEventTypes')).Types,
     On: vi.fn((name: string, cb: () => void) => {
       handlers.set(name, cb);
       return off;
