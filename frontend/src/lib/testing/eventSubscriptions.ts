@@ -39,6 +39,18 @@ export function eventSubscriptions(file: string, text: string, generated: Readon
       tables.set(node.name.text, node.initializer);
       if (node.name.text.endsWith('Events')) collect(node.initializer, 'table');
     }
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'map') {
+      const source = node.expression.expression;
+      const callback = node.arguments[0];
+      const values = ts.isIdentifier(source) ? tables.get(source.text) : source;
+      if (values && callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) {
+        const variable = callback.parameters[0]?.name;
+        if (variable && ts.isIdentifier(variable)) {
+          visit(callback.body, { variable: variable.text, values });
+          return;
+        }
+      }
+    }
     if (ts.isForOfStatement(node) && ts.isVariableDeclarationList(node.initializer)) {
       const variable = node.initializer.declarations[0]?.name;
       const source = node.expression;

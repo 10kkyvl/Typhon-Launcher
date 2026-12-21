@@ -43,6 +43,13 @@ describe('applyDegraded', () => {
   });
 });
 
+it('removes every notice listener when the window closes', () => {
+  const stop = initDegradedNotices();
+  expect(handlers.has('download:degraded')).toBe(true);
+  stop();
+  expect(handlers.size).toBe(0);
+});
+
 describe('the degraded toast', () => {
   beforeAll(() => initDegradedNotices());
   beforeEach(() => {

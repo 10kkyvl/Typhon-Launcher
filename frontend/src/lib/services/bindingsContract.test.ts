@@ -259,6 +259,16 @@ describe('runtime events', () => {
     expect(events.filter(({ via }) => via === 'loop').map(({ name }) => name)).toEqual(['source:degraded', 'verify:started', 'verify:updated']);
   });
 
+  it('checks listeners installed when mapping names to disposers', () => {
+    const source = [
+      "import * as AppEvents from '../../../bindings/events';",
+      'const NAMES = [AppEvents.DownloadDegraded] as const;',
+      'const offs = NAMES.map((key) => Events.On(key, handler));',
+      'NAMES.map((key) => key);',
+    ].join('\n');
+    expect(scan({ store: source })).toEqual([{ file: 'store', name: 'download:degraded', via: 'loop', generated: true }]);
+  });
+
   it('uses generated names for application event subscriptions', () => {
     expect(subscriptions.filter((event) => !event.generated)).toEqual([]);
     expect(new Set(subscriptions.map((event) => event.name)).size).toBeGreaterThan(85);
