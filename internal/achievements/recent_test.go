@@ -55,20 +55,15 @@ func newReadOnlyService(t *testing.T, games map[string]record, titles map[string
 			t.Fatal(err)
 		}
 	}
-	svc, err := New(Config{
+	svc := testService(t, Config{
 		ConfigDir: dir,
 		Games:     readOnlyLookup{t: t, titles: titles},
 		Schema:    offlineSchema{t: t},
 		Language:  func() string { return "en" },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc.scanner = scanner{getenv: func(string) string { return "" }, ls: func(dir string) ([]fs.DirEntry, error) {
+	}, func(dir string) ([]fs.DirEntry, error) {
 		t.Errorf("ls(%q): reading the recent unlocks must not scan", dir)
 		return nil, errors.New("scan refused")
-	}}
-	svc.emit = func(ev Event) { t.Errorf("emitted %+v", ev) }
+	}, func(ev Event) { t.Errorf("emitted %+v", ev) })
 	return svc, filepath.Join(dir, storeFile)
 }
 

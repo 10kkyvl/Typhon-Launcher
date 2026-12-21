@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -110,6 +111,17 @@ var testSchema = []SchemaItem{
 	{Key: "ACH_C", Name: "Gamma"},
 }
 
+func testService(t *testing.T, config Config, ls func(string) ([]fs.DirEntry, error), emit func(Event)) *Service {
+	t.Helper()
+	svc, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.scanner = scanner{getenv: func(string) string { return "" }, ls: ls}
+	svc.emit = emit
+	return svc
+}
+
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{
@@ -120,7 +132,7 @@ func newHarness(t *testing.T) *harness {
 		install:   filepath.Join(t.TempDir(), "game"),
 		lang:      "ru",
 	}
-	svc, err := New(Config{
+	h.svc = testService(t, Config{
 		ConfigDir: h.configDir,
 		Games: fakeLookup{games: map[string]GameRef{
 			"g1":       {InstallDir: h.install, AppID: "620"},
@@ -129,13 +141,7 @@ func newHarness(t *testing.T) *harness {
 		Schema:   h.schema,
 		Clock:    h.clock.Now,
 		Language: func() string { return h.lang },
-	})
-	if err != nil {
-		t.Fatalf("new: %v", err)
-	}
-	svc.scanner = scanner{getenv: func(string) string { return "" }, ls: os.ReadDir}
-	svc.emit = h.events.emit
-	h.svc = svc
+	}, os.ReadDir, h.events.emit)
 	return h
 }
 
