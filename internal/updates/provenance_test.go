@@ -421,8 +421,11 @@ func TestServiceStartupDoesNotExposePersistedOfferOrPlan(t *testing.T) {
 	}
 	stored := Update{
 		GameID: "local-1", Title: "Game", State: StateReady,
-		Availability: UpdateAvailability{Available: true, Kind: KindUpdate, GameID: "local-1", TargetReleaseID: "foreign"},
-		Plan:         &UpdatePlan{ID: "stale", GameID: "local-1", TargetReleaseID: "foreign"},
+		Availability: UpdateAvailability{
+			Available: true, Kind: KindUpdate, GameID: "local-1",
+			TargetReleaseID: "foreign", Reason: "edition: legacy edition",
+		},
+		Plan: &UpdatePlan{ID: "stale", GameID: "local-1", TargetReleaseID: "foreign"},
 	}
 	if err := svc.store.saveUpdates([]Update{stored}); err != nil {
 		t.Fatal(err)
@@ -439,7 +442,7 @@ func TestServiceStartupDoesNotExposePersistedOfferOrPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.State != StateIdle || got.Availability.Available || got.Plan != nil {
+	if got.State != StateIdle || got.Availability.Available || got.Availability.Reason != "" || got.Plan != nil {
 		t.Fatalf("persisted offer survived restart: %+v", got)
 	}
 }
