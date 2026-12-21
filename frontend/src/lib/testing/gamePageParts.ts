@@ -8,6 +8,7 @@ import { frontendSources } from './sources';
 export const GAME_PAGE_PARTS = [
   'routes/game/GameDetails.svelte',
   'routes/game/gamePageData.svelte.ts',
+  'routes/game/useReleases.svelte.ts',
   'routes/game/GamePageHero.svelte',
   'routes/game/GameActions.svelte',
   'routes/game/GameMetaNotice.svelte',

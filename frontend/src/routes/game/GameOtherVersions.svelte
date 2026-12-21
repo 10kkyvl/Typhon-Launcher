@@ -30,16 +30,16 @@
 
 <section class="section" bind:this={otherVersionsEl}>
   <h2 class="heading">{msg('games.otherVersionsHeading')}</h2>
-  {#if data.relatedFailed || relatedRetrying}
+  {#if data.releases.relatedFailed || relatedRetrying}
     <Notice
       tone="danger"
       bind:retrying={relatedRetrying}
-      retry={{ label: msg('games.catalogRetry'), run: data.retryRelated, within: () => otherVersionsEl }}
+      retry={{ label: msg('games.catalogRetry'), run: data.releases.retryRelated, within: () => otherVersionsEl }}
     >
       {msg('games.otherVersionsFailed')}
     </Notice>
   {:else}
-    {#if availableGroups.length === 0 && !data.releasesLoading && !data.releasesFailed}
+    {#if availableGroups.length === 0 && !data.releases.loading && !data.releases.failed}
       <p class="muted">{msg('games.otherVersionsHint')}</p>
     {/if}
     {#each relatedShown as item (item.game.id)}

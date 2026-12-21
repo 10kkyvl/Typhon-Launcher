@@ -145,14 +145,14 @@
 
   const similarShown = $derived(
     showSimilar({
-      releasesLoading: data.releasesLoading,
-      releasesFailed: data.releasesFailed,
+      releasesLoading: data.releases.loading,
+      releasesFailed: data.releases.failed,
       releaseCount: pcGroups.length,
-      relatedSettled: !data.relatedLoading && (data.relatedLoaded || data.relatedFailed),
+      relatedSettled: !data.releases.relatedLoading && (data.releases.relatedLoaded || data.releases.relatedFailed),
       hasGameId: Boolean(canonicalId),
     }),
   );
-  const similarFamily = $derived(data.relatedFailed ? [] : familyIds(data.related, canonicalId ?? ''));
+  const similarFamily = $derived(data.releases.relatedFailed ? [] : familyIds(data.releases.related, canonicalId ?? ''));
 
   async function openStore(store: StoreId) {
     if (!canonicalId) return;
@@ -273,11 +273,11 @@
 {/snippet}
 
 {#snippet releasesFailedNotice()}
-  {#if data.releasesFailed || releasesRetrying}
+  {#if data.releases.failed || releasesRetrying}
     <Notice
       tone="danger"
       bind:retrying={releasesRetrying}
-      retry={{ label: msg('games.catalogRetry'), run: data.retryReleases, within: () => releasesBox }}
+      retry={{ label: msg('games.catalogRetry'), run: data.releases.retry, within: () => releasesBox }}
     >
       {msg('games.detailReleasesFailed')}
     </Notice>
@@ -294,11 +294,11 @@
         {/if}
         {#if withReleases}
           {@render releasesFailedNotice()}
-          {#if !data.releasesLoading && !data.releasesFailed && data.releaseGroups.length === 0}<EmptyState size="inline" title={msg('games.detailNoReleases')} />{/if}
+          {#if !data.releases.loading && !data.releases.failed && data.releases.groups.length === 0}<EmptyState size="inline" title={msg('games.detailNoReleases')} />{/if}
           <div bind:this={releasesBox}>
             <ReleaseList
-              groups={data.releaseGroups}
-              loading={data.releasesLoading}
+              groups={data.releases.groups}
+              loading={data.releases.loading}
               currentReleaseId={localGame?.releaseId ?? ''}
               targetReleaseId={updateAvailable ? (update?.availability.targetReleaseId ?? '') : ''}
               updateKind={updateAvailable ? (update?.availability.kind ?? 'none') : 'none'}
@@ -317,11 +317,11 @@
       <section class="section">
         <h2 class="heading">{msg('games.detailAvailableDownloadsHeading')}</h2>
         {@render releasesFailedNotice()}
-        {#if !data.releasesLoading && !data.releasesFailed && data.releaseGroups.length === 0}<EmptyState size="inline" title={msg('games.detailNoReleases')} />{/if}
+        {#if !data.releases.loading && !data.releases.failed && data.releases.groups.length === 0}<EmptyState size="inline" title={msg('games.detailNoReleases')} />{/if}
         <div bind:this={releasesBox}>
           <ReleaseList
-            groups={data.releaseGroups}
-            loading={data.releasesLoading}
+            groups={data.releases.groups}
+            loading={data.releases.loading}
             currentReleaseId={localGame?.releaseId ?? ''}
             targetReleaseId={updateAvailable ? (update?.availability.targetReleaseId ?? '') : ''}
             updateKind={updateAvailable ? (update?.availability.kind ?? 'none') : 'none'}
@@ -341,8 +341,8 @@
           gameId={canonicalId}
           familyIds={similarFamily}
           onlinked={() => {
-            data.loadReleases(canonicalId, releaseTitle);
-            data.loadRelated(canonicalId);
+            data.releases.load(canonicalId, releaseTitle);
+            data.releases.loadRelated(canonicalId);
           }}
         />
       {/if}
@@ -351,9 +351,9 @@
 {/snippet}
 
 {#snippet sec_otherVersions()}
-  {#if (data.catalogGame || localGame) && managed && (relatedShown.length > 0 || ((data.relatedFailed || relatedRetrying) && availableGroups.length === 0))}
+  {#if (data.catalogGame || localGame) && managed && (relatedShown.length > 0 || ((data.releases.relatedFailed || relatedRetrying) && availableGroups.length === 0))}
     <div class="gsec" class:moved={moved('otherVersions')} {...part('otherVersions')}>
-      {#if relatedShown.length > 0 || ((data.relatedFailed || relatedRetrying) && availableGroups.length === 0)}
+      {#if relatedShown.length > 0 || ((data.releases.relatedFailed || relatedRetrying) && availableGroups.length === 0)}
         <GameOtherVersions {data} {relatedShown} {availableGroups} {downloadRelease} bind:relatedRetrying bind:otherVersionsEl />
       {/if}
     </div>

@@ -60,7 +60,7 @@
   const uid = $props.id();
 
   const pageOwn = $derived.by(() => $libraryIndex.findPage(id, catalogGame?.aliasIds));
-  const found = $derived.by(() => pageGame(pageOwn, $libraryIndex.games, [id, ...(catalogGame?.aliasIds ?? []), ...(data.relatedFailed ? [] : sameGameIds(data.related))]));
+  const found = $derived.by(() => pageGame(pageOwn, $libraryIndex.games, [id, ...(catalogGame?.aliasIds ?? []), ...(data.releases.relatedFailed ? [] : sameGameIds(data.releases.related))]));
   const localGame = $derived(found.game);
   const viaCatalog = $derived(found.viaCatalog);
   const wasInstalled = $derived(Boolean(localGame?.installedAt && Date.parse(localGame.installedAt) > 0));
@@ -230,7 +230,7 @@
     ]),
   );
 
-  const availableGroups = $derived(data.releaseGroups.filter((group) => group.release.availability !== 'removed'));
+  const availableGroups = $derived(data.releases.groups.filter((group) => group.release.availability !== 'removed'));
   const split = $derived(splitReleases(availableGroups));
   const pcGroups = $derived(split.pc);
   const consoleGroups = $derived(split.console);
@@ -238,13 +238,13 @@
   const catalogCover = $derived(firstWebUrl(catalogGame?.coverUrl, metaView?.cover, localGame?.cover));
 
   const relatedShown = $derived(
-    data.related
+    data.releases.related
       .map((item) => ({ ...item, groups: item.groups.filter((group) => group.release.availability !== 'removed') }))
       .filter((item) => item.groups.length > 0),
   );
   const ownOnPc = $derived(onPC(info?.platforms));
-  const relatedOk = $derived(data.relatedLoaded && !data.relatedLoading && !data.relatedFailed);
-  const hasPcRelative = $derived(data.related.some((item) => item.onPc));
+  const relatedOk = $derived(data.releases.relatedLoaded && !data.releases.relatedLoading && !data.releases.relatedFailed);
+  const hasPcRelative = $derived(data.releases.related.some((item) => item.onPc));
   const notOnPcKind = $derived(
     notOnPcBadge({ ownOnPc, relatedOk, hasPcRelative, installed, releaseCount: availableGroups.length }),
   );
@@ -258,7 +258,7 @@
       releaseCount: pcGroups.length,
       consoleCount: consoleGroups.length,
       consolePlatform: sharedPlatform(consoleGroups),
-      releasesLoading: data.releasesLoading,
+      releasesLoading: data.releases.loading,
       relatedWithReleases: relatedShown.length > 0,
       notOnPc: !ownOnPc && relatedOk && !hasPcRelative,
       busy,

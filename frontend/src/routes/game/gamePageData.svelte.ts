@@ -24,17 +24,8 @@ import {
   type MetadataView,
   type SavePaths,
 } from '../../lib/services/metadata';
-import {
-  getCatalogGame,
-  getRelatedReleases,
-  getReleasesForGame,
-  getReleasesForTitle,
-  type RelatedReleases,
-  type CatalogGame,
-  type ReleaseGroup,
-  type Source,
-} from '../../lib/services/sources';
-import { releaseSourcesKey } from '../../lib/game/releases';
+import { getCatalogGame, type CatalogGame } from '../../lib/services/sources';
+import { useReleases, type ReleaseInputs } from './useReleases.svelte';
 import { getWineStatus, type WineStatus } from '../../lib/services/system';
 import { toast } from '../../lib/stores/toasts';
 import { errorCode, msg } from '../../lib/i18n';
@@ -45,19 +36,13 @@ import { focusQuietly } from '../../lib/layers/focus';
 export type GamePageData = ReturnType<typeof createGamePageData>;
 
 /** What the page's data follows: read through getters, so each read is the page's current value. */
-export interface GamePageInputs {
+export interface GamePageInputs extends ReleaseInputs {
   readonly id: string;
   readonly catalogKey: string;
-  readonly canonicalId: string | undefined;
   readonly locale: string;
-  readonly sources: readonly Source[];
   readonly metadataAvailable: boolean;
-  readonly releaseKey: string;
-  readonly releaseTitle: string | undefined;
   readonly title: string;
   readonly coverSrc: string;
-  readonly external: boolean;
-  readonly sideloaded: boolean;
   readonly localGame: LibraryGame | undefined;
   readonly emulatedPlatform: string;
   readonly titleHeading: HTMLElement | undefined;
@@ -76,22 +61,6 @@ export function createGamePageData(page: GamePageInputs) {
   $effect(() => {
     if (!requiresSteamSaving) requiresSteam = page.localGame?.requiresSteam !== false;
   });
-
-  let releaseGroups = $state<ReleaseGroup[]>([]);
-  let releasesLoading = $state(false);
-  let releasesFailed = $state(false);
-  let releaseToken = 0;
-
-  let related = $state<RelatedReleases[]>([]);
-  let relatedLoading = $state(false);
-  let relatedFailed = $state(false);
-  let relatedLoaded = $state(false);
-  let relatedToken = 0;
-
-  // A feed can finish importing while this game is already open; a refresh that changed nothing the
-  // releases depend on sends the sources again and must not ask again.
-  const sourcesKey = $derived(releaseSourcesKey(page.sources));
-  let loadedReleaseKey: string | null = null;
 
   let catalogGame = $state<CatalogGame | null>(null);
   let catalogLoading = $state(false);
@@ -356,94 +325,7 @@ export function createGamePageData(page: GamePageInputs) {
     if (page.titleHeading?.isConnected) focusQuietly(page.titleHeading);
   }
 
-  // `refresh`: the same game asked again because its sources changed. What is shown stays until the
-  // answer, so the lists and the main action that reads them never pass through loading; a failed
-  // refresh keeps the last answer.
-  async function loadReleases(canonicalGameId: string | undefined, gameTitle: string | undefined, refresh = false) {
-    const current = ++releaseToken;
-    if (!refresh) {
-      releasesLoading = true;
-      releasesFailed = false;
-      releaseGroups = [];
-    }
-    try {
-      const groups = canonicalGameId
-        ? await getReleasesForGame(canonicalGameId)
-        : gameTitle
-          ? await getReleasesForTitle(gameTitle)
-          : [];
-      if (current !== releaseToken) return;
-      releaseGroups = groups;
-      releasesFailed = false;
-    } catch {
-      if (current !== releaseToken || refresh) return;
-      releasesFailed = true;
-    } finally {
-      if (current === releaseToken) releasesLoading = false;
-    }
-  }
-
-  async function loadRelated(canonicalGameId: string | undefined, refresh = false) {
-    const current = ++relatedToken;
-    if (!refresh) {
-      related = [];
-      relatedFailed = false;
-      relatedLoaded = false;
-    }
-    if (!canonicalGameId) {
-      relatedLoading = false;
-      return;
-    }
-    if (!refresh) relatedLoading = true;
-    try {
-      const list = await getRelatedReleases(canonicalGameId);
-      if (current !== relatedToken) return;
-      related = list;
-      relatedFailed = false;
-      relatedLoaded = true;
-    } catch {
-      if (current !== relatedToken || refresh) return;
-      relatedFailed = true;
-    } finally {
-      if (current === relatedToken) relatedLoading = false;
-    }
-  }
-
-  $effect(() => {
-    const key = page.releaseKey;
-    void sourcesKey;
-    untrack(() => {
-      const refresh = key === loadedReleaseKey;
-      loadedReleaseKey = key;
-      const canonicalGameId = page.canonicalId;
-      const gameTitle = page.releaseTitle;
-      const isExternalGame = page.external;
-      if (page.sideloaded) {
-        releaseToken++;
-        relatedToken++;
-        releaseGroups = [];
-        releasesLoading = false;
-        releasesFailed = false;
-        related = [];
-        relatedLoading = false;
-        relatedFailed = false;
-        relatedLoaded = false;
-        return;
-      }
-      loadRelated(isExternalGame ? undefined : canonicalGameId, refresh);
-      loadReleases(canonicalGameId, gameTitle, refresh);
-    });
-  });
-
-  async function retryReleases(): Promise<boolean> {
-    await loadReleases(page.canonicalId, page.releaseTitle);
-    return !releasesFailed;
-  }
-
-  async function retryRelated(): Promise<boolean> {
-    await loadRelated(page.canonicalId);
-    return !relatedFailed;
-  }
+  const releases = useReleases(page);
 
   let imageBusy = $state(false);
 
@@ -557,13 +439,7 @@ export function createGamePageData(page: GamePageInputs) {
     get favoritePulse() { return favoritePulse; },
     set favoritePulse(on: boolean) { favoritePulse = on; },
     get addingToLibrary() { return addingToLibrary; },
-    get releaseGroups() { return releaseGroups; },
-    get releasesLoading() { return releasesLoading; },
-    get releasesFailed() { return releasesFailed; },
-    get related() { return related; },
-    get relatedLoading() { return relatedLoading; },
-    get relatedFailed() { return relatedFailed; },
-    get relatedLoaded() { return relatedLoaded; },
+    releases,
     get catalogGame() { return catalogGame; },
     get catalogLoading() { return catalogLoading; },
     get catalogFailed() { return catalogFailed; },
@@ -587,10 +463,6 @@ export function createGamePageData(page: GamePageInputs) {
     get wineStatus() { return wineStatus; },
     get savePaths() { return savePaths; },
     get imageBusy() { return imageBusy; },
-    loadReleases,
-    loadRelated,
-    retryReleases,
-    retryRelated,
     retryCatalog,
     reloadCatalog,
     retryMetaRead,
