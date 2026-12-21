@@ -657,6 +657,11 @@ func TestUnsupportedRetriesLessOftenAndLogsOnce(t *testing.T) {
 
 func newRateLimitedHarness(t *testing.T, resolve func(string) string) *harness {
 	t.Helper()
+	return newBackoffHarness(t, resolve, http.StatusTooManyRequests, "")
+}
+
+func newBackoffHarness(t *testing.T, resolve func(string) string, status int, retryAfter string) *harness {
+	t.Helper()
 	h := &harness{
 		t:     t,
 		clock: &fakeClock{at: time.Date(2025, 3, 10, 12, 0, 0, 0, time.UTC)},
@@ -674,7 +679,8 @@ func newRateLimitedHarness(t *testing.T, resolve func(string) string) *harness {
 		default:
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusTooManyRequests)
+		w.Header().Set("Retry-After", retryAfter)
+		w.WriteHeader(status)
 		if _, err := w.Write([]byte(`{"error":{"code":"rate_limited"}}`)); err != nil {
 			t.Errorf("write body: %v", err)
 		}
@@ -703,6 +709,32 @@ func newRateLimitedHarness(t *testing.T, resolve func(string) string) *harness {
 	return h
 }
 
+func TestPresenceHonorsRetryAfterForTicksAndKicks(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			h := newBackoffHarness(t, nil, status, "133")
+			h.start()
+			h.awaitSend()
+			h.nextRequest()
+			h.clock.advance(132 * time.Second)
+			h.tickNow()
+			h.awaitSend()
+			h.noRequest()
+			if err := h.svc.SetStatus(settings.PresenceAway); err != nil {
+				t.Fatal(err)
+			}
+			h.awaitSend()
+			h.noRequest()
+			h.clock.advance(time.Second)
+			h.tickNow()
+			h.awaitSend()
+			if p := decodeBody(t, h.nextRequest()); p.Status != settings.PresenceAway {
+				t.Fatalf("sent stale status: %q", p.Status)
+			}
+		})
+	}
+}
+
 func TestRateLimitedDefersUntilTheDeadline(t *testing.T) {
 	h := newRateLimitedHarness(t, func(id string) string {
 		if id == "game-a" {
@@ -722,7 +754,7 @@ func TestRateLimitedDefersUntilTheDeadline(t *testing.T) {
 	h.awaitSend()
 	h.noRequest()
 
-	h.clock.advance(rateLimitBackoff)
+	h.clock.advance(2 * defaultInterval)
 	h.tickNow()
 	h.awaitSend()
 	if p := decodeBody(t, h.nextRequest()); p.GameID != "111" {
@@ -742,7 +774,7 @@ func TestRateLimitedSendsAfterADeadlinePoke(t *testing.T) {
 	h.awaitSend()
 	h.noRequest()
 
-	h.clock.advance(rateLimitBackoff)
+	h.clock.advance(2 * defaultInterval)
 	if err := h.svc.SetStatus(settings.PresenceBusy); err != nil {
 		t.Fatalf("SetStatus: %v", err)
 	}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"regexp"
 	"strconv"
@@ -27,16 +26,15 @@ import (
 const (
 	defaultInterval  = 30 * time.Second
 	defaultClearWait = 2 * time.Second
-	rateLimitBackoff = 2 * defaultInterval
 	// unsupportedBackoff: 404 может быть мимолётным (деплой бэкенда, рестарт прокси),
 	// а не постоянной неспособностью сервера отдать presence. Флаг unsupported поэтому
-	// не выключает отчёты навсегда, а лишь снижает их частоту — так же, как retryAfter
+	// не выключает отчёты навсегда, а лишь снижает их частоту — так же, как backoff
 	// снижает её при 429. Если сервер и правда старой версии без этого эндпоинта,
 	// лаунчер продолжит спрашивать, но заметно реже, чем раз в defaultInterval.
 	unsupportedBackoff = 10 * defaultInterval
 	// defaultAwayAfter: столько система стоит без ввода, прежде чем статус
 	// «В сети» превращается в «Отошёл». Проверяется в такте отчёта, так что
-	// возврат за клавиатуру виден друзьям в пределах defaultInterval.
+	// возврат за клавиатуру виден друзьям на ближайшем такте отчёта.
 	defaultAwayAfter = 10 * time.Minute
 	// awaySecondsEnv укорачивает порог в devmock-сборке: иначе «Отошёл» не
 	// проверить в живом окне, не просидев десять минут без мыши.
@@ -106,7 +104,7 @@ type Service struct {
 	// как ворота на отправку (см. unsupportedBackoff).
 	unsupportedRetryAt time.Time
 	syncOn             bool
-	retryAfter         time.Time
+	backoff            account.PollBackoff
 	unsubscribe        func()
 	cancel             context.CancelFunc
 
@@ -422,18 +420,18 @@ func (s *Service) send(ctx context.Context, forced bool) {
 			s.mu.Unlock()
 			return
 		}
-		if !s.retryAfter.IsZero() {
-			if s.now().Before(s.retryAfter) {
-				s.mu.Unlock()
-				return
-			}
-			s.retryAfter = time.Time{}
+		if !s.backoff.Ready(s.now()) {
+			s.mu.Unlock()
+			return
 		}
 	}
 	s.mu.Unlock()
 
 	p, autoChanged := s.snapshot()
 	err := s.client.report(ctx, p)
+	s.mu.Lock()
+	s.backoff.Record(s.now(), s.interval, err)
+	s.mu.Unlock()
 	if errors.Is(err, ErrSignedOut) {
 		return
 	}
@@ -453,17 +451,9 @@ func (s *Service) send(ctx context.Context, forced bool) {
 		return
 	}
 
-	var apiErr *APIError
-	rateLimited := errors.As(err, &apiErr) && apiErr.Status == http.StatusTooManyRequests
-
 	s.mu.Lock()
 	s.unsupported = false
 	s.unsupportedRetryAt = time.Time{}
-	if rateLimited {
-		s.retryAfter = s.now().Add(rateLimitBackoff)
-	} else {
-		s.retryAfter = time.Time{}
-	}
 	wasHealthy := s.healthy
 	known := s.healthyKnown
 	nowHealthy := err == nil

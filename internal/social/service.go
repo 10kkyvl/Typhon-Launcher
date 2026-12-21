@@ -115,6 +115,7 @@ type Service struct {
 	resolveIGDBID func(canonicalGameID string) string
 
 	interval  time.Duration
+	backoff   account.PollBackoff
 	newTicker func(time.Duration) (<-chan time.Time, func())
 	emitFn    func(name string, data any)
 	polled    chan struct{}
@@ -225,8 +226,10 @@ func (s *Service) loop(ctx context.Context) {
 }
 
 func (s *Service) poll(ctx context.Context) {
-	if s.enabled() && !s.isPaused() {
-		s.health(s.refresh(ctx))
+	if s.enabled() && !s.isPaused() && s.backoff.Ready(time.Now()) {
+		err := s.refresh(ctx)
+		s.backoff.Record(time.Now(), s.interval, err)
+		s.health(err)
 	}
 	if s.polled == nil {
 		return

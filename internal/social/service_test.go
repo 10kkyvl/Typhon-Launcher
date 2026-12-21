@@ -261,6 +261,26 @@ func TestService_KickTriggersPoll(t *testing.T) {
 	}
 }
 
+func TestBackgroundRefreshDefersTicksAndKicksOnServerFailure(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			h := newHarness(t, func(string) string { return "1942" }, func(_ *harness, w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "180")
+				w.WriteHeader(status)
+			})
+			h.start()
+			h.awaitPoll()
+			h.sendTick()
+			h.awaitPoll()
+			h.svc.Kick()
+			h.awaitPoll()
+			if got := h.reqs.Load(); got != 1 {
+				t.Fatalf("requests during Retry-After = %d, want 1", got)
+			}
+		})
+	}
+}
+
 func TestService_PausesOnUnauthorizedUntilKick(t *testing.T) {
 	h := newHarness(t, func(string) string { return "1942" }, func(h *harness, w http.ResponseWriter, _ *http.Request) {
 		if h.reqs.Load() == 1 {
