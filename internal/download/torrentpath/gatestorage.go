@@ -6,6 +6,11 @@ import (
 	"io"
 	"sync"
 
+	// This package opens storage independently of both the download and
+	// LAN clients. Choose the same file I/O before storage initializes so
+	// that completed operations do not leave a mapped file behind.
+	_ "typhon/internal/download/classicio"
+
 	g "github.com/anacrolix/generics"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"

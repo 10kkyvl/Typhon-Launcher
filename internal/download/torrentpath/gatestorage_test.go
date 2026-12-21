@@ -204,3 +204,45 @@ func TestGatedFileStorageDoesNotRecreateRemovedPart(t *testing.T) {
 		t.Fatalf("part file after the late write: %v, want it gone", err)
 	}
 }
+
+// The launcher's file storage must release the handle between operations.
+// A retained mapping prevents the rename on Windows and keeps serving the
+// old bytes on systems that allow renaming an open file.
+func TestGatedStorageReopensReplacedPart(t *testing.T) {
+	dir := t.TempDir()
+	const size = 16 << 10
+	info := &metainfo.Info{Name: "item.bin", Length: size, PieceLength: size, Pieces: make([]byte, 20)}
+	s := GateStorage(storage.NewFileWithCompletion(dir, storage.NewMapPieceCompletion()))
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
+	ti, err := s.OpenTorrent(t.Context(), info, metainfo.Hash{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := ti.Close(); err != nil {
+			t.Errorf("close torrent: %v", err)
+		}
+	}()
+	piece := ti.Piece(info.Piece(0))
+	if _, err := piece.WriteAt([]byte("old"), 0); err != nil {
+		t.Fatal(err)
+	}
+	part := filepath.Join(dir, info.Name+PartFileSuffix)
+	if err := os.Rename(part, part+".previous"); err != nil {
+		t.Fatalf("move old part: %v", err)
+	}
+	if err := os.WriteFile(part, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var current [3]byte
+	if _, err := piece.ReadAt(current[:], 0); err != nil {
+		t.Fatal(err)
+	}
+	if string(current[:]) != "new" {
+		t.Fatalf("storage read %q from a detached file", current)
+	}
+}
