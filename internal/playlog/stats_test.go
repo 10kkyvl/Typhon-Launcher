@@ -92,6 +92,32 @@ func TestRecordSplitsSessionAtMidnight(t *testing.T) {
 	}
 }
 
+func TestOvernightSecondsAgreeWithSessionAfterReload(t *testing.T) {
+	s := newTestService(t)
+	midnight := fixedNow().Truncate(24 * time.Hour)
+	end := midnight.Add(30*time.Minute + 500*time.Millisecond)
+	s.Record("a", end.Add(-time.Hour), end)
+	reloaded, err := newServiceAt(s.path, fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, err := reloaded.Stats("week")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := reloaded.Sessions("week")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows.Sessions) != 1 || rows.Sessions[0].Seconds != 3600 || stats.TotalSeconds != rows.Sessions[0].Seconds {
+		t.Fatalf("session = %+v, total = %d", rows.Sessions, stats.TotalSeconds)
+	}
+	if stats.Sessions != 1 || stats.Longest == nil || stats.Longest.Seconds != 3600 ||
+		stats.Days[5].Seconds != 1800 || stats.Days[6].Seconds != 1800 {
+		t.Fatalf("overnight stats = %+v", stats)
+	}
+}
+
 func TestRecordRollsBackDays(t *testing.T) {
 	root := t.TempDir()
 	s, err := newServiceAt(filepath.Join(root, "playlog.json"), fixedNow)

@@ -181,7 +181,7 @@ func Build(games []library.Game, sessions []playlog.Session, running []string, s
 		if start.Before(monthStart) {
 			start = monthStart
 		}
-		seconds := int64(s.EndedAt.Sub(start).Seconds())
+		seconds := int64(s.EndedAt.Round(0).Sub(start.Round(0)) / time.Second)
 		if seconds <= 0 {
 			continue
 		}

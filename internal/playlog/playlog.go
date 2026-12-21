@@ -185,6 +185,9 @@ func addToDays(days []DayEntry, session Session, loc *time.Location) []DayEntry 
 func (session Session) EachDay(loc *time.Location, visit func(date string, seconds int64)) {
 	cursor := session.StartedAt.In(loc)
 	end := session.EndedAt.In(loc)
+	// Count back from the end. Rounding each part separately can lose a
+	// second, and clipping at a period boundary must leave later days intact.
+	remaining := int64(end.Sub(cursor) / time.Second)
 	for cursor.Before(end) {
 		y, m, d := cursor.Date()
 		next := time.Date(y, m, d+1, 0, 0, 0, 0, loc)
@@ -192,8 +195,9 @@ func (session Session) EachDay(loc *time.Location, visit func(date string, secon
 		if next.Before(end) {
 			segmentEnd = next
 		}
-		seconds := int64(segmentEnd.Sub(cursor) / time.Second)
-		visit(cursor.Format(dayLayout), seconds)
+		left := int64(end.Sub(segmentEnd) / time.Second)
+		visit(cursor.Format(dayLayout), remaining-left)
+		remaining = left
 		cursor = segmentEnd
 	}
 }
