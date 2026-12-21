@@ -20,12 +20,11 @@
   import GameScreenshots from './GameScreenshots.svelte';
   import GameSections from './GameSections.svelte';
   import { createGamePageData } from './gamePageData.svelte';
-  import { discardDownloadPrompt, removeDownloadPrompt, type ConfirmPrompt } from '../../lib/confirm/prompts';
+  import { createTerminalActions } from './terminalActions.svelte';
   import { firstWebUrl, releaseDownloadOrigin, sharedPlatform, splitReleases, type ReleaseOwner } from '../../lib/game/releases';
   import { catalogLoadKey, pageTitle, releaseLoadKey, sameGameIds } from '../../lib/game/pageLoad';
-  import { busyState, cancelFreesDisk, clean, galleryShots, hubAction, isGameMissing, notOnPcBadge, onPC, pickHero } from '../../lib/game/view';
-  import { activeDownload, activeInstall, gameDownloads, gameInstalls, gameOwner, terminalDownload as newestTerminalDownload } from '../../lib/game/transfers';
-  import { cancelDownload, deleteDownloadData, removeDownload, resumeDownload } from '../../lib/services/downloads';
+  import { busyState, clean, galleryShots, hubAction, isGameMissing, notOnPcBadge, onPC, pickHero } from '../../lib/game/view';
+  import { activeDownload, activeInstall, gameDownloads, gameInstalls, gameOwner } from '../../lib/game/transfers';
   import type { DownloadOrigin } from '../../lib/services/downloads';
   import type { MediaAsset } from '../../lib/services/metadata';
   import { missingImages, refreshMissingImages } from '../../lib/stores/missingImages';
@@ -52,7 +51,6 @@
   import { sources } from '../../lib/stores/sources';
   import { stepLabels, updatesByGame, verifications } from '../../lib/stores/updates';
   import { msg } from '../../lib/i18n';
-  import { installErrorText } from '../../lib/install/installErrors';
   import { sourceErrorText } from '../../lib/sources/sourceErrors';
 
   let { id }: { id: string } = $props();
@@ -206,7 +204,12 @@
   });
 
   const ownDownload = $derived(activeDownload(ownDownloads));
-  const terminalDownload = $derived(installed ? undefined : newestTerminalDownload(ownDownloads));
+  const terminal = createTerminalActions({
+    get downloads() { return ownDownloads; },
+    get installed() { return installed; },
+    get hasCard() { return !!localGame; },
+  });
+  const terminalDownload = $derived(terminal.download);
   const ownInstall = $derived(activeInstall(gameInstalls($installations, ownDownloads, owner.libraryId)));
 
   const ownMove = $derived(localGame ? holdingMove($activeMoves, localGame.id) : null);
@@ -289,7 +292,7 @@
     } else if (actionId === 'meta-refresh') {
       data.refreshMeta();
     } else if (actionId === 'remove-download' || actionId === 'discard-download') {
-      if (terminalDownload) asking = { id: terminalDownload.id, kind: actionId === 'remove-download' ? 'remove' : 'discard' };
+      terminal.ask(actionId === 'remove-download' ? 'remove' : 'discard');
     } else if (actionId === 'shortcut-create') {
       data.createDesktopShortcut();
     } else if (actionId === 'shortcut-remove') {
@@ -314,71 +317,8 @@
   let releasesBox = $state<HTMLElement>();
 
   let downloadModalOpen = $state(false);
-  /**
-   * The ended download a Remove or Discard asks about, by id: a newer one that ends while the dialog
-   * is open becomes the page's terminal download, and the dialog must not act on it. The dialog closes
-   * when its download leaves the list or runs again.
-   */
-  let asking = $state<{ id: string; kind: 'remove' | 'discard' } | null>(null);
-  const askingDownload = $derived(asking ? newestTerminalDownload(ownDownloads.filter((item) => item.id === asking?.id)) : undefined);
-  const askingPrompt = $derived<ConfirmPrompt | null>(
-    asking && askingDownload
-      ? asking.kind === 'remove' ? removeDownloadPrompt(askingDownload.name) : discardDownloadPrompt(askingDownload.name)
-      : null,
-  );
-
-  $effect(() => {
-    if (asking && !askingDownload) untrack(() => (asking = null));
-  });
   let downloadSource = $state('');
   let downloadOrigin = $state<DownloadOrigin | undefined>(undefined);
-
-  let installModalOpen = $state(false);
-  let installModalDownloadId = $state<string | null>(null);
-
-  async function retryTerminalDownload() {
-    if (!terminalDownload) return;
-    try {
-      await resumeDownload(terminalDownload.id);
-    } catch (err) {
-      toast(installErrorText(err, msg('games.detailRetryDownloadError')), 'danger');
-    }
-  }
-
-  function installFromTerminalDownload() {
-    if (!terminalDownload) return;
-    installModalDownloadId = terminalDownload.id;
-    installModalOpen = true;
-  }
-
-  function leaveWithoutCard() {
-    if (!localGame) navigate('library');
-  }
-
-  async function removeTerminalDownload() {
-    if (!askingDownload) return;
-    try {
-      await removeDownload(askingDownload.id);
-      leaveWithoutCard();
-    } catch (err) {
-      toast(installErrorText(err, msg('games.detailRemoveDownloadError')), 'danger');
-    }
-  }
-
-  // Cancel purges the files only for a download that never completed:
-  // manager.discard keeps a completed one, and DeleteData is the call that
-  // removes its content.
-  async function discardTerminalDownload() {
-    if (!askingDownload) return;
-    const id = askingDownload.id;
-    const freesDisk = cancelFreesDisk(askingDownload.status);
-    try {
-      await (freesDisk ? cancelDownload(id) : deleteDownloadData(id));
-      leaveWithoutCard();
-    } catch (err) {
-      toast(installErrorText(err, msg('games.detailDiscardDownloadError')), 'danger');
-    }
-  }
 
   async function downloadRelease(group: ReleaseGroup, owner: ReleaseOwner = { gameId: canonicalId ?? '', title, cover: catalogCover }) {
     try {
@@ -465,7 +405,7 @@
         <GameActions
           {data} {primary} {busy} {localGame} {canonicalId} {installed} {wasInstalled} {external} {managed} {emulated}
           {updateIsRelease} {terminalDownload} {update} {updateCard} {otherVersionsEl} {toOverview} bind:statusOpen bind:tagsOpen {onMenu} {startDownload}
-          {retryTerminalDownload} {installFromTerminalDownload}
+          retryTerminalDownload={terminal.retry} installFromTerminalDownload={terminal.install}
         />
       {/snippet}
     </GamePageHero>
@@ -533,15 +473,15 @@
 
     <GameDialogs
       {data} {localGame} {installed} {emulated} {title} {canonicalId} {shots} {downloadPool} {downloadRelease} {matchMode} {downloadSource}
-      {downloadOrigin} {installModalDownloadId} bind:statusOpen bind:tagsOpen bind:removeOpen bind:removeMode bind:pickerOpen
-      bind:lightboxOpen bind:lightboxIndex bind:matchOpen bind:downloadModalOpen bind:installModalOpen
+      {downloadOrigin} installModalDownloadId={terminal.installId} bind:statusOpen bind:tagsOpen bind:removeOpen bind:removeMode bind:pickerOpen
+      bind:lightboxOpen bind:lightboxIndex bind:matchOpen bind:downloadModalOpen bind:installModalOpen={terminal.installOpen}
     />
   {/if}
 
-  {#if asking?.kind === 'remove' && askingPrompt}
-    <ConfirmModal prompt={askingPrompt} onconfirm={removeTerminalDownload} onclose={() => (asking = null)} />
-  {:else if asking?.kind === 'discard' && askingPrompt}
-    <ConfirmModal prompt={askingPrompt} onconfirm={discardTerminalDownload} onclose={() => (asking = null)} />
+  {#if terminal.kind === 'remove' && terminal.prompt}
+    <ConfirmModal prompt={terminal.prompt} onconfirm={terminal.remove} onclose={terminal.close} />
+  {:else if terminal.kind === 'discard' && terminal.prompt}
+    <ConfirmModal prompt={terminal.prompt} onconfirm={terminal.discard} onclose={terminal.close} />
   {/if}
 </Page>
 
