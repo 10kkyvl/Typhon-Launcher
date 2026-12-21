@@ -1,4 +1,5 @@
 import { msg } from '../i18n';
+import { newChatId } from './chatId';
 import {
   CHAT_IMAGE_MIMES,
   MAX_CHAT_ATTACHMENTS,
@@ -60,7 +61,7 @@ export async function fileToBase64(file: Blob): Promise<string> {
 
 export function draftFromPicked(image: ChatImage): ChatAttachmentDraft {
   return {
-    key: crypto.randomUUID(),
+    key: newChatId(),
     name: image.name,
     bytes: image.bytes,
     encoded: image.encoded,
@@ -71,7 +72,7 @@ export function draftFromPicked(image: ChatImage): ChatAttachmentDraft {
 export async function draftFromFile(file: File): Promise<ChatAttachmentDraft> {
   const encoded = await fileToBase64(file);
   return {
-    key: crypto.randomUUID(),
+    key: newChatId(),
     name: file.name || 'image',
     bytes: file.size,
     encoded,

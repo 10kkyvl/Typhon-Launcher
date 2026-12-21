@@ -276,6 +276,24 @@ describe('messaging store session and event races', () => {
     expect(get(messaging.messagesByPeer)[peer.id]).toEqual([own]);
   });
 
+  it('sends a valid clientId and reuses it after a failure on WebKit without randomUUID', async () => {
+    const { messaging } = await load();
+    const clientId = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
+    const sent = message({ senderId: 'me', recipientId: peer.id, clientId });
+    api.send.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(sent);
+    const fill = vi.fn((bytes: Uint8Array) => bytes.fill(255));
+    vi.stubGlobal('crypto', { getRandomValues: fill });
+    try {
+      await expect(messaging.sendMessage(peer.id, 'hello')).rejects.toThrow('network');
+      await messaging.retryMessage(peer.id, clientId);
+      expect(fill).toHaveBeenCalledTimes(1);
+      expect(api.send).toHaveBeenNthCalledWith(1, peer.id, clientId, 'hello', []);
+      expect(api.send).toHaveBeenNthCalledWith(2, peer.id, clientId, 'hello', []);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('retries a failed send with the same clientId', async () => {
     const { messaging } = await load();
     const sent = message({ senderId: 'me', recipientId: peer.id, id: 'sent-1', clientId: 'same-client' });

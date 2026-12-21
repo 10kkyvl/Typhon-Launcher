@@ -6,6 +6,7 @@ import { needsSocialConsent } from './social';
 import { authState, currentUser } from './user';
 import { presenceStatus } from './presence';
 import { msg } from '../i18n';
+import { newChatId } from '../social/chatId';
 import { attachmentsOf, messagePreview, type ChatAttachmentDraft } from '../social/chatImage';
 import {
   HISTORY_DAYS,
@@ -540,7 +541,7 @@ export async function markPeerRead(peerId: string): Promise<void> {
 export async function sendMessage(
   peerId: string,
   text: string,
-  clientId: string = crypto.randomUUID(),
+  clientId: string = newChatId(),
   attachments: Attachment[] = [],
 ): Promise<Message> {
   const value = text.trim();

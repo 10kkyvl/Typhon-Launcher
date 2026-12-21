@@ -64,6 +64,20 @@ describe('clipboardImages', () => {
 });
 
 describe('drafts', () => {
+  it('gives picked and dropped attachments keys without randomUUID', async () => {
+    const fill = vi.fn((bytes: Uint8Array) => bytes.fill(0));
+    vi.stubGlobal('crypto', { getRandomValues: fill });
+    try {
+      const image = draftFromPicked({ name: 'a.gif', mime: 'image/gif', bytes: 3, encoded: 'AAAA' });
+      expect(image.key).toBe('00000000-0000-4000-8000-000000000000');
+      fill.mockImplementationOnce((bytes: Uint8Array) => bytes.fill(1));
+      const file = await draftFromFile(new File(['abc'], 'b.gif', { type: 'image/gif' }));
+      expect(file.key).toBe('01010101-0101-4101-8101-010101010101');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('encodes a pasted file as base64 and builds a data preview', async () => {
     const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'shot.png', { type: 'image/png' });
     const made = await draftFromFile(file);
