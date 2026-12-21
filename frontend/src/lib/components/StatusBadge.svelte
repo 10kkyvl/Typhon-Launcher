@@ -34,7 +34,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (A stop in the Tab order only with a hint, so the hint reaches keyboard users; pressing it does nothing.) -->
   <span class="badge {kind}" class:plain class:wrap tabindex={focusable ? 0 : undefined}>
     {#if icon}<span class="icon" aria-hidden="true">{@render icon()}</span>{:else if dot}<span class="dot"></span>{/if}
-    {label}
+    {#if wrap}<span class="label">{label}</span>{:else}{label}{/if}
   </span>
 {/snippet}
 
@@ -68,6 +68,11 @@
     line-height: 1.3;
     white-space: normal;
     overflow-wrap: break-word;
+  }
+
+  /* Let break-word work below the label's intrinsic width beside the dot or icon. */
+  .label {
+    min-width: 0;
   }
 
   .badge.plain {

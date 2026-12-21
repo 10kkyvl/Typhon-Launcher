@@ -35,10 +35,13 @@ describe('StatusBadge', () => {
     expect(badge.classList.contains('wrap')).toBe(false);
     await rerender({ label: 'Installed', wrap: true });
     expect(badge.classList.contains('wrap')).toBe(true);
+    // A bare text flex item cannot shrink past its longest word on a narrow game card.
+    expect(screen.getByText('Installed').classList.contains('label')).toBe(true);
 
     const css = styleOf(source, 'StatusBadge.svelte');
     expect(ruleBody(css, '.badge')).toMatchObject({ height: '2.4rem', 'white-space': 'nowrap' });
     expect(ruleBody(css, '.badge.wrap')).toMatchObject({ height: 'auto', 'min-height': '2.4rem', 'max-width': '100%', 'white-space': 'normal', 'overflow-wrap': 'break-word' });
+    expect(ruleBody(css, '.label')).toMatchObject({ 'min-width': '0' });
     expect(css).not.toMatch(/overflow-wrap:\s*anywhere|word-break/);
     expect(ruleBody(css, '.icon :global(svg)')).toMatchObject({ width: 'var(--badge-icon)', height: 'var(--badge-icon)' });
   });
