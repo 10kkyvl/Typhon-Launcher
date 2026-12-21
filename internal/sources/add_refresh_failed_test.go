@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -73,7 +74,10 @@ func TestAddSourceSaysByCodeThatItSavedASourceWhoseFirstRefreshFailed(t *testing
 	if len(events) != 1 {
 		t.Fatalf("source:error sent %d times, want once: %+v", len(events), events)
 	}
-	cause := errors.Unwrap(err)
+	if !strings.HasPrefix(err.Error(), "typhon:sources.added_refresh_failed: [source:"+got.ID+"] ") {
+		t.Fatalf("missing saved source identity in %v", err)
+	}
+	cause := errors.Unwrap(errors.Unwrap(err))
 	if events[0].SourceID != got.ID || events[0].Scheduled || cause == nil || events[0].Message != cause.Error() {
 		t.Fatalf("event = %+v, want the refresh's own failure for %s (%v)", events[0], got.ID, cause)
 	}

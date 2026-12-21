@@ -509,6 +509,34 @@ describe('the first refresh’s error, said once whatever the order', () => {
     expect(toast.mock.calls.filter((call) => call[1] === 'danger')).toHaveLength(1);
   });
 
+  it.each(['before', 'after'])('identifies a minimized add even with no list and a reworded event %s the reply', async (when) => {
+    const { store, toast } = await load();
+    const mark = store.errorMark();
+    const report = () => handlers['source:error'](errorOf('n', 'typhon:sources.feed_bad_status: another wording'));
+    api.addSource.mockImplementationOnce(async () => {
+      if (when === 'before') report();
+      throw added(new Error('[source:n] ' + refreshFailed.message));
+    });
+    api.listSources.mockRejectedValueOnce(new Error('list failed'));
+    await store.add(FEED).catch((err: unknown) => store.toastUnannounced(err, mark));
+    if (when === 'after') report();
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast.mock.calls[0][0]).toContain('503');
+  });
+
+  it('keeps simultaneous adds separate even if the list and the event disagree in time', async () => {
+    const { store, toast } = await load();
+    const mark = store.errorMark();
+    api.addSource.mockImplementationOnce(async () => {
+      handlers['source:error'](errorOf('other'));
+      seeded = [saved({ id: 'other' })];
+      throw added(new Error('[source:n] ' + refreshFailed.message));
+    });
+    await store.add(FEED).catch((err: unknown) => store.toastUnannounced(err, mark));
+    expect(toast).toHaveBeenCalledTimes(2);
+    expect(String(toast.mock.calls[0][0])).toContain('other');
+  });
+
   it('says a held error of a source the add did not save once the add ends', async () => {
     const { store, toast } = await load();
     let finish: (s: Source) => void = () => {};
@@ -993,6 +1021,23 @@ describe('manual refresh failures', () => {
 
     expect(toast).toHaveBeenCalledTimes(1);
     expect(String(toast.mock.calls[0][0])).toContain('Alpha');
+  });
+
+  it('keeps the same reason from a different source and deduplicates a reworded reply from this one', async () => {
+    const { store, toast } = await load();
+    api.refreshSource.mockImplementationOnce(async () => {
+      handlers['source:error']({ data: { sourceId: 'b', name: 'Beta', message: 'typhon:sources.feed_empty: same', scheduled: false } });
+      throw new Error('typhon:sources.feed_empty: same');
+    });
+    await store.refresh('a');
+    expect(toast).toHaveBeenCalledTimes(2);
+    toast.mockClear();
+    api.refreshSource.mockImplementationOnce(async () => {
+      handlers['source:error']({ data: { sourceId: 'a', name: 'Alpha', message: 'typhon:sources.feed_empty: old', scheduled: false } });
+      throw new Error('typhon:sources.feed_empty: new wording');
+    });
+    await store.refresh('a');
+    expect(toast).toHaveBeenCalledTimes(1);
   });
 
   it('still toasts a failure the backend did not announce', async () => {

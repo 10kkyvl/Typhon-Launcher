@@ -74,6 +74,7 @@ type DegradedStatus struct {
 	Degraded bool   `json:"degraded"`
 	Message  string `json:"message"`
 	Code     string `json:"code"`
+	SourceID string `json:"sourceId,omitempty"`
 }
 
 func degradedBy(err error) DegradedStatus {
@@ -236,7 +237,12 @@ var emit = func(name string, data any) {
 // markDegradedLocked records a persist failure and notifies the frontend.
 // The caller must hold s.mu.
 func (s *Service) markDegradedLocked(err error) {
+	s.markSourceDegradedLocked("", err)
+}
+
+func (s *Service) markSourceDegradedLocked(id string, err error) {
 	s.status = degradedBy(err)
+	s.status.SourceID = id
 	emit(eventDegraded, s.status)
 }
 
@@ -553,7 +559,9 @@ func (s *Service) addSource(kind Type, location string) (Source, error) {
 	_, err = s.refreshLocked(ctx, src, false, time.Now())
 	slog.Info("source added", "source_id", id, "type", string(kind))
 	if err != nil {
-		failed := uierr.Wrap(codeAddedRefreshFailed, err)
+		// Wails discards the result on error. Keep the saved ID in the
+		// error so a concurrent add or a failed list cannot confuse callers.
+		failed := uierr.Wrap(codeAddedRefreshFailed, fmt.Errorf("[source:%s] %w", id, err))
 		if current, getErr := s.GetSource(id); getErr == nil {
 			return current, failed
 		}
@@ -855,7 +863,7 @@ func (s *Service) fail(id string, err error, scheduled bool, diagnosticAttrs ...
 		} else {
 			delete(s.retryAt, id)
 		}
-		s.markDegradedLocked(saveErr)
+		s.markSourceDegradedLocked(id, saveErr)
 		s.mu.Unlock()
 		slog.Error("persist source failure state", "source_id", id, "error", saveErr)
 		return
@@ -1043,7 +1051,7 @@ func (s *Service) settle(ctx context.Context, id string, incoming []*Release, re
 		} else {
 			delete(s.retryAt, id)
 		}
-		s.markDegradedLocked(err)
+		s.markSourceDegradedLocked(id, err)
 		s.mu.Unlock()
 		return Summary{SourceID: id, Error: err.Error()}, fmt.Errorf("save sources: %w", err)
 	}

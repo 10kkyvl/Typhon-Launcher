@@ -62,15 +62,24 @@ export const REASONS: Record<string, MessageKey> = {
 
 const ADDED_REFRESH_FAILED = 'sources.added_refresh_failed';
 
-/**
- * The first refresh's own failure behind Go's answer to an add that saved its source
- * (`typhon:sources.added_refresh_failed: <the refresh's error>`); undefined for any other error.
- */
-export function addedRefreshFailure(err: unknown): Error | undefined {
+// Wails drops the result when Go also returns an error. Older replies
+// carry just the cause, so the caller may still have to identify a new row.
+const savedID = /^\[source:([a-zA-Z0-9_-]{1,128})\] /;
+
+function savedDetail(err: unknown): string | undefined {
   if (errorCode(err) !== ADDED_REFRESH_FAILED) return undefined;
   const raw = err instanceof Error ? err.message : String(err ?? '');
-  const head = `typhon:${ADDED_REFRESH_FAILED}:`;
-  return new Error(raw.slice(raw.indexOf(head) + head.length).trim());
+  const head = 'typhon:' + ADDED_REFRESH_FAILED + ':';
+  return raw.slice(raw.indexOf(head) + head.length).trim();
+}
+
+export function addedSourceId(err: unknown): string | undefined {
+  return savedDetail(err)?.match(savedID)?.[1];
+}
+
+export function addedRefreshFailure(err: unknown): Error | undefined {
+  const detail = savedDetail(err);
+  return detail === undefined ? undefined : new Error(detail.replace(savedID, ''));
 }
 
 // The refresh's reason follows the head as library/errors.ts says a reason after its action.

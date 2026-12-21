@@ -12,7 +12,7 @@ import {
   type Source,
   type SourceType,
 } from '../services/sources';
-import { addedRefreshFailure, sourceErrorText } from '../sources/sourceErrors';
+import { addedRefreshFailure, addedSourceId, sourceErrorText } from '../sources/sourceErrors';
 import { errorCode } from '../i18n/errors';
 import { errorMessage } from '../utils/errors';
 import { msg } from '../i18n';
@@ -40,11 +40,11 @@ interface ReleaseBatchEvent {
 }
 
 const announcedLimit = 20;
-const announced: { seq: number; message: string }[] = [];
+const announced: { seq: number; sourceId?: string; code: string; degraded: boolean }[] = [];
 let announcedSeq = 0;
 
-function announce(message: string) {
-  announced.push({ seq: ++announcedSeq, message });
+function announce(sourceId: string | undefined, code: string, degraded = false) {
+  announced.push({ seq: ++announcedSeq, sourceId, code, degraded });
   if (announced.length > announcedLimit) announced.shift();
 }
 
@@ -52,9 +52,16 @@ export function errorMark() {
   return announcedSeq;
 }
 
-export function toastUnannounced(err: unknown, since: number) {
-  const raw = errorMessage(err);
-  if (announced.some((item) => item.seq > since && item.message !== '' && raw.includes(item.message))) return;
+export function toastUnannounced(err: unknown, since: number, id?: string) {
+  const sourceId = id ?? addedSourceId(err);
+  const code = errorCode(addedRefreshFailure(err) ?? err);
+  if (announced.some((item) => {
+    if (item.seq <= since || item.code !== code) return false;
+    if (sourceId !== undefined) return sourceId === item.sourceId;
+    // A legacy add reply has no ID. An uncoded error is only covered
+    // by an unscoped persistence notice, never by a refresh of another row.
+    return code !== '' || (item.degraded && !item.sourceId);
+  })) return;
   toast(sourceErrorText(err), 'danger');
 }
 
@@ -69,7 +76,7 @@ interface Adding {
   settled: Set<string>;
 }
 const adding = new Set<Adding>();
-const heldErrors = new Map<string, string>();
+const heldErrors = new Map<string, { text: string; code: string }>();
 const holdsError = (id: string) => [...adding].some((item) => !item.before.has(id));
 const locationOf = (item: Source) => (item.type === 'file' ? (item.path ?? '') : item.url);
 
@@ -100,9 +107,10 @@ function settleAdd(run: Adding, saidFor?: string) {
   if (saidFor !== undefined && !heldErrors.delete(saidFor)) {
     saidByAdd.set(saidFor, { settled: run.settled.has(saidFor) });
   }
-  for (const [id, text] of heldErrors) {
+  for (const [id, { text, code }] of heldErrors) {
     if (holdsError(id)) continue;
     heldErrors.delete(id);
+    announce(id, code);
     toast(text, 'danger');
   }
 }
@@ -182,15 +190,18 @@ export async function initSources(): Promise<void> {
   on('source:error', (event) => {
     const { sourceId, name, message, scheduled } = event.data as SourceErrorEvent;
     if (scheduled) return;
-    announce(message);
     if (swallowed(sourceId)) return;
+    const code = errorCode(message);
     const text = msg('state.sourcesErrorToast', { name, message: sourceErrorText(new Error(message)) });
-    if (holdsError(sourceId)) heldErrors.set(sourceId, text);
-    else toast(text, 'danger');
+    if (holdsError(sourceId)) heldErrors.set(sourceId, { text, code });
+    else {
+      if (message) announce(sourceId, code);
+      toast(text, 'danger');
+    }
   });
   on('source:degraded', (event) => {
-    const status = event.data as { degraded: boolean; message: string } | null;
-    if (status?.degraded) announce(status.message);
+    const status = event.data as { degraded: boolean; message: string; code?: string; sourceId?: string } | null;
+    if (status?.degraded) announce(status.sourceId, status.code ?? errorCode(status.message), true);
   });
   on('release:added', (event) => {
     const { count } = event.data as ReleaseBatchEvent;
@@ -213,7 +224,7 @@ export async function refresh(id: string) {
       'success',
     );
   } catch (err) {
-    toastUnannounced(err, mark);
+    toastUnannounced(err, mark, id);
   }
 }
 
@@ -262,8 +273,9 @@ export interface AddResult {
  * Go's add saves the source and then answers its first refresh's error under the code
  * `sources.added_refresh_failed`; a refusal before the save carries a code of its own, saved nothing
  * and rejects. An answer with no code at all (a panic Wails recovered, a failed save) may come before
- * or after the save, so the list tells. Go's answer carries no source, so the list read again finds
- * it: a source of that kind whose id was not listed at the press. `place` is Go's own spelling of the
+ * or after the save, so the list tells. The saved ID identifies the source even if the event and
+ * the answer arrive out of order. For older replies without it, look for a new source of that kind.
+ * `place` is Go's own spelling of the
  * location, from the check's preview: it tells this add's source from one that arrived meanwhile, and
  * is compared as it is, never re-derived. A saved source the list cannot name rejects with Go's error.
  */
@@ -278,8 +290,14 @@ async function addAt(kind: SourceType, place: string | undefined, send: () => Pr
       source = await send();
     } catch (err) {
       const failure = addedRefreshFailure(err) ?? (errorCode(err) === '' ? err : undefined);
-      const saved = failure !== undefined ? await savedBy(kind, place, whole, run.before) : undefined;
-      if (!saved) throw err;
+      const id = addedSourceId(err);
+      const saved = failure !== undefined ? await savedBy(kind, place, whole, run.before, id) : undefined;
+      if (!saved) {
+        // Even without a list, the dialog or its background toast will
+        // speak for this ID. Suppress its matching event in either order.
+        said = id;
+        throw err;
+      }
       said = saved.id;
       return { source: saved, failure };
     }
@@ -292,10 +310,11 @@ async function addAt(kind: SourceType, place: string | undefined, send: () => Pr
   }
 }
 
-async function savedBy(kind: SourceType, place: string | undefined, whole: boolean, before: Set<string>) {
+async function savedBy(kind: SourceType, place: string | undefined, whole: boolean, before: Set<string>, id?: string) {
   // A list that cannot be read leaves the one the events built: a source they brought is still Go's
   // word that it was saved; without one the add's own reason stands.
   await readList(listSources);
+  if (id !== undefined) return get(sources).find((s) => s.id === id && s.type === kind);
   const fresh = get(sources).filter((s) => s.type === kind && !before.has(s.id));
   // Without Go's spelling, a lone new source is this add's only when the press saw the whole list.
   const mine = place !== undefined ? fresh.filter((s) => locationOf(s) === place) : whole ? fresh : [];
