@@ -289,4 +289,22 @@
   @keyframes pulse { to { opacity: .48; } }
   @media (max-width: 1100px) { .catalog-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   @media (max-width: 680px) { .bp-catalog { padding-inline: 1.4rem; } .bp-page-header { align-items: stretch; flex-direction: column; } .head-actions { align-items: stretch; flex-direction: column; } .search-button { max-width: none; } .catalog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; } .filter-panel { padding: 1.4rem; } .pagination { gap: .8rem; } .page-button { min-width: 0; flex: 1; padding-inline: 1rem; } }
+
+  /* A portrait cover can otherwise be taller than the visible page between the
+     two navigation bars. Keep the name, metadata and save status beside it. */
+  @media (max-height: 580px), (max-width: 680px) and (max-height: 720px) {
+    .catalog-grid {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+      gap: 1.2rem;
+    }
+    .catalog-card, .skeleton-card {
+      flex-direction: row;
+      align-items: center;
+    }
+    .cover, .skeleton-cover {
+      flex: none;
+      width: min(26%, 8rem);
+    }
+    .game-copy { flex: 1; }
+  }
 </style>
