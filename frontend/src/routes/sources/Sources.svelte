@@ -53,7 +53,9 @@
   const progressList = $derived(Object.values($sourceProgress));
   const allPercent = $derived(Math.round(overallPercent(progressList)));
 
-  function startAddSource() {
+  function startAddSource(event: MouseEvent) {
+    // WebKit leaves a clicked button unfocused. Give both dialogs the same opener to restore.
+    if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true });
     if (needsSourcesNotice()) {
       noticeOpen = true;
     } else {

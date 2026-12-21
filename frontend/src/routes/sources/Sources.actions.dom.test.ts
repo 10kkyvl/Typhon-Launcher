@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
@@ -314,6 +314,24 @@ describe('Sources: the header actions', () => {
     finish([]);
     await waitFor(() => expect(get(refreshingAll)).toBe(false));
     expect(listSources).toHaveBeenCalled();
+  });
+
+  it.each(['notice', 'continue', 'accepted'])('returns to Add after a click without focus in WebKit (%s)', async (step) => {
+    acceptNotice(step === 'accepted');
+    show();
+    const add = screen.getByRole('button', { name: msg('transfers.sourcesAddAction') });
+    const keys = user();
+    // A bare click, unlike user.click, does not focus the button before opening the dialog.
+    await fireEvent.click(add);
+    if (step === 'continue') {
+      await fireEvent.click(screen.getByRole('button', { name: msg('modals.sourcesNoticeContinue') }));
+    }
+    const name = step === 'notice' ? msg('modals.sourcesNoticeGateTitle') : msg('modals.addSourceTitle');
+    const dialog = await screen.findByRole('dialog', { name });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await keys.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement === add).toBe(true);
   });
 
   it('Add shows the notice about what leaves the device first, then the add dialog once it is accepted', async () => {
