@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -270,14 +271,22 @@ func (s *Service) GetRelease(id string) (ReleaseView, error) {
 }
 
 func (s *Service) findReleaseLocked(id string) *Release {
-	for _, list := range s.releases {
-		for _, r := range list {
+	sourceID, i := s.releaseSlotLocked(id)
+	if i < 0 {
+		return nil
+	}
+	return s.releases[sourceID][i]
+}
+
+func (s *Service) releaseSlotLocked(id string) (string, int) {
+	for sourceID, list := range s.releases {
+		for i, r := range list {
 			if r.ID == id {
-				return r
+				return sourceID, i
 			}
 		}
 	}
-	return nil
+	return "", -1
 }
 
 func (s *Service) GetCandidates(releaseID string) ([]catalog.Candidate, error) {
@@ -419,16 +428,13 @@ func (s *Service) ConfirmMatch(releaseID, gameID string) error {
 	}
 
 	s.mu.Lock()
-	touched := map[string]bool{}
-	before := map[string][]Release{}
+	touched := releaseEdits{}
 	for sourceID, list := range s.releases {
-		for _, item := range list {
+		for i, item := range list {
 			if item.ID != releaseID && (!learnPattern || item.Locked || item.NormalizedTitle != normalized || item.Platform != platform) {
 				continue
 			}
-			if !touched[sourceID] {
-				before[sourceID] = snapshotReleases(list)
-			}
+			item = touched.edit(sourceID, list, i)
 			id := gameID
 			item.CanonicalGameID = &id
 			item.MatchStatus = catalog.StatusMatched
@@ -438,10 +444,9 @@ func (s *Service) ConfirmMatch(releaseID, gameID string) error {
 				item.Locked = true
 				item.MatchMethod = "manual"
 			}
-			touched[sourceID] = true
 		}
 	}
-	saved, err := s.persistTouchedCountLocked(touched, before)
+	saved, err := s.persistTouchedLocked(touched)
 	if err != nil {
 		s.markDegradedLocked(err)
 		s.mu.Unlock()
@@ -476,16 +481,16 @@ func (s *Service) ConfirmMatch(releaseID, gameID string) error {
 
 func (s *Service) IgnoreRelease(releaseID string, ignored bool) error {
 	s.mu.Lock()
-	r := s.findReleaseLocked(releaseID)
-	if r == nil {
+	sourceID, i := s.releaseSlotLocked(releaseID)
+	if i < 0 {
 		s.mu.Unlock()
 		return errReleaseNotFound
 	}
-	before := map[string][]Release{r.SourceID: snapshotReleases(s.releases[r.SourceID])}
+	touched := releaseEdits{}
+	r := touched.edit(sourceID, s.releases[sourceID], i)
 	r.Ignored = ignored
 	r.New = false
-	touched := map[string]bool{r.SourceID: true}
-	if err := s.persistTouchedLocked(touched, before); err != nil {
+	if _, err := s.persistTouchedLocked(touched); err != nil {
 		s.markDegradedLocked(err)
 		s.mu.Unlock()
 		return fmt.Errorf("save ignored release: %w", err)
@@ -508,23 +513,18 @@ func (s *Service) IgnoreRelease(releaseID string, ignored bool) error {
 
 func (s *Service) AcknowledgeNew(sourceID string) error {
 	s.mu.Lock()
-	touched := map[string]bool{}
-	before := map[string][]Release{}
+	touched := releaseEdits{}
 	for id, list := range s.releases {
 		if sourceID != "" && id != sourceID {
 			continue
 		}
-		for _, r := range list {
+		for i, r := range list {
 			if r.New {
-				if !touched[id] {
-					before[id] = snapshotReleases(list)
-				}
-				r.New = false
-				touched[id] = true
+				touched.edit(id, list, i).New = false
 			}
 		}
 	}
-	if err := s.persistTouchedLocked(touched, before); err != nil {
+	if _, err := s.persistTouchedLocked(touched); err != nil {
 		s.markDegradedLocked(err)
 		s.mu.Unlock()
 		return fmt.Errorf("save acknowledged releases: %w", err)
@@ -612,52 +612,30 @@ func (s *Service) FindRelease(id string) (Release, bool) {
 	return *r, true
 }
 
-// snapshotReleases copies the current values of list so a failed persist can
-// restore them: list holds pointers that mutate in place, so the copy must
-// be taken before those mutations, not derived from them afterwards.
-func snapshotReleases(list []*Release) []Release {
-	out := make([]Release, len(list))
-	for i, r := range list {
-		out[i] = *r
+// Published lists are immutable. A refresh can keep reading its old list
+// while a manual edit copies just the slice and the rows it changes.
+type releaseEdits map[string][]*Release
+
+func (edits releaseEdits) edit(sourceID string, list []*Release, i int) *Release {
+	if edits[sourceID] == nil {
+		edits[sourceID] = slices.Clone(list)
 	}
-	return out
+	next := *edits[sourceID][i]
+	edits[sourceID][i] = &next
+	return &next
 }
 
-// restoreReleasesLocked rewrites sourceID's releases back to before, which
-// must have been captured by snapshotReleases from the same, unreordered
-// list before it was mutated.
-func (s *Service) restoreReleasesLocked(sourceID string, before []Release) {
-	list := s.releases[sourceID]
-	for i, r := range before {
-		if i < len(list) {
-			*list[i] = r
-		}
-	}
-}
-
-// persistTouchedLocked saves the release list for every touched source.
-// Sources are independent files, so a failure for one does not stop the
-// others from being attempted; each failing source's mutated releases are
-// rolled back to before[sourceID] so its memory never runs ahead of its own
-// file on disk (invariant I.4), while sources that saved successfully keep
-// their change. All failures are combined with errors.Join for the caller.
-func (s *Service) persistTouchedLocked(touched map[string]bool, before map[string][]Release) error {
-	_, err := s.persistTouchedCountLocked(touched, before)
-	return err
-}
-
-// persistTouchedCountLocked also reports how many sources were saved, for a
-// caller that has to undo something outside the release files and must know
-// whether any of them still carries the change.
-func (s *Service) persistTouchedCountLocked(touched map[string]bool, before map[string][]Release) (int, error) {
+// Each source has its own file. Keep successful edits even if a later file
+// fails, and report their count so a shared rule is undone only if unused.
+func (s *Service) persistTouchedLocked(touched releaseEdits) (int, error) {
 	var errs []error
 	saved := 0
-	for sourceID := range touched {
-		if err := s.store.saveReleases(sourceID, s.releases[sourceID]); err != nil {
-			s.restoreReleasesLocked(sourceID, before[sourceID])
+	for sourceID, list := range touched {
+		if err := s.store.saveReleases(sourceID, list); err != nil {
 			errs = append(errs, fmt.Errorf("save releases for source %s: %w", sourceID, err))
 			continue
 		}
+		s.releases[sourceID] = list
 		saved++
 	}
 	return saved, errors.Join(errs...)
@@ -667,7 +645,7 @@ func (s *Service) persistTouchedCountLocked(touched map[string]bool, before map[
 // every touched source and persists sources.json. A persist failure rolls
 // those counters back to their previous values instead of leaving sources.json
 // out of sync with what is now in memory (invariant I.4).
-func (s *Service) recountLocked(touched map[string]bool) error {
+func (s *Service) recountLocked(touched releaseEdits) error {
 	before := map[string]Source{}
 	changed := false
 	for sourceID := range touched {
@@ -696,7 +674,7 @@ func (s *Service) recountLocked(touched map[string]bool) error {
 	return nil
 }
 
-func (s *Service) snapshotsLocked(touched map[string]bool) []Source {
+func (s *Service) snapshotsLocked(touched releaseEdits) []Source {
 	out := make([]Source, 0, len(touched))
 	for sourceID := range touched {
 		if src := s.findLocked(sourceID); src != nil {
