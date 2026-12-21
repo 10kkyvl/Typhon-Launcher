@@ -206,7 +206,11 @@ describe('toasts in Big Picture', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(play));
     const corner = app.querySelector<HTMLElement>('.toast-corner')!;
     const stack = corner.querySelector<HTMLElement>('.toasts')!;
-    corner.getBoundingClientRect = () => new DOMRect(98, 11, 523, 384);
+    const header = app.querySelector<HTMLElement>('.stage > header')!;
+    header.getBoundingClientRect = () => new DOMRect(0, 0, 640, 77);
+    resized(header);
+    expect(parseFloat(corner.style.top)).toBeGreaterThanOrEqual(77);
+    corner.getBoundingClientRect = () => new DOMRect(98, 77, 523, 318);
     stack.getBoundingClientRect = () => new DOMRect(98, 236, 523, 159);
     play.getBoundingClientRect = () => new DOMRect(68, 313, 163, 77);
     toast('Saved');

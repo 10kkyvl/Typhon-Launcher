@@ -22,14 +22,22 @@ export function watchPageToasts(shell: HTMLElement, region: HTMLElement | undefi
     setEnd(across && overlap(lane.top) < overlap(lane.bottom - notices.height) ? 'top' : 'bottom');
   };
 
-  const observer = new ResizeObserver(place);
+  // Leave the whole navigation strip clickable when the stack moves up.
+  const header = shell.querySelector(':scope > .stage > header');
+  const measure = () => {
+    if (header) region.style.top = String(header.getBoundingClientRect().bottom) + 'px';
+    place();
+  };
+  const observer = new ResizeObserver(measure);
+  if (header) observer.observe(header);
   observer.observe(region);
   observer.observe(stack);
   shell.addEventListener('focusin', place);
   shell.addEventListener('scroll', place, true);
-  place();
+  measure();
   return () => {
     observer.disconnect();
+    region.style.removeProperty('top');
     shell.removeEventListener('focusin', place);
     shell.removeEventListener('scroll', place, true);
   };
