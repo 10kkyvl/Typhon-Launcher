@@ -80,6 +80,7 @@ var errNoPlayTarget = errors.New("--play требует идентификато
 var errBadProfileTarget = errors.New("--profile требует идентификатор профиля из букв, цифр, дефиса и подчёркивания")
 
 func init() {
+	application.RegisterEvent[account.SessionRejected](account.EventSessionRejected)
 	application.RegisterEvent[settings.Settings](settings.EventUpdated)
 	application.RegisterEvent[[]library.Game](library.EventUpdated)
 	application.RegisterEvent[[]library.Collection](library.EventCollections)

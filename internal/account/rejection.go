@@ -8,6 +8,12 @@ import (
 	"strings"
 )
 
+const EventSessionRejected = "account:sessionRejected"
+
+// SessionRejected tells each window to recheck its own account state.
+// The notification never contains a token or user details.
+type SessionRejected struct{}
+
 // SessionRejector only receives the credential actually sent on the
 // rejected request. The current session may have changed in flight.
 type SessionRejector func(string)

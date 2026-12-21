@@ -3,6 +3,7 @@ import { resetHistory } from './router';
 import {
   AccountError,
   bootstrapSession,
+  onSessionRejected,
   deleteAccount as requestAccountDeletion,
   fetchCurrentUser,
   continueAsGuest,
@@ -73,6 +74,22 @@ function bootstrap(): Promise<void> {
   return request;
 }
 
+async function checkRejection(windowId: symbol) {
+  // An older bootstrap may still be completing. Only act on the session
+  // that is in view when we recheck the credential.
+  if (bootstrapping) await bootstrapping;
+  if (authWindow !== windowId || !owner) return;
+  const started = session;
+  try {
+    const state = await bootstrapSession();
+    if (authWindow === windowId && session === started && state.status === 'unauthenticated') {
+      leaveSession();
+    }
+  } catch {
+    // A failed probe does not establish that the current session ended.
+  }
+}
+
 export async function initAuth(signal?: AbortSignal) {
   if (signal?.aborted) return () => {};
   if (authWindow) {
@@ -81,6 +98,7 @@ export async function initAuth(signal?: AbortSignal) {
   }
   const windowId = Symbol();
   authWindow = windowId;
+  const offRejected = onSessionRejected(() => void checkRejection(windowId));
   const off = authState.subscribe((state) => {
     if (state === 'offline') startReconnectLoop();
     else stopReconnectLoop();
@@ -88,6 +106,7 @@ export async function initAuth(signal?: AbortSignal) {
   function dispose() {
     if (authWindow !== windowId) return;
     signal?.removeEventListener('abort', dispose);
+    offRejected();
     off();
     stopReconnectLoop();
     authWindow = undefined;

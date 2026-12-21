@@ -2,7 +2,8 @@ import { get } from 'svelte/store';
 import { locale } from '../i18n/locale';
 import { Service as AccountService } from '../../../bindings/typhon/internal/account';
 import { appearanceOf } from '../profile/appearance';
-import { desktopCall, requireDesktop } from './bridge';
+import { AppEvents, on } from '../events';
+import { desktopCall, desktopListener, requireDesktop } from './bridge';
 import { SUPPORT_CODES, SUPPORT_CODE_FIELDS } from './supportCodes';
 import type { CropRect } from '../utils/crop';
 
@@ -279,6 +280,10 @@ export function toAccountError(err: unknown): AccountError {
 }
 
 const unauthenticated = () => new AccountError('unauthenticated');
+
+export function onSessionRejected(handler: () => void): () => void {
+  return desktopListener(() => on(AppEvents.AccountSessionRejected, handler));
+}
 
 export function bootstrapSession(): Promise<BootstrapState> {
   return desktopCall(

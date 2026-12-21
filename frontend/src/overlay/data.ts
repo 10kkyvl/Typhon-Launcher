@@ -1,6 +1,6 @@
 import { AppEvents, on } from '../lib/events';
 import { get, writable } from 'svelte/store';
-import { AccountError, fetchCurrentUser } from '../lib/services/account';
+import { AccountError, fetchCurrentUser, onSessionRejected } from '../lib/services/account';
 import { inWails } from '../lib/services/backend';
 import { emptyFriendsPage, friends as fetchFriends, toFriendsPage } from '../lib/services/social';
 import { activePeer, loadMessages, refreshConversations } from '../lib/stores/messaging';
@@ -14,18 +14,23 @@ export const overlayFriendsFailed = writable(false);
 
 let loading: Promise<void> | null = null;
 
-async function loadAccount(): Promise<boolean> {
+let revision = 0;
+
+async function loadAccount(started: number): Promise<boolean> {
   try {
     const user = await fetchCurrentUser();
+    if (started !== revision) return false;
     currentUser.set(user);
     authState.set('authenticated');
     overlayAccount.set('ready');
     return true;
   } catch (err) {
+    if (started !== revision) return false;
     if (err instanceof AccountError && err.code === 'unauthenticated') {
       currentUser.set(null);
       authState.set('unauthenticated');
       friendsPage.set(emptyFriendsPage());
+      overlayFriendsFailed.set(false);
       overlayAccount.set('signedOut');
       return false;
     }
@@ -35,21 +40,24 @@ async function loadAccount(): Promise<boolean> {
   }
 }
 
-async function loadFriendsList(): Promise<void> {
+async function loadFriendsList(started: number): Promise<void> {
   try {
-    friendsPage.set(await fetchFriends());
+    const page = await fetchFriends();
+    if (started !== revision) return;
+    friendsPage.set(page);
     overlayFriendsFailed.set(false);
   } catch (err) {
+    if (started !== revision) return;
     console.warn('overlay friends failed', err);
     overlayFriendsFailed.set(true);
   }
 }
 
-async function loadAll(): Promise<void> {
-  if (!(await loadAccount())) return;
+async function loadAll(started: number): Promise<void> {
+  if (!(await loadAccount(started)) || started !== revision) return;
   const peer = get(activePeer);
   await Promise.all([
-    loadFriendsList(),
+    loadFriendsList(started),
     refreshConversations(),
     peer ? loadMessages(peer.id, '', false, true).catch(() => undefined) : Promise.resolve(),
   ]);
@@ -57,22 +65,33 @@ async function loadAll(): Promise<void> {
 
 export function refreshOverlay(): Promise<void> {
   if (loading) return loading;
-  loading = loadAll().finally(() => {
-    loading = null;
+  const request = loadAll(++revision).finally(() => {
+    if (loading === request) loading = null;
   });
-  return loading;
+  loading = request;
+  return request;
 }
 
 export function retryFriends(): Promise<void> {
-  return loadFriendsList();
+  return loadFriendsList(revision);
 }
 
 export function listenFriends(): () => void {
   if (!inWails) return () => {};
-  return on(AppEvents.SocialFriends, (event) => {
+  const offRejected = onSessionRejected(() => {
+    // A stale /me or friends reply must not undo a confirmed sign-out.
+    loading = null;
+    void refreshOverlay();
+  });
+  const offFriends = on(AppEvents.SocialFriends, (event) => {
+    if (get(overlayAccount) !== 'ready') return;
     friendsPage.set(toFriendsPage(event.data));
     overlayFriendsFailed.set(false);
   });
+  return () => {
+    offRejected();
+    offFriends();
+  };
 }
 
 export interface RunningRow {

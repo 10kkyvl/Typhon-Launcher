@@ -28,6 +28,7 @@ import (
 	"typhon/internal/messaging"
 	"typhon/internal/metadata"
 	"typhon/internal/online"
+	"typhon/internal/platform"
 	"typhon/internal/playlog"
 	"typhon/internal/profile"
 	"typhon/internal/redist"
@@ -124,6 +125,9 @@ func (d *launcherDeps) wireSettings() {
 		fatal("start account service", err)
 	}
 	d.accountService.SetLanguage(d.appService.UILanguage)
+	d.accountService.OnSessionRejected(func() {
+		platform.Emit(account.EventSessionRejected, account.SessionRejected{})
+	})
 	d.accountService.SetAcceptedTerms(func() string { return d.settingsService.GetSettings().LegalAcceptedVersion })
 	d.settingsService.Subscribe(func(settings.Settings) { d.accountService.SyncTerms() })
 }
