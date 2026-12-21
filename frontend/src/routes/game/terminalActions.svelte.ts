@@ -1,4 +1,4 @@
-import { untrack } from 'svelte';
+import { onDestroy, untrack } from 'svelte';
 import { discardDownloadPrompt, removeDownloadPrompt, type ConfirmPrompt } from '../../lib/confirm/prompts';
 import { terminalDownload as newestTerminalDownload } from '../../lib/game/transfers';
 import { cancelFreesDisk } from '../../lib/game/view';
@@ -23,6 +23,7 @@ export function createTerminalActions(page: {
    * when its download leaves the list or runs again.
    */
   let asking = $state<{ id: string; kind: Question } | null>(null);
+  onDestroy(() => { asking = null; });
   const askingDownload = $derived(asking ? newestTerminalDownload(page.downloads.filter((item) => item.id === asking?.id)) : undefined);
   const askingPrompt = $derived<ConfirmPrompt | null>(
     asking && askingDownload
@@ -55,28 +56,25 @@ export function createTerminalActions(page: {
     if (!page.hasCard) navigate('library');
   }
 
-  async function removeTerminalDownload() {
-    if (!askingDownload) return;
-    try {
-      await removeDownload(askingDownload.id);
-      leaveWithoutCard();
-    } catch (err) {
-      toast(installErrorText(err, msg('games.detailRemoveDownloadError')), 'danger');
-    }
-  }
+  const removeError = (err: unknown) => installErrorText(err, msg('games.detailRemoveDownloadError'));
+  const discardError = (err: unknown) => installErrorText(err, msg('games.detailDiscardDownloadError'));
 
-  // Cancel purges the files only for a download that never completed:
-  // manager.discard keeps a completed one, and DeleteData is the call that
-  // removes its content.
-  async function discardTerminalDownload() {
-    if (!askingDownload) return;
-    const id = askingDownload.id;
-    const freesDisk = cancelFreesDisk(askingDownload.status);
+  async function confirm() {
+    const question = asking;
+    const download = askingDownload;
+    if (!question || !download) return;
+    const id = download.id;
     try {
-      await (freesDisk ? cancelDownload(id) : deleteDownloadData(id));
+      if (question.kind === 'remove') await removeDownload(id);
+      // Cancel only purges incomplete files. A completed download needs DeleteData.
+      else if (cancelFreesDisk(download.status)) await cancelDownload(id);
+      else await deleteDownloadData(id);
       leaveWithoutCard();
     } catch (err) {
-      toast(installErrorText(err, msg('games.detailDiscardDownloadError')), 'danger');
+      // The open dialog can show the failure and retry. If it vanished meanwhile,
+      // keep the error visible without attaching it to a later question.
+      if (asking === question && askingDownload) throw err;
+      toast(question.kind === 'remove' ? removeError(err) : discardError(err), 'danger');
     }
   }
 
@@ -86,9 +84,8 @@ export function createTerminalActions(page: {
     get installOpen() { return installModalOpen; },
     set installOpen(value: boolean) { installModalOpen = value; },
     get prompt() { return askingPrompt; },
-    get kind() { return asking?.kind; },
-    remove: removeTerminalDownload,
-    discard: discardTerminalDownload,
+    confirm,
+    get errorText() { return asking?.kind === 'remove' ? removeError : discardError; },
     ask(kind: Question) {
       if (terminalDownload) asking = { id: terminalDownload.id, kind };
     },

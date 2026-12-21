@@ -970,6 +970,40 @@ describe('GameDetails: a confirmation about an ended download acts on the downlo
     return dialog;
   }
 
+  it.each(asks)('%s keeps the named download and offers a retry on failure', async (kind, label, text, call) => {
+    downloads.set([failedA, runningB]);
+    vi.mocked(call).mockRejectedValueOnce(new Error('internal failure')).mockResolvedValueOnce(undefined);
+    const { user } = renderDom(GameDetails, { id: 'c1' });
+    const dialog = await ask(user, label, text);
+    const confirm = within(dialog).getByRole('button', { name: msg(label) });
+    await user.click(confirm);
+    const fallback = kind === 'remove' ? 'games.detailRemoveDownloadError' : 'games.detailDiscardDownloadError';
+    await vi.waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe(msg(fallback)));
+    expect(dialog.textContent).not.toContain('internal failure');
+    expect(toastsOf('danger')).toEqual([]);
+    expect(document.activeElement).toBe(confirm);
+
+    downloads.set([failedA, { ...runningB, status: 'completed', progress: 1 } as DownloadItem]);
+    await tick();
+    await user.click(confirm);
+    await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
+    expect(vi.mocked(call).mock.calls).toEqual([['a'], ['a']]);
+  });
+
+  it.each(asks)('%s still reports a late failure when the prompt has disappeared', async (kind, label, text, call) => {
+    downloads.set([failedA, runningB]);
+    const reply = deferred<void>();
+    vi.mocked(call).mockReturnValueOnce(reply.promise);
+    const { user } = renderDom(GameDetails, { id: 'c1' });
+    const dialog = await ask(user, label, text);
+    await user.click(within(dialog).getByRole('button', { name: msg(label) }));
+    downloads.set([runningB]);
+    await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
+    reply.reject(new Error('internal failure'));
+    const fallback = kind === 'remove' ? 'games.detailRemoveDownloadError' : 'games.detailDiscardDownloadError';
+    await vi.waitFor(() => expect(toastsOf('danger')).toEqual([msg(fallback)]));
+  });
+
   it.each(asks)('%s reaches the download the dialog named when a newer one finishes meanwhile', async (_, label, text, call) => {
     downloads.set([failedA, runningB]);
     vi.mocked(call).mockResolvedValueOnce(undefined);

@@ -478,10 +478,8 @@
     />
   {/if}
 
-  {#if terminal.kind === 'remove' && terminal.prompt}
-    <ConfirmModal prompt={terminal.prompt} onconfirm={terminal.remove} onclose={terminal.close} />
-  {:else if terminal.kind === 'discard' && terminal.prompt}
-    <ConfirmModal prompt={terminal.prompt} onconfirm={terminal.discard} onclose={terminal.close} />
+  {#if terminal.prompt}
+    <ConfirmModal prompt={terminal.prompt} onconfirm={terminal.confirm} errorText={terminal.errorText} onclose={terminal.close} />
   {/if}
 </Page>
 
