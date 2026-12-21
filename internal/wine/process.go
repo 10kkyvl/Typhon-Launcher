@@ -208,7 +208,11 @@ func (m *Manager) AllProcesses(ctx context.Context) ([]Process, error) {
 			})
 		}
 	}
-	return result, nil
+	relative, err := relativeGames(ctx, out, m.rt.Root, bottles, shared, wineImage)
+	if err != nil {
+		return nil, err
+	}
+	return append(result, relative...), nil
 }
 
 // sharedDrives отдаёт буквы общего бутыля. Отсутствие бутыля не ошибка: на
