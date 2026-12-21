@@ -685,6 +685,13 @@ func (s *Service) refresh(ctx context.Context, id string, scheduled bool) (Summa
 		s.mu.Unlock()
 		return Summary{}, errSourceDisabled
 	}
+	return s.refreshLocked(ctx, src, scheduled, started)
+}
+
+// refreshLocked takes ownership of s.mu and releases it as soon as the
+// refresh has claimed the source. No I/O or callback holds this lock.
+func (s *Service) refreshLocked(ctx context.Context, src *Source, scheduled bool, started time.Time) (Summary, error) {
+	id := src.ID
 	s.refreshing[id] = true
 	src.Status = StatusUpdating
 	initial := len(s.releases[id]) == 0
