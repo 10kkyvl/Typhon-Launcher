@@ -1,7 +1,7 @@
 import { AppEvents, on } from '../events';
 import { writable, type Readable } from 'svelte/store';
 import { inWails } from '../services/backend';
-import { getHandoffInfo, handoffRendered, type HandoffInfo } from '../services/selfupdate';
+import { getHandoffInfo, handoffRendered, paintHiddenHandoff, type HandoffInfo } from '../services/selfupdate';
 import { announceUpdated } from './selfupdate';
 import { releaseShow, takeOverShow } from './updateShow';
 
@@ -13,7 +13,8 @@ import { releaseShow, takeOverShow } from './updateShow';
  * 1. `loadHandoff` (main.ts, before the app mounts): Go says whether this launcher is a successor;
  *    if so the show is taken over on the old launcher's clock and held.
  * 2. `curtainDrawn` (UpdateShow, every frame drawn with the curtain closed): after two more animation
- *    frames and a bounded wait for the caption fonts, Go is told once.
+ *    frames and a bounded wait for the caption fonts, Go is told once. A hidden WKWebView can
+ *    confirm a native paint when animation frames are suspended.
  * 3. The show is released when both have happened: Go says the old launcher is gone and the
  *    held-back services have started (`launcher:handoff_done`), and the shell has its first data
  *    (`setShellReady`, App.svelte). Then the show plays its finish and the result is said.
@@ -88,20 +89,45 @@ export async function loadHandoff(): Promise<HandoffInfo | null> {
 export function curtainDrawn(frame: Frame = (next) => requestAnimationFrame(next)): void {
   if (!successor || reported) return;
   reported = true;
-  // The fallback font can wrap the caption onto a different number of lines.
-  // Check after layout, but never let a slow font block the restart.
-  const deadline = performance.now() + 500;
-  const reveal = () => {
-    if (typeof document !== 'undefined' && document.fonts?.status === 'loading' && performance.now() < deadline) {
-      frame(reveal);
-      return;
-    }
+  const owner = successor;
+  let sent = false;
+  let fallback: ReturnType<typeof setTimeout> | undefined;
+  const report = () => {
+    if (sent || successor !== owner) return;
+    sent = true;
+    clearTimeout(fallback);
     handoffRendered().catch((err: unknown) => {
       // The window is still hidden, so there is no one to tell; Go's own time limit rolls back.
       console.error('report the first frame of the update hand-over', err);
     });
   };
+
+  // The fallback font can wrap the caption onto a different number of lines.
+  // Check after layout, but never let a slow font block the restart.
+  const fontWait = 500;
+  const deadline = performance.now() + fontWait;
+  const reveal = () => {
+    if (sent || successor !== owner) return;
+    if (typeof document !== 'undefined' && document.fonts?.status === 'loading' && performance.now() < deadline) {
+      frame(reveal);
+      return;
+    }
+    report();
+  };
   frame(() => frame(reveal));
+
+  // A locked Mac can suspend both frames. The timeout only requests a draw.
+  // WebKit must actually finish it, or the ordinary frames must resume.
+  if (typeof document !== 'undefined' && !sent) {
+    fallback = setTimeout(async () => {
+      if (sent || successor !== owner || !document.hidden) return;
+      try {
+        if (await paintHiddenHandoff()) report();
+      } catch (err) {
+        console.error('paint the hidden update window', err);
+      }
+    }, fontWait);
+  }
 }
 
 type StoreStart = (signal: AbortSignal) => unknown;

@@ -92,9 +92,8 @@ func disableTransitions(w *application.WebviewWindow) error {
 	return nil
 }
 
-// paintHidden orders the window in at alpha 0 so WKWebView keeps rendering
-// (a window that is not ordered in has no visible surface and WebKit stops
-// requestAnimationFrame).
+// Ordering in at alpha zero lets WebKit render without showing the window.
+// A locked screen can still suspend animation frames (see DrawHidden).
 func paintHidden(w *application.WebviewWindow) error {
 	p, err := nsWindowOf(w)
 	if err != nil {

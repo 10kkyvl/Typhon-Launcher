@@ -777,6 +777,47 @@ func TestBeginHandoffRejectsAnUnsupportedPlatformBeforeAnyChange(t *testing.T) {
 	}
 }
 
+func TestPaintHiddenHandoffNeedsASuccessorAndNeverPublishesReady(t *testing.T) {
+	s := new(Service)
+	w := &application.WebviewWindow{}
+	previous := paintHandoffWindow
+	t.Cleanup(func() { paintHandoffWindow = previous })
+	calls := 0
+	paintHandoffWindow = func(ctx context.Context, window *application.WebviewWindow) bool {
+		calls++
+		if window != w || ctx.Err() != nil {
+			t.Error("paint called without the active window and context")
+		}
+		if s.PaintHiddenHandoff(ctx) {
+			t.Error("a second paint ran while waiting for WebKit")
+		}
+		return true
+	}
+	if s.PaintHiddenHandoff(t.Context()) {
+		t.Fatal("painted during an ordinary launch")
+	}
+	ready, err := HandoffReadyPath(t.TempDir(), "abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetHandoff(HandoffSpec{Nonce: "abc", ReadyPath: ready})
+	if s.PaintHiddenHandoff(t.Context()) {
+		t.Fatal("painted with no window")
+	}
+	s.SetHandoffWindow(w)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if s.PaintHiddenHandoff(ctx) || calls != 0 {
+		t.Fatal("painted a cancelled request")
+	}
+	if !s.PaintHiddenHandoff(t.Context()) || calls != 1 {
+		t.Fatal("did not draw the active successor exactly once")
+	}
+	if exists(t, ready) {
+		t.Error("a paint released the old launcher before reveal")
+	}
+}
+
 func TestHandoffRenderedRevealsOnceThenWritesTheMarker(t *testing.T) {
 	cfg := t.TempDir()
 	ready, err := HandoffReadyPath(cfg, "abc")
@@ -826,6 +867,9 @@ func TestHandoffRenderedMarkerFollowsTheReveal(t *testing.T) {
 		if err := s.HandoffRendered(); err != nil {
 			t.Fatalf("HandoffRendered() #%d = %v", i, err)
 		}
+	}
+	if s.PaintHiddenHandoff(t.Context()) {
+		t.Error("painted again after the window was revealed")
 	}
 	if reveals != 1 {
 		t.Fatalf("Reveal called %d times, want once", reveals)

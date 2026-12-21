@@ -168,7 +168,16 @@
     };
     if (!draw()) return;
     const stop = runFrames(draw);
-    return () => stop?.();
+    // A hidden successor may get no animation frames at all. Draw the closed
+    // curtain on its own deadline, still requiring a paint before revealing it.
+    const closing = current.held ? curtainClosedAt(clock.startedAt, timing, true) - time.last() : -1;
+    const step = closing > 0 ? setTimeout(() => {
+      if (document.hidden) draw();
+    }, Math.ceil(closing)) : undefined;
+    return () => {
+      stop?.();
+      clearTimeout(step);
+    };
   });
 
   // Motion off or no logo: the logo stays whole and the ring fills; nothing is left to play at the end.

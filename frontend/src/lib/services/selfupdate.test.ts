@@ -18,6 +18,7 @@ const bindings = {
   BeginHandoff: vi.fn(),
   HandoffInfo: vi.fn(),
   HandoffRendered: vi.fn(),
+  PaintHiddenHandoff: vi.fn(),
 };
 
 vi.mock('../../../bindings/typhon/internal/selfupdate', () => ({ Service: bindings }));
@@ -231,6 +232,14 @@ describe('the seamless restart calls', () => {
 
     bindings.HandoffInfo.mockResolvedValueOnce({ active: true, phaseStart: 42, version: '1.5.0', background: '#101418', waiting: 'yes' });
     await expect(getHandoffInfo()).resolves.toMatchObject({ active: true, waiting: false });
+  });
+
+  it('requires an explicit successful paint from the hidden window', async () => {
+    const { paintHiddenHandoff } = await import('./selfupdate');
+    bindings.PaintHiddenHandoff.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValueOnce('true');
+    await expect(paintHiddenHandoff()).resolves.toBe(true);
+    await expect(paintHiddenHandoff()).resolves.toBe(false);
+    await expect(paintHiddenHandoff()).resolves.toBe(false);
   });
 
   it('tells Go the successor has drawn its first frame, and reports a failure', async () => {

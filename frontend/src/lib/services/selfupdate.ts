@@ -319,6 +319,15 @@ export async function quitWaitingSuccessor(): Promise<void> {
   }
 }
 
+// The optional native draw may be unavailable. The two real animation frames
+// remain a valid way to finish a hand-over in that case.
+export async function paintHiddenHandoff(): Promise<boolean> {
+  return desktopCall(
+    async () => (await SelfUpdateService.PaintHiddenHandoff()) === true,
+    async () => false,
+  );
+}
+
 export async function handoffRendered(): Promise<void> {
   requireDesktop(unavailable);
   try {

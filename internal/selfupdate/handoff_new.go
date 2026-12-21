@@ -19,10 +19,11 @@ import (
 // this one owns the installation.
 const EventHandoffDone = "launcher:handoff_done"
 
-// Seams for tests: the reveal and the step to an ordinary application.
+// Seams for tests: painting, revealing and becoming an ordinary application.
 var (
-	revealWindow = windowhandoff.Reveal
-	settleWindow = windowhandoff.Settle
+	paintHandoffWindow = windowhandoff.DrawHidden
+	revealWindow       = windowhandoff.Reveal
+	settleWindow       = windowhandoff.Settle
 )
 
 // handoffSettleTimeout bounds the wait for held-back services to start.
@@ -83,8 +84,34 @@ func (s *Service) checkWorkspaceLaunch(spec *HandoffSpec) error {
 	return nil
 }
 
+// PaintHiddenHandoff asks a hidden successor to paint if the webview has
+// stopped delivering animation frames. It cannot reveal the window or tell
+// the old launcher to exit. Only HandoffRendered may do that.
+func (s *Service) PaintHiddenHandoff(ctx context.Context) bool {
+	s.mu.Lock()
+	spec, window := s.handoffSpec, s.handoffWindow
+	if spec == nil || window == nil || s.handoffFinished || s.handoffRevealed || s.handoffPainting || ctx.Err() != nil {
+		s.mu.Unlock()
+		return false
+	}
+	s.handoffPainting = true
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		s.handoffPainting = false
+		s.mu.Unlock()
+	}()
+	if err := s.checkWorkspaceLaunch(spec); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return paintHandoffWindow(ctx, window) && ctx.Err() == nil
+}
+
 // HandoffRendered is called once by the update screen after it has really
-// painted (mounted and two animation frames). It shows the prepared window in
+// painted (two frames or a WebKit draw). It shows the prepared window in
 // the old one's place and only then tells the old process it may close, so a
 // window that failed to appear never costs the user the old launcher.
 func (s *Service) HandoffRendered() error {

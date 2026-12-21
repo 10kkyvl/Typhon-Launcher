@@ -3,7 +3,7 @@ import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
-import { getHandoffInfo, handoffRendered, quitWaitingSuccessor } from '../services/selfupdate';
+import { getHandoffInfo, handoffRendered, paintHiddenHandoff, quitWaitingSuccessor } from '../services/selfupdate';
 import { loadHandoff, setShellReady } from '../stores/handoff';
 import { selfUpdateOutcome, selfUpdateStatus } from '../stores/selfupdate';
 import { endUpdateShow, logoArcsAway, resumeFinishedShow, showFollowsStatus, updateShow } from '../stores/updateShow';
@@ -25,6 +25,7 @@ vi.mock('../services/selfupdate', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/selfupdate')>()),
   getHandoffInfo: vi.fn(),
   handoffRendered: vi.fn(async () => {}),
+  paintHiddenHandoff: vi.fn(async () => false),
   quitWaitingSuccessor: vi.fn(async () => {}),
 }));
 
@@ -58,6 +59,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(START);
   vi.mocked(handoffRendered).mockClear();
+  vi.mocked(paintHiddenHandoff).mockReset();
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     if (this.matches('[data-logo-origin]')) return box(20, 30, 28, 28);
     if (this.matches('.funnel-box')) return box(500, 300, 360, 277);
@@ -326,6 +328,71 @@ describe('telling Go the successor may be shown', () => {
     renderDom(UpdateShowHarness, { logo: false, page: false });
     await tick();
     await reportedAfterTwoFrames();
+  });
+
+  // WKWebView can load a hidden successor and run timers without ever delivering a frame.
+  function suspendFrames() {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((next) => frames.push(next));
+    return async () => {
+      for (const next of frames.splice(0)) next(performance.now());
+      await tick();
+    };
+  }
+
+  it('shows a hidden successor only after the curtain closes and WebKit confirms a paint', async () => {
+    const resume = suspendFrames();
+    const paint = Promise.withResolvers<boolean>();
+    vi.mocked(paintHiddenHandoff).mockReturnValueOnce(paint.promise);
+    await becomeSuccessor(START);
+    renderDom(UpdateShowHarness, { logo: false, page: false });
+    await tick();
+    await advance(CLOSED - 1);
+    expect(paintHiddenHandoff).not.toHaveBeenCalled();
+    await advance(50);
+    expect(shown()?.querySelector<HTMLElement>('.curtain')?.style.opacity).toBe('1');
+    await advance(1500);
+    expect(paintHiddenHandoff).toHaveBeenCalledOnce();
+    expect(handoffRendered).not.toHaveBeenCalled();
+    paint.resolve(true);
+    await tick();
+    expect(handoffRendered).toHaveBeenCalledOnce();
+    await resume();
+    await resume();
+    expect(handoffRendered).toHaveBeenCalledOnce();
+  });
+
+  it('still requires real frames if the hidden view could not paint', async () => {
+    const resume = suspendFrames();
+    vi.mocked(paintHiddenHandoff).mockResolvedValueOnce(false);
+    await becomeSuccessor(START - 10_000);
+    renderDom(UpdateShowHarness, { logo: false, page: false });
+    await tick();
+    await advance(10000);
+    expect(paintHiddenHandoff).toHaveBeenCalledOnce();
+    expect(handoffRendered).not.toHaveBeenCalled();
+    await resume();
+    expect(handoffRendered).not.toHaveBeenCalled();
+    await resume();
+    expect(handoffRendered).toHaveBeenCalledOnce();
+  });
+
+  it('does not double-report when frames resume during a hidden paint', async () => {
+    const resume = suspendFrames();
+    const paint = Promise.withResolvers<boolean>();
+    vi.mocked(paintHiddenHandoff).mockReturnValueOnce(paint.promise);
+    await becomeSuccessor(START - 10_000);
+    renderDom(UpdateShowHarness, { logo: false, page: false });
+    await tick();
+    await advance(1500);
+    expect(paintHiddenHandoff).toHaveBeenCalledOnce();
+    await resume();
+    await resume();
+    expect(handoffRendered).toHaveBeenCalledOnce();
+    paint.resolve(true);
+    await tick();
+    expect(handoffRendered).toHaveBeenCalledOnce();
   });
 
   it('with motion off, tells Go once the still curtain has closed', async () => {

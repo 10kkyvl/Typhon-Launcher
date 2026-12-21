@@ -107,6 +107,7 @@ type Service struct {
 	handoffSpec       *HandoffSpec // set only in a successor launcher
 	handoffFinished   bool
 	handoffOldGone    bool // the old process exited; the held-back cleanup may run
+	handoffPainting   bool // WebKit is drawing the hidden window
 	handoffRevealed   bool // the successor's window is on screen
 	handoffSettled    bool // the successor has become an ordinary application
 	handoffRevealedAt time.Time
