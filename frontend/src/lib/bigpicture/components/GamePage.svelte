@@ -3,6 +3,7 @@
   import { bpAction } from '../button';
   import Artwork from '../../components/Artwork.svelte';
   import StoreLinks from '../../components/StoreLinks.svelte';
+  import Spinner from '../../components/Spinner.svelte';
   import ProgressBar from '../../components/ProgressBar.svelte';
   import LibrarySetup from './LibrarySetup.svelte';
   import { languageLabel } from '../../game/view';
@@ -58,7 +59,7 @@
     </header>
 
     {#if details.loading && !page.catalogGame && !page.localGame}
-      <div class="loading-state" role="status"><span class="spinner"></span><span>{bp('bp.game.loading')}</span></div>
+      <div class="loading-state" role="status"><Spinner size="lg" /><span>{bp('bp.game.loading')}</span></div>
     {:else if details.failed && !page.catalogGame && !page.localGame}
       <section class="bp-empty" role="alert">
         <h1>{bp('bp.game.loadFailed')}</h1>
@@ -85,7 +86,7 @@
               {#if page.running}
                 <button class="large-button danger" data-bp-focus="game:play-toggle" data-bp-default onclick={() => { page.pageError = ''; page.showDialog('stop'); }}><Square size="1.98rem" fill="currentColor" />{bp('bp.game.stop')}</button>
               {:else if page.launchable}
-                <button class="large-button primary" data-bp-focus="game:play-toggle" data-bp-default aria-busy={page.launchBusy || undefined} onclick={() => void page.launch()}>{#if page.launchBusy}<span class="spinner in-button" aria-hidden="true"></span>{$t('bp.starting')}{:else}<Play size="2.09rem" fill="currentColor" />{bp('bp.game.launch')}{/if}</button>
+                <button class="large-button primary" data-bp-focus="game:play-toggle" data-bp-default aria-busy={page.launchBusy || undefined} onclick={() => void page.launch()}>{#if page.launchBusy}<Spinner tone="current" />{$t('bp.starting')}{:else}<Play size="2.09rem" fill="currentColor" />{bp('bp.game.launch')}{/if}</button>
               {/if}
             {:else if page.currentInstall && installActive(page.currentInstall.status)}
               <button class="large-button primary" data-bp-focus="game:hero:continue-install" data-bp-default onclick={ondownloads}><Download size="2.09rem" />{bp('bp.game.installContinue')}</button>
@@ -221,7 +222,7 @@
           {#if details.releasesFailed}
             <div class="notice error" role="alert"><span>{bp('bp.game.releaseFailed')}</span><button class="large-button secondary" data-bp-focus="game:retry-releases" onclick={() => void details.retryReleases()}><RotateCw size="1.87rem" />{bp('bp.game.releaseRetry')}</button></div>
           {:else if details.releasesLoading && !details.releaseGroups.length}
-            <div class="loading-state compact" role="status"><span class="spinner"></span><span>{bp('bp.game.releaseLoading')}</span></div>
+            <div class="loading-state compact" role="status"><Spinner size="lg" /><span>{bp('bp.game.releaseLoading')}</span></div>
           {:else if !page.availableReleases.length}
             <div class="bp-empty small"><h2>{bp('bp.game.releaseEmpty')}</h2></div>
           {:else}
@@ -252,12 +253,12 @@
         {#if page.dialog === 'download'}
           <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.downloads')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.downloadTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.downloadClose')} data-bp-focus="game:dialog:download-close" onclick={() => void page.closeDialog()}><X size="2.2rem" /></button></header>
           {#if prompt.downloadStep === 'preparing'}
-            <div class="loading-state compact" role="status"><span class="spinner"></span><span>{bp('bp.game.prepareRelease')}</span></div>
+            <div class="loading-state compact" role="status"><Spinner size="lg" /><span>{bp('bp.game.prepareRelease')}</span></div>
           {:else if prompt.downloadStep === 'prepare-error'}
             <div class="dialog-error" role="alert">{prompt.dialogError}</div>
             <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:retry-prepare" data-bp-default onclick={() => void prompt.retry()}><RotateCw size="1.98rem" />{bp('bp.game.releaseRetry')}</button><button class="large-button secondary" data-bp-focus="game:dialog:close" onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button></div>
           {:else if prompt.downloadStep === 'fetching'}
-            <div class="loading-state compact" role="status"><span class="spinner"></span><span>{bp('bp.game.downloadFetching')}</span></div>
+            <div class="loading-state compact" role="status"><Spinner size="lg" /><span>{bp('bp.game.downloadFetching')}</span></div>
           {:else if prompt.downloadStep === 'fetch-error'}
             <div class="dialog-error" role="alert">{prompt.dialogError}</div>
             <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:retry-metadata" data-bp-default onclick={() => void prompt.retry()}><RotateCw size="1.98rem" />{bp('bp.game.releaseRetry')}</button><button class="large-button secondary" data-bp-focus="game:dialog:close" onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button></div>
@@ -438,10 +439,6 @@
   .bp-empty.small { min-height: 15.4rem; }
   .loading-state { display: flex; min-height: 30.8rem; flex-direction: column; align-items: center; justify-content: center; gap: 1.65rem; color: var(--text-2); font-size: 1.76rem; }
   .loading-state.compact { min-height: 15.4rem; flex-direction: row; justify-content: flex-start; }
-  .spinner { width: 3.3rem; height: 3.3rem; flex: 0 0 auto; border: 3px solid color-mix(in srgb, var(--accent) 22%, transparent); border-top-color: var(--accent-bright); border-radius: 50%; animation: spin 850ms linear infinite; }
-  /* The same ring in the colour of the button it turns in: a busy Launch keeps its full colour. */
-  .spinner.in-button { width: 2.09rem; height: 2.09rem; border-color: color-mix(in srgb, currentColor 28%, transparent); border-top-color: currentColor; }
-  @keyframes spin { to { transform: rotate(360deg); } }
   .dialog-backdrop { position: fixed; z-index: var(--z-bp-dialog); inset: 0; display: grid; place-items: center; padding: 2.2rem; background: rgba(0,0,0,.76); }
   .bp-dialog { display: flex; width: min(96.8rem, 100%); max-height: min(90vh, 110rem); flex-direction: column; gap: 1.65rem; overflow: auto; padding: 2.64rem; border: 1px solid var(--border); border-radius: 1.98rem; background: var(--surface-2); box-shadow: 0 3.3rem 8.8rem rgba(0,0,0,.5); }
   .dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 2.2rem; }

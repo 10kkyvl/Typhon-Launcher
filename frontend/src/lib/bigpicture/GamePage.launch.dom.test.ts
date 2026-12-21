@@ -139,7 +139,7 @@ describe('Big Picture game page: a launch that waits on a question', () => {
     // Busy is not unavailable: it says it starts the game, and the navigator still counts it.
     expect(play.hasAttribute('aria-disabled')).toBe(false);
     expect(play.textContent?.trim()).toBe(msg('bp.starting'));
-    expect(play.querySelector('.spinner')).not.toBeNull();
+    expect(play.querySelector('.spinner.current[aria-hidden="true"] .ring')).not.toBeNull();
     expect(document.activeElement).toBe(play);
 
     launch.resolve(false);
