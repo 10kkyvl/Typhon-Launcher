@@ -31,6 +31,8 @@
   let focusTick = $state(0);
   let hideFailed = $state(false);
   let browser = $state(false);
+  let browserPane = $state<ReturnType<typeof OverlayBrowser>>();
+  let globe: HTMLButtonElement | undefined;
   let statusHotkey = $state('');
   let unlockToast = $state('');
   let unlockTimer: ReturnType<typeof setTimeout> | undefined;
@@ -51,6 +53,18 @@
       console.error('hide overlay', err);
       hideFailed = true;
     }
+  }
+
+  function toggleBrowser(event: MouseEvent) {
+    globe = event.currentTarget as HTMLButtonElement;
+    if (browser) void browserPane?.close();
+    else browser = true;
+  }
+
+  function browserClosed() {
+    browser = false;
+    // A slow close must not take focus back from the chat.
+    if (!panel?.contains(document.activeElement)) globe?.focus();
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -108,7 +122,7 @@
 <div class="overlay" style={pinnedSizesStyle} data-controls="1x" bind:this={root}>
   <button class="backdrop" type="button" tabindex="-1" aria-label={msg('common.close')} onclick={hide}></button>
   {#if browser}
-    <OverlayBrowser {shown} onclose={() => (browser = false)} />
+    <OverlayBrowser bind:this={browserPane} {shown} onclose={browserClosed} />
   {/if}
   <aside class="panel" bind:this={panel} tabindex="-1" aria-label={msg('overlay.panelLabel')}>
     <header class="head">
@@ -117,7 +131,7 @@
         <span>{msg('overlay.hint', { key: hotkey })}</span>
       </div>
       <div class="actions">
-        <IconButton tooltip={false} label={msg('overlay.browserOpen')} lit={browser} aria-expanded={browser} onclick={() => (browser = true)}>
+        <IconButton tooltip={false} label={msg('overlay.browserOpen')} lit={browser} aria-expanded={browser} onclick={toggleBrowser}>
           <Globe size="1.98rem" strokeWidth={1.8} />
         </IconButton>
         <IconButton tooltip={false} label={msg('common.close')} onclick={hide}><X size="1.98rem" strokeWidth={1.8} /></IconButton>
