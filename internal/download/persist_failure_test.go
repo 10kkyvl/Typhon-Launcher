@@ -107,6 +107,9 @@ func TestForceStartRollsBackOnPersistFailure(t *testing.T) {
 	if d.Status != StatusQueued {
 		t.Fatalf("status = %s, want %s (rolled back)", d.Status, StatusQueued)
 	}
+	if eng.downloading || eng.uploading || len(eng.priorities) != 0 {
+		t.Fatal("ForceStart activated the engine before the queue was saved")
+	}
 	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
 	}

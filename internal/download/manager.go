@@ -688,26 +688,21 @@ func (m *Manager) ForceStart(id string) error {
 	if d.Status != StatusQueued && d.Status != StatusPaused && d.Status != StatusFailed {
 		return errUnavailable
 	}
-	if m.engines[id] == nil {
+	eng := m.engines[id]
+	if eng == nil {
 		if m.offlineLocked() {
 			return m.queueWhileDownLocked(d, "запустить загрузку", true)
 		}
 		return m.reattachLocked(d, true)
 	}
-	// startLocked can already emit an optimistic update and gate the
-	// engine. On failure the helper restores the record and corrects
-	// the UI, just as for the other transitions.
-	var started bool
+	// A failed save must leave the engine idle as well as restoring the
+	// queue. Otherwise a paused item can silently start transferring.
 	if err := m.mutateAndPersistLocked(d, "запустить загрузку", func() {
-		d.Status = StatusQueued
-		d.Error = ""
-		started = m.startLocked(d)
+		prepareDownload(d)
 	}); err != nil {
 		return err
 	}
-	if !started {
-		emit(EventUpdated, snapshot(d))
-	}
+	m.activateLocked(d, eng)
 	return nil
 }
 
@@ -970,18 +965,26 @@ func (m *Manager) startLocked(d *Download) bool {
 	if eng == nil {
 		return false
 	}
-	eng.setPriorities(selectionOf(d))
-	m.allowDownloadLocked(d, eng)
-	m.applyUploadLocked(d, eng, m.config().UploadWhileDownloading)
+	prepareDownload(d)
+	m.activateLocked(d, eng)
+	return true
+}
+
+func prepareDownload(d *Download) {
 	d.Status = StatusDownloading
 	d.Error = ""
 	d.ETASeconds = -1
 	d.Stalled = false
 	d.StalledSince = nil
+}
+
+func (m *Manager) activateLocked(d *Download, eng engineTorrent) {
+	eng.setPriorities(selectionOf(d))
+	m.allowDownloadLocked(d, eng)
+	m.applyUploadLocked(d, eng, m.config().UploadWhileDownloading)
 	m.rates[d.ID] = newRateState()
 	slog.Info("download started", "download_id", d.ID, "name", d.Name)
 	emit(EventUpdated, snapshot(d))
-	return true
 }
 
 func applyUpload(eng engineTorrent, allow bool) {
