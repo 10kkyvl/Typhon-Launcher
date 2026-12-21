@@ -27,6 +27,7 @@ let app: HTMLDivElement;
 
 beforeAll(() => {
   const finished = () => ({
+    finished: Promise.resolve(),
     cancel: () => {},
     set onfinish(done: () => void) {
       done();
