@@ -86,7 +86,7 @@ func saveReplaced(ctx context.Context, configDir string, items []restoreItem, fr
 		if err := os.MkdirAll(filepath.Dir(dst), cacheDirMode); err != nil {
 			return err
 		}
-		if err := storage.WriteAtomic(dst, it.old); err != nil {
+		if err := storage.WriteAtomicInExistingDir(dst, it.old); err != nil {
 			return fmt.Errorf("keep %s: %w", it.rel, err)
 		}
 		sum := sha256.Sum256(it.old)
@@ -130,7 +130,7 @@ func undoReplaced(configDir string) error {
 			errs = append(errs, fmt.Errorf("%w: kept copy of %s", ErrPreviousStateHash, f.Path))
 			continue
 		}
-		if err := storage.WriteAtomic(filepath.Join(configDir, native), data); err != nil {
+		if err := storage.WriteAtomicInExistingDir(filepath.Join(configDir, native), data); err != nil {
 			errs = append(errs, fmt.Errorf("put back %s: %w", f.Path, err))
 		}
 	}

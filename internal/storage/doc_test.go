@@ -70,6 +70,17 @@ func TestLoadRejectsCorruptFile(t *testing.T) {
 	}
 }
 
+func TestWriteAtomicInExistingDirKeepsMissingDirectoryAbsent(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "missing")
+	err := WriteAtomicInExistingDir(filepath.Join(dir, "items.json"), []byte("bytes"))
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("write: %v", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("destination recreated: %v", err)
+	}
+}
+
 func TestWriteAtomicLeavesNoTempOnFailure(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sub", "items.json")

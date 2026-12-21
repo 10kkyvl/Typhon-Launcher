@@ -88,7 +88,7 @@ func (s *Service) reveal() error {
 	if err := os.MkdirAll(filepath.Dir(spec.ReadyPath), cacheDirMode); err != nil {
 		return fmt.Errorf("selfupdate: create the hand-off marker dir: %w", err)
 	}
-	if err := storage.WriteAtomic(spec.ReadyPath, []byte(spec.Nonce)); err != nil {
+	if err := storage.WriteAtomicInExistingDir(spec.ReadyPath, []byte(spec.Nonce)); err != nil {
 		return fmt.Errorf("selfupdate: tell the old launcher the window is up: %w", err)
 	}
 	s.mu.Lock()

@@ -1,10 +1,22 @@
 package wine
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestMarkerCannotRecreateDeletedBottle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing")
+	if err := writeMarker(path, Bottle{Key: "gone"}); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("marker in missing bottle: %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing bottle recreated: %v", err)
+	}
+}
 
 func TestMarkerRoundTrip(t *testing.T) {
 	path := fakeBottle(t)

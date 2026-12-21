@@ -319,6 +319,12 @@ func EnvelopeVersion(raw []byte) (version int, ok bool, err error) {
 }
 
 func WriteAtomic(path string, data []byte) error {
+	return WriteAtomicInExistingDir(path, data)
+}
+
+// WriteAtomicInExistingDir never creates the parent. Use it when the
+// caller selected a destination or already prepared a private directory.
+func WriteAtomicInExistingDir(path string, data []byte) error {
 	mode := fs.FileMode(0o600)
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()

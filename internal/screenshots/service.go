@@ -383,7 +383,7 @@ func saveImage(root, gameID string, img *image.RGBA, at time.Time) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if err := storage.WriteAtomic(path, buf.Bytes()); err != nil {
+	if err := storage.WriteAtomicInExistingDir(path, buf.Bytes()); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrWrite, err)
 	}
 	return path, nil

@@ -224,7 +224,7 @@ func (s *Service) capture(ctx context.Context, gameID, src string, kind Kind, op
 	if err != nil {
 		return fail(err)
 	}
-	if err := storage.WriteAtomic(filepath.Join(partial, snapshotFile), data); err != nil {
+	if err := storage.WriteAtomicInExistingDir(filepath.Join(partial, snapshotFile), data); err != nil {
 		return fail(err)
 	}
 	final := filepath.Join(gameDir, id)

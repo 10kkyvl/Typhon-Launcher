@@ -541,7 +541,7 @@ func (s *Service) Export(id, path string) error {
 	if err != nil {
 		return fmt.Errorf("сформировать файл темы: %w", err)
 	}
-	if err := storage.WriteAtomic(dst, data); err != nil {
+	if err := storage.WriteAtomicInExistingDir(dst, data); err != nil {
 		return fmt.Errorf("записать файл темы %s: %w", dst, err)
 	}
 	return nil

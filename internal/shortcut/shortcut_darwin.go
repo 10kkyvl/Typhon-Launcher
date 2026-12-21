@@ -69,15 +69,15 @@ func Create(path string, link Link) error {
 	// несуществующий ресурс. Finder в этом случае просто покажет бандлу
 	// стандартную иконку приложения.
 	plistPath := filepath.Join(path, "Contents", "Info.plist")
-	if err := storage.WriteAtomic(plistPath, []byte(bundleInfoPlist(name))); err != nil {
+	if err := storage.WriteAtomicInExistingDir(plistPath, []byte(bundleInfoPlist(name))); err != nil {
 		return fmt.Errorf("shortcut: запись Info.plist: %w", err)
 	}
 
 	execPath := filepath.Join(macOSDir, name)
-	if err := storage.WriteAtomic(execPath, []byte(bundleLauncherScript(link))); err != nil {
+	if err := storage.WriteAtomicInExistingDir(execPath, []byte(bundleLauncherScript(link))); err != nil {
 		return fmt.Errorf("shortcut: запись исполняемого файла бандла: %w", err)
 	}
-	// storage.WriteAtomic сохраняет режим существующего файла или ставит
+	// storage.WriteAtomicInExistingDir сохраняет режим существующего файла или ставит
 	// 0600 для нового: ни то, ни другое не даёт бита запуска, который нужен
 	// исполняемому файлу бандла.
 	//nolint:gosec // G302: это исполняемый файл бандла .app, ему нужен бит запуска; 0600 (как хочет gosec) сделал бы бандл незапускаемым

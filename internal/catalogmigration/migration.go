@@ -293,7 +293,7 @@ func Apply(dir string, report Report) error {
 	}
 	saved := filepath.Join(backup, "catalog-redirects.json")
 	if existing, readErr := os.ReadFile(saved); errors.Is(readErr, fs.ErrNotExist) {
-		if err = storage.WriteAtomic(saved, before); err != nil {
+		if err = storage.WriteAtomicInExistingDir(saved, before); err != nil {
 			return err
 		}
 	} else if readErr != nil {

@@ -45,7 +45,7 @@ func writeMarker(bottlePath string, b Bottle) error {
 	if err != nil {
 		return fmt.Errorf("метка бутыля: %w", err)
 	}
-	return storage.WriteAtomic(filepath.Join(bottlePath, markerName), append(data, '\n'))
+	return storage.WriteAtomicInExistingDir(filepath.Join(bottlePath, markerName), append(data, '\n'))
 }
 
 // readMarker не отличает отсутствие метки от битой: и то и другое значит

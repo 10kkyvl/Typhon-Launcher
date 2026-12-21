@@ -233,7 +233,7 @@ func (s *Service) save(entries map[string]entry) error {
 	if err != nil {
 		return fmt.Errorf("encode wrappers state: %w", err)
 	}
-	return storage.WriteAtomic(filepath.Join(s.root, "state.json"), raw)
+	return storage.WriteAtomicInExistingDir(filepath.Join(s.root, "state.json"), raw)
 }
 
 func (s *Service) get(gameID string) (entry, bool) {
@@ -669,7 +669,7 @@ func (s *Service) place(ctx context.Context, gameID, dir string, e entry, pls []
 		if err := os.MkdirAll(bdir, 0o700); err != nil {
 			return fmt.Errorf("create %s: %w", bdir, err)
 		}
-		if err := storage.WriteAtomic(filepath.Join(bdir, f.Name), data); err != nil {
+		if err := storage.WriteAtomicInExistingDir(filepath.Join(bdir, f.Name), data); err != nil {
 			return err
 		}
 		if got, err := hashFile(filepath.Join(bdir, f.Name)); err != nil || got != f.OrigSHA {

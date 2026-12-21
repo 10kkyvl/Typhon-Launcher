@@ -41,7 +41,7 @@ func (s *Service) writeJournal(gameID string, j journal) error {
 	if err != nil {
 		return err
 	}
-	return storage.WriteAtomic(s.journalPath(gameID), data)
+	return storage.WriteAtomicInExistingDir(s.journalPath(gameID), data)
 }
 
 // checkIntegrity re-hashes the snapshot files against what snapshot.json

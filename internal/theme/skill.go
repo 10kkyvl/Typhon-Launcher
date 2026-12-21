@@ -72,7 +72,7 @@ func stageSkill(stage string) ([]string, error) {
 		if err != nil {
 			return fmt.Errorf("прочитать %s из встроенного скилла: %w", p, err)
 		}
-		if err := storage.WriteAtomic(dst, data); err != nil {
+		if err := storage.WriteAtomicInExistingDir(dst, data); err != nil {
 			return err
 		}
 		files = append(files, filepath.FromSlash(rel))

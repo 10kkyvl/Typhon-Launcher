@@ -32,7 +32,7 @@ const (
 
 // writeStateFile is a seam for tests: the write that puts a saved state file
 // over the live one.
-var writeStateFile = storage.WriteAtomic
+var writeStateFile = storage.WriteAtomicInExistingDir
 
 // stateFile is one state file as it stood before the update: Version is the
 // storage envelope version the launcher that wrote it understood.
@@ -242,7 +242,7 @@ func backupState(ctx context.Context, configDir, stateDir string) ([]stateFile, 
 		if err := os.MkdirAll(filepath.Dir(dst), cacheDirMode); err != nil {
 			return err
 		}
-		if err := storage.WriteAtomic(dst, raw); err != nil {
+		if err := storage.WriteAtomicInExistingDir(dst, raw); err != nil {
 			return fmt.Errorf("save %s: %w", rel, err)
 		}
 		sum := sha256.Sum256(raw)

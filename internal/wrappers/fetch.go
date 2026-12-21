@@ -352,7 +352,7 @@ func (s *Service) ensure(ctx context.Context, gameID string, r release) (string,
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			return "", fmt.Errorf("create %s: %w", filepath.Dir(p), err)
 		}
-		if err := storage.WriteAtomic(p, data); err != nil {
+		if err := storage.WriteAtomicInExistingDir(p, data); err != nil {
 			return "", err
 		}
 		m.Files[to] = hashBytes(data)
@@ -364,7 +364,7 @@ func (s *Service) ensure(ctx context.Context, gameID string, r release) (string,
 	if err != nil {
 		return "", fmt.Errorf("encode manifest: %w", err)
 	}
-	if err := storage.WriteAtomic(filepath.Join(part, manifestName), raw); err != nil {
+	if err := storage.WriteAtomicInExistingDir(filepath.Join(part, manifestName), raw); err != nil {
 		return "", err
 	}
 	if err := os.RemoveAll(dir); err != nil {

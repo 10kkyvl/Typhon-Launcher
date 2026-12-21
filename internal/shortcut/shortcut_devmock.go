@@ -50,7 +50,7 @@ func Create(path string, link Link) error {
 	if err != nil {
 		return fmt.Errorf("shortcut: сериализация %s: %w", path, err)
 	}
-	if err := storage.WriteAtomic(path, encoded); err != nil {
+	if err := storage.WriteAtomicInExistingDir(path, encoded); err != nil {
 		return fmt.Errorf("shortcut: запись %s: %w", path, err)
 	}
 	return nil

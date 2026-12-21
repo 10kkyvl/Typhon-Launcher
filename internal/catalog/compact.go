@@ -122,7 +122,7 @@ func (s *Service) backupGamesLocked() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read catalog for backup: %w", err)
 	}
-	if err := storage.WriteAtomic(path, raw); err != nil {
+	if err := storage.WriteAtomicInExistingDir(path, raw); err != nil {
 		return "", fmt.Errorf("write catalog backup: %w", err)
 	}
 	return path, nil
