@@ -1,4 +1,5 @@
 export const saves = {
+  'saves.backupActionFailed': 'Не удалось выполнить действие с резервной копией',
   'saves.title': 'Сохранения — {title}',
   'saves.folderLabel': 'Папка сохранений',
   'saves.folderLoading': 'Ищем папку сохранений…',

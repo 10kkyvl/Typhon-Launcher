@@ -61,6 +61,22 @@ describe('backend error codes', () => {
     expect(codes.size).toBeGreaterThan(300);
   });
 
+  it('only uses codes Go defines as direct translation keys in error tables', () => {
+    // Keys like errSources.invalidTitle are UI copy. Lowercase dotted keys in
+    // these tables are looked up directly with the code from the backend.
+    const tables = import.meta.glob<Record<string, object>>('./catalog/{ru,en}/err*.ts', { eager: true });
+    const codeKey = new RegExp('^' + CODE + '$');
+    const direct = Object.entries(tables).flatMap(([file, module]) =>
+      Object.values(module).flatMap((messages) =>
+        Object.keys(messages).filter((key) => codeKey.test(key)).map((key) => ({ file, key })),
+      ),
+    );
+    for (const language of ['ru', 'en']) {
+      expect(direct.some(({ file, key }) => file.startsWith('./catalog/' + language + '/') && key === 'playlog.bad_period')).toBe(true);
+    }
+    expect(direct.filter(({ key }) => !codes.has(key))).toEqual([]);
+  });
+
   it('has a place in the frontend for every one of them', () => {
     const literals = frontendLiterals();
     const orphaned = [...codes]

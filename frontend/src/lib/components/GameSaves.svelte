@@ -286,7 +286,7 @@
     }
   }
 
-  const backupFailure = () => msg('savebackup.fallback');
+  const backupFailure = () => msg('saves.backupActionFailed');
   const folderNotSet = () => msg('saves.folderNotSet');
 
   function create() {

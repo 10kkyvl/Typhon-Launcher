@@ -16,7 +16,7 @@ export function saveBackupCodeText(code: string, fallback: string): string {
   return known && hasMessage(code) ? msg(code) : fallback;
 }
 
-export function saveBackupErrorText(err: unknown, fallback: string = msg('savebackup.fallback')): string {
+export function saveBackupErrorText(err: unknown, fallback: string = msg('saves.backupActionFailed')): string {
   return saveBackupCodeText(errorCode(err), fallback);
 }
 
@@ -47,7 +47,7 @@ export function backupNotice(event: BackupEvent, title: string): BackupNotice | 
   if (event.kind === 'manual') return null;
   // The launch itself reports this hold. The game did not start.
   if (event.kind === 'launch' && event.code === 'savebackup.recovery_pending') return null;
-  const reason = () => saveBackupCodeText(event.code, msg('savebackup.fallback'));
+  const reason = () => saveBackupCodeText(event.code, msg('saves.backupActionFailed'));
   if (event.status === 'failed') {
     const key = event.kind === 'launch' ? 'saves.launchFailed' : 'saves.autoFailed';
     return { text: msg(key, { title, reason: reason() }), kind: 'danger' };

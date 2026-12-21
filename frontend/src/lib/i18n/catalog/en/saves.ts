@@ -2,6 +2,7 @@ import type { Message } from '../../types';
 import type { SavesKey } from '../ru/saves';
 
 export const saves: Record<SavesKey, Message> = {
+  'saves.backupActionFailed': 'Could not complete the backup action',
   'saves.title': 'Saves — {title}',
   'saves.folderLabel': 'Save folder',
   'saves.folderLoading': 'Looking for the save folder…',
