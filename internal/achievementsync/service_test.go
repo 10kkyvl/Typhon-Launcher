@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -88,13 +89,14 @@ func (s *server) count() int {
 }
 
 type rig struct {
-	svc     *Service
-	srv     *server
-	dir     string
-	consent bool
-	token   string
-	account string
-	now     time.Time
+	rejected atomic.Bool
+	svc      *Service
+	srv      *server
+	dir      string
+	consent  bool
+	token    string
+	account  string
+	now      time.Time
 }
 
 func newRig(t *testing.T) *rig {
@@ -105,7 +107,14 @@ func newRig(t *testing.T) *rig {
 	svc, err := New(Config{
 		ConfigDir: r.dir,
 		BaseURL:   ts.URL,
-		Session:   account.SessionAccess{Token: func() (string, error) { return r.token, nil }},
+		Session: account.SessionAccess{
+			Token: func() (string, error) { return r.token, nil },
+			Rejected: func(token string) {
+				if token == "tok" {
+					r.rejected.Store(true)
+				}
+			},
+		},
 		AccountID: func(string) (string, error) { return r.account, nil },
 		Consent:   func() bool { return r.consent },
 		Games: fakeGames{games: map[string]library.Game{
@@ -279,6 +288,9 @@ func TestClientClassifiesFailures(t *testing.T) {
 	err = r.svc.client.report(context.Background(), "tok", request{})
 	if !errors.Is(err, account.ErrUnauthorized) || !errors.As(err, &retry) || !retry.Stop {
 		t.Fatalf("401 = %#v", err)
+	}
+	if !r.rejected.Load() {
+		t.Fatal("401 did not identify the rejected session")
 	}
 	if err := r.svc.client.report(context.Background(), "", request{}); !errors.Is(err, ErrNotSignedIn) {
 		t.Fatalf("signed out = %v", err)

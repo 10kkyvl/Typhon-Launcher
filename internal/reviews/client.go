@@ -67,6 +67,7 @@ type reportBody struct {
 }
 
 type client struct {
+	rejected   account.SessionRejector
 	baseURL    string
 	token      func() (string, error)
 	httpClient *http.Client
@@ -176,7 +177,7 @@ func (c *client) do(ctx context.Context, method, path string, reqBody, out any, 
 	if err != nil {
 		return fmt.Errorf("build reviews request: %w", err)
 	}
-	reply := account.JSONResponse{Limit: maxResponseBytes, DecodeError: decodeError, Out: out}
+	reply := account.JSONResponse{Rejected: c.rejected, Limit: maxResponseBytes, DecodeError: decodeError, Out: out}
 	err = reply.Do(c.httpClient, req)
 	if transport, ok := errors.AsType[*account.TransportError](err); ok {
 		return &NetworkError{cause: transport.Unwrap()}

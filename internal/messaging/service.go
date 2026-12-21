@@ -38,6 +38,7 @@ type session struct {
 }
 
 type Service struct {
+	rejected    account.SessionRejector
 	mu          sync.Mutex
 	ctx         context.Context
 	run         *session
@@ -91,7 +92,7 @@ func NewService(base string, access account.SessionAccess, enabled func() bool) 
 		ExpectContinueTimeout: time.Second,
 		ResponseHeaderTimeout: 20 * time.Second,
 	}
-	s := &Service{base: base, token: access.Token, enabled: enabled, http: &http.Client{Transport: transport, CheckRedirect: account.CheckRedirect}}
+	s := &Service{base: base, token: access.Token, rejected: access.Rejected, enabled: enabled, http: &http.Client{Transport: transport, CheckRedirect: account.CheckRedirect}}
 	s.pickFiles = chooseImageFiles
 	s.emit = func(event Event) {
 		platform.Emit(EventName, event)

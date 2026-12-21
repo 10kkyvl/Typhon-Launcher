@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"typhon/internal/account"
@@ -286,6 +287,7 @@ func echoPut(status int) func(w http.ResponseWriter, req putRequest) {
 }
 
 type harness struct {
+	rejected atomic.Bool
 	t        *testing.T
 	dir      string
 	server   *mockSyncServer
@@ -311,7 +313,14 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.settings.value.AccountSync = true
 
-	svc, err := NewService(dir, server.URL, account.SessionAccess{Token: testToken}, h.settings, h.library, h.catalog, h.metadata)
+	svc, err := NewService(dir, server.URL, account.SessionAccess{
+		Token: testToken,
+		Rejected: func(token string) {
+			if token == "tok" {
+				h.rejected.Store(true)
+			}
+		},
+	}, h.settings, h.library, h.catalog, h.metadata)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}

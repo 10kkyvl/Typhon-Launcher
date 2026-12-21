@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -719,5 +720,33 @@ func TestGetCarriesDetailsPending(t *testing.T) {
 		if meta.DetailsPending != want {
 			t.Fatalf("%s: DetailsPending = %v, want %v", body, meta.DetailsPending, want)
 		}
+	}
+}
+
+func TestUnauthorizedReportsOnlyTheSessionUsedForMetadata(t *testing.T) {
+	var switched atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		switched.Store(true)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	var rejected []string
+	c, err := New(srv.URL, account.SessionAccess{
+		Token: func() (string, error) {
+			if switched.Load() {
+				return "new", nil
+			}
+			return "sent", nil
+		},
+		Rejected: func(token string) { rejected = append(rejected, token) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Get(t.Context(), "1"); !errors.Is(err, account.ErrUnauthorized) {
+		t.Fatalf("get = %v", err)
+	}
+	if !slices.Equal(rejected, []string{"sent"}) {
+		t.Fatal("401 did not identify the original session")
 	}
 }

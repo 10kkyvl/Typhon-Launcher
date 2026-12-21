@@ -65,9 +65,10 @@ func (e *httpStatusError) Unwrap() error { return e.err }
 type TokenFunc func() (string, error)
 
 type Client struct {
-	baseURL string
-	token   TokenFunc
-	http    *http.Client
+	rejected account.SessionRejector
+	baseURL  string
+	token    TokenFunc
+	http     *http.Client
 
 	rulesVersion atomic.Int64
 }
@@ -81,8 +82,9 @@ func New(baseURL string, access account.SessionAccess) (*Client, error) {
 		return nil, errors.New("не задан источник токена сессии")
 	}
 	return &Client{
-		baseURL: base,
-		token:   access.Token,
+		baseURL:  base,
+		token:    access.Token,
+		rejected: access.Rejected,
 		http: &http.Client{
 			Timeout: requestTimeout,
 			Transport: &http.Transport{
@@ -441,7 +443,7 @@ func (c *Client) send(ctx context.Context, method, path string, body []byte, out
 	req.Header.Set("X-Typhon-Steam-Metadata", "1")
 	req.Header.Set("X-Typhon-Metadata-Language", metadata.Language(ctx))
 	req.Header.Set("Accept", "application/json")
-	reply := account.JSONResponse{Limit: maxBodyBytes, Out: out, RequireBody: true, DecodeError: statusError}
+	reply := account.JSONResponse{Rejected: c.rejected, Limit: maxBodyBytes, Out: out, RequireBody: true, DecodeError: statusError}
 	err = reply.Do(c.http, req)
 	if transport, ok := errors.AsType[*account.TransportError](err); ok {
 		return fmt.Errorf("%w: %w", ErrUpstream, transport.Unwrap())

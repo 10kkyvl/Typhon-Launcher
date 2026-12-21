@@ -604,3 +604,26 @@ func TestModel_ReviewJSONTags(t *testing.T) {
 		}
 	}
 }
+
+func TestListOnlyRejectsAnAuthenticatedSession(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	for _, tok := range []string{"", "signed-in"} {
+		var rejected []string
+		s, err := NewService(srv.URL, account.SessionAccess{
+			Token:    staticToken(tok),
+			Rejected: func(token string) { rejected = append(rejected, token) },
+		}, testResolver(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.client.list(t.Context(), "1942", "", "", ""); !errors.Is(err, account.ErrUnauthorized) {
+			t.Fatalf("list = %v", err)
+		}
+		if tok == "" && len(rejected) != 0 || tok != "" && (len(rejected) != 1 || rejected[0] != tok) {
+			t.Fatalf("wrong session notified for list, guest = %t", tok == "")
+		}
+	}
+}

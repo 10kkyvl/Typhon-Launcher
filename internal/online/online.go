@@ -130,6 +130,7 @@ func NewService(baseURL string, access account.SessionAccess, resolveIGDBID func
 	if err != nil {
 		return nil, err
 	}
+	cl.rejected = access.Rejected
 	return &Service{
 		client:        cl,
 		resolveIGDBID: resolveIGDBID,

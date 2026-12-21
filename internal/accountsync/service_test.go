@@ -452,6 +452,9 @@ func TestSyncAuthAndNetworkErrorsAreDistinctAndSafe(t *testing.T) {
 			t.Fatalf("expected ErrUnauthorized, got %v", err)
 		}
 		after := h.readState()
+		if !h.rejected.Load() {
+			t.Fatal("401 did not identify the rejected session")
+		}
 		if !stateEqual(before, after) {
 			t.Fatalf("state changed after a failed sync: before=%+v after=%+v", before, after)
 		}

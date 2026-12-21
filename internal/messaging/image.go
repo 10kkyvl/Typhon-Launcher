@@ -226,6 +226,7 @@ func (s *Service) upload(caller context.Context, r *session, data []byte) (Attac
 		return Attachment{}, fmt.Errorf("messaging upload: %w", err)
 	}
 	defer closeResponseBody(resp.Body)
+	s.rejected.Observe(resp)
 	if !s.valid(r) {
 		return Attachment{}, errSignedOut
 	}

@@ -84,6 +84,7 @@ func New(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	cl.rejected = cfg.Session.Rejected
 	now := cfg.Clock
 	if now == nil {
 		now = time.Now

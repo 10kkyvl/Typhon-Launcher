@@ -30,6 +30,7 @@ type request struct {
 }
 
 type harness struct {
+	rejected atomic.Bool
 	t        *testing.T
 	svc      *Service
 	settings *settings.Service
@@ -98,7 +99,14 @@ func newSyncedHarness(t *testing.T, token func() (string, error), status int, re
 	if resolve == nil {
 		resolve = func(string) string { return "" }
 	}
-	svc, err := NewService(srv.URL, account.SessionAccess{Token: token}, resolve, set)
+	svc, err := NewService(srv.URL, account.SessionAccess{
+		Token: token,
+		Rejected: func(token string) {
+			if token == "tok" {
+				h.rejected.Store(true)
+			}
+		},
+	}, resolve, set)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -425,6 +433,9 @@ func TestUnauthorizedIsLoggedOnceAndRetried(t *testing.T) {
 	h.start()
 	for range 3 {
 		h.awaitSend()
+		if !h.rejected.Load() {
+			t.Fatal("401 did not identify the rejected session")
+		}
 		if req := h.nextRequest(); req.method != http.MethodPut {
 			t.Fatalf("got %s, want PUT", req.method)
 		}

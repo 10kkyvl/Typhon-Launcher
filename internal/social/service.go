@@ -152,6 +152,7 @@ func NewService(baseURL string, access account.SessionAccess, settingsPort Setti
 	if err != nil {
 		return nil, err
 	}
+	cl.rejected = access.Rejected
 	return &Service{
 		client:        cl,
 		settings:      settingsPort,

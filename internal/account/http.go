@@ -71,6 +71,7 @@ type JSONResponse struct {
 	Out         any
 	RequireBody bool
 	OnSuccess   func(http.Header)
+	Rejected    SessionRejector
 	DecodeError func(*StatusError, io.Reader) error
 }
 
@@ -101,6 +102,7 @@ func (r JSONResponse) Read(resp *http.Response) error {
 		if r.DecodeError != nil {
 			failure.cause = r.DecodeError(failure, body)
 		}
+		r.Rejected.Observe(resp)
 		return failure
 	}
 	if r.OnSuccess != nil {

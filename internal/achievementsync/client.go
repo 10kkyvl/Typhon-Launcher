@@ -18,6 +18,7 @@ const (
 )
 
 type client struct {
+	rejected   account.SessionRejector
 	baseURL    string
 	httpClient *http.Client
 }
@@ -47,7 +48,7 @@ func (c *client) report(ctx context.Context, tok string, req request) error {
 	if err != nil {
 		return fmt.Errorf("build achievements request: %w", err)
 	}
-	reply := account.JSONResponse{Limit: maxResponseBytes, DecodeError: decodeReportError}
+	reply := account.JSONResponse{Rejected: c.rejected, Limit: maxResponseBytes, DecodeError: decodeReportError}
 	err = reply.Do(c.httpClient, httpReq)
 	if transport, ok := errors.AsType[*account.TransportError](err); ok {
 		if ctxErr := ctx.Err(); ctxErr != nil {

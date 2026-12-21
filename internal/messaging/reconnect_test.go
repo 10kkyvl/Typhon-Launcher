@@ -20,7 +20,7 @@ import (
 func TestStreamStopsOnPermanentHTTPFailure(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
-			var requests atomic.Int32
+			var requests, rejected atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/v1/me" {
 					if _, err := fmt.Fprint(w, `{"id":"a"}`); err != nil {
@@ -35,7 +35,14 @@ func TestStreamStopsOnPermanentHTTPFailure(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			s, err := NewService(server.URL, account.SessionAccess{Token: func() (string, error) { return "token", nil }}, func() bool { return true })
+			s, err := NewService(server.URL, account.SessionAccess{
+				Token: func() (string, error) { return "token", nil },
+				Rejected: func(token string) {
+					if token == "token" {
+						rejected.Add(1)
+					}
+				},
+			}, func() bool { return true })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -61,6 +68,9 @@ func TestStreamStopsOnPermanentHTTPFailure(t *testing.T) {
 				t.Fatal("permanent failure kept retrying")
 			}
 			s.wg.Wait()
+			if rejected.Load() != 1 {
+				t.Fatalf("rejected sessions = %d, want one", rejected.Load())
+			}
 			if requests.Load() != 1 {
 				t.Fatalf("requests = %d", requests.Load())
 			}

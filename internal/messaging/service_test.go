@@ -1,6 +1,8 @@
 package messaging
 
 import (
+	"errors"
+
 	"typhon/internal/account"
 
 	"context"
@@ -18,6 +20,7 @@ import (
 )
 
 type chatHarness struct {
+	rejected atomic.Bool
 	svc      *Service
 	mu       sync.Mutex
 	token    string
@@ -57,7 +60,14 @@ func newHarness(t *testing.T, handle http.HandlerFunc) *chatHarness {
 		handle(w, r)
 	}))
 	t.Cleanup(server.Close)
-	svc, err := NewService(server.URL, account.SessionAccess{Token: func() (string, error) { h.mu.Lock(); defer h.mu.Unlock(); return h.token, h.tokenErr }}, h.enabled.Load)
+	svc, err := NewService(server.URL, account.SessionAccess{
+		Token: func() (string, error) { h.mu.Lock(); defer h.mu.Unlock(); return h.token, h.tokenErr },
+		Rejected: func(token string) {
+			if token == "token-a" {
+				h.rejected.Store(true)
+			}
+		},
+	}, h.enabled.Load)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,5 +373,12 @@ func TestPopupEscapesMessageAndToneIsBoundedPCM(t *testing.T) {
 	}
 	if peak <= 0 || peak > 12000 {
 		t.Fatalf("peak=%d", peak)
+	}
+}
+
+func TestConversationsUnauthorizedRejectsSession(t *testing.T) {
+	h := newHarness(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
+	if _, err := h.svc.Conversations(); !errors.Is(err, errSignedOut) || !h.rejected.Load() {
+		t.Fatalf("401 = %v, rejected = %t", err, h.rejected.Load())
 	}
 }

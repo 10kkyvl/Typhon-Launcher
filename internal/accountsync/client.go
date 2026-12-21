@@ -99,9 +99,10 @@ type errorEnvelope struct {
 }
 
 type httpClient struct {
-	baseURL string
-	token   func() (string, error)
-	client  *http.Client
+	rejected account.SessionRejector
+	baseURL  string
+	token    func() (string, error)
+	client   *http.Client
 
 	featMu    sync.Mutex
 	featToken string
@@ -202,7 +203,8 @@ func (c *httpClient) do(ctx context.Context, method string, reqBody, out any) er
 	req.Header.Del("X-Typhon-Version")
 	c.forgetFeaturesIfAccountChanged(tok)
 	reply := account.JSONResponse{
-		Limit: maxSyncResponseBytes, DecodeError: decodeSyncError, Out: out,
+		Rejected: c.rejected,
+		Limit:    maxSyncResponseBytes, DecodeError: decodeSyncError, Out: out,
 		OnSuccess: func(h http.Header) { c.noteFeatures(tok, h) },
 	}
 	err = reply.Do(c.client, req)

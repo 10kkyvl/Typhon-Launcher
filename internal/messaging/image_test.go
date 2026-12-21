@@ -244,6 +244,9 @@ func TestUploadChatImageUnauthorizedIsSignedOut(t *testing.T) {
 	if !errors.Is(err, errSignedOut) {
 		t.Fatalf("err=%v", err)
 	}
+	if !h.rejected.Load() {
+		t.Fatal("401 did not identify the rejected session")
+	}
 }
 
 func TestUploadChatImageRejectsBadResponses(t *testing.T) {

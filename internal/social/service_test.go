@@ -62,6 +62,7 @@ func (f *fakeSettings) set(on bool) {
 }
 
 type harness struct {
+	rejected atomic.Bool
 	t        *testing.T
 	svc      *Service
 	settings *fakeSettings
@@ -93,7 +94,14 @@ func newHarness(t *testing.T, resolve func(string) string, handler func(h *harne
 	}))
 	t.Cleanup(srv.Close)
 
-	svc, err := NewService(srv.URL, account.SessionAccess{Token: staticToken("tok")}, h.settings, resolve)
+	svc, err := NewService(srv.URL, account.SessionAccess{
+		Token: staticToken("tok"),
+		Rejected: func(token string) {
+			if token == "tok" {
+				h.rejected.Store(true)
+			}
+		},
+	}, h.settings, resolve)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -265,6 +273,9 @@ func TestService_PausesOnUnauthorizedUntilKick(t *testing.T) {
 
 	h.start()
 	h.awaitPoll()
+	if !h.rejected.Load() {
+		t.Fatal("401 did not identify the rejected session")
+	}
 	if got := h.reqs.Load(); got != 1 {
 		t.Fatalf("requests = %d, want 1", got)
 	}

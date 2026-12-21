@@ -77,6 +77,7 @@ func NewService(
 	if err != nil {
 		return nil, err
 	}
+	client.rejected = access.Rejected
 
 	st := newStore(dir)
 	loaded, err := st.load()

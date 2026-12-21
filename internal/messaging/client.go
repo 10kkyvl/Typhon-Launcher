@@ -34,6 +34,7 @@ func (s *Service) request(r *session, method, path string, body, out any) error 
 		return fmt.Errorf("messaging request: %w", err)
 	}
 	defer closeResponseBody(resp.Body)
+	s.rejected.Observe(resp)
 	if !s.valid(r) {
 		return errSignedOut
 	}
@@ -147,6 +148,7 @@ func (s *Service) stream(r *session) error {
 		return err
 	}
 	defer closeResponseBody(resp.Body)
+	s.rejected.Observe(resp)
 	if resp.StatusCode != http.StatusOK {
 		return responseError(resp)
 	}
