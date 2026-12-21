@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"typhon/internal/procs"
@@ -644,4 +646,66 @@ func BenchmarkMatchProcesses(b *testing.B) {
 			}
 		})
 	}
+}
+
+func TestDetectorSlowsDownWhileIdleAndWakesForLaunch(t *testing.T) {
+	if !procs.Supported() {
+		t.Skip("platform has no process detector")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		s, item := syncFixture(t)
+		game := s.GetGames()[0]
+		var scans atomic.Int32
+		var visible atomic.Bool
+		s.scan = func(context.Context) ([]procs.Process, bool, error) {
+			scans.Add(1)
+			if !visible.Load() {
+				return nil, true, nil
+			}
+			return []procs.Process{{PID: 12, Path: filepath.Join(item.InstallDir, "game.exe"), CreatedAt: time.Now()}}, true, nil
+		}
+		entered, release := make(chan struct{}), make(chan struct{})
+		s.openURI = func(string) error {
+			close(entered)
+			<-release
+			return nil
+		}
+		if err := s.startService(t.Context(), application.ServiceOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		check := func(after time.Duration, want int) {
+			t.Helper()
+			<-time.After(after)
+			synctest.Wait()
+			if got := int(scans.Load()); got != want {
+				t.Errorf("after %s: %d scans, want %d", after, got, want)
+			}
+		}
+		check(0, 1)
+		check(2*time.Second, 1)
+		check(time.Second, 2)
+		done := make(chan error, 1)
+		go func() { done <- s.PlayGame(game.ID) }()
+		<-entered
+		check(time.Second, 3)
+		close(release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		visible.Store(true)
+		check(time.Second, 4)
+		if !s.IsRunning(game.ID) {
+			t.Error("external launch went unnoticed")
+		}
+		visible.Store(false)
+		check(time.Second, 5)
+		if s.IsRunning(game.ID) {
+			t.Error("external exit went unnoticed")
+		}
+		check(2*time.Second, 5)
+		if err := s.ServiceShutdown(); err != nil {
+			t.Fatal(err)
+		}
+		check(4*time.Second, 5)
+	})
 }

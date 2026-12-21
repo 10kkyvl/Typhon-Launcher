@@ -57,6 +57,10 @@ func (s *Service) play(id, profileID string, explicit bool) error {
 		s.starting = map[string]context.CancelFunc{}
 	}
 	s.starting[id] = cancel
+	select {
+	case s.watchWake <- struct{}{}:
+	default:
+	}
 	s.wg.Add(1)
 	s.mu.Unlock()
 	defer s.wg.Done()

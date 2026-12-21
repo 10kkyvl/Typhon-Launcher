@@ -17,16 +17,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// defaultWatchInterval bounds new-session detection latency and, together
-// with detectTick's immediate close on a reliable scan, session-close
-// latency too. A tick used to mean hundreds of OpenProcess+
-// QueryFullProcessImageName pairs on Windows, so shortening the interval
-// used to cost load in direct proportion; procs' per-pid image cache
-// (procs_windows.go) now skips that path-resolution call for any pid whose
-// creation time still matches what was cached, so a pid set that is not
-// churning keeps that cost flat regardless of how often List is called.
-// 1s matches the refresh rate users already expect from Task Manager.
-const defaultWatchInterval = 1 * time.Second
+// Active games and launches need one-second checks. Between games, a scan
+// every three seconds is enough to discover externally started processes.
+const defaultWatchInterval = time.Second
 
 // ServiceStartup starts the OS process detector that keeps a game's session
 // alive as long as its process runs, independently of who launched it or
@@ -144,9 +137,9 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 	s.ctx = runCtx
 	s.cancel = cancel
 	s.watching = true
+	s.wg.Add(1)
 	s.mu.Unlock()
 
-	s.wg.Add(1)
 	go s.loop(runCtx)
 	s.startSteamSync(runCtx)
 	s.startShortcutRefresh(runCtx)
@@ -155,15 +148,31 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 
 func (s *Service) loop(ctx context.Context) {
 	defer s.wg.Done()
-	s.detectTick(ctx)
-	ticker := time.NewTicker(s.watchInterval)
-	defer ticker.Stop()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	idle := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-s.watchWake:
+			if idle {
+				idle = false
+				timer.Reset(s.watchInterval)
+			}
+		case <-timer.C:
+			if ctx.Err() != nil {
+				return
+			}
 			s.detectTick(ctx)
+			s.mu.Lock()
+			idle = len(s.running) == 0 && len(s.starting) == 0
+			s.mu.Unlock()
+			delay := s.watchInterval
+			if idle {
+				delay *= 3
+			}
+			timer.Reset(delay)
 		}
 	}
 }

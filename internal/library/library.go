@@ -230,6 +230,7 @@ type Service struct {
 	sessionWG     sync.WaitGroup
 	scan          func(context.Context) ([]procs.Process, bool, error)
 	watchInterval time.Duration
+	watchWake     chan struct{}
 	now           func() time.Time
 	crash         crashHooks
 	ctx           context.Context
@@ -348,6 +349,7 @@ func NewServiceAt(path string) (*Service, error) {
 		running:          map[string]*session{},
 		scan:             procs.List,
 		watchInterval:    defaultWatchInterval,
+		watchWake:        make(chan struct{}, 1),
 		now:              time.Now,
 		crash:            defaultCrashHooks(),
 		shortcuts:        systemShortcuts{},
