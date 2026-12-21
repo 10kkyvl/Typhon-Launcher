@@ -7,6 +7,7 @@ import { biosPrompt } from '../stores/biosPrompt';
 import { emulatorPrompt } from '../stores/emulatorPrompt';
 import { libraryLoaded, runningGames } from '../stores/library';
 import { toasts } from '../stores/toasts';
+import { stubResizeObserver } from '../testing/resizeObserver';
 import BigPictureHarness from '../testing/BigPictureHarness.svelte';
 
 const { take, play, profile, restore } = vi.hoisted(() => ({
@@ -39,6 +40,7 @@ let pad: { pressed: boolean; value: number }[];
 let app: HTMLDivElement;
 
 beforeEach(() => {
+  stubResizeObserver();
   app = document.createElement('div');
   app.id = 'app';
   document.body.append(app);
@@ -51,6 +53,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   setWindowReady(false);
   libraryLoaded.set(false);
   get(biosPrompt)?.settle(false);

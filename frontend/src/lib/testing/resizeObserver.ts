@@ -12,7 +12,7 @@ export function resized(element: Element): void {
 }
 
 export function stubResizeObserver(): void {
-  // jsdom has no ResizeObserver; the toast region measures the stack and the dialog's panel with one.
+  // jsdom has no ResizeObserver. Tests report layout changes with resized(element).
   observers.clear();
   vi.stubGlobal('ResizeObserver', class {
     #watched = new Set<Element>();

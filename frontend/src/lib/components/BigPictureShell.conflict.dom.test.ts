@@ -10,6 +10,7 @@ import { libraryGames, runningGames } from '../stores/library';
 import { liveIsland, liveIslandMessages } from '../stores/liveIsland';
 import { dismissToast, toasts } from '../stores/toasts';
 import { user } from '../testing/dom';
+import { stubResizeObserver } from '../testing/resizeObserver';
 import BigPictureHarness from '../testing/BigPictureHarness.svelte';
 import IslandShellHarness from '../testing/IslandShellHarness.svelte';
 
@@ -53,6 +54,7 @@ let app: HTMLDivElement;
 let pad: { id: string; index: number; mapping: string; connected: boolean; axes: number[]; buttons: { pressed: boolean; value: number }[] };
 
 beforeEach(() => {
+  stubResizeObserver();
   app = document.createElement('div');
   app.id = 'app';
   document.body.append(app);
@@ -287,11 +289,6 @@ describe('a launch held back by a save conflict in Big Picture', () => {
   });
 
   it('a conflict carried into Big Picture and back: a toast in its corner, then the island\'s own message again', async () => {
-    vi.stubGlobal('ResizeObserver', class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    });
     libraryGames.set([{ id: 'game-3', title: 'Tunic' } as LibraryGame]);
     const listed = conflicted();
     cloudStatus.set({ ...listed, games: [{ ...listed.games[0], gameId: 'game-3', conflict: { ...listed.games[0].conflict!, localDigest: 'carried' } }] });

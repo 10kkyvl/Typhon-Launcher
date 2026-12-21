@@ -3,6 +3,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { ArrowLeft, Download, Gamepad2, House, Library, Menu, Monitor, Search, Settings, TriangleAlert, User, Users, WifiOff } from '@lucide/svelte';
   import { startBigPictureInput, type BigPictureCommand, type BigPictureDevice } from '../bigpicture/input';
+  import { watchPageFocus } from '../bigpicture/pageFocus';
   import { focusControl, moveFocus } from '../bigpicture/navigation';
   import { layerCommand, layerTakesInput } from '../bigpicture/layers';
   import { exitBigPicture, restoreBigPictureWindow } from '../bigpicture/mode';
@@ -53,7 +54,7 @@
   let resolveText: ((value: string | null) => void) | undefined;
   let lastFocused: HTMLElement | undefined;
   let lastFocusKey = '';
-  const handles: Record<number, unknown> = {};
+  const handles = $state<Record<number, unknown>>({});
   const launchPlaces = new Map<string, { key: number; focus: string }>();
   const active = $derived(pages[pages.length - 1]);
   let toastRegion = $state<HTMLElement>();
@@ -283,7 +284,7 @@
 </script>
 
 <svelte:window onkeydown={trapTab} />
-<div class="big-picture" data-big-picture style={palette} bind:this={shell}>
+<div class="big-picture" data-big-picture style={palette} bind:this={shell} {@attach watchPageFocus}>
   <div class="stage" bind:this={stage} inert={menu || !!textRequest || applyingUpdate}>
     <header>
       <div class="brand"><img src="/typhon.png" alt="Typhon" /><span>Big Picture</span></div>
