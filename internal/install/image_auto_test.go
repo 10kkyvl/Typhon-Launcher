@@ -278,7 +278,6 @@ func TestImageRecoveryAndCompletionShareOneAttempt(t *testing.T) {
 	r := newRig(t)
 	// Pause the startup pass before it chooses a folder, while the
 	// completion callback gets a chance to record a refusal.
-	r.s.wg.Wait()
 	d := r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin())
 	choosing, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var first atomic.Bool
@@ -323,7 +322,6 @@ func TestImageRecoveryAndCompletionShareOneAttempt(t *testing.T) {
 
 func TestStaleImageCompletionCannotReviveDismissedRefusal(t *testing.T) {
 	r := newRig(t)
-	r.s.wg.Wait()
 	r.freeSpace(16, nil)
 	d := r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin())
 	r.s.resumeImageInstalls(t.Context())
@@ -526,8 +524,12 @@ func TestRefusalThatCouldNotBeSavedIsNotMarkedAsTried(t *testing.T) {
 	}
 	unblock()
 	r.s.HandleDownloadCompleted(r.current("d1"))
-	if items := r.s.List(); len(items) != 1 || items[0].Status != StatusFailed {
+	items := r.s.List()
+	if len(items) != 1 || items[0].Status != StatusFailed {
 		t.Fatalf("records = %+v", items)
+	}
+	if r.diskItem(items[0].ID).Status != StatusFailed || !r.current("d1").ImageAttempted {
+		t.Fatal("the retry did not persist both the refusal and the attempt")
 	}
 }
 

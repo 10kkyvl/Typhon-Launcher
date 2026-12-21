@@ -72,6 +72,10 @@ func newRig(t *testing.T) *rig {
 	r.hooks = defaultInstallHooks()
 	r.hooks.shortcutRoots = func() ([]string, error) { return []string{user, shared}, nil }
 	r.boot()
+	// The first boot has no downloads. Finish its recovery scan before a
+	// test adds one and sends its own completion. Restarts still recover
+	// the downloads on disk asynchronously.
+	r.s.wg.Wait()
 	t.Cleanup(r.shutdown)
 	return r
 }
