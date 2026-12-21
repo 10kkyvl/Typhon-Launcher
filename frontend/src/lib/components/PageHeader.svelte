@@ -8,6 +8,7 @@
     count,
     meta,
     actions,
+    stretchActions = false,
   }: {
     title: string;
     subtitle?: string;
@@ -15,6 +16,8 @@
     /** A line about the page under the title (a summary, a link), controls allowed; not part of the heading. */
     meta?: Snippet;
     actions?: Snippet;
+    /** For a toolbar with a flexible input that can use the row's spare width. */
+    stretchActions?: boolean;
   } = $props();
 </script>
 
@@ -36,7 +39,7 @@
     {/if}
   </div>
   {#if actions}
-    <div class="actions">
+    <div class="actions" class:stretch={stretchActions}>
       {@render actions()}
     </div>
   {/if}
@@ -96,6 +99,11 @@
     margin-top: var(--space-2);
     font-size: var(--font-sm);
     color: var(--text-2);
+  }
+
+  .actions.stretch {
+    flex-grow: 1;
+    min-width: 0;
   }
 
   .actions {

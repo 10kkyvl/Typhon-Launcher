@@ -282,6 +282,7 @@
 
 <Page>
   <PageHeader
+    stretchActions
     title={msg('games.installedStatusWord')}
     subtitle={!$libraryLoaded
       ? undefined
@@ -290,7 +291,7 @@
         : msg('games.installedEmptySubtitle')}
   >
     {#snippet actions()}
-      <div bind:this={toolbar}>
+      <div class="toolbar-slot" bind:this={toolbar}>
         <InstalledToolbar showActions={!$libraryLoaded || $installedGames.length > 0} bind:search bind:sort {scanLabel} onfind={findGames} onaddimage={openImageDialog} onaddgame={openAddDialog} />
       </div>
     {/snippet}
@@ -375,6 +376,11 @@
 </Page>
 
 <style>
+  .toolbar-slot {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
   .count {
     margin-top: var(--space-5);
     font-size: var(--font-xs);
