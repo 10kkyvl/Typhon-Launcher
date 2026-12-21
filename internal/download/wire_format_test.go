@@ -2,7 +2,6 @@ package download
 
 import (
 	"encoding/json"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -223,32 +222,30 @@ func packageEvents(t *testing.T) map[string]string {
 	return events
 }
 
-// frontendSources is the text of every non-test script and component of
-// the frontend, where a listener names the event it subscribes to.
-func frontendSources(t *testing.T) string {
+// Wails exports download:added as DownloadAdded and downloads:play-throttle
+// as DownloadsPlayThrottle. The bindings are generated only for UI builds.
+func downloadEventBindings(t *testing.T) map[string]bool {
 	t.Helper()
-	var all strings.Builder
-	src := os.DirFS(filepath.Join("..", "..", "frontend", "src"))
-	err := fs.WalkDir(src, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		name := d.Name()
-		script := strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".svelte")
-		if !script || strings.Contains(name, ".test.") || strings.Contains(name, ".spec.") {
-			return nil
-		}
-		body, err := fs.ReadFile(src, path)
-		if err != nil {
-			return err
-		}
-		all.Write(body)
-		return nil
-	})
+	stores := filepath.Join("..", "..", "frontend", "src", "lib", "stores")
+	files, err := filepath.Glob(filepath.Join(stores, "*.ts"))
 	if err != nil {
-		t.Fatalf("frontend not read: %v", err)
+		t.Fatal(err)
 	}
-	return all.String()
+	binding := regexp.MustCompile(`\bAppEvents\.(Downloads?[A-Z]\w*)\b`)
+	found := map[string]bool{}
+	for _, path := range files {
+		if strings.HasSuffix(path, ".test.ts") || strings.HasSuffix(path, ".spec.ts") {
+			continue
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range binding.FindAllSubmatch(body, -1) {
+			found[string(match[1])] = true
+		}
+	}
+	return found
 }
 
 // The registration in main.go is held by the root event_registration_test.go.
@@ -257,10 +254,14 @@ func TestEventNamesMatchWhatTheFrontendListensTo(t *testing.T) {
 	if len(events) < 10 {
 		t.Fatalf("found %d event constants in the package, want at least 10: %v", len(events), events)
 	}
-	listened := frontendSources(t)
+	listened := downloadEventBindings(t)
 	for constant, name := range events {
-		if !strings.Contains(listened, "'"+name+"'") {
-			t.Errorf("%s = %q: nothing in the frontend listens to it", constant, name)
+		var binding string
+		for _, part := range strings.FieldsFunc(name, func(r rune) bool { return r == ':' || r == '-' }) {
+			binding += strings.ToUpper(part[:1]) + part[1:]
+		}
+		if !listened[binding] {
+			t.Errorf("%s = %q: no store uses AppEvents.%s", constant, name, binding)
 		}
 	}
 }
