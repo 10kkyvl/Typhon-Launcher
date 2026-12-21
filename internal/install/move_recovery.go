@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"typhon/internal/hashdir"
 	"typhon/internal/platform"
@@ -99,11 +100,13 @@ func inspectMoveTree(ctx context.Context, root *os.Root) (moveFiles, error) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		info, err := d.Info()
+		// On Windows directory listings can defer the file ID lookup
+		// until SameFile. Capture it while this entry is still present.
+		info, err := root.Lstat(filepath.FromSlash(path))
 		if err != nil {
 			return err
 		}
-		if !info.IsDir() && !info.Mode().IsRegular() {
+		if d.IsDir() != info.IsDir() || !info.IsDir() && !info.Mode().IsRegular() {
 			return fmt.Errorf("%w: %s", errUnsafeRemoval, path)
 		}
 		entries[path] = info
@@ -129,17 +132,16 @@ func (s *Service) moveRetirement(ctx context.Context, item Installation, partial
 	if !all.hasFile() {
 		return "", errPartialRefused
 	}
-	target, err := os.OpenRoot(destination)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	defer func() { err = errors.Join(err, target.Close()) }()
-	present, err := inspectMoveTree(ctx, target)
-	if err != nil {
-		return "", err
+	var present moveFiles
+	target, openErr := os.OpenRoot(destination)
+	if openErr == nil {
+		defer func() { err = errors.Join(err, target.Close()) }()
+		present, err = inspectMoveTree(ctx, target)
+		if err != nil {
+			return "", err
+		}
+	} else if !errors.Is(openErr, fs.ErrNotExist) {
+		return "", openErr
 	}
 	complete := len(present) == len(all)
 	buf := make([]byte, 128*1024)
@@ -180,6 +182,16 @@ func (s *Service) moveRetirement(ctx context.Context, item Installation, partial
 	if err := all.recheck(ctx, source, partial); err != nil {
 		return "", err
 	}
+	if target == nil {
+		missing, err := dirMissing(destination)
+		if err != nil {
+			return "", err
+		}
+		if !missing {
+			return "", errDestNotEmpty
+		}
+		return "", nil
+	}
 	if err := present.recheck(ctx, target, destination); err != nil {
 		return "", err
 	}
@@ -199,7 +211,7 @@ func (m moveFiles) hasFile() bool {
 }
 
 func (m moveFiles) recheck(ctx context.Context, root *os.Root, path string) error {
-	current, err := os.Lstat(path)
+	current, err := stageIdentity(path)
 	if err != nil {
 		return err
 	}
@@ -215,7 +227,8 @@ func (m moveFiles) recheck(ctx context.Context, root *os.Root, path string) erro
 	}
 	for name, before := range m {
 		after := now[name]
-		if after == nil || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		if after == nil || !os.SameFile(before, after) || before.Mode() != after.Mode() ||
+			before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
 			return errDestNotEmpty
 		}
 	}

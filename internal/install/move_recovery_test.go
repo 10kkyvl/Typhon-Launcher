@@ -121,3 +121,55 @@ func TestLegacyMoveLeavesFilesAddedBeforeTheRemoval(t *testing.T) {
 		})
 	}
 }
+
+func TestLegacyMoveRechecksOwnerEvenWithoutDestination(t *testing.T) {
+	r, item, partial := legacyMove(t)
+	exe := filepath.Join(partial, "Game.exe")
+	calls := 0
+	r.reg.setOnGetGames(func() {
+		calls++
+		if calls == 2 {
+			r.reg.mu.Lock()
+			r.reg.records = map[string]library.Game{"other": {ID: "other", InstallDir: partial, Executable: exe}}
+			r.reg.mu.Unlock()
+		}
+	})
+	if err := r.s.finishMovePartial(t.Context(), item, partial); err == nil || !exists(exe) || exists(item.Destination) {
+		t.Fatalf("moved a newly registered game: %v", err)
+	}
+}
+
+func TestMoveSnapshotDistinguishesReplacementWithSameSizeAndTimes(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "data", "same.bin")
+	mkText(t, name, "old")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	before, err := inspectMoveTree(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := before.recheck(t.Context(), root, dir); err != nil {
+		t.Fatalf("unchanged tree rejected: %v", err)
+	}
+	if err := os.Rename(name, filepath.Join(t.TempDir(), "saved.bin")); err != nil {
+		t.Fatal(err)
+	}
+	mkText(t, name, "new")
+	for _, path := range []string{"data/same.bin", "data"} {
+		stamp := before[path].ModTime()
+		if err := os.Chtimes(filepath.Join(dir, filepath.FromSlash(path)), stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := before.recheck(t.Context(), root, dir); err == nil {
+		t.Fatal("accepted a different file with the same size and modification time")
+	}
+}

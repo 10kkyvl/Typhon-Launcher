@@ -169,7 +169,7 @@ func removeVerifiedCopy(ctx context.Context, path, liveDir string) error {
 		return err
 	}
 	info, err := os.Lstat(path)
-	if err != nil || !os.SameFile(expected, info) {
+	if err != nil || !info.IsDir() || !os.SameFile(expected, info) {
 		return errCopyUnsafe
 	}
 	return os.Remove(path)
@@ -215,12 +215,14 @@ func emptyVerifiedCopy(ctx context.Context, path, liveDir string) (expected fs.F
 			return err
 		}
 		name := filepath.FromSlash(rel)
-		one, err := d.Info()
+		// Capture both IDs from handles before comparing bytes. A
+		// Windows directory entry may look up its ID only on recheck.
+		one, err := spare.Lstat(name)
 		if err != nil {
 			return err
 		}
 		two, err := live.Lstat(name)
-		if err != nil || one.IsDir() != two.IsDir() || (one.Mode()|two.Mode())&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		if err != nil || d.IsDir() != one.IsDir() || one.IsDir() != two.IsDir() || (one.Mode()|two.Mode())&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			return errCopyUnsafe
 		}
 		if !one.IsDir() {

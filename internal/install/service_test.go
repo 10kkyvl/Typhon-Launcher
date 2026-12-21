@@ -469,6 +469,11 @@ func (s *Service) waitJobDone(t *testing.T, id string) {
 func (s *Service) waitStatus(t *testing.T, id string, want Status) Installation {
 	t.Helper()
 	var last Installation
+	defer func() {
+		if t.Failed() {
+			t.Logf("last installation status for %s: %s, error %q", id, last.Status, last.Error)
+		}
+	}()
 	waitFor(t, string(want)+" status", func() bool {
 		item, ok := s.snapshot(id)
 		if !ok {
