@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
+import type { CloudStatus } from '../services/cloudsaves';
+import { cloudStatus } from '../stores/cloudsaves';
 import type { LibraryGame } from '../services/library';
 import { libraryGames } from '../stores/library';
 import { user } from '../testing/dom';
@@ -29,9 +31,17 @@ afterEach(() => {
   vi.restoreAllMocks();
   app.remove();
   libraryGames.set([]);
+  cloudStatus.set(null);
 });
 
 const playButton = () => document.querySelector<HTMLButtonElement>('[data-bp-focus="home-play"]');
+
+it('keeps the full save conflict label on a narrow card', () => {
+  cloudStatus.set({ enabled: true, signedIn: true, games: [{ gameId: 'g1', state: 'conflict' }] } as CloudStatus);
+  render(HomePage, { target: app, props: { ongame: vi.fn(), oncatalog: vi.fn(), onlaunch: vi.fn() } });
+  const warning = app.querySelector('[data-game-id="g1"] .game-title .badge.plain.wrap');
+  expect(warning?.textContent?.trim()).toBe(msg('ui.liveIslandSaveConflict'));
+});
 
 // The launch Big Picture hands the page waits while a question (the save conflict) is open.
 describe('Big Picture home page: a launch that waits on a question', () => {

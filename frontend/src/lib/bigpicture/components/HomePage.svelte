@@ -91,7 +91,7 @@
                 </div>
                 <span class="game-title">
                   <span>{game.title}</span>
-                  <SaveConflictBadge gameId={game.id} wrap />
+                  <SaveConflictBadge gameId={game.id} plain wrap />
                 </span>
               </button>
             {/each}
@@ -112,7 +112,7 @@
   .hero-meta { min-height: 26px; font-size: .85em; color: var(--text-2); display: flex; align-items: center; gap: 20px; }.hero-meta > span { display: flex; align-items: center; gap: 8px; }
   .shelves { padding-bottom: 24px; }.shelf { margin-top: 22px; }.shelf h2 { display: flex; gap: 14px; align-items: center; padding: 0 4vw; font-size: 1.1em; }.shelf h2 > span { font-size: .7em; color: var(--text-3); font-weight: 450; }
   .rail { display: flex; gap: clamp(18px, 1.7vw, 34px); overflow-x: auto; padding: 17px 4vw 18px; scroll-padding-inline: 4vw; scrollbar-width: none; scroll-behavior: smooth; }.rail::-webkit-scrollbar { display: none; }
-  .game { flex: 0 0 clamp(138px, 13vw, 290px); min-width: 0; text-align: left; align-self: flex-start; padding: 0; background: var(--surface); position: relative; overflow: visible; }.game:focus { background: var(--surface-4); }.cover { position: relative; overflow: hidden; border-radius: 12px 12px 0 0; }.game-title { display: block; padding: 12px 13px; font-size: .78em; font-weight: 550; line-height: 1.35; }.game-title > span { display: -webkit-box; min-height: 2.7em; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .game { flex: 0 0 clamp(138px, 13vw, 290px); min-width: 0; text-align: left; align-self: flex-start; padding: 0; background: var(--surface); position: relative; overflow: visible; }.game:focus { background: var(--surface-4); }.cover { position: relative; overflow: hidden; border-radius: 12px 12px 0 0; }.game-title { --plain-status-size: 1em; display: block; padding: 12px 10px; font-size: .78em; font-weight: 550; line-height: 1.35; }.game-title > span { display: -webkit-box; min-height: 2.7em; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .running-badge { position: absolute; bottom: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 7px; background: color-mix(in srgb, var(--bg) 92%, transparent); border-radius: 5px; padding: 5px 8px; font-size: .6em; }
   @media (max-height: 760px) { .hero { gap: 10px; padding-top: 16px; min-height: 27vh; }.hero-meta { min-height: 20px; }.game { flex-basis: clamp(122px, 12vw, 200px); } }
   @media (prefers-reduced-motion: reduce) { .rail { scroll-behavior: auto; } }

@@ -373,7 +373,7 @@
   header { padding: 18px 3vw 12px; display: flex; gap: 20px; justify-content: space-between; align-items: center; flex: none; border-bottom: 1px solid var(--border); }
   .brand { display: flex; align-items: center; gap: 12px; font-size: 16px; white-space: nowrap; letter-spacing: .04em; }.brand img { width: 34px; height: 34px; }
   nav, .header-actions { display: flex; align-items: center; gap: 12px; }nav button { padding: 10px 14px; display: flex; align-items: center; gap: 9px; font-size: .83em; }.active { background: var(--hover-strong); }nav b { font-size: .75em; padding: 1px 6px; background: var(--accent); color: var(--accent-on); border-radius: 4px; }
-  .conflict-count { position: absolute; inset: -4px -4px auto auto; padding: 2px 6px; font-size: .75em; background: var(--accent); color: var(--accent-on); border-radius: 6px; }
+  .conflict-count { position: absolute; inset: -4px 0 auto auto; padding: 2px 6px; font-size: .75em; background: var(--accent); color: var(--accent-on); border-radius: 6px; }
   .menu-conflict { grid-column: 1 / -1; overflow-wrap: anywhere; flex-wrap: wrap; }
   .menu-conflict span { flex: 1 1 12em; min-width: 0; }
   .menu-conflict strong { font-weight: 500; }
