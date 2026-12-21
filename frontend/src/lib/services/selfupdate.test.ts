@@ -289,6 +289,19 @@ describe('release notes calls', () => {
     await expect(getReleaseNotes()).resolves.toEqual({ currentVersion: '1.0.0', unseen: [], history: [] });
   });
 
+  it('normalizes missing change lists for both the RPC and the event without mutating Wails data', async () => {
+    const { getReleaseNotes, toReleaseNotes } = await import('./selfupdate');
+    const entry = { version: '2.0', publishedAt: '2026-12-20' };
+    const populated = { ...entry, changes: [{ kind: 'added', text: 'A feature' }] };
+    const empty = { ...entry, changes: [] };
+    const raw = { currentVersion: '2.0', history: [populated, { ...entry, changes: null }], unseen: [entry] };
+    const expected = { currentVersion: '2.0', history: [populated, empty], unseen: [empty] };
+    bindings.GetReleaseNotes.mockResolvedValueOnce(raw);
+    await expect(getReleaseNotes()).resolves.toEqual(expected);
+    expect(toReleaseNotes(raw)).toEqual(expected);
+    expect(raw.history[1].changes).toBeNull();
+  });
+
   it('reports a failed GetReleaseNotes instead of returning empty notes', async () => {
     const { getReleaseNotes } = await import('./selfupdate');
     bindings.GetReleaseNotes.mockRejectedValueOnce(new Error('selfupdate: state failed to load, refusing to persist'));

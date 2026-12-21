@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { locale } from '../i18n/locale';
-import { Service as SelfUpdateService } from '../../../bindings/typhon/internal/selfupdate';
+import { Service as SelfUpdateService, type ReleaseNotes as WireReleaseNotes } from '../../../bindings/typhon/internal/selfupdate';
 import { inWails } from './backend';
 
 export type UpdateChannel = 'beta' | 'stable';
@@ -192,12 +192,22 @@ export function emptyReleaseNotes(): ReleaseNotes {
   return { currentVersion: '', unseen: [], history: [] };
 }
 
+function normalizeNotes(entries: WireReleaseNotes['history'] | undefined): ReleaseNote[] {
+  return (entries ?? []).map((note) => {
+    const changes: ReleaseChange[] = [];
+    for (const { kind, text } of note.changes ?? []) {
+      if (kind) changes.push({ kind, text });
+    }
+    return { ...note, changes };
+  });
+}
+
 export function toReleaseNotes(value: unknown): ReleaseNotes {
-  const notes = value as Partial<ReleaseNotes> | null;
+  const notes = value as Partial<WireReleaseNotes> | null;
   return {
     currentVersion: notes?.currentVersion ?? '',
-    unseen: notes?.unseen ?? [],
-    history: notes?.history ?? [],
+    unseen: normalizeNotes(notes?.unseen),
+    history: normalizeNotes(notes?.history),
   };
 }
 
