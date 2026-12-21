@@ -6,20 +6,19 @@
   import type { RequestText } from '../contracts';
   import { focusControl } from '../navigation';
   import { cancelDownload, forceStartDownload, pauseDownload, removeDownload, resumeDownload, type Download as DownloadRecord } from '../../services/downloads';
-  import { cancelInstall, confirmExecutable, deleteDownloadData, dismissInstall, inspectDownload, isControlled, isExternal, retryInstall, retryInstallInteractive, startInstall, type InstallMode, type Installation, type PlanInfo } from '../../services/install';
-  import { addGame, selectExecutable } from '../../services/library';
-  import { openFolder, openGameFolder, selectFolder } from '../../services/settings';
+  import { cancelInstall, deleteDownloadData, dismissInstall, type Installation } from '../../services/install';
+  import { openFolder } from '../../services/settings';
   import { canRetryInstall, installErrorText, needsInteractiveInstall } from '../../install/installErrors';
   import { installIndeterminate, installTotalUnknown } from '../../install/progress';
   import { active, completed, downloads, downloadsById, queue, requestDownloadAction, statusLabels } from '../../stores/downloads';
-  import { installStatusLabels, installTypeLabels, installations, installationsByDownload, upsertInstallation } from '../../stores/install';
+  import { installStatusLabels, installTypeLabels, installations, installationsByDownload } from '../../stores/install';
   import { libraryGames } from '../../stores/library';
-  import { settings } from '../../stores/settings';
   import { bytesSize, etaLabel, progressPercent, speedBytes, truncateMiddle } from '../../utils/format';
   import { t, type MessageKey } from '../../i18n';
   import { createTransferActionRunner, transferJourneyStage } from '../transfers';
   import { actionKey, type LocalDialog, type TransferHost } from './transferHost';
   import { createDownloadEntry } from './downloadEntry.svelte';
+  import { createInstallPrompt } from './installPrompt.svelte';
 
   let { onback, ongame, requestText }: {
     onback: () => void;
@@ -42,15 +41,6 @@
   let parentDialogFocus = '';
   let confirmation = $state<Confirmation | null>(null);
   let disposed = false;
-  let installDownloadId = $state('');
-  let installId = $state('');
-  let installRequest = 0;
-  let planInfo = $state<PlanInfo | null>(null);
-  let installDestination = $state('');
-  let installMode = $state<InstallMode | ''>('');
-  let chosenExecutable = $state('');
-  let cleanupResolved = $state(false);
-
   const actions = createTransferActionRunner((error) => installErrorText(error, $t('bp.transfers.actionError')));
   const { state: actionStateStore, run: runAction } = actions;
   const retryActions = new Map<string, () => Promise<unknown>>();
@@ -64,6 +54,7 @@
     ongame: (id) => ongame(id),
   };
   const add = createDownloadEntry(host);
+  const install = createInstallPrompt(host);
 
   const failedDownloads = $derived($downloads.filter((item) => item.status === 'failed'));
   const orphanInstallations = $derived(
@@ -71,31 +62,6 @@
       .filter((item) => item.downloadId && !$downloadsById.has(item.downloadId))
       .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)),
   );
-  const selectedInstallation = $derived(installId ? $installations.find((item) => item.id === installId) : undefined);
-  const selectedDownload = $derived(installDownloadId ? $downloadsById.get(installDownloadId) : undefined);
-  const selectedStage = $derived(
-    transferJourneyStage(selectedDownload?.status, selectedInstallation?.status, selectedInstallation?.gameId),
-  );
-  const installPlan = $derived(planInfo?.plan);
-  const controlledPlan = $derived(installPlan ? isControlled(installPlan.type) : false);
-  const externalPlan = $derived(installPlan ? isExternal(installPlan.type) : false);
-  const portablePlan = $derived(installPlan?.type === 'portable');
-  const silentPlan = $derived(installPlan?.silent ?? false);
-  const notEnoughSpace = $derived(
-    !!planInfo && planInfo.requiredBytes > 0 && planInfo.freeBytes > 0 && planInfo.freeBytes < planInfo.requiredBytes,
-  );
-  const seedingNow = $derived(!!selectedInstallation && ($downloadsById.get(selectedInstallation.downloadId)?.seeding ?? false));
-  const askCleanup = $derived($settings?.installCleanupPolicy === 'ask');
-  const externalWait = $derived(
-    !!selectedInstallation && isExternal(selectedInstallation.type) && !selectedInstallation.silent &&
-      ['pending', 'preparing', 'installing'].includes(selectedInstallation.status),
-  );
-  const candidatePaths = $derived.by(() => {
-    const paths = (selectedInstallation?.candidates ?? []).map((candidate) => candidate.path);
-    if (chosenExecutable && !paths.includes(chosenExecutable)) paths.push(chosenExecutable);
-    return paths;
-  });
-
   function clearActionPrefix(prefix: string) {
     actions.clear(prefix);
     for (const key of retryActions.keys()) if (key.startsWith(prefix)) retryActions.delete(key);
@@ -106,12 +72,8 @@
     return !slot || (!slot.hidden && !slot.hasAttribute('inert'));
   }
 
-  function isCurrentInstallView(downloadId: string, request = installRequest) {
-    return !disposed && pageIsActive() && dialog === 'install' && installDownloadId === downloadId && request === installRequest;
-  }
-
   function pageBecameInactive() {
-    installRequest++;
+    install.invalidate();
     add.invalidate();
     dialog = null;
     confirmation = null;
@@ -135,7 +97,7 @@
 
   onDestroy(() => {
     disposed = true;
-    installRequest++;
+    install.invalidate();
     add.invalidate();
   });
 
@@ -199,7 +161,7 @@
       return;
     }
 
-    if (dialog === 'install') installRequest++;
+    if (dialog === 'install') install.invalidate();
     if (dialog === 'metadata' || dialog === 'files') add.discardPendingTorrent();
     dialog = null;
     confirmation = null;
@@ -217,203 +179,6 @@
     if (command !== 'back' || !dialog) return false;
     void closeDialog();
     return true;
-  }
-
-  async function pickInstallFolder() {
-    if (!installDownloadId) return;
-    const downloadId = installDownloadId;
-    const request = installRequest;
-    const key = actionKey('install', downloadId, 'folder');
-    await perform(key, async () => {
-      const path = await selectFolder($t('modals.installChooseFolder'));
-      if (path && isCurrentInstallView(downloadId, request)) installDestination = path;
-    });
-  }
-
-  async function editInstallFolder() {
-    const downloadId = installDownloadId;
-    const request = installRequest;
-    const value = await requestText({
-      title: $t('bp.transfers.installDestination'),
-      initialValue: installDestination,
-      maxLength: 2048,
-    });
-    if (value !== null && isCurrentInstallView(downloadId, request)) installDestination = value.trim();
-  }
-
-  // `dismissed`: an attempt the player has just dismissed. Go removes it with an event that may come
-  // after its answer, and the dialog must not take it up again meanwhile and lose it then.
-  async function inspectForInstall(downloadId: string, dismissed = '') {
-    const key = actionKey('install', downloadId, 'inspect');
-    const request = ++installRequest;
-    const currentRequest = () => !disposed && pageIsActive() && dialog === 'install' && installDownloadId === downloadId && request === installRequest;
-    planInfo = null;
-    installId = '';
-    const existing = $installationsByDownload.get(downloadId);
-    if (existing && existing.id !== dismissed) {
-      installId = existing.id;
-      chosenExecutable = existing.executable || existing.candidates?.[0]?.path || '';
-      if (currentRequest()) await focusDialog();
-      return;
-    }
-    const queued = $downloadsById.get(downloadId);
-    if (queued?.origin?.platform) {
-      const platform = queued.origin.platform;
-      await perform(key, async () => {
-        const item = await startInstall(downloadId, {
-          platform,
-          title: queued.origin.title || queued.name,
-          cover: queued.origin.cover ?? '',
-        });
-        upsertInstallation(item);
-        if (currentRequest()) installId = item.id;
-      });
-      if (currentRequest()) await focusDialog();
-      return;
-    }
-    await perform(key, async () => {
-      let info: PlanInfo;
-      try {
-        info = await inspectDownload(downloadId);
-      } catch (error) {
-        if (!currentRequest()) return;
-        throw error;
-      }
-      if (!currentRequest()) return;
-      planInfo = info;
-      installDestination = info.plan.destination;
-      installMode = info.mode === 'move' && !info.seeding ? 'move' : 'copy';
-      chosenExecutable = '';
-      cleanupResolved = false;
-    });
-    if (currentRequest()) await focusDialog();
-  }
-
-  async function openInstall(downloadId: string) {
-    clearActionPrefix('install:');
-    installRequest++;
-    installDownloadId = downloadId;
-    installId = '';
-    planInfo = null;
-    chosenExecutable = '';
-    cleanupResolved = false;
-    await showDialog('install');
-    await inspectForInstall(downloadId);
-    if (dialog === 'install' && pageIsActive()) await focusDialog();
-  }
-
-  async function startInstallFromPlan() {
-    if (!planInfo || !installPlan || !installDownloadId) return;
-    const current = planInfo;
-    const plan = current.plan;
-    const request = installRequest;
-    const key = actionKey('install', current.downloadId, 'start');
-    await perform(key, async () => {
-      const item = await startInstall(current.downloadId, {
-        destination: controlledPlan || silentPlan ? installDestination : '',
-        mode: portablePlan ? (current.seeding ? 'copy' : installMode) : '',
-        type: plan.type,
-        installerPath: plan.installerPath,
-      });
-      upsertInstallation(item);
-      if (isCurrentInstallView(current.downloadId, request)) {
-        installId = item.id;
-        planInfo = null;
-      }
-    });
-  }
-
-  async function openInstallSource() {
-    if (!installPlan?.sourcePath) return;
-    const key = actionKey('install', installDownloadId, 'open-source');
-    await perform(key, () => openGameFolder(installPlan!.sourcePath, installPlan!.installerPath || ''));
-  }
-
-  // A plan of a type Typhon does not know offers the desktop's choices: an installer to run or the
-  // game's executable to add, each picked in the system dialog or typed on the on-screen keyboard,
-  // which is the way a gamepad reaches them.
-  function typedPath(title: string, folder: string) {
-    return async () => (await requestText({ title, initialValue: folder, maxLength: 4096 }))?.trim() || '';
-  }
-
-  async function chooseInstaller(typed = false) {
-    if (!planInfo) return;
-    const current = planInfo;
-    const request = installRequest;
-    const title = $t('modals.installChooseInstaller');
-    const pick = typed ? typedPath(title, current.plan.sourcePath) : () => selectExecutable(title);
-    const key = actionKey('install', current.downloadId, 'choose-installer');
-    const started = await perform(key, async () => {
-      const path = await pick();
-      if (!path || !isCurrentInstallView(current.downloadId, request)) return;
-      const item = await startInstall(current.downloadId, { type: 'exe_installer', installerPath: path });
-      upsertInstallation(item);
-      if (isCurrentInstallView(current.downloadId, request)) {
-        installId = item.id;
-        planInfo = null;
-      }
-    });
-    if (started && installId && isCurrentInstallView(current.downloadId, request)) await focusDialog();
-  }
-
-  async function chooseGameExecutable(typed = false) {
-    if (!planInfo) return;
-    const current = planInfo;
-    const request = installRequest;
-    const isCurrent = () => !disposed && pageIsActive() && dialog === 'install' && request === installRequest && installDownloadId === current.downloadId;
-    const title = $t('modals.installChooseGameExecutable');
-    const pick = typed ? typedPath(title, current.plan.sourcePath) : () => selectExecutable(title);
-    const key = actionKey('install', current.downloadId, 'add-game');
-    await perform(key, async () => {
-      const path = await pick();
-      if (!path || !isCurrent()) return;
-      const game = await addGame(path, current.name);
-      if (isCurrent()) ongame(game.id);
-    });
-  }
-
-  async function chooseManualExecutable() {
-    const downloadId = installDownloadId;
-    const request = installRequest;
-    const key = actionKey('install', downloadId, 'choose-executable');
-    await perform(key, async () => {
-      const path = await selectExecutable($t('modals.installChooseGameExecutable'));
-      if (path && isCurrentInstallView(downloadId, request)) chosenExecutable = path;
-    });
-  }
-
-  async function enterExecutablePath() {
-    const downloadId = installDownloadId;
-    const request = installRequest;
-    const value = await requestText({
-      title: $t('bp.transfers.enterExecutablePath'),
-      initialValue: chosenExecutable,
-      maxLength: 4096,
-    });
-    if (value !== null && isCurrentInstallView(downloadId, request) && value.trim()) {
-      chosenExecutable = value.trim();
-    }
-  }
-
-  async function confirmExecutableChoice() {
-    if (!selectedInstallation || !chosenExecutable) return;
-    const item = selectedInstallation;
-    const key = actionKey('install', item.id, 'confirm-executable');
-    await perform(key, () => confirmExecutable(item.id, chosenExecutable));
-  }
-
-  async function retryInstallation() {
-    if (!selectedInstallation) return;
-    const item = selectedInstallation;
-    const key = actionKey('install', item.id, 'retry');
-    await perform(key, () => retryInstall(item.id));
-  }
-
-  async function retryInstallationManually() {
-    if (!selectedInstallation) return;
-    const item = selectedInstallation;
-    const key = actionKey('install', item.id, 'retry');
-    await perform(key, () => retryInstallInteractive(item.id));
   }
 
   function askConfirmation(value: Confirmation) {
@@ -478,11 +243,9 @@
       parentDialog = null;
       parentDialogFocus = '';
       if (current.kind === 'dismiss-install' && dismissedDownloadId) {
-        installId = '';
-        planInfo = null;
-        await inspectForInstall(dismissedDownloadId, current.installId);
+        await install.inspectForInstall(dismissedDownloadId, current.installId);
       } else if (current.kind === 'delete-files') {
-        cleanupResolved = true;
+        install.cleanupResolved = true;
       }
       await focusDialog();
       return;
@@ -691,23 +454,23 @@
               {#if actionError(removeKey)}<div class="bp-error" role="alert"><span>{actionError(removeKey)}</span><button data-bp-focus={`retry:${removeKey}`} onclick={() => retryAction(removeKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
               <div class="bp-actions card-actions">
                 {#if !installation}
-                  <button class="bp-button bp-primary" data-bp-focus={`download:${item.id}:install`} onclick={() => openInstall(item.id)}>
+                  <button class="bp-button bp-primary" data-bp-focus={`download:${item.id}:install`} onclick={() => install.openInstall(item.id)}>
                     <Download size={20} />{$t('bp.transfers.install')}
                   </button>
                 {:else if stage === 'choose-executable'}
-                  <button class="bp-button bp-primary" data-bp-focus={`download:${item.id}:continue-install`} onclick={() => openInstall(item.id)}>
+                  <button class="bp-button bp-primary" data-bp-focus={`download:${item.id}:continue-install`} onclick={() => install.openInstall(item.id)}>
                     <Gamepad2 size={20} />{$t('bp.transfers.continueInstall')}
                   </button>
                 {:else if stage === 'install-progress'}
-                  <button class="bp-button" data-bp-focus={`download:${item.id}:install-progress`} onclick={() => openInstall(item.id)}>
+                  <button class="bp-button" data-bp-focus={`download:${item.id}:install-progress`} onclick={() => install.openInstall(item.id)}>
                     <RefreshCw size={20} />{$t('bp.transfers.installProgress')}
                   </button>
                 {:else if stage === 'install-error' && canRetryInstall(installation?.error)}
-                  <button class="bp-button bp-primary" data-bp-focus={`download:${item.id}:retry-install`} onclick={() => openInstall(item.id)}>
+                  <button class="bp-button bp-primary" data-bp-focus={`download:${item.id}:retry-install`} onclick={() => install.openInstall(item.id)}>
                     <RefreshCw size={20} />{$t('bp.transfers.retryInstall')}
                   </button>
                 {:else if stage === 'install-error'}
-                  <button class="bp-button" data-bp-focus={`download:${item.id}:open-install`} onclick={() => openInstall(item.id)}>
+                  <button class="bp-button" data-bp-focus={`download:${item.id}:open-install`} onclick={() => install.openInstall(item.id)}>
                     {$t('bp.transfers.installProgress')}
                   </button>
                 {:else if stage === 'library' && installation?.gameId}
@@ -780,7 +543,7 @@
                 <p class="muted">{$t('bp.transfers.chooseExecutable')}</p>
               {/if}
               <div class="bp-actions card-actions">
-                <button class="bp-button" data-bp-focus={`install-history:${installation.id}:details`} onclick={() => openInstall(installation.downloadId)}>
+                <button class="bp-button" data-bp-focus={`install-history:${installation.id}:details`} onclick={() => install.openInstall(installation.downloadId)}>
                   <RefreshCw size={20} />{$t('bp.transfers.installProgress')}
                 </button>
                 {#if installation.gameId}
@@ -869,80 +632,81 @@
           </button>
         </div>
       {:else if dialog === 'install'}
-        {@const inspectKey = actionKey('install', installDownloadId, 'inspect')}
-        {@const startKey = actionKey('install', installDownloadId, 'start')}
-        {@const folderKey = actionKey('install', installDownloadId, 'folder')}
-        {@const installStage = selectedStage}
-        <h2 id="transfer-dialog-title">{#if installStage === 'install-ready' && planInfo}{$t('bp.transfers.installPlanTitle')}{:else if installStage === 'install-progress'}{$t('bp.transfers.installProgressTitle')}{:else if installStage === 'choose-executable'}{$t('bp.transfers.chooseExecutable')}{:else if installStage === 'library' || installStage === 'installed'}{$t('bp.transfers.installComplete')}{:else if installStage === 'install-error'}{$t('bp.transfers.failed')}{:else}{$t('bp.transfers.installAnalyze')}{/if}</h2>
+        {@const inspectKey = actionKey('install', install.installDownloadId, 'inspect')}
+        {@const startKey = actionKey('install', install.installDownloadId, 'start')}
+        {@const folderKey = actionKey('install', install.installDownloadId, 'folder')}
+        {@const selectedInstallation = install.selectedInstallation}
+        {@const installStage = install.selectedStage}
+        <h2 id="transfer-dialog-title">{#if installStage === 'install-ready' && install.planInfo}{$t('bp.transfers.installPlanTitle')}{:else if installStage === 'install-progress'}{$t('bp.transfers.installProgressTitle')}{:else if installStage === 'choose-executable'}{$t('bp.transfers.chooseExecutable')}{:else if installStage === 'library' || installStage === 'installed'}{$t('bp.transfers.installComplete')}{:else if installStage === 'install-error'}{$t('bp.transfers.failed')}{:else}{$t('bp.transfers.installAnalyze')}{/if}</h2>
 
-        {#if actionPending(inspectKey) || (!planInfo && !selectedInstallation && !actionError(inspectKey))}
+        {#if actionPending(inspectKey) || (!install.planInfo && !selectedInstallation && !actionError(inspectKey))}
           <p class="dialog-note">{$t('bp.transfers.installAnalyze')}</p>
           <div class="bp-actions dialog-actions"><button class="bp-button" data-bp-focus="install:close" data-bp-default onclick={closeDialog}>{$t('bp.transfers.close')}</button></div>
-        {:else if actionError(inspectKey) && !planInfo && !selectedInstallation}
+        {:else if actionError(inspectKey) && !install.planInfo && !selectedInstallation}
           <p class="bp-error" role="alert">{actionError(inspectKey)}</p>
           <div class="bp-actions dialog-actions">
-            <button class="bp-button bp-primary" data-bp-focus="install:inspect-retry" data-bp-default onclick={() => inspectForInstall(installDownloadId)}><RefreshCw size={20} />{$t('bp.transfers.retryAction')}</button>
+            <button class="bp-button bp-primary" data-bp-focus="install:inspect-retry" data-bp-default onclick={() => install.inspectForInstall(install.installDownloadId)}><RefreshCw size={20} />{$t('bp.transfers.retryAction')}</button>
             <button class="bp-button" data-bp-focus="install:close" onclick={closeDialog}>{$t('bp.transfers.close')}</button>
           </div>
-        {:else if installStage === 'install-ready' && planInfo && installPlan}
+        {:else if installStage === 'install-ready' && install.planInfo && install.installPlan}
           <div class="install-rows">
-            <div class="install-row"><span>{$t('bp.transfers.installSource')}</span><strong>{truncateMiddle(installPlan.sourcePath, 62)}</strong></div>
-            <div class="install-row"><span>{$t('bp.transfers.installType')}</span><strong>{installTypeLabels(installPlan.type)}</strong></div>
-            {#if planInfo.requiredBytes > 0}<div class="install-row"><span>{$t('bp.transfers.requiredSpace')}</span><strong class:danger-text={notEnoughSpace}>{bytesSize(planInfo.requiredBytes)}</strong></div>{/if}
-            {#if planInfo.freeBytes > 0}<div class="install-row"><span>{$t('bp.transfers.freeSpace')}</span><strong class:danger-text={notEnoughSpace}>{bytesSize(planInfo.freeBytes)}</strong></div>{/if}
+            <div class="install-row"><span>{$t('bp.transfers.installSource')}</span><strong>{truncateMiddle(install.installPlan.sourcePath, 62)}</strong></div>
+            <div class="install-row"><span>{$t('bp.transfers.installType')}</span><strong>{installTypeLabels(install.installPlan.type)}</strong></div>
+            {#if install.planInfo.requiredBytes > 0}<div class="install-row"><span>{$t('bp.transfers.requiredSpace')}</span><strong class:danger-text={install.notEnoughSpace}>{bytesSize(install.planInfo.requiredBytes)}</strong></div>{/if}
+            {#if install.planInfo.freeBytes > 0}<div class="install-row"><span>{$t('bp.transfers.freeSpace')}</span><strong class:danger-text={install.notEnoughSpace}>{bytesSize(install.planInfo.freeBytes)}</strong></div>{/if}
           </div>
-          {#if notEnoughSpace}<p class="bp-error" role="alert">{$t('bp.transfers.notEnoughSpace')}</p>{/if}
-          {#if controlledPlan || silentPlan}
+          {#if install.notEnoughSpace}<p class="bp-error" role="alert">{$t('bp.transfers.notEnoughSpace')}</p>{/if}
+          {#if install.controlledPlan || install.silentPlan}
             <div class="install-field">
               <span class="field-label">{$t('bp.transfers.installDestination')}</span>
-              <p class="path-value">{installDestination || '—'}</p>
+              <p class="path-value">{install.installDestination || '—'}</p>
               <div class="bp-actions">
-                <button class="bp-button" data-bp-focus="install:edit-path" onclick={editInstallFolder}>{$t('bp.transfers.editPath')}</button>
-                <button class="bp-button" data-bp-focus="install:folder" disabled={actionPending(folderKey)} onclick={pickInstallFolder}><FolderOpen size={20} />{$t('bp.transfers.changeFolder')}</button>
+                <button class="bp-button" data-bp-focus="install:edit-path" onclick={install.editInstallFolder}>{$t('bp.transfers.editPath')}</button>
+                <button class="bp-button" data-bp-focus="install:folder" disabled={actionPending(folderKey)} onclick={install.pickInstallFolder}><FolderOpen size={20} />{$t('bp.transfers.changeFolder')}</button>
               </div>
               {#if actionError(folderKey)}<div class="bp-error" role="alert"><span>{actionError(folderKey)}</span><button data-bp-focus="install:folder-retry" onclick={() => retryAction(folderKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
             </div>
           {/if}
-          {#if portablePlan}
-            {#if planInfo.seeding}
+          {#if install.portablePlan}
+            {#if install.planInfo.seeding}
               <p class="dialog-note">{$t('bp.transfers.seedingCopy')}</p>
             {:else}
               <div class="install-field"><span class="field-label">{$t('bp.transfers.installMode')}</span>
                 <div class="bp-actions mode-actions">
-                  <button class="bp-button" data-bp-focus="install:copy" aria-pressed={installMode === 'copy'} onclick={() => (installMode = 'copy')}>{$t('bp.transfers.copy')}</button>
-                  <button class="bp-button" data-bp-focus="install:move" aria-pressed={installMode === 'move'} onclick={() => (installMode = 'move')}>{$t('bp.transfers.move')}</button>
+                  <button class="bp-button" data-bp-focus="install:copy" aria-pressed={install.installMode === 'copy'} onclick={() => (install.installMode = 'copy')}>{$t('bp.transfers.copy')}</button>
+                  <button class="bp-button" data-bp-focus="install:move" aria-pressed={install.installMode === 'move'} onclick={() => (install.installMode = 'move')}>{$t('bp.transfers.move')}</button>
                 </div>
               </div>
             {/if}
           {/if}
-          {#if externalPlan}
-            <p class="dialog-note">{$t(silentPlan ? 'bp.transfers.silentNote' : 'bp.transfers.externalNote')}</p>
+          {#if install.externalPlan}
+            <p class="dialog-note">{$t(install.silentPlan ? 'bp.transfers.silentNote' : 'bp.transfers.externalNote')}</p>
           {/if}
-          {#if installPlan.type === 'unknown'}
+          {#if install.installPlan.type === 'unknown'}
             <p class="dialog-note">{$t('bp.transfers.unknownType')}</p>
             <div class="bp-actions dialog-actions vertical-actions">
-              <button class="bp-button" data-bp-focus="install:source-folder" onclick={openInstallSource}><FolderOpen size={20} />{$t('bp.transfers.openSourceFolder')}</button>
-              <button class="bp-button" data-bp-focus="install:pick-installer" onclick={() => chooseInstaller()}><FileUp size={20} />{$t('bp.transfers.pickInstaller')}</button>
-              <button class="bp-button" data-bp-focus="install:enter-installer" onclick={() => chooseInstaller(true)}>{$t('bp.transfers.enterInstallerPath' as MessageKey)}</button>
-              <button class="bp-button" data-bp-focus="install:add-executable" data-bp-default onclick={() => chooseGameExecutable()}><Gamepad2 size={20} />{$t('bp.transfers.pickGameExecutable')}</button>
-              <button class="bp-button" data-bp-focus="install:enter-executable" onclick={() => chooseGameExecutable(true)}>{$t('bp.transfers.enterGameExecutablePath' as MessageKey)}</button>
+              <button class="bp-button" data-bp-focus="install:source-folder" onclick={install.openInstallSource}><FolderOpen size={20} />{$t('bp.transfers.openSourceFolder')}</button>
+              <button class="bp-button" data-bp-focus="install:pick-installer" onclick={() => install.chooseInstaller()}><FileUp size={20} />{$t('bp.transfers.pickInstaller')}</button>
+              <button class="bp-button" data-bp-focus="install:enter-installer" onclick={() => install.chooseInstaller(true)}>{$t('bp.transfers.enterInstallerPath' as MessageKey)}</button>
+              <button class="bp-button" data-bp-focus="install:add-executable" data-bp-default onclick={() => install.chooseGameExecutable()}><Gamepad2 size={20} />{$t('bp.transfers.pickGameExecutable')}</button>
+              <button class="bp-button" data-bp-focus="install:enter-executable" onclick={() => install.chooseGameExecutable(true)}>{$t('bp.transfers.enterGameExecutablePath' as MessageKey)}</button>
             </div>
             {#each ['open-source', 'choose-installer', 'add-game'] as action}
-              {@const errorKey = actionKey('install', installDownloadId, action)}
+              {@const errorKey = actionKey('install', install.installDownloadId, action)}
               {#if actionError(errorKey)}<div class="bp-error" role="alert"><span>{actionError(errorKey)}</span><button data-bp-focus={`retry:${errorKey}`} onclick={() => retryAction(errorKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
             {/each}
           {/if}
           <div class="bp-actions dialog-actions">
             <button class="bp-button" data-bp-focus="install:close-plan" onclick={closeDialog}>{$t('bp.transfers.close')}</button>
-            {#if installPlan.type !== 'unknown'}
-              <button class="bp-button bp-primary" data-bp-focus="install:start" data-bp-default disabled={actionPending(startKey) || notEnoughSpace || ((controlledPlan || silentPlan) && installDestination.trim() === '')} onclick={startInstallFromPlan}>
-                <Play size={20} />{$t(portablePlan && installMode === 'move' ? 'bp.transfers.moveAndInstall' : portablePlan ? 'bp.transfers.copyAndInstall' : installPlan.type.startsWith('archive_') ? 'bp.transfers.extractAndInstall' : silentPlan ? 'bp.transfers.installAction' : 'bp.transfers.runInstaller')}
+            {#if install.installPlan.type !== 'unknown'}
+              <button class="bp-button bp-primary" data-bp-focus="install:start" data-bp-default disabled={actionPending(startKey) || install.notEnoughSpace || ((install.controlledPlan || install.silentPlan) && install.installDestination.trim() === '')} onclick={install.startInstallFromPlan}>
+                <Play size={20} />{$t(install.portablePlan && install.installMode === 'move' ? 'bp.transfers.moveAndInstall' : install.portablePlan ? 'bp.transfers.copyAndInstall' : install.installPlan.type.startsWith('archive_') ? 'bp.transfers.extractAndInstall' : install.silentPlan ? 'bp.transfers.installAction' : 'bp.transfers.runInstaller')}
               </button>
             {/if}
           </div>
           {#if actionError(startKey)}<div class="bp-error" role="alert"><span>{actionError(startKey)}</span><button data-bp-focus="install:start-retry" onclick={() => retryAction(startKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
         {:else if installStage === 'install-progress' && selectedInstallation}
-          {#if externalWait}
+          {#if install.externalWait}
             <p class="dialog-note">{$t('bp.transfers.waitingExternal')}</p>
           {:else}
             <div class="install-progress">
@@ -955,16 +719,16 @@
           {#if actionError(actionKey('install', selectedInstallation.id, 'cancel'))}<p class="bp-error" role="alert">{actionError(actionKey('install', selectedInstallation.id, 'cancel'))}</p>{/if}
           <div class="bp-actions dialog-actions">
             <button class="bp-button" data-bp-focus="install:minimize" data-bp-default onclick={closeDialog}>{$t('bp.transfers.close')}</button>
-            <button class="bp-button bp-danger" data-bp-focus="install:cancel" disabled={externalWait || actionPending(actionKey('install', selectedInstallation.id, 'cancel'))} onclick={() => askConfirmation({ kind: 'cancel-install', installId: selectedInstallation.id })}>
+            <button class="bp-button bp-danger" data-bp-focus="install:cancel" disabled={install.externalWait || actionPending(actionKey('install', selectedInstallation.id, 'cancel'))} onclick={() => askConfirmation({ kind: 'cancel-install', installId: selectedInstallation.id })}>
               <X size={20} />{$t('bp.transfers.cancelInstall')}
             </button>
           </div>
         {:else if installStage === 'choose-executable' && selectedInstallation}
           <p class="dialog-note">{$t('bp.transfers.chooseExecutable')}</p>
           <div class="candidate-list" role="radiogroup" aria-label={$t('bp.transfers.chooseExecutable')}>
-            {#each candidatePaths as path, index (path)}
-              <button class="candidate" role="radio" aria-checked={chosenExecutable === path} data-bp-focus={`executable:${index}`} onclick={() => (chosenExecutable = path)}>
-                <span class="radio-dot" class:on={chosenExecutable === path}></span><span>{path}</span>
+            {#each install.candidatePaths as path, index (path)}
+              <button class="candidate" role="radio" aria-checked={install.chosenExecutable === path} data-bp-focus={`executable:${index}`} onclick={() => (install.chosenExecutable = path)}>
+                <span class="radio-dot" class:on={install.chosenExecutable === path}></span><span>{path}</span>
               </button>
             {/each}
           </div>
@@ -973,10 +737,10 @@
           {#if actionError(chooseKey)}<div class="bp-error" role="alert"><span>{actionError(chooseKey)}</span><button data-bp-focus="executable:manual-retry" onclick={() => retryAction(chooseKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
           {#if actionError(confirmKey)}<div class="bp-error" role="alert"><span>{actionError(confirmKey)}</span><button data-bp-focus="executable:confirm-retry" onclick={() => retryAction(confirmKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
           <div class="bp-actions dialog-actions">
-            <button class="bp-button" data-bp-focus="executable:manual" disabled={actionPending(chooseKey)} onclick={chooseManualExecutable}><FileUp size={20} />{$t('bp.transfers.pickManually')}</button>
-            <button class="bp-button" data-bp-focus="executable:path" onclick={enterExecutablePath}>{$t('bp.transfers.enterExecutablePath')}</button>
+            <button class="bp-button" data-bp-focus="executable:manual" disabled={actionPending(chooseKey)} onclick={install.chooseManualExecutable}><FileUp size={20} />{$t('bp.transfers.pickManually')}</button>
+            <button class="bp-button" data-bp-focus="executable:path" onclick={install.enterExecutablePath}>{$t('bp.transfers.enterExecutablePath')}</button>
             <button class="bp-button" data-bp-focus="executable:close" onclick={closeDialog}>{$t('bp.transfers.close')}</button>
-            <button class="bp-button bp-primary" data-bp-focus="executable:confirm" data-bp-default disabled={!chosenExecutable || actionPending(confirmKey)} onclick={confirmExecutableChoice}>{$t('bp.transfers.confirmExecutable')}</button>
+            <button class="bp-button bp-primary" data-bp-focus="executable:confirm" data-bp-default disabled={!install.chosenExecutable || actionPending(confirmKey)} onclick={install.confirmExecutableChoice}>{$t('bp.transfers.confirmExecutable')}</button>
           </div>
         {:else if (installStage === 'library' || installStage === 'installed') && selectedInstallation}
           <div class="installed-summary">
@@ -987,20 +751,20 @@
               <div class="install-row"><span>{$t('bp.transfers.gameVersion')}</span><strong>{selectedInstallation.detectedVersion || $t('bp.transfers.unknownVersion')}</strong></div>
             </div>
           </div>
-          {#if askCleanup && selectedDownload && !cleanupResolved}
+          {#if install.askCleanup && install.selectedDownload && !install.cleanupResolved}
             <div class="cleanup-field">
               <strong>{$t('bp.transfers.cleanupTitle')}</strong><p class="dialog-note">{$t('bp.transfers.cleanupPrompt')}</p>
-              {#if seedingNow}<p class="bp-error" role="alert">{$t('bp.transfers.seedingWarning')}</p>{/if}
+              {#if install.seedingNow}<p class="bp-error" role="alert">{$t('bp.transfers.seedingWarning')}</p>{/if}
               <div class="bp-actions">
                 <button class="bp-button bp-danger" data-bp-focus="install:delete-files" onclick={() => askConfirmation({ kind: 'delete-files', downloadId: selectedInstallation.downloadId })}><Trash2 size={20} />{$t('bp.transfers.deleteFiles')}</button>
-                <button class="bp-button" data-bp-focus="install:keep-files" data-bp-default onclick={() => (cleanupResolved = true)}>{$t('bp.transfers.keepFiles')}</button>
+                <button class="bp-button" data-bp-focus="install:keep-files" data-bp-default onclick={() => (install.cleanupResolved = true)}>{$t('bp.transfers.keepFiles')}</button>
               </div>
             </div>
           {/if}
           {#if actionError(actionKey('install', selectedInstallation.downloadId, 'delete-files'))}<p class="bp-error" role="alert">{actionError(actionKey('install', selectedInstallation.downloadId, 'delete-files'))}</p>{/if}
           <div class="bp-actions dialog-actions">
             {#if selectedInstallation.gameId}
-              <button class="bp-button bp-primary" data-bp-focus="install:open-library" data-bp-default={askCleanup && !cleanupResolved ? undefined : ''} onclick={() => routeCompletedInstall(selectedInstallation)}><Gamepad2 size={20} />{$t('bp.transfers.openLibrary')}</button>
+              <button class="bp-button bp-primary" data-bp-focus="install:open-library" data-bp-default={install.askCleanup && !install.cleanupResolved ? undefined : ''} onclick={() => routeCompletedInstall(selectedInstallation)}><Gamepad2 size={20} />{$t('bp.transfers.openLibrary')}</button>
             {/if}
             <button class="bp-button" data-bp-focus="install:close-done" data-bp-default={selectedInstallation.gameId ? undefined : ''} onclick={closeDialog}>{$t('common.done')}</button>
           </div>
@@ -1018,7 +782,7 @@
             <button class="bp-button" data-bp-focus="install:error-close" data-bp-default={!retryable || undefined} onclick={closeDialog}>{$t('bp.transfers.close')}</button>
             <button class="bp-button" data-bp-focus="install:dismiss" disabled={actionPending(dismissKey)} onclick={() => askConfirmation({ kind: 'dismiss-install', installId: selectedInstallation.id })}>{$t('bp.transfers.dismissInstall')}</button>
             {#if retryable}
-              <button class="bp-button bp-primary" data-bp-focus="install:retry" data-bp-default disabled={actionPending(retryKey)} onclick={needsInteractiveInstall(selectedInstallation.error) ? retryInstallationManually : retryInstallation}><RefreshCw size={20} />{needsInteractiveInstall(selectedInstallation.error) ? $t('bp.transfers.installManually') : $t('bp.transfers.retryInstall')}</button>
+              <button class="bp-button bp-primary" data-bp-focus="install:retry" data-bp-default disabled={actionPending(retryKey)} onclick={needsInteractiveInstall(selectedInstallation.error) ? install.retryInstallationManually : install.retryInstallation}><RefreshCw size={20} />{needsInteractiveInstall(selectedInstallation.error) ? $t('bp.transfers.installManually') : $t('bp.transfers.retryInstall')}</button>
             {/if}
           </div>
         {/if}
