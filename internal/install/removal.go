@@ -171,8 +171,13 @@ func (s *Service) RemoveGame(gameID string, opts RemoveOptions) error {
 	if opts.KeepInLibrary && !deleteFiles && plan.method != RemovalInstaller {
 		return errNothingToRemove
 	}
+	var volume removalVolume
 	if deleteFiles {
 		if err := removableDir(game.InstallDir); err != nil {
+			return err
+		}
+		volume, err = removalVolumeAt(game.InstallDir)
+		if err != nil {
 			return err
 		}
 		if err := unreachable(game.InstallDir); err != nil {
@@ -217,7 +222,7 @@ func (s *Service) RemoveGame(gameID string, opts RemoveOptions) error {
 	}
 	staged := ""
 	if deleteFiles {
-		staged, err = s.deleteGameFolder(removalEntry{GameID: gameID, InstallDir: game.InstallDir, KeepInLibrary: opts.KeepInLibrary})
+		staged, err = s.deleteGameFolder(volume, removalEntry{GameID: gameID, InstallDir: game.InstallDir, KeepInLibrary: opts.KeepInLibrary})
 		if err != nil {
 			return err
 		}
@@ -516,17 +521,22 @@ func (s *Service) deleteStaged(entry removalEntry) (string, error) {
 // before it got here, so a folder missing now went in this removal: an
 // uninstaller may take the emptied folder around it along, and only a volume
 // that is gone (the drive unplugged meanwhile) keeps the card.
-func (s *Service) deleteGameFolder(entry removalEntry) (string, error) {
+func (s *Service) deleteGameFolder(volume removalVolume, entry removalEntry) (string, error) {
+	// An uninstaller can outlive the drive. Do not stage a folder on another volume.
+	if err := volume.check(entry.InstallDir); err != nil {
+		return "", err
+	}
 	staged, err := s.stageForRemoval(entry)
 	if err != nil {
 		return "", err
 	}
 	if staged == "" {
-		return "", volumePresent(entry.InstallDir)
+		return "", volume.check(entry.InstallDir)
 	}
 	removeErr := os.RemoveAll(staged)
 	if removeErr == nil {
-		return staged, nil
+		// RemoveAll also succeeds on a missing path. Keep the journal if the drive disappeared.
+		return staged, volume.check(entry.InstallDir)
 	}
 	failed := fmt.Errorf("%w: delete %s: %w", errRemovedPartially, entry.InstallDir, removeErr)
 	if err := os.Rename(staged, entry.InstallDir); err != nil {
@@ -793,18 +803,13 @@ func unreachable(dir string) error {
 	return nil
 }
 
-// volumePresent refuses a dir whose volume cannot be reached: the drive root or
-// the UNC share of a Windows path. A path without a volume name (macOS, Linux)
-// lies under "/", which is always there; the only caller has seen the dir's
-// location in place in the same removal.
-func volumePresent(dir string) error {
-	volume := filepath.VolumeName(filepath.Clean(dir))
-	if volume == "" {
-		return nil
+func (v removalVolume) check(dir string) error {
+	now, err := removalVolumeAt(dir)
+	if err != nil {
+		return err
 	}
-	root := volume + string(filepath.Separator)
-	if _, err := os.Stat(root); err != nil {
-		return fmt.Errorf("%w: stat %s: %w", errDriveMissing, root, err)
+	if now != v {
+		return fmt.Errorf("%w: volume changed under %s", errDriveMissing, dir)
 	}
 	return nil
 }
