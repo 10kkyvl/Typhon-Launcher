@@ -13,7 +13,6 @@ import (
 
 	"typhon/internal/catalog"
 	"typhon/internal/exepicker"
-	"typhon/internal/install"
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/titles"
@@ -170,7 +169,7 @@ func listCandidates(root string, result *Result) ([]candidate, error) {
 		}
 		lower := strings.ToLower(name)
 		if strings.HasSuffix(lower, ".partial") || strings.HasSuffix(lower, ".staging") ||
-			install.IsRemovalFolder(name) || strings.EqualFold(name, install.ConsolesFolder) {
+			library.IsRemovalStagingName(lower) || strings.EqualFold(name, library.ConsolesFolder) {
 			continue
 		}
 		out = append(out, candidate{path: path, name: name})

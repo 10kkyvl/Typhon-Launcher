@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 
@@ -601,15 +600,10 @@ func freeRemovalPath(dir string, taken func(string) bool) (string, error) {
 	return "", fmt.Errorf("%w: %s", errFilesLocked, base)
 }
 
-// removalStagingName принимает только имена, которые выдаёт freeRemovalPath:
-// `<dir>.removing` и `<dir>.removing-N`. Журнал лежит в пользовательском
-// каталоге, поэтому подстроки в середине имени права на удаление не дают.
-var removalStagingName = regexp.MustCompile(`\.removing(-\d+)?$`)
-
 // IsRemovalFolder reserves the staging names for discovery. Deletion still
 // requires the exact name, trusted location and journal entry.
 func IsRemovalFolder(name string) bool {
-	return removalStagingName.MatchString(strings.ToLower(name))
+	return library.IsRemovalStagingName(strings.ToLower(name))
 }
 
 // sweepRemovals доводит до конца удаления, прерванные выключением, — и файлы,
@@ -682,7 +676,7 @@ func locationPresent(path string) error {
 // sweepable says whether the sweep may act on a journaled path: only a name
 // freeRemovalPath gives, and a real folder or nothing at all.
 func sweepable(path string) error {
-	if !removalStagingName.MatchString(filepath.Base(path)) {
+	if !library.IsRemovalStagingName(filepath.Base(path)) {
 		return fmt.Errorf("%w: not a removal staging name: %s", errUnsafeRemoval, path)
 	}
 	return removableDir(path)

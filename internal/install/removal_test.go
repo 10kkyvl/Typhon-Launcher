@@ -1181,6 +1181,17 @@ func bookkeepingWillFail(t *testing.T) (*Service, *fakeRegistrar, string) {
 // Журнал удалений лежит в пользовательском каталоге, поэтому sweep обязан
 // проверять каждую запись так же строго, как stageForRemoval проверял путь
 // перед записью: только настоящий staging-каталог с суффиксом .removing.
+func TestUppercaseStagingSuffixIsReservedButCannotAuthorizeDeletion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "Game.REMOVING-3")
+	mkFile(t, filepath.Join(path, "save.dat"), 64)
+	if !IsRemovalFolder(filepath.Base(path)) {
+		t.Fatal("discovery would offer a staging folder as a game")
+	}
+	if err := sweepable(path); !errors.Is(err, errUnsafeRemoval) {
+		t.Fatalf("cleanup accepted a name the installer never writes: %v", err)
+	}
+}
+
 func TestSweepRemovalsRefusesEntriesThatAreNotStagingDirectories(t *testing.T) {
 	dir := t.TempDir()
 	outside := t.TempDir()

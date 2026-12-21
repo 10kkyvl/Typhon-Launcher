@@ -24,7 +24,7 @@ import (
 
 const (
 	// ConsolesFolder lies in a games folder and holds images, not a game.
-	ConsolesFolder = "Consoles"
+	ConsolesFolder = library.ConsolesFolder
 	maxImageDepth  = 5
 	maxImageTitle  = 200
 )
