@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { balanced } from '../testing/scan';
+import { eventSubscriptions } from '../testing/eventSubscriptions';
 import { bindingSources, frontendSources, goSources } from '../testing/sources';
 
 const MODULE = String.raw`bindings\/typhon\/internal\/(\w+)(?:\/(\w+))?`;
@@ -233,55 +233,40 @@ describe('error codes the interface names', () => {
 });
 
 describe('runtime events', () => {
-  const EVENT_LITERAL = /(['"])([A-Za-z0-9_.-]+:[A-Za-z0-9:_.-]+)\1/g;
-  const SUBSCRIBE = /(?:Events\.(?:On|Once)|(?<![\w.])on)\(/g;
-
-  // How a name was found: the literal first argument of a subscription (`call`), a store's exported
-  // table of its events (`table`), or an array or table a loop subscribes to name by name (`loop`).
-  type Found = { file: string; name: string; via: 'call' | 'table' | 'loop' };
-
-  function subscribedEvents(): Found[] {
-    const found: Found[] = [];
-    for (const [file, text] of Object.entries(frontendSources)) {
-      // Stores subscribe through listenFirst()'s `on(name, handler)` as well as
-      // directly through Events.On; both carry the event name as the first
-      // literal argument, and every runtime event name contains a colon.
-      for (const match of text.matchAll(SUBSCRIBE)) {
-        const args = balanced(text, text.indexOf('(', match.index));
-        const literal = args === null ? null : /^\s*(['"])([A-Za-z0-9_.-]+:[A-Za-z0-9:_.-]+)\1/.exec(args);
-        if (literal) found.push({ file, name: literal[2], via: 'call' });
-      }
-      // A store that names its events in one table (`export const downloadEvents = { added:
-      // 'download:added', … } as const`) subscribes to each of them through it.
-      for (const table of text.matchAll(/export const \w+Events = \{([^}]*)\} as const/g)) {
-        for (const literal of table[1].matchAll(EVENT_LITERAL)) found.push({ file, name: literal[2], via: 'table' });
-      }
-      // `for (const name of EVENTS) { Events.On(name, …) }`: every name the array (or table) holds.
-      for (const loop of text.matchAll(/for \(const (\w+) of (?:Object\.values\()?(\w+)\)?\)/g)) {
-        const [, variable, holder] = loop;
-        const body = balanced(text, text.indexOf('{', loop.index));
-        if (body === null || !new RegExp(String.raw`(?:Events\.(?:On|Once)|(?<![\w.])on)\(\s*${variable}\s*,`).test(body)) continue;
-        const declaration = new RegExp(String.raw`const ${holder}\s*(?::[^=]+)?=\s*[[{]`).exec(text);
-        const values = declaration === null ? null : balanced(text, declaration.index + declaration[0].length - 1);
-        for (const literal of (values ?? '').matchAll(EVENT_LITERAL)) found.push({ file, name: literal[2], via: 'loop' });
-      }
-    }
-    return found;
-  }
-
-  const registered = new Set(
+  const generated = new Map(
     Object.values(
       import.meta.glob<string>('../../../bindings/events/index.ts', { query: '?raw', import: 'default', eager: true }),
-    ).flatMap((text) => [...text.matchAll(/export const \w+ = "([^"]+)"/g)].map((match) => match[1])),
+    ).flatMap((text) => [...text.matchAll(/export const (\w+) = "([^"]+)"/g)].map((match) => [match[1], match[2]] as const)),
   );
+  const registered = new Set(generated.values());
+  const scan = (files: Record<string, string>) => Object.entries(files).flatMap(([file, text]) => eventSubscriptions(file, text, generated));
+  const subscriptions = scan(frontendSources);
+
+  it('follows generated names through calls, tables and both forms of a loop', () => {
+    const source = [
+      "import * as AppEvents from '../../../bindings/events';",
+      'Events.On(AppEvents.PlaylogRecorded, handler);',
+      'export const downloadEvents = { added: AppEvents.DownloadAdded } as const;',
+      'const EVENTS = [AppEvents.SourceDegraded] as const;',
+      'for (const name of EVENTS) { Events.On(name, handler); }',
+      'for (const key of [AppEvents.VerifyStarted, AppEvents.VerifyUpdated]) { on(key, handler); }',
+      'Events.On(AppEvents.MissingEvent, handler);',
+      "Events.Once('stale:event', handler);",
+    ].join('\n');
+    const events = scan({ store: source });
+    expect(events.filter(({ via }) => via === 'call').map(({ name }) => name)).toEqual(['playlog:recorded', 'AppEvents.MissingEvent', 'stale:event']);
+    expect(events.filter(({ via }) => via === 'table').map(({ name }) => name)).toEqual(['download:added']);
+    expect(events.filter(({ via }) => via === 'loop').map(({ name }) => name)).toEqual(['source:degraded', 'verify:started', 'verify:updated']);
+  });
+
   it('are registered in main.go', () => {
     expect(registered.size).toBeGreaterThan(80);
-    const loose = subscribedEvents().filter(({ name }) => !registered.has(name));
+    const loose = subscriptions.filter(({ name }) => !registered.has(name));
     expect(loose.map(({ file, name }) => `${file}: ${name}`)).toEqual([]);
   });
 
   it('are found where a store keeps them in an array it subscribes to name by name', () => {
-    const fromLoops = subscribedEvents().filter(({ file, via }) => file === 'lib/stores/degraded.ts' && via === 'loop').map(({ name }) => name);
+    const fromLoops = subscriptions.filter(({ file, via }) => file === 'lib/stores/degraded.ts' && via === 'loop').map(({ name }) => name);
     expect(fromLoops).toContain('download:degraded');
   });
 
@@ -321,7 +306,7 @@ describe('runtime events', () => {
       const kinds = subscribedKinds();
       const heard = new Set([
         ...Object.entries(events).filter(([kind]) => kinds.has(kind)).map(([, name]) => name),
-        ...subscribedEvents().filter(({ via }) => via !== 'table').map(({ name }) => name),
+        ...subscriptions.filter(({ via }) => via !== 'table').map(({ name }) => name),
       ]);
       const unheard = [...registered].filter((name) => name.startsWith('download:') && !ELSEWHERE.has(name) && !heard.has(name));
 
@@ -332,7 +317,7 @@ describe('runtime events', () => {
   });
 
   it('are all raised somewhere in the Go sources', () => {
-    const events = subscribedEvents();
+    const events = subscriptions;
     expect(events.length).toBeGreaterThan(40);
     const gone = events.filter(({ name }) => !Object.values(goSources).some((text) => text.includes(`"${name}"`)));
     expect(gone.map(({ file, name }) => `${file}: ${name}`)).toEqual([]);
