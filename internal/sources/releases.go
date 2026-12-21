@@ -360,9 +360,11 @@ func (s *Service) ConfirmMatch(releaseID, gameID string) error {
 	if cat == nil {
 		return errNoCatalog
 	}
-	if _, err := cat.GetGame(gameID); err != nil {
+	game, err := cat.Promote(gameID)
+	if err != nil {
 		return err
 	}
+	gameID = game.ID
 	// A console release reads exactly like its PC namesake, and a learned rule
 	// knows only the title: it would pull the PC release onto the console game.
 	learnPattern := !cat.HasRemoteCatalog() && platform == ""

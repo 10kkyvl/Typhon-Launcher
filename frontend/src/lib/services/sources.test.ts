@@ -1,14 +1,14 @@
 import { CancellablePromise } from '@wailsio/runtime';
 import { describe, expect, it, vi } from 'vitest';
 
-const { browseGames, getGame, getReleaseBinding, similarBinding } = vi.hoisted(() => ({
+const { browseGames, promote, getReleaseBinding, similarBinding } = vi.hoisted(() => ({
   browseGames: vi.fn(),
-  getGame: vi.fn(),
+  promote: vi.fn(),
   getReleaseBinding: vi.fn(),
   similarBinding: vi.fn(),
 }));
 
-vi.mock('../../../bindings/typhon/internal/catalog', () => ({ Service: { BrowseGames: browseGames, GetGame: getGame } }));
+vi.mock('../../../bindings/typhon/internal/catalog', () => ({ Service: { BrowseGames: browseGames, Promote: promote } }));
 vi.mock('../../../bindings/typhon/internal/sources', () => ({ Service: { GetRelease: getReleaseBinding, SimilarReleases: similarBinding } }));
 vi.mock('./backend', () => ({ inWails: true }));
 
@@ -114,14 +114,14 @@ describe('catalog request cancellation', () => {
 
 describe('single record lookups', () => {
   it('returns null for a game the catalog does not have', async () => {
-    getGame.mockRejectedValueOnce(new Error('typhon:catalog.game_not_found'));
+    promote.mockRejectedValueOnce(new Error('typhon:catalog.game_not_found'));
 
     await expect(getCatalogGame('g1')).resolves.toBeNull();
   });
 
   it('lets a catalog failure reach the caller instead of reporting a missing game', async () => {
     const failure = new Error('typhon:catalog.save_failed');
-    getGame.mockRejectedValueOnce(failure);
+    promote.mockRejectedValueOnce(failure);
 
     await expect(getCatalogGame('g1')).rejects.toBe(failure);
   });

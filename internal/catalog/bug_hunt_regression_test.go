@@ -202,7 +202,7 @@ func TestBrowseDoesNotPersistUnchangedRemotePage(t *testing.T) {
 	// "server" matches nothing saved, so the browse above only previewed it;
 	// open the card to make it durable, then verify that browsing an
 	// unchanged page afterwards does not rewrite catalog.json.
-	if _, err := service.GetGame("server"); err != nil {
+	if _, err := service.Promote("server"); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(service.gamesPath)

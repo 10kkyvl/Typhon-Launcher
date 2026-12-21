@@ -3,6 +3,7 @@ package sources
 import (
 	"context"
 	"testing"
+
 	"typhon/internal/catalog"
 )
 
@@ -48,11 +49,38 @@ func TestProviderCatalogMembershipDoesNotFollowSources(t *testing.T) {
 	}
 }
 
-type membershipRemote struct{}
+type membershipRemote struct{ items []catalog.Game }
 
-func (membershipRemote) Browse(context.Context, catalog.GameQuery) (catalog.GamePage, error) {
-	return catalog.GamePage{}, nil
+func (r membershipRemote) Browse(context.Context, catalog.GameQuery) (catalog.GamePage, error) {
+	return catalog.GamePage{Items: r.items}, nil
 }
+
+func TestConfirmMatchUsesTheIdentityLearnedSincePreview(t *testing.T) {
+	s, cat, _ := testService(t)
+	server := newFeedServer(t, feedBody(t, "Choice", feedEntry{Title: "Unrelated release", URIs: []string{magnetOf("aa")}}))
+	src := addSource(t, s, server.url())
+	page := s.QueryReleases(ReleaseQuery{SourceID: src.ID})
+	if len(page.Items) != 1 {
+		t.Fatalf("missing release: %v", page)
+	}
+	release := page.Items[0].Release.ID
+	ids := catalog.ExternalIDs{IGDB: "221"}
+	cat.SetRemoteCatalog(membershipRemote{items: []catalog.Game{{ID: "preview", Title: "Pick", ExternalIDs: ids}}})
+	if _, err := cat.BrowseGames(t.Context(), catalog.GameQuery{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cat.AddGame(catalog.Game{ID: "local", Title: "Local Pick", ExternalIDs: ids}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ConfirmMatch(release, "preview"); err != nil {
+		t.Fatal(err)
+	}
+	saved, ok := s.FindRelease(release)
+	if !ok || saved.CanonicalGameID == nil || *saved.CanonicalGameID != "local" {
+		t.Fatalf("release does not reference the durable game: %v", saved)
+	}
+}
+
 func TestRemoteManualConfirmationDoesNotBindOtherHomonymousReleases(t *testing.T) {
 	s, cat, _ := testService(t)
 	if _, err := cat.AddGame(catalog.Game{ID: "one", Title: "Same Name", ExternalIDs: catalog.ExternalIDs{IGDB: "1"}}); err != nil {

@@ -283,7 +283,7 @@ func TestPromoteDiscoveryGameAppendsToIndexInPlace(t *testing.T) {
 	epochBefore := s.epoch
 	s.mu.RUnlock()
 
-	got, err := s.GetGame("pick")
+	got, err := s.Promote("pick")
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}

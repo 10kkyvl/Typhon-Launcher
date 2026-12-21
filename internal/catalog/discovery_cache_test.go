@@ -31,7 +31,7 @@ func TestDiscoveryPreviewDoesNotWriteAndOpeningPickPersists(t *testing.T) {
 	if len(s.games) != 1 || len(s.browseSnapshots) != 0 {
 		t.Fatalf("preview leaked persistent membership/snapshots: %d/%d", len(s.games), len(s.browseSnapshots))
 	}
-	if _, err := s.GetGame(first.Items[0].Game.ID); err != nil {
+	if _, err := s.Promote(first.Items[0].Game.ID); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := NewServiceAt(filepath.Dir(s.gamesPath))
@@ -65,7 +65,7 @@ func TestOpeningDiscoveryPickRollsBackFailedSave(t *testing.T) {
 	s := newTestService(t)
 	s.rememberDiscoveryGames([]RecommendationItem{{Game: Game{ID: "pick", Title: "Pick"}}})
 	s.gamesPath = t.TempDir() // atomic rename over a directory must fail
-	if _, err := s.GetGame("pick"); err == nil {
+	if _, err := s.Promote("pick"); err == nil {
 		t.Fatal("save unexpectedly succeeded")
 	}
 	if len(s.games) != 0 {
@@ -80,7 +80,7 @@ func TestOpeningPickReusesIdentityLearnedAfterPreview(t *testing.T) {
 	s := newTestService(t)
 	s.rememberDiscoveryGames([]RecommendationItem{{Game: Game{ID: "server", ServerID: "server", Title: "Pick", ExternalIDs: ExternalIDs{IGDB: "42"}}}})
 	seed(t, s, Game{ID: "personal", Title: "Pick", ExternalIDs: ExternalIDs{IGDB: "42"}})
-	got, err := s.GetGame("server")
+	got, err := s.Promote("server")
 	if err != nil || got.ID != "personal" || len(s.games) != 1 {
 		t.Fatalf("duplicate identity after preview: %+v %v", got, err)
 	}

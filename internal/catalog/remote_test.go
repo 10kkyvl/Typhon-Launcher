@@ -158,9 +158,9 @@ func TestLateProviderLinkAndCorrectionKeepLocalReferences(t *testing.T) {
 		t.Fatal("Steam home ID reassigned to another provider")
 	}
 	// "igdb-home" matches nothing already saved, so the browsed page only
-	// previews it; GetGame is the first durable interaction and is what makes
+	// previews it; Promote is the first durable interaction and is what makes
 	// it (and the confirmed link) resolvable through SameGame.
-	detail, err := svc.GetGame("igdb-home")
+	detail, err := svc.Promote("igdb-home")
 	if err != nil || len(detail.AliasIDs) != 1 || detail.AliasIDs[0] != old.ID {
 		t.Fatalf("detail aliases: %+v %v", detail, err)
 	}
@@ -188,7 +188,7 @@ func TestPartialRemoteCacheDoesNotConfirmTitleIdentity(t *testing.T) {
 	}
 	// "one" matches nothing saved yet, so the browsed page only previews it;
 	// Resolve only ever sees durable catalog entries, so open the card first.
-	if _, err = svc.GetGame("one"); err != nil {
+	if _, err = svc.Promote("one"); err != nil {
 		t.Fatal(err)
 	}
 	if got := svc.Resolve(Query{Title: "Same Name"}); got.Status != StatusReview || got.GameID != "" {
@@ -218,7 +218,7 @@ func TestCorrectedProviderClaimInvalidatesAnUnvisitedOldCard(t *testing.T) {
 	}
 	// "correct" matches nothing saved, so the browsed page only previews it;
 	// open the card to make it (and the reconciliation below) durable.
-	if _, err = svc.GetGame("correct"); err != nil {
+	if _, err = svc.Promote("correct"); err != nil {
 		t.Fatal(err)
 	}
 	if svc.SameGame("steam", "wrong") || !svc.SameGame("steam", "correct") {

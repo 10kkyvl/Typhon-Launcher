@@ -481,7 +481,7 @@ export function getCatalogGame(id: string): Promise<CatalogGame | null> {
   return desktopCall(
     async () => {
       try {
-        return toCatalogGame(await CatalogService.GetGame(id));
+        return toCatalogGame(await CatalogService.Promote(id));
       } catch (err) {
         if (errorCode(err) === 'catalog.game_not_found') return null;
         throw err;

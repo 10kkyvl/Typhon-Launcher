@@ -256,7 +256,7 @@ func (s *Service) GetView(gameID string) (View, error) {
 		return View{}, err
 	}
 	view := s.view(game)
-	if s.busy(gameID) {
+	if s.busy(game.ID) {
 		view.Match = MatchSearching
 	}
 	return view, nil
@@ -465,10 +465,11 @@ func (s *Service) DismissMatch(gameID string) (View, error) {
 	if gameID == "" {
 		return View{}, errNoGameID
 	}
-	game, err := s.catalog.GetGame(gameID)
+	game, err := s.catalog.Promote(gameID)
 	if err != nil {
 		return View{}, err
 	}
+	gameID = game.ID
 	prev, existed := s.attempts.dismiss(gameID)
 	if err := s.attempts.flush(); err != nil {
 		s.attempts.restore(gameID, prev, existed)
@@ -481,13 +482,14 @@ func (s *Service) DismissMatch(gameID string) (View, error) {
 
 func (s *Service) EnsureFresh(gameID string) (bool, error) {
 	gameID = strings.TrimSpace(gameID)
-	game, err := s.catalog.GetGame(gameID)
+	game, err := s.catalog.Promote(gameID)
 	if err != nil {
 		return false, err
 	}
 	if s.provider == nil {
 		return false, nil
 	}
+	gameID = game.ID
 	providerID := game.ExternalIDs.IGDB
 	if (providerID != "" || game.ExternalIDs.Steam != "") && !s.stale(game) && !game.MetadataPartial && !s.needsSteam(game) {
 		return false, nil
@@ -535,7 +537,7 @@ func (s *Service) EnsureArt(gameIDs []string) ([]string, error) {
 		if id == "" {
 			continue
 		}
-		game, err := s.catalog.GetGame(id)
+		game, err := s.catalog.Promote(id)
 		if err != nil {
 			if errors.Is(err, catalog.ErrNoGame) {
 				accepted = append(accepted, id)
@@ -879,7 +881,7 @@ func (s *Service) release(gameID string) {
 }
 
 func (s *Service) refresh(gameID, providerID string, mode refreshMode, class callClass) (View, error) {
-	game, err := s.catalog.GetGame(gameID)
+	game, err := s.catalog.Promote(gameID)
 	if err != nil {
 		return View{}, err
 	}

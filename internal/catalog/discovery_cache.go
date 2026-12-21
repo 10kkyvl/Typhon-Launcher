@@ -53,7 +53,7 @@ func (s *Service) rememberDiscoveryGames(items []RecommendationItem) {
 // listing — a discovery shelf or a durable catalog page — without writing it
 // to s.games/catalog.json. It becomes durable only through
 // promoteDiscoveryGameLocked, triggered by the first interaction that needs
-// a stable ID (GetGame). Caller holds s.mu.
+// a stable ID (Promote). Caller holds s.mu.
 func (s *Service) rememberBrowsedGameLocked(game Game, used time.Time) {
 	if s.discoveryGames == nil {
 		s.discoveryGames = map[string]discoveryGame{}

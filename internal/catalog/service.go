@@ -250,17 +250,61 @@ func (s *Service) ListGames() []Game {
 	return append([]Game(nil), s.games...)
 }
 
+// GetGame is a lookup, including the preview cache. Opening a card or
+// using its identity for a durable change goes through Promote.
 func (s *Service) GetGame(id string) (Game, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	game, ok := s.readGameLocked(id)
+	if !ok {
+		return Game{}, errNotFound
+	}
+	return s.withAliasesLocked(game), nil
+}
+
+// A provider identity may have been learned since the preview arrived.
+func (s *Service) readGameLocked(id string) (Game, bool) {
+	if game, ok := s.idx.game(id); ok {
+		return game, true
+	}
+	preview, ok := s.discoveryGames[id]
+	if !ok {
+		return Game{}, false
+	}
+	if pos := s.idx.matchRemote(preview.game); pos >= 0 {
+		return s.games[pos], true
+	}
+	return preview.game, true
+}
+
+// Promote returns the durable card. Only a new preview needs an
+// exclusive lock. Recheck after acquiring it in case another caller
+// already opened the card or learned a matching identity.
+func (s *Service) Promote(id string) (Game, error) {
+	s.mu.RLock()
+	if game, ok := s.idx.game(id); ok {
+		game = s.withAliasesLocked(game)
+		s.mu.RUnlock()
+		return game, nil
+	}
+	s.mu.RUnlock()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var err error
-	id, err = s.promoteDiscoveryGameLocked(id)
+	id, err := s.promoteDiscoveryGameLocked(id)
 	if err != nil {
 		return Game{}, err
 	}
 	game, ok := s.idx.game(id)
 	if !ok {
 		return Game{}, errNotFound
+	}
+	return s.withAliasesLocked(game), nil
+}
+
+func (s *Service) withAliasesLocked(game Game) Game {
+	if _, saved := s.idx.byID[game.ID]; !saved {
+		return game
 	}
 	game.AliasIDs = nil
 	for _, pos := range s.sameGameCandidatesLocked(game) {
@@ -269,7 +313,7 @@ func (s *Service) GetGame(id string) (Game, error) {
 			game.AliasIDs = append(game.AliasIDs, other.ID)
 		}
 	}
-	return game, nil
+	return game
 }
 
 // sameGameCandidatesLocked returns, in catalog order, the positions that can
@@ -342,8 +386,8 @@ func (s *Service) SearchGames(query string, limit int) []Game {
 }
 
 func (s *Service) ListOverrides() []MatchOverride {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return append([]MatchOverride(nil), s.overrides...)
 }
 
@@ -720,8 +764,8 @@ func (s *Service) TitleOf(id string) string {
 	if id == "" {
 		return ""
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	game, ok := s.idx.game(id)
 	if !ok {
 		return ""
@@ -731,8 +775,8 @@ func (s *Service) TitleOf(id string) string {
 
 //wails:ignore
 func (s *Service) IGDBIDOf(id string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.igdbIDLocked(id)
 }
 
@@ -753,8 +797,8 @@ func (s *Service) GameByIGDB(igdbID string) (Game, bool) {
 	if igdbID == "" {
 		return Game{}, false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.gameByIGDBLocked(igdbID)
 }
 
@@ -814,8 +858,8 @@ func (s *Service) LookupByTitle(title string) (Game, bool) {
 	if normalized == "" {
 		return Game{}, false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if gameID, ok := s.overrideMap[normalized]; ok {
 		if game, ok := s.idx.game(gameID); ok {
 			return game, true
