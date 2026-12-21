@@ -105,26 +105,47 @@ export function curtainDrawn(frame: Frame = (next) => requestAnimationFrame(next
   frame(() => frame(reveal));
 }
 
-/**
- * Runs `start` now, or in a successor whose old launcher is still alive, once Go has let the
- * held-back services start. Answers a disposer: for what `start` answered once it has run, for the
- * wait before that.
- */
-export function afterHandoff(start: () => unknown): () => void {
-  if (!successor || oldGone) return disposerOf(start());
-  let dispose = () => {};
-  const run = () => {
-    dispose = disposerOf(start());
-  };
-  held.push(run);
+type StoreStart = (signal: AbortSignal) => unknown;
+
+// A store can subscribe synchronously and return its cleanup after the first
+// snapshot. Stop listening on unmount even if the snapshot is still pending.
+export function startStore(start: StoreStart): () => void {
+  const controller = new AbortController();
+  let dispose: (() => void) | undefined;
+  function keep(answer: unknown) {
+    if (typeof answer !== 'function') return;
+    if (controller.signal.aborted) answer();
+    else dispose = answer as () => void;
+  }
+
+  const answer = start(controller.signal);
+  if (answer instanceof Promise) {
+    void answer.then(keep).catch((err) => console.error('start store', start.name, err));
+  } else {
+    keep(answer);
+  }
+
   return () => {
-    held = held.filter((other) => other !== run);
-    dispose();
+    if (controller.signal.aborted) return;
+    controller.abort();
+    dispose?.();
   };
 }
 
-function disposerOf(answer: unknown): () => void {
-  return typeof answer === 'function' ? (answer as () => void) : () => {};
+/** Start when the predecessor has released its services, or cancel the wait on unmount. */
+export function afterHandoff(start: StoreStart): () => void {
+  if (!successor || oldGone) return startStore(start);
+  let dispose: (() => void) | undefined;
+  let closed = false;
+  const run = () => {
+    if (!closed) dispose = startStore(start);
+  };
+  held.push(run);
+  return () => {
+    closed = true;
+    held = held.filter((other) => other !== run);
+    dispose?.();
+  };
 }
 
 function startHeld() {

@@ -12,12 +12,15 @@ import App from './App.svelte';
 // that answers a disposer, so what is pinned is App's own wiring, not what a store does.
 
 const calls = vi.hoisted(() => [] as string[]);
+const stopped = vi.hoisted(() => [] as string[]);
 const record = vi.hoisted(
   () =>
     (name: string) =>
     (..._args: unknown[]) => {
       calls.push(name);
-      return () => {};
+      return () => {
+        stopped.push(name);
+      };
     },
 );
 
@@ -154,6 +157,7 @@ function handOver() {
 
 beforeEach(() => {
   calls.length = 0;
+  stopped.length = 0;
   handlers.clear();
 });
 
@@ -166,10 +170,22 @@ describe('an ordinary start', () => {
 
     expect(calls).toEqual(ORDINARY);
     view.unmount();
+    for (const name of [...HELD, 'initSelfUpdate']) {
+      expect(stopped.filter((entry) => entry === name), name).toHaveLength(1);
+    }
   });
 });
 
 describe('a successor of a seamless restart', () => {
+  it('drops every pending start when the window closes during hand-over', async () => {
+    vi.mocked(getHandoffInfo).mockResolvedValue(ACTIVE);
+    await loadHandoff();
+    const view = render(App);
+    view.unmount();
+    handOver();
+    expect(calls).toEqual(EARLY);
+  });
+
   it('starts only what Go does not hold back, and the rest once the old launcher is gone, in its order', async () => {
     vi.mocked(getHandoffInfo).mockResolvedValue(ACTIVE);
     await loadHandoff();

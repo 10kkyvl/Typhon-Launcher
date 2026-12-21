@@ -258,6 +258,25 @@ describe('a successor whose old launcher is still shutting down', () => {
 });
 
 describe('what waits for the hand-over', () => {
+  it.each([true, false])('disposes an async store once (unmount before resolution: %s)', async (early) => {
+    const { handoff } = await load();
+    const off = vi.fn();
+    let finish!: (dispose: () => void) => void;
+    const ready = new Promise<() => void>((resolve) => {
+      finish = resolve;
+    });
+    const start = vi.fn((_signal: AbortSignal) => ready);
+    const stop = handoff.afterHandoff(start);
+    if (early) stop();
+    finish(off);
+    await ready;
+    expect(off).toHaveBeenCalledTimes(early ? 1 : 0);
+    stop();
+    stop();
+    expect(off).toHaveBeenCalledOnce();
+    expect(start.mock.calls[0][0].aborted).toBe(true);
+  });
+
   it('runs at once in an ordinary start and answers what the start answered', async () => {
     const { service, handoff } = await load();
     vi.mocked(service.getHandoffInfo).mockResolvedValue({ active: false, phaseStart: 0, version: '', background: '', waiting: false });
