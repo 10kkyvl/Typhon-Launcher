@@ -218,7 +218,12 @@ describe('toasts in Big Picture', () => {
     resized(stack);
     await vi.waitFor(() => expect(corner.classList.contains('at-top')).toBe(true));
     play.getBoundingClientRect = () => new DOMRect(68, 103, 163, 77);
+    play.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     play.parentElement!.dispatchEvent(new Event('scroll'));
+    play.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(corner.classList.contains('at-top')).toBe(true);
+    play.dispatchEvent(new Event('pointerup', { bubbles: true }));
     await vi.waitFor(() => expect(corner.classList.contains('at-top')).toBe(false));
     expect(document.activeElement).toBe(play);
   });
