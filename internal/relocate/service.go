@@ -1663,32 +1663,49 @@ func (s *Service) runSettingsItem(jobID string, rest []string, oldRoot, root str
 	}); err != nil {
 		return err
 	}
-	return s.applyLibrarySettings(jobID, root)
+	return s.applyLibrarySettings(jobID)
 }
 
-func (s *Service) applyLibrarySettings(jobID, root string) error {
-	if _, err := s.transition(jobID, StageRepoint, nil); err != nil {
+func (s *Service) applyLibrarySettings(jobID string) error {
+	job, err := s.transition(jobID, StageRepoint, nil)
+	if err != nil {
 		return err
 	}
-	if _, err := s.settings.Update(func(next *settings.Settings) error {
-		next.LibraryPath = root
-		return nil
-	}); err != nil {
-		// Every directory has moved by this point: the job fails at
-		// StageRepoint, and the next start retries the settings write.
+	if err := s.writeLibraryPath(job); err != nil {
 		return s.failRepoint(jobID, err)
 	}
 	return nil
 }
 
+// Update can retry after another save. Check the library on each snapshot
+// so a move finishing in the background cannot undo a newer folder choice.
+func (s *Service) writeLibraryPath(job Job) error {
+	_, err := s.settings.Update(func(next *settings.Settings) error {
+		if job.Scope == ScopeLibrary {
+			if s.laterLibraryMove(job) {
+				return fmt.Errorf("%w: a later library move replaced this one", ErrLibraryMovedOn)
+			}
+			if !platform.SamePath(next.LibraryPath, job.Source) && !platform.SamePath(next.LibraryPath, job.Target) {
+				return fmt.Errorf("%w: the library is at %s now", ErrLibraryMovedOn, next.LibraryPath)
+			}
+		}
+		next.LibraryPath = job.Target
+		return nil
+	})
+	return err
+}
+
 // failRepoint ends a library move whose downloads or settings step failed.
 // The step runs after the item's data moved, so a cancel or a shutdown that
 // stopped it does not cancel the move: the job fails at StageRepoint, which
-// the next start retries.
+// the next start retries unless a newer choice superseded the move.
 func (s *Service) failRepoint(jobID string, err error) error {
 	if _, tErr := s.transition(jobID, StageFailed, func(j *Job) {
 		j.Error = err.Error()
 		j.FailedAt = StageRepoint
+		if errors.Is(err, ErrLibraryMovedOn) {
+			j.FailedAt = ""
+		}
 	}); tErr != nil {
 		return tErr
 	}

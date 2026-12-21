@@ -4,8 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"typhon/internal/settings"
 )
@@ -142,7 +144,7 @@ func TestApplyLibrarySettingsKeepsASettingSavedWhileItWasInFlight(t *testing.T) 
 	reached, release := holdLibraryPathWrite(t, set, newRoot)
 
 	done := make(chan error, 1)
-	go func() { done <- s.applyLibrarySettings(job.ID, newRoot) }()
+	go func() { done <- s.applyLibrarySettings(job.ID) }()
 	<-reached
 	saveOtherSettingsWhile(t, set)
 	release()
@@ -151,4 +153,52 @@ func TestApplyLibrarySettingsKeepsASettingSavedWhileItWasInFlight(t *testing.T) 
 	}
 
 	requireOtherSettingsKept(t, set, newRoot)
+}
+
+func TestLibraryMoveCannotOverwriteAnotherPathChosenDuringTheWrite(t *testing.T) {
+	for _, mode := range []string{"move", "recovery"} {
+		t.Run(mode, func(t *testing.T) {
+			set := newTestSettings(t)
+			job := Job{
+				ID: "settings", Scope: ScopeLibrary, GameID: itemSettings, Stage: StageRepoint,
+				Source: set.GetSettings().LibraryPath, Target: t.TempDir(),
+			}
+			s := newRecoverTestService(t, job)
+			s.settings = set
+			reached, release := holdLibraryPathWrite(t, set, job.Target)
+			done := make(chan error, 1)
+			go func() {
+				if mode == "move" {
+					done <- s.applyLibrarySettings(job.ID)
+					return
+				}
+				s.recoverJob(t.Context(), job)
+				done <- nil
+			}()
+			select {
+			case <-reached:
+			case err := <-done:
+				t.Fatalf("move ended before the settings write: %v", err)
+			case <-time.After(10 * time.Second):
+				t.Fatal("move never reached the settings write")
+			}
+			newer := set.GetSettings()
+			newer.LibraryPath = t.TempDir()
+			if err := set.SaveSettings(newer); err != nil {
+				t.Fatal(err)
+			}
+			release()
+			err := <-done
+			if got := set.GetSettings().LibraryPath; got != newer.LibraryPath {
+				t.Errorf("the move replaced %q with %q", newer.LibraryPath, got)
+			}
+			if mode == "move" && err == nil {
+				t.Error("the superseded move succeeded")
+			}
+			jobs := s.List()
+			if len(jobs) != 1 || jobs[0].Stage != StageFailed || jobs[0].FailedAt != "" || !strings.HasPrefix(jobs[0].Error, "typhon:relocate.library_moved_on:") {
+				t.Fatalf("want a terminal moved-on error, got %+v", jobs)
+			}
+		})
+	}
 }

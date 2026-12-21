@@ -639,16 +639,11 @@ func (s *Service) recoverRepoint(ctx context.Context, job Job) {
 	}
 	switch job.GameID {
 	case itemSettings:
-		if job.Scope == ScopeLibrary {
-			if err := s.settingsMovedOn(job); err != nil {
-				s.markRecoveryFailed(job.ID, fmt.Errorf("%w: %w", ErrLibraryMovedOn, err))
+		if err := s.writeLibraryPath(job); err != nil {
+			if errors.Is(err, ErrLibraryMovedOn) {
+				s.markRecoveryFailed(job.ID, err)
 				return
 			}
-		}
-		if _, err := s.settings.Update(func(next *settings.Settings) error {
-			next.LibraryPath = job.Target
-			return nil
-		}); err != nil {
 			slog.Warn("retry library settings save on recovery", "job", job.ID, "error", err)
 			return
 		}
@@ -753,22 +748,6 @@ func (s *Service) libraryRoots(job Job) (settings.Settings, string, string, erro
 		}
 	}
 	return cfg, filepath.Clean(strings.TrimSpace(cfg.LibraryPath)), root, nil
-}
-
-// settingsMovedOn refuses the settings write of a library move the library
-// left since it failed. A later library move has the say, failed or finished.
-// Without one, settings that name neither the library the move started from
-// (the item's Source) nor its new root were changed since by the player's own
-// choice in Settings, which the retry must not write over.
-func (s *Service) settingsMovedOn(job Job) error {
-	if s.laterLibraryMove(job) {
-		return errors.New("a later library move replaced this one")
-	}
-	current := s.settings.GetSettings().LibraryPath
-	if !platform.SamePath(current, job.Source) && !platform.SamePath(current, job.Target) {
-		return fmt.Errorf("the library is at %s now", current)
-	}
-	return nil
 }
 
 // laterLibraryMove says whether a library move was started after job: the
