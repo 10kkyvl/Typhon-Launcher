@@ -58,13 +58,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		return Download{}, errDestUnavailable
 	}
 
-	// Shutdown waits for admission. It must also wake a metadata wait
-	// whose caller remains alive longer than the manager.
-	fetchCtx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(lifetime, cancel)
-	mi, err := m.metainfoFor(fetchCtx, cl, req.Source, req.InfoHash)
-	stop()
-	cancel()
+	mi, err := m.taskMetainfo(ctx, lifetime, cl, req)
 	if err != nil {
 		return Download{}, err
 	}

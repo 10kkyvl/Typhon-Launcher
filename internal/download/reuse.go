@@ -224,6 +224,15 @@ func (m *Manager) engine() (*client, context.Context, error) {
 	return cl, ctx, nil
 }
 
+// Shutdown waits for admission. A metadata request must finish when
+// either the caller cancels or the manager stops, whichever happens first.
+func (m *Manager) taskMetainfo(request, lifetime context.Context, cl *client, req AddRequest) (*metainfo.MetaInfo, error) {
+	ctx, cancel := context.WithCancel(request)
+	defer cancel()
+	defer context.AfterFunc(lifetime, cancel)()
+	return m.metainfoFor(ctx, cl, req.Source, req.InfoHash)
+}
+
 func (m *Manager) metainfoFor(ctx context.Context, cl *client, source, infoHash string) (*metainfo.MetaInfo, error) {
 	if infoHash != "" {
 		mi, err := m.store.loadMetainfo(infoHash)
