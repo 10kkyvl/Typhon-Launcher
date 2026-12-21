@@ -17,7 +17,7 @@ func TestVariantBudgetFromHeader(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		src  image.Image
-		w, h int
+		w, h uint32
 		want bool
 	}{
 		{"normal", image.NewNRGBA64(image.Rect(0, 0, 1, 1)), 1600, 900, true},
@@ -31,8 +31,8 @@ func TestVariantBudgetFromHeader(t *testing.T) {
 				t.Fatal(err)
 			}
 			data := raw.Bytes()
-			binary.BigEndian.PutUint32(data[16:], uint32(tc.w))
-			binary.BigEndian.PutUint32(data[20:], uint32(tc.h))
+			binary.BigEndian.PutUint32(data[16:], tc.w)
+			binary.BigEndian.PutUint32(data[20:], tc.h)
 			binary.BigEndian.PutUint32(data[29:], crc32.ChecksumIEEE(data[12:29]))
 			_, got, err := variantSize(bytes.NewReader(data), 960)
 			if got != tc.want || (tc.want && err != nil) || (!tc.want && !errors.Is(err, errVariantSource)) {

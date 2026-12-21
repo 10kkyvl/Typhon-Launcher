@@ -49,7 +49,7 @@ func TestRollbackRefusesObsoleteLocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.InstallDir != next || !exists(next) || exists(old) {
+	if after.InstallDir != next || !exists(t, next) || exists(t, old) {
 		t.Fatal("old path recreated")
 	}
 
@@ -110,7 +110,7 @@ func TestSwapDirectoriesFailureKeepsPreviousRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = s.swapDirectories("g1", current, filepath.Join(root, "missing-stage"), previous, "3")
-	if err == nil || !exists(current) || !exists(previous) {
+	if err == nil || !exists(t, current) || !exists(t, previous) {
 		t.Fatal("failed swap lost current or previous rollback copy")
 	}
 }

@@ -240,7 +240,11 @@ func TestRemoveSourceRefusesTheWholeRefresh(t *testing.T) {
 		if name != eventUpdated {
 			return
 		}
-		item := payload.(Source)
+		item, ok := payload.(Source)
+		if !ok {
+			t.Errorf("source update carried %T", payload)
+			return
+		}
 		if item.Name == "" {
 			return
 		}

@@ -994,7 +994,9 @@ func TestLaunchDoesNotRestoreSavesAcrossSessionChange(t *testing.T) {
 			h.client.waitHeld(t, key)
 			h.setToken("replacement")
 			release()
-			_ = await(t, starting, "launch after account switch")
+			if err := await(t, starting, "launch after account switch"); !errors.Is(err, errAccountUnk) {
+				t.Fatalf("launch after the account changed: %v", err)
+			}
 			if h.backups.restoreCount() != 0 || !bytes.Equal(before, h.stateBytes()) {
 				t.Fatal("the old session's download overwrote saves after an account switch")
 			}

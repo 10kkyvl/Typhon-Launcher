@@ -18,8 +18,12 @@ import (
 	"typhon/internal/sources"
 )
 
-func exists(path string) bool {
-	found, _ := present(path)
+func exists(t *testing.T, path string) bool {
+	t.Helper()
+	found, err := present(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return found
 }
 
@@ -550,7 +554,7 @@ func TestRecoverPatchJournalRestoresBackupAndMarksFailed(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(installDir, "data", "pak2.pak.typhon-tmp")); err == nil {
 		t.Fatal("leftover tmp file must be removed")
 	}
-	if exists(backup) {
+	if exists(t, backup) {
 		t.Fatal("backup directory must be gone")
 	}
 	u, ok := svc.snapshot("g1")
@@ -711,7 +715,7 @@ func TestRecoverInplaceJournalRestoresBackup(t *testing.T) {
 	if got := readMarker(t, installDir); got != "old" {
 		t.Fatalf("installDir marker = %q, want old", got)
 	}
-	if exists(previous) {
+	if exists(t, previous) {
 		t.Fatal(".previous must be consumed by the restore")
 	}
 	u, ok := svc.snapshot("g1")

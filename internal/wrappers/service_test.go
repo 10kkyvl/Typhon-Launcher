@@ -864,7 +864,7 @@ type reassignOnFind struct {
 func (g *reassignOnFind) Find(id string) (library.Game, error) {
 	game, err := g.Service.Find(id)
 	if err == nil {
-		_, g.err = g.Service.SetExecutable(id, g.next)
+		_, g.err = g.SetExecutable(id, g.next)
 	}
 	return game, err
 }

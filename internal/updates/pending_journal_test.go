@@ -118,7 +118,7 @@ func TestFailedRollbackPreservesJournalUntilRecovery(t *testing.T) {
 			if err != nil || restored.Version != "1" || restored.ReleaseID != "r1" || restored.Executable != game.Executable {
 				t.Fatalf("recovered library = %+v, error = %v", restored, err)
 			}
-			if readMarker(t, current) != "old" || exists(replaced) || exists(previous) || fresh.HasRollback(game.ID) {
+			if readMarker(t, current) != "old" || exists(t, replaced) || exists(t, previous) || fresh.HasRollback(game.ID) {
 				t.Fatal("recovery left inconsistent files or metadata")
 			}
 			journals, err := fresh.store.loadJournals()

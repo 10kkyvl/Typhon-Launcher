@@ -80,7 +80,7 @@ func TestRollbackCleansUpTheReplacedVersionOnTheNextStartWhenRemovalFails(t *tes
 	if readMarker(t, current) != "old" {
 		t.Fatal("rollback did not restore the old version")
 	}
-	if !exists(replaced) {
+	if !exists(t, replaced) {
 		t.Skip("the locked directory was removable on this filesystem; the scenario needs a stuck deletion")
 	}
 	journals, err := s.store.loadJournals()
@@ -111,7 +111,7 @@ func TestRollbackCleansUpTheReplacedVersionOnTheNextStartWhenRemovalFails(t *tes
 			t.Errorf("shutdown: %v", err)
 		}
 	})
-	if exists(replaced) {
+	if exists(t, replaced) {
 		t.Fatal("startup recovery left the replaced version behind")
 	}
 	left, err := fresh.store.loadJournals()

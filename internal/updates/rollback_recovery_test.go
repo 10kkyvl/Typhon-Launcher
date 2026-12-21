@@ -77,7 +77,7 @@ func TestRecoveryAtEachRollbackBoundary(t *testing.T) {
 			if err != nil || after.ReleaseID != "r1" || after.Version != "1" {
 				t.Fatalf("library=%+v error=%v", after, err)
 			}
-			if exists(previous) || exists(replaced) || fresh.HasRollback(game.ID) {
+			if exists(t, previous) || exists(t, replaced) || fresh.HasRollback(game.ID) {
 				t.Fatal("rollback left stale files or metadata")
 			}
 		})
