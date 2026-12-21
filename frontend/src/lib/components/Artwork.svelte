@@ -53,9 +53,10 @@
     failed = {};
   });
 
-  const shown = $derived(
-    [src, fallback].map((url) => artAt(url, width, displayDensity())).find((url) => url && !(url in failed)) ?? '',
-  );
+  const shown = $derived.by(() => {
+    const density = width ? displayDensity() : 1;
+    return [src, fallback].map((url) => artAt(url, width, density)).find((url) => url && !(url in failed)) ?? '';
+  });
 
   // Keep a working fallback. Once both choices fail, retry only remote pictures and
   // keep the generated tile visible until a retry actually loads.

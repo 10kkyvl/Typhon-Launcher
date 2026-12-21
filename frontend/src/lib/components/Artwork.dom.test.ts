@@ -157,6 +157,46 @@ describe('Artwork at the width it is drawn', () => {
     if (scale) document.documentElement.style.setProperty('--ui-scale', String(scale));
   };
 
+  it('updates mounted pictures on each density and interface scale change, sharing the listener', async () => {
+    const events: EventTarget[] = [];
+    const matchMedia = vi.fn(() => {
+      const target = new EventTarget();
+      vi.spyOn(target, 'removeEventListener');
+      events.push(target);
+      return target;
+    });
+    vi.stubGlobal('matchMedia', matchMedia);
+    try {
+      screenAt(1, 1);
+      const src = '/media/games/g1/hero.jpg';
+      const first = renderDom(Artwork, { src, width: 104 });
+      const other = renderDom(Artwork, { src, width: 180 });
+      const url = () => picture(first.container)?.getAttribute('src');
+      expect(url()).toBe(src + '?w=128');
+      expect(matchMedia).toHaveBeenCalledTimes(1);
+      expect(matchMedia).toHaveBeenLastCalledWith('(resolution: 1dppx)');
+
+      screenAt(2);
+      events[0].dispatchEvent(new Event('change'));
+      await vi.waitFor(() => expect(url()).toBe(src + '?w=256'));
+      expect(picture(other.container)?.getAttribute('src')).toBe(src + '?w=384');
+      expect(matchMedia).toHaveBeenLastCalledWith('(resolution: 2dppx)');
+      expect(events[0].removeEventListener).toHaveBeenCalledTimes(1);
+
+      screenAt(2, 1.25);
+      await vi.waitFor(() => expect(url()).toBe(src + '?w=384'));
+      expect(matchMedia).toHaveBeenCalledTimes(2);
+      other.unmount();
+      screenAt(1);
+      events[1].dispatchEvent(new Event('change'));
+      await vi.waitFor(() => expect(url()).toBe(src + '?w=256'));
+      first.unmount();
+      await vi.waitFor(() => expect(events[2].removeEventListener).toHaveBeenCalledTimes(1));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('asks for the stored picture and its fallback at the width that covers the drawn one', async () => {
     screenAt(2);
     const { container } = renderDom(Artwork, {
