@@ -142,7 +142,7 @@ func TestStagedSweepRefusesReplacementBeforeRemovingAnyFiles(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.Stat(dir)
+	before, err := stageIdentity(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,5 +156,28 @@ func TestStagedSweepRefusesReplacementBeforeRemovingAnyFiles(t *testing.T) {
 	}
 	if !exists(keep) {
 		t.Fatal("cleaned a replacement directory before checking its identity")
+	}
+}
+
+func TestStagedSweepRefusesLinkToRenamedOriginal(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "Original"+removingSuffix)
+	mkFile(t, filepath.Join(dir, "keep.sav"), 64)
+	before, err := stageIdentity(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := dir + ".moved"
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Base(moved), dir); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := removeCheckedStage(t.Context(), dir, before); !errors.Is(err, errUnsafeRemoval) {
+		t.Errorf("unexpected result: %v", err)
+	}
+	if !exists(filepath.Join(moved, "keep.sav")) {
+		t.Fatal("cleared a renamed directory through a replacement link")
 	}
 }

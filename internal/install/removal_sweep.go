@@ -19,17 +19,32 @@ func removeStagedTree(ctx context.Context, path string) error {
 	if err := sweepable(path); err != nil {
 		return err
 	}
-	before, err := os.Lstat(path)
+	before, err := stageIdentity(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if !before.IsDir() {
-		return errUnsafeRemoval
-	}
 	return removeCheckedStage(ctx, path, before)
+}
+
+// On Windows a path-based FileInfo can defer loading its file ID until
+// SameFile, after the name has been reused. Root.Lstat records the ID from
+// the handle while the directory is still the one we checked.
+func stageIdentity(path string) (fs.FileInfo, error) {
+	parent, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	info, statErr := parent.Lstat(filepath.Base(path))
+	if err := errors.Join(statErr, parent.Close()); err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%w: %s", errUnsafeRemoval, path)
+	}
+	return info, nil
 }
 
 func removeCheckedStage(ctx context.Context, path string, before fs.FileInfo) error {
@@ -41,7 +56,11 @@ func removeCheckedStage(ctx context.Context, path string, before fs.FileInfo) er
 	if err != nil {
 		return errors.Join(err, root.Close())
 	}
-	if !os.SameFile(before, opened) {
+	current, err := stageIdentity(path)
+	if err != nil {
+		return errors.Join(err, root.Close())
+	}
+	if !os.SameFile(before, opened) || !os.SameFile(before, current) {
 		return errors.Join(fmt.Errorf("%w: %s", errUnsafeRemoval, path), root.Close())
 	}
 	if err := errors.Join(clearStagedDirectory(ctx, root, "."), root.Close()); err != nil {
@@ -50,7 +69,7 @@ func removeCheckedStage(ctx context.Context, path string, before fs.FileInfo) er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	after, err := os.Lstat(path)
+	after, err := stageIdentity(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
