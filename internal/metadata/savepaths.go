@@ -244,11 +244,7 @@ func (c *savesCache) put(e savesEntry) error {
 	defer c.mu.Unlock()
 	prev, had := c.entries[e.ProviderID]
 	c.entries[e.ProviderID] = e
-	list := make([]savesEntry, 0, len(c.entries))
-	for _, v := range c.entries {
-		list = append(list, v)
-	}
-	if err := storage.Save(c.path, savesVersion, list); err != nil {
+	if err := c.saveLocked(); err != nil {
 		if had {
 			c.entries[e.ProviderID] = prev
 		} else {
@@ -257,6 +253,14 @@ func (c *savesCache) put(e savesEntry) error {
 		return fmt.Errorf("save save paths: %w", err)
 	}
 	return nil
+}
+
+func (c *savesCache) saveLocked() error {
+	list := make([]savesEntry, 0, len(c.entries))
+	for _, v := range c.entries {
+		list = append(list, v)
+	}
+	return storage.Save(c.path, savesVersion, list)
 }
 
 func providerKey(game catalog.Game) string {
