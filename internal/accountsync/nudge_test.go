@@ -132,3 +132,31 @@ func TestShutdownDoesNotWaitForAPendingNudge(t *testing.T) {
 	}
 	expectQuiet(t, pushed, quietSpan, "after shutdown")
 }
+
+func TestNudgeCannotBypassServerBackoff(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			h := newHarness(t)
+			requests := make(chan struct{}, 4)
+			h.server.get = func(w http.ResponseWriter) {
+				w.Header().Set("Retry-After", "1800")
+				writeSyncError(w, status, "try_later", "")
+				requests <- struct{}{}
+			}
+			h.service.nudgeDelay = 5 * time.Millisecond
+			h.service.minGap = 0
+			if err := h.service.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := h.service.ServiceShutdown(); err != nil {
+					t.Error(err)
+				}
+			}()
+			h.service.Nudge()
+			waitSync(t, requests, "on first library change")
+			h.service.Nudge()
+			expectQuiet(t, requests, quietSpan, "during server backoff")
+		})
+	}
+}

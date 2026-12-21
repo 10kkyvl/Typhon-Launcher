@@ -129,10 +129,7 @@ func (s *Service) watchLibrary() {
 }
 
 func (s *Service) Nudge() {
-	select {
-	case s.nudge <- struct{}{}:
-	default:
-	}
+	account.WakePoll(s.nudge)
 }
 
 func (s *Service) ServiceShutdown() error {
@@ -159,44 +156,22 @@ func (s *Service) schedule() {
 	s.mu.Lock()
 	ctx := s.ctx
 	s.mu.Unlock()
-	ticker := time.NewTicker(syncInterval)
-	defer ticker.Stop()
-	debounce := time.NewTimer(time.Hour)
-	if !debounce.Stop() {
-		<-debounce.C
+	loop := account.PollLoop{
+		Interval: syncInterval, Kick: s.nudge,
+		KickDelay: s.nudgeDelay, GapLeft: s.gapLeft,
 	}
-	defer debounce.Stop()
-
-	waiting := false
-	for {
-		select {
-		case <-ctx.Done():
+	var backoff account.PollBackoff
+	loop.Run(ctx, func(ctx context.Context) {
+		if !backoff.Ready(time.Now()) {
 			return
-		case <-ticker.C:
-			s.runScheduled(ctx)
-		case <-s.nudge:
-			if waiting {
-				continue
-			}
-			waiting = true
-			debounce.Reset(s.nudgeDelay)
-		case <-debounce.C:
-			if left := s.gapLeft(); left > 0 {
-				debounce.Reset(left)
-				continue
-			}
-			waiting = false
-			s.runScheduled(ctx)
 		}
-	}
-}
-
-func (s *Service) runScheduled(ctx context.Context) {
-	err := s.Sync(ctx)
-	if err == nil || errors.Is(err, ErrSyncInProgress) || errors.Is(err, context.Canceled) {
-		return
-	}
-	slog.Warn("scheduled account sync failed", "error", err)
+		err := s.Sync(ctx)
+		backoff.Record(time.Now(), syncInterval, err)
+		if err == nil || errors.Is(err, ErrSyncInProgress) || errors.Is(err, context.Canceled) {
+			return
+		}
+		slog.Warn("scheduled account sync failed", "error", err)
+	})
 }
 
 func (s *Service) gapLeft() time.Duration {

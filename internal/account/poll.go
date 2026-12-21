@@ -18,6 +18,10 @@ type PollLoop struct {
 	NewTicker func(time.Duration) (<-chan time.Time, func())
 	Kick      <-chan struct{}
 	Immediate bool
+	// A burst of kicks waits once from its first signal. A recent manual
+	// sync can extend the wait without delaying ordinary periodic work.
+	KickDelay time.Duration
+	GapLeft   func() time.Duration
 }
 
 // Spread background traffic without increasing the requested frequency.
@@ -57,12 +61,39 @@ func (p PollLoop) Run(ctx context.Context, poll func(context.Context)) {
 	if p.Immediate {
 		poll(ctx)
 	}
+	var timer *time.Timer
+	var waiting <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticks:
 		case <-p.Kick:
+			if waiting != nil {
+				continue
+			}
+			if p.KickDelay > 0 {
+				if timer == nil {
+					timer = time.NewTimer(p.KickDelay)
+				} else {
+					timer.Reset(p.KickDelay)
+				}
+				waiting = timer.C
+				continue
+			}
+		case <-waiting:
+			if p.GapLeft != nil {
+				if left := p.GapLeft(); left > 0 {
+					timer.Reset(left)
+					continue
+				}
+			}
+			waiting = nil
 		}
 		if ctx.Err() != nil {
 			return

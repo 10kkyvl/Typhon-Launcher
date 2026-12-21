@@ -99,3 +99,46 @@ func TestPollLoopCoalescesWakeupsAndStopsBeforeQueuedWork(t *testing.T) {
 		}
 	})
 }
+
+func TestPollLoopWaitsOncePerBurstAndRechecksTheGap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		kick := make(chan struct{}, 1)
+		ticks := make(chan time.Time, 1)
+		calls := make(chan struct{}, 10)
+		earliest := time.Now().Add(5 * time.Second)
+		p := PollLoop{
+			Interval: time.Minute, Kick: kick, KickDelay: 3 * time.Second,
+			GapLeft:   func() time.Duration { return time.Until(earliest) },
+			NewTicker: func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} },
+		}
+		go p.Run(ctx, func(context.Context) { calls <- struct{}{} })
+		WakePoll(kick)
+		<-time.After(2 * time.Second)
+		WakePoll(kick)
+		<-time.After(2 * time.Second)
+		synctest.Wait()
+		if len(calls) != 0 {
+			t.Fatalf("early poll during the minimum gap: %d", len(calls))
+		}
+		ticks <- time.Now()
+		synctest.Wait()
+		if len(calls) != 1 {
+			t.Fatalf("periodic work blocked by a kick: %d", len(calls))
+		}
+		<-time.After(time.Second)
+		synctest.Wait()
+		if len(calls) != 2 {
+			t.Fatalf("polls at the deadline = %d, want 2", len(calls))
+		}
+		WakePoll(kick)
+		<-time.After(2 * time.Second)
+		WakePoll(kick)
+		<-time.After(time.Second)
+		synctest.Wait()
+		if len(calls) != 3 {
+			t.Fatalf("next burst extended the waiting period: %d", len(calls))
+		}
+	})
+}
