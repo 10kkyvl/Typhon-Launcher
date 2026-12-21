@@ -68,6 +68,9 @@ func (st *store) loadManifest(jobID string) (hashdir.Manifest, error) {
 }
 
 func (st *store) removeManifest(jobID string) error {
+	if jobID == "." || !filepath.IsLocal(jobID) || filepath.Base(jobID) != jobID {
+		return fmt.Errorf("invalid move manifest name %q", jobID)
+	}
 	if err := os.Remove(st.manifestPath(jobID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove move manifest %s: %w", jobID, err)
 	}

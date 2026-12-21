@@ -276,6 +276,9 @@ func TestMoveGameVerifyFailureKeepsSource(t *testing.T) {
 	if updated.InstallDir != oldDir {
 		t.Fatalf("installDir changed despite verify failure: %q", updated.InstallDir)
 	}
+	if _, err := os.Stat(s.st.manifestPath(job.ID)); !os.IsNotExist(err) {
+		t.Errorf("manifest still present after aborted copy: %v", err)
+	}
 }
 
 func TestCancelLibraryMoveBeforeVerification(t *testing.T) {
@@ -323,6 +326,9 @@ func TestCancelLibraryMoveBeforeVerification(t *testing.T) {
 	}
 	if got := set.GetSettings().LibraryPath; got != cfg.LibraryPath {
 		t.Errorf("library root = %s, want %s", got, cfg.LibraryPath)
+	}
+	if _, err := os.Stat(s.st.manifestPath(job.ID)); !os.IsNotExist(err) {
+		t.Errorf("manifest still present after aborted copy: %v", err)
 	}
 }
 

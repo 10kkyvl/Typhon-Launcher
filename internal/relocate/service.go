@@ -526,7 +526,11 @@ func (s *Service) removeJob(id string) error {
 	}
 	s.status.Clear()
 	delete(s.lastTx, id)
+	removed := len(s.jobs) < len(previous) && s.findJobLocked(id) == nil
 	s.mu.Unlock()
+	if removed {
+		s.discardManifest(id)
+	}
 	return nil
 }
 
@@ -1221,10 +1225,14 @@ func (s *Service) cleanupItem(jobID, source string) error {
 	if err := removeTree(source); err != nil {
 		return s.failOrCancel(jobID, fmt.Errorf("remove old %s: %w", source, err))
 	}
+	s.discardManifest(jobID)
+	return nil
+}
+
+func (s *Service) discardManifest(jobID string) {
 	if err := s.st.removeManifest(jobID); err != nil {
 		slog.Warn("remove move manifest", "job", jobID, "error", err)
 	}
-	return nil
 }
 
 func (s *Service) hashProgress(jobID string) func(hashdir.Progress) {
@@ -1244,7 +1252,11 @@ func (s *Service) failOrCancel(jobID string, err error) error {
 	if errors.Is(err, context.Canceled) {
 		stage = StageCancelled
 	}
+	// These failures precede the rename. Once the bytes reach Target,
+	// recovery needs the manifest to prove that Source can be removed.
+	var preRename bool
 	if _, tErr := s.transition(jobID, stage, func(j *Job) {
+		preRename = j.Stage == StageCopy || j.Stage == StageVerify || j.Stage == StageCommit
 		j.Error = err.Error()
 		j.FailedAt = ""
 		if stage == StageFailed {
@@ -1252,6 +1264,9 @@ func (s *Service) failOrCancel(jobID string, err error) error {
 		}
 	}); tErr != nil {
 		return tErr
+	}
+	if preRename {
+		s.discardManifest(jobID)
 	}
 	return err
 }

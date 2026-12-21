@@ -1,10 +1,13 @@
 package relocate
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"typhon/internal/hashdir"
 )
 
 // blockJournalDir seeds jobs at dir, then repoints the service's store at a
@@ -32,6 +35,10 @@ func TestRemoveJobRollsBackOnPersistFailure(t *testing.T) {
 		t.Fatalf("seed journal: %v", err)
 	}
 
+	if err := s.st.saveManifest(job.ID, hashdir.Manifest{}); err != nil {
+		t.Fatal(err)
+	}
+	manifest := s.st.manifestPath(job.ID)
 	blockJournalDir(t, s, dir)
 
 	if err := s.removeJob(job.ID); err == nil {
@@ -45,6 +52,9 @@ func TestRemoveJobRollsBackOnPersistFailure(t *testing.T) {
 		t.Fatalf("status = %+v, want degraded with a message", s.status)
 	}
 
+	if _, err := os.Stat(manifest); err != nil {
+		t.Fatalf("lost recovery manifest after failed journal save: %v", err)
+	}
 	s.st = newStore(dir)
 	if err := s.removeJob(job.ID); err != nil {
 		t.Fatalf("remove after recovery: %v", err)
@@ -54,6 +64,9 @@ func TestRemoveJobRollsBackOnPersistFailure(t *testing.T) {
 	}
 	if s.status.Degraded {
 		t.Fatalf("status = %+v, want cleared after a successful persist", s.status)
+	}
+	if _, err := os.Stat(manifest); !os.IsNotExist(err) {
+		t.Fatalf("manifest still present after journal removal: %v", err)
 	}
 }
 
@@ -138,5 +151,40 @@ func TestDegradedStatusOfConcurrentFailedWritesIsReadUnderTheLock(t *testing.T) 
 				wg.Wait()
 			}
 		})
+	}
+}
+
+func TestFailedRepointAndCleanupKeepMoveManifest(t *testing.T) {
+	for _, stage := range []Stage{StageRepoint, StageCleanup} {
+		t.Run(string(stage), func(t *testing.T) {
+			s, err := NewServiceAt(t.TempDir(), nil, nil, nil, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := Job{ID: "job", Scope: ScopeGame, Stage: stage}
+			s.jobs = []Job{job}
+			if err := s.st.saveManifest(job.ID, hashdir.Manifest{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.failOrCancel(job.ID, os.ErrPermission); !errors.Is(err, os.ErrPermission) {
+				t.Fatal(err)
+			}
+			if _, err := s.st.loadManifest(job.ID); err != nil {
+				t.Fatalf("manifest needed for recovery: %v", err)
+			}
+		})
+	}
+}
+
+func TestManifestCleanupRequiresASingleJobName(t *testing.T) {
+	st := newStore(t.TempDir())
+	if err := st.saveJournal([]Job{{ID: "kept"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.removeManifest(filepath.Join("..", "moves")); err == nil {
+		t.Fatal("accepted a nested job name")
+	}
+	if jobs, err := st.loadJournal(); err != nil || len(jobs) != 1 || jobs[0].ID != "kept" {
+		t.Fatalf("journal changed during cleanup: %+v, %v", jobs, err)
 	}
 }
