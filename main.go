@@ -1076,6 +1076,7 @@ func main() {
 	// log and the history were read while the old launcher still wrote them,
 	// and a save from that copy would drop its last writes.
 	selfupdateService.SetBeforeGateOpens(
+		accountService.ReloadBeforeGateOpens,
 		libraryService.ReloadBeforeGateOpens,
 		playlogService.ReloadBeforeGateOpens,
 		historyService.ReloadBeforeGateOpens,

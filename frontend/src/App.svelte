@@ -99,9 +99,9 @@
   initSelfUpdate();
   afterHandoff(initMetadata);
   initDiscovery();
-  initAuth();
+  onDestroy(afterHandoff(initAuth));
   initMessaging();
-  initHistory();
+  onDestroy(afterHandoff(initHistory));
   initWatchlist();
   onDestroy(initScreenshots());
   onDestroy(initLaunchNavigation());

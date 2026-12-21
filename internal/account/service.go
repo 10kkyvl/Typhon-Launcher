@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"typhon/internal/dialogtext"
+	"typhon/internal/handoffgate"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -42,6 +43,7 @@ type Service struct {
 	profilePath string
 
 	mu           sync.Mutex
+	stateErr     error
 	guest        bool
 	profile      cachedProfile
 	profileEpoch uint64
@@ -78,27 +80,58 @@ func newService(store CredentialStore, baseURL, path string) (*Service, error) {
 	if path == "" {
 		return nil, errors.New("account state path is empty")
 	}
-	loaded, err := loadState(path)
-	if err != nil {
-		return nil, err
-	}
-
 	profPath := profilePathFrom(path)
 	if profPath == "" {
 		return nil, errors.New("account profile cache path is empty")
 	}
-	profile, err := loadProfile(profPath)
-	if err != nil {
-		return nil, fmt.Errorf("load cached profile: %w", err)
-	}
 
-	s := &Service{store: store, statePath: path, profilePath: profPath, guest: loaded.Guest, profile: profile, openURL: openSystemBrowser, termsTimer: newTermsTimer}
+	s := &Service{store: store, statePath: path, profilePath: profPath, openURL: openSystemBrowser, termsTimer: newTermsTimer}
+	if handoffgate.Armed() {
+		s.stateErr = errNotStarted
+	} else if err := s.loadAccount(); err != nil {
+		return nil, err
+	}
 	client, err := NewClient(baseURL, s.token)
 	if err != nil {
 		return nil, err
 	}
 	s.client = client
 	return s, nil
+}
+
+// ReloadBeforeGateOpens loads both files after the old launcher exits,
+// before other services can associate a token with an offline profile.
+//
+//wails:ignore
+func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
+	if !errors.Is(s.stateError(), errNotStarted) {
+		return nil
+	}
+	return s.loadAccount()
+}
+
+func (s *Service) loadAccount() error {
+	loaded, err := loadState(s.statePath)
+	var profile cachedProfile
+	if err == nil {
+		profile, err = loadProfile(s.profilePath)
+		if err != nil {
+			err = fmt.Errorf("load cached profile: %w", err)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stateErr = err
+	if err == nil {
+		s.guest, s.profile = loaded.Guest, profile
+	}
+	return err
+}
+
+func (s *Service) stateError() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stateErr
 }
 
 func (s *Service) token() (string, error) {
@@ -111,6 +144,9 @@ func (s *Service) token() (string, error) {
 
 //wails:ignore
 func (s *Service) SessionToken() (string, error) {
+	if err := s.stateError(); err != nil {
+		return "", err
+	}
 	token, err := s.token()
 	if errors.Is(err, ErrNoCredential) {
 		return "", nil
@@ -139,13 +175,21 @@ func (s *Service) BetaToken() (string, bool, error) {
 }
 
 func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
-	s.mu.Lock()
-	s.ctx, s.cancel = context.WithCancel(ctx)
-	s.mu.Unlock()
-	return nil
+	return handoffgate.Startup(ctx, "account", func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.stateErr != nil {
+			return s.stateErr
+		}
+		s.ctx, s.cancel = context.WithCancel(ctx)
+		return nil
+	})
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("account") {
+		return nil
+	}
 	s.mu.Lock()
 	cancel := s.cancel
 	s.cancel = nil

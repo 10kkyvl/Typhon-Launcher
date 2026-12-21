@@ -87,6 +87,9 @@ func (s *Service) setProfile(epoch uint64, next cachedProfile) error {
 // Only local credential changes and cache writes share profileMu. A slow
 // logout, deletion or avatar request must never hold up another sign-in.
 func (s *Service) sessionSnapshot() (Credential, uint64, error) {
+	if err := s.stateError(); err != nil {
+		return Credential{}, 0, err
+	}
 	s.profileMu.Lock()
 	defer s.profileMu.Unlock()
 	cred, err := s.store.Load()

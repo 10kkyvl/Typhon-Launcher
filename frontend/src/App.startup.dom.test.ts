@@ -133,6 +133,8 @@ const HELD = [
   'initSources',
   'initUpdates',
   'initMetadata',
+  'initAuth',
+  'initHistory',
   'initLan',
   'initSocial',
   'initPresence',
