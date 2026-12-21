@@ -2,7 +2,6 @@ package messaging
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,32 +13,10 @@ import (
 	"time"
 
 	"typhon/internal/account"
-	"typhon/internal/app"
 )
 
 func (s *Service) newRequest(ctx context.Context, r *session, method, path string, body any) (*http.Request, error) {
-	var reader io.Reader
-	if body != nil {
-		data, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		reader = bytes.NewReader(data)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, s.base+path, reader)
-	if err != nil {
-		return nil, err
-	}
-	authorize(req, r)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	return req, nil
-}
-func authorize(req *http.Request, r *session) {
-	req.Header.Set("Authorization", "Bearer "+r.token)
-	req.Header.Set("User-Agent", account.UserAgent)
-	req.Header.Set("X-Typhon-Version", app.Version)
+	return account.NewJSONRequest(ctx, method, s.base+path, r.token, body)
 }
 
 func (s *Service) request(r *session, method, path string, body, out any) error {
@@ -60,14 +37,15 @@ func (s *Service) request(r *session, method, path string, body, out any) error 
 	if !s.valid(r) {
 		return errSignedOut
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return responseError(resp)
+	reply := account.JSONResponse{Limit: 2 << 20, Out: out, DecodeError: decodeChatError}
+	if err := reply.Read(resp); err != nil {
+		if status, ok := errors.AsType[*account.StatusError](err); ok {
+			return status
+		}
+		return fmt.Errorf("decode chat response: %w", err)
 	}
 	if out == nil || resp.StatusCode == http.StatusNoContent {
 		return nil
-	}
-	if err = json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(out); err != nil {
-		return fmt.Errorf("decode chat response: %w", err)
 	}
 	if !s.valid(r) {
 		return errSignedOut
@@ -83,7 +61,12 @@ type responseFailure struct {
 func (e *responseFailure) Error() string { return e.code }
 
 func responseError(resp *http.Response) error {
-	if resp.StatusCode == http.StatusUnauthorized {
+	return decodeChatError(&account.StatusError{Status: resp.StatusCode}, resp.Body)
+}
+
+func decodeChatError(reply *account.StatusError, body io.Reader) error {
+	status := reply.Status
+	if status == http.StatusUnauthorized {
 		return errSignedOut
 	}
 	var envelope struct {
@@ -91,10 +74,10 @@ func responseError(resp *http.Response) error {
 			Code string `json:"code"`
 		} `json:"error"`
 	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&envelope) == nil && envelope.Error.Code != "" {
-		return &responseFailure{status: resp.StatusCode, code: envelope.Error.Code}
+	if json.NewDecoder(io.LimitReader(body, 64<<10)).Decode(&envelope) == nil && envelope.Error.Code != "" {
+		return &responseFailure{status: status, code: envelope.Error.Code}
 	}
-	return &responseFailure{status: resp.StatusCode, code: fmt.Sprintf("chat_server_error_%d", resp.StatusCode)}
+	return &responseFailure{status: status, code: fmt.Sprintf("chat_server_error_%d", status)}
 }
 
 func (s *Service) loop(r *session) {

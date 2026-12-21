@@ -769,12 +769,17 @@ func TestClientMeRateLimited(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "90")
 				tc.body(t, w)
 			}))
 			defer srv.Close()
 
 			c := newTestClient(t, srv.URL, tokenOK("t"))
 			_, err := c.Me(context.Background())
+			var reply *StatusError
+			if !errors.As(err, &reply) || reply.RetryAfter != 90*time.Second {
+				t.Errorf("lost account retry delay: %v", err)
+			}
 			var accErr *Error
 			if !errors.As(err, &accErr) {
 				t.Fatalf("expected *Error, got %v (%T)", err, err)

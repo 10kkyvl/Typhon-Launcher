@@ -58,7 +58,8 @@ func (c *client) report(ctx context.Context, tok string, req request) error {
 	return err
 }
 
-func decodeReportError(status int, body io.Reader) error {
+func decodeReportError(reply *account.StatusError, body io.Reader) error {
+	status := reply.Status
 	code := errorCode(body)
 	switch {
 	case status == http.StatusUnauthorized, status == http.StatusRequestTimeout, status == http.StatusTooManyRequests:

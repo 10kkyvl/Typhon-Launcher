@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/account"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -130,6 +132,22 @@ func TestStreamReconnectsAfterTransientHTTPFailure(t *testing.T) {
 				t.Fatalf("requests = %d", requests.Load())
 			}
 		})
+	}
+}
+
+func TestSendPreservesRetryAfter(t *testing.T) {
+	h := newHarness(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "37")
+		w.WriteHeader(http.StatusTooManyRequests)
+		if _, err := io.WriteString(w, `{"error":{"code":"chat_rate_limited"}}`); err != nil {
+			t.Error(err)
+		}
+	})
+	_, err := h.svc.Send("peer", "client", "hello", nil)
+	var status *account.StatusError
+	var failure *responseFailure
+	if !errors.As(err, &status) || status.Status != http.StatusTooManyRequests || status.RetryAfter != 37*time.Second || !errors.As(err, &failure) || failure.code != "chat_rate_limited" {
+		t.Fatalf("lost chat cooldown or code: %v", err)
 	}
 }
 

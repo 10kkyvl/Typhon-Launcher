@@ -232,7 +232,8 @@ func (c *httpClient) resolveToken() (string, error) {
 	return tok, nil
 }
 
-func decodeSyncError(status int, body io.Reader) error {
+func decodeSyncError(reply *account.StatusError, body io.Reader) error {
+	status := reply.Status
 	data, err := io.ReadAll(body)
 	if err != nil {
 		return &ServerError{Status: status}

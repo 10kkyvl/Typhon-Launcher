@@ -14,6 +14,8 @@ import (
 	"testing/iotest"
 	"time"
 
+	"typhon/internal/account"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -342,7 +344,7 @@ func TestDecodeErrorSeparatesAMissingRouteFromAMissingRecord(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := decodeError(tt.status, strings.NewReader(tt.body))
+			err := decodeError(&account.StatusError{Status: tt.status}, strings.NewReader(tt.body))
 			if !tt.check(err) {
 				t.Fatalf("decodeError(%d, %q) = %v", tt.status, tt.body, err)
 			}
@@ -350,7 +352,7 @@ func TestDecodeErrorSeparatesAMissingRouteFromAMissingRecord(t *testing.T) {
 	}
 
 	t.Run("unreadable body", func(t *testing.T) {
-		err := decodeError(http.StatusNotFound, iotest.ErrReader(errors.New("boom")))
+		err := decodeError(&account.StatusError{Status: http.StatusNotFound}, iotest.ErrReader(errors.New("boom")))
 		var srv *ServerError
 		if !errors.As(err, &srv) || srv.Status != http.StatusNotFound {
 			t.Fatalf("decodeError with an unreadable body = %v, want a ServerError: an unread body is not evidence of a missing route", err)

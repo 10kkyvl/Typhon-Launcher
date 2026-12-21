@@ -14,8 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"typhon/internal/app"
 )
 
 const (
@@ -189,16 +187,12 @@ func (c *Client) doCover(ctx context.Context, method, path string, body io.Reade
 		return CoverUpload{}, err
 	}
 	defer closeBody(resp)
-	limited := io.LimitReader(resp.Body, maxResponseBodySize)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return CoverUpload{}, decodeError(resp.StatusCode, limited)
-	}
 	var result CoverUpload
-	if err := json.NewDecoder(limited).Decode(&result); err != nil || result.CoverURL == "" {
-		if err == nil {
-			err = errors.New("empty cover url")
-		}
-		return CoverUpload{}, &Error{Code: CodeServer, Status: resp.StatusCode, cause: fmt.Errorf("decode cover response: %w", err)}
+	if err := readAccountJSON(resp, &result); err != nil {
+		return CoverUpload{}, err
+	}
+	if result.CoverURL == "" {
+		return CoverUpload{}, &Error{Code: CodeServer, Status: resp.StatusCode, cause: errors.New("empty cover url")}
 	}
 	return result, nil
 }
@@ -223,8 +217,7 @@ func (c *Client) FetchAvatar(ctx context.Context, rawURL string) (AvatarImage, e
 	if err != nil {
 		return AvatarImage{}, fmt.Errorf("build avatar request: %w", err)
 	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("X-Typhon-Version", app.Version)
+	SetAPIHeaders(req, "", "")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -247,6 +240,20 @@ func (c *Client) FetchAvatar(ctx context.Context, rawURL string) (AvatarImage, e
 	return avatarImage(data)
 }
 
+func readAccountJSON(resp *http.Response, out any) error {
+	reply := JSONResponse{
+		Limit: maxResponseBodySize, Out: out, RequireBody: true,
+		DecodeError: func(reply *StatusError, body io.Reader) error { return decodeError(reply.Status, body) },
+	}
+	if err := reply.Read(resp); err != nil {
+		if status, ok := errors.AsType[*StatusError](err); ok {
+			return status
+		}
+		return &Error{Code: CodeServer, Status: resp.StatusCode, cause: fmt.Errorf("decode response body: %w", err)}
+	}
+	return nil
+}
+
 func (c *Client) doUser(
 	ctx context.Context,
 	method, path string,
@@ -263,21 +270,10 @@ func (c *Client) doUser(
 	if err != nil {
 		return CurrentUser{}, err
 	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.Debug("close response body", "error", err)
-		}
-	}()
-
-	limited := io.LimitReader(resp.Body, maxResponseBodySize)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return CurrentUser{}, decodeError(resp.StatusCode, limited)
-	}
-
+	defer closeBody(resp)
 	var user CurrentUser
-	if err := json.NewDecoder(limited).Decode(&user); err != nil {
-		return CurrentUser{}, &Error{Code: CodeServer, Status: resp.StatusCode, cause: fmt.Errorf("decode response body: %w", err)}
+	if err := readAccountJSON(resp, &user); err != nil {
+		return CurrentUser{}, err
 	}
 	if user.ID == "" {
 		return CurrentUser{}, &Error{Code: CodeServer, Status: resp.StatusCode, cause: errors.New("user reply has no id")}
@@ -325,14 +321,7 @@ func (c *Client) doWith(
 	if err != nil {
 		return nil, fmt.Errorf("build request %s %s: %w", method, path, err)
 	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("X-Typhon-Version", app.Version)
+	SetAPIHeaders(req, token, contentType)
 	if adjust != nil {
 		adjust(req)
 	}

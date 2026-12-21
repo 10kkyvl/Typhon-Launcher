@@ -124,7 +124,8 @@ func (c *client) resolveToken() (string, error) {
 	return tok, nil
 }
 
-func decodeError(status int, body io.Reader) error {
+func decodeError(reply *account.StatusError, body io.Reader) error {
+	status := reply.Status
 	if status == http.StatusNotFound {
 		return ErrUnsupported
 	}

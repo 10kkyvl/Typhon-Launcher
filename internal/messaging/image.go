@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"typhon/internal/account"
 	"typhon/internal/dialogtext"
 	"typhon/internal/uierr"
 )
@@ -219,8 +220,7 @@ func (s *Service) upload(caller context.Context, r *session, data []byte) (Attac
 	if err != nil {
 		return Attachment{}, err
 	}
-	authorize(req, r)
-	req.Header.Set("Content-Type", "application/octet-stream")
+	account.SetAPIHeaders(req, r.token, "application/octet-stream")
 	resp, err := s.http.Do(req)
 	if err != nil {
 		return Attachment{}, fmt.Errorf("messaging upload: %w", err)

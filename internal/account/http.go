@@ -67,7 +67,7 @@ type JSONResponse struct {
 	Out         any
 	RequireBody bool
 	OnSuccess   func(http.Header)
-	DecodeError func(int, io.Reader) error
+	DecodeError func(*StatusError, io.Reader) error
 }
 
 type TransportError struct{ cause error }
@@ -95,7 +95,7 @@ func (r JSONResponse) Read(resp *http.Response) error {
 			RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
 		}
 		if r.DecodeError != nil {
-			failure.cause = r.DecodeError(status, body)
+			failure.cause = r.DecodeError(failure, body)
 		}
 		return failure
 	}

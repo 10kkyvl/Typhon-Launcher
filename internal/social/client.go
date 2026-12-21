@@ -318,7 +318,8 @@ func (c *client) resolveToken() (string, error) {
 	return tok, nil
 }
 
-func decodeError(status int, body io.Reader) error {
+func decodeError(reply *account.StatusError, body io.Reader) error {
+	status := reply.Status
 	data, err := io.ReadAll(body)
 	if err != nil {
 		return &ServerError{Status: status}
