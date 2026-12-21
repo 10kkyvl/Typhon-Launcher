@@ -13,6 +13,7 @@ import (
 	"typhon/internal/download"
 	"typhon/internal/library"
 	"typhon/internal/sources"
+	"typhon/internal/storage"
 	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
 )
@@ -567,7 +568,7 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 				s.failRepair(game.ID, err)
 				return
 			}
-			removeTree(previous)
+			discardTree(previous)
 			now := time.Now()
 			s.emitVerify(game.ID, EventRepairCompleted, func(v *VerifyState) {
 				v.Repairing = false
@@ -660,7 +661,7 @@ func (s *Service) putBackRepair(gameID, installDir, taskID, previous string) err
 			return fmt.Errorf("stop the repair download: %w", err)
 		}
 	}
-	kept, err := present(previous)
+	kept, err := storage.Exists(previous)
 	if err != nil {
 		return fmt.Errorf("look at the copy set aside: %w", err)
 	}

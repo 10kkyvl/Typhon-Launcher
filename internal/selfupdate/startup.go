@@ -124,7 +124,7 @@ func (g *StartGuard) Succeeded() {
 	if g.inert {
 		return
 	}
-	if err := removeIfExists(g.path); err != nil {
+	if err := storage.RemoveIfExists(g.path); err != nil {
 		g.warn("clear the start marker", err)
 	}
 }

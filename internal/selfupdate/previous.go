@@ -430,7 +430,7 @@ func dropPrevious(configDir string) error {
 	if err != nil {
 		return err
 	}
-	if err := removeIfExists(recordPath); err != nil {
+	if err := storage.RemoveIfExists(recordPath); err != nil {
 		return err
 	}
 	return os.RemoveAll(dir)

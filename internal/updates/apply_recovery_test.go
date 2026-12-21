@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/storage"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"typhon/internal/download"
@@ -20,7 +22,7 @@ import (
 
 func exists(t *testing.T, path string) bool {
 	t.Helper()
-	found, err := present(path)
+	found, err := storage.Exists(path)
 	if err != nil {
 		t.Fatal(err)
 	}

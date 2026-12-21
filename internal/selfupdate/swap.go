@@ -115,7 +115,7 @@ func recoverSwap(exe string) {
 			continue
 		}
 		path := filepath.Join(dir, e.Name())
-		if err := removeIfExists(path); err != nil {
+		if err := storage.RemoveIfExists(path); err != nil {
 			slog.Warn("selfupdate: remove swap leftover, will retry on the next start", "path", path, "error", err)
 		}
 	}

@@ -1071,7 +1071,7 @@ func (s *Service) runPipeline(ctx context.Context, jobID, source, target string,
 
 var (
 	renameDir  = os.Rename
-	removeTree = os.RemoveAll
+	removeTree = storage.RemoveTree
 )
 
 // afterCopyBeforeVerify is a test-only seam: tests use it to corrupt a file

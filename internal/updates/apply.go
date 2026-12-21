@@ -19,6 +19,7 @@ import (
 	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/sources"
+	"typhon/internal/storage"
 	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
 )
@@ -589,8 +590,8 @@ func (s *Service) applyFullRelease(ctx context.Context, plan UpdatePlan) error {
 	if err != nil {
 		return err
 	}
-	removeTree(staging)
-	defer removeTree(staging)
+	discardTree(staging)
+	defer discardTree(staging)
 
 	s.setStep(plan.GameID, StepDownload, "Загрузка релиза")
 	task, err := s.downloadRelease(ctx, plan, plan.TargetReleaseID, s.config().DownloadsPath, false, false)
@@ -735,7 +736,7 @@ func (s *Service) backupInPlaceSuffix(ctx context.Context, gameID, installDir, v
 		Version:    version,
 		StartedAt:  time.Now(),
 	}); err != nil {
-		removeTree(previous)
+		discardTree(previous)
 		return "", err
 	}
 	return previous, nil
@@ -761,9 +762,9 @@ func (s *Service) copyInstallAside(ctx context.Context, gameID, installDir, suff
 	if err := s.releaseBackupSlot(gameID, previous); err != nil {
 		return "", err
 	}
-	removeTree(previous)
+	discardTree(previous)
 	if err := install.CopyDirVerified(ctx, installDir, previous, nil); err != nil {
-		removeTree(previous)
+		discardTree(previous)
 		return "", err
 	}
 	return previous, nil
@@ -853,7 +854,7 @@ func (s *Service) applyPatchChain(ctx context.Context, plan UpdatePlan) error {
 	if err != nil {
 		return err
 	}
-	defer removeTree(staging)
+	defer discardTree(staging)
 
 	s.setStep(plan.GameID, StepBackup, "Резервная копия установки")
 	previous, err := s.copyInstallAside(ctx, plan.GameID, game.InstallDir, "")
@@ -867,7 +868,7 @@ func (s *Service) applyPatchChain(ctx context.Context, plan UpdatePlan) error {
 	touched, err := s.runPatchChain(ctx, plan, game, staging)
 	if err != nil {
 		if !touched && s.forgetPrevious(plan.GameID) {
-			removeTree(previous)
+			discardTree(previous)
 		}
 		return err
 	}
@@ -911,14 +912,14 @@ func (s *Service) runPatchChain(ctx context.Context, plan UpdatePlan, game libra
 			return applied > 0, err
 		}
 
-		removeTree(staging)
+		discardTree(staging)
 		s.setStep(plan.GameID, StepExtract, "Распаковка патча "+patch.ToVersion)
 		if _, err := s.installInto(ctx, task.ID, staging); err != nil {
 			return applied > 0, err
 		}
 
 		s.setStep(plan.GameID, StepApplyPatch, "Применение патча "+patch.ToVersion)
-		removeTree(backup)
+		discardTree(backup)
 		if err := s.setJournal(SwapJournal{
 			GameID:     plan.GameID,
 			Kind:       JournalPatch,
@@ -935,7 +936,7 @@ func (s *Service) runPatchChain(ctx context.Context, plan UpdatePlan, game libra
 			restored := s.undoPatch(plan.GameID, patch.ID, game.InstallDir, backup)
 			return applied > 0 || !restored, errUpdateFailed
 		}
-		removeTree(staging)
+		discardTree(staging)
 
 		executable, err := resolveExecutable(ctx, game.InstallDir, relativeExecutable(game.InstallDir, game.Executable), "", "")
 		if err != nil {
@@ -964,7 +965,7 @@ func (s *Service) runPatchChain(ctx context.Context, plan UpdatePlan, game libra
 		if err := s.clearJournal(plan.GameID); err != nil {
 			return true, err
 		}
-		removeTree(backup)
+		discardTree(backup)
 		applied++
 		slog.Info("patch applied", "game", plan.GameID, "from", patch.FromVersion, "to", patch.ToVersion)
 	}
@@ -1024,7 +1025,7 @@ func (s *Service) registerVersionAs(ctx context.Context, game library.Game, vers
 
 func (s *Service) rememberPrevious(game library.Game, path string) {
 	if s.config().KeepPreviousVersion == settings.KeepPreviousOff {
-		removeTree(path)
+		discardTree(path)
 		return
 	}
 	if err := s.registerRollback(game, path); err != nil {
@@ -1098,7 +1099,7 @@ func (s *Service) settlePrevious(gameID, path string) {
 		return
 	}
 	if s.forgetPrevious(gameID) {
-		removeTree(path)
+		discardTree(path)
 	}
 }
 
@@ -1150,7 +1151,7 @@ func (s *Service) Rollback(ctx context.Context, gameID string) error {
 		return errNoRollback
 	}
 	j := SwapJournal{GameID: gameID, Kind: JournalRollback, InstallDir: entry.InstallDir, Staging: entry.Path, Previous: entry.InstallDir + replacedSuffix, Rollback: entry, StartedAt: time.Now()}
-	if replaced, err := present(j.Previous); err != nil {
+	if replaced, err := storage.Exists(j.Previous); err != nil {
 		return err
 	} else if replaced {
 		return fmt.Errorf("%w: previous rollback recovery is required", errSwapFailed)
@@ -1217,7 +1218,7 @@ func (s *Service) swapDirectories(gameID, current, staging, previous, version st
 	j := SwapJournal{GameID: gameID, Kind: JournalSwap, InstallDir: current, Staging: staging, Previous: previous, Version: version, StartedAt: time.Now()}
 	if _, err := os.Stat(previous); err == nil {
 		j.RetainedPrevious = previous + ".retained"
-		if retained, err := present(j.RetainedPrevious); err != nil {
+		if retained, err := storage.Exists(j.RetainedPrevious); err != nil {
 			return err
 		} else if retained {
 			// Older builds cleared the journal before best-effort cleanup.
@@ -1269,12 +1270,12 @@ func (s *Service) swapDirectories(gameID, current, staging, previous, version st
 // The result reports whether staging was the only remaining installation.
 func restoreSwapFiles(j SwapJournal) (bool, error) {
 	promoted := false
-	shifted, err := present(j.RetainedPrevious)
+	shifted, err := storage.Exists(j.RetainedPrevious)
 	if err != nil {
 		return false, err
 	}
 	if j.RetainedPrevious == "" || shifted {
-		previous, err := present(j.Previous)
+		previous, err := storage.Exists(j.Previous)
 		if err != nil {
 			return false, err
 		}
@@ -1283,13 +1284,13 @@ func restoreSwapFiles(j SwapJournal) (bool, error) {
 				return false, err
 			}
 		} else {
-			installed, err := present(j.InstallDir)
+			installed, err := storage.Exists(j.InstallDir)
 			if err != nil {
 				return false, err
 			}
 			staged := false
 			if !installed {
-				if staged, err = present(j.Staging); err != nil {
+				if staged, err = storage.Exists(j.Staging); err != nil {
 					return false, err
 				}
 			}
@@ -1313,13 +1314,13 @@ func restoreDirectories(current, previous string) error {
 	if _, err := os.Stat(previous); err != nil {
 		return err
 	}
-	installed, err := present(current)
+	installed, err := storage.Exists(current)
 	if err != nil {
 		return err
 	}
 	broken := current + replacedSuffix
 	if installed {
-		removeTree(broken)
+		discardTree(broken)
 		if err := os.Rename(current, broken); err != nil {
 			return err
 		}
@@ -1327,7 +1328,7 @@ func restoreDirectories(current, previous string) error {
 	if err := os.Rename(previous, current); err != nil {
 		return err
 	}
-	removeTree(broken)
+	discardTree(broken)
 	return nil
 }
 
@@ -1406,7 +1407,7 @@ func (s *Service) recoverPatchJournal(ctx context.Context, j SwapJournal) {
 }
 
 func (s *Service) recoverInplaceJournal(ctx context.Context, j SwapJournal) {
-	previous, err := present(j.Previous)
+	previous, err := storage.Exists(j.Previous)
 	if err != nil {
 		s.failJournalRecovery(j, err)
 		return
@@ -1451,7 +1452,7 @@ func (s *Service) recoverSwapJournal(ctx context.Context, j SwapJournal) {
 		return
 	}
 
-	removeTree(j.Staging)
+	discardTree(j.Staging)
 	if err := s.restoreJournalMetadata(ctx, j); err != nil {
 		s.failJournalRecovery(j, err)
 		return
@@ -1478,21 +1479,6 @@ func (s *Service) failJournalRecovery(j SwapJournal, err error) {
 
 // Only a missing path means a copy is gone. An unreadable directory
 // must leave recovery pending until the copy can be inspected.
-func present(path string) (bool, error) {
-	if path == "" {
-		return false, nil
-	}
-	_, err := os.Stat(path)
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.Is(err, fs.ErrNotExist):
-		return false, nil
-	default:
-		return false, err
-	}
-}
-
 func resolveExecutable(ctx context.Context, installDir, relative, installed, staging string) (string, error) {
 	if installDir == "" {
 		return "", errEmptyInstallDir
@@ -1668,11 +1654,9 @@ func isEmptyDir(path string) (bool, error) {
 	return len(entries) == 0, nil
 }
 
-func removeTree(path string) {
-	if path == "" {
-		return
-	}
-	if err := os.RemoveAll(path); err != nil {
+// discardTree is for cleanup where a leftover cannot affect the result.
+func discardTree(path string) {
+	if err := storage.RemoveTree(path); err != nil {
 		slog.Warn("remove directory", "path", path, "error", err)
 	}
 }

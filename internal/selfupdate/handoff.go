@@ -304,7 +304,7 @@ func clearJournal(configDir string) error {
 	if err != nil {
 		return err
 	}
-	return removeIfExists(path)
+	return storage.RemoveIfExists(path)
 }
 
 // clearReadyMarkers removes the markers of earlier hand-offs. They live in a
@@ -327,7 +327,7 @@ func clearReadyMarkers(configDir string) error {
 		if !strings.HasPrefix(e.Name(), handoffReadyPrefix) || !e.Type().IsRegular() {
 			continue
 		}
-		errs = append(errs, removeIfExists(filepath.Join(dir, e.Name())))
+		errs = append(errs, storage.RemoveIfExists(filepath.Join(dir, e.Name())))
 	}
 	return errors.Join(errs...)
 }

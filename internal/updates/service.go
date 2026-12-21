@@ -343,7 +343,7 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 				slog.Error("resolve staging dir", "game", gameID, "err", err)
 				continue
 			}
-			removeTree(staging)
+			discardTree(staging)
 		}
 	}
 
@@ -1089,7 +1089,7 @@ func (s *Service) HandleSessionEnded(gameID string, seconds int64) {
 	s.mu.Unlock()
 
 	slog.Info("previous version removed after a successful launch", "game", gameID, "path", path)
-	removeTree(path)
+	discardTree(path)
 }
 
 func (s *Service) housekeeping(ctx context.Context) {
@@ -1170,7 +1170,7 @@ func (s *Service) sweepPrevious() {
 
 	for _, path := range stale {
 		slog.Info("previous version expired", "path", path)
-		removeTree(path)
+		discardTree(path)
 	}
 }
 

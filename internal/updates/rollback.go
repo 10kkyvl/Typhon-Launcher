@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"typhon/internal/library"
+	"typhon/internal/storage"
 )
 
 // HasRollback is used by relocation: moving only the current directory would
@@ -26,17 +27,17 @@ func (s *Service) finishRollback(ctx context.Context, j SwapJournal) error {
 	if r == nil || j.InstallDir == "" || j.Staging == "" || j.Previous == "" {
 		return fmt.Errorf("%w: incomplete rollback journal", errSwapFailed)
 	}
-	backup, err := present(j.Staging)
+	backup, err := storage.Exists(j.Staging)
 	if err != nil {
 		return err
 	}
-	installed, err := present(j.InstallDir)
+	installed, err := storage.Exists(j.InstallDir)
 	if err != nil {
 		return err
 	}
 	if backup {
 		if installed {
-			replaced, err := present(j.Previous)
+			replaced, err := storage.Exists(j.Previous)
 			if err != nil {
 				return err
 			}

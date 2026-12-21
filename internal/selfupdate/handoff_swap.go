@@ -153,7 +153,7 @@ func undoParkedExe(j handoffJournal) error {
 		errs = append(errs, fmt.Errorf("selfupdate: look for the parked launcher: %w", err))
 	}
 	if j.StagedPath != "" {
-		errs = append(errs, removeIfExists(j.StagedPath))
+		errs = append(errs, storage.RemoveIfExists(j.StagedPath))
 	}
 	return errors.Join(errs...)
 }

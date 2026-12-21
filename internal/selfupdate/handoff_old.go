@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"typhon/internal/storage"
 	"typhon/internal/windowhandoff"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -519,7 +520,7 @@ func (s *Service) failHandoff(plan handoffPlan, j handoffJournal, proc handoffPr
 	code := errorCodeHandoffFailed
 	if undone {
 		if readyPath, rerr := HandoffReadyPath(s.dir, plan.Nonce); rerr == nil {
-			if rerr := removeIfExists(readyPath); rerr != nil {
+			if rerr := storage.RemoveIfExists(readyPath); rerr != nil {
 				slog.Warn("selfupdate: remove the hand-off marker", "error", rerr)
 			}
 		}
