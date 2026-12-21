@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"typhon/internal/account"
+	"typhon/internal/download/torrentpath"
 	"typhon/internal/handoffgate"
 	"typhon/internal/platform"
 	"typhon/internal/storage"
@@ -579,7 +580,7 @@ func (m *Manager) onWriteError(id string, gen uint64) func(error) {
 	return func(err error) {
 		// A chunk that arrives after drop is refused by the closed storage; the
 		// torrent is gone, so its download has nothing to fail.
-		if errors.Is(err, errStorageClosed) {
+		if errors.Is(err, torrentpath.ErrStorageClosed) {
 			return
 		}
 		slog.Error("torrent write error", "download_id", id, "error", err)

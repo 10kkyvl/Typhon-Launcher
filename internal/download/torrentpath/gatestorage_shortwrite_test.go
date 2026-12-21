@@ -1,4 +1,4 @@
-package download
+package torrentpath
 
 import (
 	"context"
@@ -56,7 +56,7 @@ func TestGatedPieceWriteToShortWrite(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			s := gateStorage(&scriptedStorage{n: tc.n, err: tc.err})
+			s := GateStorage(&scriptedStorage{n: tc.n, err: tc.err})
 			ti, err := s.OpenTorrent(t.Context(), info, metainfo.Hash{})
 			if err != nil {
 				t.Fatalf("OpenTorrent: %v", err)
@@ -100,7 +100,7 @@ func TestFileStoragePieceInsideFileHashesWithoutError(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, info.Name), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := gateStorage(storage.NewFileWithCompletion(dir, storage.NewMapPieceCompletion()))
+	s := GateStorage(storage.NewFileWithCompletion(dir, storage.NewMapPieceCompletion()))
 	ti, err := s.OpenTorrent(t.Context(), info, metainfo.Hash{})
 	if err != nil {
 		t.Fatalf("OpenTorrent: %v", err)

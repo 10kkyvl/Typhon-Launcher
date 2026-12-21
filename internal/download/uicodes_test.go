@@ -22,7 +22,7 @@ var downloadTSCodePattern = regexp.MustCompile(`'(download\.[a-z0-9_]+)':`)
 // sentinel the player can meet gets a uierr code instead. "debt:" marks one
 // that does reach the player and still waits for its code.
 var uncodedPlayerErrors = map[string]string{
-	"errStorageClosed":     "never leaves the package: onWriteError drops it before anything fails",
+	"ErrStorageClosed":     "onWriteError drops it before anything fails",
 	"errPartAndFinalExist": "always behind download.part_promotion_failed, which the window reads first",
 }
 

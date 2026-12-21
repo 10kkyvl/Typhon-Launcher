@@ -1,4 +1,4 @@
-package download
+package torrentpath
 
 import (
 	"os"
@@ -18,7 +18,7 @@ func TestGatedStorageCompletesPiecesOfOneFileWithoutPromotionErrors(t *testing.T
 
 	for round := range rounds {
 		dir := t.TempDir()
-		s := gateStorage(storage.NewFileWithCompletion(dir, storage.NewMapPieceCompletion()))
+		s := GateStorage(storage.NewFileWithCompletion(dir, storage.NewMapPieceCompletion()))
 		ti, err := s.OpenTorrent(t.Context(), info, metainfo.Hash{byte(round)})
 		if err != nil {
 			t.Fatalf("round %d: OpenTorrent: %v", round, err)

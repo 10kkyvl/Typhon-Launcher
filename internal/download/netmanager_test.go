@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"typhon/internal/account"
+	"typhon/internal/download/torrentpath"
 	"typhon/internal/settings"
 	"typhon/internal/uierr"
 
@@ -1354,7 +1355,7 @@ func TestWorkOfAReplacedClientDoesNotTouchTheNewState(t *testing.T) {
 		r.m.mu.Lock()
 		gen := r.m.gen
 		r.m.mu.Unlock()
-		r.m.onWriteError("dl", gen)(errStorageClosed)
+		r.m.onWriteError("dl", gen)(torrentpath.ErrStorageClosed)
 		r.m.wg.Wait()
 		if st := r.m.statusOf(t, "dl"); st == StatusFailed {
 			t.Fatal("a late write of a dropped torrent failed the download")

@@ -1,4 +1,4 @@
-package download
+package torrentpath
 
 import (
 	"context"
@@ -83,7 +83,7 @@ func (s *fakeStorage) Close() error {
 	return nil
 }
 
-func openGatedPiece(t *testing.T, s *gatedStorage) storage.PieceImpl {
+func openGatedPiece(t *testing.T, s *GatedStorage) storage.PieceImpl {
 	t.Helper()
 	ti, err := s.OpenTorrent(t.Context(), &metainfo.Info{}, metainfo.Hash{})
 	if err != nil {
@@ -107,7 +107,7 @@ func TestGatedStorageRefusesChangesAfterClose(t *testing.T) {
 	for _, op := range ops {
 		t.Run(op.name, func(t *testing.T) {
 			inner := &fakeStorage{}
-			s := gateStorage(inner)
+			s := GateStorage(inner)
 			piece := openGatedPiece(t, s)
 			if err := op.run(piece); err != nil {
 				t.Fatalf("before close: %v", err)
@@ -115,8 +115,8 @@ func TestGatedStorageRefusesChangesAfterClose(t *testing.T) {
 			if err := s.Close(); err != nil {
 				t.Fatalf("Close: %v", err)
 			}
-			if err := op.run(piece); !errors.Is(err, errStorageClosed) {
-				t.Fatalf("after close err = %v, want errStorageClosed", err)
+			if err := op.run(piece); !errors.Is(err, ErrStorageClosed) {
+				t.Fatalf("after close err = %v, want ErrStorageClosed", err)
 			}
 			got := inner.events()
 			if len(got) != 2 || got[1] != "closed" {
@@ -128,7 +128,7 @@ func TestGatedStorageRefusesChangesAfterClose(t *testing.T) {
 
 func TestGatedStorageCloseWaitsForWriteInFlight(t *testing.T) {
 	inner := &fakeStorage{started: make(chan struct{}), release: make(chan struct{})}
-	s := gateStorage(inner)
+	s := GateStorage(inner)
 	piece := openGatedPiece(t, s)
 
 	wrote := make(chan error, 1)
@@ -167,7 +167,7 @@ func TestGatedStorageCloseWaitsForWriteInFlight(t *testing.T) {
 
 func TestGatedStorageKeepsWriterTo(t *testing.T) {
 	for _, writerTo := range []bool{true, false} {
-		piece := openGatedPiece(t, gateStorage(&fakeStorage{writerTo: writerTo}))
+		piece := openGatedPiece(t, GateStorage(&fakeStorage{writerTo: writerTo}))
 		if _, ok := piece.(io.WriterTo); ok != writerTo {
 			t.Fatalf("inner writerTo=%v, wrapped piece WriterTo=%v", writerTo, ok)
 		}
@@ -178,7 +178,7 @@ func TestGatedFileStorageDoesNotRecreateRemovedPart(t *testing.T) {
 	dir := t.TempDir()
 	const pieceLen = 16 << 10
 	info := &metainfo.Info{Name: "disk.iso", Length: 2 * pieceLen, PieceLength: pieceLen, Pieces: make([]byte, 2*20)}
-	s := gateStorage(storage.NewFileWithCompletion(dir, storage.NewMapPieceCompletion()))
+	s := GateStorage(storage.NewFileWithCompletion(dir, storage.NewMapPieceCompletion()))
 	ti, err := s.OpenTorrent(t.Context(), info, metainfo.Hash{})
 	if err != nil {
 		t.Fatalf("OpenTorrent: %v", err)
@@ -197,8 +197,8 @@ func TestGatedFileStorageDoesNotRecreateRemovedPart(t *testing.T) {
 	if err := os.Remove(part); err != nil {
 		t.Fatalf("remove part file: %v", err)
 	}
-	if _, err := piece.WriteAt([]byte("late"), 0); !errors.Is(err, errStorageClosed) {
-		t.Fatalf("late write err = %v, want errStorageClosed", err)
+	if _, err := piece.WriteAt([]byte("late"), 0); !errors.Is(err, ErrStorageClosed) {
+		t.Fatalf("late write err = %v, want ErrStorageClosed", err)
 	}
 	if _, err := os.Stat(part); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("part file after the late write: %v, want it gone", err)

@@ -1,4 +1,4 @@
-package download
+package torrentpath
 
 import (
 	"context"
@@ -11,9 +11,11 @@ import (
 	"github.com/anacrolix/torrent/storage"
 )
 
-var errStorageClosed = errors.New("хранилище загрузки закрыто")
+const PartFileSuffix = ".part"
 
-// gatedStorage stops every write to the files once it is closed. The engine
+var ErrStorageClosed = errors.New("хранилище загрузки закрыто")
+
+// GatedStorage stops every write to the files once it is closed. The engine
 // writes chunks without holding its storage lock, so a write that began
 // before Torrent.Drop can land after it and, through O_CREATE, bring back a
 // .part file that the removal has already deleted. Close waits for the
@@ -25,18 +27,18 @@ var errStorageClosed = errors.New("хранилище загрузки закр�
 // finishes a file then renames its .part. On Windows that rename fails with a
 // sharing violation whenever a neighbouring piece of the same file is still in
 // its fsync, and the engine logs the failure and never retries it.
-type gatedStorage struct {
+type GatedStorage struct {
 	inner  storage.ClientImplCloser
 	mu     sync.RWMutex
 	closed bool
 	marks  sync.Mutex
 }
 
-func gateStorage(inner storage.ClientImplCloser) *gatedStorage {
-	return &gatedStorage{inner: inner}
+func GateStorage(inner storage.ClientImplCloser) *GatedStorage {
+	return &GatedStorage{inner: inner}
 }
 
-func (s *gatedStorage) OpenTorrent(ctx context.Context, info *metainfo.Info, infoHash metainfo.Hash) (storage.TorrentImpl, error) {
+func (s *GatedStorage) OpenTorrent(ctx context.Context, info *metainfo.Info, infoHash metainfo.Hash) (storage.TorrentImpl, error) {
 	t, err := s.inner.OpenTorrent(ctx, info, infoHash)
 	if err != nil {
 		return t, err
@@ -50,25 +52,25 @@ func (s *gatedStorage) OpenTorrent(ctx context.Context, info *metainfo.Info, inf
 	return t, nil
 }
 
-func (s *gatedStorage) Close() error {
+func (s *GatedStorage) Close() error {
 	s.mu.Lock()
 	s.closed = true
 	s.mu.Unlock()
 	return s.inner.Close()
 }
 
-func (s *gatedStorage) enter() error {
+func (s *GatedStorage) enter() error {
 	s.mu.RLock()
 	if s.closed {
 		s.mu.RUnlock()
-		return errStorageClosed
+		return ErrStorageClosed
 	}
 	return nil
 }
 
-func (s *gatedStorage) leave() { s.mu.RUnlock() }
+func (s *GatedStorage) leave() { s.mu.RUnlock() }
 
-func (s *gatedStorage) wrap(meta metainfo.Piece, p storage.PieceImpl) storage.PieceImpl {
+func (s *GatedStorage) wrap(meta metainfo.Piece, p storage.PieceImpl) storage.PieceImpl {
 	gp := gatedPiece{PieceImpl: p, gate: s}
 	if w, ok := p.(io.WriterTo); ok {
 		return gatedWriterToPiece{gatedPiece: gp, to: w, meta: meta}
@@ -78,7 +80,7 @@ func (s *gatedStorage) wrap(meta metainfo.Piece, p storage.PieceImpl) storage.Pi
 
 type gatedPiece struct {
 	storage.PieceImpl
-	gate *gatedStorage
+	gate *GatedStorage
 }
 
 func (p gatedPiece) WriteAt(b []byte, off int64) (int, error) {
