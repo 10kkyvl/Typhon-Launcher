@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -228,6 +229,7 @@ func gameMetadata(payload gameResponse) (metadata.GameMetadata, error) {
 	if strings.HasPrefix(payload.ProviderID, "steam:") {
 		meta.SteamAppID = strings.TrimPrefix(payload.ProviderID, "steam:")
 	}
+	setLibraryArt(&meta, payload)
 	meta.Steam = steamInfo(payload.Steam)
 	if payload.Cover != nil && payload.Cover.URL != "" {
 		meta.Cover = &metadata.ImageRef{URL: payload.Cover.URL, Width: payload.Cover.Width, Height: payload.Cover.Height}
@@ -235,6 +237,26 @@ func gameMetadata(payload gameResponse) (metadata.GameMetadata, error) {
 	meta.Screenshots = imageRefs(payload.Screenshots)
 	meta.Artworks = imageRefs(payload.Artworks)
 	return meta, nil
+}
+
+// These two optional images are Steam-specific. Accept only the app
+// the provider matched, including for Steam-only responses.
+var steamLibraryHeroURL = regexp.MustCompile(`^https://shared\.akamai\.steamstatic\.com/store_item_assets/steam/apps/([1-9][0-9]*)/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(jpg|jpeg|png)(\?t=[0-9]+)?$`)
+
+func setLibraryArt(meta *metadata.GameMetadata, p gameResponse) {
+	app := meta.SteamAppID
+	n, err := strconv.ParseUint(app, 10, 32)
+	if err != nil || n == 0 || strconv.FormatUint(n, 10) != app || (p.SteamAppID != 0 && p.SteamAppID != int64(n)) {
+		return
+	}
+	if a := p.LibraryHero; a != nil && len(a.URL) <= 768 {
+		if match := steamLibraryHeroURL.FindStringSubmatch(a.URL); match != nil && match[1] == app {
+			meta.LibraryHero = &metadata.ImageRef{URL: a.URL, Width: a.Width, Height: a.Height}
+		}
+	}
+	if a := p.Logo; a != nil && a.URL == "https://cdn.akamai.steamstatic.com/steam/apps/"+app+"/logo.png" {
+		meta.Logo = &metadata.ImageRef{URL: a.URL, Width: a.Width, Height: a.Height}
+	}
 }
 
 func imageRefs(images []imagePayload) []metadata.ImageRef {

@@ -77,6 +77,7 @@ type View struct {
 	Game         catalog.Game      `json:"game"`
 	Cover        string            `json:"cover"`
 	Hero         string            `json:"hero"`
+	Logo         string            `json:"logo,omitempty"`
 	HeroIsPoster bool              `json:"heroIsPoster"`
 	Screenshots  []MediaAsset      `json:"screenshots"`
 	Resolved     bool              `json:"resolved"`
@@ -90,6 +91,7 @@ type View struct {
 type Art struct {
 	Cover        string `json:"cover"`
 	Hero         string `json:"hero"`
+	Logo         string `json:"logo,omitempty"`
 	HeroIsPoster bool   `json:"heroIsPoster"`
 }
 
@@ -278,8 +280,8 @@ func (s *Service) GetArt(gameIDs []string) (map[string]Art, error) {
 			return nil, err
 		}
 		hero := s.hero(game)
-		art := Art{Cover: s.coverURL(game), Hero: hero.asset.URL, HeroIsPoster: hero.poster}
-		if art.Cover == "" && art.Hero == "" {
+		art := Art{Cover: s.coverURL(game), Hero: hero.asset.URL, HeroIsPoster: hero.poster, Logo: hero.logo}
+		if art.Cover == "" && art.Hero == "" && art.Logo == "" {
 			continue
 		}
 		out[id] = art
@@ -1101,6 +1103,14 @@ func (s *Service) buildAssets(ctx context.Context, game catalog.Game, meta GameM
 	if hasCover {
 		kinds, urls = append(kinds, AssetCover), append(urls, meta.Cover.URL)
 	}
+	slots := s.libraryImages(game, meta, previous)
+	// The optional Steam background is first in the library slots.
+	background, backgroundIndex := slots[0], len(kinds)
+	for _, slot := range slots {
+		if slot.download != "" {
+			kinds, urls = append(kinds, slot.kind), append(urls, slot.download)
+		}
+	}
 	shotRefs := meta.Screenshots[:min(len(meta.Screenshots), maxScreenshots)]
 	artRefs := meta.Artworks[:min(len(meta.Artworks), maxArtworks)]
 	// What the art refresh keeps of the stored gallery and artworks.
@@ -1108,6 +1118,8 @@ func (s *Service) buildAssets(ctx context.Context, game catalog.Game, meta GameM
 	if same {
 		carried = append(carryAssets(previous, AssetScreenshot), carryAssets(previous, AssetArtwork)...)
 	}
+	var fallback ImageRef
+	var fallbackKind AssetType
 	if mode != modeArt {
 		for _, shot := range shotRefs {
 			if shot.URL != "" {
@@ -1119,15 +1131,23 @@ func (s *Service) buildAssets(ctx context.Context, game catalog.Game, meta GameM
 				kinds, urls = append(kinds, AssetArtwork), append(urls, art.URL)
 			}
 		}
-	} else if !hasHero(game, carried) {
-		// The art refresh is what keeps library games current, so it also
-		// fetches the one picture the hero needs; the gallery is left to the
-		// full refresh.
+	} else if background.previous.ID == "" && !hasHero(game, carried) {
+		// The library needs one wide image. Fetch a gallery fallback only
+		// if no background is offered or its download fails.
 		if kind, ref, ok := heroRef(shotRefs, artRefs, carried); ok {
-			kinds, urls = append(kinds, kind), append(urls, ref.URL)
+			if background.download == "" {
+				kinds, urls = append(kinds, kind), append(urls, ref.URL)
+			} else {
+				fallbackKind, fallback = kind, ref
+			}
 		}
 	}
 	results := s.storeImages(ctx, game.ID, kinds, urls)
+	if fallback.URL != "" && ctx.Err() == nil && results[backgroundIndex].err != nil {
+		asset, err := s.storeImage(ctx, game.ID, fallbackKind, fallback.URL)
+		kinds, urls = append(kinds, fallbackKind), append(urls, fallback.URL)
+		results = append(results, storedImage{asset: asset, err: err})
+	}
 	if ctx.Err() != nil {
 		var done []MediaAsset
 		for _, r := range results {
@@ -1158,6 +1178,7 @@ func (s *Service) buildAssets(ctx context.Context, game catalog.Game, meta GameM
 		}
 	}
 
+	first += batch.acceptLibraryImages(game.ID, slots, results[first:])
 	if mode == modeArt {
 		batch.assets = append(batch.assets, carried...)
 		for i := first; i < len(results); i++ {
@@ -1168,12 +1189,14 @@ func (s *Service) buildAssets(ctx context.Context, game catalog.Game, meta GameM
 			batch.assets = append(batch.assets, results[i].asset)
 			batch.created = append(batch.created, results[i].asset)
 		}
-		// A stored choice stands, including one made by an earlier rule; it
-		// goes with the pictures of a previous match.
-		if kept, ok := keptHero(game.HeroAssetID, carried); ok {
-			batch.hero = kept.ID
-		} else if wide, ok := wideHero(batch.assets); ok {
-			batch.hero = wide.ID
+		// Without a dedicated background, keep the existing gallery
+		// choice, including a choice made by an earlier rule.
+		if batch.hero == "" {
+			if kept, ok := keptHero(game.HeroAssetID, carried); ok {
+				batch.hero = kept.ID
+			} else if wide, ok := wideHero(batch.assets); ok {
+				batch.hero = wide.ID
+			}
 		}
 		// The gallery is still the full refresh's job: a game that has not had
 		// one, or has no stored screenshots, stays partial, so opening its
@@ -1214,6 +1237,9 @@ func (s *Service) buildAssets(ctx context.Context, game catalog.Game, meta GameM
 func (s *Service) storeImage(ctx context.Context, gameID string, kind AssetType, url string) (MediaAsset, error) {
 	img, err := s.fetchImage(ctx, url)
 	if err != nil {
+		return MediaAsset{}, err
+	}
+	if err := validateLibraryImage(kind, img); err != nil {
 		return MediaAsset{}, err
 	}
 	id, err := newAssetID()
@@ -1294,7 +1320,7 @@ func (s *Service) view(game catalog.Game) View {
 		view.Provider = s.provider.Name()
 	}
 	hero := s.hero(game)
-	view.Hero, view.HeroIsPoster = hero.asset.URL, hero.poster
+	view.Hero, view.HeroIsPoster, view.Logo = hero.asset.URL, hero.poster, hero.logo
 	view.Match = s.matchState(game)
 	view.StoreLinks = validStoreLinks(game.StoreLinks)
 	view.Steam = s.steam.info(game.ID)
@@ -1430,9 +1456,14 @@ func fitsHero(width, height int) bool {
 	return ratio >= minHeroRatio && ratio <= maxHeroRatio
 }
 
-// wideHero is the hero rule: the first screenshot that fits the band, else the
-// first artwork that does, each in the order the provider listed them.
+// Prefer the dedicated Steam background. Otherwise take the first fitting
+// screenshot, then the first fitting artwork in provider order.
 func wideHero(assets []MediaAsset) (MediaAsset, bool) {
+	for _, a := range assets {
+		if a.Type == AssetLibraryHero && fitsLibraryHero(a.Width, a.Height) {
+			return a, true
+		}
+	}
 	for _, kind := range []AssetType{AssetScreenshot, AssetArtwork} {
 		for _, a := range assets {
 			if a.Type == kind && fitsHero(a.Width, a.Height) {
@@ -1488,7 +1519,7 @@ func keptHero(id string, assets []MediaAsset) (MediaAsset, bool) {
 		return MediaAsset{}, false
 	}
 	for _, a := range assets {
-		if a.ID == id && (a.Type == AssetScreenshot || a.Type == AssetArtwork) {
+		if a.ID == id && (a.Type == AssetScreenshot || a.Type == AssetArtwork || a.Type == AssetLibraryHero) {
 			return a, true
 		}
 	}
@@ -1496,6 +1527,7 @@ func keptHero(id string, assets []MediaAsset) (MediaAsset, bool) {
 }
 
 type heroPick struct {
+	logo   string
 	asset  MediaAsset
 	poster bool
 	ok     bool
@@ -1508,16 +1540,23 @@ type heroPick struct {
 // picture the cover stands in as a poster.
 func (s *Service) hero(game catalog.Game) heroPick {
 	assets := s.store.list(game.ID)
+	var logo string
+	for _, a := range assets {
+		if a.Type == AssetLogo {
+			logo = a.URL
+			break
+		}
+	}
 	if a, ok := keptHero(game.HeroAssetID, assets); ok {
-		return heroPick{asset: a, ok: true}
+		return heroPick{logo: logo, asset: a, ok: true}
 	}
 	if a, ok := wideHero(assets); ok {
-		return heroPick{asset: a, ok: true}
+		return heroPick{logo: logo, asset: a, ok: true}
 	}
 	if cover, ok := s.coverAsset(game); ok {
-		return heroPick{asset: cover, poster: true, ok: true}
+		return heroPick{logo: logo, asset: cover, poster: true, ok: true}
 	}
-	return heroPick{}
+	return heroPick{logo: logo}
 }
 
 func carryCover(previous []MediaAsset, coverID string) (MediaAsset, bool) {

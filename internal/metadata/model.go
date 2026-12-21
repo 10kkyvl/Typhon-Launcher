@@ -5,9 +5,11 @@ import "time"
 type AssetType string
 
 const (
-	AssetCover      AssetType = "cover"
-	AssetScreenshot AssetType = "screenshot"
-	AssetArtwork    AssetType = "artwork"
+	AssetLibraryHero AssetType = "libraryHero"
+	AssetLogo        AssetType = "logo"
+	AssetCover       AssetType = "cover"
+	AssetScreenshot  AssetType = "screenshot"
+	AssetArtwork     AssetType = "artwork"
 )
 
 type MediaAsset struct {
@@ -55,6 +57,8 @@ type GameMetadata struct {
 	ParentID    string            `json:"parentId,omitempty"`
 	StoreLinks  map[string]string `json:"storeLinks,omitempty"`
 	Cover       *ImageRef         `json:"cover,omitempty"`
+	LibraryHero *ImageRef         `json:"libraryHero,omitempty"`
+	Logo        *ImageRef         `json:"logo,omitempty"`
 	Screenshots []ImageRef        `json:"screenshots,omitempty"`
 	Artworks    []ImageRef        `json:"artworks,omitempty"`
 	Steam       *SteamInfo        `json:"steam,omitempty"`
