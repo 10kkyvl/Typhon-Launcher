@@ -1,3 +1,4 @@
+import './webkit';
 import { toast } from './lib/stores/toasts';
 import { msg } from './lib/i18n';
 import { initSettings } from './lib/stores/settings';
