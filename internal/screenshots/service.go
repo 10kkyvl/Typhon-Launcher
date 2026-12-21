@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/url"
@@ -89,7 +90,10 @@ type grabbed struct {
 	pid uint32
 }
 
+type previewFunc func(ctx context.Context, src io.ReadSeeker, query string) ([]byte, error)
+
 type Service struct {
+	preview previewFunc
 	config  func() settings.Settings
 	games   runningPort
 	grab    func(hwnd uintptr) (grabbed, error)
@@ -114,7 +118,7 @@ type Service struct {
 }
 
 //wails:ignore
-func NewService(config func() settings.Settings, games runningPort) (*Service, error) {
+func NewService(config func() settings.Settings, games runningPort, preview previewFunc) (*Service, error) {
 	if config == nil {
 		return nil, errors.New("screenshots: settings source is required")
 	}
@@ -123,6 +127,7 @@ func NewService(config func() settings.Settings, games runningPort) (*Service, e
 	}
 	return &Service{
 		config:  config,
+		preview: preview,
 		games:   games,
 		grab:    grabWindow,
 		pidOf:   windowOwner,

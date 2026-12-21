@@ -882,7 +882,7 @@ func main() {
 	if err := overlayService.ConfigureScreenshots(current.ScreenshotsEnabled, current.ScreenshotHotkey); err != nil {
 		fatal("configure screenshot hotkey", err)
 	}
-	screenshotService, err := screenshots.NewService(settingsService.GetSettings, runningGames{libraryService})
+	screenshotService, err := screenshots.NewService(settingsService.GetSettings, runningGames{libraryService}, metadataService.ScreenshotPreview)
 	if err != nil {
 		fatal("start screenshots service", err)
 	}

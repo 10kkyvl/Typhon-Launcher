@@ -246,7 +246,7 @@ func (c *variantCache) make(ctx context.Context, src io.ReadSeeker, base string,
 	}
 
 	started := time.Now()
-	data, ext, err := encodeVariant(src, width)
+	data, ext, err := encodeVariant(src, width, false)
 	if err != nil || len(data) == 0 {
 		return "", err
 	}
@@ -277,7 +277,35 @@ func (c *variantCache) acquire(ctx context.Context) error {
 	return nil
 }
 
-func encodeVariant(src io.ReadSeeker, width int) ([]byte, string, error) {
+// ScreenshotPreview uses the media decoder slots but never puts a private
+// capture in the media cache. A nil result leaves the original in use.
+//
+//wails:ignore
+func (s *Service) ScreenshotPreview(ctx context.Context, src io.ReadSeeker, query string) (data []byte, err error) {
+	width, ok := variantWidth(query)
+	if !ok {
+		return nil, nil
+	}
+	if err := s.variants.acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer func() {
+		<-s.variants.gate
+		if fault := recover(); fault != nil {
+			data, err = nil, fmt.Errorf("%w: screenshot preview panicked: %v", errVariantSource, fault)
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	data, ext, err := encodeVariant(src, width, true)
+	if err != nil || ext != ".png" {
+		return nil, err
+	}
+	return data, nil
+}
+
+func encodeVariant(src io.ReadSeeker, width int, keepPNG bool) ([]byte, string, error) {
 	display, larger, err := variantSize(src, width)
 	if err != nil || !larger {
 		return nil, "", err
@@ -285,7 +313,7 @@ func encodeVariant(src io.ReadSeeker, width int) ([]byte, string, error) {
 	if _, err := src.Seek(0, io.SeekStart); err != nil {
 		return nil, "", fmt.Errorf("rewind media original: %w", err)
 	}
-	decoded, _, err := image.Decode(src)
+	decoded, format, err := image.Decode(src)
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: decode: %w", errVariantSource, err)
 	}
@@ -293,7 +321,8 @@ func encodeVariant(src io.ReadSeeker, width int) ([]byte, string, error) {
 
 	var buf bytes.Buffer
 	ext := ".jpg"
-	if opaque, ok := decoded.(interface{ Opaque() bool }); display.png || (ok && !opaque.Opaque()) {
+	opaque, ok := decoded.(interface{ Opaque() bool })
+	if display.png || (keepPNG && format == "png") || (ok && !opaque.Opaque()) {
 		ext = ".png"
 		err = png.Encode(&buf, scaled)
 	} else {

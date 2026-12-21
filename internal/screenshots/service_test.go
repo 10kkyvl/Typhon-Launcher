@@ -71,7 +71,7 @@ func newRig(t *testing.T, games fakeGames) *rig {
 		s := settings.Defaults()
 		s.ScreenshotsPath = r.root
 		return s
-	}, games)
+	}, games, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,10 +124,10 @@ func writeFile(t *testing.T, path string, mod time.Time) {
 }
 
 func TestNewServiceRequiresPorts(t *testing.T) {
-	if _, err := NewService(nil, fakeGames{}); err == nil {
+	if _, err := NewService(nil, fakeGames{}, nil); err == nil {
 		t.Fatal("nil settings source must fail")
 	}
-	if _, err := NewService(func() settings.Settings { return settings.Defaults() }, nil); err == nil {
+	if _, err := NewService(func() settings.Settings { return settings.Defaults() }, nil, nil); err == nil {
 		t.Fatal("nil games port must fail")
 	}
 }
@@ -285,7 +285,7 @@ func TestListNotADirectoryIsAnError(t *testing.T) {
 }
 
 func TestNoLibraryIsReported(t *testing.T) {
-	svc, err := NewService(func() settings.Settings { return settings.Defaults() }, fakeGames{})
+	svc, err := NewService(func() settings.Settings { return settings.Defaults() }, fakeGames{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func TestMiddleware(t *testing.T) {
 }
 
 func TestMiddlewareWithoutLibrary(t *testing.T) {
-	svc, err := NewService(func() settings.Settings { return settings.Defaults() }, fakeGames{})
+	svc, err := NewService(func() settings.Settings { return settings.Defaults() }, fakeGames{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

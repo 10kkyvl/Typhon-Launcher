@@ -1,7 +1,9 @@
 package screenshots
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -45,6 +47,38 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request, rel string) {
 		http.NotFound(w, r)
 		return
 	}
+	f, err := os.OpenInRoot(root, filepath.Join(gameID, name))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("open screenshot", "error", err)
+		}
+		http.NotFound(w, r)
+		return
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			slog.Debug("close screenshot", "error", err)
+		}
+	}()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Content-Type", "image/png")
-	http.ServeFile(w, r, full) //nolint:gosec // G703: same validated gameID and name as the Lstat above (invariant 32).
+	if s.preview != nil && r.URL.RawQuery != "" {
+		// Preserve the file offset for the full-size fallback on decode failure.
+		data, err := s.preview(r.Context(), io.NewSectionReader(f, 0, opened.Size()), r.URL.RawQuery)
+		if r.Context().Err() != nil {
+			return
+		}
+		if err != nil {
+			slog.Debug("make screenshot preview", "error", err)
+		} else if len(data) != 0 {
+			w.Header().Set("Cache-Control", "private, no-store")
+			http.ServeContent(w, r, name, opened.ModTime(), bytes.NewReader(data))
+			return
+		}
+	}
+	http.ServeContent(w, r, name, opened.ModTime(), f)
 }

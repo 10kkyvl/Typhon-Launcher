@@ -740,6 +740,24 @@ func (panickingPicture) Seek(int64, int) (int64, error) { return 0, nil }
 
 // A decoder or scaler fault on one stored file is that file's failure, not the
 // launcher's: the request falls back, and the next one for it is not stuck.
+func TestScreenshotPreviewSharesAndReleasesDecoderSlots(t *testing.T) {
+	svc := &Service{variants: newVariantCache(t.TempDir())}
+	if _, err := svc.ScreenshotPreview(t.Context(), panickingPicture{}, "w=128"); !errors.Is(err, errVariantSource) {
+		t.Fatalf("decoder panic: %v", err)
+	}
+	if len(svc.variants.gate) != 0 {
+		t.Fatal("preview retained decoder slot")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := svc.ScreenshotPreview(ctx, panickingPicture{}, "w=128"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled preview: %v", err)
+	}
+	if data, err := svc.ScreenshotPreview(t.Context(), panickingPicture{}, "w=999"); err != nil || data != nil {
+		t.Fatalf("unlisted width: %v, %v", data, err)
+	}
+}
+
 func TestMediaVariantSurvivesAPanicInTheScale(t *testing.T) {
 	dir := t.TempDir()
 	c := newVariantCache(filepath.Join(dir, mediaDirName))
