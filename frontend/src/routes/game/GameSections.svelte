@@ -2,10 +2,7 @@
   import AchievementsCard from '../../lib/components/AchievementsCard.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Card from '../../lib/components/Card.svelte';
-  import EmptyState from '../../lib/components/EmptyState.svelte';
-  import Notice from '../../lib/components/Notice.svelte';
   import ReferenceLinks from '../../lib/components/ReferenceLinks.svelte';
-  import ReleaseList from '../../lib/components/ReleaseList.svelte';
   import SimilarReleases from '../../lib/components/SimilarReleases.svelte';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
   import SteamExtras from '../../lib/components/SteamExtras.svelte';
@@ -17,6 +14,7 @@
   import GameNotes from './GameNotes.svelte';
   import GameOtherVersions from './GameOtherVersions.svelte';
   import GameReviews from './GameReviews.svelte';
+  import ReleasesPanel from './ReleasesPanel.svelte';
   import ReviewSummary from './ReviewSummary.svelte';
   import type { GamePageData } from './gamePageData.svelte';
   import { referenceKinds, steamFacts } from '../../lib/game/extras';
@@ -272,16 +270,15 @@
   {/if}
 {/snippet}
 
-{#snippet releasesFailedNotice()}
-  {#if data.releases.failed || releasesRetrying}
-    <Notice
-      tone="danger"
-      bind:retrying={releasesRetrying}
-      retry={{ label: msg('games.catalogRetry'), run: data.releases.retry, within: () => releasesBox }}
-    >
-      {msg('games.detailReleasesFailed')}
-    </Notice>
-  {/if}
+{#snippet availableReleases()}
+  <ReleasesPanel
+    releases={data.releases}
+    currentReleaseId={localGame?.releaseId ?? ''}
+    availability={updateAvailable ? update?.availability : undefined}
+    ondownload={downloadRelease}
+    bind:retrying={releasesRetrying}
+    bind:list={releasesBox}
+  />
 {/snippet}
 
 {#snippet sec_requirements(withReleases: boolean)}
@@ -293,18 +290,7 @@
           <SystemRequirements gameId={canonicalId} installPath={$settings?.gamesPath ?? ''} {installed} revision={sysreqRevision} />
         {/if}
         {#if withReleases}
-          {@render releasesFailedNotice()}
-          {#if !data.releases.loading && !data.releases.failed && data.releases.groups.length === 0}<EmptyState size="inline" title={msg('games.detailNoReleases')} />{/if}
-          <div bind:this={releasesBox}>
-            <ReleaseList
-              groups={data.releases.groups}
-              loading={data.releases.loading}
-              currentReleaseId={localGame?.releaseId ?? ''}
-              targetReleaseId={updateAvailable ? (update?.availability.targetReleaseId ?? '') : ''}
-              updateKind={updateAvailable ? (update?.availability.kind ?? 'none') : 'none'}
-              ondownload={downloadRelease}
-            />
-          </div>
+          {@render availableReleases()}
         {/if}
       </section>
     </div>
@@ -316,18 +302,7 @@
     <div class="gsec" class:moved={moved('releases')} {...part('releases')}>
       <section class="section">
         <h2 class="heading">{msg('games.detailAvailableDownloadsHeading')}</h2>
-        {@render releasesFailedNotice()}
-        {#if !data.releases.loading && !data.releases.failed && data.releases.groups.length === 0}<EmptyState size="inline" title={msg('games.detailNoReleases')} />{/if}
-        <div bind:this={releasesBox}>
-          <ReleaseList
-            groups={data.releases.groups}
-            loading={data.releases.loading}
-            currentReleaseId={localGame?.releaseId ?? ''}
-            targetReleaseId={updateAvailable ? (update?.availability.targetReleaseId ?? '') : ''}
-            updateKind={updateAvailable ? (update?.availability.kind ?? 'none') : 'none'}
-            ondownload={downloadRelease}
-          />
-        </div>
+        {@render availableReleases()}
       </section>
     </div>
   {/if}

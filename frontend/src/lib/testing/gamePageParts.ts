@@ -13,6 +13,7 @@ export const GAME_PAGE_PARTS = [
   'routes/game/GameActions.svelte',
   'routes/game/GameMetaNotice.svelte',
   'routes/game/GameSections.svelte',
+  'routes/game/ReleasesPanel.svelte',
   'routes/game/GameInstall.svelte',
   'routes/game/GameOtherVersions.svelte',
   'routes/game/GameDialogs.svelte',
