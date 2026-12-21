@@ -104,6 +104,42 @@ async function emitPresence(data: { status: string; chosen: string; auto: boolea
 }
 
 describe('автоматический «Отошёл»', () => {
+  it('keeps a newer away event when the first status arrives late', async () => {
+    vi.resetModules();
+    const store = await import('./presence');
+    const service = await import('../services/online');
+    let answer!: (status: 'online') => void;
+    vi.mocked(service.status).mockReturnValueOnce(new Promise((resolve) => {
+      answer = resolve;
+    }));
+    const pending = store.initPresence();
+    await emitPresence({ status: 'away', chosen: 'busy', auto: true });
+    answer('online');
+    const dispose = await pending;
+    expect(get(store.shownPresence)).toBe('away');
+    expect(get(store.presenceStatus)).toBe('busy');
+    dispose();
+  });
+
+  it('does not kick an old session after unmount and can start again', async () => {
+    vi.resetModules();
+    const store = await import('./presence');
+    const { authState } = await import('./user');
+    const { kick } = await import('../services/online');
+    const owner = new AbortController();
+    const old = store.initPresence(owner.signal);
+    owner.abort();
+    authState.set('authenticated');
+    expect(kick).not.toHaveBeenCalled();
+    const stop = await store.initPresence();
+    (await old)();
+    expect(kick).toHaveBeenCalledOnce();
+    stop();
+    authState.set('unauthenticated');
+    authState.set('authenticated');
+    expect(kick).toHaveBeenCalledOnce();
+  });
+
   it('показывает «Отошёл», не меняя выбранный статус', async () => {
     const { presenceStatus, shownPresence, autoAway } = await load();
 

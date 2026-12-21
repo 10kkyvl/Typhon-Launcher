@@ -598,6 +598,33 @@ describe('the read of a start (the stored session checked behind the splash)', (
   const asked = (service: Awaited<ReturnType<typeof starting>>['service']) =>
     [service.kick, service.refresh, service.friends].map((call) => vi.mocked(call).mock.calls.length);
 
+  it('detaches an old window even with a pending first read for the same account', async () => {
+    const store = await starting();
+    const answer = deferred<ReturnType<typeof page>>();
+    vi.mocked(store.service.friends)
+      .mockReturnValueOnce(answer.promise as never)
+      .mockResolvedValueOnce(page(2, 0) as never);
+    store.authState.set('authenticated');
+    const owner = new AbortController();
+    const first = store.initSocial(owner.signal);
+    await flush();
+    const { Events } = await import('@wailsio/runtime');
+    const on = vi.mocked(Events.On).mock;
+    const off = on.results[on.calls.findIndex(([name]) => name === 'social:friends')].value;
+    owner.abort();
+    expect(off).toHaveBeenCalledOnce();
+    const close = await store.initSocial();
+    answer.resolve(page(7, 1));
+    (await first)();
+    expect(held(store)).toMatchObject({ friends: 2, incoming: 0, loaded: true });
+    close();
+    const prior = asked(store.service);
+    store.authState.set('unauthenticated');
+    store.authState.set('authenticated');
+    await flush();
+    expect(asked(store.service)).toEqual(prior);
+  });
+
   it.each(['bootstrapping', 'authenticated'] as const)('skips reads and kicks on a %s start without consent', async (state) => {
     const store = await starting();
     const { settings } = await import('./settings');

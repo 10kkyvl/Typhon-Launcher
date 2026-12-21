@@ -4,6 +4,7 @@ import { Events } from '@wailsio/runtime';
 import { AccountError } from '../services/account';
 import { accountErrorText } from '../services/accountMessages';
 import { inWails } from '../services/backend';
+import { subscriptions } from './listenFirst';
 import {
   emptyFriendsPage,
   friends as fetchFriends,
@@ -251,26 +252,26 @@ function forget() {
 
 let started = false;
 
-export async function initSocial(): Promise<void> {
-  if (started) return;
+export async function initSocial(owner?: AbortSignal) {
+  if (started || !inWails || owner?.aborted) return () => {};
   started = true;
-  if (!inWails) return;
+  const { track, dispose } = subscriptions(owner);
 
-  Events.On(AppEvents.SocialFriends, (event) => {
+  track(Events.On(AppEvents.SocialFriends, (event) => {
     // Go's poll can answer after a sign-out, and its page is the account that left.
     if (!mayReadFriends()) return;
     heard += 1;
     received(toFriendsPage(event.data));
-  });
-  Events.On(AppEvents.SocialRequests, (event) => {
+  }));
+  track(Events.On(AppEvents.SocialRequests, (event) => {
     // As with the page: a count Go sends after a sign-out is the account that left.
     if (!mayReadFriends()) return;
     const signal = event.data;
     requestsSignal.set(signal ? signal.incoming : 0);
-  });
+  }));
 
   let previous: string | undefined;
-  authState.subscribe((state) => {
+  track(authState.subscribe((state) => {
     const before = previous;
     previous = state;
     if (before === state) return;
@@ -287,10 +288,10 @@ export async function initSocial(): Promise<void> {
     }
     forget();
     if (mayReadFriends()) kick().catch((err) => report(err, msg('state.socialRefreshFriendsFailed')));
-  });
+  }));
 
   let consentWithheld: boolean | undefined;
-  needsSocialConsent.subscribe((needs) => {
+  track(needsSocialConsent.subscribe((needs) => {
     const changed = consentWithheld !== needs;
     consentWithheld = needs;
     if (!changed || !needs) return;
@@ -298,8 +299,15 @@ export async function initSocial(): Promise<void> {
     // dropped: the badges, Activity and the game page see an empty page as after a sign-out.
     resetFeed();
     forget();
+  }));
+
+  track(() => {
+    started = false;
+    resetFeed();
+    forget();
   });
 
   // Started after the stored session was confirmed (a successor of a seamless restart).
   if (mayReadFriends()) await readAtStart();
+  return dispose;
 }

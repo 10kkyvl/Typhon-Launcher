@@ -2,6 +2,7 @@ import * as AppEvents from '../../../bindings/events';
 import { get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
+import { subscriptions } from './listenFirst';
 import {
   DEFAULT_PRESENCE,
   kick,
@@ -18,33 +19,43 @@ export const autoAway = writable(false);
 
 let started = false;
 
-export async function initPresence(): Promise<void> {
-  if (started) return;
+export async function initPresence(signal?: AbortSignal) {
+  if (started || signal?.aborted) return () => {};
   started = true;
+  const { track, dispose } = subscriptions(signal);
+  let observed = false;
+  track(() => {
+    started = false;
+  });
 
   if (inWails) {
     let previous: string | undefined;
-    authState.subscribe((state) => {
+    track(authState.subscribe((state) => {
       const changed = previous !== state;
       previous = state;
       if (!changed || state !== 'authenticated') return;
       kick().catch((err) => console.warn('presence kick failed', err));
-    });
-    Events.On(AppEvents.PresenceStatus, (event) => {
+    }));
+    track(Events.On(AppEvents.PresenceStatus, (event) => {
+      observed = true;
       const data = event.data ?? {};
       presenceStatus.set(toPresenceStatus(data.chosen ?? get(presenceStatus)));
       shownPresence.set(toPresenceStatus(data.status ?? get(presenceStatus)));
       autoAway.set(data.auto === true);
-    });
+    }));
   }
 
   try {
     const current = await fetchStatus();
-    presenceStatus.set(current);
-    shownPresence.set(current);
+    if (!signal?.aborted && !observed) {
+      presenceStatus.set(current);
+      shownPresence.set(current);
+      autoAway.set(false);
+    }
   } catch (err) {
-    console.warn('presence status request failed', err);
+    if (!signal?.aborted) console.warn('presence status request failed', err);
   }
+  return dispose;
 }
 
 export async function updatePresenceStatus(next: PresenceStatus): Promise<void> {
