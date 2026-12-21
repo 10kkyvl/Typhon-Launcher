@@ -84,7 +84,7 @@ func TestEveryPersistIsRefusedAfterAFailedLoad(t *testing.T) {
 		t.Fatal("the truncated state was loaded")
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	err := m.persistLocked()
 	m.mu.Unlock()
 

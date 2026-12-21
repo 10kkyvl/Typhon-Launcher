@@ -274,7 +274,7 @@ func TestDegradedStatusClearsAfterSuccessfulPersist(t *testing.T) {
 		t.Fatal("setup: expected a degraded status")
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	m.store.dir = t.TempDir()
 	err := m.persistLocked()
 	m.mu.Unlock()

@@ -109,7 +109,7 @@ func (m *Manager) offlineErrLocked() error {
 }
 
 func (m *Manager) setSwitching(on bool) {
-	m.mu.Lock()
+	m.lockQueue()
 	m.switching = on
 	m.mu.Unlock()
 }
@@ -522,7 +522,7 @@ func (m *Manager) reconcileNetwork(ctx context.Context) {
 	}
 	cfg := m.config()
 
-	m.mu.Lock()
+	m.lockQueue()
 	if m.closing {
 		m.mu.Unlock()
 		return
@@ -567,7 +567,7 @@ func (m *Manager) reconcileNetwork(ctx context.Context) {
 }
 
 func (m *Manager) enterChecking(mode string) {
-	m.mu.Lock()
+	m.lockQueue()
 	m.netActive = nil
 	m.setNetStateLocked(checkingState(mode))
 	m.mu.Unlock()
@@ -576,7 +576,7 @@ func (m *Manager) enterChecking(mode string) {
 func (m *Manager) enterDown(mode string, cause error) {
 	m.teardownClient()
 	code, reason := reasonOf(cause)
-	m.mu.Lock()
+	m.lockQueue()
 	m.netActive = nil
 	// The state says "down" from here on, which is what keeps requests out;
 	// leaving switching set past this point would only be a second answer to
@@ -602,7 +602,7 @@ func (m *Manager) setNetStateLocked(next NetworkState) bool {
 }
 
 func (m *Manager) bringUp(ctx context.Context, cfg settings.Settings, plan netPlan) {
-	m.mu.Lock()
+	m.lockQueue()
 	completion := m.pieceCompletion
 	build := m.buildClient
 	m.mu.Unlock()
@@ -615,14 +615,14 @@ func (m *Manager) bringUp(ctx context.Context, cfg settings.Settings, plan netPl
 	cl, err := build(clientCtx, cfg, m.metaDir, completion, plan)
 	if err != nil {
 		cancelClient()
-		m.mu.Lock()
+		m.lockQueue()
 		m.startErr = err
 		m.mu.Unlock()
 		m.enterDown(cfg.NetworkMode, buildFailure(err))
 		return
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	if m.closing || ctx.Err() != nil {
 		m.mu.Unlock()
 		cancelClient()
@@ -656,7 +656,7 @@ func (m *Manager) bringUp(ctx context.Context, cfg settings.Settings, plan netPl
 // sit on a disk or a scanner, and the wait for jobs, which can be in the middle
 // of a recheck. Until the very last step the client stays open for them.
 func (m *Manager) teardownClient() {
-	m.mu.Lock()
+	m.lockQueue()
 	cl := m.client
 	if cl == nil {
 		m.mu.Unlock()
@@ -717,7 +717,7 @@ func (m *Manager) teardownClient() {
 	}
 	cl.halt()
 
-	m.mu.Lock()
+	m.lockQueue()
 	persist := false
 	for _, d := range m.items {
 		delete(m.rates, d.ID)
@@ -770,7 +770,7 @@ func (m *Manager) restorePass(ctx context.Context, cl *client, jobs []restoreJob
 		m.restoreOne(ctx, cl, j)
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	if err := m.persistLocked(); err != nil {
 		// Same reasoning as applySettings: this is the end-of-pass flush for
 		// Seeding flips made by setSeeding during the loop above, with no

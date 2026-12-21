@@ -21,7 +21,7 @@ func (m *Manager) addRepointItem(id, destination string, status Status, eng *fak
 		ETASeconds:  -1,
 		AddedAt:     time.Now(),
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	m.items = append(m.items, d)
 	if eng != nil {
 		m.engines[id] = eng

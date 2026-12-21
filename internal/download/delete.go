@@ -73,7 +73,7 @@ func deleteChecks(d *Download, id string) error {
 }
 
 func (m *Manager) clearDeleting(id string) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if d := m.findLocked(id); d != nil {
 		d.deleting = false
@@ -84,7 +84,7 @@ func (m *Manager) DeleteData(id string) error {
 	// The claim is made under mu before the guard runs: an install that
 	// registers itself afterwards sees the claim, one that registered before
 	// is seen by the guard.
-	m.mu.Lock()
+	m.lockQueue()
 	if m.movingLocked() {
 		m.mu.Unlock()
 		return errLibraryMoving
@@ -115,7 +115,7 @@ func (m *Manager) DeleteData(id string) error {
 		}
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	d = m.findLocked(id)
 	if err := deleteChecks(d, id); err != nil {
 		m.mu.Unlock()
@@ -243,7 +243,7 @@ func removeFlatFiles(destination string, files []FileState) error {
 }
 
 func (m *Manager) discard(id string, deleteData bool) error {
-	m.mu.Lock()
+	m.lockQueue()
 	if m.movingLocked() {
 		m.mu.Unlock()
 		return errLibraryMoving
@@ -446,7 +446,7 @@ func (m *Manager) trackTeardownLocked(id string) chan struct{} {
 	return done
 }
 func (m *Manager) finishTeardown(id string, done chan struct{}) {
-	m.mu.Lock()
+	m.lockQueue()
 	delete(m.teardowns, id)
 	close(done)
 	m.mu.Unlock()

@@ -144,7 +144,7 @@ func (m *Manager) pruneCleanupIDLocked(downloadID string) error {
 }
 
 func (m *Manager) dropCleanup(paths []string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	return m.removeCleanupLocked(paths)
 }
@@ -153,7 +153,7 @@ func (m *Manager) dropCleanup(paths []string) error {
 //
 //wails:ignore
 func (m *Manager) PendingCleanups() []Cleanup {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	return slices.Clone(m.cleanups)
 }
@@ -311,7 +311,7 @@ func (m *Manager) cleanupVerdictLocked(path string) (ok bool, code, reason strin
 //
 //wails:ignore
 func (m *Manager) ReserveCleanup(path string) (func(), error) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if m.movingLocked() {
 		return nil, errLibraryMoving
@@ -333,7 +333,7 @@ func (m *Manager) ReserveCleanup(path string) (func(), error) {
 //
 //wails:ignore
 func (m *Manager) ReserveMoveFolders(copyDir, liveDir string) (func(), error) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if m.closing || m.loadErr != nil || m.cleanupErr != nil || m.movingLocked() || m.admitting != 0 || len(m.teardowns) != 0 {
 		return nil, errCleanupInUse
@@ -349,7 +349,7 @@ func (m *Manager) ReserveMoveFolders(copyDir, liveDir string) (func(), error) {
 func (m *Manager) holdFoldersLocked(paths ...string) func() {
 	m.claims = append(m.claims, paths...)
 	return sync.OnceFunc(func() {
-		m.mu.Lock()
+		m.lockQueue()
 		defer m.mu.Unlock()
 		for _, path := range paths {
 			if i := slices.Index(m.claims, path); i >= 0 {

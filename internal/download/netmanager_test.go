@@ -1715,7 +1715,7 @@ func TestShutdownDoesNotSitOutARestoreOnTheReplacementClient(t *testing.T) {
 	dir := t.TempDir()
 	first := mustManagerAt(t, dir)
 	d := first.addTestItem("m", StatusQueued)
-	first.mu.Lock()
+	first.lockQueue()
 	d.Source = "magnet:?xt=urn:btih:a748597437835a2fd0d2e06f8edd86fee316a84d"
 	d.InfoHash = "a748597437835a2fd0d2e06f8edd86fee316a84d"
 	if err := first.persistLocked(); err != nil {

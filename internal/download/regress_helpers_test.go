@@ -129,7 +129,7 @@ func setItem(m *Manager, id string, edit func(d *Download)) {
 // record after it was added.
 func saveList(t *testing.T, m *Manager) {
 	t.Helper()
-	m.mu.Lock()
+	m.lockQueue()
 	err := m.persistLocked()
 	m.mu.Unlock()
 	if err != nil {

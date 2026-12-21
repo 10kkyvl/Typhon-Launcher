@@ -128,7 +128,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		Flat:        req.Flat,
 		InPlace:     req.InPlace,
 		root:        info.BestName(),
-		Origin:      req.Origin,
+		Origin:      snapshotOrigin(req.Origin),
 		AddedAt:     time.Now(),
 	}
 	lt.setPriorities(selectionOf(d))
@@ -138,7 +138,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		lt.drop()
 		return Download{}, err
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	if m.closing {
 		m.mu.Unlock()
 		lt.drop()

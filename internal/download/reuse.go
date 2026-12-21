@@ -342,7 +342,7 @@ func (m *Manager) hashInUseLocked(infoHash, excludeID string) bool {
 // reservation with releaseHash once the outcome is durably recorded in
 // m.engines/m.pending/m.items, or immediately on failure.
 func (m *Manager) reserveHash(infoHash string) bool {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if m.hashBusyLocked(infoHash) {
 		return false
@@ -355,7 +355,7 @@ func (m *Manager) reserveHash(infoHash string) bool {
 // download reattaching to infoHash is itself already in m.items under
 // excludeID and must not be counted as a conflict with itself.
 func (m *Manager) reserveHashExcept(infoHash, excludeID string) bool {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if m.hashInUseLocked(infoHash, excludeID) {
 		return false
@@ -373,7 +373,7 @@ func (m *Manager) releaseHashLocked(infoHash string) {
 }
 
 func (m *Manager) releaseHash(infoHash string) {
-	m.mu.Lock()
+	m.lockQueue()
 	m.releaseHashLocked(infoHash)
 	m.mu.Unlock()
 }

@@ -1,6 +1,9 @@
 package download
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 type Status string
 
@@ -176,18 +179,28 @@ func progressOf(d *Download) ProgressUpdate {
 	return p
 }
 
+func copyPointer[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func snapshotOrigin(origin Origin) Origin {
+	origin.ReleaseUploadedAt = copyPointer(origin.ReleaseUploadedAt)
+	origin.AutoInstall = copyPointer(origin.AutoInstall)
+	return origin
+}
+
 func snapshot(d *Download) Download {
 	out := *d
 	out.Files = make([]FileState, len(d.Files))
 	copy(out.Files, d.Files)
-	if d.CompletedAt != nil {
-		at := *d.CompletedAt
-		out.CompletedAt = &at
-	}
-	if d.StalledSince != nil {
-		at := *d.StalledSince
-		out.StalledSince = &at
-	}
+	out.heldSelection = slices.Clone(d.heldSelection)
+	out.Origin = snapshotOrigin(d.Origin)
+	out.CompletedAt = copyPointer(d.CompletedAt)
+	out.StalledSince = copyPointer(d.StalledSince)
 	return out
 }
 
@@ -214,7 +227,7 @@ func selectedIndices(d *Download) []int {
 // subset into "nothing" on the next load, so the held one is written back.
 func selectionRecord(d *Download) []int {
 	if len(d.Files) == 0 {
-		return d.heldSelection
+		return slices.Clone(d.heldSelection)
 	}
 	return selectedIndices(d)
 }

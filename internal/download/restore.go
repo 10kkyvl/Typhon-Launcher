@@ -105,7 +105,7 @@ func (m *Manager) restore() {
 // restoreNow is the restore pass without the WaitGroup bookkeeping, for
 // callers that already run inside a tracked goroutine (spawnTrackedLocked).
 func (m *Manager) restoreNow() {
-	m.mu.Lock()
+	m.lockQueue()
 	ctx := m.ctx
 	cl := m.client
 	seed := m.config().SeedAfterDownload
@@ -124,7 +124,7 @@ func (m *Manager) restoreNow() {
 }
 
 func (m *Manager) failWithoutClient() {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	for _, d := range m.items {
 		if d.Status == StatusCompleted {
@@ -207,7 +207,7 @@ func (m *Manager) replaced(gen uint64) bool {
 }
 
 func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTorrent, info *metainfo.Info) {
-	m.mu.Lock()
+	m.lockQueue()
 	d := m.findLocked(j.id)
 	if d == nil || j.gen != m.gen {
 		m.mu.Unlock()
@@ -277,7 +277,7 @@ func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTo
 			}
 			slog.Warn("verify download", "download_id", j.id, "error", err)
 		}
-		m.mu.Lock()
+		m.lockQueue()
 	}
 	defer m.mu.Unlock()
 	d = m.findLocked(j.id)
@@ -343,7 +343,7 @@ func (m *Manager) reattach(ctx context.Context, cl *client, j restoreJob) (*live
 		return nil, err
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	stillTracked := m.findLocked(j.id) != nil
 	m.mu.Unlock()
 	if !stillTracked {

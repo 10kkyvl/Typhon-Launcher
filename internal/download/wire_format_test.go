@@ -377,7 +377,7 @@ func TestDownloadsFileOfEarlierVersionsStillLoads(t *testing.T) {
 		t.Errorf("completedAt = %v, want nil", newer.CompletedAt)
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	err = m.persistLocked()
 	m.mu.Unlock()
 	if err != nil {

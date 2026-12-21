@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -48,7 +49,7 @@ func (m *Manager) movingLocked() bool { return m.libraryMoving || m.repointing }
 
 // A download can open its destination well before the new record is listed.
 func (m *Manager) beginAdmission(destination string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if m.closing {
 		return m.noClientLocked()
@@ -65,7 +66,7 @@ func (m *Manager) beginAdmission(destination string) error {
 }
 
 func (m *Manager) endAdmission() {
-	m.mu.Lock()
+	m.lockQueue()
 	m.admitting--
 	m.mu.Unlock()
 	m.wg.Done()
@@ -91,7 +92,7 @@ func (m *Manager) canRepointLocked(allowPaused bool) error {
 //
 //wails:ignore
 func (m *Manager) ReserveLibraryMove(recovering bool) (func(), error) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if m.libraryMoving {
 		return nil, errDownloadsActive
@@ -101,7 +102,7 @@ func (m *Manager) ReserveLibraryMove(recovering bool) (func(), error) {
 	}
 	m.libraryMoving = true
 	return sync.OnceFunc(func() {
-		m.mu.Lock()
+		m.lockQueue()
 		m.libraryMoving = false
 		m.mu.Unlock()
 	}), nil
@@ -134,7 +135,7 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 		return errRepointNested
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	if m.closing || m.ctx == nil {
 		// A restore spawned behind ServiceShutdown's wait would race it; and
 		// before the start the list is unread, so no record would follow the
@@ -149,7 +150,7 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 	m.repointing = true
 	restore := false
 	defer func() {
-		m.mu.Lock()
+		m.lockQueue()
 		defer m.mu.Unlock()
 		m.repointing = false
 		if restore {
@@ -163,7 +164,7 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 	m.mu.Unlock()
 
 	for _, id := range dropIDs {
-		m.mu.Lock()
+		m.lockQueue()
 		eng := m.engines[id]
 		delete(m.engines, id)
 		m.mu.Unlock()
@@ -184,56 +185,50 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 		return moveErr
 	}
 
-	m.mu.Lock()
-	type moved struct {
-		item *Download
-		was  string
+	m.lockQueue()
+	next := slices.Clone(m.items)
+	destinations := make(map[*Download]string)
+	publish := func() {
+		for item, dest := range destinations {
+			item.Destination = dest
+		}
 	}
-	changed := make([]moved, 0, len(m.items))
-	for _, d := range m.items {
+	for i, d := range m.items {
 		if !platform.Inside(oldRoot, d.Destination) {
 			continue
 		}
 		rel, err := filepath.Rel(oldRoot, d.Destination)
 		if err != nil {
-			for _, c := range changed {
-				c.item.Destination = c.was
-			}
 			m.mu.Unlock()
 			return fmt.Errorf("rebase destination %s: %w", d.Destination, err)
 		}
-		changed = append(changed, moved{item: d, was: d.Destination})
-		d.Destination = filepath.Join(newRoot, rel)
+		rebased := *d
+		rebased.Destination = filepath.Join(newRoot, rel)
+		next[i] = &rebased
+		destinations[d] = rebased.Destination
 	}
-	if len(changed) > 0 {
-		if err := m.persistLocked(); err != nil {
+	if len(destinations) > 0 {
+		if err := m.persistItemsLocked(next); err != nil {
+			m.mu.Unlock()
 			if moveErr != nil {
-				// The old records stay what is saved. The engines stay down:
-				// part of their files is gone from oldRoot, and the retry
-				// of the move rebases the records and restores them.
-				for _, c := range changed {
-					c.item.Destination = c.was
-				}
-				m.mu.Unlock()
+				// The engines stay down until a retry finishes moving the
+				// old root and rebases the records.
 				return fmt.Errorf("persist downloads: %w; %w", err, moveErr)
 			}
-			m.mu.Unlock()
-			// The files already live under newRoot. Memory may only be rolled
-			// back if the files come back too; otherwise the records keep
-			// describing the disk and the next successful persist saves them.
-			if backErr := moveTreeIfPresent(ctx, newRoot, oldRoot); backErr == nil {
-				m.mu.Lock()
-				for _, c := range changed {
-					c.item.Destination = c.was
-				}
+			// Keep the old records if we can put their files back. If
+			// that fails too, publish only the new destinations so a
+			// concurrent change to another field is not lost.
+			if backErr := moveTreeIfPresent(ctx, newRoot, oldRoot); backErr != nil {
+				m.lockQueue()
+				publish()
 				m.mu.Unlock()
-			} else {
 				slog.Error("repoint: downloads moved but the state could not be saved and the move back failed",
 					"old", oldRoot, "new", newRoot, "error", backErr)
 			}
 			restore = true
 			return fmt.Errorf("persist downloads: %w", err)
 		}
+		publish()
 	}
 	m.mu.Unlock()
 	restore = true

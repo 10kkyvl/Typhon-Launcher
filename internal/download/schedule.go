@@ -63,7 +63,7 @@ func (m *Manager) sampleScheduleLocked(tick time.Time) {
 // DownloadNow lets one download run outside the schedule windows until it is
 // finished.
 func (m *Manager) DownloadNow(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if m.movingLocked() {
 		return errLibraryMoving

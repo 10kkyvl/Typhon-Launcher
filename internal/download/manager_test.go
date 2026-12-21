@@ -174,7 +174,7 @@ func (m *Manager) addTestItem(id string, status Status) *Download {
 		Files:      []FileState{{Path: id, Size: 100, Selected: true}},
 		AddedAt:    time.Now(),
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	m.items = append(m.items, d)
 	// Test setup against a fresh t.TempDir() store: a failure here is a bug
 	// worth failing loudly on, not something to discard.

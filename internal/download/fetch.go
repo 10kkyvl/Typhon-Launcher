@@ -68,7 +68,7 @@ func (m *Manager) FetchMetadata(source string) (TorrentInfo, error) {
 		return TorrentInfo{}, errEmptySource
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	cl := m.client
 	if cl == nil || m.ctx == nil || m.closing {
 		err := m.noClientLocked()
@@ -82,7 +82,7 @@ func (m *Manager) FetchMetadata(source string) (TorrentInfo, error) {
 	m.mu.Unlock()
 	defer func() {
 		cancel()
-		m.mu.Lock()
+		m.lockQueue()
 		delete(m.fetching, fetch)
 		close(fetch.done)
 		m.mu.Unlock()
@@ -101,7 +101,7 @@ func (m *Manager) FetchMetadata(source string) (TorrentInfo, error) {
 	// (invariant 17): a second FetchMetadata for the same hash must see
 	// either the duplicate-download, the already-pending, or the reserved
 	// outcome, never a false "free" in between.
-	m.mu.Lock()
+	m.lockQueue()
 	if m.client != cl || ctx.Err() != nil {
 		m.mu.Unlock()
 		return TorrentInfo{}, m.fetchCancelled(cl)
@@ -166,7 +166,7 @@ func (m *Manager) FetchMetadata(source string) (TorrentInfo, error) {
 		slog.Warn("save metainfo", "operation", "fetch_metadata", "error", err)
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	if m.client != cl || ctx.Err() != nil || m.reserved[infoHash].discarded {
 		m.mu.Unlock()
 		lt.drop()
@@ -261,7 +261,7 @@ func (m *Manager) CancelFetchMetadata(source string) {
 // through its reservation: whatever that Start would leave waiting after a
 // failure is dropped. A Start that succeeds keeps its download.
 func (m *Manager) DiscardMetadata(infoHash string) {
-	m.mu.Lock()
+	m.lockQueue()
 	p := m.pending[infoHash]
 	delete(m.pending, infoHash)
 	if r, held := m.reserved[infoHash]; held && p == nil {
@@ -281,7 +281,7 @@ func (m *Manager) DiscardMetadata(infoHash string) {
 }
 
 func (m *Manager) discardMetainfo(infoHash string) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	m.discardMetainfoLocked(infoHash)
 }
@@ -301,7 +301,7 @@ func (m *Manager) discardMetainfoLocked(infoHash string) {
 // entry there), hashBusyLocked's own pending check covers the hash again. A
 // discard that came meanwhile drops p instead.
 func (m *Manager) returnPending(cl *client, infoHash string, p *pending) {
-	m.mu.Lock()
+	m.lockQueue()
 	discarded := m.releaseStartLocked(infoHash)
 	if _, taken := m.pending[infoHash]; !taken && !discarded && m.client == cl && !m.closing {
 		m.pending[infoHash] = p
@@ -323,7 +323,7 @@ func (m *Manager) returnPending(cl *client, infoHash string, p *pending) {
 // without it. The hash reservation StartDownloadFrom took is released here on
 // every path.
 func (m *Manager) handBack(cl *client, infoHash string, mi *metainfo.MetaInfo, source string, cause error) error {
-	m.mu.Lock()
+	m.lockQueue()
 	if m.client != cl || m.closing {
 		err := m.giveUpLocked(infoHash, cause)
 		m.mu.Unlock()
@@ -340,7 +340,7 @@ func (m *Manager) handBack(cl *client, infoHash string, mi *metainfo.MetaInfo, s
 		slog.Warn("hand back fetched torrent", "operation", "start_download", "error", err)
 		return m.giveUp(infoHash, cause)
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	if m.client != cl || m.closing {
 		err := m.giveUpLocked(infoHash, cause)
 		m.mu.Unlock()
@@ -381,7 +381,7 @@ func (m *Manager) releaseStartLocked(infoHash string) bool {
 }
 
 func (m *Manager) giveUp(infoHash string, cause error) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	return m.giveUpLocked(infoHash, cause)
 }
@@ -405,7 +405,7 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 	if err := m.checkOrigin(origin); err != nil {
 		return Download{}, err
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	if m.offlineLocked() {
 		err := m.offlineErrLocked()
 		m.mu.Unlock()
@@ -482,7 +482,7 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 		ETASeconds:  -1,
 		Files:       files,
 		root:        info.BestName(),
-		Origin:      origin,
+		Origin:      snapshotOrigin(origin),
 		AddedAt:     time.Now(),
 	}
 	lt.setPriorities(selectionOf(d))
@@ -492,7 +492,7 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 		lt.drop()
 		return Download{}, m.handBack(cl, infoHash, &mi, p.source, err)
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	if m.client != cl || m.closing {
 		err := m.giveUpLocked(infoHash, errNetworkDown)
 		m.mu.Unlock()

@@ -74,7 +74,7 @@ func loadStored(t *testing.T, dir string) *Manager {
 
 func persistNow(t *testing.T, m *Manager) {
 	t.Helper()
-	m.mu.Lock()
+	m.lockQueue()
 	err := m.persistLocked()
 	m.mu.Unlock()
 	if err != nil {

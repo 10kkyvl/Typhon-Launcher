@@ -93,9 +93,9 @@ func toRecord(d *Download) record {
 		Flat:        d.Flat,
 		InPlace:     d.InPlace,
 		Root:        d.root,
-		Origin:      d.Origin,
+		Origin:      snapshotOrigin(d.Origin),
 		AddedAt:     d.AddedAt,
-		CompletedAt: d.CompletedAt,
+		CompletedAt: copyPointer(d.CompletedAt),
 		Error:       d.Error,
 
 		IgnoreSchedule: d.IgnoreSchedule,

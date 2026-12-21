@@ -101,7 +101,10 @@ type settingsSource interface {
 type Manager struct {
 	teardowns map[string]chan struct{}
 
+	// Queue mutations take lockQueue. Plain mu readers can inspect the
+	// published items while downloads.json is being written.
 	mu              sync.Mutex
+	saving          chan struct{}
 	settings        settingsSource
 	store           *store
 	metaDir         string
@@ -295,7 +298,7 @@ func (m *Manager) startService(ctx context.Context, _ application.ServiceOptions
 		return err
 	}
 	runCtx, cancelRun := context.WithCancel(ctx)
-	m.mu.Lock()
+	m.lockQueue()
 	m.ctx, m.cancel = runCtx, cancelRun
 	cfg := m.config()
 	m.max = maxActive(cfg)
@@ -326,7 +329,7 @@ func (m *Manager) startService(ctx context.Context, _ application.ServiceOptions
 	m.reconcileNetwork(startCtx)
 	cancelStart()
 
-	m.mu.Lock()
+	m.lockQueue()
 	started := m.client != nil
 	if !started {
 		m.resume = &resumeSet{all: true, ids: map[string]resumeEntry{}}
@@ -353,7 +356,7 @@ func (m *Manager) ServiceShutdown() error {
 	if !handoffgate.Stopping("download") {
 		return nil
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	m.closing = true
 	cancel := m.cancel
 	cancelClient := m.clientCancel
@@ -374,7 +377,7 @@ func (m *Manager) ServiceShutdown() error {
 	}
 	m.wg.Wait()
 
-	m.mu.Lock()
+	m.lockQueue()
 	var persistErr error
 	// Without a start the list was never read (startService sets ctx before
 	// it loads), and saving the empty one would replace the user's.
@@ -477,6 +480,31 @@ func applySelection(info *metainfo.Info, selected []int) ([]FileState, error) {
 	return fileStates(info, selected), nil
 }
 
+// lockQueue returns with mu held and no queue write in flight. Writers
+// wait without mu and recheck on wakeup, before inspecting any state
+// used in a decision. The caller releases mu as usual.
+func (m *Manager) lockQueue() {
+	m.mu.Lock()
+	for m.saving != nil {
+		done := m.saving
+		m.mu.Unlock()
+		<-done
+		m.mu.Lock()
+	}
+}
+
+// The returned function restores the critical section. Waiting writers
+// cannot run until the caller has applied the result and released mu.
+func (m *Manager) beginQueueSaveLocked() func() {
+	m.saving = make(chan struct{})
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		close(m.saving)
+		m.saving = nil
+	}
+}
+
 // Background progress, completed transfers and other irreversible changes
 // stay in memory on failure. Reversible operations save a proposed queue
 // first, leaving the live items, engine gates and rate samplers untouched.
@@ -529,7 +557,10 @@ func (m *Manager) persistItemsLocked(items []*Download) error {
 	for _, d := range items {
 		records = append(records, toRecord(d))
 	}
-	if err := m.store.save(records); err != nil {
+	finish := m.beginQueueSaveLocked()
+	err := m.store.save(records)
+	finish()
+	if err != nil {
 		m.degraded.MarkAs(err, uierr.Code(errSaveFailed))
 		emit(EventDegraded, m.degraded)
 		return fmt.Errorf("%w: persist downloads: %w", errSaveFailed, err)
@@ -651,7 +682,7 @@ func (m *Manager) mutateAndPersistLocked(d *Download, what string, change func(*
 }
 
 func (m *Manager) Pause(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(id)
 	if d == nil {
@@ -680,7 +711,7 @@ func (m *Manager) Pause(id string) error {
 }
 
 func (m *Manager) Resume(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if m.movingLocked() {
 		return errLibraryMoving
@@ -710,7 +741,7 @@ func (m *Manager) Resume(id string) error {
 }
 
 func (m *Manager) ForceStart(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if m.movingLocked() {
 		return errLibraryMoving
@@ -777,7 +808,7 @@ func (m *Manager) checkOrigin(origin Origin) error {
 //
 //wails:ignore
 func (m *Manager) MarkImageAttempted(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(id)
 	if d == nil {
@@ -833,7 +864,7 @@ func (m *Manager) notifyGoneLocked(id string) {
 }
 
 func (m *Manager) beginJob(ctx context.Context, id string) (context.Context, bool) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	return m.beginJobLocked(ctx, id)
 }
@@ -843,7 +874,7 @@ func (m *Manager) beginJob(ctx context.Context, id string) (context.Context, boo
 // bump the generation and collect the running jobs, so a job either is seen
 // and cancelled by the teardown or sees the new generation and never starts.
 func (m *Manager) beginRestoreJob(ctx context.Context, j restoreJob) (context.Context, bool) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(j.id)
 	if j.gen != m.gen || m.repointing || d == nil || d.Destination != j.dest {
@@ -862,7 +893,7 @@ func (m *Manager) beginJobLocked(ctx context.Context, id string) (context.Contex
 }
 
 func (m *Manager) endJob(id string) {
-	m.mu.Lock()
+	m.lockQueue()
 	job := m.jobs[id]
 	delete(m.jobs, id)
 	m.mu.Unlock()
@@ -877,7 +908,7 @@ func (m *Manager) MoveUp(id string) error   { return m.move(id, -1) }
 func (m *Manager) MoveDown(id string) error { return m.move(id, 1) }
 
 func (m *Manager) move(id string, step int) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	index := -1
 	for i, d := range m.items {
@@ -918,7 +949,7 @@ func (m *Manager) move(id string, step int) error {
 // through as well. A position past either end goes to that end, and a move to
 // the place the download already holds writes and emits nothing.
 func (m *Manager) MoveTo(id string, position int) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(id)
 	if d == nil {
@@ -1038,7 +1069,7 @@ func (m *Manager) idleLocked(d *Download, status Status) {
 }
 
 func (m *Manager) markFailed(id, message string, cause error) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(id)
 	if d == nil || d.Status == StatusFailed {
@@ -1099,7 +1130,7 @@ func (m *Manager) tick() {
 }
 
 func (m *Manager) sample(ctx context.Context, now time.Time) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	m.sampleScheduleLocked(now)
 	changed := false
@@ -1185,7 +1216,7 @@ func (m *Manager) verifyCompletion(ctx context.Context, id string, eng engineTor
 		return
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(id)
 	if d == nil {
@@ -1333,7 +1364,7 @@ func (m *Manager) applySettings(next settings.Settings) {
 		slog.Error("store the proxy password", "error", err)
 		m.kickNetwork()
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if key := netKeyOf(next); key != m.netKey {
 		m.netKey = key
@@ -1415,7 +1446,7 @@ func (m *Manager) applySettings(next settings.Settings) {
 // setStatus is false when the client the caller works for is gone: the
 // teardown has parked the download by then, and a status set now would stay.
 func (m *Manager) setStatus(id string, status Status, gen uint64) bool {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if gen != m.gen {
 		return false
@@ -1430,7 +1461,7 @@ func (m *Manager) setStatus(id string, status Status, gen uint64) bool {
 }
 
 func (m *Manager) setSeeding(id string, seeding bool) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(id)
 	if d == nil || d.Seeding == seeding {
@@ -1448,7 +1479,7 @@ func newID() string {
 //
 //wails:ignore
 func (m *Manager) StopAndWait(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	if m.movingLocked() {
 		m.mu.Unlock()
 		return errLibraryMoving
@@ -1497,7 +1528,7 @@ func (m *Manager) StopAndWait(id string) error {
 //
 //wails:ignore
 func (m *Manager) StopSeeding(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	var d *Download
 	for {
 		if m.closing {
@@ -1522,7 +1553,7 @@ func (m *Manager) StopSeeding(id string) error {
 		job.cancel()
 		m.mu.Unlock()
 		<-job.done
-		m.mu.Lock()
+		m.lockQueue()
 	}
 	eng := m.engines[id]
 	if !d.Seeding && eng == nil {

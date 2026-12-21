@@ -19,7 +19,7 @@ func TestReloadRestoresEveryPersistedField(t *testing.T) {
 
 	first := newTestManager(t, 1)
 	dest := t.TempDir()
-	first.mu.Lock()
+	first.lockQueue()
 	for i, status := range allStatuses {
 		d := &Download{
 			ID:          string(status),
@@ -147,7 +147,7 @@ func TestReloadRebuildsTheSelectionFromTheCachedTorrent(t *testing.T) {
 		}
 		d.Total = 30000
 	})
-	first.mu.Lock()
+	first.lockQueue()
 	if err := first.persistLocked(); err != nil {
 		first.mu.Unlock()
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestStartupRestoresEachStatusOnARealClient(t *testing.T) {
 					}
 				})
 			}
-			first.mu.Lock()
+			first.lockQueue()
 			if err := first.persistLocked(); err != nil {
 				first.mu.Unlock()
 				t.Fatal(err)
