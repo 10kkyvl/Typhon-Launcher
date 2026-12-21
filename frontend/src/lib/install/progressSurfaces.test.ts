@@ -7,6 +7,7 @@ const SURFACES = [
   'routes/downloads/CompletedRow.svelte',
   'routes/game/GameDetails.svelte',
   'lib/bigpicture/components/DownloadsPage.svelte',
+  'lib/bigpicture/components/TransferDialogs.svelte',
   'lib/bigpicture/components/GamePage.svelte',
   'lib/stores/activity.ts',
   'lib/stores/notifications.ts',

@@ -2,6 +2,7 @@ import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import ProgressBar from './ProgressBar.svelte';
 import downloadsPage from '../bigpicture/components/DownloadsPage.svelte?raw';
+import transferDialogs from '../bigpicture/components/TransferDialogs.svelte?raw';
 import gamePage from '../bigpicture/components/GamePage.svelte?raw';
 
 function trackRem(props: { value: number; height?: number }): number {
@@ -25,7 +26,8 @@ describe('ProgressBar', () => {
   // returned to its 1.x numbers.
   it('keeps the Big Picture bars at their pixel size', () => {
     const sites = [
-      { name: 'DownloadsPage', source: downloadsPage, rem: [0.77, 0.77, 0.77, 0.88] },
+      { name: 'DownloadsPage', source: downloadsPage, rem: [0.77, 0.77, 0.77] },
+      { name: 'TransferDialogs', source: transferDialogs, rem: [0.88] },
       { name: 'GamePage', source: gamePage, rem: [1.1] },
     ];
     for (const site of sites) {
