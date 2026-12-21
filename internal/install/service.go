@@ -132,6 +132,7 @@ type settingsSource interface {
 }
 
 type installHooks struct {
+	broker           brokerHost
 	progressInterval time.Duration
 	resumeInterval   time.Duration
 	readResumeState  func(string) (workerState, bool, error)
@@ -142,6 +143,7 @@ type installHooks struct {
 
 func defaultInstallHooks() installHooks {
 	return installHooks{
+		broker:           brokerHost{available: elevationSupported, start: startElevated, stopWait: 10 * time.Second},
 		progressInterval: 2 * time.Second,
 		resumeInterval:   2 * time.Second,
 		readResumeState:  readWorkerState,

@@ -179,7 +179,7 @@ func TestWorkRunningWhileARetriedInstallSweepsItsPartialFolder(t *testing.T) {
 // raiseBroker starts the pre-elevated broker of download d1 and waits for it.
 func raiseBroker(t *testing.T, s *Service) *fakeProc {
 	t.Helper()
-	_, procs := fakeElevation(t)
+	_, procs := fakeElevation(t, s)
 	s.HandleDownloadStarted(startedDownload(t, s))
 	select {
 	case proc := <-procs:

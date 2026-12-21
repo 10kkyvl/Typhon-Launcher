@@ -41,29 +41,27 @@ func (p *fakeProc) terminate() error {
 	return nil
 }
 
-func fakeElevation(t *testing.T) (started chan runSpec, procs chan *fakeProc) {
+func fakeElevation(t *testing.T, s *Service) (started chan runSpec, procs chan *fakeProc) {
 	t.Helper()
 	started = make(chan runSpec, 4)
 	procs = make(chan *fakeProc, 4)
-	old, oldAvail, oldStop := startElevatedWorker, elevationAvailable, brokerStopWait
 	live := make([]*fakeProc, 0, 4)
-	startElevatedWorker = func(spec runSpec) (workerHandle, error) {
+	s.hooks.broker.start = func(spec runSpec) (workerHandle, error) {
 		p := newFakeProc()
 		live = append(live, p)
 		started <- spec
 		procs <- p
 		return p, nil
 	}
-	elevationAvailable = func() bool { return true }
+	s.hooks.broker.available = func() bool { return true }
 	// Настоящий брокер уходит по метке abort; фейковый её не читает, поэтому
 	// его выход имитируется здесь — иначе выключение сервиса ждало бы
 	// brokerStopWait целиком, и горутина ожидания осталась бы висеть.
-	brokerStopWait = 50 * time.Millisecond
+	s.hooks.broker.stopWait = 50 * time.Millisecond
 	t.Cleanup(func() {
 		for _, p := range live {
 			p.close()
 		}
-		startElevatedWorker, elevationAvailable, brokerStopWait = old, oldAvail, oldStop
 	})
 	return started, procs
 }
@@ -82,7 +80,7 @@ func startedDownload(t *testing.T, s *Service) download.Download {
 
 func TestHandleDownloadStartedRaisesBroker(t *testing.T) {
 	s, _, _ := newTestService(t)
-	started, _ := fakeElevation(t)
+	started, _ := fakeElevation(t, s)
 
 	s.HandleDownloadStarted(startedDownload(t, s))
 
@@ -119,7 +117,7 @@ func TestHandleDownloadStartedStaysOutWhenNotAsked(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, _ := newTestService(t)
-			started, _ := fakeElevation(t)
+			started, _ := fakeElevation(t, s)
 			d := startedDownload(t, s)
 			tc.mutir(&d)
 
@@ -139,8 +137,8 @@ func TestHandleDownloadStartedStaysOutWhenNotAsked(t *testing.T) {
 
 func TestHandleDownloadStartedSkipsWithoutElevation(t *testing.T) {
 	s, _, _ := newTestService(t)
-	started, _ := fakeElevation(t)
-	elevationAvailable = func() bool { return false }
+	started, _ := fakeElevation(t, s)
+	s.hooks.broker.available = func() bool { return false }
 
 	s.HandleDownloadStarted(startedDownload(t, s))
 
@@ -153,7 +151,7 @@ func TestHandleDownloadStartedSkipsWithoutElevation(t *testing.T) {
 
 func TestStartBrokerPinsToTheDownload(t *testing.T) {
 	s, _, _ := newTestService(t)
-	fakeElevation(t)
+	fakeElevation(t, s)
 	d := startedDownload(t, s)
 
 	s.HandleDownloadStarted(d)
@@ -181,7 +179,7 @@ func TestStartBrokerPinsToTheDownload(t *testing.T) {
 // в каталог, который никто не читает, и будет ждать его вечно.
 func TestBrokerForForgetsADeadBroker(t *testing.T) {
 	s, _, _ := newTestService(t)
-	_, procs := fakeElevation(t)
+	_, procs := fakeElevation(t, s)
 
 	s.HandleDownloadStarted(startedDownload(t, s))
 	if s.brokerFor("d1") == nil {
@@ -194,7 +192,7 @@ func TestBrokerForForgetsADeadBroker(t *testing.T) {
 
 func TestDropBrokerAsksItToExit(t *testing.T) {
 	s, _, _ := newTestService(t)
-	fakeElevation(t)
+	fakeElevation(t, s)
 
 	s.HandleDownloadStarted(startedDownload(t, s))
 	handoff := s.brokerFor("d1")
@@ -268,10 +266,8 @@ func TestHandOffPrefersTheLiveBroker(t *testing.T) {
 // в этом файле считали неудачную запись успехом.
 func TestAskBrokerToExitRetriesOnTransientFailure(t *testing.T) {
 	dir := t.TempDir()
-	restoreInterval, restoreWindow := brokerAskRetryInterval, brokerAskRetryWindow
-	brokerAskRetryInterval = 5 * time.Millisecond
-	brokerAskRetryWindow = 2 * time.Second
-	t.Cleanup(func() { brokerAskRetryInterval, brokerAskRetryWindow = restoreInterval, restoreWindow })
+	t.Parallel()
+	interval, window := 5*time.Millisecond, 2*time.Second
 
 	abortPath := brokerAbortPath(dir)
 	if err := os.MkdirAll(abortPath, 0o755); err != nil {
@@ -284,7 +280,7 @@ func TestAskBrokerToExitRetriesOnTransientFailure(t *testing.T) {
 		}
 	}()
 
-	if err := askBrokerToExit(dir); err != nil {
+	if err := writeBrokerAbort(dir, interval, window); err != nil {
 		t.Fatalf("askBrokerToExit = %v, want the transient failure to be retried away", err)
 	}
 	if _, err := os.Stat(abortPath); err != nil {
@@ -297,10 +293,8 @@ func TestAskBrokerToExitRetriesOnTransientFailure(t *testing.T) {
 // вызывающего, а не тонет молча.
 func TestAskBrokerToExitReportsPersistentFailure(t *testing.T) {
 	dir := t.TempDir()
-	restoreInterval, restoreWindow := brokerAskRetryInterval, brokerAskRetryWindow
-	brokerAskRetryInterval = 5 * time.Millisecond
-	brokerAskRetryWindow = 30 * time.Millisecond
-	t.Cleanup(func() { brokerAskRetryInterval, brokerAskRetryWindow = restoreInterval, restoreWindow })
+	t.Parallel()
+	interval, window := 5*time.Millisecond, 30*time.Millisecond
 
 	abortPath := brokerAbortPath(dir)
 	if err := os.MkdirAll(abortPath, 0o755); err != nil {
@@ -308,7 +302,7 @@ func TestAskBrokerToExitReportsPersistentFailure(t *testing.T) {
 	}
 	// Никогда не снимается: запись остаётся заблокированной всё окно ретрая.
 
-	if err := askBrokerToExit(dir); err == nil {
+	if err := writeBrokerAbort(dir, interval, window); err == nil {
 		t.Fatal("askBrokerToExit вернул nil для записи, которая ни разу не удалась")
 	}
 }
@@ -328,7 +322,7 @@ func TestServiceShutdownWaitsForBrokerProcessToActuallyExit(t *testing.T) {
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)
 	}
-	_, procs := fakeElevation(t)
+	_, procs := fakeElevation(t, s)
 
 	s.HandleDownloadStarted(startedDownload(t, s))
 	var proc *fakeProc

@@ -93,24 +93,18 @@ func TestReadBrokerPinRejectsMissingAndIncomplete(t *testing.T) {
 	}
 }
 
-func shortBrokerTiming(t *testing.T, grace, lifetime time.Duration) {
-	t.Helper()
-	poll, oldGrace, oldLife := brokerPollInterval, brokerHeartbeatGrace, brokerMaxLifetime
-	brokerPollInterval = time.Millisecond
-	brokerHeartbeatGrace = grace
-	brokerMaxLifetime = lifetime
-	t.Cleanup(func() {
-		brokerPollInterval, brokerHeartbeatGrace, brokerMaxLifetime = poll, oldGrace, oldLife
-	})
+func shortBrokerTiming(grace, lifetime time.Duration) brokerTiming {
+	return brokerTiming{poll: time.Millisecond, grace: grace, lifetime: lifetime}
 }
 
 func TestRunBrokerExitsOnAbort(t *testing.T) {
+	t.Parallel()
 	dir, _ := brokerDirs(t)
-	shortBrokerTiming(t, time.Hour, time.Hour)
+	timing := shortBrokerTiming(time.Hour, time.Hour)
 	if err := writeWorkerFile(brokerAbortPath(dir), []byte{}); err != nil {
 		t.Fatalf("write abort: %v", err)
 	}
-	outcome, err := RunBroker(dir)
+	outcome, err := timing.run(dir)
 	if err != nil {
 		t.Fatalf("RunBroker: %v", err)
 	}
@@ -120,13 +114,14 @@ func TestRunBrokerExitsOnAbort(t *testing.T) {
 }
 
 func TestRunBrokerExitsWhenLauncherStopsBeating(t *testing.T) {
+	t.Parallel()
 	dir, _ := brokerDirs(t)
-	shortBrokerTiming(t, time.Millisecond, time.Hour)
+	timing := shortBrokerTiming(time.Millisecond, time.Hour)
 	stale := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(brokerAlivePath(dir), stale, stale); err != nil {
 		t.Fatalf("chtimes: %v", err)
 	}
-	outcome, err := RunBroker(dir)
+	outcome, err := timing.run(dir)
 	if err != nil {
 		t.Fatalf("RunBroker: %v", err)
 	}
@@ -136,12 +131,13 @@ func TestRunBrokerExitsWhenLauncherStopsBeating(t *testing.T) {
 }
 
 func TestRunBrokerExitsWhenHeartbeatFileIsGone(t *testing.T) {
+	t.Parallel()
 	dir, _ := brokerDirs(t)
-	shortBrokerTiming(t, time.Hour, time.Hour)
+	timing := shortBrokerTiming(time.Hour, time.Hour)
 	if err := os.Remove(brokerAlivePath(dir)); err != nil {
 		t.Fatalf("remove alive: %v", err)
 	}
-	outcome, err := RunBroker(dir)
+	outcome, err := timing.run(dir)
 	if err != nil {
 		t.Fatalf("RunBroker: %v", err)
 	}
@@ -151,9 +147,10 @@ func TestRunBrokerExitsWhenHeartbeatFileIsGone(t *testing.T) {
 }
 
 func TestRunBrokerExpires(t *testing.T) {
+	t.Parallel()
 	dir, _ := brokerDirs(t)
-	shortBrokerTiming(t, time.Hour, 0)
-	outcome, err := RunBroker(dir)
+	timing := shortBrokerTiming(time.Hour, 0)
+	outcome, err := timing.run(dir)
 	if err != nil {
 		t.Fatalf("RunBroker: %v", err)
 	}
@@ -165,14 +162,15 @@ func TestRunBrokerExpires(t *testing.T) {
 // Задание вне границ не просто отклоняется — брокер обязан уйти, а не остаться
 // висеть с правами администратора в ожидании следующей попытки.
 func TestRunBrokerRefusesSpecOutsidePin(t *testing.T) {
+	t.Parallel()
 	dir, pin := brokerDirs(t)
-	shortBrokerTiming(t, time.Hour, time.Hour)
+	timing := shortBrokerTiming(time.Hour, time.Hour)
 	spec := goodSpec(pin)
 	spec.InstallerPath = filepath.Join(t.TempDir(), "payload.exe")
 	if err := writeWorkerSpec(brokerSpecPath(dir), spec); err != nil {
 		t.Fatalf("write spec: %v", err)
 	}
-	outcome, err := RunBroker(dir)
+	outcome, err := timing.run(dir)
 	if !errors.Is(err, errBrokerOutsidePin) {
 		t.Fatalf("ожидался отказ по границам, получено %v", err)
 	}

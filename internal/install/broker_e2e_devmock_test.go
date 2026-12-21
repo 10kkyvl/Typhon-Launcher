@@ -43,7 +43,7 @@ func TestBrokerEndToEndInProcess(t *testing.T) {
 		t.Fatalf("touch alive: %v", err)
 	}
 
-	shortBrokerTiming(t, time.Hour, time.Hour)
+	timing := shortBrokerTiming(time.Hour, time.Hour)
 
 	var wg sync.WaitGroup
 	outcomes := make(chan BrokerOutcome, 1)
@@ -51,7 +51,7 @@ func TestBrokerEndToEndInProcess(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		outcome, err := RunBroker(brokerDir, brokerTestPublic)
+		outcome, err := timing.run(brokerDir, brokerTestPublic)
 		outcomes <- outcome
 		errs <- err
 	}()
@@ -133,13 +133,13 @@ func TestBrokerServesTheWholeChain(t *testing.T) {
 		t.Fatalf("touch alive: %v", err)
 	}
 
-	shortBrokerTiming(t, time.Hour, time.Hour)
+	timing := shortBrokerTiming(time.Hour, time.Hour)
 
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		if _, err := RunBroker(brokerDir, brokerTestPublic); err != nil {
+		if _, err := timing.run(brokerDir, brokerTestPublic); err != nil {
 			t.Errorf("RunBroker: %v", err)
 		}
 	}()

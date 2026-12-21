@@ -42,13 +42,13 @@ func startReplayBroker(t *testing.T) *replayBroker {
 	if err := touchBrokerAlive(brokerAlivePath(b.dir)); err != nil {
 		t.Fatalf("touch alive: %v", err)
 	}
-	shortBrokerTiming(t, time.Hour, time.Hour)
+	timing := shortBrokerTiming(time.Hour, time.Hour)
 
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		outcome, err := RunBroker(b.dir, brokerTestPublic)
+		outcome, err := timing.run(b.dir, brokerTestPublic)
 		b.outcome <- outcome
 		b.err <- err
 	}()

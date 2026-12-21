@@ -33,13 +33,15 @@ var (
 	errBrokerNoPin      = errors.New("каталог брокера установки без файла границ")
 	errBrokerOutsidePin = uierr.New("install.broker_outside_pin", "задание установки вышло за границы, согласованные при запросе прав")
 	errBrokerNoDir      = errors.New("--install-broker требует путь к каталогу")
-
-	// Подменяются в тестах, чтобы не ждать боевые тайминги.
-	brokerPollInterval    = 500 * time.Millisecond
-	brokerHeartbeatPeriod = 30 * time.Second
-	brokerHeartbeatGrace  = 2 * time.Minute
-	brokerMaxLifetime     = 12 * time.Hour
 )
+
+const brokerHeartbeatPeriod = 30 * time.Second
+
+type brokerTiming struct {
+	poll     time.Duration
+	grace    time.Duration
+	lifetime time.Duration
+}
 
 // brokerPin restricts paths; signed jobs authenticate the parent separately.
 type brokerPin struct {
@@ -194,9 +196,12 @@ func readBrokerSpec(dir string, pin brokerPin, key ...string) (workerSpec, bool,
 // делает, пока не появится задание, и умирает сам, если лаунчер о нём забыл:
 // висящий процесс с высоким уровнем целостности и есть цена этой схемы, и
 // ограничивать её время жизни больше некому.
-//
-//nolint:forbidigo // RunBroker — точка входа отдельного процесса, эквивалент main для брокера: вызывающего ctx нет (инвариант 20 разрешает Background только в main)
 func RunBroker(dir string, key ...string) (BrokerOutcome, error) {
+	timing := brokerTiming{poll: 500 * time.Millisecond, grace: 2 * time.Minute, lifetime: 12 * time.Hour}
+	return timing.run(dir, key...)
+}
+
+func (timing brokerTiming) run(dir string, key ...string) (BrokerOutcome, error) {
 	if dir == "" {
 		return BrokerAborted, errBrokerNoDir
 	}
@@ -205,8 +210,8 @@ func RunBroker(dir string, key ...string) (BrokerOutcome, error) {
 		return BrokerAborted, err
 	}
 
-	deadline := time.Now().Add(brokerMaxLifetime)
-	ticker := time.NewTicker(brokerPollInterval)
+	deadline := time.Now().Add(timing.lifetime)
+	ticker := time.NewTicker(timing.poll)
 	defer ticker.Stop()
 
 	// Один установщик — одно задание, но цепочка установщиков одной игры
@@ -246,7 +251,7 @@ func RunBroker(dir string, key ...string) (BrokerOutcome, error) {
 			continue
 		}
 
-		abandoned, err := brokerAbandoned(brokerAlivePath(dir), brokerHeartbeatGrace)
+		abandoned, err := brokerAbandoned(brokerAlivePath(dir), timing.grace)
 		if err != nil {
 			return brokerIdleOutcome(served, BrokerAborted), err
 		}
