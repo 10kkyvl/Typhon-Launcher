@@ -151,6 +151,22 @@ const SWITCHES: [label: MessageKey, hint: MessageKey, patch: Record<string, unkn
 // A row's warning note is read with its hint.
 const NOTES: Partial<Record<MessageKey, MessageKey>> = { 'settings.overlayEnabledLabel': 'settings.overlayExclusiveNote' };
 
+it('holds the account switch without exposing sync features until the save returns', async () => {
+  let answer!: (value: SettingsData) => void;
+  vi.mocked(saveSettingsPatch).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  open({ accountSync: false });
+  const control = sw('settings.generalSyncEnableLabel');
+  const keys = user();
+  await keys.click(control);
+  const shown = [control.getAttribute('aria-checked'), control.getAttribute('aria-disabled')];
+  await keys.click(control);
+  answer({ ...BASE, accountSync: true } as SettingsData);
+  await waitFor(() => expect(control.getAttribute('aria-disabled')).not.toBe('true'));
+  expect(shown).toEqual(['false', 'true']);
+  expect(saveSettingsPatch).toHaveBeenCalledTimes(1);
+  expect(control.getAttribute('aria-checked')).toBe('true');
+});
+
 describe('the general tab: every switch', () => {
   for (const [label, hint, patch] of SWITCHES) {
     it(`${label}: named and described by its row, saves ${JSON.stringify(patch)}`, async () => {

@@ -4,7 +4,6 @@ import { Events } from '@wailsio/runtime';
 import { AccountError } from '../services/account';
 import { accountErrorText } from '../services/accountMessages';
 import { inWails } from '../services/backend';
-import { saveSettingsPatch } from '../services/settings';
 import {
   emptyFriendsPage,
   friends as fetchFriends,
@@ -15,7 +14,7 @@ import {
 } from '../services/social';
 import { msg } from '../i18n';
 import { resetFeed } from './feed';
-import { settings } from './settings';
+import { settings, updateSettingsReporting } from './settings';
 import { toast } from './toasts';
 import { authState } from './user';
 
@@ -46,8 +45,14 @@ export const incomingPeak = derived(incomingCount, ($incomingCount) => {
 
 export const needsSocialConsent = derived(
   [settings, authState],
-  ([$settings, $authState]) => $authState === 'authenticated' && !!$settings && !$settings.accountSync,
+  ([$settings, $authState]) => $authState === 'authenticated' && !$settings?.accountSync,
 );
+
+// Read the sources directly: during a sign-in the derived store can
+// still carry the state that preceded this authState notification.
+function mayReadFriends(): boolean {
+  return get(authState) === 'authenticated' && get(settings)?.accountSync === true;
+}
 
 /**
  * Saves the consent to sync the library with the account. The store holds it only once Go has saved
@@ -55,10 +60,9 @@ export const needsSocialConsent = derived(
  * Go's answer does not hold the consent.
  */
 export async function saveSocialConsent(): Promise<void> {
-  const saved = await saveSettingsPatch({ accountSync: true });
-  if (!saved.accountSync) throw new Error('account sync not kept');
-  // Only the consent's own key: other saves may be on their way through the settings queue.
-  settings.update((current) => (current ? { ...current, accountSync: true } : current));
+  let failure: unknown;
+  const saved = await updateSettingsReporting({ accountSync: true }, (err) => { failure = err; });
+  if (!saved || !get(settings)?.accountSync) throw failure ?? new Error('account sync not kept');
 }
 
 function report(err: unknown, fallback: string) {
@@ -119,6 +123,7 @@ function answered(page: FriendsPage, before: number) {
  * a failure is kept as the state and said once in a toast, unless the Friends screen shows it.
  */
 export async function loadFriends(): Promise<void> {
+  if (!mayReadFriends()) return;
   const started = session;
   try {
     const before = heard;
@@ -140,6 +145,7 @@ let followUp: Promise<boolean> | null = null;
  * waits for one read that starts after it.
  */
 export function reloadFriends(): Promise<boolean> {
+  if (!mayReadFriends()) return Promise.resolve(false);
   const running = inFlight;
   if (!running) return startRead();
   if (!followUp) {
@@ -216,6 +222,7 @@ async function readAgain(): Promise<boolean> {
   const started = session;
   try {
     await refresh();
+    if (started !== session || !mayReadFriends()) return false;
     const before = heard;
     const page = await fetchFriends();
     if (started === session) answered(page, before);
@@ -251,13 +258,13 @@ export async function initSocial(): Promise<void> {
 
   Events.On(AppEvents.SocialFriends, (event) => {
     // Go's poll can answer after a sign-out, and its page is the account that left.
-    if (get(authState) !== 'authenticated') return;
+    if (!mayReadFriends()) return;
     heard += 1;
     received(toFriendsPage(event.data));
   });
   Events.On(AppEvents.SocialRequests, (event) => {
     // As with the page: a count Go sends after a sign-out is the account that left.
-    if (get(authState) !== 'authenticated') return;
+    if (!mayReadFriends()) return;
     const signal = event.data;
     requestsSignal.set(signal ? signal.incoming : 0);
   });
@@ -268,7 +275,7 @@ export async function initSocial(): Promise<void> {
     previous = state;
     if (before === state) return;
     resetFeed();
-    if (before === 'bootstrapping' && state === 'authenticated') {
+    if (before === 'bootstrapping' && mayReadFriends()) {
       // The stored session checked at the start is confirmed: the start's read goes now. Go's kick
       // empties the page it holds, which the start's Friends() still running would answer: the kick
       // waits for that answer, and a session ended meanwhile sent its own.
@@ -279,7 +286,7 @@ export async function initSocial(): Promise<void> {
       return;
     }
     forget();
-    if (state === 'authenticated') kick().catch((err) => report(err, msg('state.socialRefreshFriendsFailed')));
+    if (mayReadFriends()) kick().catch((err) => report(err, msg('state.socialRefreshFriendsFailed')));
   });
 
   let consentWithheld: boolean | undefined;
@@ -294,5 +301,5 @@ export async function initSocial(): Promise<void> {
   });
 
   // Started after the stored session was confirmed (a successor of a seamless restart).
-  if (get(authState) === 'authenticated') await readAtStart();
+  if (mayReadFriends()) await readAtStart();
 }

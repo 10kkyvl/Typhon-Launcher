@@ -34,6 +34,17 @@
   // Auto-away and Sync now act on the synced account: off without one, then off while sync is.
   const needsSync = $derived(needsAccount ?? (syncOn ? undefined : msg('settings.generalSyncOffReason')));
 
+  let syncBusy = $state(false);
+  async function setAccountSync(enabled: boolean) {
+    if (syncBusy) return;
+    syncBusy = true;
+    try {
+      await updateSettings({ accountSync: enabled });
+    } finally {
+      syncBusy = false;
+    }
+  }
+
   function set(patch: Partial<Settings>) {
     updateSettings(patch);
   }
@@ -332,9 +343,9 @@
     </Card>
 
     <Card title={msg('settings.generalSyncCardTitle')}>
-      <SettingsRow label={msg('settings.generalSyncEnableLabel')} hint={msg('settings.generalSyncEnableSub')} disabledReason={needsAccount}>
+      <SettingsRow label={msg('settings.generalSyncEnableLabel')} hint={msg('settings.generalSyncEnableSub')} disabledReason={needsAccount ?? (syncBusy ? msg('modals.actionRunning') : undefined)}>
         {#snippet children({ labelId, detailIds, disabled, reason })}
-          <Toggle checked={syncOn} labelledby={labelId} describedby={detailIds} {disabled} {reason} onchange={(v) => set({ accountSync: v })} />
+          <Toggle checked={syncOn} labelledby={labelId} describedby={detailIds} {disabled} {reason} onchange={setAccountSync} />
         {/snippet}
       </SettingsRow>
       <SettingsRow label={msg('settings.generalAutoAwayLabel')} hint={msg('settings.generalAutoAwaySub')} disabledReason={needsSync}>

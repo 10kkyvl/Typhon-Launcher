@@ -27,12 +27,11 @@
 import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../social';
   import { presenceDot, presenceLine, sortFriends } from '../../social/presence';
   import { isFriendCode } from '../../social/view';
-import { friendsPage as sharedFriendsPage, needsSocialConsent } from '../../stores/social';
+  import { friendsPage as sharedFriendsPage, needsSocialConsent, saveSocialConsent } from '../../stores/social';
   import { presenceStatus, updatePresenceStatus } from '../../stores/presence';
   import { authState, currentUser } from '../../stores/user';
   import { t } from '../../i18n';
   import { playtime } from '../../utils/format';
-  import { saveBigPicturePreference } from '../preferences';
   import { focusControl } from '../navigation';
 
   let { onback, ongame, onaccount, requestText }: {
@@ -172,6 +171,7 @@ import { friendsPage as sharedFriendsPage, needsSocialConsent } from '../../stor
   function apply(mode: typeof availability, owner: string, consent: boolean, enabling: boolean) {
     if (owner !== previousOwner) {
       previousOwner = owner;
+      consentError = '';
       actionRevision += 1;
       actionBusy = '';
       friendRequests.invalidate();
@@ -230,9 +230,14 @@ import { friendsPage as sharedFriendsPage, needsSocialConsent } from '../../stor
     consentBusy = true;
     consentError = '';
     actionMessage = '';
-    const result = await saveBigPicturePreference({ accountSync: true });
-    consentBusy = false;
-    if (result === 'failed') consentError = $t('bp.social.consentFailed');
+    const owner = accountId;
+    try {
+      await saveSocialConsent();
+    } catch {
+      if (stillOwner(owner)) consentError = $t('bp.social.consentFailed');
+    } finally {
+      consentBusy = false;
+    }
   }
 
   async function runAction(id: string, operation: () => Promise<void>, success: string) {

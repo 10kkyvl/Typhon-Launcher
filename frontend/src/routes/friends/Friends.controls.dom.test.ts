@@ -2,6 +2,8 @@ import { screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
 import { friendCode } from '../../lib/services/social';
+import type { Settings } from '../../lib/services/settings';
+import { settings } from '../../lib/stores/settings';
 import { authState } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
@@ -28,12 +30,14 @@ beforeEach(() => {
 afterEach(() => {
   expect(calls).toEqual([]);
   authState.set('bootstrapping');
+  settings.set(null);
   vi.mocked(friendCode).mockReset();
   vi.unstubAllGlobals();
 });
 
 describe('Friends: the requests tab', () => {
   it('states its safety advice in an info notice of the page, read in its flow and not announced', () => {
+    settings.set({ accountSync: true } as Settings);
     authState.set('authenticated');
     renderDom(Friends, { tab: 'requests' });
     const advice = screen.getByText(msg('social.friendsSafetyDesc'));

@@ -5,6 +5,8 @@ import { weekSummary } from '../../lib/profile/week';
 import { feed, type FeedEvent, type FeedPage } from '../../lib/services/social';
 import type { PopularGame } from '../../lib/social/popular';
 import { resetFeed } from '../../lib/stores/feed';
+import type { Settings } from '../../lib/services/settings';
+import { settings } from '../../lib/stores/settings';
 import { authState } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
 import Activity from './Activity.svelte';
@@ -77,6 +79,7 @@ describe('Activity: more of the feed', () => {
     cleanup();
     resetFeed();
     authState.set('bootstrapping');
+    settings.set(null);
     vi.mocked(feed).mockReset();
   });
 
@@ -95,6 +98,7 @@ describe('Activity: more of the feed', () => {
       note: '',
     } as unknown as FeedEvent;
     vi.mocked(feed).mockResolvedValueOnce({ events: [event], next: 5 } as FeedPage).mockReturnValueOnce(new Promise(() => {}));
+    settings.set({ accountSync: true } as Settings);
     authState.set('authenticated');
     const { user } = renderDom(Activity);
     const more = await screen.findByRole('button', { name: msg('transfers.activityShowMore') });

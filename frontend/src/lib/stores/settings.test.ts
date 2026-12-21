@@ -82,6 +82,54 @@ function emitWindow(name: string) {
   for (const listener of listeners) if (listener.name === name) listener.fn({ data: null });
 }
 
+describe('confirmed account sync', () => {
+  it('does not grant consent from an optimistic patch or a settings event ahead of the reply', async () => {
+    settings.set({ ...stored, accountSync: false });
+    const answer = deferred<Settings>();
+    vi.mocked(saveSettingsPatch).mockReturnValueOnce(answer.promise);
+    const writing = updateSettingsResult({ accountSync: true });
+    const initial = get(settings)?.accountSync;
+    emitUpdated({ ...stored, accountSync: true, uiScale: 1.25 });
+    const early = get(settings);
+    answer.resolve({ ...stored, accountSync: true });
+    expect(await writing).toBe(true);
+    expect(initial).toBe(false);
+    expect(early).toMatchObject({ accountSync: false, uiScale: 1.25 });
+    expect(get(settings)).toMatchObject({ accountSync: true, uiScale: 1.25 });
+  });
+
+  it('keeps a later refusal visible when the earlier consent succeeds', async () => {
+    settings.set({ ...stored, accountSync: false });
+    const enabling = deferred<Settings>();
+    const disabling = deferred<Settings>();
+    vi.mocked(saveSettingsPatch).mockReturnValueOnce(enabling.promise).mockReturnValueOnce(disabling.promise);
+    const seen: boolean[] = [];
+    const stop = settings.subscribe((s) => seen.push(Boolean(s?.accountSync)));
+    const first = updateSettingsResult({ accountSync: true });
+    const last = updateSettingsResult({ accountSync: false });
+    enabling.resolve({ ...stored, accountSync: true });
+    await first;
+    emitUpdated({ ...stored, accountSync: true });
+    disabling.resolve({ ...stored, accountSync: false });
+    expect(await last).toBe(true);
+    stop();
+    expect(seen).not.toContain(true);
+    expect(get(settings)?.accountSync).toBe(false);
+  });
+
+  it('keeps revocation immediate and restores the confirmed choice if saving it fails', async () => {
+    settings.set({ ...stored, accountSync: true });
+    const failure = new Error('disk');
+    const report = vi.fn();
+    vi.mocked(saveSettingsPatch).mockRejectedValueOnce(failure);
+    const writing = updateSettingsReporting({ accountSync: false }, report);
+    expect(get(settings)?.accountSync).toBe(false);
+    expect(await writing).toBe(false);
+    expect(report).toHaveBeenCalledWith(failure);
+    expect(get(settings)?.accountSync).toBe(true);
+  });
+});
+
 describe('confirmed accent', () => {
   it('follows a personal accent only after the backend saved it', async () => {
     const { confirmedAccent } = await import('./confirmedAccent');

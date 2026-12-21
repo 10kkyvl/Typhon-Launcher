@@ -59,6 +59,7 @@ const daysAgo = (days: number) => {
 };
 
 beforeEach(() => {
+  settings.set({ accountSync: true } as Settings);
   vi.mocked(feed).mockReset();
   vi.mocked(navigate).mockReset();
 });

@@ -132,6 +132,7 @@ describe('Friends: the hold on the store’s toast', () => {
     const shown = render(Friends, { target: document.getElementById('app') as HTMLElement, props: {} });
     await tick();
     shown.unmount();
+    settings.set({ accountSync: true } as Settings);
     vi.mocked(friends).mockRejectedValueOnce(new Error('timeout'));
 
     await loadFriends();

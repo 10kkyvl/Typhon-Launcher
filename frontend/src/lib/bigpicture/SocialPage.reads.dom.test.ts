@@ -1,8 +1,10 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CurrentUser } from '../services/account';
 import { friends, type FriendsPage, type FriendView } from '../services/social';
-import { getSettings } from '../services/settings';
+import { get } from 'svelte/store';
+import { held } from '../testing/gameDialogsTesting';
+import { getSettings, saveSettingsPatch, type Settings } from '../services/settings';
 import { settings } from '../stores/settings';
 import { friendsPage } from '../stores/social';
 import { authState, currentUser } from '../stores/user';
@@ -10,6 +12,10 @@ import SocialPage from './components/SocialPage.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
 vi.mock('../services/backend', () => ({ inWails: false }));
+vi.mock('../services/settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/settings')>()),
+  saveSettingsPatch: vi.fn(),
+}));
 vi.mock('../services/social', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/social')>()),
   friends: vi.fn(),
@@ -41,6 +47,7 @@ afterEach(() => {
   friendsPage.set(page());
   settings.set(null);
   vi.mocked(friends).mockReset();
+  vi.mocked(saveSettingsPatch).mockReset();
 });
 
 function renderSocial() {
@@ -81,6 +88,30 @@ describe('Big Picture friends page: when it reads the list', () => {
 
     expect(await screen.findByText('Alice')).toBeTruthy();
     expect(friends).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for saved consent, offers a retry after a refusal and reads only on confirmation', async () => {
+    const initial = { ...(await getSettings()), accountSync: false };
+    settings.set(initial);
+    const first = held<Settings>();
+    vi.mocked(saveSettingsPatch).mockReturnValueOnce(first.promise).mockResolvedValueOnce({ ...initial, accountSync: true });
+    renderSocial();
+    const enable = () => document.querySelector<HTMLButtonElement>('[data-bp-focus="social-enable-sync"]')!;
+    await fireEvent.click(enable());
+    await fireEvent.click(enable());
+    const before = get(settings)?.accountSync;
+    const reads = vi.mocked(friends).mock.calls.length;
+    first.resolve(initial);
+    await screen.findByRole('alert');
+    expect(before).toBe(false);
+    expect(reads).toBe(0);
+    expect(friends).not.toHaveBeenCalled();
+    expect(saveSettingsPatch).toHaveBeenCalledTimes(1);
+    expect(get(settings)?.accountSync).toBe(false);
+    await fireEvent.click(enable());
+    expect(await screen.findByText('Alice')).toBeTruthy();
+    expect(friends).toHaveBeenCalledTimes(1);
+    expect(saveSettingsPatch).toHaveBeenCalledTimes(2);
   });
 
   it('reads the list of the account that signed in instead', async () => {

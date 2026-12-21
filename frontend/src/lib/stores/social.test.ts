@@ -11,7 +11,7 @@ vi.mock('../services/backend', () => ({ inWails: true }));
 vi.mock('./toasts', () => ({ toast: vi.fn() }));
 vi.mock('./settings', async () => {
   const { writable } = await import('svelte/store');
-  return { settings: writable(null), initSettings: vi.fn(), updateSettings: vi.fn() };
+  return { settings: writable({ accountSync: true }), initSettings: vi.fn(), updateSettings: vi.fn() };
 });
 vi.mock('../services/settings', () => ({
   getSettings: vi.fn(),
@@ -97,8 +97,10 @@ async function flush() {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
+  const { settings } = await import('./settings');
+  settings.set({ accountSync: true } as never);
 });
 
 describe('сброс состояния при смене аккаунта', () => {
@@ -178,6 +180,29 @@ describe('отключение синхронизации аккаунта', () 
     settings.set({ accountSync: false } as never);
 
     expect([get(needsSocialConsent), get(friendsLoaded), get(friendsPage).friends.length, get(incomingCount)]).toEqual([true, false, 0, 0]);
+  });
+
+  it('drops late friend events and request counts after consent was withdrawn', async () => {
+    const { settings, friendsLoaded, friendsPage, incomingCount, handler } = await consented();
+    const { Events } = await import('@wailsio/runtime');
+    const count = vi.mocked(Events.On).mock.calls.find(([name]) => name === 'social:requests')?.[1] as (event: { data: unknown }) => void;
+    settings.set({ accountSync: false } as never);
+    handler({ data: page(3, 1) });
+    count({ data: { incoming: 4 } });
+    expect([get(friendsLoaded), get(friendsPage).friends.length, get(incomingCount)]).toEqual([false, 0, 0]);
+  });
+
+  it('stops between Refresh and Friends if consent has gone, even after it returns', async () => {
+    const { reloadFriends, service, settings } = await consented();
+    const answer = deferred<void>();
+    vi.mocked(service.refresh).mockReturnValueOnce(answer.promise);
+    const reading = reloadFriends();
+    settings.set({ accountSync: false } as never);
+    settings.set({ accountSync: true } as never);
+    answer.resolve();
+
+    await reading;
+    expect(service.friends).not.toHaveBeenCalled();
   });
 
   it('S3 ответ, запрошенный до снятия согласия, отбрасывается', async () => {
@@ -572,6 +597,30 @@ describe('the read of a start (the stored session checked behind the splash)', (
   });
   const asked = (service: Awaited<ReturnType<typeof starting>>['service']) =>
     [service.kick, service.refresh, service.friends].map((call) => vi.mocked(call).mock.calls.length);
+
+  it.each(['bootstrapping', 'authenticated'] as const)('skips reads and kicks on a %s start without consent', async (state) => {
+    const store = await starting();
+    const { settings } = await import('./settings');
+    settings.set({ accountSync: false } as never);
+    store.authState.set(state);
+    vi.mocked(store.service.friends).mockResolvedValue(page(3, 1) as never);
+    await store.initSocial();
+    store.authState.set('authenticated');
+    await store.loadFriends();
+    await store.reloadFriends();
+    expect(asked(store.service)).toEqual([0, 0, 0]);
+    expect(held(store)).toEqual({ friends: 0, incoming: 0, loaded: false, error: null });
+  });
+
+  it('does not infer consent when settings could not load', async () => {
+    const store = await starting();
+    const { settings } = await import('./settings');
+    settings.set(null);
+    await store.initSocial();
+    store.authState.set('authenticated');
+    expect(get(store.needsSocialConsent)).toBe(true);
+    expect(asked(store.service)).toEqual([0, 0, 0]);
+  });
 
   // Go answers Friends() without an account with "social: not authenticated", an error outside the
   // account contract that the service logs as one.

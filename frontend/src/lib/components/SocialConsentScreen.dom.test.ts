@@ -288,11 +288,17 @@ describe('SocialConsentScreen beside another save of the settings', () => {
     const dialog = screen.getByRole('dialog', { name: msg('modals.socialConsentTitle') });
     await user().click(within(dialog).getByRole('button', { name: msg('modals.socialConsentEnable') }));
 
-    // Go answers the consent with the settings it had when that save ran: the theme before the queued one.
-    consent.resolve({ accountSync: true, language: 'ru', theme: 'dark' } as Settings);
-    await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
-    theme.resolve({ accountSync: true, language: 'ru', theme: 'light' } as Settings);
+    const beforeTheme = vi.mocked(saveSettingsPatch).mock.calls.slice();
+    theme.resolve({ accountSync: false, language: 'ru', theme: 'light' } as Settings);
     await queued;
+    await vi.waitFor(() => expect(saveSettingsPatch).toHaveBeenCalledTimes(2));
+    const beforeAnswer = get(settings)?.accountSync;
+    consent.resolve({ accountSync: true, language: 'ru', theme: 'light' } as Settings);
+    await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
+
+    expect(beforeTheme).toEqual([[{ theme: 'light' }]]);
+    expect(beforeAnswer).toBe(false);
+    expect(vi.mocked(saveSettingsPatch).mock.calls[1]).toEqual([{ accountSync: true }]);
 
     expect([get(settings)?.theme, get(settings)?.accountSync]).toEqual(['light', true]);
   });

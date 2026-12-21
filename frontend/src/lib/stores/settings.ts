@@ -140,9 +140,16 @@ function applyExternalSettings(next: Settings) {
     settings.set(next);
     return;
   }
+  const wasEnabled = confirmed?.accountSync ?? false;
   confirmed = { ...next };
   const merged: Settings = { ...next };
   for (const patch of unsettled) Object.assign(merged, patch);
+  // Go can emit settings:updated before returning the save. A pending grant
+  // cannot enable social reads yet. A revocation takes effect immediately.
+  if (unsettled.some((patch) => patch.accountSync !== undefined)) {
+    confirmed.accountSync = next.accountSync && wasEnabled;
+    merged.accountSync = next.accountSync && Boolean(get(settings)?.accountSync);
+  }
   settings.set(merged);
 }
 
@@ -161,12 +168,18 @@ function enqueueSettingsUpdate(patch: Partial<Settings>, onError?: (err: unknown
   const mine = ++revision;
   unsettled.push(patch);
   for (const key of Object.keys(patch)) fieldRevision.set(key, mine);
-  settings.set({ ...before, ...patch });
+  const visible = { ...patch };
+  if (visible.accountSync) delete visible.accountSync;
+  if (Object.keys(visible).length > 0) settings.set({ ...before, ...visible });
 
   const operation = saving.then(async () => {
     try {
       confirmed = { ...(await saveSettingsPatch(patch)) };
+      if (patch.accountSync && !confirmed.accountSync) throw new Error('account sync not kept');
       dropUnsettled(patch);
+      if (patch.accountSync && fieldRevision.get('accountSync') === mine) {
+        settings.update((current) => current ? { ...current, accountSync: true } : current);
+      }
       if ('accentColor' in patch) confirmAccent(confirmed.accentColor ?? '');
       return true;
     } catch (err) {
@@ -181,10 +194,13 @@ function enqueueSettingsUpdate(patch: Partial<Settings>, onError?: (err: unknown
         const reverted: Settings = { ...latest };
         const target = reverted as unknown as Record<string, unknown>;
         const source = confirmed as unknown as Record<string, unknown>;
+        let changed = false;
         for (const key of Object.keys(patch)) {
-          if (fieldRevision.get(key) === mine) target[key] = source[key];
+          if (fieldRevision.get(key) !== mine || Object.is(target[key], source[key])) continue;
+          target[key] = source[key];
+          changed = true;
         }
-        settings.set(reverted);
+        if (changed) settings.set(reverted);
       }
       try {
         if (onError) onError(err);
