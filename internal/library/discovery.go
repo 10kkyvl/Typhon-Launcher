@@ -239,10 +239,8 @@ func (s *Service) mergeDiscoveredLocked(pos int, d Discovered, installDir, execu
 		return previous, OutcomeUnchanged, nil
 	}
 
-	s.games[pos] = next
-	if err := s.persist(); err != nil {
-		s.games[pos] = previous
-		return Game{}, "", fmt.Errorf("save library: %w", err)
+	if err := s.replaceGameLocked(&s.games[pos], next); err != nil {
+		return Game{}, "", err
 	}
 	s.emitUpdated()
 	if !changed {
@@ -280,11 +278,10 @@ func (s *Service) SetExecutable(id, executable string) (Game, error) {
 		if s.wrapping[id] {
 			return Game{}, uierr.New("library.compatibility_busy", "compatibility settings are being applied")
 		}
-		previous := s.games[i]
-		s.games[i].Executable = executable
-		if err := s.persist(); err != nil {
-			s.games[i] = previous
-			return Game{}, fmt.Errorf("save library: %w", err)
+		next := s.games[i]
+		next.Executable = executable
+		if err := s.replaceGameLocked(&s.games[i], next); err != nil {
+			return Game{}, err
 		}
 		slog.Info("game executable set", "id", id, "executable", executable)
 		s.emitUpdated()

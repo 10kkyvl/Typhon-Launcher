@@ -1,7 +1,5 @@
 package library
 
-import "fmt"
-
 // GameModeOverride: a nil field inherits the global switch, false switches it off.
 type GameModeOverride struct {
 	HighPerformance *bool `json:"highPerformance,omitempty"`
@@ -36,19 +34,14 @@ func (s *Service) SetGameModeOverride(id string, o GameModeOverride) (Game, erro
 	if game == nil {
 		return Game{}, errNotFound
 	}
-	previous := *game
+	next := *game
 	if o.empty() {
-		game.GameMode = nil
+		next.GameMode = nil
 	} else {
 		stored := o.clone()
-		game.GameMode = &stored
+		next.GameMode = &stored
 	}
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	return s.updateGameLocked(game, next)
 }
 
 // RunningPID returns the process id a running session is bound to. It takes

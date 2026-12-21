@@ -91,11 +91,9 @@ func (s *Service) Relocate(id, newInstallDir string) (Game, error) {
 	next.Uninstall.QuietCommand = rebaseUninstallCommand(next.Uninstall.QuietCommand, oldInstallDir, newInstallDir)
 	next.InstallDir = newInstallDir
 
-	*game = next
-	if err := s.persist(); err != nil {
-		*game = previous
+	if err := s.replaceGameLocked(game, next); err != nil {
 		s.mu.Unlock()
-		return Game{}, fmt.Errorf("save library: %w", err)
+		return Game{}, err
 	}
 	slog.Info("game relocated", "id", id, "title", next.Title, "installDir", newInstallDir)
 	s.emitUpdated()

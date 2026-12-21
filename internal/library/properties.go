@@ -1,7 +1,6 @@
 package library
 
 import (
-	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -35,14 +34,9 @@ func (s *Service) SetLaunchArgs(id string, args []string) (Game, error) {
 	if equalStrings(game.LaunchArgs, normalized) {
 		return *game, nil
 	}
-	previous := *game
-	game.LaunchArgs = normalized
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next := *game
+	next.LaunchArgs = normalized
+	return s.updateGameLocked(game, next)
 }
 
 func (s *Service) SetLaunchArgsLine(id, line string) (Game, error) {
@@ -74,14 +68,9 @@ func (s *Service) SetRunAsAdmin(id string, on bool) (Game, error) {
 	if on && game.Emulation != nil {
 		return Game{}, emulators.ErrUnsupported
 	}
-	previous := *game
-	game.RunAsAdmin = on
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next := *game
+	next.RunAsAdmin = on
+	return s.updateGameLocked(game, next)
 }
 
 func (s *Service) SetHidePresence(id string, on bool) (Game, error) {
@@ -94,11 +83,10 @@ func (s *Service) SetHidePresence(id string, on bool) (Game, error) {
 	if game.HidePresence == on {
 		return *game, nil
 	}
-	previous := *game
-	game.HidePresence = on
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
+	next := *game
+	next.HidePresence = on
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return Game{}, err
 	}
 	s.emitUpdated()
 	if sess, ok := s.running[id]; ok {
@@ -121,14 +109,9 @@ func (s *Service) ClearSavesDir(id string) (Game, error) {
 	if game.SavesDir == "" {
 		return *game, nil
 	}
-	previous := *game
-	game.SavesDir = ""
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next := *game
+	next.SavesDir = ""
+	return s.updateGameLocked(game, next)
 }
 
 func normalizeLaunchArgs(args []string) ([]string, error) {

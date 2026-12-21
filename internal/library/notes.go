@@ -1,7 +1,6 @@
 package library
 
 import (
-	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -52,11 +51,10 @@ func (s *Service) SetNotes(id, text string) error {
 	if game.Notes == notes {
 		return nil
 	}
-	previous := *game
-	game.Notes = notes
-	if err := s.persist(); err != nil {
-		*game = previous
-		return fmt.Errorf("save library: %w", err)
+	next := *game
+	next.Notes = notes
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return err
 	}
 	s.emitUpdated()
 	return nil

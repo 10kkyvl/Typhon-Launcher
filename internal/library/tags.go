@@ -1,7 +1,6 @@
 package library
 
 import (
-	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -63,14 +62,9 @@ func (s *Service) SetTags(id string, tags []string) (Game, error) {
 	if game == nil {
 		return Game{}, errNotFound
 	}
-	previous := *game
-	game.Tags = normalized
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next := *game
+	next.Tags = normalized
+	return s.updateGameLocked(game, next)
 }
 
 func (s *Service) SetHidden(id string, on bool) (Game, error) {
@@ -83,16 +77,11 @@ func (s *Service) SetHidden(id string, on bool) (Game, error) {
 	if game.Hidden == on {
 		return *game, nil
 	}
-	previous := *game
-	game.Hidden = on
+	next := *game
+	next.Hidden = on
 	now := s.now()
-	game.HiddenAt = &now
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next.HiddenAt = &now
+	return s.updateGameLocked(game, next)
 }
 
 func (s *Service) AllTags() []string {

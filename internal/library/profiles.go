@@ -252,11 +252,10 @@ func (s *Service) fallbackProfileLocked(game *Game, cause error) (chosenProfile,
 	if p := findProfile(game, game.LastProfile); p != nil {
 		name = p.Name
 	}
-	previous := game.LastProfile
-	game.LastProfile = ""
-	if err := s.persist(); err != nil {
-		game.LastProfile = previous
-		return chosenProfile{}, fmt.Errorf("save library: %w", err)
+	next := *game
+	next.LastProfile = ""
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return chosenProfile{}, err
 	}
 	s.emitUpdated()
 	platform.Emit(EventProfileFallback, ProfileFallback{GameID: game.ID, ProfileName: name, Code: uierr.Code(cause)})
@@ -269,11 +268,10 @@ func (s *Service) rememberProfileLocked(game *Game, profileID string) error {
 	if game.LastProfile == profileID {
 		return nil
 	}
-	previous := game.LastProfile
-	game.LastProfile = profileID
-	if err := s.persist(); err != nil {
-		game.LastProfile = previous
-		return fmt.Errorf("save library: %w", err)
+	next := *game
+	next.LastProfile = profileID
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return err
 	}
 	s.emitUpdated()
 	return nil
@@ -366,11 +364,11 @@ func (s *Service) AddProfile(id string, in ProfileInput) (ProfileView, error) {
 		return ProfileView{}, errProfileNameTaken
 	}
 	previous := *game
+	next := previous
 	profile := LaunchProfile{ID: profileID, Name: draft.name, Executable: draft.rel, Args: draft.args, RunAsAdmin: draft.admin}
-	game.Profiles = append(cloneProfiles(previous.Profiles), profile)
-	if err := s.persist(); err != nil {
-		*game = previous
-		return ProfileView{}, fmt.Errorf("save library: %w", err)
+	next.Profiles = append(cloneProfiles(previous.Profiles), profile)
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return ProfileView{}, err
 	}
 	s.emitUpdated()
 	return profileView(game, profile), nil
@@ -425,13 +423,13 @@ func (s *Service) UpdateProfile(id, profileID string, in ProfileInput) error {
 		}
 	}
 	previous := *game
-	game.Profiles = cloneProfiles(previous.Profiles)
-	p := findProfile(game, profileID)
+	next := previous
+	next.Profiles = cloneProfiles(previous.Profiles)
+	p := findProfile(&next, profileID)
 	p.Name, p.Executable, p.Args, p.RunAsAdmin = draft.name, draft.rel, draft.args, draft.admin
-	if err := s.persist(); err != nil {
-		*game = previous
+	if err := s.replaceGameLocked(game, next); err != nil {
 		s.mu.Unlock()
-		return fmt.Errorf("save library: %w", err)
+		return err
 	}
 	s.emitUpdated()
 	ctx := s.ctx
@@ -486,13 +484,13 @@ func (s *Service) RemoveProfile(id, profileID string) error {
 		return errProfileNotFound
 	}
 	previous := *game
-	game.Profiles = slices.DeleteFunc(cloneProfiles(previous.Profiles), func(x LaunchProfile) bool { return x.ID == profileID })
-	if game.LastProfile == profileID {
-		game.LastProfile = ""
+	next := previous
+	next.Profiles = slices.DeleteFunc(cloneProfiles(previous.Profiles), func(x LaunchProfile) bool { return x.ID == profileID })
+	if next.LastProfile == profileID {
+		next.LastProfile = ""
 	}
-	if err := s.persist(); err != nil {
-		*game = previous
-		return fmt.Errorf("save library: %w", err)
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return err
 	}
 	s.emitUpdated()
 	return nil

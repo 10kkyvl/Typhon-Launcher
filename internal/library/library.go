@@ -480,6 +480,27 @@ func (s *Service) load() ([]Game, error) {
 	return games, nil
 }
 
+// replaceGameLocked saves one card and restores it on error. Build
+// next without mutating shared slices or pointers. Callers with extra
+// bookkeeping publish only once those changes are ready too.
+func (s *Service) replaceGameLocked(game *Game, next Game) error {
+	previous := *game
+	*game = next
+	if err := s.persist(); err != nil {
+		*game = previous
+		return fmt.Errorf("save library: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) updateGameLocked(game *Game, next Game) (Game, error) {
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return Game{}, err
+	}
+	s.emitUpdated()
+	return *game, nil
+}
+
 func (s *Service) persist() error {
 	if s.path == "" {
 		return errors.New("library path unavailable")
@@ -654,20 +675,19 @@ func (s *Service) reviveLocked(pos int, title, installDir string, size int64, un
 	if err := s.removingLocked(pos); err != nil {
 		return Game{}, err
 	}
-	previous := s.games[pos]
-	clearInstalledProvenance(&s.games[pos])
-	s.games[pos].Owned = false
-	s.games[pos].InstallType = ""
-	s.games[pos].Uninstalled = false
-	s.games[pos].InstallDir = installDir
-	s.games[pos].SizeBytes = size
-	s.games[pos].SizeUnknown = unknown
+	next := s.games[pos]
+	clearInstalledProvenance(&next)
+	next.Owned = false
+	next.InstallType = ""
+	next.Uninstalled = false
+	next.InstallDir = installDir
+	next.SizeBytes = size
+	next.SizeUnknown = unknown
 	if title != "" {
-		s.games[pos].Title = title
+		next.Title = title
 	}
-	if err := s.persist(); err != nil {
-		s.games[pos] = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
+	if err := s.replaceGameLocked(&s.games[pos], next); err != nil {
+		return Game{}, err
 	}
 	slog.Info("game reinstalled", "id", s.games[pos].ID, "title", s.games[pos].Title)
 	s.emitUpdated()
@@ -928,33 +948,33 @@ func (s *Service) ApplyInstalledUpdate(ctx context.Context, u InstalledUpdate) (
 			}
 			continue
 		}
+		next := previous
 		if u.Executable != "" && !preserveExecutable {
-			s.games[pos].Executable = u.Executable
+			next.Executable = u.Executable
 		}
 		if u.InstallDir != "" {
-			s.games[pos].InstallDir = u.InstallDir
+			next.InstallDir = u.InstallDir
 		}
-		if s.games[pos].InstallDir == "" {
+		if next.InstallDir == "" {
 			s.mu.Unlock()
 			return Game{}, errEmptyInstallDir
 		}
-		s.games[pos].Version = u.Version
-		s.games[pos].VersionSource = u.VersionSource
-		s.games[pos].SizeBytes, s.games[pos].SizeUnknown = size, unknown
-		s.games[pos].ReleaseID = u.ReleaseID
-		s.games[pos].SourceID = u.SourceID
-		s.games[pos].DistributionID = u.DistributionID
-		s.games[pos].ReleaseUploadedAt = u.ReleaseUploadedAt
+		next.Version = u.Version
+		next.VersionSource = u.VersionSource
+		next.SizeBytes, next.SizeUnknown = size, unknown
+		next.ReleaseID = u.ReleaseID
+		next.SourceID = u.SourceID
+		next.DistributionID = u.DistributionID
+		next.ReleaseUploadedAt = u.ReleaseUploadedAt
 		if u.ReleaseID == "" {
-			s.games[pos].Repacker = ""
-			s.games[pos].ReleaseVersion = ""
+			next.Repacker = ""
+			next.ReleaseVersion = ""
 		} else {
-			s.games[pos].ReleaseVersion = u.Version
+			next.ReleaseVersion = u.Version
 		}
-		if err := s.persist(); err != nil {
-			s.games[pos] = previous
+		if err := s.replaceGameLocked(&s.games[pos], next); err != nil {
 			s.mu.Unlock()
-			return Game{}, fmt.Errorf("save library: %w", err)
+			return Game{}, err
 		}
 		updated := s.games[pos]
 		markInstalled(updated)
@@ -990,15 +1010,14 @@ func (s *Service) BindDistribution(id, sourceID, releaseID, distributionID strin
 			(s.games[i].ReleaseUploadedAt != nil || releaseUploadedAt == nil) {
 			return s.games[i], nil
 		}
-		previous := s.games[i]
-		s.games[i].DistributionID = distributionID
-		if s.games[i].ReleaseUploadedAt == nil && releaseUploadedAt != nil {
+		next := s.games[i]
+		next.DistributionID = distributionID
+		if next.ReleaseUploadedAt == nil && releaseUploadedAt != nil {
 			stamp := *releaseUploadedAt
-			s.games[i].ReleaseUploadedAt = &stamp
+			next.ReleaseUploadedAt = &stamp
 		}
-		if err := s.persist(); err != nil {
-			s.games[i] = previous
-			return Game{}, fmt.Errorf("save library: %w", err)
+		if err := s.replaceGameLocked(&s.games[i], next); err != nil {
+			return Game{}, err
 		}
 		markInstalled(s.games[i])
 		s.emitUpdated()
@@ -1145,10 +1164,10 @@ func (s *Service) markUninstalledLocked(id string) error {
 		}
 		s.dropShortcutLocked(&s.games[i])
 		previous := s.games[i]
-		s.resetInstallLocked(&s.games[i])
-		if err := s.persist(); err != nil {
-			s.games[i] = previous
-			return fmt.Errorf("save library: %w", err)
+		next := previous
+		s.resetInstallLocked(&next)
+		if err := s.replaceGameLocked(&s.games[i], next); err != nil {
+			return err
 		}
 		slog.Info("game uninstalled", "id", id, "title", s.games[i].Title)
 		s.emitUpdated()
@@ -1182,16 +1201,11 @@ func (s *Service) SetFavorite(id string, on bool) (Game, error) {
 	if on && s.favoriteCountLocked() >= MaxFavorites {
 		return Game{}, ErrTooManyFavorites
 	}
-	previous := *game
-	game.Favorite = on
+	next := *game
+	next.Favorite = on
 	now := s.now()
-	game.FavoriteAt = &now
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next.FavoriteAt = &now
+	return s.updateGameLocked(game, next)
 }
 
 func (s *Service) SetRequiresSteam(id string, on bool) (Game, error) {
@@ -1204,14 +1218,9 @@ func (s *Service) SetRequiresSteam(id string, on bool) (Game, error) {
 	if game.RequiresSteam != nil && *game.RequiresSteam == on {
 		return *game, nil
 	}
-	previous := *game
-	game.RequiresSteam = &on
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next := *game
+	next.RequiresSteam = &on
+	return s.updateGameLocked(game, next)
 }
 
 func (s *Service) SetStatus(id, status string) (Game, error) {
@@ -1228,16 +1237,12 @@ func (s *Service) SetStatus(id, status string) (Game, error) {
 		return *game, nil
 	}
 	previous := *game
+	next := previous
 	now := s.now()
-	game.CompletedAt = completedAtAfter(previous.Status, status, previous.CompletedAt, now)
-	game.Status = status
-	game.StatusAt = &now
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next.CompletedAt = completedAtAfter(previous.Status, status, previous.CompletedAt, now)
+	next.Status = status
+	next.StatusAt = &now
+	return s.updateGameLocked(game, next)
 }
 
 func (s *Service) favoriteCountLocked() int {
