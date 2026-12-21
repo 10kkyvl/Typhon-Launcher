@@ -60,6 +60,17 @@ afterEach(() => {
 });
 
 describe('the profile page', () => {
+  it('leaves no empty column when the last sidebar section disappears', async () => {
+    signIn();
+    const genres = { genres: [{ name: 'Strategy', share: 1 }], other: 0, unknown: 0 };
+    vi.mocked(getProfileSnapshot).mockResolvedValue({ ...EMPTY_SNAPSHOT, genres });
+    const { container } = renderDom(Profile);
+    await vi.waitFor(() => expect(container.querySelector('.overview aside section')).not.toBeNull());
+    expect(container.querySelector('.overview aside:empty')).toBeNull();
+    profileSnapshot.set(EMPTY_SNAPSHOT);
+    await vi.waitFor(() => expect(container.querySelector('.overview aside:empty')).not.toBeNull());
+  });
+
   it('stats hidden from others carry the status badge "Hidden", a Tab stop described by who it is hidden from', async () => {
     signIn({ showStats: false });
     renderDom(Profile);

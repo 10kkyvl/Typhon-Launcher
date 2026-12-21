@@ -235,7 +235,8 @@
   {:else}
     <ul class="legend">
       {#each model.parts as part (part.id)}
-        <li>
+        {@const expanded = !!onpick && part.kind === 'more' && open}
+        <li class:expanded>
           <span class="swatch" data-tone={part.tone} class:hollow={part.size.kind === 'unknown'} class:rest={part.kind === 'rest'} aria-hidden="true"></span>
           {#if onpick && part.kind === 'segment' && part.share === 0}
             <span class="name"><TextLink tone="muted" data-pick={part.id} onclick={() => onpick(part.key)}>{nameOf(part)}</TextLink></span>
@@ -249,11 +250,11 @@
             <span class="name">{nameOf(part)}</span>
           {/if}
           <span class="size"><Reading text={said(part.size)} /></span>
-          {#if onpick && part.kind === 'more' && open}
+          {#if expanded}
             <ul class="members" id="{uid}-members" aria-labelledby="{uid}-fold">
               {#each part.folded ?? [] as member (member.id)}
                 <li>
-                  <span class="name"><TextLink tone="muted" data-pick={member.id} onclick={() => onpick(member.key)}>{member.label}</TextLink></span>
+                  <span class="name"><TextLink tone="muted" data-pick={member.id} onclick={() => onpick?.(member.key)}>{member.label}</TextLink></span>
                   <span class="size"><Reading text={said(member.size)} /></span>
                 </li>
               {/each}
@@ -396,7 +397,7 @@
   }
 
   /* The fold's segments, opened under its entry on a line of their own, set in by the swatch. */
-  .legend li:has(> .members) {
+  .legend li.expanded {
     flex-wrap: wrap;
     flex-basis: 100%;
   }

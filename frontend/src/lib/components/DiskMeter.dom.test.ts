@@ -411,6 +411,7 @@ describe('DiskMeter', () => {
       const legend = () => container.querySelector('.legend') as HTMLElement;
       await user.click(within(legend()).getByRole('button', { name: 'Ещё 42 части' }));
       expect(container.querySelector('.members')).not.toBeNull();
+      expect(container.querySelector('.legend > li.expanded > .members')).not.toBeNull();
       await rerender({ segments: games(99) });
       expect(within(legend()).getByRole('button', { name: 'Ещё 41 часть' }).getAttribute('aria-expanded')).toBe('true');
       await rerender({ segments: games(3) });
@@ -418,6 +419,7 @@ describe('DiskMeter', () => {
       await rerender({ segments: games(100) });
       expect(within(legend()).getByRole('button', { name: 'Ещё 42 части' }).getAttribute('aria-expanded')).toBe('false');
       expect(container.querySelector('.members')).toBeNull();
+      expect(container.querySelector('.legend > li.expanded')).toBeNull();
     });
 
     it("words the fold from the catalogue when the caller's label is empty", () => {

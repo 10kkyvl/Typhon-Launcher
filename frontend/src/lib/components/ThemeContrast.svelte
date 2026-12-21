@@ -27,7 +27,7 @@
   <ul>
     {#each rows as row (row.id)}
       <li class:bad={row.ok === false}>
-        <span class="icon" aria-hidden="true">
+        <span class="icon" class:unknown={row.ok === null} aria-hidden="true">
           {#if row.ok === true}<CircleCheck size={16} />{:else if row.ok === false}<CircleAlert size={16} />{:else}<CircleHelp size={16} />{/if}
         </span>
         <span class="text">
@@ -98,7 +98,7 @@
   li.bad .icon {
     color: var(--warning);
   }
-  li:not(.bad) .icon:has(:global(.lucide-circle-help)) {
+  .icon.unknown {
     color: var(--text-3);
   }
   .text {

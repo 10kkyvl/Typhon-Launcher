@@ -32,9 +32,13 @@
         </EmptyState>
       {/snippet}
     </BlockGrid>
+    <!-- Keep the blocks adjacent so :empty also matches while unlocks are loading. -->
     <aside>
-      {#if genres.length}<ProfileTaste {genres} />{/if}
-      {#if inWails && hasGames}<StatsUnlocks compact />{/if}
+      {#if genres.length}
+        <ProfileTaste {genres} />
+      {/if}{#if inWails && hasGames}
+        <StatsUnlocks compact />
+      {/if}
     </aside>
   </div>
 </div>
@@ -42,10 +46,14 @@
 <style>
   .overview { container-type: inline-size; --profile-tile-min: 10rem; }
   .columns, aside { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-content: start; }
-  aside:not(:has(:global(section))) { display: none; }
+  aside:empty { display: none; }
 
   @container (min-width: 86rem) {
-    .columns:has(aside :global(section)) { grid-template-columns: minmax(0, 2fr) minmax(28rem, 1fr); }
+    /* Only a visible aside creates a second track and a gap. */
+    .columns {
+      grid-auto-flow: column;
+      grid-auto-columns: max(28rem, calc((100cqw - var(--space-5)) / 3));
+    }
     aside { border-inline-start: 1px solid var(--border); padding-inline-start: var(--space-5); }
   }
 </style>

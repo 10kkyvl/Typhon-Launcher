@@ -14,12 +14,15 @@ describe('Artwork: transient remote failures', () => {
 
   it('keeps the generated tile until the same URL loads and stops retrying on success', async () => {
     const { container } = renderDom(Artwork, { src, alt: 'Hades', seed: 'g1' });
+    expect(container.querySelector('.artwork.loading')).not.toBeNull();
     await fireEvent.error(picture(container)!);
+    expect(container.querySelector('.artwork.loading')).toBeNull();
     await vi.advanceTimersByTimeAsync(999);
     expect(picture(container)).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
     const retry = picture(container);
     expect(retry?.getAttribute('src')).toBe(src);
+    expect(container.querySelector('.artwork.loading')).toBeNull();
     expect(generated(container)).not.toBeNull();
     expect(screen.getAllByRole('img', { name: 'Hades' })).toHaveLength(1);
     await fireEvent.load(retry!);
@@ -61,6 +64,26 @@ describe('Artwork: transient remote failures', () => {
 });
 
 describe('Artwork: what shows when a picture is missing or fails', () => {
+  it('restarts the loading placeholder only for an uncached replacement', async () => {
+    const { container, rerender } = renderDom(Artwork, { src: 'one.png' });
+    const loading = () => container.querySelector('.artwork.loading');
+    expect(loading()).not.toBeNull();
+    await fireEvent.load(picture(container)!);
+    expect(loading()).toBeNull();
+    await rerender({ src: 'two.png' });
+    expect(loading()).not.toBeNull();
+    const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+    const width = vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(50);
+    try {
+      await rerender({ src: 'cached.png' });
+      expect(picture(container)?.dataset.ready).toBe('cached');
+      expect(loading()).toBeNull();
+    } finally {
+      complete.mockRestore();
+      width.mockRestore();
+    }
+  });
+
   it('draws the generated art of the game, with its letters on top, when there is no picture', () => {
     const { container } = renderDom(Artwork, { src: '', label: 'Hollow Knight', seed: 'g-hk' });
 

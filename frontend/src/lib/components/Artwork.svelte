@@ -54,6 +54,13 @@
     failed = {};
   });
 
+  let loading = $state(false);
+  function prepareImage(node: HTMLImageElement) {
+    const action = revealImage(node);
+    loading = !node.dataset.ready;
+    return action;
+  }
+
   let drawn = $state(0);
   const measure = $derived(
     width === 'auto' && (canSizeArt(src) || canSizeArt(fallback)) && typeof ResizeObserver === 'function',
@@ -104,7 +111,7 @@
   );
 </script>
 
-<div class="artwork" {@attach measure ? observeWidth : undefined} style:aspect-ratio={ratio} style:border-radius={radius}>
+<div class="artwork" class:loading={!!shown && !probing && loading} {@attach measure ? observeWidth : undefined} style:aspect-ratio={ratio} style:border-radius={radius}>
   {#if shown}
     {#key shown}
       <img
@@ -112,12 +119,14 @@
         {alt}
         aria-hidden={probing || undefined}
         class="media-reveal"
-        use:revealImage
+        use:prepareImage
         loading="lazy"
         decoding="async"
         draggable="false"
         onload={(event) => {
-          if (event.currentTarget.getAttribute('src') === shown) probing = false;
+          if (event.currentTarget.getAttribute('src') !== shown) return;
+          loading = false;
+          probing = false;
         }}
         onerror={(event) => {
           if (event.currentTarget.getAttribute('src') === shown) failed = { ...failed, [shown]: true };
@@ -148,7 +157,7 @@
     height: 100%;
   }
 
-  .artwork:has(img:not([data-ready]):not([aria-hidden]))::after {
+  .artwork.loading::after {
     content: '';
     position: absolute;
     inset: 0;

@@ -169,7 +169,7 @@
     gap: var(--space-2);
   }
 
-  .lane:has(.toast) + .lane:has(.toast) {
+  .lane:not(:empty) + .lane:not(:empty) {
     margin-top: var(--space-2);
   }
 

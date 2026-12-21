@@ -56,6 +56,18 @@ function selectorLists(text: string): string[][] {
 }
 
 describe('a selector an engine may not know', () => {
+  it('keeps layout and loading states available on WebKit without relational selectors', () => {
+    for (const path of [
+      'styles/global.css', 'routes/profile/ProfileOverview.svelte', 'lib/components/Toasts.svelte',
+      'lib/components/Artwork.svelte', 'lib/components/DiskMeter.svelte', 'lib/components/ThemeContrast.svelte',
+    ]) {
+      const rules = selectorLists(stylesheets[path]);
+      expect(rules.length, path).toBeGreaterThan(0);
+      expect(rules.flat().filter((selector) => selector.includes(':has(')), path).toEqual([]);
+    }
+  });
+
+
   // A selector list is all or nothing: a WebView without :has() (WebKit before 15.4; macOS 12 is
   // allowed) drops the whole rule, and every other selector in the list with it.
   it('sits in a rule of its own: :has() never shares a list', () => {
