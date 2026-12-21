@@ -10,9 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"syscall"
 )
 
 func handoffMethodFor(art Artifact, _ bool) handoffMethod {
@@ -31,8 +29,6 @@ func handoffOldDir(exe string) string {
 	}
 	return filepath.Dir(exe)
 }
-
-func handoffProcAttr() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: true} }
 
 // swapBundleParked unpacks the new bundle beside the current one, moves it to
 // the parked name and exchanges the two in one atomic call: the old bundle
@@ -127,7 +123,3 @@ func undoBundleSwap(j handoffJournal, running fs.FileInfo, exchangedBack bool) (
 	}
 	return exchanged, nil
 }
-
-// handoffOutput leaves the successor without the old launcher's output: a
-// released launcher writes its own log file.
-func handoffOutput(*exec.Cmd) {}

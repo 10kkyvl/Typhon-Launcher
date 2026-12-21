@@ -63,6 +63,26 @@ func (s *Service) HandoffInfo() HandoffInfo {
 	return HandoffInfo{Active: !s.handoffFinished, PhaseStart: spec.PhaseStart, Version: spec.Version, Background: bg, Waiting: s.handoffWaiting}
 }
 
+// LaunchServices can start the successor after the old launcher has given
+// up and restored its bundle. Only the matching, still-swapped update may
+// reveal this window or transfer ownership, even if the parent has exited.
+func (s *Service) checkWorkspaceLaunch(spec *HandoffSpec) error {
+	if !spec.RequireJournal {
+		return nil
+	}
+	j, err := loadJournal(s.dir)
+	if err != nil {
+		return fmt.Errorf("selfupdate: check the pending bundle update: %w", err)
+	}
+	if j.Method != methodBundle || j.Nonce != spec.Nonce ||
+		j.ParentPID != spec.ParentPID || j.ParentStarted != spec.ParentStarted ||
+		(j.Stage != stageSwapped && j.Stage != stageReady) ||
+		!sameVersion(j.Version, spec.Version) || !sameVersion(j.Version, s.currentVersion) {
+		return errors.New("selfupdate: the pending bundle update no longer matches this launch")
+	}
+	return nil
+}
+
 // HandoffRendered is called once by the update screen after it has really
 // painted (mounted and two animation frames). It shows the prepared window in
 // the old one's place and only then tells the old process it may close, so a
@@ -81,6 +101,9 @@ func (s *Service) reveal() error {
 	}
 	if window == nil {
 		return errNoHandoffWindow
+	}
+	if err := s.checkWorkspaceLaunch(spec); err != nil {
+		return err
 	}
 	if err := revealWindow(window, spec.Geometry.Focused); err != nil {
 		return err
@@ -133,6 +156,9 @@ func (s *Service) CompleteHandoff(ctx context.Context, takeover func() error) er
 	if spec == nil {
 		return errors.New("selfupdate: this launcher was not started by a hand-off")
 	}
+	if err := s.checkWorkspaceLaunch(spec); err != nil {
+		return err
+	}
 	if err := s.waitForOldLauncher(ctx, spec.ParentPID, spec.ParentStarted); err != nil {
 		return err
 	}
@@ -145,6 +171,9 @@ func (s *Service) CompleteHandoff(ctx context.Context, takeover func() error) er
 		// Nil, not an error: the caller would ask a quitting app to quit.
 		slog.Info("selfupdate: the old launcher left after the successor was closed; the next start settles the hand-over")
 		return nil
+	}
+	if err := s.checkWorkspaceLaunch(spec); err != nil {
+		return err
 	}
 	if err := takeover(); err != nil {
 		return fmt.Errorf("selfupdate: take over the single instance: %w", err)

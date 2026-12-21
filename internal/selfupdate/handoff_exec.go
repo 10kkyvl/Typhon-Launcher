@@ -1,3 +1,5 @@
+//go:build !darwin || devmock
+
 package selfupdate
 
 import (
@@ -11,6 +13,7 @@ type execProc struct {
 	done chan struct{}
 }
 
+func (p *execProc) Release()              {}
 func (p *execProc) Pid() int              { return p.cmd.Process.Pid }
 func (p *execProc) Kill() error           { return p.cmd.Process.Kill() }
 func (p *execProc) Done() <-chan struct{} { return p.done }

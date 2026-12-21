@@ -23,6 +23,7 @@ type settleCall struct {
 // is set; the reveal and the settle step are recorded.
 type successorRig struct {
 	svc      *Service
+	spec     HandoffSpec
 	oldAlive atomic.Bool
 	revealed atomic.Bool
 	mu       sync.Mutex
@@ -39,7 +40,8 @@ func newSuccessorRig(t *testing.T, focused bool) *successorRig {
 	}
 	r := &successorRig{svc: &Service{dir: cfg, store: mustStore(t, cfg), currentVersion: "1.5.0", ctx: t.Context()}}
 	r.oldAlive.Store(true)
-	r.svc.SetHandoff(HandoffSpec{Nonce: "abc", ParentPID: 4321, ReadyPath: ready, Version: "1.5.0", Geometry: windowhandoff.Geometry{Width: 1, Height: 1, Focused: focused}})
+	r.spec = HandoffSpec{Nonce: "abc", ConfigDir: cfg, ParentPID: 4321, ReadyPath: ready, Version: "1.5.0", Geometry: windowhandoff.Geometry{Width: 1, Height: 1, Focused: focused}}
+	r.svc.SetHandoff(r.spec)
 	r.svc.SetHandoffWindow(&application.WebviewWindow{})
 
 	prevReveal, prevSettle, prevAlive, prevPoll := revealWindow, settleWindow, parentAlive, parentPollInterval
@@ -189,6 +191,89 @@ func TestOldLauncherYieldsTheActivationToItsSuccessorBeforeItQuits(t *testing.T)
 			}
 			if len(yields) != want || (want == 1 && yields[0] != r.proc.Pid()) {
 				t.Errorf("yields = %v, want %d to pid %d", yields, want, r.proc.Pid())
+			}
+		})
+	}
+}
+
+func newWorkspaceRig(t *testing.T) (*successorRig, handoffJournal) {
+	t.Helper()
+	r := newSuccessorRig(t, true)
+	spec := r.spec
+	spec.RequireJournal = true
+	r.svc.SetHandoff(spec)
+	return r, handoffJournal{
+		Nonce: spec.Nonce, Method: methodBundle, ParentPID: spec.ParentPID, Version: spec.Version, Stage: stageSwapped,
+	}
+}
+
+func TestDelayedWorkspaceLaunchCannotTakeOverAnotherUpdate(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*handoffJournal)
+	}{
+		{"rolled back", nil},
+		{"partly swapped", func(j *handoffJournal) { j.Stage = stagePrepared }},
+		{"undo pending", func(j *handoffJournal) { j.Stage = stageUndoOwed }},
+		{"replacement", func(j *handoffJournal) { j.Nonce = "next" }},
+		{"other launcher", func(j *handoffJournal) { j.ParentPID++ }},
+		{"reused pid", func(j *handoffJournal) { j.ParentStarted++ }},
+		{"wrong version", func(j *handoffJournal) { j.Version = "1.6.0" }},
+		{"other method", func(j *handoffJournal) { j.Method = methodExeZip }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, j := newWorkspaceRig(t)
+			if tc.change != nil {
+				tc.change(&j)
+				if err := saveJournal(r.spec.ConfigDir, j); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := r.svc.HandoffRendered(); err == nil || r.revealed.Load() {
+				t.Error("a stale launch showed its window")
+			}
+			if _, err := os.Stat(r.spec.ReadyPath); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("stale ready marker: %v", err)
+			}
+			r.oldAlive.Store(false)
+			if err := r.svc.CompleteHandoff(t.Context(), func() error { t.Error("a stale launch took over"); return nil }); err == nil {
+				t.Error("accepted a stale launch")
+			}
+			if tc.change != nil {
+				if got, err := loadJournal(r.spec.ConfigDir); err != nil || got != j {
+					t.Errorf("changed the pending update: %+v, %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestWorkspaceLaunchRechecksTheJournalAfterWaiting(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		name := "ready"
+		if late {
+			name = "rolled back while waiting"
+		}
+		t.Run(name, func(t *testing.T) {
+			r, j := newWorkspaceRig(t)
+			if err := saveJournal(r.spec.ConfigDir, j); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.svc.HandoffRendered(); err != nil {
+				t.Fatal(err)
+			}
+			parentAlive = func(int) (bool, error) {
+				r.oldAlive.Store(false)
+				if late {
+					return false, clearJournal(r.spec.ConfigDir)
+				}
+				j.Stage = stageReady
+				return false, saveJournal(r.spec.ConfigDir, j)
+			}
+			taken := false
+			err := r.svc.CompleteHandoff(t.Context(), func() error { taken = true; return nil })
+			if (err != nil) != late || taken == late {
+				t.Fatalf("takeover = %v, err = %v, rolled back = %v", taken, err, late)
 			}
 		})
 	}

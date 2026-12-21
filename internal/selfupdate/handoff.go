@@ -104,6 +104,9 @@ type HandoffSpec struct {
 	// the pid it names that process and no later one that got the same pid.
 	// Zero from a launcher that did not record it; the pid alone counts then.
 	ParentStarted int64 `json:"parentStarted,omitempty"`
+	// RequireJournal identifies an asynchronous launch through macOS. Older
+	// launchers and direct child processes leave it unset.
+	RequireJournal bool `json:"requireJournal,omitempty"`
 }
 
 // HandoffInfo is what the update screen asks of a successor launcher. Active

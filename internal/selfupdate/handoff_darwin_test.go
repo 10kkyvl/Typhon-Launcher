@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestBundleHandoffSwapKeepsTheOldBundleParkedAndUndoes(t *testing.T) {
@@ -183,5 +184,33 @@ func TestBundleHandoffRecoveryFinishesWhenTheNewVersionRuns(t *testing.T) {
 	}
 	if exists(t, j.OldPath) {
 		t.Fatal("the parked bundle was not removed")
+	}
+}
+
+func TestHandoffStartsOnlyTheDeclaredBundleExecutable(t *testing.T) {
+	for _, name := range []string{"standalone", "Typhon.app/Contents/MacOS/other"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			exe := filepath.Join(root, name)
+			writeTestFile(t, exe, []byte("#!/bin/sh\nexit 0\n"))
+			//nolint:gosec // G302: a direct exec would run this harmless script
+			if err := os.Chmod(exe, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, filepath.Join(root, "Typhon.app", "Contents", "Info.plist"),
+				[]byte("<plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>typhon</string></dict></plist>"))
+			proc, err := startHandoffProcess(exe, []string{handoffFlag, "test"})
+			if err == nil {
+				defer proc.Release()
+				select {
+				case <-proc.Done():
+				case <-time.After(3 * time.Second):
+					if err := proc.Kill(); err != nil {
+						t.Errorf("stop unexpected successor: %v", err)
+					}
+				}
+				t.Fatal("started a raw executable instead of the application's declared launcher")
+			}
+		})
 	}
 }

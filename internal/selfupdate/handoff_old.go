@@ -65,6 +65,8 @@ func hideWithoutTransition(w *application.WebviewWindow) error {
 
 // handoffProc is the successor as the old process sees it.
 type handoffProc interface {
+	// Release stops observing the process without asking it to quit.
+	Release()
 	Pid() int
 	Kill() error
 	// Done is closed when the process has exited.
@@ -348,7 +350,8 @@ func (s *Service) runHandoff(ctx context.Context, plan handoffPlan, phaseStart i
 	}
 
 	spec := HandoffSpec{
-		Nonce: plan.Nonce, ParentPID: os.Getpid(), ParentStarted: started, PhaseStart: phaseStart, ReadyPath: readyPath,
+		RequireJournal: plan.Method == methodBundle,
+		Nonce:          plan.Nonce, ParentPID: os.Getpid(), ParentStarted: started, PhaseStart: phaseStart, ReadyPath: readyPath,
 		ConfigDir: s.dir, Version: plan.Version, FromVersion: plan.FromVersion, Background: s.themeBackground(),
 	}
 	s.mu.Lock()
@@ -367,6 +370,7 @@ func (s *Service) runHandoff(ctx context.Context, plan handoffPlan, phaseStart i
 		fail(err)
 		return
 	}
+	defer proc.Release()
 	if err := allowForeground(proc.Pid()); err != nil {
 		slog.Warn("selfupdate: let the successor take the foreground", "error", err)
 	}

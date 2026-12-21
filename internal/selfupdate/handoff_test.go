@@ -509,6 +509,7 @@ type fakeSuccessor struct {
 
 func newFakeSuccessor() *fakeSuccessor { return &fakeSuccessor{done: make(chan struct{})} }
 
+func (f *fakeSuccessor) Release() {}
 func (f *fakeSuccessor) Pid() int { return 4321 }
 func (f *fakeSuccessor) Kill() error {
 	if f.killed.CompareAndSwap(false, true) {
