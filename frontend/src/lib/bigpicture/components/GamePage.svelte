@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createDialogLifetime } from '../../components/dialogLifetime';
   import { toMetadataView } from '../../services/metadataWire';
   import * as AppEvents from '../../../../bindings/events';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -14,7 +15,7 @@
   import { consoleGroupStart, consoleOrigin, firstWebUrl, orderReleases, sharedPlatform, splitReleases } from '../../game/releases';
   import { dlcView, hasRequirements, requirementColumns } from '../../game/extras';
   import { GAME_STATUSES, statusLabel, type GameStatus } from '../../game/status';
-  import { t, type MessageKey, type Params } from '../../i18n';
+  import { msg, t, type MessageKey, type Params } from '../../i18n';
   import { installActive, installStatusLabels, installations } from '../../stores/install';
   import { downloads } from '../../stores/downloads';
   import { libraryGames, runningGames } from '../../stores/library';
@@ -38,7 +39,7 @@
   import { installTotalUnknown } from '../../install/progress';
   import { sourceErrorText } from '../../sources/sourceErrors';
   import { metadataErrorText } from '../../metadata/metadataErrors';
-  import { actionErrorText, lateGameErrorText } from '../../library/errors';
+  import { actionErrorText, lateErrorText, lateGameErrorText } from '../../library/errors';
   import { toast } from '../../stores/toasts';
 
   import { bigpictureCatalog } from '../../i18n/catalog/en/bigpictureCatalog';
@@ -70,6 +71,7 @@
   let activeTab = $state<'overview' | 'releases'>('overview');
   let pageError = $state('');
   let metadataError = $state('');
+  const dialogLifetime = createDialogLifetime();
   let dialog = $state<Dialog>(null);
   let dialogRoot: HTMLElement | undefined = $state();
   let dialogReturnFocus = '';
@@ -274,6 +276,7 @@
   function showDialog(next: Exclude<Dialog, null>) {
     if (!dialog) rememberFocus();
     dialogError = '';
+    dialogLifetime.advance();
     dialog = next;
     void focusDialogDefault();
   }
@@ -298,6 +301,7 @@
 
   async function closeDialog() {
     if (startingDownload) return;
+    dialogLifetime.advance();
     const closing = dialog;
     dialog = null;
     if (closing === 'download') {
@@ -337,10 +341,13 @@
   async function addToLibrary() {
     if (localGame || !canonicalId || addingToLibrary) return;
     addingToLibrary = true;
+    pageError = '';
+    const gameTitle = title;
     try {
       await addCatalogGame(canonicalId, title, cover);
     } catch (error) {
-      pageError = actionErrorText(error, bp('bp.game.installAddError'));
+      if (alive) pageError = actionErrorText(error, bp('bp.game.installAddError'));
+      else toast(lateErrorText(error, msg('games.addToLibraryFailedFor', { title: gameTitle })), 'danger');
     } finally {
       addingToLibrary = false;
     }
@@ -358,11 +365,14 @@
   async function toggleFavorite() {
     if (!localGame || changingFavorite) return;
     changingFavorite = true;
+    const gameTitle = title;
+    const next = !localGame.favorite;
     pageError = '';
     try {
-      await setFavorite(localGame.id, !localGame.favorite);
+      await setFavorite(localGame.id, next);
     } catch (error) {
-      pageError = actionErrorText(error, bp('bp.game.favoriteError'));
+      if (alive) pageError = actionErrorText(error, bp('bp.game.favoriteError'));
+      else toast(lateErrorText(error, msg(next ? 'games.favoriteAddFailedFor' : 'games.favoriteRemoveFailedFor', { title: gameTitle })), 'danger');
     } finally {
       changingFavorite = false;
     }
@@ -371,11 +381,15 @@
   async function updateStatus(value: GameStatus) {
     if (!localGame || changingStatus) return;
     changingStatus = true;
+    const current = dialogLifetime.capture();
+    const gameTitle = localGame.title;
+    dialogError = '';
     try {
       await setStatus(localGame.id, value);
-      await closeDialog();
+      if (current()) await closeDialog();
     } catch (error) {
-      dialogError = actionErrorText(error, bp('bp.game.statusError'));
+      if (current()) dialogError = actionErrorText(error, bp('bp.game.statusError'));
+      else toast(lateGameErrorText(error, gameTitle, 'modals.gameStatusFailedFor', 'modals.gameStatusUpdateFailed'), 'danger');
     } finally {
       changingStatus = false;
     }
@@ -401,12 +415,16 @@
   async function stop() {
     if (!localGame || !running || stopping) return;
     stopping = true;
+    const current = dialogLifetime.capture();
+    const gameTitle = localGame.title;
+    dialogError = '';
     pageError = '';
     try {
       await stopGame(localGame.id);
-      await closeDialog();
+      if (current()) await closeDialog();
     } catch (error) {
-      dialogError = actionErrorText(error, bp('bp.game.stopFailed'));
+      if (current()) dialogError = actionErrorText(error, bp('bp.game.stopFailed'));
+      else toast(lateGameErrorText(error, gameTitle, 'games.errorStopFailedFor', 'games.errorStopFailed'), 'danger');
     } finally {
       stopping = false;
     }
