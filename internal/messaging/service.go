@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"typhon/internal/account"
 	"typhon/internal/dialogtext"
+	"typhon/internal/platform"
 )
 
 var errSignedOut = errors.New("unauthenticated")
@@ -93,9 +94,7 @@ func NewService(base string, token func() (string, error), enabled func() bool) 
 	s := &Service{base: base, token: token, enabled: enabled, http: &http.Client{Transport: transport, CheckRedirect: account.CheckRedirect}}
 	s.pickFiles = chooseImageFiles
 	s.emit = func(event Event) {
-		if a := application.Get(); a != nil {
-			a.Event.Emit(EventName, event)
-		}
+		platform.Emit(EventName, event)
 	}
 	return s, nil
 }

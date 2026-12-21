@@ -223,7 +223,7 @@ func (s *Service) reclaimLeftover(dest string) (bool, error) {
 		return false, err
 	}
 	slog.Info("removed the leftover of a failed install before a new one", "id", snap.ID, "destination", dest)
-	emit(EventRemoved, RemovedEvent{ID: snap.ID})
+	platform.Emit(EventRemoved, RemovedEvent{ID: snap.ID})
 	return true, nil
 }
 

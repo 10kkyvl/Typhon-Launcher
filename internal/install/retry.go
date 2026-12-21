@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"typhon/internal/library"
+	"typhon/internal/platform"
 )
 
 func (s *Service) Retry(id string) error {
@@ -79,7 +80,7 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		s.mu.Unlock()
 		s.spawnFinalize(base, id, nil)
 		slog.Info("install retried, finalizing already-committed install", "id", id, "name", snap.Name)
-		emit(EventUpdated, snap)
+		platform.Emit(EventUpdated, snap)
 		return nil
 	}
 	downloadID := item.DownloadID
@@ -265,6 +266,6 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 	s.mu.Unlock()
 
 	slog.Info("install retried", "id", id, "name", snap.Name)
-	emit(EventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 	return nil
 }

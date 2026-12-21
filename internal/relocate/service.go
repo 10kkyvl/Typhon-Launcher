@@ -330,9 +330,9 @@ func (s *Service) registerLocked(job Job) ([]Job, error) {
 
 func emitRegistered(job Job, ended []Job) {
 	for _, old := range ended {
-		emit(EventFailed, old)
+		platform.Emit(EventFailed, old)
 	}
-	emit(EventStarted, job.clone())
+	platform.Emit(EventStarted, job.clone())
 }
 
 // supersedeLocked ends every resumable failed move of gameID but keep, as a
@@ -400,15 +400,15 @@ func (s *Service) startGameItem(jobID string, mutate func(*Job)) error {
 		s.status = degradedBy(err)
 		status := s.status
 		s.mu.Unlock()
-		emit(EventDegraded, status)
+		platform.Emit(EventDegraded, status)
 		return fmt.Errorf("persist move transition: %w", err)
 	}
 	s.status = DegradedStatus{}
 	s.mu.Unlock()
 	for _, old := range ended {
-		emit(EventFailed, old)
+		platform.Emit(EventFailed, old)
 	}
-	emit(EventProgress, snap)
+	platform.Emit(EventProgress, snap)
 	return nil
 }
 
@@ -528,7 +528,7 @@ func (s *Service) removeJob(id string) error {
 		status := s.status
 		s.mu.Unlock()
 		slog.Error("persist moves journal after cleanup", "job", id, "error", err)
-		emit(EventDegraded, status)
+		platform.Emit(EventDegraded, status)
 		return fmt.Errorf("persist moves journal after cleanup: %w", err)
 	}
 	s.status = DegradedStatus{}
@@ -576,12 +576,12 @@ func (s *Service) guardedTransition(id string, stage Stage, guard func() error, 
 		s.status = degradedBy(err)
 		status := s.status
 		s.mu.Unlock()
-		emit(EventDegraded, status)
+		platform.Emit(EventDegraded, status)
 		return Job{}, fmt.Errorf("persist move transition: %w", err)
 	}
 	s.status = DegradedStatus{}
 	s.mu.Unlock()
-	emit(eventForStage(stage), snap)
+	platform.Emit(eventForStage(stage), snap)
 	return snap, nil
 }
 
@@ -617,13 +617,7 @@ func (s *Service) setProgress(id string, copied int64, currentFile string) {
 	}
 	s.mu.Unlock()
 	if shouldEmit {
-		emit(EventProgress, snap)
-	}
-}
-
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
+		platform.Emit(EventProgress, snap)
 	}
 }
 
@@ -988,7 +982,7 @@ func (s *Service) completeJob(jobID string) {
 	}
 	job.Stage = StageDone
 	job.UpdatedAt = time.Now()
-	emit(EventCompleted, job.clone())
+	platform.Emit(EventCompleted, job.clone())
 	if err := s.removeJob(jobID); err != nil {
 		// Logged and surfaced via move:degraded inside removeJob already;
 		// completeJob runs at the tail of a background goroutine with no

@@ -35,12 +35,6 @@ type pageLife struct {
 	refreshing map[string]struct{}
 }
 
-func emitEvent(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
-
 func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	own, cancel := context.WithCancel(ctx)
 	s.life.mu.Lock()

@@ -18,6 +18,7 @@ import (
 
 	"typhon/internal/catalog"
 	"typhon/internal/handoffgate"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/storage"
 	"typhon/internal/titles"
@@ -474,7 +475,7 @@ func (s *Service) DismissMatch(gameID string) (View, error) {
 		return View{}, err
 	}
 	view := s.view(game)
-	emit(EventUpdated, view)
+	platform.Emit(EventUpdated, view)
 	return view, nil
 }
 
@@ -718,7 +719,7 @@ func (s *Service) report(game catalog.Game, view View, err error) {
 	case err == nil:
 		s.budget.reward()
 		s.attempts.succeed(game.ID)
-		emit(EventUpdated, view)
+		platform.Emit(EventUpdated, view)
 	case errors.Is(err, errBudgetBusy) && game.MetadataUpdatedAt != nil:
 		// The page already shows this game's metadata, so a refresh that yielded is not a
 		// failure; the event only clears the "searching" state set by EnsureFresh.
@@ -728,7 +729,7 @@ func (s *Service) report(game catalog.Game, view View, err error) {
 			slog.Debug("metadata refresh yielded: game is gone", "game", game.ID, "error", getErr)
 			return
 		}
-		emit(EventUpdated, s.view(current))
+		platform.Emit(EventUpdated, s.view(current))
 	case isRateLimited(err), errors.Is(err, errBudgetBusy),
 		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		slog.Debug("metadata refresh postponed", "game", game.ID)
@@ -750,7 +751,7 @@ func (s *Service) report(game catalog.Game, view View, err error) {
 func (s *Service) emitState(game catalog.Game, state MatchState) {
 	view := s.view(game)
 	view.Match = state
-	emit(EventUpdated, view)
+	platform.Emit(EventUpdated, view)
 }
 
 func (s *Service) baseContext() context.Context {
@@ -867,7 +868,7 @@ func (s *Service) runRefresh(gameID, providerID string) (View, error) {
 	}
 	s.budget.reward()
 	s.attempts.succeed(gameID)
-	emit(EventUpdated, view)
+	platform.Emit(EventUpdated, view)
 	return view, nil
 }
 
@@ -1606,12 +1607,6 @@ func stripURLs(assets []MediaAsset) []MediaAsset {
 		out = append(out, a)
 	}
 	return out
-}
-
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
 }
 
 // SteamRequirements returns the stored Steam requirements of a catalog game;

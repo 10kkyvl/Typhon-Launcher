@@ -405,9 +405,7 @@ func (s *Service) setHook(fn func(name string, data any)) {
 }
 
 func (s *Service) emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
+	platform.Emit(name, data)
 	s.mu.Lock()
 	hook := s.hook
 	s.mu.Unlock()

@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"typhon/internal/catalog"
@@ -95,12 +97,6 @@ func NewService(lib libraryPort, cat catalogPort, meta metadataPort) (*Service, 
 	return &Service{library: lib, catalog: cat, metadata: meta, scan: Scan, timer: newTimer, syncEnabled: scanSupported, bound: map[string]string{}}, nil
 }
 
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
-
 // ServiceStartup runs the startup at once, or after the old launcher has
 // exited when this one is the successor of a seamless update.
 func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
@@ -170,7 +166,7 @@ func (s *Service) Import() (Summary, error) {
 	if err != nil {
 		return summary, err
 	}
-	emit(EventImported, summary)
+	platform.Emit(EventImported, summary)
 	return summary, nil
 }
 

@@ -13,11 +13,10 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const historyVersion = 1
@@ -85,7 +84,7 @@ func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
 		s.status = status
 		s.mu.Unlock()
 		slog.Error("history: read the history again after the hand-over", "path", path, "error", err)
-		emit(EventDegraded, status)
+		platform.Emit(EventDegraded, status)
 		return fmt.Errorf("history: read the history again after the hand-over: %w", err)
 	}
 	s.mu.Lock()
@@ -93,7 +92,7 @@ func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
 	s.records = trimRecords(records, time.Now())
 	snapshot := append([]Record(nil), s.records...)
 	s.mu.Unlock()
-	emit(EventUpdated, snapshot)
+	platform.Emit(EventUpdated, snapshot)
 	return nil
 }
 
@@ -114,12 +113,6 @@ func (s *Service) persistLocked() error {
 		return fmt.Errorf("history: the file could not be read, not saving over it: %w", s.loadErr)
 	}
 	return storage.Save(s.path, historyVersion, s.records)
-}
-
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
 }
 
 // Record validates and appends r, then persists the journal. On a persist
@@ -151,13 +144,13 @@ func (s *Service) Record(r Record) error {
 	if err := s.persistLocked(); err != nil {
 		s.records = previous
 		s.status = Status{Degraded: true, Message: err.Error()}
-		emit(EventDegraded, s.status)
+		platform.Emit(EventDegraded, s.status)
 		return fmt.Errorf("save history: %w", err)
 	}
 	s.status = Status{}
-	emit(EventRecorded, r)
+	platform.Emit(EventRecorded, r)
 	if len(s.records) != len(previous)+1 {
-		emit(EventUpdated, append([]Record(nil), s.records...))
+		platform.Emit(EventUpdated, append([]Record(nil), s.records...))
 	}
 	return nil
 }
@@ -196,11 +189,11 @@ func (s *Service) Clear() error {
 	if err := s.persistLocked(); err != nil {
 		s.records = previous
 		s.status = Status{Degraded: true, Message: err.Error()}
-		emit(EventDegraded, s.status)
+		platform.Emit(EventDegraded, s.status)
 		return uierr.Wrap("history.clear_failed", fmt.Errorf("clear history: %w", err))
 	}
 	s.status = Status{}
-	emit(EventUpdated, []Record{})
+	platform.Emit(EventUpdated, []Record{})
 	return nil
 }
 

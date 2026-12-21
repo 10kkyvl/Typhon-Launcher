@@ -13,6 +13,7 @@ import (
 
 	"typhon/internal/account"
 	"typhon/internal/handoffgate"
+	"typhon/internal/platform"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -103,12 +104,6 @@ func validEmoji(emoji string) bool {
 	return ok
 }
 
-func emit(name string, data any) {
-	if a := application.Get(); a != nil {
-		a.Event.Emit(name, data)
-	}
-}
-
 func realTicker(d time.Duration) (<-chan time.Time, func()) {
 	t := time.NewTicker(d)
 	return t.C, t.Stop
@@ -163,7 +158,7 @@ func NewService(baseURL string, token func() (string, error), settingsPort Setti
 		resolveIGDBID: resolveIGDBID,
 		interval:      defaultPollInterval,
 		newTicker:     realTicker,
-		emitFn:        emit,
+		emitFn:        platform.Emit,
 		kick:          make(chan struct{}, 1),
 	}, nil
 }

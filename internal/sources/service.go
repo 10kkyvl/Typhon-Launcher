@@ -20,6 +20,7 @@ import (
 	"typhon/internal/catalog"
 	"typhon/internal/dialogtext"
 	"typhon/internal/handoffgate"
+	"typhon/internal/platform"
 	"typhon/internal/redact"
 	"typhon/internal/settings"
 	"typhon/internal/sources/feed"
@@ -228,11 +229,7 @@ func (s *Service) ServiceShutdown() error {
 // emit is a var, not a plain func, so tests can swap it for a recorder:
 // application.Get() returns nil outside a live wails app, which would
 // otherwise leave the events a call sends unobservable from a unit test.
-var emit = func(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
+var emit = platform.Emit
 
 // markDegradedLocked records a persist failure and notifies the frontend.
 // The caller must hold s.mu.

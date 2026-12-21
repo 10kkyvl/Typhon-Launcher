@@ -91,14 +91,14 @@ type goFile struct {
 type goPackage struct {
 	dir     string
 	files   []*goFile
-	consts  map[string]constDef
-	vars    map[string]*ast.FuncLit
+	consts  map[string]valueDef
+	vars    map[string]valueDef
 	funcs   map[string]*ast.FuncDecl
 	methods map[string][]*ast.FuncDecl
 	fields  map[string]bool
 }
 
-type constDef struct {
+type valueDef struct {
 	file  *goFile
 	value ast.Expr
 }
@@ -165,7 +165,7 @@ func (tree *eventTree) parse(t *testing.T, dir, path string) {
 	pkg := tree.pkgs[dir]
 	if pkg == nil {
 		pkg = &goPackage{
-			dir: dir, consts: map[string]constDef{}, vars: map[string]*ast.FuncLit{},
+			dir: dir, consts: map[string]valueDef{}, vars: map[string]valueDef{},
 			funcs: map[string]*ast.FuncDecl{}, methods: map[string][]*ast.FuncDecl{}, fields: map[string]bool{},
 		}
 		tree.pkgs[dir] = pkg
@@ -204,9 +204,9 @@ func (tree *eventTree) parse(t *testing.T, dir, path string) {
 							continue
 						}
 						if d.Tok == token.CONST {
-							pkg.consts[name.Name] = constDef{file: file, value: s.Values[i]}
-						} else if lit, ok := s.Values[i].(*ast.FuncLit); ok {
-							pkg.vars[name.Name] = lit
+							pkg.consts[name.Name] = valueDef{file: file, value: s.Values[i]}
+						} else {
+							pkg.vars[name.Name] = valueDef{file: file, value: s.Values[i]}
 						}
 					}
 				case *ast.TypeSpec:
@@ -559,8 +559,20 @@ func (tree *eventTree) sinkIndex(file *goFile, stack []ast.Node, call *ast.CallE
 		if fn := pkg.funcs[fun.Name]; fn != nil && emitterSignature(fn.Type) {
 			return 0, true, true
 		}
-		if lit := pkg.vars[fun.Name]; lit != nil && emitterSignature(lit.Type) {
-			return 0, true, true
+		// A swappable emitter may start as an imported function. Resolve
+		// its import in the declaration file, even for calls in other files.
+		def := pkg.vars[fun.Name]
+		switch init := def.value.(type) {
+		case *ast.FuncLit:
+			return 0, true, emitterSignature(init.Type)
+		case *ast.SelectorExpr:
+			if alias, ok := init.X.(*ast.Ident); ok {
+				owner := tree.pkgs[def.file.imports[alias.Name]]
+				if owner != nil {
+					fn := owner.funcs[init.Sel.Name]
+					return 0, true, fn != nil && emitterSignature(fn.Type)
+				}
+			}
 		}
 	case *ast.SelectorExpr:
 		if inner, ok := fun.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "Event" && fun.Sel.Name == "Emit" {

@@ -125,7 +125,7 @@ func (s *Service) surfaceStale(job Job) {
 	if s.holdsCopies(job) {
 		return
 	}
-	emit(eventForStage(job.Stage), job.clone())
+	platform.Emit(eventForStage(job.Stage), job.clone())
 	if err := s.removeJob(job.ID); err != nil {
 		// Logged and surfaced via move:degraded inside removeJob already;
 		// recoverAll's goroutine has no synchronous caller to report to.

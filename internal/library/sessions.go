@@ -13,6 +13,7 @@ import (
 	"typhon/internal/crashlog"
 	"typhon/internal/emulators"
 	"typhon/internal/handoffgate"
+	"typhon/internal/platform"
 	"typhon/internal/procs"
 	"typhon/internal/redact"
 	"typhon/internal/uierr"
@@ -44,7 +45,7 @@ const (
 	emulatorQuickExitSeconds = 5
 )
 
-var emitStopped = func(ev SessionEvent) { emit(EventGameStopped, ev) }
+var emitStopped = func(ev SessionEvent) { platform.Emit(EventGameStopped, ev) }
 
 type CrashEvent struct {
 	GameID         string `json:"gameId"`
@@ -78,7 +79,7 @@ func defaultCrashHooks() crashHooks {
 		await: crashlog.Lookup,
 		dumps: crashlog.FindDump,
 		dir:   crashlog.CrashDumpsDir,
-		emit:  func(ev CrashEvent) { emit(EventGameCrash, ev) },
+		emit:  func(ev CrashEvent) { platform.Emit(EventGameCrash, ev) },
 	}
 }
 
@@ -411,7 +412,7 @@ func (s *Service) play(id, profileID string, explicit bool) error {
 			GameID: game.CanonicalGameID,
 		},
 	})
-	emit(EventGameStarted, SessionEvent{GameID: id})
+	platform.Emit(EventGameStarted, SessionEvent{GameID: id})
 
 	s.sessionWG.Add(1)
 	go func() {

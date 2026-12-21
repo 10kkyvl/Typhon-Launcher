@@ -19,10 +19,9 @@ import (
 	"typhon/internal/account"
 	"typhon/internal/app"
 	"typhon/internal/clientid"
+	"typhon/internal/platform"
 	"typhon/internal/redact"
 	"typhon/internal/uierr"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
@@ -76,9 +75,7 @@ type LogUploadStatus struct {
 }
 
 func emitLogUploadStatus(status LogUploadStatus) {
-	if a := application.Get(); a != nil {
-		a.Event.Emit(LogUploadStatusEvent, status)
-	}
+	platform.Emit(LogUploadStatusEvent, status)
 }
 
 // SendLogsResult is what a manual log upload hands back to the frontend: the

@@ -17,6 +17,7 @@ import (
 
 	"typhon/internal/app"
 	"typhon/internal/handoffgate"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/uierr"
 	"typhon/internal/version"
@@ -170,11 +171,7 @@ func (s *Service) SetBetaAccess(access BetaAccess) {
 }
 
 // Observable in tests without constructing a native application.
-var emit = func(name string, data any) {
-	if a := application.Get(); a != nil {
-		a.Event.Emit(name, data)
-	}
-}
+var emit = platform.Emit
 
 func deriveState(v stored) State {
 	if v.Artifact != nil && v.ReadyPath != "" {

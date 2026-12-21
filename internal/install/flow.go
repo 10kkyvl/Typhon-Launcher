@@ -16,6 +16,7 @@ import (
 	"typhon/internal/download"
 	"typhon/internal/history"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/usagestats"
 )
@@ -995,7 +996,7 @@ func (s *Service) complete(ctx context.Context, id string) error {
 	s.mu.Unlock()
 
 	slog.Info("install completed", "id", id, "name", snap.Name, "game", game.ID, "version", version)
-	emit(EventCompleted, snap)
+	platform.Emit(EventCompleted, snap)
 	duration := time.Duration(0)
 	if snap.CompletedAt != nil {
 		duration = snap.CompletedAt.Sub(snap.StartedAt)
@@ -1009,7 +1010,7 @@ func (s *Service) complete(ctx context.Context, id string) error {
 			DurationSeconds: usageDurationSeconds(duration),
 		},
 	})
-	emit(EventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 	switch {
 	case movedSource(item):
 		s.releaseMovedDownload(id, snap.DownloadID)
@@ -1144,7 +1145,7 @@ func (s *Service) setWarning(id, text string) {
 		slog.Error("persist install warning", "id", id, "error", persistErr)
 		snap.Warning = text
 	}
-	emit(EventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 }
 
 // candidatePaths — то, что лаунчер предложил на выбор. Один только счётчик в

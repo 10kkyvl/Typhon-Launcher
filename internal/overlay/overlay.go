@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"sync"
 
+	host "typhon/internal/platform"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"typhon/internal/handoffgate"
@@ -118,18 +120,12 @@ type Service struct {
 
 //wails:ignore
 func NewService(enabled bool, hotkeyName string) (*Service, error) {
-	s, err := newService(newPlatform(), application.InvokeAsync, emitToApp, enabled, hotkeyName)
+	s, err := newService(newPlatform(), application.InvokeAsync, host.Emit, enabled, hotkeyName)
 	if err != nil {
 		return nil, err
 	}
 	s.call = application.InvokeSyncWithError
 	return s, nil
-}
-
-func emitToApp(name string, payload any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, payload)
-	}
 }
 
 func newService(plat platform, dispatch func(func()), emit func(string, any), enabled bool, hotkeyName string) (*Service, error) {

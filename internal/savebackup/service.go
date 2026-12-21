@@ -15,6 +15,7 @@ import (
 	"typhon/internal/handoffgate"
 	"typhon/internal/hashdir"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/uierr"
 
@@ -144,9 +145,7 @@ func (s *Service) Enabled() bool {
 }
 
 func emitEvent(ev Event) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(EventName, ev)
-	}
+	platform.Emit(EventName, ev)
 }
 
 // ServiceStartup runs the startup at once, or after the old launcher has

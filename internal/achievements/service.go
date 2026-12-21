@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"typhon/internal/library"
@@ -62,9 +64,7 @@ func New(cfg Config) (*Service, error) {
 }
 
 func emitEvent(ev Event) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(EventName, ev)
-	}
+	platform.Emit(EventName, ev)
 }
 
 func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {

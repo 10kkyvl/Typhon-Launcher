@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"typhon/internal/library"
+	"typhon/internal/platform"
 )
 
 // crashFinalizable отличает "commit() успел переименовать .partial в
@@ -211,14 +212,14 @@ func (s *Service) interruptResumed(id string) {
 		snap, wrapped := s.markPersistFailureLocked(item, err)
 		s.mu.Unlock()
 		slog.Error("persist interrupted installation", "id", id, "error", wrapped)
-		emit(EventFailed, snap)
-		emit(EventUpdated, snap)
+		platform.Emit(EventFailed, snap)
+		platform.Emit(EventUpdated, snap)
 		return
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
 	slog.Info("resumed installation interrupted", "id", id, "name", snap.Name)
-	emit(EventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 }
 
 // finishResumed завершает установку по итогу воркера, обнаруженного живым на

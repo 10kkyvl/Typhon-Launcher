@@ -14,12 +14,11 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/sources"
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const watchlistVersion = 1
@@ -132,12 +131,6 @@ func (s *Service) persistLocked() error {
 	return storage.Save(s.path, watchlistVersion, s.data)
 }
 
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
-
 func cloneState(d state) state {
 	out := state{
 		Entries: make([]Entry, len(d.Entries)),
@@ -156,7 +149,7 @@ func (s *Service) entriesLocked() []Entry {
 
 func (s *Service) degradeLocked(err error) {
 	s.status = Status{Degraded: true, Message: err.Error()}
-	emit(EventDegraded, s.status)
+	platform.Emit(EventDegraded, s.status)
 }
 
 // commitLocked persists s.data; on failure it restores previous, enters the
@@ -263,7 +256,7 @@ func (s *Service) Watch(gameID string) (Entry, error) {
 	if err := s.commitLocked(previous); err != nil {
 		return Entry{}, uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(EventUpdated, s.entriesLocked())
+	platform.Emit(EventUpdated, s.entriesLocked())
 	return entry, nil
 }
 
@@ -280,7 +273,7 @@ func (s *Service) Unwatch(gameID string) error {
 	if err := s.commitLocked(previous); err != nil {
 		return uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(EventUpdated, s.entriesLocked())
+	platform.Emit(EventUpdated, s.entriesLocked())
 	return nil
 }
 
@@ -295,7 +288,7 @@ func (s *Service) DismissAlert(id string) error {
 	if err := s.commitLocked(previous); err != nil {
 		return uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(EventUpdated, s.entriesLocked())
+	platform.Emit(EventUpdated, s.entriesLocked())
 	return nil
 }
 
@@ -313,7 +306,7 @@ func (s *Service) DismissAlerts(gameID string) error {
 	if err := s.commitLocked(previous); err != nil {
 		return uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(EventUpdated, s.entriesLocked())
+	platform.Emit(EventUpdated, s.entriesLocked())
 	return nil
 }
 
@@ -386,8 +379,8 @@ func (s *Service) HandleSourcesRefreshed(ctx context.Context) {
 		slog.Error("watchlist: save new releases", "err", err)
 		return
 	}
-	emit(EventAlert, fresh)
-	emit(EventUpdated, s.entriesLocked())
+	platform.Emit(EventAlert, fresh)
+	platform.Emit(EventUpdated, s.entriesLocked())
 }
 
 func newID() string {

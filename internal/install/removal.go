@@ -14,6 +14,7 @@ import (
 
 	"typhon/internal/download"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/uierr"
 )
 
@@ -478,7 +479,7 @@ func (s *Service) forgetInstallations(gameID string) error {
 	}
 	s.mu.Unlock()
 	for _, id := range dropped {
-		emit(EventRemoved, RemovedEvent{ID: id})
+		platform.Emit(EventRemoved, RemovedEvent{ID: id})
 	}
 	return nil
 }

@@ -17,6 +17,7 @@ import (
 	"typhon/internal/handoffgate"
 	"typhon/internal/idle"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -413,10 +414,7 @@ func (s *Service) emitStatus(p payload) {
 	} else {
 		slog.Info("presence restored after idle", "status", p.Status)
 	}
-	if application.Get() == nil {
-		return
-	}
-	application.Get().Event.Emit(EventStatus, StatusEvent{Status: p.Status, Chosen: chosen, Auto: auto})
+	platform.Emit(EventStatus, StatusEvent{Status: p.Status, Chosen: chosen, Auto: auto})
 }
 
 func (s *Service) send(ctx context.Context, forced bool) {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"typhon/internal/dialogtext"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
@@ -78,7 +79,7 @@ func NewServiceAt(path string) (*Service, error) {
 		themes:    st.Themes,
 		pending:   st.Pending,
 		confirmed: st.Confirmed,
-		events:    emit,
+		events:    platform.Emit,
 		pollEvery: time.Second,
 		watch:     sourceWatch{seen: map[string]sourceSeen{}},
 	}
@@ -155,12 +156,6 @@ func (s *Service) persist() error {
 		return fmt.Errorf("save themes: %w", err)
 	}
 	return nil
-}
-
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
 }
 
 func (s *Service) listLocked() []Theme {

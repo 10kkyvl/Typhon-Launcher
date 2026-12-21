@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"typhon/internal/handoffgate"
+	"typhon/internal/platform"
 	"typhon/internal/procs"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -323,7 +324,7 @@ func (s *Service) detectTick(ctx context.Context) {
 		for _, w := range watchersSnap {
 			w.SessionStarted(game)
 		}
-		emit(EventGameStarted, SessionEvent{GameID: game.ID})
+		platform.Emit(EventGameStarted, SessionEvent{GameID: game.ID})
 		slog.Info("game session detected", "id", game.ID, "title", game.Title)
 	}
 	for _, id := range toClose {

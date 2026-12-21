@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/storage"
 	"typhon/internal/titles"
@@ -81,7 +82,7 @@ func NewServiceAt(dir string) (*Service, error) {
 	if dir == "" {
 		return nil, errors.New("catalog dir unavailable")
 	}
-	s := &Service{overrideMap: map[string]string{}, clock: time.Now, emit: emitEvent}
+	s := &Service{overrideMap: map[string]string{}, clock: time.Now, emit: platform.Emit}
 	s.gamesPath = filepath.Join(dir, "catalog.json")
 	s.overridesPath = filepath.Join(dir, "match_overrides.json")
 	s.recommendationPath = filepath.Join(dir, "recommendation.json")

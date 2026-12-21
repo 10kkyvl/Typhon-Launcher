@@ -18,8 +18,6 @@ import (
 	"typhon/internal/platform"
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const EventUpdated = "settings:updated"
@@ -884,9 +882,7 @@ func (s *Service) publish(prev, next Settings, base *uint64) (saved Settings, st
 	if err != nil {
 		return Settings{}, false, undoAppliers(err, appliers, prev, next)
 	}
-	if app := application.Get(); app != nil {
-		app.Event.Emit(EventUpdated, saved)
-	}
+	platform.Emit(EventUpdated, saved)
 	for _, notify := range subs {
 		notify(saved)
 	}

@@ -259,7 +259,7 @@ func (s *Service) fallbackProfileLocked(game *Game, cause error) (chosenProfile,
 		return chosenProfile{}, fmt.Errorf("save library: %w", err)
 	}
 	s.emitUpdated()
-	emit(EventProfileFallback, ProfileFallback{GameID: game.ID, ProfileName: name, Code: uierr.Code(cause)})
+	platform.Emit(EventProfileFallback, ProfileFallback{GameID: game.ID, ProfileName: name, Code: uierr.Code(cause)})
 	return chosenProfile{executable: game.Executable, args: game.LaunchArgs, admin: game.RunAsAdmin}, nil
 }
 

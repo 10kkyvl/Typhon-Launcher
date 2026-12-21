@@ -132,18 +132,12 @@ func NewService(config func() settings.Settings, games runningPort, preview prev
 		grab:    grabWindow,
 		pidOf:   windowOwner,
 		now:     time.Now,
-		emit:    emitToApp,
+		emit:    platform.Emit,
 		openDir: platform.OpenFolder,
 		exeOf:   processImage,
 		parents: procs.Parents,
 		active:  map[string]struct{}{},
 	}, nil
-}
-
-func emitToApp(name string, payload any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, payload)
-	}
 }
 
 //wails:ignore

@@ -71,12 +71,6 @@ func NewService(settingsService *settings.Service, lib gameLibrary, cat gameCata
 	return &Service{settings: settingsService, library: lib, catalog: cat, metadata: meta}, nil
 }
 
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
-
 func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

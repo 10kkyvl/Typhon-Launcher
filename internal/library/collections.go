@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"typhon/internal/platform"
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
 )
@@ -175,7 +176,7 @@ func (s *Service) SaveCollection(c Collection) (Collection, error) {
 		s.collections = previous
 		return Collection{}, err
 	}
-	emit(EventCollections, s.collectionsCopyLocked())
+	platform.Emit(EventCollections, s.collectionsCopyLocked())
 	return cloneCollection(c), nil
 }
 
@@ -199,6 +200,6 @@ func (s *Service) DeleteCollection(id string) error {
 		s.collections = previous
 		return err
 	}
-	emit(EventCollections, s.collectionsCopyLocked())
+	platform.Emit(EventCollections, s.collectionsCopyLocked())
 	return nil
 }

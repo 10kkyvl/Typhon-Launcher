@@ -12,10 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/storage"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
@@ -127,7 +126,7 @@ func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
 		s.status = status
 		s.mu.Unlock()
 		slog.Error("playlog: read the play log again after the hand-over", "path", path, "error", err)
-		emit(EventDegraded, status)
+		platform.Emit(EventDegraded, status)
 		return fmt.Errorf("playlog: read the play log again after the hand-over: %w", err)
 	}
 	s.mu.Lock()
@@ -260,11 +259,11 @@ func (s *Service) Record(gameID string, startedAt, endedAt time.Time) {
 		s.days = previousDays
 		s.status = DegradedStatus{Degraded: true, Message: err.Error()}
 		slog.Error("persist playlog", "path", s.path, "error", err)
-		emit(EventDegraded, s.status)
+		platform.Emit(EventDegraded, s.status)
 		return
 	}
 	s.status = DegradedStatus{}
-	emit(EventRecorded, session)
+	platform.Emit(EventRecorded, session)
 }
 
 func (s *Service) persistLocked() error {
@@ -304,10 +303,4 @@ func prune(sessions []Session, now time.Time) []Session {
 		}
 	}
 	return kept
-}
-
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
 }

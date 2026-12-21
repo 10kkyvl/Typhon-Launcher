@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"typhon/internal/handoffgate"
@@ -176,11 +178,7 @@ func newService(configDir string, games Games, releases map[string]release, dl *
 	}
 	return &Service{
 		root: root, games: games, releases: releases, dl: dl, supported: supported,
-		emit: func(name string, data any) {
-			if app := application.Get(); app != nil {
-				app.Event.Emit(name, data)
-			}
-		},
+		emit:    platform.Emit,
 		entries: entries,
 		busy:    map[string]bool{},
 	}, nil

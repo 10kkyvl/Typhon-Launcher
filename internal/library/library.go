@@ -26,8 +26,6 @@ import (
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type Game struct {
@@ -530,15 +528,9 @@ func (s *Service) persist() error {
 
 const EventUpdated = "library:updated"
 
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
-
 func (s *Service) emitUpdated() {
 	payload := s.updatedPayload()
-	emit(EventUpdated, payload)
+	platform.Emit(EventUpdated, payload)
 	if s.onUpdated != nil {
 		s.onUpdated(payload)
 	}

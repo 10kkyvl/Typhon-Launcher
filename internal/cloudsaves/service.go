@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
+
 	"github.com/google/uuid"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -187,9 +189,7 @@ func NewService(
 }
 
 func emitEvent(ev Event) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(EventName, ev)
-	}
+	platform.Emit(EventName, ev)
 }
 
 // ServiceStartup runs the startup at once, or after the old launcher has

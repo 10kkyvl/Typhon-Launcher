@@ -289,12 +289,6 @@ func (s *Service) config() settings.Settings {
 	return s.settings.GetSettings()
 }
 
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
-
 // ServiceStartup runs the startup at once, or after the old launcher has
 // exited when this one is the successor of a seamless update.
 func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
@@ -739,7 +733,7 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 
 	s.rememberInstallRoot(snap.Destination)
 	slog.Info("install started", "id", item.ID, "name", item.Name, "type", item.Type, "mode", item.Mode)
-	emit(EventStarted, snap)
+	platform.Emit(EventStarted, snap)
 	s.recordUsage(usagestats.Event{
 		Type:      usagestats.TypeInstallStarted,
 		Timestamp: time.Now(),
@@ -748,7 +742,7 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 			InstallerType: installerType(snap.Type),
 		},
 	})
-	emit(EventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 	return snap, nil
 }
 
@@ -890,7 +884,7 @@ func (s *Service) ConfirmExecutable(id, executable string) error {
 	snap := snapshotOf(item)
 	s.mu.Unlock()
 	slog.Info("install executable confirmed", "id", id, "executable", executable)
-	emit(EventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 
 	if err := s.complete(confirmCtx, id); err != nil {
 		s.fail(id, err)
@@ -949,7 +943,7 @@ func (s *Service) Dismiss(id string) error {
 		s.spawnCleanup(base, snap, release)
 	}
 	slog.Info("install dismissed", "id", id)
-	emit(EventRemoved, RemovedEvent{ID: id})
+	platform.Emit(EventRemoved, RemovedEvent{ID: id})
 	return nil
 }
 
@@ -1142,7 +1136,7 @@ func (s *Service) setStatus(id string, status Status) error {
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
-	emit(EventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 	return nil
 }
 
@@ -1173,7 +1167,7 @@ func (s *Service) updateProgress(id string, p Progress) {
 	item.CurrentFile = p.CurrentFile
 	snap := snapshotOf(item)
 	s.mu.Unlock()
-	emit(EventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 }
 
 func (s *Service) waitForUser(id string, candidates []Candidate) error {
@@ -1200,7 +1194,7 @@ func (s *Service) waitForUser(id string, candidates []Candidate) error {
 	s.mu.Unlock()
 	slog.Info("install waiting for user", "id", id, "candidates", len(candidates),
 		"offered", candidatePaths(candidates))
-	emit(EventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 	return nil
 }
 
@@ -1220,6 +1214,6 @@ func (s *Service) setInstallerVerifying(id string) error {
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
-	emit(EventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 	return nil
 }

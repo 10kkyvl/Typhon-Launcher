@@ -18,6 +18,7 @@ import (
 	"typhon/internal/history"
 	"typhon/internal/install"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/savebackup"
 	"typhon/internal/settings"
 	"typhon/internal/sources"
@@ -246,11 +247,7 @@ func (s *Service) config() settings.Settings {
 
 // emit is a var, as in the download package, so a test can record what the
 // window is sent: application.Get() is nil outside a live wails app.
-var emit = func(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
+var emit = platform.Emit
 
 // markDegradedLocked records a persist failure and notifies the frontend.
 // The caller must hold s.mu.

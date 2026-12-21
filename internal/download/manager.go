@@ -16,6 +16,7 @@ import (
 
 	"typhon/internal/account"
 	"typhon/internal/handoffgate"
+	"typhon/internal/platform"
 
 	// classicio must be initialized before anacrolix storage reads
 	// TORRENT_STORAGE_DEFAULT_FILE_IO: mmap file IO never releases mappings,
@@ -562,11 +563,7 @@ func (m *Manager) persistLocked() error {
 // otherwise make every payload the manager sends to the window
 // unobservable from a unit test (in particular, that a periodic tick
 // never carries Files).
-var emit = func(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
+var emit = platform.Emit
 
 func (m *Manager) findLocked(id string) *Download {
 	for _, d := range m.items {

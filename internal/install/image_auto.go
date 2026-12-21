@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"typhon/internal/download"
+	"typhon/internal/platform"
 )
 
 func imageOptions(origin download.Origin) StartOptions {
@@ -226,8 +227,8 @@ func (s *Service) recordImageRefusal(d download.Download, cause error) error {
 	s.mu.Unlock()
 
 	slog.Warn("image install refused", "id", snap.ID, "download", d.ID, "error", cause)
-	emit(EventFailed, snap)
-	emit(EventUpdated, snap)
+	platform.Emit(EventFailed, snap)
+	platform.Emit(EventUpdated, snap)
 	return nil
 }
 
