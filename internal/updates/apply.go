@@ -931,15 +931,17 @@ func (s *Service) registerVersionAs(ctx context.Context, game library.Game, vers
 		}
 	}
 	updated, err := s.library.ApplyInstalledUpdate(ctx, library.InstalledUpdate{
-		ID:                game.ID,
-		Executable:        executable,
-		InstallDir:        installDir,
-		Version:           version,
-		VersionSource:     string(VersionSourceRelease),
-		ReleaseID:         releaseID,
-		SourceID:          sourceID,
-		DistributionID:    distributionID,
-		ReleaseUploadedAt: releaseUploadedAt,
+		ID:            game.ID,
+		Executable:    executable,
+		InstallDir:    installDir,
+		Version:       version,
+		VersionSource: string(VersionSourceRelease),
+		Provenance: library.Provenance{
+			ReleaseID:         releaseID,
+			SourceID:          sourceID,
+			DistributionID:    distributionID,
+			ReleaseUploadedAt: releaseUploadedAt,
+		},
 	})
 	if err != nil {
 		return err

@@ -25,8 +25,7 @@ func newPersistFixture(t *testing.T) *persistFixture {
 	game := library.Game{
 		ID: "local-1", Title: "Game", CanonicalGameID: canonical,
 		InstallDir: installDir, Executable: filepath.Join(installDir, "game.exe"),
-		ReleaseID: "r1", SourceID: "src", DistributionID: "main",
-		Version: "1.0", VersionSource: string(VersionSourceRelease),
+		Provenance: library.Provenance{ReleaseID: "r1", SourceID: "src", DistributionID: "main"}, Version: "1.0", VersionSource: string(VersionSourceRelease),
 	}
 	svc, err := newServiceAt(filepath.Join(root, "config"), nil)
 	if err != nil {

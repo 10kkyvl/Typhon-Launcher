@@ -156,6 +156,15 @@ func (s *Service) matchDiscoveredLocked(gameID, key, executable, canonicalGameID
 	}
 }
 
+func (d Discovered) provenance() Provenance {
+	return Provenance{
+		ReleaseID:         d.ReleaseID,
+		SourceID:          d.SourceID,
+		DistributionID:    d.DistributionID,
+		ReleaseUploadedAt: d.ReleaseUploadedAt,
+	}
+}
+
 func (s *Service) createDiscoveredLocked(d Discovered, installDir, executable string) (Game, Outcome, error) {
 	title := strings.TrimSpace(d.Title)
 	if title == "" && executable != "" {
@@ -165,21 +174,18 @@ func (s *Service) createDiscoveredLocked(d Discovered, installDir, executable st
 		return Game{}, "", uierr.New("library.no_discovered_title", "не удалось определить название игры")
 	}
 	game := Game{
-		ID:                newID(),
-		Title:             title,
-		Executable:        executable,
-		InstallDir:        installDir,
-		Version:           d.Version,
-		VersionSource:     d.VersionSource,
-		ReleaseID:         d.ReleaseID,
-		SourceID:          d.SourceID,
-		DistributionID:    d.DistributionID,
-		ReleaseUploadedAt: d.ReleaseUploadedAt,
-		SizeBytes:         d.SizeBytes,
-		SizeUnknown:       d.SizeUnknown,
-		InstalledAt:       time.Now(),
-		CanonicalGameID:   d.CanonicalGameID,
-		Source:            SourceDiscovered,
+		ID:              newID(),
+		Title:           title,
+		Executable:      executable,
+		InstallDir:      installDir,
+		Version:         d.Version,
+		VersionSource:   d.VersionSource,
+		Provenance:      d.provenance(),
+		SizeBytes:       d.SizeBytes,
+		SizeUnknown:     d.SizeUnknown,
+		InstalledAt:     time.Now(),
+		CanonicalGameID: d.CanonicalGameID,
+		Source:          SourceDiscovered,
 	}
 	s.games = append(s.games, game)
 	if err := s.persist(); err != nil {
@@ -218,10 +224,7 @@ func (s *Service) mergeDiscoveredLocked(pos int, d Discovered, installDir, execu
 		changed = true
 	}
 	if next.ReleaseID == "" && d.ReleaseID != "" {
-		next.ReleaseID = d.ReleaseID
-		next.SourceID = d.SourceID
-		next.DistributionID = d.DistributionID
-		next.ReleaseUploadedAt = d.ReleaseUploadedAt
+		next.Provenance = d.provenance()
 		changed = true
 	}
 	if next.Source == "" {

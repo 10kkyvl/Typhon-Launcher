@@ -35,7 +35,12 @@ func TestHoldOfTheRealLibraryRefusesARunningGame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	game, err := lib.RegisterInstalled(t.Context(), library.InstalledGame{Title: "Game", InstallDir: current, Executable: filepath.Join(current, "game.exe"), Version: "1", ReleaseID: "r1", SourceID: "src", DistributionID: "main"})
+	game, err := lib.RegisterInstalled(t.Context(), library.InstalledGame{
+		Title: "Game", InstallDir: current,
+		Executable: filepath.Join(current, "game.exe"),
+		Version:    "1",
+		Provenance: library.Provenance{ReleaseID: "r1", SourceID: "src", DistributionID: "main"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

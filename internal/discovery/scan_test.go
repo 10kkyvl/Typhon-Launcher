@@ -217,15 +217,17 @@ func TestScanPrefersMarkerOverDirectoryName(t *testing.T) {
 	renamed := filepath.Join(f.root, "totally different name")
 	uploadedAt := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	if err := library.WriteMarker(dir, library.Marker{
-		GameID:            "stale-id",
-		Title:             "Portal",
-		Executable:        "Portal.exe",
-		CanonicalGameID:   "canon-1",
-		Version:           "1.4",
-		ReleaseID:         "release-a",
-		SourceID:          "source-a",
-		DistributionID:    "distribution-a",
-		ReleaseUploadedAt: &uploadedAt,
+		GameID:          "stale-id",
+		Title:           "Portal",
+		Executable:      "Portal.exe",
+		CanonicalGameID: "canon-1",
+		Version:         "1.4",
+		Provenance: library.Provenance{
+			ReleaseID:         "release-a",
+			SourceID:          "source-a",
+			DistributionID:    "distribution-a",
+			ReleaseUploadedAt: &uploadedAt,
+		},
 	}); err != nil {
 		t.Fatalf("write marker: %v", err)
 	}

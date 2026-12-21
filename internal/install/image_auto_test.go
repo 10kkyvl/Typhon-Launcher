@@ -201,7 +201,11 @@ func TestRetryOfARefusedImageChecksWhatStartChecks(t *testing.T) {
 		r.freeSpace(16, nil)
 		r.s.HandleDownloadCompleted(r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin()))
 		item := r.s.List()[0]
-		r.reg.put(library.Game{ID: "g1", Title: "Console Game", ReleaseID: "r1", SourceID: "s1", Emulation: &library.Emulation{Platform: emulators.PS2}})
+		r.reg.put(library.Game{
+			ID: "g1", Title: "Console Game",
+			Provenance: library.Provenance{ReleaseID: "r1", SourceID: "s1"},
+			Emulation:  &library.Emulation{Platform: emulators.PS2},
+		})
 		if err := r.s.Retry(item.ID); !errors.Is(err, library.ErrAlreadyAdded) {
 			t.Fatalf("retry = %v", err)
 		}
@@ -210,7 +214,11 @@ func TestRetryOfARefusedImageChecksWhatStartChecks(t *testing.T) {
 
 func TestSecondDownloadOfAnInstalledImageIsAVisibleRefusal(t *testing.T) {
 	r := newRig(t)
-	r.reg.put(library.Game{ID: "g1", Title: "Console Game", ReleaseID: "r1", SourceID: "s1", Emulation: &library.Emulation{Platform: emulators.PS2}})
+	r.reg.put(library.Game{
+		ID: "g1", Title: "Console Game",
+		Provenance: library.Provenance{ReleaseID: "r1", SourceID: "s1"},
+		Emulation:  &library.Emulation{Platform: emulators.PS2},
+	})
 
 	r.s.HandleDownloadCompleted(r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin()))
 

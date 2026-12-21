@@ -26,6 +26,15 @@ import (
 	"typhon/internal/usagestats"
 )
 
+// Provenance identifies a release and its distribution across installs,
+// updates, restores and rediscovery. The fields stay flat in saved cards.
+type Provenance struct {
+	ReleaseID         string     `json:"releaseId,omitempty"`
+	SourceID          string     `json:"sourceId,omitempty"`
+	DistributionID    string     `json:"distributionId,omitempty"`
+	ReleaseUploadedAt *time.Time `json:"releaseUploadedAt,omitempty"`
+}
+
 type Game struct {
 	Archived   bool     `json:"archived,omitempty"`
 	ID         string   `json:"id"`
@@ -37,49 +46,46 @@ type Game struct {
 	// бутыль выбирается, когда он есть, потому что Steam Overlay и Steam API
 	// работают только когда игра и Steam живут в одном wine-префиксе. Явный
 	// false — единственный способ потребовать изолированный бутыль.
-	RequiresSteam     *bool             `json:"requiresSteam,omitempty"`
-	RunAsAdmin        bool              `json:"runAsAdmin,omitempty"`
-	Profiles          []LaunchProfile   `json:"profiles,omitempty"`
-	LastProfile       string            `json:"lastProfile,omitempty"`
-	InstallDir        string            `json:"installDir"`
-	Cover             string            `json:"cover"`
-	Version           string            `json:"version"`
-	VersionSource     string            `json:"versionSource,omitempty"`
-	VersionConfidence float64           `json:"versionConfidence,omitempty"`
-	SizeBytes         int64             `json:"sizeBytes"`
-	SizeUnknown       bool              `json:"sizeUnknown,omitempty"`
-	LastPlayed        *time.Time        `json:"lastPlayed"`
-	PlaytimeSeconds   int64             `json:"playtimeSeconds"`
-	InstalledAt       time.Time         `json:"installedAt"`
-	SourceDownloadID  string            `json:"sourceDownloadId,omitempty"`
-	ReleaseID         string            `json:"releaseId,omitempty"`
-	SourceID          string            `json:"sourceId,omitempty"`
-	DistributionID    string            `json:"distributionId,omitempty"`
-	ReleaseUploadedAt *time.Time        `json:"releaseUploadedAt,omitempty"`
-	CanonicalGameID   string            `json:"canonicalGameId,omitempty"`
-	Repacker          string            `json:"repacker,omitempty"`
-	ReleaseVersion    string            `json:"releaseVersion,omitempty"`
-	Source            string            `json:"source,omitempty"`
-	InstallType       string            `json:"installType,omitempty"`
-	Owned             bool              `json:"owned,omitempty"`
-	Uninstall         Uninstall         `json:"uninstall,omitzero"`
-	UninstallUnknown  bool              `json:"uninstallUnknown,omitempty"`
-	Uninstalled       bool              `json:"uninstalled,omitempty"`
-	ShortcutPath      string            `json:"shortcutPath,omitempty"`
-	SavesDir          string            `json:"savesDir,omitempty"`
-	Favorite          bool              `json:"favorite,omitempty"`
-	FavoriteAt        *time.Time        `json:"favoriteAt,omitempty"`
-	Status            string            `json:"status,omitempty"`
-	StatusAt          *time.Time        `json:"statusAt,omitempty"`
-	CompletedAt       *time.Time        `json:"completedAt,omitempty"`
-	Tags              []string          `json:"tags,omitempty"`
-	Notes             string            `json:"notes,omitempty"`
-	Hidden            bool              `json:"hidden,omitempty"`
-	HiddenAt          *time.Time        `json:"hiddenAt,omitempty"`
-	HidePresence      bool              `json:"hidePresence,omitempty"`
-	GameMode          *GameModeOverride `json:"gameMode,omitempty"`
-	External          *External         `json:"external,omitempty"`
-	Emulation         *Emulation        `json:"emulation,omitempty"`
+	RequiresSteam     *bool           `json:"requiresSteam,omitempty"`
+	RunAsAdmin        bool            `json:"runAsAdmin,omitempty"`
+	Profiles          []LaunchProfile `json:"profiles,omitempty"`
+	LastProfile       string          `json:"lastProfile,omitempty"`
+	InstallDir        string          `json:"installDir"`
+	Cover             string          `json:"cover"`
+	Version           string          `json:"version"`
+	VersionSource     string          `json:"versionSource,omitempty"`
+	VersionConfidence float64         `json:"versionConfidence,omitempty"`
+	SizeBytes         int64           `json:"sizeBytes"`
+	SizeUnknown       bool            `json:"sizeUnknown,omitempty"`
+	LastPlayed        *time.Time      `json:"lastPlayed"`
+	PlaytimeSeconds   int64           `json:"playtimeSeconds"`
+	InstalledAt       time.Time       `json:"installedAt"`
+	SourceDownloadID  string          `json:"sourceDownloadId,omitempty"`
+	Provenance
+	CanonicalGameID  string            `json:"canonicalGameId,omitempty"`
+	Repacker         string            `json:"repacker,omitempty"`
+	ReleaseVersion   string            `json:"releaseVersion,omitempty"`
+	Source           string            `json:"source,omitempty"`
+	InstallType      string            `json:"installType,omitempty"`
+	Owned            bool              `json:"owned,omitempty"`
+	Uninstall        Uninstall         `json:"uninstall,omitzero"`
+	UninstallUnknown bool              `json:"uninstallUnknown,omitempty"`
+	Uninstalled      bool              `json:"uninstalled,omitempty"`
+	ShortcutPath     string            `json:"shortcutPath,omitempty"`
+	SavesDir         string            `json:"savesDir,omitempty"`
+	Favorite         bool              `json:"favorite,omitempty"`
+	FavoriteAt       *time.Time        `json:"favoriteAt,omitempty"`
+	Status           string            `json:"status,omitempty"`
+	StatusAt         *time.Time        `json:"statusAt,omitempty"`
+	CompletedAt      *time.Time        `json:"completedAt,omitempty"`
+	Tags             []string          `json:"tags,omitempty"`
+	Notes            string            `json:"notes,omitempty"`
+	Hidden           bool              `json:"hidden,omitempty"`
+	HiddenAt         *time.Time        `json:"hiddenAt,omitempty"`
+	HidePresence     bool              `json:"hidePresence,omitempty"`
+	GameMode         *GameModeOverride `json:"gameMode,omitempty"`
+	External         *External         `json:"external,omitempty"`
+	Emulation        *Emulation        `json:"emulation,omitempty"`
 }
 
 type External struct {
@@ -117,35 +123,29 @@ const (
 )
 
 type InstalledGame struct {
-	Title             string     `json:"title"`
-	Executable        string     `json:"executable"`
-	InstallDir        string     `json:"installDir"`
-	Version           string     `json:"version"`
-	VersionSource     string     `json:"versionSource"`
-	SourceDownloadID  string     `json:"sourceDownloadId"`
-	ReleaseID         string     `json:"releaseId"`
-	SourceID          string     `json:"sourceId"`
-	DistributionID    string     `json:"distributionId"`
-	ReleaseUploadedAt *time.Time `json:"releaseUploadedAt"`
-	CanonicalGameID   string     `json:"canonicalGameId"`
-	Repacker          string     `json:"repacker"`
-	ReleaseVersion    string     `json:"releaseVersion"`
-	InstallType       string     `json:"installType"`
-	Owned             bool       `json:"owned"`
-	Uninstall         Uninstall  `json:"uninstall,omitzero"`
-	UninstallUnknown  bool       `json:"uninstallUnknown"`
+	Title            string `json:"title"`
+	Executable       string `json:"executable"`
+	InstallDir       string `json:"installDir"`
+	Version          string `json:"version"`
+	VersionSource    string `json:"versionSource"`
+	SourceDownloadID string `json:"sourceDownloadId"`
+	Provenance
+	CanonicalGameID  string    `json:"canonicalGameId"`
+	Repacker         string    `json:"repacker"`
+	ReleaseVersion   string    `json:"releaseVersion"`
+	InstallType      string    `json:"installType"`
+	Owned            bool      `json:"owned"`
+	Uninstall        Uninstall `json:"uninstall,omitzero"`
+	UninstallUnknown bool      `json:"uninstallUnknown"`
 }
 
 type InstalledUpdate struct {
-	ID                string     `json:"id"`
-	Executable        string     `json:"executable"`
-	InstallDir        string     `json:"installDir"`
-	Version           string     `json:"version"`
-	VersionSource     string     `json:"versionSource"`
-	ReleaseID         string     `json:"releaseId"`
-	SourceID          string     `json:"sourceId"`
-	DistributionID    string     `json:"distributionId"`
-	ReleaseUploadedAt *time.Time `json:"releaseUploadedAt"`
+	ID            string `json:"id"`
+	Executable    string `json:"executable"`
+	InstallDir    string `json:"installDir"`
+	Version       string `json:"version"`
+	VersionSource string `json:"versionSource"`
+	Provenance
 }
 
 var (
@@ -687,6 +687,30 @@ func (s *Service) reviveLocked(pos int, title, installDir string, size int64, un
 	return s.games[pos], nil
 }
 
+func applyInstalled(game *Game, g InstalledGame, size int64, unknown bool) {
+	if g.Title != "" {
+		game.Title = g.Title
+	}
+	if g.CanonicalGameID != "" {
+		game.CanonicalGameID = g.CanonicalGameID
+	}
+	game.Executable = g.Executable
+	game.InstallDir = g.InstallDir
+	game.Uninstalled = false
+	game.Version = g.Version
+	game.VersionSource = g.VersionSource
+	game.SizeBytes, game.SizeUnknown = size, unknown
+	game.SourceDownloadID = g.SourceDownloadID
+	game.Provenance = g.Provenance
+	game.Repacker = g.Repacker
+	game.ReleaseVersion = g.ReleaseVersion
+	game.Source = SourceManaged
+	game.InstallType = g.InstallType
+	game.Owned = g.Owned
+	game.Uninstall = g.Uninstall
+	game.UninstallUnknown = g.UninstallUnknown
+}
+
 func (s *Service) RegisterInstalled(ctx context.Context, g InstalledGame) (Game, error) {
 	installDir := strings.TrimSpace(g.InstallDir)
 	if installDir == "" {
@@ -720,34 +744,10 @@ func (s *Service) RegisterInstalled(ctx context.Context, g InstalledGame) (Game,
 		}
 		return err
 	}
+	g.Title, g.InstallDir = title, installDir
 	if i := s.matchRegisteredLocked(g); i >= 0 {
 		previous := s.games[i]
-		if title != "" {
-			s.games[i].Title = title
-		}
-		s.games[i].Executable = g.Executable
-		s.games[i].Uninstalled = false
-		s.games[i].InstallDir = installDir
-		s.games[i].Version = g.Version
-		s.games[i].VersionSource = g.VersionSource
-		s.games[i].SizeBytes, s.games[i].SizeUnknown = size, unknown
-		s.games[i].SourceDownloadID = g.SourceDownloadID
-		s.games[i].ReleaseID = g.ReleaseID
-		s.games[i].SourceID = g.SourceID
-		s.games[i].DistributionID = g.DistributionID
-		s.games[i].ReleaseUploadedAt = g.ReleaseUploadedAt
-		if g.CanonicalGameID != "" {
-			s.games[i].CanonicalGameID = g.CanonicalGameID
-		}
-		// Переустановка может принести другую сборку, и тогда прошлая больше
-		// не описывает то, что лежит на диске.
-		s.games[i].Repacker = g.Repacker
-		s.games[i].ReleaseVersion = g.ReleaseVersion
-		s.games[i].Source = SourceManaged
-		s.games[i].InstallType = g.InstallType
-		s.games[i].Owned = g.Owned
-		s.games[i].Uninstall = g.Uninstall
-		s.games[i].UninstallUnknown = g.UninstallUnknown
+		applyInstalled(&s.games[i], g, size, unknown)
 		if err := s.persist(); err != nil {
 			s.games[i] = previous
 			return Game{}, saveFailed(err)
@@ -758,33 +758,11 @@ func (s *Service) RegisterInstalled(ctx context.Context, g InstalledGame) (Game,
 		return s.games[i], nil
 	}
 
-	if title == "" {
-		title = TitleFromExecutable(g.Executable)
+	if g.Title == "" {
+		g.Title = TitleFromExecutable(g.Executable)
 	}
-	game := Game{
-		ID:                newID(),
-		Title:             title,
-		Executable:        g.Executable,
-		InstallDir:        installDir,
-		Version:           g.Version,
-		VersionSource:     g.VersionSource,
-		SizeBytes:         size,
-		SizeUnknown:       unknown,
-		InstalledAt:       time.Now(),
-		SourceDownloadID:  g.SourceDownloadID,
-		ReleaseID:         g.ReleaseID,
-		SourceID:          g.SourceID,
-		DistributionID:    g.DistributionID,
-		ReleaseUploadedAt: g.ReleaseUploadedAt,
-		CanonicalGameID:   g.CanonicalGameID,
-		Repacker:          g.Repacker,
-		ReleaseVersion:    g.ReleaseVersion,
-		Source:            SourceManaged,
-		InstallType:       g.InstallType,
-		Owned:             g.Owned,
-		Uninstall:         g.Uninstall,
-		UninstallUnknown:  g.UninstallUnknown,
-	}
+	game := Game{ID: newID(), InstalledAt: time.Now()}
+	applyInstalled(&game, g, size, unknown)
 	s.games = append(s.games, game)
 	if err := s.persist(); err != nil {
 		s.games = s.games[:len(s.games)-1]
@@ -944,10 +922,7 @@ func (s *Service) ApplyInstalledUpdate(ctx context.Context, u InstalledUpdate) (
 		next.Version = u.Version
 		next.VersionSource = u.VersionSource
 		next.SizeBytes, next.SizeUnknown = size, unknown
-		next.ReleaseID = u.ReleaseID
-		next.SourceID = u.SourceID
-		next.DistributionID = u.DistributionID
-		next.ReleaseUploadedAt = u.ReleaseUploadedAt
+		next.Provenance = u.Provenance
 		if u.ReleaseID == "" {
 			next.Repacker = ""
 			next.ReleaseVersion = ""
@@ -1349,10 +1324,7 @@ func (s *Service) GetHistoryGames() []Game {
 }
 
 func clearInstalledProvenance(g *Game) {
-	g.ReleaseID = ""
-	g.SourceID = ""
-	g.DistributionID = ""
-	g.ReleaseUploadedAt = nil
+	g.Provenance = Provenance{}
 	g.Repacker = ""
 	g.ReleaseVersion = ""
 }

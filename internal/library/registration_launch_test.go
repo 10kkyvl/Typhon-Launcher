@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -18,7 +19,12 @@ func TestRegisterInstalledClearsStaleReleaseMetadataAfterUninstall(t *testing.T)
 	if err := os.WriteFile(exe, []byte("test"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	g, err := s.RegisterInstalled(t.Context(), InstalledGame{Title: "Game", Executable: exe, InstallDir: dir, ReleaseID: "r1", SourceID: "s1", DistributionID: "d1", Repacker: "Old"})
+	g, err := s.RegisterInstalled(t.Context(), InstalledGame{
+		Title:      "Game",
+		Executable: exe, InstallDir: dir,
+		Provenance: Provenance{ReleaseID: "r1", SourceID: "s1", DistributionID: "d1"},
+		Repacker:   "Old",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,5 +200,30 @@ func TestPreparingGameStaysResponsiveAndReserved(t *testing.T) {
 	}
 	if s.IsRunning(g.ID) {
 		t.Fatal("canceled launch kept reservation")
+	}
+}
+
+func TestReleaseProvenanceRemainsFlat(t *testing.T) {
+	const legacy = `{"releaseId":"release","sourceId":"source","distributionId":"dist","releaseUploadedAt":"2026-01-02T00:00:00Z"}`
+	for _, model := range []any{&Game{}, &Marker{}, &InstalledGame{}, &InstalledUpdate{}, &InstalledImage{}} {
+		if err := json.Unmarshal([]byte(legacy), model); err != nil {
+			t.Fatalf("read old %T: %v", model, err)
+		}
+		data, err := json.Marshal(model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		for key, want := range map[string]string{
+			"releaseId": `"release"`, "sourceId": `"source"`, "distributionId": `"dist"`,
+			"releaseUploadedAt": `"2026-01-02T00:00:00Z"`,
+		} {
+			if got := string(fields[key]); got != want {
+				t.Errorf("%T.%s = %s, want %s", model, key, got, want)
+			}
+		}
 	}
 }

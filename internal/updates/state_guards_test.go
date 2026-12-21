@@ -120,7 +120,11 @@ func TestStateIsNotWrittenAfterAFailedStartup(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			svc.library = &fakeLibrary{games: []library.Game{{ID: "g1", Title: "G", Version: "1.0", ReleaseID: "r1", SourceID: "src", DistributionID: "main"}}}
+			svc.library = &fakeLibrary{games: []library.Game{{
+				ID: "g1", Title: "G",
+				Version:    "1.0",
+				Provenance: library.Provenance{ReleaseID: "r1", SourceID: "src", DistributionID: "main"},
+			}}}
 			svc.releases = &fakeReleases{list: []sources.Release{release("r1", "1.0", 10<<20)}}
 			if err := svc.ServiceStartup(context.Background(), application.ServiceOptions{}); err == nil {
 				t.Fatal("ServiceStartup succeeded on a corrupt verify.json")

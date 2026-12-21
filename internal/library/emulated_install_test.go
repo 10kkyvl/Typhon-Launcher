@@ -20,7 +20,7 @@ func installedImage(t *testing.T) InstalledImage {
 	cue := writeFile(t, filepath.Join(dir, "game.cue"), `FILE "game.bin" BINARY`)
 	return InstalledImage{
 		Title: "Game", Cover: "https://example.com/c.jpg", CatalogGameID: "c1", Platform: emulators.PS1, Image: cue, InstallDir: dir,
-		Owned: true, ReleaseID: "r1", SourceID: "s1", SourceDownloadID: "d1", Version: "1.0",
+		Owned: true, Provenance: Provenance{ReleaseID: "r1", SourceID: "s1"}, SourceDownloadID: "d1", Version: "1.0",
 	}
 }
 

@@ -282,9 +282,7 @@ func newHarness(t *testing.T) *harness {
 		CanonicalGameID: canonical,
 		InstallDir:      installDir,
 		Executable:      filepath.Join(installDir, "game.exe"),
-		ReleaseID:       "r1",
-		SourceID:        "src",
-		DistributionID:  "main",
+		Provenance:      library.Provenance{ReleaseID: "r1", SourceID: "src", DistributionID: "main"},
 		Version:         "1.0",
 		VersionSource:   string(VersionSourceRelease),
 	}

@@ -1043,23 +1043,25 @@ func (s *Service) register(ctx context.Context, item Installation, version, sour
 		title = item.Name
 	}
 	game, err := s.library.RegisterInstalled(ctx, library.InstalledGame{
-		Title:             title,
-		Executable:        item.Executable,
-		InstallDir:        item.Destination,
-		Version:           version,
-		VersionSource:     source,
-		SourceDownloadID:  item.DownloadID,
-		ReleaseID:         item.Origin.ReleaseID,
-		SourceID:          item.Origin.SourceID,
-		DistributionID:    item.Origin.DistributionID,
-		ReleaseUploadedAt: item.Origin.ReleaseUploadedAt,
-		CanonicalGameID:   item.Origin.GameID,
-		Repacker:          s.repackerOf(item.Origin.ReleaseID),
-		ReleaseVersion:    item.Origin.Version,
-		InstallType:       string(item.Type),
-		Owned:             item.Owned,
-		Uninstall:         item.Uninstall,
-		UninstallUnknown:  item.UninstallUnknown,
+		Title:            title,
+		Executable:       item.Executable,
+		InstallDir:       item.Destination,
+		Version:          version,
+		VersionSource:    source,
+		SourceDownloadID: item.DownloadID,
+		Provenance: library.Provenance{
+			ReleaseID:         item.Origin.ReleaseID,
+			SourceID:          item.Origin.SourceID,
+			DistributionID:    item.Origin.DistributionID,
+			ReleaseUploadedAt: item.Origin.ReleaseUploadedAt,
+		},
+		CanonicalGameID:  item.Origin.GameID,
+		Repacker:         s.repackerOf(item.Origin.ReleaseID),
+		ReleaseVersion:   item.Origin.Version,
+		InstallType:      string(item.Type),
+		Owned:            item.Owned,
+		Uninstall:        item.Uninstall,
+		UninstallUnknown: item.UninstallUnknown,
 	})
 	if err != nil {
 		return library.Game{}, err

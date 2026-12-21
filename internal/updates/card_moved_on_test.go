@@ -35,7 +35,12 @@ func TestJournalRecoveryLeavesACardThatNamesAnotherFolder(t *testing.T) {
 					t.Errorf("library shutdown: %v", err)
 				}
 			})
-			game, err := lib.RegisterInstalled(t.Context(), library.InstalledGame{Title: "Game", InstallDir: current, Executable: filepath.Join(current, "marker.txt"), Version: "1", ReleaseID: "r1", SourceID: "s", DistributionID: "d"})
+			game, err := lib.RegisterInstalled(t.Context(), library.InstalledGame{
+				Title: "Game", InstallDir: current,
+				Executable: filepath.Join(current, "marker.txt"),
+				Version:    "1",
+				Provenance: library.Provenance{ReleaseID: "r1", SourceID: "s", DistributionID: "d"},
+			})
 			if err != nil {
 				t.Fatal(err)
 			}

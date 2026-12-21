@@ -439,7 +439,10 @@ func (s *Service) persistJournalsLocked() error {
 // disk recovery cannot see, so it is rolled back on error (invariant I.4).
 func (s *Service) setJournal(j SwapJournal) error {
 	if g, ok := s.installedGame(j.GameID); ok {
-		j.Original = &library.InstalledUpdate{ID: g.ID, Executable: g.Executable, InstallDir: g.InstallDir, Version: g.Version, VersionSource: g.VersionSource, ReleaseID: g.ReleaseID, SourceID: g.SourceID, DistributionID: g.DistributionID, ReleaseUploadedAt: g.ReleaseUploadedAt}
+		j.Original = &library.InstalledUpdate{
+			ID: g.ID, Executable: g.Executable, InstallDir: g.InstallDir,
+			Version: g.Version, VersionSource: g.VersionSource, Provenance: g.Provenance,
+		}
 	}
 
 	s.mu.Lock()

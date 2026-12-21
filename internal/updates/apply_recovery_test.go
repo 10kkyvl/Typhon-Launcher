@@ -415,8 +415,7 @@ func TestApplyPatchChainCommitsEachPatchBeforeTheNext(t *testing.T) {
 	lib := &fakeLibrary{games: []library.Game{{
 		ID: "g1", Title: "Game", InstallDir: installDir,
 		Executable: filepath.Join(installDir, "game.exe"), Version: "1.0",
-		ReleaseID: "r1", SourceID: "src", DistributionID: "main",
-	}}}
+		Provenance: library.Provenance{ReleaseID: "r1", SourceID: "src", DistributionID: "main"}}}}
 	downloads := &patchDownloads{fakeDownloads: *newFakeDownloads(), failReleaseID: "p2"}
 	svc, err := newServiceAt(filepath.Join(root, "config"), nil)
 	if err != nil {
@@ -593,8 +592,7 @@ func newInPlaceScenario(t *testing.T) (*Service, *fakeLibrary, *fakeDownloads, s
 	lib := &fakeLibrary{games: []library.Game{{
 		ID: "g1", Title: "Game", InstallDir: installDir,
 		Executable: filepath.Join(installDir, "game.exe"), Version: "1.0",
-		ReleaseID: "r1", SourceID: "src", DistributionID: "main",
-	}}}
+		Provenance: library.Provenance{ReleaseID: "r1", SourceID: "src", DistributionID: "main"}}}}
 	downloads := newFakeDownloads()
 	svc, err := newServiceAt(filepath.Join(root, "config"), nil)
 	if err != nil {

@@ -74,16 +74,18 @@ func TestInstalledDistributionFlowImportsRegistersAndSelectsExactLine(t *testing
 		t.Fatal(err)
 	}
 	game, err := lib.RegisterInstalled(t.Context(), library.InstalledGame{
-		Title:             "Flow Game",
-		Executable:        executable,
-		InstallDir:        installDir,
-		Version:           request.Version,
-		VersionSource:     string(VersionSourceRelease),
-		ReleaseID:         request.ReleaseID,
-		SourceID:          request.SourceID,
-		DistributionID:    request.DistributionID,
-		ReleaseUploadedAt: request.ReleaseUploadedAt,
-		CanonicalGameID:   request.GameID,
+		Title:         "Flow Game",
+		Executable:    executable,
+		InstallDir:    installDir,
+		Version:       request.Version,
+		VersionSource: string(VersionSourceRelease),
+		Provenance: library.Provenance{
+			ReleaseID:         request.ReleaseID,
+			SourceID:          request.SourceID,
+			DistributionID:    request.DistributionID,
+			ReleaseUploadedAt: request.ReleaseUploadedAt,
+		},
+		CanonicalGameID: request.GameID,
 	})
 	if err != nil {
 		t.Fatal(err)

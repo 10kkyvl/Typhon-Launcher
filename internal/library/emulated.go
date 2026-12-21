@@ -214,15 +214,14 @@ func (s *Service) AddEmulatedGame(ctx context.Context, romPath, platformID, titl
 // stays out on purpose: the catalog id belongs to the PC game, and carrying it
 // would attach the card to that game's page, sync and cloud saves.
 type InstalledImage struct {
-	Title            string `json:"title"`
-	Cover            string `json:"cover"`
-	CatalogGameID    string `json:"catalogGameId"`
-	Platform         string `json:"platform"`
-	Image            string `json:"image"`
-	InstallDir       string `json:"installDir"`
-	Owned            bool   `json:"owned"`
-	ReleaseID        string `json:"releaseId"`
-	SourceID         string `json:"sourceId"`
+	Title         string `json:"title"`
+	Cover         string `json:"cover"`
+	CatalogGameID string `json:"catalogGameId"`
+	Platform      string `json:"platform"`
+	Image         string `json:"image"`
+	InstallDir    string `json:"installDir"`
+	Owned         bool   `json:"owned"`
+	Provenance
 	SourceDownloadID string `json:"sourceDownloadId"`
 	Version          string `json:"version"`
 }
@@ -350,8 +349,7 @@ func fillImageCard(game *Game, g InstalledImage, title, rom, dir, platformID str
 	game.Version = g.Version
 	game.SizeBytes, game.SizeUnknown = facts.size, facts.unknown
 	game.SourceDownloadID = g.SourceDownloadID
-	game.ReleaseID = g.ReleaseID
-	game.SourceID = g.SourceID
+	game.Provenance = g.Provenance
 	game.Source = SourceManaged
 	game.Owned = g.Owned
 	game.InstallType = ""

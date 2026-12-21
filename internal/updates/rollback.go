@@ -48,8 +48,12 @@ func (s *Service) finishRollback(ctx context.Context, j SwapJournal) error {
 	_, cardErr := s.library.ApplyInstalledUpdate(ctx, library.InstalledUpdate{
 		ID: j.GameID, InstallDir: r.InstallDir, Executable: r.Executable,
 		Version: r.Version, VersionSource: string(VersionSourceRelease),
-		ReleaseID: r.ReleaseID, SourceID: r.SourceID, DistributionID: r.DistributionID,
-		ReleaseUploadedAt: r.ReleaseUploadedAt,
+		Provenance: library.Provenance{
+			ReleaseID:         r.ReleaseID,
+			SourceID:          r.SourceID,
+			DistributionID:    r.DistributionID,
+			ReleaseUploadedAt: r.ReleaseUploadedAt,
+		},
 	})
 	if cardErr != nil && !errors.Is(cardErr, library.ErrFolderChanged) {
 		return cardErr

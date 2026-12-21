@@ -615,8 +615,7 @@ func (s *Service) registerImage(ctx context.Context, item Installation, version 
 		Image:            item.Executable,
 		InstallDir:       item.Destination,
 		Owned:            item.Owned,
-		ReleaseID:        item.Origin.ReleaseID,
-		SourceID:         item.Origin.SourceID,
+		Provenance:       library.Provenance{ReleaseID: item.Origin.ReleaseID, SourceID: item.Origin.SourceID},
 		SourceDownloadID: item.DownloadID,
 		Version:          version,
 	})
