@@ -47,7 +47,9 @@ func (s *Service) Sessions(period string) (PeriodSessions, error) {
 	titleOf := s.titleOf
 	first, today := window(length, now)
 	from, to := first.Format(dayLayout), today.Format(dayLayout)
-	result := PeriodSessions{Period: period, From: from, To: to, Sessions: []PlayedSession{}, OlderNotKept: reachesPastKept(first, now)}
+	y, m, d := first.Date()
+	start := DayStart(y, m, d, now.Location())
+	result := PeriodSessions{Period: period, From: from, To: to, Sessions: []PlayedSession{}, OlderNotKept: reachesPastKept(start, now)}
 	for _, day := range s.days {
 		if day.Date >= from && day.Date <= to {
 			result.Count += day.Sessions

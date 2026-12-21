@@ -144,6 +144,22 @@ func TestBuildEmptyIsNotNil(t *testing.T) {
 	}
 }
 
+func TestMonthStartsAtFirstLocalInstantAfterClockJump(t *testing.T) {
+	loc, err := time.LoadLocation("America/Asuncion")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2023, 10, 1, 12, 0, 0, 0, loc)
+	start := time.Date(2023, 10, 1, 1, 0, 0, 0, loc)
+	if got := MonthStart(at); !got.Equal(start) {
+		t.Fatalf("month start = %s, want %s", got, start)
+	}
+	sessions := []playlog.Session{{GameID: "wow", StartedAt: start.Add(-time.Hour), EndedAt: start.Add(time.Hour)}}
+	if got := Build(games(), sessions, nil, nil, at).Stats.MonthSeconds; got != 3600 {
+		t.Fatalf("month seconds = %d, want 3600", got)
+	}
+}
+
 func TestBuildMonth(t *testing.T) {
 	snap := Build(games(), sessions(), nil, nil, now)
 	if snap.Stats.MonthSeconds != 13440 {
@@ -214,9 +230,8 @@ func TestActivityMatchesStatsAcrossMidnightAndTheWeekBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Now()
-	midnight := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, at.Location())
 	for _, offset := range []int{-6, -1} {
-		middle := midnight.AddDate(0, 0, offset)
+		middle := playlog.DayStart(at.Year(), at.Month(), at.Day()+offset, at.Location())
 		log.Record("wow", middle.Add(-time.Hour), middle.Add(time.Hour))
 	}
 	stats, err := log.Stats("week")

@@ -189,8 +189,7 @@ func (session Session) EachDay(loc *time.Location, visit func(date string, secon
 	// second, and clipping at a period boundary must leave later days intact.
 	remaining := int64(end.Sub(cursor) / time.Second)
 	for cursor.Before(end) {
-		y, m, d := cursor.Date()
-		next := time.Date(y, m, d+1, 0, 0, 0, 0, loc)
+		next := reachDate(cursor, calendarDate(cursor).AddDate(0, 0, 1))
 		segmentEnd := end
 		if next.Before(end) {
 			segmentEnd = next
@@ -225,7 +224,7 @@ func addDay(days []DayEntry, date, gameID string, seconds, longest int64, countS
 }
 
 func pruneDays(days []DayEntry, now time.Time) []DayEntry {
-	cutoff := now.AddDate(0, 0, -daysRetention).Format(dayLayout)
+	cutoff := calendarDate(now).AddDate(0, 0, -daysRetention).Format(dayLayout)
 	kept := days[:0]
 	for _, day := range days {
 		if day.Date >= cutoff {

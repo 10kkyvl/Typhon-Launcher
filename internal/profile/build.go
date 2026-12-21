@@ -208,7 +208,7 @@ func Build(games []library.Game, sessions []playlog.Session, running []string, s
 }
 
 func MonthStart(now time.Time) time.Time {
-	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	return playlog.DayStart(now.Year(), now.Month(), 1, now.Location())
 }
 
 func showcaseGames(kind string, games []library.Game) []GameRef {
