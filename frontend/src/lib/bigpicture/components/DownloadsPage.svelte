@@ -5,38 +5,10 @@
   import type { BigPictureCommand } from '../input';
   import type { RequestText } from '../contracts';
   import { focusControl } from '../navigation';
-  import {
-    cancelFetchMetadata,
-    cancelDownload,
-    discardMetadata,
-    fetchMetadata,
-    forceStartDownload,
-    pauseDownload,
-    removeDownload,
-    resumeDownload,
-    selectTorrentFile,
-    startDownloadFrom,
-    type Download as DownloadRecord,
-    type TorrentInfo,
-  } from '../../services/downloads';
-  import {
-    cancelInstall,
-    confirmExecutable,
-    deleteDownloadData,
-    dismissInstall,
-    inspectDownload,
-    isControlled,
-    isExternal,
-    retryInstall,
-    retryInstallInteractive,
-    startInstall,
-    type InstallMode,
-    type Installation,
-    type PlanInfo,
-  } from '../../services/install';
+  import { cancelDownload, forceStartDownload, pauseDownload, removeDownload, resumeDownload, type Download as DownloadRecord } from '../../services/downloads';
+  import { cancelInstall, confirmExecutable, deleteDownloadData, dismissInstall, inspectDownload, isControlled, isExternal, retryInstall, retryInstallInteractive, startInstall, type InstallMode, type Installation, type PlanInfo } from '../../services/install';
   import { addGame, selectExecutable } from '../../services/library';
   import { openFolder, openGameFolder, selectFolder } from '../../services/settings';
-  import { appInfo, elevationSupported, type AppInfo } from '../../services/system';
   import { canRetryInstall, installErrorText, needsInteractiveInstall } from '../../install/installErrors';
   import { installIndeterminate, installTotalUnknown } from '../../install/progress';
   import { active, completed, downloads, downloadsById, queue, requestDownloadAction, statusLabels } from '../../stores/downloads';
@@ -46,7 +18,8 @@
   import { bytesSize, etaLabel, progressPercent, speedBytes, truncateMiddle } from '../../utils/format';
   import { t, type MessageKey } from '../../i18n';
   import { createTransferActionRunner, transferJourneyStage } from '../transfers';
-  import { choicesByPath, keptChoices, nothingWaiting } from '../gameDownload';
+  import { actionKey, type LocalDialog, type TransferHost } from './transferHost';
+  import { createDownloadEntry } from './downloadEntry.svelte';
 
   let { onback, ongame, requestText }: {
     onback: () => void;
@@ -54,7 +27,6 @@
     requestText: RequestText;
   } = $props();
 
-  type LocalDialog = 'metadata' | 'files' | 'install' | 'confirm';
   type Confirmation =
     | { kind: 'cancel-download'; downloadId: string }
     | { kind: 'remove-download'; downloadId: string }
@@ -70,23 +42,6 @@
   let parentDialogFocus = '';
   let confirmation = $state<Confirmation | null>(null);
   let disposed = false;
-  let addSession = $state(0);
-  let metadataRequest = 0;
-  let metadataFlight: Promise<void> = Promise.resolve();
-  const startingHashes = new Set<string>();
-
-  let torrentSource = $state('');
-  let torrentInfo = $state<TorrentInfo | null>(null);
-  let selectedFiles = $state<boolean[]>([]);
-  let pendingMetadataHash = '';
-  // Set by a Start Go answered with nothing waiting: the choices by path the next fetch keeps, which
-  // a Retry of a failed fetch keeps too. After that fetch Start has to be pressed again.
-  let keptFiles: Map<string, boolean> | null = null;
-  let restartNeeded = $state(false);
-  let downloadDestination = $state('');
-  let autoInstall = $state(false);
-  let elevateAhead = $state(false);
-  let platformInfo = $state<AppInfo | null>(null);
   let installDownloadId = $state('');
   let installId = $state('');
   let installRequest = 0;
@@ -100,6 +55,16 @@
   const { state: actionStateStore, run: runAction } = actions;
   const retryActions = new Map<string, () => Promise<unknown>>();
 
+  const host: TransferHost = {
+    get dialog() { return dialog; },
+    get dialogElement() { return dialogElement; },
+    active: () => !disposed && pageIsActive(),
+    focusDialog, showDialog, closeDialog, perform, clearActionPrefix,
+    requestText: (input) => requestText(input),
+    ongame: (id) => ongame(id),
+  };
+  const add = createDownloadEntry(host);
+
   const failedDownloads = $derived($downloads.filter((item) => item.status === 'failed'));
   const orphanInstallations = $derived(
     [...$installationsByDownload.values()]
@@ -108,14 +73,6 @@
   );
   const selectedInstallation = $derived(installId ? $installations.find((item) => item.id === installId) : undefined);
   const selectedDownload = $derived(installDownloadId ? $downloadsById.get(installDownloadId) : undefined);
-  const selectedFilesCount = $derived(selectedFiles.filter(Boolean).length);
-  const selectedFilesSize = $derived((torrentInfo?.files ?? []).reduce((sum, file, index) => sum + (selectedFiles[index] ? file.size : 0), 0));
-  const allFilesSelected = $derived(selectedFiles.length > 0 && selectedFilesCount === selectedFiles.length);
-  const selectedPaths = $derived((torrentInfo?.files ?? []).filter((_, index) => selectedFiles[index]).map((file) => file.path));
-  const canElevateAhead = $derived(
-    autoInstall && platformInfo !== null && elevationSupported(platformInfo) &&
-      selectedPaths.some((path) => /\.(?:exe|msi)$/i.test(path)),
-  );
   const selectedStage = $derived(
     transferJourneyStage(selectedDownload?.status, selectedInstallation?.status, selectedInstallation?.gameId),
   );
@@ -139,14 +96,6 @@
     return paths;
   });
 
-  function actionKey(scope: string, id: string, action: string) {
-    return `${scope}:${id}:${action}`;
-  }
-
-  function addActionKey(action: string) {
-    return actionKey('add', String(addSession), action);
-  }
-
   function clearActionPrefix(prefix: string) {
     actions.clear(prefix);
     for (const key of retryActions.keys()) if (key.startsWith(prefix)) retryActions.delete(key);
@@ -161,36 +110,9 @@
     return !disposed && pageIsActive() && dialog === 'install' && installDownloadId === downloadId && request === installRequest;
   }
 
-  function discardMetadataSafely(infoHash: string) {
-    if (infoHash) void discardMetadata(infoHash).catch(() => undefined);
-  }
-
-  function cancelMetadataSafely(source: string) {
-    if (source) void cancelFetchMetadata(source).catch(() => undefined);
-  }
-
-  function discardPendingTorrent() {
-    metadataRequest++;
-    if (dialog === 'metadata') cancelMetadataSafely(torrentSource);
-    if (pendingMetadataHash && !startingHashes.has(pendingMetadataHash)) discardMetadataSafely(pendingMetadataHash);
-    pendingMetadataHash = '';
-    torrentInfo = null;
-    selectedFiles = [];
-    torrentSource = '';
-    keptFiles = null;
-    restartNeeded = false;
-    clearActionPrefix(`add:${addSession}:`);
-    addSession++;
-  }
-
   function pageBecameInactive() {
     installRequest++;
-    if (dialog === 'metadata' || dialog === 'files') discardPendingTorrent();
-    else {
-      clearActionPrefix('add:');
-      addSession++;
-      metadataRequest++;
-    }
+    add.invalidate();
     dialog = null;
     confirmation = null;
     parentDialog = null;
@@ -214,11 +136,7 @@
   onDestroy(() => {
     disposed = true;
     installRequest++;
-    if (dialog === 'metadata' || dialog === 'files') discardPendingTorrent();
-    else {
-      clearActionPrefix('add:');
-      metadataRequest++;
-    }
+    add.invalidate();
   });
 
   function actionPending(key: string) {
@@ -282,7 +200,7 @@
     }
 
     if (dialog === 'install') installRequest++;
-    if (dialog === 'metadata' || dialog === 'files') discardPendingTorrent();
+    if (dialog === 'metadata' || dialog === 'files') add.discardPendingTorrent();
     dialog = null;
     confirmation = null;
     parentDialog = null;
@@ -299,166 +217,6 @@
     if (command !== 'back' || !dialog) return false;
     void closeDialog();
     return true;
-  }
-
-  async function beginAdd() {
-    clearActionPrefix('add:');
-    addSession++;
-    metadataRequest++;
-    const session = addSession;
-    downloadDestination = $settings?.downloadsPath ?? '';
-    autoInstall = $settings?.autoInstall ?? false;
-    elevateAhead = $settings?.elevateAhead ?? false;
-    let source: string | null;
-    try {
-      source = await requestText({ title: $t('bp.transfers.addSourceTitle'), maxLength: 4096 });
-    } catch {
-      return;
-    }
-    if (disposed || session !== addSession || !pageIsActive()) return;
-    const value = source?.trim();
-    if (!value) return;
-    torrentSource = value;
-    torrentInfo = null;
-    pendingMetadataHash = '';
-    keptFiles = null;
-    restartNeeded = false;
-    await showDialog('metadata');
-    await loadMetadata(value);
-  }
-
-  async function loadMetadata(source: string) {
-    torrentSource = source;
-    const session = addSession;
-    const requestId = ++metadataRequest;
-    const currentRequest = () => !disposed && session === addSession && requestId === metadataRequest && pageIsActive();
-    const key = addActionKey('metadata');
-    const previousFlight = metadataFlight;
-    const operation = perform(key, async () => {
-      await previousFlight;
-      if (!currentRequest() || dialog !== 'metadata') return;
-      let info: TorrentInfo;
-      try {
-        info = await fetchMetadata(source);
-      } catch (error) {
-        if (!currentRequest()) return;
-        throw error;
-      }
-      if (!currentRequest() || dialog !== 'metadata') {
-        discardMetadataSafely(info.infoHash);
-        return;
-      }
-      torrentInfo = info;
-      pendingMetadataHash = info.infoHash;
-      selectedFiles = keptFiles ? keptChoices(keptFiles, info.files) : info.files.map(() => true);
-      restartNeeded = keptFiles !== null;
-      keptFiles = null;
-    });
-    metadataFlight = Promise.all([previousFlight, operation]).then(() => undefined);
-    if (currentRequest() && dialog === 'metadata') await focusDialog();
-    const ok = await operation;
-    if (!ok || !currentRequest() || dialog !== 'metadata') {
-      if (currentRequest() && dialog === 'metadata') await focusDialog();
-      return;
-    }
-    await showDialog('files', true);
-    if (currentRequest()) {
-      void appInfo().then((info) => { if (currentRequest()) platformInfo = info; }).catch(() => { platformInfo = null; });
-    }
-  }
-
-  async function retryMetadata() {
-    await loadMetadata(torrentSource);
-  }
-
-  async function chooseTorrentFile() {
-    const session = addSession;
-    await perform(addActionKey('choose-torrent'), async () => {
-      let path: string;
-      try {
-        path = await selectTorrentFile();
-      } catch (error) {
-        if (disposed || session !== addSession || !pageIsActive()) return;
-        throw error;
-      }
-      if (!path || disposed || session !== addSession || !pageIsActive()) return;
-      torrentSource = path;
-      keptFiles = null;
-      restartNeeded = false;
-      await loadMetadata(path);
-    });
-  }
-
-  async function chooseDownloadFolder() {
-    const key = addActionKey('download-folder');
-    const session = addSession;
-    await perform(key, async () => {
-      try {
-        const path = await selectFolder($t('modals.addDownloadChooseFolder'));
-        if (path && !disposed && session === addSession && pageIsActive()) downloadDestination = path;
-      } catch (error) {
-        if (disposed || session !== addSession || !pageIsActive()) return;
-        throw error;
-      }
-    });
-  }
-
-  async function editDownloadFolder() {
-    const value = await requestText({
-      title: $t('bp.transfers.destination'),
-      initialValue: downloadDestination,
-      maxLength: 2048,
-    });
-    if (value !== null) downloadDestination = value.trim();
-  }
-
-  async function startDownload() {
-    if (!torrentInfo || selectedFilesCount === 0) return;
-    const info = torrentInfo;
-    const session = addSession;
-    const indices = selectedFiles.map((selected, index) => selected ? index : -1).filter((index) => index >= 0);
-    const key = addActionKey('start');
-    const current = () => !disposed && pageIsActive() && session === addSession && dialog === 'files';
-    let fetchAgain: Map<string, boolean> | null = null;
-    restartNeeded = false;
-    const ok = await perform(key, async () => {
-      startingHashes.add(info.infoHash);
-      try {
-        await startDownloadFrom(info.infoHash, downloadDestination, indices, {
-          autoInstall,
-          elevateAhead: autoInstall && canElevateAhead && elevateAhead,
-        });
-        if (pendingMetadataHash === info.infoHash) pendingMetadataHash = '';
-        if (current()) await closeDialog();
-      } catch (error) {
-        if (!nothingWaiting(error) || !current()) throw error;
-        fetchAgain = choicesByPath(info.files, (index) => Boolean(selectedFiles[index]));
-      } finally {
-        startingHashes.delete(info.infoHash);
-      }
-    });
-    if (fetchAgain) {
-      // Go holds nothing for this torrent any more: nothing to discard, and one fetch of the same
-      // source brings it back, with the metadata dialog's loading, error and Retry.
-      if (pendingMetadataHash === info.infoHash) pendingMetadataHash = '';
-      keptFiles = fetchAgain;
-      torrentInfo = null;
-      selectedFiles = [];
-      await showDialog('metadata', true);
-      await loadMetadata(torrentSource);
-      if (restartNeeded && dialog === 'files' && session === addSession) {
-        focusControl(dialogElement?.querySelector<HTMLButtonElement>('[data-bp-focus="files:start"]:not(:disabled)') ?? undefined);
-      }
-      return;
-    }
-    if (!ok && (disposed || !pageIsActive() || session !== addSession || dialog !== 'files')) {
-      if (pendingMetadataHash === info.infoHash) pendingMetadataHash = '';
-      discardMetadataSafely(info.infoHash);
-    }
-  }
-
-  function toggleAllFiles() {
-    selectedFiles = selectedFiles.map(() => !allFilesSelected);
   }
 
   async function pickInstallFolder() {
@@ -779,7 +537,6 @@
   function requestRemoveDownload(item: DownloadRecord) {
     askConfirmation({ kind: 'remove-download', downloadId: item.id });
   }
-
 </script>
 
 <div class="bp-page transfers-page" inert={dialog !== null} bind:this={pageRoot}>
@@ -792,7 +549,7 @@
       <button class="bp-button" data-bp-focus="transfers:back" onclick={onback}>
         <ArrowLeft size={22} />{$t('bp.transfers.back')}
       </button>
-      <button class="bp-button bp-primary" data-bp-focus="transfers:add" data-bp-default onclick={beginAdd}>
+      <button class="bp-button bp-primary" data-bp-focus="transfers:add" data-bp-default onclick={add.beginAdd}>
         <Download size={22} />{$t('bp.transfers.add')}
       </button>
     </div>
@@ -804,7 +561,7 @@
         <Download size={60} strokeWidth={1.5} />
         <h2>{$t('bp.transfers.emptyTitle')}</h2>
         <p>{$t('bp.transfers.emptyText')}</p>
-        <button class="bp-button bp-primary" data-bp-focus="transfers:empty-add" onclick={beginAdd}>
+        <button class="bp-button bp-primary" data-bp-focus="transfers:empty-add" onclick={add.beginAdd}>
           <Download size={22} />{$t('bp.transfers.add')}
         </button>
       </section>
@@ -1044,8 +801,8 @@
   <div class="dialog-veil">
     <div class="transfer-dialog" role="dialog" aria-modal="true" aria-labelledby="transfer-dialog-title" data-bp-scope bind:this={dialogElement}>
       {#if dialog === 'metadata'}
-        {@const metadataKey = addActionKey('metadata')}
-        {@const torrentKey = addActionKey('choose-torrent')}
+        {@const metadataKey = add.addActionKey('metadata')}
+        {@const torrentKey = add.addActionKey('choose-torrent')}
         <h2 id="transfer-dialog-title">{$t('bp.transfers.metadataTitle')}</h2>
         {#if actionPending(metadataKey)}
           <p class="dialog-note">{$t('bp.transfers.metadataLoading')}</p>
@@ -1053,8 +810,8 @@
         {:else if actionError(metadataKey)}
           <p class="bp-error" role="alert">{actionError(metadataKey)}</p>
           <div class="bp-actions dialog-actions">
-            <button class="bp-button bp-primary" data-bp-focus="metadata:retry" data-bp-default onclick={retryMetadata}><RefreshCw size={20} />{$t('bp.transfers.retryAction')}</button>
-            <button class="bp-button" data-bp-focus="metadata:torrent" disabled={actionPending(torrentKey)} onclick={chooseTorrentFile}><FileUp size={20} />{$t('bp.transfers.chooseTorrent')}</button>
+            <button class="bp-button bp-primary" data-bp-focus="metadata:retry" data-bp-default onclick={add.retryMetadata}><RefreshCw size={20} />{$t('bp.transfers.retryAction')}</button>
+            <button class="bp-button" data-bp-focus="metadata:torrent" disabled={actionPending(torrentKey)} onclick={add.chooseTorrentFile}><FileUp size={20} />{$t('bp.transfers.chooseTorrent')}</button>
             <button class="bp-button" data-bp-focus="metadata:close" onclick={closeDialog}>{$t('bp.transfers.close')}</button>
           </div>
           {#if actionError(torrentKey)}
@@ -1063,51 +820,51 @@
         {:else}
           <p class="dialog-note">{$t('bp.transfers.emptyText')}</p>
           <div class="bp-actions dialog-actions">
-            <button class="bp-button bp-primary" data-bp-focus="metadata:torrent" data-bp-default disabled={actionPending(torrentKey)} onclick={chooseTorrentFile}><FileUp size={20} />{$t('bp.transfers.chooseTorrent')}</button>
+            <button class="bp-button bp-primary" data-bp-focus="metadata:torrent" data-bp-default disabled={actionPending(torrentKey)} onclick={add.chooseTorrentFile}><FileUp size={20} />{$t('bp.transfers.chooseTorrent')}</button>
             <button class="bp-button" data-bp-focus="metadata:close" onclick={closeDialog}>{$t('bp.transfers.close')}</button>
           </div>
           {#if actionError(torrentKey)}
             <div class="bp-error" role="alert"><span>{actionError(torrentKey)}</span><button data-bp-focus="metadata:torrent-retry" onclick={() => retryAction(torrentKey)}>{$t('bp.transfers.retryAction')}</button></div>
           {/if}
         {/if}
-      {:else if dialog === 'files' && torrentInfo}
-        {@const folderKey = addActionKey('download-folder')}
-        {@const startKey = addActionKey('start')}
+      {:else if dialog === 'files' && add.torrentInfo}
+        {@const folderKey = add.addActionKey('download-folder')}
+        {@const startKey = add.addActionKey('start')}
         <h2 id="transfer-dialog-title">{$t('bp.transfers.chooseFilesTitle')}</h2>
-        <div class="torrent-summary"><strong>{torrentInfo.name}</strong><span>{bytesSize(torrentInfo.totalBytes)}</span></div>
-        {#if restartNeeded}<p class="muted" role="status">{$t('modals.addDownloadRestartNeeded')}</p>{/if}
+        <div class="torrent-summary"><strong>{add.torrentInfo.name}</strong><span>{bytesSize(add.torrentInfo.totalBytes)}</span></div>
+        {#if add.restartNeeded}<p class="muted" role="status">{$t('modals.addDownloadRestartNeeded')}</p>{/if}
         <div class="destination-row">
-          <div><span class="field-label">{$t('bp.transfers.destination')}</span><span class="path-value">{downloadDestination || '—'}</span></div>
-          <button class="bp-button" data-bp-focus="files:folder" disabled={actionPending(folderKey)} onclick={chooseDownloadFolder}><FolderOpen size={20} />{$t('bp.transfers.changeFolder')}</button>
-          <button class="bp-button" data-bp-focus="files:path" onclick={editDownloadFolder}>{$t('bp.transfers.editPath')}</button>
+          <div><span class="field-label">{$t('bp.transfers.destination')}</span><span class="path-value">{add.downloadDestination || '—'}</span></div>
+          <button class="bp-button" data-bp-focus="files:folder" disabled={actionPending(folderKey)} onclick={add.chooseDownloadFolder}><FolderOpen size={20} />{$t('bp.transfers.changeFolder')}</button>
+          <button class="bp-button" data-bp-focus="files:path" onclick={add.editDownloadFolder}>{$t('bp.transfers.editPath')}</button>
         </div>
         {#if actionError(folderKey)}<div class="bp-error" role="alert"><span>{actionError(folderKey)}</span><button data-bp-focus="files:folder-retry" onclick={() => retryAction(folderKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
         <div class="file-list">
-          <button class="file-choice all-files" role="checkbox" aria-checked={allFilesSelected} data-bp-focus="files:toggle-all" data-bp-default onclick={toggleAllFiles}>
-            <span class="check-box" class:on={allFilesSelected}>{#if allFilesSelected}<Check size={18} />{/if}</span><span>{$t('bp.transfers.selectAll')}</span>
+          <button class="file-choice all-files" role="checkbox" aria-checked={add.allFilesSelected} data-bp-focus="files:toggle-all" data-bp-default onclick={add.toggleAllFiles}>
+            <span class="check-box" class:on={add.allFilesSelected}>{#if add.allFilesSelected}<Check size={18} />{/if}</span><span>{$t('bp.transfers.selectAll')}</span>
           </button>
-          {#each torrentInfo.files as file, index (index)}
-            <button class="file-choice" role="checkbox" aria-checked={selectedFiles[index]} data-bp-focus={`file:${index}`} onclick={() => (selectedFiles[index] = !selectedFiles[index])}>
-              <span class="check-box" class:on={selectedFiles[index]}>{#if selectedFiles[index]}<Check size={18} />{/if}</span>
+          {#each add.torrentInfo.files as file, index (index)}
+            <button class="file-choice" role="checkbox" aria-checked={add.selectedFiles[index]} data-bp-focus={`file:${index}`} onclick={() => (add.selectedFiles[index] = !add.selectedFiles[index])}>
+              <span class="check-box" class:on={add.selectedFiles[index]}>{#if add.selectedFiles[index]}<Check size={18} />{/if}</span>
               <span class="file-path">{file.path}</span><span class="file-size">{bytesSize(file.size)}</span>
             </button>
           {/each}
         </div>
-        <p class="muted">{$t('bp.transfers.selectedCount', { count: selectedFilesCount })} · {bytesSize(selectedFilesSize)}</p>
+        <p class="muted">{$t('bp.transfers.selectedCount', { count: add.selectedFilesCount })} · {bytesSize(add.selectedFilesSize)}</p>
         <div class="option-list">
-          <button class="file-choice option-choice" role="checkbox" aria-checked={autoInstall} data-bp-focus="files:auto-install" onclick={() => (autoInstall = !autoInstall)}>
-            <span class="check-box" class:on={autoInstall}>{#if autoInstall}<Check size={18} />{/if}</span><span>{$t('bp.transfers.autoInstall')}<small>{$t('bp.transfers.autoInstallHint')}</small></span>
+          <button class="file-choice option-choice" role="checkbox" aria-checked={add.autoInstall} data-bp-focus="files:auto-install" onclick={() => (add.autoInstall = !add.autoInstall)}>
+            <span class="check-box" class:on={add.autoInstall}>{#if add.autoInstall}<Check size={18} />{/if}</span><span>{$t('bp.transfers.autoInstall')}<small>{$t('bp.transfers.autoInstallHint')}</small></span>
           </button>
-          {#if canElevateAhead}
-            <button class="file-choice option-choice" role="checkbox" aria-checked={elevateAhead} data-bp-focus="files:elevate-ahead" onclick={() => (elevateAhead = !elevateAhead)}>
-              <span class="check-box" class:on={elevateAhead}>{#if elevateAhead}<Check size={18} />{/if}</span><span>{$t('bp.transfers.elevateAhead')}<small>{$t('bp.transfers.elevateAheadHint')}</small></span>
+          {#if add.canElevateAhead}
+            <button class="file-choice option-choice" role="checkbox" aria-checked={add.elevateAhead} data-bp-focus="files:elevate-ahead" onclick={() => (add.elevateAhead = !add.elevateAhead)}>
+              <span class="check-box" class:on={add.elevateAhead}>{#if add.elevateAhead}<Check size={18} />{/if}</span><span>{$t('bp.transfers.elevateAhead')}<small>{$t('bp.transfers.elevateAheadHint')}</small></span>
             </button>
           {/if}
         </div>
-        {#if actionError(addActionKey('start'))}<div class="bp-error" role="alert"><span>{actionError(addActionKey('start'))}</span><button data-bp-focus="files:start-retry" onclick={startDownload}>{$t('bp.transfers.retryAction')}</button></div>{/if}
+        {#if actionError(add.addActionKey('start'))}<div class="bp-error" role="alert"><span>{actionError(add.addActionKey('start'))}</span><button data-bp-focus="files:start-retry" onclick={add.startDownload}>{$t('bp.transfers.retryAction')}</button></div>{/if}
         <div class="bp-actions dialog-actions">
           <button class="bp-button" data-bp-focus="files:cancel" onclick={closeDialog}>{$t('bp.transfers.cancel')}</button>
-          <button class="bp-button bp-primary" data-bp-focus="files:start" disabled={selectedFilesCount === 0 || actionPending(startKey)} onclick={startDownload}>
+          <button class="bp-button bp-primary" data-bp-focus="files:start" disabled={add.selectedFilesCount === 0 || actionPending(startKey)} onclick={add.startDownload}>
             <Download size={20} />{$t('bp.transfers.startDownload')}
           </button>
         </div>
