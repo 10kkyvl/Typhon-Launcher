@@ -376,7 +376,7 @@ func TestSettleStopsWhenContextIsCancelledAndKeepsTheStoredReleases(t *testing.T
 	incoming := parseEntries(src.ID, []feed.Entry{{Title: "Beta Game v1.0", URIs: []string{magnetOf("bb")}}}, time.Now())
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	summary, err := s.settle(ctx, src.ID, incoming, feed.Result{}, time.Now(), false, false, nil, nil, s.newRun(src.ID))
+	summary, err := s.settle(ctx, incoming, feed.Result{}, time.Now(), false, nil, nil, s.newRun(src.ID))
 	if !errors.Is(err, context.Canceled) || summary.Error == "" {
 		t.Fatalf("summary=%+v err=%v, want context.Canceled", summary, err)
 	}

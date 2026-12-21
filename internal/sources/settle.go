@@ -38,8 +38,10 @@ func (plan refreshPlan) apply(ctx context.Context, cat *catalog.Service, previou
 		return releaseBatch{}, err
 	}
 	mergeSummary.SourceID = run.id
-	if err := applyMatches(cat, list); err != nil {
-		return releaseBatch{}, err
+	if cat != nil {
+		if err := applyMatches(cat, list); err != nil {
+			return releaseBatch{}, err
+		}
 	}
 	if len(resolved) > 0 {
 		for i, r := range list {
@@ -80,100 +82,152 @@ func (plan refreshPlan) apply(ctx context.Context, cat *catalog.Service, previou
 	return releaseBatch{list: list, summary: mergeSummary, changed: changed}, nil
 }
 
-func (s *Service) settle(ctx context.Context, id string, incoming []*Release, result feed.Result, started time.Time, initial, notModified bool, resolved map[string]resolvedRemoteMatch, partial *catalog.PartialMatchError, run *refreshRun) (Summary, error) {
-	now := s.now()
-
+// Only writers wait during a refresh commit. Readers see the last published
+// snapshot until the corresponding files have been written.
+func (s *Service) lockEdits() {
 	s.mu.Lock()
-	src := s.findLocked(id)
-	if src == nil {
+	for s.committing != nil {
+		done := s.committing
 		s.mu.Unlock()
+		<-done
+		s.mu.Lock()
+	}
+}
+
+func sameList(a, b []*Release) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+func (s *Service) settle(ctx context.Context, incoming []*Release, result feed.Result, started time.Time, initial bool, resolved map[string]resolvedRemoteMatch, partial *catalog.PartialMatchError, run *refreshRun) (Summary, error) {
+	id := run.id
+	plan := refreshPlan{run: run, incoming: incoming, resolved: resolved, now: s.now(), initial: initial, notModified: result.NotModified}
+	s.mu.Lock()
+	src, previous := s.findLocked(id), s.releases[id]
+	s.mu.Unlock()
+	if src == nil {
 		return Summary{}, errSourceNotFound
 	}
-	beforeSrc := *src
-	beforeFailures, hadFailures := s.failures[id]
-	beforeRetry, hadRetry := s.retryAt[id]
-	summary := Summary{SourceID: id, NotModified: notModified}
-	var saving time.Duration
-	if !notModified || len(resolved) > 0 {
-		endApply := run.begin(stageApply)
-		run.progress(stageApply, 0, len(incoming))
-		previous := s.releases[id]
-		plan := refreshPlan{run: run, incoming: incoming, resolved: resolved, now: now, initial: initial, notModified: notModified}
-		batch, err := plan.apply(ctx, s.catalog, previous)
+
+	total := len(incoming)
+	if result.NotModified && len(resolved) == 0 {
+		total = 0
+	}
+	endApply := run.begin(stageApply)
+	run.progress(stageApply, 0, total)
+	var batch releaseBatch
+	for {
+		next, err := plan.prepare(ctx, s.catalog, previous)
 		if err != nil {
-			s.mu.Unlock()
 			s.fail(id, err, false, "stage", stageApply)
 			return Summary{SourceID: id, Error: err.Error()}, err
 		}
-		summary = batch.summary
-		endApply()
-		run.progress(stageApply, len(incoming), len(incoming))
-		run.progress(stageSave, 0, 1)
-		// An unchanged list is dropped, not stored: memory must not run ahead
-		// of the file it was not written to (invariant I.4).
-		if batch.changed {
-			savingStarted := time.Now()
-			s.releases[id] = batch.list
-			if err := s.store.saveReleases(id, batch.list); err != nil {
-				s.releases[id] = previous
-				s.mu.Unlock()
-				s.fail(id, err, false)
-				return Summary{SourceID: id, Error: err.Error()}, err
-			}
-			saving += time.Since(savingStarted)
+		if endApply != nil {
+			endApply()
+			endApply = nil
+			run.finish(stageApply, total)
+			run.progress(stageSave, 0, 1)
 		}
-	} else {
-		run.progress(stageApply, 0, 0)
-		run.progress(stageSave, 0, 1)
-	}
-	applyFeedResult(src, result, partial, now)
 
-	matched, review, unmatched := counts(s.releases[id])
-	src.Entries = len(s.releases[id])
-	src.Matched = matched
-	src.Review = review
-	src.Unmatched = unmatched
+		s.lockEdits()
+		if s.findLocked(id) != src {
+			s.mu.Unlock()
+			return Summary{}, errSourceNotFound
+		}
+		if err := ctx.Err(); err != nil {
+			s.mu.Unlock()
+			s.fail(id, err, false, "stage", stageSave)
+			return Summary{SourceID: id, Error: err.Error()}, err
+		}
+		if sameList(previous, s.releases[id]) {
+			batch = next
+			break
+		}
+		// A manual edit won. Replay only the local merge, retaining the feed,
+		// remote answers and progress already shown to the user.
+		previous = s.releases[id]
+		s.mu.Unlock()
+	}
+
+	snapshot := *src
+	applyFeedResult(&snapshot, result, partial, plan.now)
+	summary := batch.summary
+	snapshot.Entries, snapshot.Matched = summary.Entries, summary.Matched
+	snapshot.Review, snapshot.Unmatched = summary.Review, summary.Unmatched
+	releaseErr, sourceErr := s.commitRefreshLocked(snapshot, batch, run)
+	if releaseErr != nil {
+		s.mu.Unlock()
+		s.fail(id, releaseErr, false, "stage", stageSave)
+		return Summary{SourceID: id, Error: releaseErr.Error()}, releaseErr
+	}
+	if sourceErr != nil {
+		s.markSourceDegradedLocked(id, sourceErr)
+		s.mu.Unlock()
+		return Summary{SourceID: id, Error: sourceErr.Error()}, fmt.Errorf("save sources: %w", sourceErr)
+	}
+	*src = snapshot
 	delete(s.failures, id)
 	delete(s.retryAt, id)
-	savingStarted := time.Now()
-	err := s.store.saveSources(flatten(s.sources))
-	saving += time.Since(savingStarted)
-	run.record(stageSave, saving)
-	if err != nil {
-		// The releases for this source (if any were merged above) are
-		// already committed to disk; only the Source metadata computed from
-		// them rolls back here, so the two never disagree (invariant I.4).
-		*src = beforeSrc
-		if hadFailures {
-			s.failures[id] = beforeFailures
-		} else {
-			delete(s.failures, id)
-		}
-		if hadRetry {
-			s.retryAt[id] = beforeRetry
-		} else {
-			delete(s.retryAt, id)
-		}
-		s.markSourceDegradedLocked(id, err)
-		s.mu.Unlock()
-		return Summary{SourceID: id, Error: err.Error()}, fmt.Errorf("save sources: %w", err)
-	}
 	s.clearDegradedLocked()
-	run.progress(stageSave, 1, 1)
-
-	summary.Name = src.Name
-	summary.Entries = src.Entries
-	summary.Invalid = src.Invalid
-	summary.Matched = matched
-	summary.Review = review
-	summary.Unmatched = unmatched
-	summary.DurationMs = time.Since(started).Milliseconds()
-	snapshot := *src
 	s.mu.Unlock()
 
+	run.progress(stageSave, 1, 1)
+	summary.Name = snapshot.Name
+	summary.Invalid = snapshot.Invalid
+	summary.DurationMs = time.Since(started).Milliseconds()
 	s.reportSettled(snapshot, summary, partial)
 	s.notifyRefreshed() //nolint:contextcheck // Listeners outlive the refresh timeout and use the service context and wait group.
 	return summary, nil
+}
+
+func (plan refreshPlan) prepare(ctx context.Context, cat *catalog.Service, previous []*Release) (releaseBatch, error) {
+	if err := ctx.Err(); err != nil {
+		return releaseBatch{}, err
+	}
+	batch := releaseBatch{list: previous, summary: Summary{SourceID: plan.run.id, NotModified: plan.notModified}}
+	if !plan.notModified || len(plan.resolved) > 0 {
+		var err error
+		batch, err = plan.apply(ctx, cat, previous)
+		if err != nil {
+			return releaseBatch{}, err
+		}
+		if !batch.changed {
+			batch.list = previous
+		}
+	}
+	batch.summary.Entries = len(batch.list)
+	batch.summary.Matched, batch.summary.Review, batch.summary.Unmatched = counts(batch.list)
+	return batch, nil
+}
+
+// The release file may have committed even if the source index failed.
+// In that case publish only the releases and keep the old metadata.
+func (s *Service) commitRefreshLocked(src Source, batch releaseBatch, run *refreshRun) (releaseErr, sourceErr error) {
+	sources := flatten(s.sources)
+	for i := range sources {
+		if sources[i].ID == src.ID {
+			sources[i] = src
+			break
+		}
+	}
+	s.committing = make(chan struct{})
+	s.mu.Unlock()
+
+	started := time.Now()
+	if batch.changed {
+		releaseErr = s.store.saveReleases(src.ID, batch.list)
+	}
+	if releaseErr == nil {
+		sourceErr = s.store.saveSources(sources)
+	}
+	run.record(stageSave, time.Since(started))
+
+	s.mu.Lock()
+	close(s.committing)
+	s.committing = nil
+	if batch.changed && releaseErr == nil {
+		s.releases[src.ID] = batch.list
+	}
+	return releaseErr, sourceErr
 }
 
 func applyFeedResult(src *Source, result feed.Result, partial *catalog.PartialMatchError, now time.Time) {

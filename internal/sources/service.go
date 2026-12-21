@@ -82,11 +82,12 @@ type settingsSource interface {
 }
 
 type Service struct {
-	mu       sync.Mutex
-	store    *store
-	catalog  *catalog.Service
-	settings settingsSource
-	client   *http.Client
+	mu         sync.Mutex
+	committing chan struct{}
+	store      *store
+	catalog    *catalog.Service
+	settings   settingsSource
+	client     *http.Client
 
 	sources  []*Source
 	releases map[string][]*Release
@@ -503,7 +504,7 @@ func (s *Service) AddSourceFile(rawPath string) (Source, error) {
 }
 
 func (s *Service) addSource(kind Type, location string) (Source, error) {
-	s.mu.Lock()
+	s.lockEdits()
 	if s.ctx == nil || s.closing {
 		s.mu.Unlock()
 		return Source{}, errServiceNotStarted
@@ -561,7 +562,7 @@ func (s *Service) addSource(kind Type, location string) (Source, error) {
 }
 
 func (s *Service) RemoveSource(id string) error {
-	s.mu.Lock()
+	s.lockEdits()
 	for i, src := range s.sources {
 		if src.ID != id {
 			continue
@@ -608,7 +609,7 @@ func (s *Service) RemoveSource(id string) error {
 }
 
 func (s *Service) SetSourceEnabled(id string, enabled bool) error {
-	s.mu.Lock()
+	s.lockEdits()
 	src := s.findLocked(id)
 	if src == nil {
 		s.mu.Unlock()
@@ -687,7 +688,7 @@ func (s *Service) context() (context.Context, bool) {
 func (s *Service) refresh(ctx context.Context, id string, scheduled bool) (Summary, error) {
 	started := time.Now()
 
-	s.mu.Lock()
+	s.lockEdits()
 	src := s.findLocked(id)
 	if src == nil {
 		s.mu.Unlock()
@@ -737,7 +738,7 @@ func (s *Service) refreshLocked(ctx context.Context, src *Source, request refres
 	}
 	emit(EventUpdated, snapshot)
 	defer func() {
-		s.mu.Lock()
+		s.lockEdits()
 		current := s.findLocked(id)
 		if current == nil || current.Status != StatusUpdating {
 			s.mu.Unlock()
@@ -774,15 +775,16 @@ func (s *Service) refreshLocked(ctx context.Context, src *Source, request refres
 		s.fail(id, matchErr, scheduled, "stage", "catalog-match")
 		return Summary{}, matchErr
 	}
-	return s.settle(ctx, id, incoming, result, started, initial, result.NotModified, matches, partial, run)
+	return s.settle(ctx, incoming, result, started, initial, matches, partial, run)
 }
 
 func (s *Service) parseIncoming(ctx context.Context, id string, result feed.Result, run *refreshRun) ([]*Release, error) {
 	report := func(done, total int) { run.progress(stageParse, done, total) }
 	if result.NotModified {
 		s.mu.Lock()
-		incoming := cloneReleases(s.releases[id])
+		previous := s.releases[id]
 		s.mu.Unlock()
+		incoming := cloneReleases(previous)
 		if err := reparseList(ctx, run.memo, incoming, report); err != nil {
 			return nil, err
 		}
@@ -836,7 +838,7 @@ func (s *Service) fetchFeed(ctx context.Context, kind Type, location string, con
 func (s *Service) fail(id string, err error, scheduled bool, diagnosticAttrs ...any) {
 	interval := refreshInterval(s.config())
 
-	s.mu.Lock()
+	s.lockEdits()
 	src := s.findLocked(id)
 	if src == nil {
 		s.mu.Unlock()

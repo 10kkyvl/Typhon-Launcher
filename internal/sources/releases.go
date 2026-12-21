@@ -427,7 +427,7 @@ func (s *Service) ConfirmMatch(releaseID, gameID string) error {
 		undo = learned
 	}
 
-	s.mu.Lock()
+	s.lockEdits()
 	touched := releaseEdits{}
 	for sourceID, list := range s.releases {
 		for i, item := range list {
@@ -480,7 +480,7 @@ func (s *Service) ConfirmMatch(releaseID, gameID string) error {
 }
 
 func (s *Service) IgnoreRelease(releaseID string, ignored bool) error {
-	s.mu.Lock()
+	s.lockEdits()
 	sourceID, i := s.releaseSlotLocked(releaseID)
 	if i < 0 {
 		s.mu.Unlock()
@@ -512,7 +512,7 @@ func (s *Service) IgnoreRelease(releaseID string, ignored bool) error {
 }
 
 func (s *Service) AcknowledgeNew(sourceID string) error {
-	s.mu.Lock()
+	s.lockEdits()
 	touched := releaseEdits{}
 	for id, list := range s.releases {
 		if sourceID != "" && id != sourceID {
