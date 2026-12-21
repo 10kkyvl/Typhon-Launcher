@@ -158,19 +158,42 @@ func (e copyEntry) unchanged(spare, live *os.Root) bool {
 	return check(spare, e.spare) && check(live, e.live)
 }
 
+// OpenRoot can prevent removing its directory on Windows. Close both
+// handles before unlinking the empty spare, then check its identity again.
+func removeVerifiedCopy(ctx context.Context, path, liveDir string) error {
+	expected, err := emptyVerifiedCopy(ctx, path, liveDir)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !os.SameFile(expected, info) {
+		return errCopyUnsafe
+	}
+	return os.Remove(path)
+}
+
+func closeCopyInput(c io.Closer, result *error) {
+	if err := c.Close(); err != nil {
+		*result = errors.Join(*result, err)
+	}
+}
+
 // Compare every byte before deleting the first file. Remove only the names
 // checked, bottom up: a new save that appears late must survive.
-func removeVerifiedCopy(ctx context.Context, path, liveDir string) error {
+func emptyVerifiedCopy(ctx context.Context, path, liveDir string) (expected fs.FileInfo, err error) {
 	spare, err := os.OpenRoot(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer spare.Close()
+	defer closeCopyInput(spare, &err)
 	live, err := os.OpenRoot(liveDir)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer live.Close()
+	defer closeCopyInput(live, &err)
 	sameRoot := func(path string, root *os.Root) bool {
 		entry, err := os.Lstat(path)
 		if err != nil || !entry.IsDir() {
@@ -180,7 +203,7 @@ func removeVerifiedCopy(ctx context.Context, path, liveDir string) error {
 		return err == nil && os.SameFile(entry, opened)
 	}
 	if !sameRoot(path, spare) || !sameRoot(liveDir, live) {
-		return errCopyUnsafe
+		return nil, errCopyUnsafe
 	}
 	var entries []copyEntry
 	a, b := make([]byte, 128<<10), make([]byte, 128<<10)
@@ -214,52 +237,51 @@ func removeVerifiedCopy(ctx context.Context, path, liveDir string) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !sameRoot(path, spare) || !sameRoot(liveDir, live) {
-		return errCopyUnsafe
+		return nil, errCopyUnsafe
 	}
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 		if !entry.unchanged(spare, live) {
-			return errCopyUnsafe
+			return nil, errCopyUnsafe
 		}
 	}
 	for i := len(entries) - 1; i > 0; i-- {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 		e := entries[i]
 		if !sameRoot(liveDir, live) || !e.unchanged(spare, live) {
-			return errCopyUnsafe
+			return nil, errCopyUnsafe
 		}
 		if err := spare.Remove(e.path); err != nil {
-			return fmt.Errorf("remove verified duplicate: %w", err)
+			return nil, fmt.Errorf("remove verified duplicate: %w", err)
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	info, err := os.Lstat(path)
-	if err != nil || len(entries) == 0 || !os.SameFile(entries[0].spare, info) {
-		return errCopyUnsafe
+	if len(entries) == 0 {
+		return nil, errCopyUnsafe
 	}
-	return os.Remove(path)
+	return entries[0].spare, nil
 }
 
-func compareCopyFile(ctx context.Context, spare, live *os.Root, name string, a, b []byte) error {
+func compareCopyFile(ctx context.Context, spare, live *os.Root, name string, a, b []byte) (err error) {
 	first, err := spare.Open(name)
 	if err != nil {
 		return err
 	}
-	defer first.Close()
+	defer closeCopyInput(first, &err)
 	second, err := live.Open(name)
 	if err != nil {
 		return err
 	}
-	defer second.Close()
+	defer closeCopyInput(second, &err)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
