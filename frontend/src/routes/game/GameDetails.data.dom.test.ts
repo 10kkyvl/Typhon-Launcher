@@ -262,6 +262,33 @@ describe('GameDetails: the sources changing while the page is open', () => {
     vi.mocked(getReleasesForGame).mockResolvedValue([group({ id: 'r1', rawTitle: 'Hades v1' })]);
   });
 
+  it('keeps a retry when sources change before the very first answer', async () => {
+    const old = deferred<ReleaseGroup[]>();
+    const oldRelated = deferred<RelatedReleases[]>();
+    vi.mocked(getReleasesForGame)
+      .mockReturnValueOnce(old.promise)
+      .mockRejectedValueOnce(new Error('offline'));
+    vi.mocked(getRelatedReleases)
+      .mockReturnValueOnce(oldRelated.promise)
+      .mockRejectedValueOnce(new Error('offline'));
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+    await vi.waitFor(() => expect(getReleasesForGame).toHaveBeenCalledTimes(1));
+
+    sources.set([{ ...feed, fingerprint: 'v2', entries: 2 } as Source]);
+    await vi.waitFor(() => expect(getReleasesForGame).toHaveBeenCalledTimes(2));
+    old.resolve([group({ rawTitle: 'Stale release' })]);
+    oldRelated.resolve([]);
+    await tick();
+
+    const notice = (await screen.findByText(msg('games.detailReleasesFailed'))).closest('.notice') as HTMLElement;
+    expect(screen.getByText(msg('games.otherVersionsFailed'))).toBeTruthy();
+    expect(screen.queryByText('Stale release')).toBeNull();
+    expect(screen.queryByText(msg('games.detailNoReleases'))).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: msg('games.catalogRetry') }));
+    await vi.waitFor(() => expect(screen.getAllByText('Hades v1').length).toBeGreaterThan(0));
+    expect(screen.queryByText(msg('games.detailReleasesFailed'))).toBeNull();
+  });
+
   it('reloads nothing when a refresh sends the same set of sources again', async () => {
     renderDom(GameDetails, { id: 'g1' });
     await vi.waitFor(() => expect(lead()).toBeTruthy());
