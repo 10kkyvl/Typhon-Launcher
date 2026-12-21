@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"typhon/internal/netguard"
 	"typhon/internal/storage"
 )
 
@@ -45,12 +46,13 @@ type fetchedImage struct {
 }
 
 func newImageClient() *http.Client {
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	return &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
-			DialContext: (&net.Dialer{
-				Timeout: 10 * time.Second,
-			}).DialContext,
+			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+				return netguard.Dial(ctx, dialer.DialContext, nil, network, address)
+			},
 			TLSHandshakeTimeout:   10 * time.Second,
 			ResponseHeaderTimeout: 20 * time.Second,
 			ExpectContinueTimeout: 5 * time.Second,

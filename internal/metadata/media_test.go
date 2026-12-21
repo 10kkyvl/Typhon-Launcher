@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"typhon/internal/netguard"
 )
 
 func encodePNG(t *testing.T, w, h int) []byte {
@@ -60,7 +63,7 @@ func TestFetchImageSuccess(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			img, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+			img, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
 			if err != nil {
 				t.Fatalf("fetchImage: %v", err)
 			}
@@ -95,7 +98,7 @@ func TestFetchImageNotImage(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+			_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
 			if !errors.Is(err, errImageFormat) {
 				t.Fatalf("err = %v, want errImageFormat", err)
 			}
@@ -109,7 +112,7 @@ func TestFetchImageEmptyBody(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+	_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
 	if !errors.Is(err, errImageFormat) {
 		t.Fatalf("err = %v, want errImageFormat", err)
 	}
@@ -124,7 +127,7 @@ func TestFetchImageStatus(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+			_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
 			if !errors.Is(err, errImageStatus) {
 				t.Fatalf("err = %v, want errImageStatus", err)
 			}
@@ -143,7 +146,7 @@ func TestFetchImageTooLarge(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+		_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
 		if !errors.Is(err, errImageTooLarge) {
 			t.Fatalf("err = %v, want errImageTooLarge", err)
 		}
@@ -158,7 +161,7 @@ func TestFetchImageTooLarge(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+		_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
 		if !errors.Is(err, errImageTooLarge) {
 			t.Fatalf("err = %v, want errImageTooLarge", err)
 		}
@@ -189,9 +192,49 @@ func TestFetchImageContextCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := fetchImage(ctx, newImageClient(), srv.URL+"/img")
+	_, err := fetchImage(ctx, fixtureImageClient(), srv.URL+"/img")
 	if err == nil {
 		t.Fatal("expected error for cancelled context")
+	}
+}
+
+func fixtureImageClient() *http.Client {
+	return imageClientAllowing(func(addr string) bool {
+		host, _, err := net.SplitHostPort(addr)
+		return err == nil && net.ParseIP(host).IsLoopback()
+	})
+}
+
+func imageClientAllowing(allowed func(string) bool) *http.Client {
+	client := newImageClient()
+	transport := client.Transport.(*http.Transport)
+	dial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if allowed(addr) {
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		}
+		return dial(ctx, network, addr)
+	}
+	return client
+}
+
+func TestImageClientBlocksLocalTargetsAtEveryHop(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected image request to %s", r.URL.Path)
+		http.Error(w, "unexpected request", http.StatusForbidden)
+	}))
+	defer target.Close()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/redirected", http.StatusFound)
+	}))
+	defer origin.Close()
+
+	client := imageClientAllowing(func(addr string) bool { return addr == origin.Listener.Addr().String() })
+	defer client.CloseIdleConnections()
+	for _, url := range []string{target.URL + "/direct", origin.URL} {
+		if _, err := fetchImage(t.Context(), client, url); !errors.Is(err, netguard.ErrBlocked) {
+			t.Errorf("fetchImage(%s) = %v, want a blocked destination", url, err)
+		}
 	}
 }
 
@@ -211,7 +254,7 @@ func TestFetchImageRedirectRejectsUnsafeScheme(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+			_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
 			if !errors.Is(err, errImageURL) {
 				t.Fatalf("err = %v, want errImageURL", err)
 			}
@@ -233,7 +276,7 @@ func TestFetchImageRedirectFollowsLoopback(t *testing.T) {
 	}))
 	defer origin.Close()
 
-	img, err := fetchImage(context.Background(), newImageClient(), origin.URL+"/img")
+	img, err := fetchImage(context.Background(), fixtureImageClient(), origin.URL+"/img")
 	if err != nil {
 		t.Fatalf("fetchImage: %v", err)
 	}

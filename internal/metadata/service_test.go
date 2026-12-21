@@ -147,6 +147,7 @@ func newTestService(t *testing.T, provider Provider) (*Service, *catalog.Service
 	if err != nil {
 		t.Fatalf("metadata service: %v", err)
 	}
+	svc.images = fixtureImageClient()
 	unthrottle(svc)
 	if err := svc.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)

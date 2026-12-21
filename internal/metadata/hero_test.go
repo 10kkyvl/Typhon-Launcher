@@ -145,6 +145,7 @@ func TestStoredHeroFromTheOldRuleSurvivesUntilAFullRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatalf("metadata service on the old state: %v", err)
 	}
+	svc.images = fixtureImageClient()
 	unthrottle(svc)
 	if err := svc.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)
@@ -682,6 +683,7 @@ func TestArtRefreshFetchesNothingWhenAStoredScreenshotFitsWithoutAStoredChoice(t
 	if err != nil {
 		t.Fatalf("metadata service: %v", err)
 	}
+	svc.images = fixtureImageClient()
 	unthrottle(svc)
 	if err := svc.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)
