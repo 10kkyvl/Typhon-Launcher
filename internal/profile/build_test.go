@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -72,8 +73,8 @@ func TestBuildPlayingWindowIsClipped(t *testing.T) {
 func TestBuildActivityGroupsByLocalDay(t *testing.T) {
 	loc := time.FixedZone("plus3", 3*3600)
 	snap := Build(games(), sessions(), nil, nil, now.In(loc))
-	if len(snap.Activity) != 5 {
-		t.Fatalf("days = %d, want 5: %+v", len(snap.Activity), snap.Activity)
+	if len(snap.Activity) != 6 {
+		t.Fatalf("days = %d, want 6: %+v", len(snap.Activity), snap.Activity)
 	}
 	if snap.Activity[0].Date != "2026-09-03" || snap.Activity[0].Entries[0].Game.ID != "wow" {
 		t.Errorf("day 0 = %+v, want today/wow", snap.Activity[0])
@@ -85,16 +86,17 @@ func TestBuildActivityGroupsByLocalDay(t *testing.T) {
 		t.Errorf("day 1 = %+v, want yesterday/cp", snap.Activity[1])
 	}
 	if snap.Activity[2].Date != "2026-09-01" || snap.Activity[2].Entries[0].Game.ID != "idle" {
-		t.Errorf("day 2 = %+v, want Sep 1/idle (session crossing the midnight boundary)", snap.Activity[2])
+		t.Errorf("day 2 = %+v, want Sep 1/idle (both ends are after local midnight)", snap.Activity[2])
 	}
 	if snap.Activity[2].Entries[0].Seconds != 3600 {
-		t.Errorf("Sep 1 idle seconds = %d, want 3600 (this is the recent-window bucket, not month-clipped)", snap.Activity[2].Entries[0].Seconds)
+		t.Errorf("Sep 1 idle seconds = %d, want 3600 (02:30 to 03:30 locally)", snap.Activity[2].Entries[0].Seconds)
 	}
 	if snap.Activity[3].Date != "2026-08-31" || snap.Activity[3].Entries[0].Game.ID != "terraria" {
 		t.Errorf("day 3 = %+v, want Aug 31/terraria", snap.Activity[3])
 	}
-	if snap.Activity[4].Date != "2026-08-21" {
-		t.Errorf("day 4 = %+v, want the clipped tail of the old wow session on Aug 21", snap.Activity[4])
+	if snap.Activity[4].Date != "2026-08-21" || snap.Activity[4].Entries[0].Seconds != 18*3600 ||
+		snap.Activity[5].Date != "2026-08-20" || snap.Activity[5].Entries[0].Seconds != 6*3600 {
+		t.Errorf("clipped session = %+v, want 6 hours on Aug 20 and 18 on Aug 21", snap.Activity[4:])
 	}
 }
 
@@ -203,5 +205,37 @@ func TestBuildCountsMasteredByItsCompletionDate(t *testing.T) {
 	}
 	if want := []string{"fresh", "old", "mastered"}; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("recently_completed = %v, want %v", got, want)
+	}
+}
+
+func TestActivityMatchesStatsAcrossMidnightAndTheWeekBoundary(t *testing.T) {
+	log, err := playlog.NewServiceAt(filepath.Join(t.TempDir(), "playlog.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	midnight := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, at.Location())
+	for _, offset := range []int{-6, -1} {
+		middle := midnight.AddDate(0, 0, offset)
+		log.Record("wow", middle.Add(-time.Hour), middle.Add(time.Hour))
+	}
+	stats, err := log.Stats("week")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := Build(games(), log.Since(at.Add(-recentWindow)), nil, nil, at)
+	activity := map[string]int64{}
+	for _, day := range snap.Activity {
+		for _, entry := range day.Entries {
+			activity[day.Date] += entry.Seconds
+		}
+	}
+	for _, day := range stats.Days {
+		if got := activity[day.Date]; got != day.Seconds {
+			t.Errorf("%s: activity %d, stats %d", day.Date, got, day.Seconds)
+		}
+	}
+	if stats.TotalSeconds != 3*3600 || snap.Playing[0].RecentSeconds != 4*3600 {
+		t.Fatalf("week = %d, fortnight = %+v", stats.TotalSeconds, snap.Playing)
 	}
 }

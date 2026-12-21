@@ -107,7 +107,7 @@ func Build(games []library.Game, sessions []playlog.Session, running []string, s
 	snap.Stats.Hours = int(totalSeconds / 3600)
 	snap.Fingerprint = Fingerprint{Hours: snap.Stats.Hours, Games: snap.Stats.Games, Completed: snap.Stats.Completed}
 
-	windowStart := now.Add(-recentWindow)
+	windowStart := now.Round(0).Add(-recentWindow)
 	recent := map[string]int64{}
 	days := map[string]map[string]int64{}
 	for _, s := range sessions {
@@ -115,20 +115,23 @@ func Build(games []library.Game, sessions []playlog.Session, running []string, s
 		if !known || !s.EndedAt.After(windowStart) {
 			continue
 		}
-		start := s.StartedAt
-		if start.Before(windowStart) {
-			start = windowStart
+		if s.StartedAt.Before(windowStart) {
+			s.StartedAt = windowStart
 		}
-		seconds := int64(s.EndedAt.Sub(start).Seconds())
+		seconds := int64(s.EndedAt.Round(0).Sub(s.StartedAt.Round(0)) / time.Second)
 		if seconds <= 0 {
 			continue
 		}
 		recent[g.ID] += seconds
-		day := s.EndedAt.In(now.Location()).Format("2006-01-02")
-		if days[day] == nil {
-			days[day] = map[string]int64{}
-		}
-		days[day][g.ID] += seconds
+		s.EachDay(now.Location(), func(day string, part int64) {
+			if part == 0 {
+				return
+			}
+			if days[day] == nil {
+				days[day] = map[string]int64{}
+			}
+			days[day][g.ID] += part
+		})
 	}
 
 	snap.Stats.Playing = len(recent)
