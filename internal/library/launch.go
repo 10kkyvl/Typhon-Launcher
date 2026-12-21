@@ -24,9 +24,17 @@ func (s *Service) PlayGameProfile(id, profileID string) error {
 	return s.play(id, profileID, true)
 }
 
+type launchPlan struct {
+	game    Game
+	req     launch
+	env     emulatorEnv
+	openURI func(string) error
+	prepare func(context.Context, launch) error
+	start   gameStarter
+}
+
 func (s *Service) play(id, profileID string, explicit bool) error {
-	// Startup recovery can change the profile and files before launch hooks
-	// run. Ask outside the library lock: recovery writes back to the card.
+	// Recovery may write back to the card.
 	s.mu.Lock()
 	pending := s.recoveryPending
 	s.mu.Unlock()
@@ -35,158 +43,253 @@ func (s *Service) play(id, profileID string, explicit bool) error {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.closed {
-		return errSessionNotRunning
-	}
-	if err := s.reservedLocked(id); err != nil {
-		return err
-	}
-	if s.updating[id] > 0 {
-		return errLaunchUpdating
-	}
-	if _, ok := s.running[id]; ok || s.starting[id] != nil {
-		return uierr.New("library.already_running", "игра уже запущена")
-	}
-	game := s.findLocked(id)
-	if game == nil {
-		return uierr.New("library.game_not_found", "игра не найдена")
-	}
-	if game.Uninstalled {
-		return uierr.New("library.not_installed", "игра не установлена")
-	}
-	if game.External != nil && game.External.LaunchURI != "" {
-		return s.playExternalLocked(game)
-	}
-	chosen, err := chooseProfile(game, profileID, explicit)
-	if err != nil && !explicit && game.LastProfile != "" {
-		chosen, err = s.fallbackProfileLocked(game, err)
-	}
+	plan, err := s.planLaunchLocked(id)
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
-	if chosen.executable == "" {
-		return errExecutableMissing
-	}
-	if _, err := os.Stat(chosen.executable); err != nil {
-		return errExecutableMissing
-	}
-
-	workDir, err := filepath.Abs(filepath.Dir(chosen.executable))
-	if err != nil {
-		return fmt.Errorf("рабочая папка игры: %w", err)
-	}
-	if err := s.rememberProfileLocked(game, chosen.id); err != nil {
-		return err
-	}
-	copyGame := *game
-	game = &copyGame
-	game.Executable = chosen.executable
-	req := launch{
-		installDir: game.InstallDir,
-		executable: chosen.executable,
-		args:       chosen.args,
-		workDir:    workDir,
-		shared:     game.UsesSharedBottle(),
-		elevated:   chosen.admin,
-	}
-	resolveEmulator, emulatorHome, biosEnv, copies, installPackage := s.emulator, s.emulatorHome, s.biosEnv, s.emulatorCopies, s.installPackage
-	ctx := s.ctx
-	// Constructors are also used without startup by synchronous callers.
-	// A missing context must not start platform work.
-	if ctx == nil {
-		return errSessionCannotConfirm
-	}
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(s.ctx)
 	if s.starting == nil {
 		s.starting = map[string]context.CancelFunc{}
 	}
 	s.starting[id] = cancel
 	s.wg.Add(1)
-	defer s.wg.Done()
-	started := false
-	defer func() {
-		delete(s.starting, id)
-		if !started {
-			cancel()
-		}
-	}()
 	s.mu.Unlock()
-	if game.Emulation != nil {
-		if err := emulatedLaunch(ctx, emulatorEnv{resolveEmulator, emulatorHome, biosEnv, copies, installPackage}, *game, chosen, &req); err != nil {
-			s.mu.Lock()
-			return err
-		}
-	}
-	err = s.prepare(ctx, req)
+	defer s.wg.Done()
+
+	proc, err := s.runLaunch(ctx, &plan, profileID, explicit)
 	s.mu.Lock()
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
-			return uierr.Wrap("library.launch_cancelled", context.Canceled)
+	// A stop during UAC must survive a late approval. A launcher shutdown
+	// lets a child that already started keep running.
+	if proc != nil && ctx.Err() != nil && !s.closed {
+		s.mu.Unlock()
+		if stopErr := stopLaunched(proc); stopErr == nil {
+			err = uierr.Wrap("library.launch_cancelled", ctx.Err())
+			proc = nil
+		} else {
+			slog.Error("stop game started after cancellation", "id", id, "error", stopErr)
 		}
-		slog.Error("prepare game runtime", "id", id, "installDir", game.InstallDir, "error", err)
-		// Не поднявшееся окружение — такой же несостоявшийся запуск, как и не
-		// стартовавший процесс. На macOS это вообще самая частая причина, по
-		// которой игра не идёт, и журнал, молчащий о ней, оставляет
-		// пользователя без единственной подсказки, которая у него была.
-		s.noteLaunchFailureLocked(id, "library.runtime_failed", err.Error())
-		return uierr.Wrap("library.runtime_failed", fmt.Errorf("не удалось подготовить окружение запуска: %w", err))
+		s.mu.Lock()
+	}
+	delete(s.starting, id)
+	if proc != nil {
+		s.commitSessionLocked(plan.game, plan.req, proc, cancel)
+	} else {
+		cancel()
+	}
+	s.mu.Unlock()
+	return err
+}
+
+func (s *Service) planLaunchLocked(id string) (launchPlan, error) {
+	if s.closed {
+		return launchPlan{}, errSessionNotRunning
+	}
+	if err := s.reservedLocked(id); err != nil {
+		return launchPlan{}, err
+	}
+	if s.updating[id] > 0 {
+		return launchPlan{}, errLaunchUpdating
+	}
+	if _, ok := s.running[id]; ok || s.starting[id] != nil {
+		return launchPlan{}, uierr.New("library.already_running", "игра уже запущена")
+	}
+	game := s.findLocked(id)
+	if game == nil {
+		return launchPlan{}, uierr.New("library.game_not_found", "игра не найдена")
+	}
+	if game.Uninstalled {
+		return launchPlan{}, uierr.New("library.not_installed", "игра не установлена")
+	}
+	if s.ctx == nil {
+		return launchPlan{}, errSessionCannotConfirm
+	}
+	return launchPlan{
+		game:    sessionGame(*game),
+		env:     emulatorEnv{s.emulator, s.emulatorHome, s.biosEnv, s.emulatorCopies, s.installPackage},
+		openURI: s.openURI,
+		prepare: s.prepare,
+		start:   s.start,
+	}, nil
+}
+
+func (s *Service) runLaunch(ctx context.Context, p *launchPlan, profileID string, explicit bool) (gameProcess, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, uierr.Wrap("library.launch_cancelled", err)
+	}
+	if p.game.External != nil && p.game.External.LaunchURI != "" {
+		return nil, s.playExternal(p.game, p.openURI)
 	}
 
-	if err := ctx.Err(); err != nil {
-		if errors.Is(err, context.Canceled) {
-			return uierr.Wrap("library.launch_cancelled", err)
-		}
-		return err
+	chosen, err := s.selectLaunch(ctx, p, profileID, explicit)
+	if err != nil {
+		return nil, err
 	}
+	game := p.game
+	id := game.ID
+	if game.Emulation != nil {
+		if err := emulatedLaunch(ctx, p.env, game, chosen, &p.req); err != nil {
+			return nil, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, uierr.Wrap("library.launch_cancelled", err)
+	}
+	if err := p.prepare(ctx, p.req); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+			return nil, uierr.Wrap("library.launch_cancelled", context.Canceled)
+		}
+		slog.Error("prepare game runtime", "id", id, "installDir", game.InstallDir, "error", err)
+		s.noteLaunchFailure(id, "library.runtime_failed", err.Error())
+		return nil, uierr.Wrap("library.runtime_failed", fmt.Errorf("не удалось подготовить окружение запуска: %w", err))
+	}
+
+	s.mu.Lock()
 	hooks := slices.Clone(s.launchHooks)
 	s.mu.Unlock()
 	for _, h := range hooks {
-		hookErr := h.SessionStarting(ctx, *game)
+		if ctx.Err() != nil {
+			break
+		}
+		hookErr := h.SessionStarting(ctx, sessionGame(game))
 		if hookErr == nil || ctx.Err() != nil {
 			continue
 		}
 		var blocked *LaunchBlockedError
 		if errors.As(hookErr, &blocked) {
 			slog.Warn("pre-launch hook stopped the launch", "id", id, "error", redact.Error(hookErr))
-			s.mu.Lock()
-			return blocked.Err
+			return nil, blocked.Err
 		}
 		slog.Warn("pre-launch hook failed, launching anyway", "id", id, "error", redact.Error(hookErr))
 	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		s.mu.Lock()
-		return uierr.Wrap("library.launch_cancelled", ctxErr)
-	}
-	proc, err := s.start(ctx, req)
-	s.mu.Lock()
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
-			return uierr.Wrap("library.launch_cancelled", context.Canceled)
-		}
-		if errors.Is(err, errElevationDeclined) {
-			return err
-		}
-		slog.Error("launch game", "id", id, "executable", game.Executable, "error", err)
-		s.noteLaunchFailureLocked(id, "library.launch_failed", err.Error())
-		return uierr.Wrap("library.launch_failed", fmt.Errorf("не удалось запустить игру: %w", err))
-	}
-	// Запрос UAC держит запуск, пока пользователь не ответит, и «Остановить»,
-	// нажатое за это время, иначе проигрывало бы позднему «Да».
-	if ctxErr := ctx.Err(); ctxErr != nil && !s.closed {
-		s.mu.Unlock()
-		stopErr := stopLaunched(proc)
-		s.mu.Lock()
-		if stopErr == nil {
-			return uierr.Wrap("library.launch_cancelled", ctxErr)
-		}
-		slog.Error("stop game started after cancellation", "id", id, "error", stopErr)
+	if err := ctx.Err(); err != nil {
+		return nil, uierr.Wrap("library.launch_cancelled", err)
 	}
 
-	started = true
-	s.commitSessionLocked(*game, req, proc, cancel)
-	return nil
+	proc, err := p.start(ctx, p.req)
+	if err == nil {
+		return proc, nil
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+		return nil, uierr.Wrap("library.launch_cancelled", context.Canceled)
+	}
+	if errors.Is(err, errElevationDeclined) {
+		return nil, err
+	}
+	slog.Error("launch game", "id", id, "executable", game.Executable, "error", err)
+	s.noteLaunchFailure(id, "library.launch_failed", err.Error())
+	return nil, uierr.Wrap("library.launch_failed", fmt.Errorf("не удалось запустить игру: %w", err))
+}
+
+// File and symlink checks can wait on a disconnected drive. Recheck the
+// selection under the reservation before remembering a profile or launching.
+func (s *Service) selectLaunch(ctx context.Context, p *launchPlan, profileID string, explicit bool) (chosenProfile, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return chosenProfile{}, uierr.Wrap("library.launch_cancelled", err)
+		}
+		chosen, err := chooseProfile(&p.game, profileID, explicit)
+		fallback := err != nil && !explicit && p.game.LastProfile != ""
+		var workDir string
+		if err == nil {
+			workDir, err = launchDirectory(chosen)
+		}
+
+		s.mu.Lock()
+		current := s.findLocked(p.game.ID)
+		if stop := ctx.Err(); stop != nil {
+			s.mu.Unlock()
+			return chosenProfile{}, uierr.Wrap("library.launch_cancelled", stop)
+		}
+		if current == nil || current.Uninstalled {
+			s.mu.Unlock()
+			return chosenProfile{}, errNotFound
+		}
+		if !sameLaunchTarget(&p.game, current) {
+			p.game = sessionGame(*current)
+			s.mu.Unlock()
+			continue
+		}
+		if fallback {
+			err = s.fallbackProfileLocked(current, err)
+		} else if err == nil {
+			err = s.rememberProfileLocked(current, chosen.id)
+		}
+		p.game = sessionGame(*current)
+		s.mu.Unlock()
+		if err != nil {
+			return chosenProfile{}, err
+		}
+		if fallback {
+			continue
+		}
+		p.game.Executable = chosen.executable
+		p.req = launch{
+			installDir: p.game.InstallDir,
+			executable: chosen.executable,
+			args:       chosen.args,
+			workDir:    workDir,
+			shared:     p.game.UsesSharedBottle(),
+			elevated:   chosen.admin,
+		}
+		return chosen, nil
+	}
+}
+
+func sameLaunchTarget(a, b *Game) bool {
+	return a.InstallDir == b.InstallDir && a.Executable == b.Executable && a.LastProfile == b.LastProfile &&
+		a.RunAsAdmin == b.RunAsAdmin && slices.Equal(a.LaunchArgs, b.LaunchArgs) &&
+		slices.EqualFunc(a.Profiles, b.Profiles, func(x, y LaunchProfile) bool {
+			return x.ID == y.ID && x.Executable == y.Executable && x.RunAsAdmin == y.RunAsAdmin && slices.Equal(x.Args, y.Args)
+		})
+}
+
+func launchDirectory(chosen chosenProfile) (string, error) {
+	// Named profiles were checked, including their resolved target, by chooseProfile.
+	if chosen.id == "" {
+		info, err := os.Stat(chosen.executable)
+		if err != nil || !info.Mode().IsRegular() {
+			return "", errExecutableMissing
+		}
+	}
+	dir, err := filepath.Abs(filepath.Dir(chosen.executable))
+	if err != nil {
+		return "", fmt.Errorf("рабочая папка игры: %w", err)
+	}
+	return dir, nil
+}
+
+// Each consumer owns its argument and profile slices, even if a later
+// callback edits the same card or a new installation replaces it.
+func sessionGame(game Game) Game {
+	game.LaunchArgs = slices.Clone(game.LaunchArgs)
+	game.Tags = slices.Clone(game.Tags)
+	game.Profiles = cloneProfiles(game.Profiles)
+	game.RequiresSteam = cloneBool(game.RequiresSteam)
+	game.LastPlayed = copySessionField(game.LastPlayed)
+	game.ReleaseUploadedAt = copySessionField(game.ReleaseUploadedAt)
+	game.FavoriteAt = copySessionField(game.FavoriteAt)
+	game.StatusAt = copySessionField(game.StatusAt)
+	game.CompletedAt = copySessionField(game.CompletedAt)
+	game.HiddenAt = copySessionField(game.HiddenAt)
+	game.External = copySessionField(game.External)
+	game.Emulation = copySessionField(game.Emulation)
+	if game.Emulation != nil {
+		game.Emulation.Files = slices.Clone(game.Emulation.Files)
+	}
+	if game.GameMode != nil {
+		mode := game.GameMode.clone()
+		game.GameMode = &mode
+	}
+	return game
+}
+
+func copySessionField[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 func (s *Service) commitSessionLocked(game Game, req launch, proc gameProcess, cancel context.CancelFunc) {

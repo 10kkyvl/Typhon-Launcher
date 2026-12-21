@@ -247,7 +247,7 @@ func chooseProfile(g *Game, profileID string, explicit bool) (chosenProfile, err
 // gone: Play must not be locked out, so the choice is reset to the default and
 // the UI is told. If the reset cannot be saved the launch is aborted, otherwise
 // the same fallback would silently repeat.
-func (s *Service) fallbackProfileLocked(game *Game, cause error) (chosenProfile, error) {
+func (s *Service) fallbackProfileLocked(game *Game, cause error) error {
 	name := ""
 	if p := findProfile(game, game.LastProfile); p != nil {
 		name = p.Name
@@ -255,11 +255,11 @@ func (s *Service) fallbackProfileLocked(game *Game, cause error) (chosenProfile,
 	next := *game
 	next.LastProfile = ""
 	if err := s.replaceGameLocked(game, next); err != nil {
-		return chosenProfile{}, err
+		return err
 	}
 	s.emitUpdated()
 	platform.Emit(EventProfileFallback, ProfileFallback{GameID: game.ID, ProfileName: name, Code: uierr.Code(cause)})
-	return chosenProfile{executable: game.Executable, args: game.LaunchArgs, admin: game.RunAsAdmin}, nil
+	return nil
 }
 
 // rememberProfileLocked records the choice before the process starts, so a

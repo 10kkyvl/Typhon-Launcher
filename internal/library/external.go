@@ -320,27 +320,19 @@ func (s *Service) sameDirLocked(dir string) string {
 	return ""
 }
 
-func (s *Service) playExternalLocked(game *Game) error {
+func (s *Service) playExternal(game Game, open func(string) error) error {
 	uri := game.External.LaunchURI
 	if err := ValidLaunchURI(uri); err != nil {
-		s.noteLaunchFailureLocked(game.ID, "library.launch_failed", err.Error())
+		s.noteLaunchFailure(game.ID, "library.launch_failed", err.Error())
 		return uierr.Wrap("library.launch_failed", err)
 	}
-	open := s.openURI
 	if open == nil {
 		open = platform.OpenURI
 	}
 	id, title, provider := game.ID, game.Title, game.External.Provider
-	if s.starting == nil {
-		s.starting = map[string]context.CancelFunc{}
-	}
-	s.starting[id] = func() {}
-	s.mu.Unlock()
 	err := open(uri)
-	s.mu.Lock()
-	delete(s.starting, id)
 	if err != nil {
-		s.noteLaunchFailureLocked(id, "library.launch_failed", err.Error())
+		s.noteLaunchFailure(id, "library.launch_failed", err.Error())
 		return uierr.Wrap("library.launch_failed", fmt.Errorf("не удалось запустить игру через %s: %w", provider, err))
 	}
 	slog.Info("external game launch requested", "id", id, "title", title, "provider", provider)

@@ -544,9 +544,9 @@ func (s *Service) findLocked(id string) *Game {
 	return nil
 }
 
-// noteLaunchFailureLocked зовётся под мьютексом сервиса: PlayGame держит его
-// на всё время запуска, а журнал совместимости пишется в своей горутине.
-func (s *Service) noteLaunchFailureLocked(gameID, code, reason string) {
+func (s *Service) noteLaunchFailure(gameID, code, reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.onLaunchFail == nil || s.emulatedLocked(gameID) {
 		return
 	}
