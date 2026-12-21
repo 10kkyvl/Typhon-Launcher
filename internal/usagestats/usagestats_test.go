@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"typhon/internal/clientid"
@@ -347,6 +348,7 @@ func TestFlushHappensAtThresholdWithoutWaitingForTicker(t *testing.T) {
 func TestFlushFailureDoesNotBreakSubsequentFlush(t *testing.T) {
 	var mu sync.Mutex
 	fail := true
+	recovered := make(chan struct{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		shouldFail := fail
@@ -355,14 +357,17 @@ func TestFlushFailureDoesNotBreakSubsequentFlush(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
+		recovered <- struct{}{}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
 
 	svc := newTestServiceCustom(t, srv, nil, nil)
+	svc.flushInterval = time.Millisecond
 
 	svc.Record(Event{Type: TypeGameStarted, Timestamp: time.Now(), Properties: Properties{GameID: "1"}})
 	svc.flush(context.Background())
+	retry := time.After(2 * svc.flushInterval)
 
 	svc.mu.Lock()
 	qlen := len(svc.queue)
@@ -374,6 +379,7 @@ func TestFlushFailureDoesNotBreakSubsequentFlush(t *testing.T) {
 	mu.Lock()
 	fail = false
 	mu.Unlock()
+	<-retry
 
 	svc.Record(Event{Type: TypeGameStarted, Timestamp: time.Now(), Properties: Properties{GameID: "2"}})
 	svc.flush(context.Background())
@@ -381,6 +387,11 @@ func TestFlushFailureDoesNotBreakSubsequentFlush(t *testing.T) {
 	svc.mu.Lock()
 	qlen = len(svc.queue)
 	svc.mu.Unlock()
+	select {
+	case <-recovered:
+	default:
+		t.Fatal("no request after the server recovered")
+	}
 	if qlen != 0 {
 		t.Fatalf("expected queue drained after a successful flush, got %d", qlen)
 	}
@@ -487,4 +498,46 @@ func TestUsagestatsConcurrentRecordAndSetEnabled(t *testing.T) {
 		t.Fatalf("ServiceShutdown: %v", err)
 	}
 	drain(reqs)
+}
+
+type limitedServer struct {
+	calls int
+}
+
+func (s *limitedServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	if err := r.Body.Close(); err != nil {
+		return nil, err
+	}
+	s.calls++
+	return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"180"}}, Body: http.NoBody, Request: r}, nil
+}
+
+func TestUsageHonorsRetryAfterOnThresholdAndShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		server := &limitedServer{}
+		svc := newTestServiceCustom(t, &httptest.Server{URL: "https://example.invalid"}, nil, nil)
+		svc.client.httpClient.Transport = server
+		svc.flushThreshold = 1
+		if err := svc.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		svc.Record(Event{Type: TypeGameStarted, Timestamp: time.Now(), Properties: Properties{GameID: "1"}})
+		<-time.After(179 * time.Second)
+		synctest.Wait()
+		if server.calls != 1 || len(svc.queue) != 1 {
+			t.Errorf("requests = %d, pending = %d, want 1 and 1", server.calls, len(svc.queue))
+		}
+		svc.SetEnabled(false)
+		svc.SetEnabled(true)
+		if len(svc.queue) != 0 {
+			t.Errorf("pending events survived opt-out")
+		}
+		if err := svc.ServiceShutdown(); err != nil {
+			t.Fatal(err)
+		}
+		if server.calls != 1 || len(svc.queue) != 0 {
+			t.Errorf("shutdown: requests = %d, pending = %d, want 1 and 0", server.calls, len(svc.queue))
+		}
+	})
 }

@@ -56,6 +56,8 @@ type Service struct {
 	healthy      bool
 	healthyKnown bool
 
+	backoff account.PollBackoff
+
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	kick   chan struct{}
@@ -145,7 +147,7 @@ func (s *Service) SessionStarted(game library.Game) {
 	s.seq++
 	s.running[game.ID] = runningGame{gameID: resolved, seq: s.seq}
 	s.mu.Unlock()
-	s.poke()
+	account.WakePoll(s.kick)
 }
 
 //wails:ignore
@@ -153,7 +155,7 @@ func (s *Service) SessionStopped(gameID string) {
 	s.mu.Lock()
 	delete(s.running, gameID)
 	s.mu.Unlock()
-	s.poke()
+	account.WakePoll(s.kick)
 }
 
 //wails:ignore
@@ -165,37 +167,22 @@ func (s *Service) SetPolicy(p Policy) {
 	s.mu.Unlock()
 	// До старта цикл сам отправит первый heartbeat; kick увёл бы за ним лишний дубль.
 	if changed && p.Enabled && started {
-		s.poke()
-	}
-}
-
-func (s *Service) poke() {
-	select {
-	case s.kick <- struct{}{}:
-	default:
+		account.WakePoll(s.kick)
 	}
 }
 
 func (s *Service) loop(ctx context.Context) {
 	defer s.wg.Done()
-	s.send(ctx)
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.send(ctx)
-		case <-s.kick:
-			s.send(ctx)
-		}
-	}
+	loop := account.PollLoop{Interval: s.interval, Kick: s.kick, Immediate: true}
+	loop.Run(ctx, s.send)
 }
 
 func (s *Service) snapshot() (policy Policy, state string, gameID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.backoff.Ready(time.Now()) {
+		return Policy{}, stateIdle, ""
+	}
 	if len(s.running) == 0 {
 		return s.policy, stateIdle, ""
 	}
@@ -229,6 +216,7 @@ func (s *Service) send(ctx context.Context) {
 	err := s.client.heartbeat(ctx, payload)
 
 	s.mu.Lock()
+	s.backoff.Record(time.Now(), s.interval, err)
 	wasHealthy := s.healthy
 	known := s.healthyKnown
 	nowHealthy := err == nil

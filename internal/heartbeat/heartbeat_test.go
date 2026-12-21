@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"typhon/internal/clientid"
@@ -269,6 +270,7 @@ func TestHeartbeatGameIDResolution(t *testing.T) {
 func TestHeartbeatServerErrorDoesNotStopService(t *testing.T) {
 	srv, reqs := newCapturingServer(t, http.StatusInternalServerError)
 	svc := newTestService(t, srv, nil)
+	svc.interval = 50 * time.Millisecond
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -393,4 +395,45 @@ func TestHeartbeatConcurrentSessionUpdates(t *testing.T) {
 		t.Fatalf("ServiceShutdown: %v", err)
 	}
 	drain(reqs)
+}
+
+type limitedServer struct {
+	calls int
+}
+
+func (s *limitedServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	if err := r.Body.Close(); err != nil {
+		return nil, err
+	}
+	s.calls++
+	return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"180"}}, Body: http.NoBody, Request: r}, nil
+}
+
+func TestHeartbeatHonorsRetryAfterAcrossSessionChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		server := &limitedServer{}
+		svc := newTestService(t, &httptest.Server{URL: "https://example.invalid"}, nil)
+		svc.client.httpClient.Transport = server
+		if err := svc.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := svc.ServiceShutdown(); err != nil {
+				t.Error(err)
+			}
+		}()
+		synctest.Wait()
+		svc.SessionStarted(library.Game{ID: "g1", CanonicalGameID: "42"})
+		<-time.After(179 * time.Second)
+		synctest.Wait()
+		if server.calls != 1 {
+			t.Errorf("heartbeats before retry deadline = %d, want 1", server.calls)
+		}
+		<-time.After(time.Second)
+		svc.SessionStopped("g1")
+		synctest.Wait()
+		if server.calls != 2 {
+			t.Errorf("heartbeats after retry deadline = %d, want 2", server.calls)
+		}
+	})
 }

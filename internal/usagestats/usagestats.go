@@ -42,6 +42,8 @@ type Service struct {
 	droppedTotal int64
 	sessionStart time.Time
 
+	backoff account.PollBackoff
+
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	kick   chan struct{}
@@ -125,6 +127,11 @@ func (s *Service) ServiceShutdown() error {
 	fctx, fcancel := context.WithTimeout(context.Background(), s.flushTimeout) //nolint:forbidigo // инвариант 20: сервисный ctx уже отменён, финальный флаш — best-effort хвост завершения
 	defer fcancel()
 	s.flush(fctx)
+	// A server delay can leave events queued even after the final flush.
+	s.mu.Lock()
+	s.queue = nil
+	s.consentEpoch++
+	s.mu.Unlock()
 	return nil
 }
 
@@ -177,36 +184,19 @@ func (s *Service) enqueue(ev Event, epoch uint64) {
 	s.mu.Unlock()
 
 	if shouldKick {
-		s.poke()
-	}
-}
-
-func (s *Service) poke() {
-	select {
-	case s.kick <- struct{}{}:
-	default:
+		account.WakePoll(s.kick)
 	}
 }
 
 func (s *Service) loop(ctx context.Context) {
 	defer s.wg.Done()
-	ticker := time.NewTicker(s.flushInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.flush(ctx)
-		case <-s.kick:
-			s.flush(ctx)
-		}
-	}
+	loop := account.PollLoop{Interval: s.flushInterval, Kick: s.kick}
+	loop.Run(ctx, s.flush)
 }
 
 func (s *Service) flush(ctx context.Context) {
 	s.mu.Lock()
-	if s.disabled || len(s.queue) == 0 {
+	if s.disabled || len(s.queue) == 0 || !s.backoff.Ready(time.Now()) {
 		s.mu.Unlock()
 		return
 	}
@@ -222,7 +212,11 @@ func (s *Service) flush(ctx context.Context) {
 		Arch:           runtime.GOARCH,
 		Events:         toEventPayloads(batch),
 	}
-	if err := s.client.send(ctx, payload); err != nil {
+	err := s.client.send(ctx, payload)
+	s.mu.Lock()
+	s.backoff.Record(time.Now(), s.flushInterval, err)
+	s.mu.Unlock()
+	if err != nil {
 		// Батч не возвращается в очередь: иначе при недоступном бэкенде
 		// очередь росла бы вечно и пережила бы последующий opt-out.
 		slog.Debug("usage stats flush failed", "count", len(batch), "error", err)
