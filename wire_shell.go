@@ -205,7 +205,7 @@ func (d *launcherDeps) wireShell(ctx context.Context) {
 		Height:           windowhandoff.StartHeight,
 		MinWidth:         windowhandoff.FloorWidth,
 		MinHeight:        windowhandoff.FloorHeight,
-		Frameless:        true,
+		Frameless:        !app.NativeWindowControls(),
 		BackgroundColour: windowBackground,
 		// Started from a game shortcut the launcher stays out of the way, but
 		// only when the tray icon is there to bring it back: hiding a window
@@ -214,9 +214,8 @@ func (d *launcherDeps) wireShell(ctx context.Context) {
 		// the old window's place (HandoffRendered).
 		Hidden: d.handoffMode || (d.playRequested && current.MinimizeToTray),
 		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 55,
-			Backdrop:                application.MacBackdropTranslucent,
-			TitleBar:                application.MacTitleBarHiddenInset,
+			Backdrop: application.MacBackdropTranslucent,
+			TitleBar: application.MacTitleBarHidden,
 			// Escape closes menus and dialogs in the page; AppKit would also take it
 			// as "leave fullscreen" whenever the page had nothing to close.
 			DisableEscapeExitsFullscreen: true,

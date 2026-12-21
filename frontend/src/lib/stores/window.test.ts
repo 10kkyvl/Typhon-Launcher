@@ -88,13 +88,20 @@ describe('window platform', () => {
     error.mockRestore();
   });
 
-  it('draws the buttons on every platform while macOS keeps the default', async () => {
+  it('draws the buttons unless the window reports native controls', async () => {
     for (const platform of ['windows', 'linux', 'darwin', 'browser']) {
       info = Promise.resolve(appInfoFor(platform));
       const { store } = await load();
       await store.initPlatform();
       expect(get(store.windowControls), platform).toBe('buttons');
     }
+  });
+
+  it.each(['darwin', 'windows', 'linux', 'browser'])('honours the native controls flag only on macOS (%s)', async (platform) => {
+    info = Promise.resolve({ ...appInfoFor(platform), nativeWindowControls: true });
+    const { store } = await load();
+    await store.initPlatform();
+    expect(get(store.windowControls)).toBe(platform === 'darwin' ? 'native' : 'buttons');
   });
 
   it('leaves room for the native controls only on macOS when they are switched on', async () => {

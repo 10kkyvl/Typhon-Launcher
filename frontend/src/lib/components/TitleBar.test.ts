@@ -1,10 +1,10 @@
-import { readable } from 'svelte/store';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppInfo } from '../services/system';
 
 const handlers = new Map<string, () => void>();
 let platform = 'windows';
 let maximised = false;
+let nativeWindowControls = false;
 
 vi.mock('@wailsio/runtime', () => ({
   Events: {
@@ -21,7 +21,7 @@ vi.mock('@wailsio/runtime', () => ({
   Window: { IsMaximised: vi.fn(async () => maximised) },
 }));
 vi.mock('../services/backend', () => ({ inWails: true }));
-vi.mock('../services/system', () => ({ appInfo: vi.fn(async () => ({ platform }) as AppInfo) }));
+vi.mock('../services/system', () => ({ appInfo: vi.fn(async () => ({ platform, nativeWindowControls }) as AppInfo) }));
 vi.mock('../stores/toasts', () => ({ toast: vi.fn() }));
 
 async function bar() {
@@ -61,6 +61,7 @@ beforeAll(async () => {
 beforeEach(() => {
   platform = 'windows';
   maximised = false;
+  nativeWindowControls = false;
 });
 
 describe('TitleBar', () => {
@@ -109,7 +110,7 @@ describe('TitleBar', () => {
     expect(html()).toContain('lucide-square');
   });
 
-  it('on macOS names the middle button by the way out while the window fills the screen', async () => {
+  it('on a frameless Mac names the middle button by the way out while the window fills the screen', async () => {
     platform = 'darwin';
     const { html, msg } = await bar();
     const windowed = buttons(html())[1];
@@ -126,24 +127,16 @@ describe('TitleBar', () => {
     expect(buttons(html())[1]).toContain(`aria-label="${msg('ui.fullscreenEnter')}"`);
   });
 
-  it('leaves room for the native traffic lights and draws no buttons in the native variant', async () => {
-    vi.resetModules();
-    vi.doMock('../stores/window', async (importOriginal) => ({
-      ...(await importOriginal<object>()),
-      windowControls: readable('native'),
-    }));
-    try {
-      const { default: TitleBar } = await import('./TitleBar.svelte');
-      const { render } = await import('svelte/server');
-      const body = render(TitleBar).body;
-      expect(band(body)).toContain('--wails-draggable: drag');
-      expect(body).not.toContain('<button');
-      expect(body).not.toContain('data-part="window-controls"');
-      const spacer = /<div[^>]*class="traffic-lights\b[^"]*"[^>]*>/.exec(body)?.[0];
-      expect(spacer, 'traffic lights spacer').toBeDefined();
-      expect(spacer).not.toContain('no-drag');
-    } finally {
-      vi.doUnmock('../stores/window');
-    }
+  it('leaves the caption to macOS when the native window supplies traffic lights', async () => {
+    platform = 'darwin';
+    nativeWindowControls = true;
+    const { html } = await bar();
+    const body = html();
+    expect(band(body)).toContain('--wails-draggable: drag');
+    expect(body).not.toContain('<button');
+    expect(body).not.toContain('data-part="window-controls"');
+    const spacer = /<div[^>]*class="traffic-lights\b[^"]*"[^>]*>/.exec(body)?.[0];
+    expect(spacer, 'traffic lights spacer').toBeDefined();
+    expect(spacer).not.toContain('no-drag');
   });
 });

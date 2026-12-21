@@ -16,6 +16,7 @@ export function initNativeLanguage() {
 export interface AppInfo {
   version: string;
   platform: string;
+  nativeWindowControls?: boolean;
   arch: string;
   devMock: boolean;
   portable: boolean;

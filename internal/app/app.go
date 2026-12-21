@@ -18,14 +18,20 @@ import (
 
 var Version = "1.4.1"
 
+// NativeWindowControls keeps the main window frame and the page caption in sync.
+func NativeWindowControls() bool {
+	return runtime.GOOS == "darwin" && application.System.IsDesktop()
+}
+
 type AppInfo struct {
-	Version  string `json:"version"`
-	Platform string `json:"platform"`
-	Arch     string `json:"arch"`
-	DevMock  bool   `json:"devMock"`
-	Portable bool   `json:"portable"`
-	DataDir  string `json:"dataDir"`
-	Channel  string `json:"channel"`
+	Version              string `json:"version"`
+	Platform             string `json:"platform"`
+	Arch                 string `json:"arch"`
+	DevMock              bool   `json:"devMock"`
+	Portable             bool   `json:"portable"`
+	DataDir              string `json:"dataDir"`
+	Channel              string `json:"channel"`
+	NativeWindowControls bool   `json:"nativeWindowControls"`
 }
 
 type Service struct {
@@ -55,11 +61,12 @@ func (s *Service) UILanguage() string {
 
 func CurrentInfo() AppInfo {
 	info := AppInfo{
-		Version:  Version,
-		Platform: runtime.GOOS,
-		Arch:     runtime.GOARCH,
-		DevMock:  devmock.Enabled,
-		Channel:  version.Channel(version.Parse(Version)),
+		Version:              Version,
+		Platform:             runtime.GOOS,
+		NativeWindowControls: NativeWindowControls(),
+		Arch:                 runtime.GOARCH,
+		DevMock:              devmock.Enabled,
+		Channel:              version.Channel(version.Parse(Version)),
 	}
 	// A marker error stops the launcher before any service exists (main.go), so
 	// by the time the UI asks, the portable state is settled.

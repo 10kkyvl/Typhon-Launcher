@@ -2,35 +2,30 @@ import { Events } from '@wailsio/runtime';
 import { derived, get, writable, type Readable } from 'svelte/store';
 import { msg } from '../i18n';
 import { inWails } from '../services/backend';
-import { appInfo } from '../services/system';
+import { appInfo, type AppInfo } from '../services/system';
 import { isWindowFullscreen, isWindowMaximised, windowAction, type WindowAction } from '../services/window';
 import { composing } from '../utils/shortcut';
 import { toast } from './toasts';
 
-/**
- * Whether macOS draws its own traffic lights in the title bar instead of the DOM buttons. The window
- * is frameless on every OS, so the native buttons exist only once `main.go` asks for them; until then
- * macOS gets the DOM buttons like every other platform.
- */
-export const MAC_NATIVE_WINDOW_CONTROLS = false;
-
 export type WindowControls = 'buttons' | 'native';
 
-export function windowControlsFor(platform: string, macNative: boolean = MAC_NATIVE_WINDOW_CONTROLS): WindowControls {
+export function windowControlsFor(platform: string, macNative = false): WindowControls {
   return platform === 'darwin' && macNative ? 'native' : 'buttons';
 }
 
-const platformStore = writable('unknown');
+const windowInfo = writable<Pick<AppInfo, 'platform' | 'nativeWindowControls'>>({ platform: 'unknown' });
 
 /** Go's `runtime.GOOS`, `'browser'` outside Wails, `'unknown'` until `initPlatform` or after it failed. */
-export const platform: Readable<string> = { subscribe: platformStore.subscribe };
+export const platform: Readable<string> = derived(windowInfo, (info) => info.platform);
 
-export const windowControls: Readable<WindowControls> = derived(platform, ($platform) => windowControlsFor($platform));
+export const windowControls: Readable<WindowControls> = derived(windowInfo, (info) =>
+  windowControlsFor(info.platform, info.nativeWindowControls),
+);
 
 export async function initPlatform(signal?: AbortSignal): Promise<void> {
   try {
     const info = await appInfo();
-    if (!signal?.aborted) platformStore.set(info.platform);
+    if (!signal?.aborted) windowInfo.set(info);
   } catch (err) {
     if (!signal?.aborted) console.error('read platform', err);
   }

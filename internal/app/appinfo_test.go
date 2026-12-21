@@ -2,7 +2,10 @@ package app
 
 import (
 	"encoding/json"
+	"runtime"
 	"testing"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 func TestCurrentInfoReportsOrdinaryModeWithoutMarker(t *testing.T) {
@@ -23,6 +26,20 @@ func TestAppInfoWireNamesForPortableMode(t *testing.T) {
 	}
 	if fields["portable"] != true || fields["dataDir"] != `D:\Typhon\data` {
 		t.Fatalf("AppInfo JSON = %s, want portable and dataDir", raw)
+	}
+}
+
+func TestAppInfoSignalsOnlyNativeMacButtons(t *testing.T) {
+	raw, err := json.Marshal(CurrentInfo())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fields["nativeWindowControls"], runtime.GOOS == "darwin" && !application.System.IsServer(); got != want {
+		t.Fatalf("nativeWindowControls = %v on %s, want %v", got, runtime.GOOS, want)
 	}
 }
 
