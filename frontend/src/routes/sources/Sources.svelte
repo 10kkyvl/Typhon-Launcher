@@ -38,6 +38,7 @@
   let addOpen = $state(false);
   let noticeOpen = $state(false);
   let detailsOpen = $state(false);
+  let detailsPlace = $state.raw<RowPlace | null>(null);
   let pending = $state<{ prompt: ConfirmPrompt; run: () => Promise<void>; place: RowPlace | null } | null>(null);
   let detailsId = $state<string | null>(null);
   let detailsReleaseId = $state<string | null>(null);
@@ -67,6 +68,7 @@
     const params = $route.params;
     untrack(() => {
       if (!params.sourceId) return;
+      detailsPlace = null;
       detailsId = params.sourceId;
       detailsReleaseId = params.releaseId ?? null;
       detailsOpen = true;
@@ -110,6 +112,7 @@
   });
 
   function openDetails(id: string) {
+    detailsPlace = placeOf(document.activeElement);
     detailsId = id;
     detailsReleaseId = null;
     detailsOpen = true;
@@ -219,7 +222,7 @@
 
   <SourcesNoticeModal bind:open={noticeOpen} onaccepted={() => (addOpen = true)} />
 
-  <SourceDetailsModal bind:open={detailsOpen} sourceId={detailsId} focusReleaseId={detailsReleaseId} />
+  <SourceDetailsModal bind:open={detailsOpen} sourceId={detailsId} focusReleaseId={detailsReleaseId} returnFocus={() => returnTo(detailsPlace)} />
 
   {#if pending}
     {@const place = pending.place}

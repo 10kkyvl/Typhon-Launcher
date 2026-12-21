@@ -43,6 +43,11 @@
   } = $props();
 
   // Parsing and matching count their entries; with no total yet they are named without a count.
+  function showDetails(event: MouseEvent) {
+    if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true });
+    onopen(source.id);
+  }
+
   function stageLabel(p: SourceProgress): string {
     const counts = { done: formatCount(p.done), total: formatCount(p.total) };
     const counted = !isIndeterminate(p);
@@ -116,7 +121,7 @@
 </script>
 
 {#snippet open()}
-  <TextLink tone="plain" data-row-control="open" onclick={() => onopen(source.id)}>{source.name}</TextLink>
+  <TextLink tone="plain" data-row-control="open" onclick={showDetails}>{source.name}</TextLink>
 {/snippet}
 
 <li class="row" class:off={!source.enabled} data-source-row={source.id}>
@@ -147,7 +152,7 @@
         <TextLink
           data-row-control="counts"
           aria-label={source.review > 0 ? msg('transfers.sourcesMatchReviewName', { matched, review }) : msg('transfers.sourcesMatchName', { matched })}
-          onclick={() => onopen(source.id)}
+          onclick={showDetails}
         >
           <!-- Inline, with a no-break space between: the link's underline draws on inline boxes only. -->
           <span class="count">{msg('transfers.sourcesMatchName', { matched })}</span>{#if source.review > 0}&nbsp;<span class="count review">{msg('transfers.sourcesReviewCount', { review })}</span>{/if}
@@ -174,7 +179,7 @@
         {/if}
       {/if}
       {#if source.lastError}
-        <IconButton size="sm" data-row-control="mark" label={msg('common.error')} hint={truncateMiddle(sourceErrorText(source.lastError), 90)} onclick={() => onopen(source.id)}>
+        <IconButton size="sm" data-row-control="mark" label={msg('common.error')} hint={truncateMiddle(sourceErrorText(source.lastError), 90)} onclick={showDetails}>
           <span class="mark danger"><CircleAlert size="1.5rem" strokeWidth={1.8} /></span>
         </IconButton>
       {:else if source.health !== 'healthy'}
@@ -184,7 +189,7 @@
           data-row-control="mark"
           label={health.label}
           hint={warnings ? msg('transfers.sourcesHealthHint', { label: health.label, warnings }) : undefined}
-          onclick={() => onopen(source.id)}
+          onclick={showDetails}
         >
           <span class="mark {health.kind}"><health.icon size="1.5rem" strokeWidth={1.8} /></span>
         </IconButton>

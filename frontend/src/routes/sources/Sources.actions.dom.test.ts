@@ -184,6 +184,37 @@ describe('Sources: removing a source', () => {
 // Go removes a source that is refreshing; the refresh's caller then hears "source not found" right
 // after the player's own removal. Both ways to remove hold it alike while the source refreshes.
 describe('Sources: one removal rule for the row menu and the details dialog', () => {
+  it.each(['row', 'menu', 'last', 'unfocused click'])('returns from both layers when details removes a source (%s)', async (via) => {
+    sources.set(via === 'last' ? [MAIN] : [MAIN, MIRROR]);
+    show();
+    const keys = user();
+    const name = screen.getByRole('button', { name: 'Main feed' });
+    if (via === 'menu') await pick(keys, 'Main feed', msg('transfers.sourcesDetailsAction'));
+    else if (via === 'unfocused click') await fireEvent.click(name);
+    else await keys.click(name);
+    const details = await screen.findByRole('dialog', { name: 'Main feed' });
+    await keys.click(within(details).getByRole('button', { name: msg('common.delete') }));
+    await keys.click(within(removeDialog()).getByRole('button', { name: msg('transfers.sourcesRemoveAction') }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(removeSource).toHaveBeenCalledTimes(1);
+    const target = via === 'last' ? screen.getByRole('button', { name: msg('transfers.sourcesAddAction') })
+      : via === 'menu' ? menuButton('Mirror') : screen.getByRole('button', { name: 'Mirror' });
+    expect(document.activeElement === target).toBe(true);
+  });
+
+  it('returns to the source when a WebKit click opened details without focusing its row', async () => {
+    sources.set([MAIN]);
+    show();
+    const name = screen.getByRole('button', { name: 'Main feed' });
+    await fireEvent.click(name);
+    const details = await screen.findByRole('dialog', { name: 'Main feed' });
+    expect(details.contains(document.activeElement)).toBe(true);
+    await user().keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement === name).toBe(true);
+  });
+
   type Keys = ReturnType<typeof user>;
   type Remove = { held: boolean; says: string; press: () => Promise<void> };
   const reasons = (element: Element) =>

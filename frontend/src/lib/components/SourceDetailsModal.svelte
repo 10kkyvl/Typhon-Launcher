@@ -20,7 +20,14 @@
     open = $bindable(false),
     sourceId,
     focusReleaseId = null,
-  }: { open?: boolean; sourceId: string | null; focusReleaseId?: string | null } = $props();
+    returnFocus,
+  }: {
+    open?: boolean;
+    sourceId: string | null;
+    focusReleaseId?: string | null;
+    /** Removing the source can close both dialogs after their openers have disappeared. */
+    returnFocus?: () => HTMLElement | null | undefined;
+  } = $props();
 
   const source = $derived(sourceId ? $sources.find((s) => s.id === sourceId) : undefined);
 
@@ -150,7 +157,7 @@
   const removeHeld = $derived(heldReason || removeHeldReason(source));
 </script>
 
-<Modal bind:open title={source?.name ?? msg('modals.sourceDetailsTitle')} width="92rem">
+<Modal bind:open {returnFocus} title={source?.name ?? msg('modals.sourceDetailsTitle')} width="92rem">
   <!-- The releases live while the dialog is open, shown once the source is listed. -->
   <div class="sections">
     {#if source}
@@ -199,7 +206,7 @@
 
 <ReleaseMatchModal bind:open={matchOpen} release={matchRelease} onchanged={reloadAll} />
 {#if pending}
-  <ConfirmModal prompt={pending.prompt} onconfirm={pending.run} onclose={() => (pending = null)} errorText={(err) => sourceErrorText(err)} />
+  <ConfirmModal {returnFocus} prompt={pending.prompt} onconfirm={pending.run} onclose={() => (pending = null)} errorText={(err) => sourceErrorText(err)} />
 {/if}
 
 <style>
