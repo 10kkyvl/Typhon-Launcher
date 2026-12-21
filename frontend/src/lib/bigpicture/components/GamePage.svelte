@@ -18,26 +18,22 @@
   import { libraryGames, runningGames } from '../../stores/library';
   import { settings } from '../../stores/settings';
   import { addCatalogGame, launchesInFlight, setFavorite, setStatus, stopGame } from '../../services/library';
-  import { cancelDownload, pauseDownload, resumeDownload, type Download as DownloadItem, type DownloadOrigin, type TorrentInfo } from '../../services/downloads';
+  import { cancelDownload, pauseDownload, resumeDownload, type Download as DownloadItem } from '../../services/downloads';
   import { openStoreLink, type StoreId } from '../../services/metadata';
-  import { appInfo, elevationSupported, type AppInfo } from '../../services/system';
-  import { offerElevateAhead } from '../../services/install';
-  import { selectFolder } from '../../services/settings';
   import { platformBadge } from '../../library/emulation';
   import { canPlay } from '../../library/launch';
-  import { GameDownloadFlow } from '../gameDownload';
   import type { BigPictureCommand } from '../input';
   import { focusControl } from '../navigation';
   import type { RequestText } from '../contracts';
   import { bytesSize, progressPercent, relativeDate } from '../../utils/format';
   import { installErrorText } from '../../install/installErrors';
   import { installTotalUnknown } from '../../install/progress';
-  import { sourceErrorText } from '../../sources/sourceErrors';
   import { metadataErrorText } from '../../metadata/metadataErrors';
   import { actionErrorText, lateErrorText, lateGameErrorText } from '../../library/errors';
   import { toast } from '../../stores/toasts';
   import { bigpictureCatalog } from '../../i18n/catalog/en/bigpictureCatalog';
   import { createGameDetails } from './gameDetails.svelte';
+  import { createGameDownloadPrompt } from './gameDownloadPrompt.svelte';
 
   let { id, onback, ondownloads, onlaunch, requestText }: {
     id: string;
@@ -50,9 +46,6 @@
   type CatalogMessage = keyof typeof bigpictureCatalog;
   const bp = (key: CatalogMessage, params?: Params) => $t(key as MessageKey, params);
   type Dialog = 'download' | 'status' | 'stop' | 'cancel-download' | 'screenshot' | 'description' | null;
-  type DownloadStep = 'preparing' | 'fetching' | 'files' | 'prepare-error' | 'fetch-error';
-
-  const downloadFlow = new GameDownloadFlow();
 
   let activeTab = $state<'overview' | 'releases'>('overview');
   let pageError = $state('');
@@ -61,21 +54,7 @@
   let dialogRoot: HTMLElement | undefined = $state();
   let dialogReturnFocus = '';
   let cancelDownloadId = '';
-  let pendingReleaseId = $state('');
-  let consoleDownload = $state<DownloadOrigin>({});
-  let downloadStep = $state<DownloadStep>('preparing');
   let dialogError = $state('');
-  let torrent = $state<TorrentInfo | null>(null);
-  let selectedFiles = $state<boolean[]>([]);
-  let customDestination = $state<string>();
-  const destination = $derived(customDestination ?? $settings?.downloadsPath ?? '');
-  let autoInstall = $state(false);
-  let elevateAhead = $state(false);
-  let platform = $state<AppInfo | null>(null);
-  let elevationCheckFailed = $state(false);
-  let startingDownload = $state(false);
-  // The files came back after a Start Go answered with nothing waiting: Start has to be pressed again.
-  let restartNeeded = $state(false);
   let changingFavorite = $state(false);
   let changingStatus = $state(false);
   let launching = $state(false);
@@ -138,16 +117,16 @@
   const transferRunning = $derived(
     Boolean((currentDownload && downloadActive(currentDownload.status)) || (currentInstall && installActive(currentInstall.status))),
   );
-  const selectedPaths = $derived((torrent?.files ?? []).filter((_, index) => selectedFiles[index]).map((file) => file.path));
-  const selectedCount = $derived(selectedFiles.filter(Boolean).length);
-  const selectedBytes = $derived((torrent?.files ?? []).reduce((total, file, index) => total + (selectedFiles[index] ? file.size : 0), 0));
-  const canElevate = $derived(offerElevateAhead({ elevationSupported: Boolean(platform && elevationSupported(platform)), autoInstall, paths: selectedPaths }));
-  const canStartDownload = $derived(selectedCount > 0 && Boolean(destination.trim()) && Boolean($settings?.libraryPath) && !startingDownload);
 
-  onDestroy(() => {
-    alive = false;
-    void downloadFlow.cancel();
+  const prompt = createGameDownloadPrompt({
+    get root() { return dialogRoot; },
+    get open() { return dialog === 'download'; },
+    show() { showDialog('download'); },
+    close: closeDialog,
+    requestText: (input) => requestText(input),
   });
+
+  onDestroy(() => { alive = false; });
 
   function focusKey(key: string) {
     const nodes = [...document.querySelectorAll<HTMLButtonElement>('[data-bp-focus]')];
@@ -194,18 +173,11 @@
   }
 
   async function closeDialog() {
-    if (startingDownload) return;
+    if (prompt.startingDownload) return;
     dialogLifetime.advance();
     const closing = dialog;
     dialog = null;
-    if (closing === 'download') {
-      void downloadFlow.cancel();
-      pendingReleaseId = '';
-      torrent = null;
-      selectedFiles = [];
-      restartNeeded = false;
-      dialogError = '';
-    }
+    if (closing === 'download') prompt.reset();
     await tick();
     if (dialogReturnFocus) focusKey(dialogReturnFocus);
     dialogReturnFocus = '';
@@ -334,133 +306,9 @@
       ondownloads();
       return;
     }
-    pendingReleaseId = releaseId;
-    dialogError = '';
     const picked = details.releaseGroups.find((group) => group.release.id === releaseId);
-    consoleDownload = picked ? consoleOrigin(picked.release, title, firstWebUrl(catalogGame?.coverUrl, metadata?.cover, localGame?.cover), canonicalId) : {};
-    downloadStep = 'preparing';
-    torrent = null;
-    selectedFiles = [];
-    restartNeeded = false;
-    const currentSettings = $settings;
-    customDestination = undefined;
-    autoInstall = currentSettings?.autoInstall ?? false;
-    elevateAhead = currentSettings?.elevateAhead ?? false;
-    platform = null;
-    elevationCheckFailed = false;
-    showDialog('download');
-    void loadPlatform();
-    const result = await downloadFlow.prepare(releaseId, (phase) => { downloadStep = phase; });
-    applyDownloadResult(result);
-  }
-
-  async function retryPrepare() {
-    const result = await downloadFlow.retry((phase) => { downloadStep = phase; });
-    applyDownloadResult(result);
-  }
-
-  async function loadPlatform() {
-    try {
-      platform = await appInfo();
-    } catch {
-      platform = null;
-      elevationCheckFailed = true;
-    }
-  }
-
-  function applyDownloadResult(result: Awaited<ReturnType<GameDownloadFlow['prepare']>>) {
-    if (result.kind === 'stale' || dialog !== 'download') return;
-    if (result.kind === 'error') {
-      downloadStep = result.phase;
-      restartNeeded = false;
-      dialogError = result.phase === 'prepare-error'
-        ? sourceErrorText(result.error, bp('bp.game.prepareFailed'))
-        : installErrorText(result.error, bp('bp.game.downloadFetchFailed'));
-      return;
-    }
-    torrent = result.torrent;
-    selectedFiles = result.kept ?? result.torrent.files.map(() => true);
-    restartNeeded = result.kept !== undefined;
-    downloadStep = 'files';
-    dialogError = '';
-  }
-
-  // A fetch after Start replaces the step whose control held focus. Focus waits on the dialog's first
-  // control while it runs (`parked`), then goes to `key` or the step's default, unless the player has
-  // moved it meanwhile.
-  let parkedFocus: Element | null = null;
-
-  async function keepDialogFocus(key = '') {
-    await tick();
-    if (dialog !== 'download' || !dialogRoot) return;
-    const active = document.activeElement;
-    const lost = !active || active === document.body || active === dialogRoot || !active.isConnected;
-    if (!lost && active !== parkedFocus) return;
-    const wanted = key ? dialogRoot.querySelector<HTMLButtonElement>(`[data-bp-focus="${key}"]:not(:disabled)`) : null;
-    focusControl(wanted ?? dialogRoot.querySelector<HTMLButtonElement>('[data-bp-default]') ?? dialogRoot.querySelector<HTMLButtonElement>('[data-bp-focus]:not(:disabled)') ?? undefined);
-    parkedFocus = key ? null : document.activeElement;
-  }
-
-  async function retryMetadata() {
-    const result = await downloadFlow.retry((phase) => { downloadStep = phase; });
-    applyDownloadResult(result);
-  }
-
-  async function changeDestination() {
-    const value = await requestText({
-      title: bp('bp.game.downloadDestinationTitle'),
-      initialValue: destination,
-      maxLength: 2048,
-    });
-    if (value === null) return;
-    customDestination = value.trim();
-  }
-
-  async function browseDestination() {
-    try {
-      const path = await selectFolder(bp('bp.game.downloadDestinationTitle'));
-      if (path) customDestination = path;
-    } catch {
-      dialogError = bp('bp.game.errorFallback');
-    }
-  }
-
-  function toggleAllFiles() {
-    if (!torrent) return;
-    const select = selectedCount !== torrent.files.length;
-    selectedFiles = torrent.files.map(() => select);
-  }
-
-  async function startDownload() {
-    if (!torrent || !canStartDownload) return;
-    const indices = selectedFiles.map((selected, index) => selected ? index : -1).filter((index) => index >= 0);
-    startingDownload = true;
-    restartNeeded = false;
-    dialogError = '';
-    try {
-      // With nothing waiting in Go the flow fetches the release once more; the dialog can be closed then.
-      const result = await downloadFlow.start(
-        destination.trim(),
-        indices,
-        consoleDownload.platform ? { ...consoleDownload } : { autoInstall, elevateAhead: autoInstall && canElevate && elevateAhead },
-        (phase) => {
-          startingDownload = false;
-          downloadStep = phase;
-          void keepDialogFocus();
-        },
-      );
-      startingDownload = false;
-      if (result.kind === 'started') {
-        await closeDialog();
-        return;
-      }
-      applyDownloadResult(result);
-      await keepDialogFocus('game:dialog:start');
-    } catch (error) {
-      dialogError = installErrorText(error, bp('bp.game.downloadStartFailed'));
-    } finally {
-      startingDownload = false;
-    }
+    const origin = picked ? consoleOrigin(picked.release, title, firstWebUrl(catalogGame?.coverUrl, metadata?.cover, localGame?.cover), canonicalId) : {};
+    await prompt.begin(releaseId, origin);
   }
 
   async function requestCancelDownload() {
@@ -710,13 +558,13 @@
                 {@const release = group.release}
                 {@const removed = release.availability === 'removed'}
                 {#if index === consoleStart}<h3 class="release-group">{bp('bp.game.consoleHeading')}</h3>{/if}
-                <button class="release-card" class:unavailable={removed} disabled={removed || Boolean(pendingReleaseId === release.id)} data-bp-focus={`game:release:${encodeURIComponent(release.id)}`} onclick={() => void beginDownload(release.id)}>
+                <button class="release-card" class:unavailable={removed} disabled={removed || Boolean(prompt.pendingReleaseId === release.id)} data-bp-focus={`game:release:${encodeURIComponent(release.id)}`} onclick={() => void beginDownload(release.id)}>
                   <span class="release-heading"><strong>{release.version || release.rawTitle}</strong>{#if release.platform}<span class="console-chip">{platformBadge(release.platform)}</span>{/if}{#if release.new}<span class="new-badge">{$t('release.new')}</span>{/if}</span>
                   <span class="release-name">{release.rawTitle}</span>
                   {#if release.edition}<span class="release-edition">{release.edition}</span>{/if}
                   <span class="release-info"><span>{formattedSize(release.size)}</span>{#if release.languages?.length}<span>{languageLabel(release.languages)}</span>{/if}<span>{relativeDate(release.uploadedAt)}</span></span>
                   <span class="release-source">{group.sourceName}{#if release.repacker} · {release.repacker}{/if}{#if group.duplicates?.length}<span> · +{group.duplicates.length}</span>{/if}</span>
-                  {#if removed}<span class="release-unavailable">{bp('bp.game.releaseRemoved')}</span>{:else}<span class="release-cta">{pendingReleaseId === release.id ? bp('bp.game.prepareRelease') : transferRunning ? bp('bp.game.installContinue') : bp('bp.game.releaseDownload')}<ChevronRight size="1.98rem" /></span>{/if}
+                  {#if removed}<span class="release-unavailable">{bp('bp.game.releaseRemoved')}</span>{:else}<span class="release-cta">{prompt.pendingReleaseId === release.id ? bp('bp.game.prepareRelease') : transferRunning ? bp('bp.game.installContinue') : bp('bp.game.releaseDownload')}<ChevronRight size="1.98rem" /></span>{/if}
                 </button>
               {/each}
             </div>
@@ -731,45 +579,45 @@
       <div class="bp-dialog" class:screenshot-dialog={dialog === 'screenshot'} class:description-dialog={dialog === 'description'} role="dialog" aria-modal="true" aria-labelledby="bp-game-dialog-title" tabindex="-1" bind:this={dialogRoot} data-bp-scope>
         {#if dialog === 'download'}
           <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.downloads')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.downloadTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.downloadClose')} data-bp-focus="game:dialog:download-close" onclick={() => void closeDialog()}><X size="2.2rem" /></button></header>
-          {#if downloadStep === 'preparing'}
+          {#if prompt.downloadStep === 'preparing'}
             <div class="loading-state compact" role="status"><span class="spinner"></span><span>{bp('bp.game.prepareRelease')}</span></div>
-          {:else if downloadStep === 'prepare-error'}
-            <div class="dialog-error" role="alert">{dialogError}</div>
-            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:retry-prepare" data-bp-default onclick={() => void retryPrepare()}><RotateCw size="1.98rem" />{bp('bp.game.releaseRetry')}</button><button class="large-button secondary" data-bp-focus="game:dialog:close" onclick={() => void closeDialog()}>{bp('bp.game.cancel')}</button></div>
-          {:else if downloadStep === 'fetching'}
+          {:else if prompt.downloadStep === 'prepare-error'}
+            <div class="dialog-error" role="alert">{prompt.dialogError}</div>
+            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:retry-prepare" data-bp-default onclick={() => void prompt.retry()}><RotateCw size="1.98rem" />{bp('bp.game.releaseRetry')}</button><button class="large-button secondary" data-bp-focus="game:dialog:close" onclick={() => void closeDialog()}>{bp('bp.game.cancel')}</button></div>
+          {:else if prompt.downloadStep === 'fetching'}
             <div class="loading-state compact" role="status"><span class="spinner"></span><span>{bp('bp.game.downloadFetching')}</span></div>
-          {:else if downloadStep === 'fetch-error'}
-            <div class="dialog-error" role="alert">{dialogError}</div>
-            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:retry-metadata" data-bp-default onclick={() => void retryMetadata()}><RotateCw size="1.98rem" />{bp('bp.game.releaseRetry')}</button><button class="large-button secondary" data-bp-focus="game:dialog:close" onclick={() => void closeDialog()}>{bp('bp.game.cancel')}</button></div>
-          {:else if torrent}
-            <div class="torrent-summary"><strong>{torrent.name}</strong><span>{formattedSize(torrent.totalBytes)}</span></div>
-            {#if restartNeeded}<p class="muted" role="status">{$t('modals.addDownloadRestartNeeded')}</p>{/if}
+          {:else if prompt.downloadStep === 'fetch-error'}
+            <div class="dialog-error" role="alert">{prompt.dialogError}</div>
+            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:retry-metadata" data-bp-default onclick={() => void prompt.retry()}><RotateCw size="1.98rem" />{bp('bp.game.releaseRetry')}</button><button class="large-button secondary" data-bp-focus="game:dialog:close" onclick={() => void closeDialog()}>{bp('bp.game.cancel')}</button></div>
+          {:else if prompt.torrent}
+            <div class="torrent-summary"><strong>{prompt.torrent.name}</strong><span>{formattedSize(prompt.torrent.totalBytes)}</span></div>
+            {#if prompt.restartNeeded}<p class="muted" role="status">{$t('modals.addDownloadRestartNeeded')}</p>{/if}
             {#if !$settings?.libraryPath}<LibrarySetup focusPrefix="game:dialog:" {requestText} next={() => dialogRoot?.querySelector<HTMLButtonElement>('[data-bp-focus="game:dialog:start"]:not(:disabled)')} />{/if}
-            {#if consoleDownload.platform}
+            {#if prompt.consoleDownload.platform}
               <p class="muted">{bp('bp.game.consoleNote')}</p>
-              {#if dialogError}<div class="dialog-error" role="alert">{dialogError}</div>{/if}
+              {#if prompt.dialogError}<div class="dialog-error" role="alert">{prompt.dialogError}</div>{/if}
             {:else}
-            <div class="destination-card"><div><span class="field-label">{bp('bp.game.downloadDestination')}</span><span class="path">{destination || '—'}</span></div><div class="destination-actions"><button class="large-button secondary" data-bp-focus="game:dialog:destination" onclick={() => void changeDestination()}>{bp('bp.game.changeDestination')}</button><button class="large-button secondary" data-bp-focus="game:dialog:browse-destination" onclick={() => void browseDestination()}>{bp('bp.game.browseFolder')}</button></div></div>
-            <div class="file-heading"><span class="field-label">{bp('bp.game.selectFiles')}</span><button class="text-button" data-bp-focus="game:dialog:select-all" onclick={toggleAllFiles}>{selectedCount === torrent.files.length ? bp('bp.game.deselectAll') : bp('bp.game.selectAll')}</button></div>
+            <div class="destination-card"><div><span class="field-label">{bp('bp.game.downloadDestination')}</span><span class="path">{prompt.destination || '—'}</span></div><div class="destination-actions"><button class="large-button secondary" data-bp-focus="game:dialog:destination" onclick={() => void prompt.changeDestination()}>{bp('bp.game.changeDestination')}</button><button class="large-button secondary" data-bp-focus="game:dialog:browse-destination" onclick={() => void prompt.browseDestination()}>{bp('bp.game.browseFolder')}</button></div></div>
+            <div class="file-heading"><span class="field-label">{bp('bp.game.selectFiles')}</span><button class="text-button" data-bp-focus="game:dialog:select-all" onclick={prompt.toggleAllFiles}>{prompt.selectedCount === prompt.torrent.files.length ? bp('bp.game.deselectAll') : bp('bp.game.selectAll')}</button></div>
             <div class="file-list" role="group" aria-label={bp('bp.game.selectFiles')}>
-              {#each torrent.files as file, index (`${index}:${file.path}`)}
-                <button class="file-row" role="checkbox" aria-checked={Boolean(selectedFiles[index])} data-bp-focus={`game:dialog:file:${index}`} onclick={() => selectedFiles[index] = !selectedFiles[index]}>
-                  <span class="check-box" class:on={selectedFiles[index]}>{#if selectedFiles[index]}<Check size="1.76rem" />{/if}</span><span class="file-path">{file.path}</span><span class="file-size">{formattedSize(file.size)}</span>
+              {#each prompt.torrent.files as file, index (`${index}:${file.path}`)}
+                <button class="file-row" role="checkbox" aria-checked={Boolean(prompt.selectedFiles[index])} data-bp-focus={`game:dialog:file:${index}`} onclick={() => prompt.selectedFiles[index] = !prompt.selectedFiles[index]}>
+                  <span class="check-box" class:on={prompt.selectedFiles[index]}>{#if prompt.selectedFiles[index]}<Check size="1.76rem" />{/if}</span><span class="file-path">{file.path}</span><span class="file-size">{formattedSize(file.size)}</span>
                 </button>
               {/each}
             </div>
-            <div class="selected-summary">{bp('bp.game.selectedFiles', { count: selectedCount, size: formattedSize(selectedBytes) })}</div>
-            <button class="option-row" role="checkbox" aria-checked={autoInstall} data-bp-focus="game:dialog:auto-install" onclick={() => autoInstall = !autoInstall}>
-              <span class="check-box" class:on={autoInstall}>{#if autoInstall}<Check size="1.76rem" />{/if}</span><span><strong>{bp('bp.game.autoInstall')}</strong><small>{bp('bp.game.autoInstallHint')}</small></span>
+            <div class="selected-summary">{bp('bp.game.selectedFiles', { count: prompt.selectedCount, size: formattedSize(prompt.selectedBytes) })}</div>
+            <button class="option-row" role="checkbox" aria-checked={prompt.autoInstall} data-bp-focus="game:dialog:auto-install" onclick={() => prompt.autoInstall = !prompt.autoInstall}>
+              <span class="check-box" class:on={prompt.autoInstall}>{#if prompt.autoInstall}<Check size="1.76rem" />{/if}</span><span><strong>{bp('bp.game.autoInstall')}</strong><small>{bp('bp.game.autoInstallHint')}</small></span>
             </button>
-            {#if canElevate}<button class="option-row nested" role="checkbox" aria-checked={elevateAhead} data-bp-focus="game:dialog:elevate" onclick={() => elevateAhead = !elevateAhead}>
-              <span class="check-box" class:on={elevateAhead}>{#if elevateAhead}<Check size="1.76rem" />{/if}</span><span><strong>{bp('bp.game.elevateAhead')}</strong><small>{bp('bp.game.elevateAheadHint')}</small></span>
+            {#if prompt.canElevate}<button class="option-row nested" role="checkbox" aria-checked={prompt.elevateAhead} data-bp-focus="game:dialog:elevate" onclick={() => prompt.elevateAhead = !prompt.elevateAhead}>
+              <span class="check-box" class:on={prompt.elevateAhead}>{#if prompt.elevateAhead}<Check size="1.76rem" />{/if}</span><span><strong>{bp('bp.game.elevateAhead')}</strong><small>{bp('bp.game.elevateAheadHint')}</small></span>
             </button>{/if}
-            {#if elevationCheckFailed}<p class="muted">{bp('bp.game.elevationFailed')}</p>{/if}
-            {#if dialogError}<div class="dialog-error" role="alert">{dialogError}</div>{/if}
-            {#if selectedCount === 0}<p class="dialog-error" role="status">{bp('bp.game.noFilesSelected')}</p>{/if}
+            {#if prompt.elevationCheckFailed}<p class="muted">{bp('bp.game.elevationFailed')}</p>{/if}
+            {#if prompt.dialogError}<div class="dialog-error" role="alert">{prompt.dialogError}</div>{/if}
+            {#if prompt.selectedCount === 0}<p class="dialog-error" role="status">{bp('bp.game.noFilesSelected')}</p>{/if}
             {/if}
-            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:cancel" data-bp-default onclick={() => void closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button primary" data-bp-focus="game:dialog:start" disabled={!canStartDownload} onclick={() => void startDownload()}>{startingDownload ? bp('bp.game.downloadStarting') : bp('bp.game.downloadStart')}</button></div>
+            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:cancel" data-bp-default onclick={() => void closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button primary" data-bp-focus="game:dialog:start" disabled={!prompt.canStartDownload} onclick={() => void prompt.startDownload()}>{prompt.startingDownload ? bp('bp.game.downloadStarting') : bp('bp.game.downloadStart')}</button></div>
           {/if}
         {:else if dialog === 'screenshot'}
           {@const shot = displayShots.length ? displayShots[screenshotIndex % displayShots.length] : undefined}
