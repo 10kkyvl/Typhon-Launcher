@@ -1,9 +1,11 @@
+import { toCatalogGame } from '../catalog/wire';
+import { presentValues } from '../utils/presentValues';
 import { get } from 'svelte/store';
 import { CancelError } from '@wailsio/runtime';
 import { locale } from '../i18n/locale';
 import { errorCode } from '../i18n/errors';
 import { Service as SourcesService } from '../../../bindings/typhon/internal/sources';
-import { Service as CatalogService, type Game as WireGame, type GamePage as WirePage } from '../../../bindings/typhon/internal/catalog';
+import { Service as CatalogService, type GamePage as WirePage } from '../../../bindings/typhon/internal/catalog';
 import { inWails } from './backend';
 
 export type SourceType = 'url' | 'file';
@@ -437,28 +439,6 @@ export async function getRelease(releaseId: string): Promise<ReleaseView | null>
 export async function searchGames(query: string, limit = 20): Promise<CatalogGame[]> {
   if (!inWails) return [];
   return (await queryCatalogGames({ search: query, kind: 'all', page: 1, pageSize: limit })).items;
-}
-
-function presentValues<T>(entries: Record<string, T | null | undefined>): Record<string, T> {
-  return Object.fromEntries(Object.entries(entries).filter((pair): pair is [string, T] => pair[1] != null));
-}
-
-function toCatalogGame(game: WireGame): CatalogGame {
-  return {
-    ...game,
-    externalIds: game.externalIds && { ...game.externalIds },
-    providerLinks: game.providerLinks ? presentValues(game.providerLinks) : undefined,
-    aliasIds: game.aliasIds ?? undefined,
-    aliases: game.aliases ?? undefined,
-    releaseYear: game.releaseYear ?? undefined,
-    releaseDate: game.releaseDate ?? undefined,
-    rating: game.rating ?? undefined,
-    ratingCount: game.ratingCount ?? undefined,
-    genres: game.genres ?? undefined,
-    themes: game.themes ?? undefined,
-    platforms: game.platforms ?? undefined,
-    metadataUpdatedAt: game.metadataUpdatedAt ?? undefined,
-  };
 }
 
 /** A background refresh sends the same page as BrowseGames, including nil slices. */
