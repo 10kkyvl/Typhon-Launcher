@@ -1,4 +1,4 @@
-import { derived, get, writable } from 'svelte/store';
+import { derived, get, readonly, writable } from 'svelte/store';
 import { resetHistory } from './router';
 import {
   AccountError,
@@ -41,10 +41,12 @@ export const bootSplash = derived([authState, retryingBootstrap], ([state, retry
 // Profile edits keep the session. Signing out and back in can bring the
 // very same user id, but no answer from the old session belongs to it.
 let session = 0;
+const generation = writable(session);
+export const userSession = readonly(generation);
 let owner: string | undefined;
 
 function changeSession() {
-  session++;
+  generation.set(++session);
   savingProfile.set(false);
   pickingAvatar.set(false);
   uploadingAvatar.set(false);

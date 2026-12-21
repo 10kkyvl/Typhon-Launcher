@@ -1,4 +1,5 @@
 import { onMount } from 'svelte';
+import { fromStore } from 'svelte/store';
 import { Clipboard } from '@wailsio/runtime';
 import { cloudErrorText } from '../../lib/cloudsaves/messages';
 import { codeText, msg } from '../../lib/i18n';
@@ -28,6 +29,7 @@ import {
 import { refreshCloudStatus } from '../../lib/stores/cloudsaves';
 import { settings, updateSettingsReporting } from '../../lib/stores/settings';
 import { toast } from '../../lib/stores/toasts';
+import { userSession } from '../../lib/stores/user';
 
 export type SettingsPage = ReturnType<typeof createSettingsPage>;
 
@@ -43,6 +45,10 @@ export function overlayReason(err: unknown): string {
 // the page: a deletion runs on after the player leaves Settings, and a page opened meanwhile holds the
 // switch until it ends.
 let cloudWork = $state<'' | 'saving' | 'deleting'>('');
+// A failed deletion belongs to the session that requested it, even when
+// Settings was closed before the operation finished.
+const session = fromStore(userSession);
+let failedDeletion = $state<number | null>(null);
 
 /**
  * What the settings page keeps while its tabs come and go: the app, system and legal facts read on
@@ -239,7 +245,7 @@ export function createSettingsPage() {
 
   let cloudConsentOpen = $state(false);
   let cloudDisableOpen = $state(false);
-  let cloudForgetFailed = $state(false);
+  let openedFor = $state<number | null>(null);
 
   // A failed cloud saves write is said by the dialog that stays open, not by a toast behind it; the
   // store has logged the error.
@@ -247,17 +253,18 @@ export function createSettingsPage() {
 
   function changeCloudSaves(on: boolean) {
     if (cloudWork) return;
+    openedFor = session.current;
     if (on) cloudConsentOpen = true;
     else cloudDisableOpen = true;
   }
 
   async function enableCloudSaves() {
-    if (cloudWork) return;
+    if (cloudWork || openedFor !== session.current) return;
     cloudWork = 'saving';
     try {
       if (await updateSettingsReporting({ cloudSaves: true }, saidByDialog)) {
         cloudConsentOpen = false;
-        cloudForgetFailed = false;
+        failedDeletion = null;
         await refreshCloudStatus();
       }
     } finally {
@@ -265,27 +272,31 @@ export function createSettingsPage() {
     }
   }
 
-  async function runCloudForget() {
-    cloudForgetFailed = false;
+  async function runCloudForget(owner: number) {
+    failedDeletion = null;
     try {
       await cloudForget();
+      if (session.current !== owner) return;
       toast(msg('cloudsaves.forgetDone'), 'success');
     } catch (err) {
-      cloudForgetFailed = true;
+      if (session.current !== owner) return;
+      failedDeletion = owner;
       toast(cloudErrorText(err, msg('cloudsaves.forgetFailed')), 'danger');
     }
     await refreshCloudStatus();
   }
 
   async function disableCloudSaves(forget: boolean) {
-    if (cloudWork) return;
+    const owner = session.current;
+    if (cloudWork || openedFor !== owner) return;
     cloudWork = 'saving';
     try {
       if (!(await updateSettingsReporting({ cloudSaves: false }, saidByDialog))) return;
       cloudDisableOpen = false;
+      if (session.current !== owner) return;
       if (forget) {
         cloudWork = 'deleting';
-        await runCloudForget();
+        await runCloudForget(owner);
       } else {
         await refreshCloudStatus();
       }
@@ -295,10 +306,11 @@ export function createSettingsPage() {
   }
 
   async function retryCloudForget() {
-    if (cloudWork) return;
+    const owner = session.current;
+    if (cloudWork || failedDeletion !== owner) return;
     cloudWork = 'deleting';
     try {
-      await runCloudForget();
+      await runCloudForget(owner);
     } finally {
       cloudWork = '';
     }
@@ -397,13 +409,13 @@ export function createSettingsPage() {
     get importDetails() { return importDetails; },
     get forgettingRemote() { return forgettingRemote; },
     get pending() { return pending; },
-    get cloudConsentOpen() { return cloudConsentOpen; },
+    get cloudConsentOpen() { return cloudConsentOpen && openedFor === session.current; },
     set cloudConsentOpen(open: boolean) { cloudConsentOpen = open; },
-    get cloudDisableOpen() { return cloudDisableOpen; },
+    get cloudDisableOpen() { return cloudDisableOpen && openedFor === session.current; },
     set cloudDisableOpen(open: boolean) { cloudDisableOpen = open; },
     get cloudBusy() { return cloudWork !== ''; },
     get cloudWork() { return cloudWork; },
-    get cloudForgetFailed() { return cloudForgetFailed; },
+    get cloudForgetFailed() { return failedDeletion === session.current; },
     get overlayInfo() { return overlayInfo; },
     get overlayInfoFailed() { return overlayInfoFailed; },
     get overlayError() { return overlayError; },

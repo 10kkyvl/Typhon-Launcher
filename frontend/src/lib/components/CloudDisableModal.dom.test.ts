@@ -14,7 +14,8 @@ import { cloudForget } from '../services/cloudsaves';
 import { saveSettingsPatch, type Settings as SettingsData } from '../services/settings';
 import { settings } from '../stores/settings';
 import { toasts } from '../stores/toasts';
-import { authState } from '../stores/user';
+import type { CurrentUser } from '../services/account';
+import { authState, currentUser } from '../stores/user';
 import { user } from '../testing/dom';
 import { hintOnFocus } from '../testing/hints';
 import { calls, resetBindings } from '../testing/fakeBinding';
@@ -34,6 +35,7 @@ afterEach(() => {
   settings.set(null);
   toasts.set([]);
   authState.set('bootstrapping');
+  currentUser.set(null);
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -188,6 +190,53 @@ function openSettings() {
 const saved = () => vi.mocked(saveSettingsPatch).mockImplementation(async (patch) => ({ ...get(settings), ...patch }) as SettingsData);
 
 describe('CloudDisableModal on the settings page', () => {
+  it.each(['same', 'switch', 'relogin'])('keeps a failed deletion across a page change only for the same session (%s)', async (next) => {
+    currentUser.set({ id: 'first' } as CurrentUser);
+    saved();
+    const forget = deferred<void>();
+    vi.mocked(cloudForget).mockImplementationOnce(() => forget.promise).mockResolvedValueOnce(undefined);
+    const { keys, toggle, unmount } = openSettings();
+    await keys.click(toggle);
+    const dialog = await screen.findByRole('dialog', { name: msg('cloudsaves.disableTitle') });
+    await keys.click(within(dialog).getByRole('button', { name: msg('cloudsaves.disableDelete') }));
+    await vi.waitFor(() => expect(cloudForget).toHaveBeenCalledTimes(1));
+    unmount();
+    if (next === 'relogin') currentUser.set(null);
+    currentUser.set({ id: next === 'switch' ? 'second' : 'first', displayName: 'updated' } as CurrentUser);
+    forget.reject(new Error('typhon:cloud.network: offline'));
+    await forget.promise.catch(() => {});
+    render(Settings, { target: app, props: { tab: 'downloads' } });
+    const switchAgain = screen.getByRole('switch', { name: msg('cloudsaves.settingsLabel') });
+    await vi.waitFor(() => expect(switchAgain.hasAttribute('aria-disabled')).toBe(false));
+    const retry = () => screen.queryByRole('button', { name: msg('cloudsaves.retryForget') });
+    if (next !== 'same') {
+      expect(retry()).toBeNull();
+      expect(get(toasts)).toEqual([]);
+      expect(cloudForget).toHaveBeenCalledTimes(1);
+      return;
+    }
+    expect(retry()).not.toBeNull();
+    await keys.click(retry()!);
+    await vi.waitFor(() => expect(retry()).toBeNull());
+    expect(cloudForget).toHaveBeenCalledTimes(2);
+    expect(saveSettingsPatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('never starts deletion under the account that arrived during a settings write', async () => {
+    currentUser.set({ id: 'first' } as CurrentUser);
+    const write = deferred<SettingsData>();
+    vi.mocked(saveSettingsPatch).mockImplementation(() => write.promise);
+    const { keys, toggle } = openSettings();
+    await keys.click(toggle);
+    const dialog = await screen.findByRole('dialog', { name: msg('cloudsaves.disableTitle') });
+    await keys.click(within(dialog).getByRole('button', { name: msg('cloudsaves.disableDelete') }));
+    currentUser.set({ id: 'second' } as CurrentUser);
+    write.resolve({ ...SAVED, cloudSaves: false });
+    await vi.waitFor(() => expect(toggle.hasAttribute('aria-disabled')).toBe(false));
+    expect(cloudForget).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: msg('cloudsaves.retryForget') })).toBeNull();
+  });
+
   it('turns cloud saves off on Keep with one write, and deletes nothing in the cloud', async () => {
     saved();
     const { keys, toggle } = openSettings();
