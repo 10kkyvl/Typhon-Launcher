@@ -5,14 +5,14 @@ export function libraryErrorText(err: unknown, fallback: string): string {
   return hasMessage(code) ? msg(code) : fallback;
 }
 
-// The emulator reasons that are whole sentences (they say what to do); the rest of these domains'
-// are reasons that do not say what failed. errors.test.ts holds this list to the Russian words.
+// These messages already explain the problem and what to do. errors.test.ts checks the Russian wording.
 const SENTENCES = new Set([
   'emulators.already_running',
   'emulators.bios_dir_unknown',
   'emulators.bios_missing',
   'emulators.pkg_installing',
   'emulators.pkg_invalid',
+  'library.shortcut_occupied',
 ]);
 
 // The domains whose Go reasons are clauses: the library and the emulators, and the settings, the

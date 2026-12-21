@@ -120,6 +120,11 @@ describe('actionErrorText', () => {
     expect(actionErrorText(failure('library.executable_missing'), msg('bp.game.launchFailed'))).toBe('Не удалось запустить игру: исполняемый файл больше не существует');
   });
 
+  it.each(['ru', 'en'] as const)('shows the desktop conflict and the remedy once in %s', (lang) => {
+    locale.set(lang);
+    expect(actionErrorText(failure('library.shortcut_occupied'), msg('modals.profilesShortcutFailed'))).toBe(msg('library.shortcut_occupied'));
+  });
+
   it('says a sentence alone', () => {
     expect(actionErrorText(failure('emulators.already_running'), msg('emul.saveFailed'))).toBe(msg('emulators.already_running'));
     expect(actionErrorText(failure('wrappers.running'), msg('emul.saveFailed'))).toBe(msg('wrappers.running'));
