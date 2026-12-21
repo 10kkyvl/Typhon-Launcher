@@ -293,28 +293,28 @@
 <TransferDialogs {page} />
 
 <style>
-  .transfers-page { display: flex; flex-direction: column; gap: 1.65rem; min-height: 0; }
-  .transfers-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 1.65rem; }
-  .heading { display: flex; flex-direction: column; gap: .33rem; min-width: 0; }
+  .transfers-page { display: flex; flex-direction: column; gap: 1.5rem; min-height: 0; }
+  .transfers-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 1.5rem; }
+  .heading { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
   .eyebrow { color: var(--text-3); font-size: .72em; letter-spacing: .1em; text-transform: uppercase; }
-  h1 { margin: 0; font-size: clamp(1.87rem, 3vw, 3.08rem); line-height: 1.1; }
-  .transfer-sections { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 1.87rem; padding: .22rem .275rem 1.98rem; }
-  .transfer-section { display: flex; flex-direction: column; gap: .825rem; }
-  .transfer-section h2 { display: flex; align-items: baseline; gap: .66rem; margin: 0; font-size: 1.1em; }
+  h1 { margin: 0; font-size: clamp(1.7rem, 3vw, 2.8rem); line-height: 1.1; }
+  .transfer-sections { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 1.7rem; padding: .2rem .25rem 1.8rem; }
+  .transfer-section { display: flex; flex-direction: column; gap: .75rem; }
+  .transfer-section h2 { display: flex; align-items: baseline; gap: .6rem; margin: 0; font-size: 1.1em; }
   .count, .status { color: var(--text-3); font-size: .83em; }
-  .transfer-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(39.6rem, 18em)), 1fr)); gap: 1.1rem; }
-  .transfer-card { display: flex; flex-direction: column; gap: .88rem; padding: 1.1rem 1.21rem; min-width: 0; }
-  .transfer-card.compact { gap: .605rem; }
+  .transfer-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(36rem, 18em)), 1fr)); gap: 1rem; }
+  .transfer-card { display: flex; flex-direction: column; gap: .8rem; padding: 1rem 1.1rem; min-width: 0; }
+  .transfer-card.compact { gap: .55rem; }
   .card-heading h3 { flex: 1 1 12em; min-width: 0; margin: 0; font-size: 1em; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .card-heading .status, .complete-label { max-width: 100%; overflow-wrap: anywhere; }
-  .metrics { display: flex; flex-wrap: wrap; gap: .385rem 1.1rem; color: var(--text-2); font-size: .78em; font-variant-numeric: tabular-nums; }
-  .card-actions { flex-wrap: wrap; justify-content: flex-start; gap: .605rem; margin-top: .11rem; }
+  .metrics { display: flex; flex-wrap: wrap; gap: .35rem 1rem; color: var(--text-2); font-size: .78em; font-variant-numeric: tabular-nums; }
+  .card-actions { flex-wrap: wrap; justify-content: flex-start; gap: .55rem; margin-top: .1rem; }
   .danger-text { color: var(--danger) !important; }
-  .complete-label, .installed-label { display: inline-flex; align-items: center; gap: .44rem; color: var(--success); font-size: .84em; }
-  .install-inline { display: flex; flex-direction: column; gap: .495rem; }
-  .transfer-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .825rem; padding: 4.4rem 1.1rem; text-align: center; }
+  .complete-label, .installed-label { display: inline-flex; align-items: center; gap: .4rem; color: var(--success); font-size: .84em; }
+  .install-inline { display: flex; flex-direction: column; gap: .45rem; }
+  .transfer-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; padding: 4rem 1rem; text-align: center; }
   .transfer-empty h2, .transfer-empty p { margin: 0; }
-  .transfer-empty p { max-width: 37.4rem; color: var(--text-3); }
+  .transfer-empty p { max-width: 34rem; color: var(--text-3); }
 
   @media (max-width: 780px) {
     .transfers-header { align-items: flex-start; flex-direction: column; }

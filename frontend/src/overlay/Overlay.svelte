@@ -6,7 +6,6 @@
   import Tabs from '../lib/components/Tabs.svelte';
   import { tabPanel } from '../lib/components/tabs';
   import { msg } from '../lib/i18n';
-  import { pinnedSizesStyle } from '../lib/theme/pinnedSizes';
   import type { ChatPeer } from '../lib/services/messaging';
   import { unlockMessage } from '../lib/services/achievements';
   import { DEFAULT_OVERLAY_HOTKEY, hideOverlay, onOverlayEvent, onOverlayStatus } from '../lib/services/overlay';
@@ -119,7 +118,7 @@
 
 <svelte:window onkeydown={onKeydown} onfocus={onFocus} />
 
-<div class="overlay" style={pinnedSizesStyle} data-controls="1x" bind:this={root}>
+<div class="overlay" data-controls="1x" bind:this={root}>
   <button class="backdrop" type="button" tabindex="-1" aria-label={msg('common.close')} onclick={hide}></button>
   {#if browser}
     <OverlayBrowser bind:this={browserPane} {shown} onclose={browserClosed} />
@@ -132,9 +131,9 @@
       </div>
       <div class="actions">
         <IconButton tooltip={false} label={msg('overlay.browserOpen')} lit={browser} aria-expanded={browser} onclick={toggleBrowser}>
-          <Globe size="1.98rem" strokeWidth={1.8} />
+          <Globe size="1.8rem" strokeWidth={1.8} />
         </IconButton>
-        <IconButton tooltip={false} label={msg('common.close')} onclick={hide}><X size="1.98rem" strokeWidth={1.8} /></IconButton>
+        <IconButton tooltip={false} label={msg('common.close')} onclick={hide}><X size="1.8rem" strokeWidth={1.8} /></IconButton>
       </div>
     </header>
 
@@ -177,7 +176,7 @@
   </aside>
   {#if unlockToast}
     <div class="unlock" role="status" aria-label={msg('overlay.achievementLabel')}>
-      <Trophy size="1.98rem" strokeWidth={1.8} />
+      <Trophy size="1.8rem" strokeWidth={1.8} />
       <span>{unlockToast}</span>
     </div>
   {/if}
@@ -207,7 +206,7 @@
     bottom: 0;
     display: flex;
     flex-direction: column;
-    width: min(44rem, 100vw);
+    width: min(40rem, 100vw);
     background: var(--surface);
     border-left: 1px solid var(--border-strong);
     box-shadow: var(--shadow-pop);
@@ -231,7 +230,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    gap: 0.22rem;
+    gap: 0.2rem;
   }
 
   .brand strong {
@@ -281,7 +280,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    max-width: 41.8rem;
+    max-width: 38rem;
     padding: var(--space-3) var(--space-4);
     background: var(--surface-4);
     border: 1px solid var(--border-strong);
@@ -301,7 +300,7 @@
   @keyframes unlock-in {
     from {
       opacity: 0;
-      transform: translateY(0.66rem);
+      transform: translateY(0.6rem);
     }
     to {
       opacity: 1;

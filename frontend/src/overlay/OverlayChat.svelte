@@ -192,7 +192,7 @@
 <div class="chat">
   {#if peer}
     <header class="dialog-head">
-      <button class="back" type="button" aria-label={msg('social.chatBack')} onclick={showList}><ArrowLeft size="1.87rem" /></button>
+      <button class="back" type="button" aria-label={msg('social.chatBack')} onclick={showList}><ArrowLeft size="1.7rem" /></button>
       <Avatar size="sm" name={displayName(peer)} src={peer.avatarUrl} {...fieldsFrame(peer)} />
       <div class="head-copy">
         <strong>{displayName(peer)}</strong>
@@ -204,7 +204,7 @@
       {#if $nextByPeer[peer.id]}
         <div class="load-more">
           <Button variant="ghost" size="sm" busy={$chatLoadingMore || $chatLoading} onclick={() => history(true)}>
-            {#if !$chatLoadingMore && !$chatLoading}<ChevronUp size="1.54rem" />{/if}
+            {#if !$chatLoadingMore && !$chatLoading}<ChevronUp size="1.4rem" />{/if}
             {$chatLoadingMore || $chatLoading ? msg('social.chatLoadingHistory') : msg('social.chatEarlier')}
           </Button>
         </div>
@@ -240,7 +240,7 @@
                 <span class="status" role="status">{msg('social.chatSending')}</span>
               {/if}
               {#if $failedMessages.has(message.clientId)}
-                <button class="retry" type="button" onclick={() => submit(message)}><RefreshCw size="1.375rem" /> {msg('social.chatRetry')}</button>
+                <button class="retry" type="button" onclick={() => submit(message)}><RefreshCw size="1.25rem" /> {msg('social.chatRetry')}</button>
               {/if}
             </article>
           </div>
@@ -269,7 +269,7 @@
           onkeydown={onKeydown}
         ></textarea>
         <IconButton tooltip={false} variant="primary" label={msg('social.chatSend')} disabled={!draft.trim()} reason={msg('overlay.chatSendEmpty')} busy={sending} onclick={() => submit()}>
-          <Send size="1.87rem" />
+          <Send size="1.7rem" />
         </IconButton>
       </div>
       <div class="hint">{msg('social.chatHint')}</div>
@@ -324,14 +324,14 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    min-height: 5.72rem;
+    min-height: 5.2rem;
     padding: 0 var(--space-3);
     border-bottom: 1px solid var(--border);
   }
 
   .back {
     display: inline-flex;
-    padding: 0.55rem;
+    padding: 0.5rem;
     color: var(--text-2);
   }
 
@@ -340,7 +340,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    gap: 0.165rem;
+    gap: 0.15rem;
     text-align: left;
   }
 
@@ -384,10 +384,10 @@
   .unread {
     display: grid;
     place-items: center;
-    min-width: 2.2rem;
-    height: 2.2rem;
-    padding: 0 0.44rem;
-    border-radius: 2.2rem;
+    min-width: 2rem;
+    height: 2rem;
+    padding: 0 0.4rem;
+    border-radius: 2rem;
     background: var(--accent);
     color: var(--accent-on, #fff);
     font-size: var(--font-xs);
@@ -398,7 +398,7 @@
     align-items: center;
     justify-content: center;
     gap: var(--space-2);
-    min-height: 14.3rem;
+    min-height: 13rem;
     padding: var(--space-5);
     color: var(--text-3);
     font-size: var(--font-sm);
@@ -447,14 +447,14 @@
 
   .message {
     max-width: 86%;
-    padding: 0.935rem 1.1rem;
+    padding: 0.85rem 1rem;
     border: 1px solid var(--border);
-    border-radius: 1.32rem 1.32rem 1.32rem 0.385rem;
+    border-radius: 1.2rem 1.2rem 1.2rem 0.35rem;
     background: var(--surface-3);
   }
 
   .own .message {
-    border-radius: 1.32rem 1.32rem 0.385rem 1.32rem;
+    border-radius: 1.2rem 1.2rem 0.35rem 1.2rem;
     background: color-mix(in srgb, var(--accent) 18%, var(--surface-3));
   }
 
@@ -466,10 +466,10 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.66rem;
-    margin-bottom: 0.385rem;
+    gap: 0.6rem;
+    margin-bottom: 0.35rem;
     color: var(--text-3);
-    font-size: 1.1rem;
+    font-size: 1rem;
   }
 
   .message-meta time {
@@ -497,15 +497,15 @@
 
   .status {
     color: var(--text-3);
-    font-size: 1.1rem;
+    font-size: 1rem;
   }
 
   .retry {
     display: inline-flex;
     align-items: center;
-    gap: 0.33rem;
+    gap: 0.3rem;
     color: var(--danger);
-    font-size: 1.1rem;
+    font-size: 1rem;
   }
 
   .typing {
@@ -525,8 +525,8 @@
 
   .composer textarea {
     flex: 1;
-    min-height: 4.62rem;
-    padding: 0.77rem;
+    min-height: 4.2rem;
+    padding: 0.7rem;
     resize: none;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
@@ -543,8 +543,8 @@
   }
 
   .hint {
-    padding: 0.495rem var(--space-3) var(--space-2);
+    padding: 0.45rem var(--space-3) var(--space-2);
     color: var(--text-3);
-    font-size: 1.1rem;
+    font-size: 1rem;
   }
 </style>

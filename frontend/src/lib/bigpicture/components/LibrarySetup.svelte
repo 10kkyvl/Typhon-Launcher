@@ -95,11 +95,11 @@
 </div>
 
 <style>
-  .library-setup { display: flex; flex-direction: column; gap: .88rem; padding: 1.43rem; border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border)); border-radius: 1.21rem; background: var(--surface); }
-  .library-setup strong { font-size: 1.595rem; }
-  .library-setup p { margin: 0; color: var(--text-2); font-size: 1.43rem; line-height: 1.5; }
-  .folder { display: flex; flex-direction: column; gap: .33rem; min-width: 0; }
-  .label { color: var(--text-2); font-size: 1.21rem; }
-  .path { font-size: 1.43rem; overflow-wrap: anywhere; }
+  .library-setup { display: flex; flex-direction: column; gap: .8rem; padding: 1.3rem; border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border)); border-radius: 1.1rem; background: var(--surface); }
+  .library-setup strong { font-size: 1.45rem; }
+  .library-setup p { margin: 0; color: var(--text-2); font-size: 1.3rem; line-height: 1.5; }
+  .folder { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
+  .label { color: var(--text-2); font-size: 1.1rem; }
+  .path { font-size: 1.3rem; overflow-wrap: anywhere; }
   .path.empty { color: var(--text-2); }
 </style>

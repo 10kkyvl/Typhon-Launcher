@@ -58,7 +58,7 @@
 
 {#if unavailable || failed || media?.supported}
   <section class="music" aria-label={msg('overlay.musicLabel')}>
-    <span class="icon"><Music size="1.76rem" strokeWidth={1.8} /></span>
+    <span class="icon"><Music size="1.6rem" strokeWidth={1.8} /></span>
     <div class="info">
       {#if unavailable}
         <span class="muted">{msg('overlay.musicUnavailable')}</span>
@@ -75,7 +75,7 @@
     {#if track}
       <div class="controls">
         <IconButton tooltip={false} label={msg('overlay.musicPrevious')} size="sm" disabled={!track.canPrev} reason={track.canPrev ? '' : msg('overlay.musicNotAllowed')} onclick={() => command(mediaPrevious)}>
-          <SkipBack size="1.76rem" strokeWidth={1.8} />
+          <SkipBack size="1.6rem" strokeWidth={1.8} />
         </IconButton>
         <IconButton
           tooltip={false}
@@ -86,13 +86,13 @@
           onclick={() => command(mediaToggle)}
         >
           {#if track.playing}
-            <Pause size="1.76rem" strokeWidth={1.8} />
+            <Pause size="1.6rem" strokeWidth={1.8} />
           {:else}
-            <Play size="1.76rem" strokeWidth={1.8} />
+            <Play size="1.6rem" strokeWidth={1.8} />
           {/if}
         </IconButton>
         <IconButton tooltip={false} label={msg('overlay.musicNext')} size="sm" disabled={!track.canNext} reason={track.canNext ? '' : msg('overlay.musicNotAllowed')} onclick={() => command(mediaNext)}>
-          <SkipForward size="1.76rem" strokeWidth={1.8} />
+          <SkipForward size="1.6rem" strokeWidth={1.8} />
         </IconButton>
       </div>
     {/if}
@@ -122,7 +122,7 @@
     flex: 1;
     flex-direction: column;
     min-width: 0;
-    gap: 0.11rem;
+    gap: 0.1rem;
   }
 
   .info strong,
@@ -149,6 +149,6 @@
   .controls {
     display: flex;
     flex-shrink: 0;
-    gap: 0.22rem;
+    gap: 0.2rem;
   }
 </style>

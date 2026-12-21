@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../services/backend', () => ({ inWails: false }));
 import Overlay from '../../overlay/Overlay.svelte';
 import { bigPictureVars } from '../bigpicture/palette';
-import { pinnedSizes } from './pinnedSizes';
 import { tokenGroups } from './tokens';
 
 type Fs = { readFileSync(path: URL, encoding: 'utf8'): string; readdirSync(path: URL, options: { recursive: true }): string[] };
@@ -11,7 +10,13 @@ const fs = (globalThis as unknown as { process: { getBuiltinModule(id: 'node:fs'
 const SRC = new URL('../../', import.meta.url);
 const tree = (dir: string) => fs.readdirSync(new URL(dir, SRC), { recursive: true }).map((p) => `${dir}${p.replaceAll('\\', '/')}`);
 
-// Big Picture and the in-game overlay keep the sizes the main window had before it took the redesign's scale.
+const globalCss = fs.readFileSync(new URL('styles/global.css', SRC), 'utf8');
+const root = 'html:is(.overlay-window, :has([data-big-picture]))';
+const rule = (selector: string) => globalCss.split(selector + ' {')[1]?.split('}')[0] ?? '';
+const entries = [...rule(root + ' body').matchAll(/(--[\w-]+):\s*([^;]+);/g)];
+const pinnedSizes = Object.fromEntries(entries.map(([, name, value]) => [name, value]));
+
+// The same physical sizes as before the redesign, expressed in the main window's 10px rem.
 const before: Record<string, string> = {
   '--radius-xs': '0.44rem',
   '--space-1': '0.44rem',
@@ -66,21 +71,21 @@ describe('sizes pinned in Big Picture and the overlay', () => {
     expect(Object.keys(pinnedSizes).sort()).toEqual(sizes.filter((name) => !sharedRadii.has(name)).sort());
   });
 
-  it('hold the values from before the redesign scale', () => {
-    expect(pinnedSizes).toEqual(before);
+  it('keeps the original physical sizes together with shared controls under the same UI scale', () => {
+    expect(rule(root)).toContain('font-size: calc(11px * var(--ui-scale, 1))');
+    const atTen = (value: string) => value.replace(/([\d.]+)rem/g, (_, n) => Number((Number(n) * 1.1).toFixed(3)) + 'rem');
+    for (const [name, value] of Object.entries(before)) expect(atTen(pinnedSizes[name]), name).toBe(value);
   });
 
-  it('are painted inline on the Big Picture shell whatever the theme', () => {
+  it('covers layers portalled to body even when a custom theme sets sizes on html', () => {
     const vars = bigPictureVars({ shown: '#E45D87', theme: { base: 'light', tokens: { '--font-md': '3rem', '--space-2': '9rem' } }, personal: '' });
-    for (const [name, value] of Object.entries(before)) expect(vars[name], name).toBe(value);
-  });
-
-  it('are set on the overlay root, which takes its text size from them', () => {
-    const body = render(Overlay, { props: {} } as never).body;
-    const root = /<div class="overlay[^"]*"[^>]*>/.exec(body)?.[0] ?? '';
-    for (const [name, value] of Object.entries(before)) expect(root, name).toContain(`${name}: ${value}`);
-    const source = fs.readFileSync(new URL('overlay/Overlay.svelte', SRC), 'utf8');
-    const rule = /\.overlay\s*\{([^}]*)\}/.exec(source)?.[1] ?? '';
-    expect(rule).toMatch(/font-size:\s*var\(--font-md\)/);
+    const overlay = render(Overlay, { props: {} } as never).body;
+    for (const name of Object.keys(before)) {
+      expect(pinnedSizes).toHaveProperty(name);
+      expect(vars).not.toHaveProperty(name);
+      expect(overlay.match(/<div class="overlay[^"]*"[^>]*>/)?.[0]).not.toContain(name + ':');
+    }
+    expect(fs.readFileSync(new URL('lib/components/BigPictureShell.svelte', SRC), 'utf8')).toContain('data-big-picture');
+    expect(fs.readFileSync(new URL('main.ts', SRC), 'utf8')).toContain("document.documentElement.classList.add('overlay-window')");
   });
 });
