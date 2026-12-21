@@ -4,6 +4,8 @@ import { get } from 'svelte/store';
 import { msg } from '../../lib/i18n';
 import { accountErrorText } from '../../lib/services/accountMessages';
 import { profile, sendRequest, type PublicProfile, type SendResult } from '../../lib/services/social';
+import type { CurrentUser } from '../../lib/services/account';
+import { currentUser } from '../../lib/stores/user';
 import { toasts } from '../../lib/stores/toasts';
 import { user } from '../../lib/testing/dom';
 import { description, tabbable } from '../../lib/testing/hints';
@@ -29,6 +31,7 @@ beforeEach(() => {
 
 afterEach(() => {
   expect(calls).toEqual([]);
+  currentUser.set(null);
   toasts.set([]);
   vi.clearAllMocks();
   document.body.replaceChildren();
@@ -168,6 +171,28 @@ describe('AddFriendModal: a send that fails after the player typed on', () => {
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     expect(screen.queryByText(toLena)).toBeNull();
+  });
+
+  it.each(['failed', 'accepted'])('discards the %s answer after sign-out, even if the same user returned', async (outcome) => {
+    const owner = { id: 'sender' } as CurrentUser;
+    currentUser.set(owner);
+    const answer = Promise.withResolvers<SendResult>();
+    vi.mocked(sendRequest).mockReturnValueOnce(answer.promise);
+    vi.mocked(profile).mockResolvedValueOnce(lena);
+    const onsent = vi.fn();
+    const view = render(AddFriendModal, { target: app, props: { open: true, onsent } });
+    const keys = user();
+    await keys.type(screen.getByRole('textbox'), 'lena{Enter}');
+    await keys.click(await screen.findByRole('button', { name: msg('social.friendsSendRequest') }));
+    expect(sendRequest).toHaveBeenCalledTimes(1);
+    view.unmount();
+    currentUser.set(null);
+    currentUser.set(owner);
+    if (outcome === 'accepted') answer.resolve({ accepted: true } as SendResult);
+    else answer.reject(new Error('offline'));
+    await answer.promise.catch(() => {});
+    expect(get(toasts)).toEqual([]);
+    expect(onsent).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -20,7 +20,8 @@ import {
 import { settings } from '../../lib/stores/settings';
 import { friendsPage } from '../../lib/stores/social';
 import { toast } from '../../lib/stores/toasts';
-import { authState } from '../../lib/stores/user';
+import type { CurrentUser } from '../../lib/services/account';
+import { authState, currentUser } from '../../lib/stores/user';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
 import { user } from '../../lib/testing/dom';
 import Friends from './Friends.svelte';
@@ -84,6 +85,7 @@ afterEach(() => {
   cleanup();
   document.body.replaceChildren();
   friendsPage.set({ friends: [], incoming: [], outgoing: [] });
+  currentUser.set(null);
   authState.set('bootstrapping');
   settings.set(null);
   // Back to each mock's own answer: a queued answer a test left unused must not reach the next one.
@@ -131,6 +133,24 @@ describe('Friends: a confirmed action that fails', () => {
     expect(toast).not.toHaveBeenCalled();
     expect(screen.getByText(FRIEND_CODE)).toBeTruthy();
   });
+});
+
+it.each(['failed', 'accepted'])('drops the %s row answer and its follow-up read after an account change', async (outcome) => {
+  currentUser.set({ id: 'first' } as CurrentUser);
+  const answer = Promise.withResolvers<void>();
+  vi.mocked(accept).mockReturnValueOnce(answer.promise);
+  const keys = await mount();
+  await keys.click(within(cardOf('Inna')).getByRole('button', { name: msg('social.relationIncoming') }));
+  expect(accept).toHaveBeenCalledTimes(1);
+  cleanup();
+  currentUser.set({ id: 'other' } as CurrentUser);
+  vi.mocked(refresh).mockClear();
+  if (outcome === 'accepted') answer.resolve();
+  else answer.reject(new Error('offline'));
+  await answer.promise.catch(() => {});
+  await tick();
+  expect(refresh).not.toHaveBeenCalled();
+  expect(toast).not.toHaveBeenCalled();
 });
 
 describe('Friends: an action that went through, and the read after it failed', () => {

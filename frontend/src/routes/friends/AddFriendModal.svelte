@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { get } from 'svelte/store';
   import { ChevronRight } from '@lucide/svelte';
   import Avatar from '../../lib/components/Avatar.svelte';
   import { publicFrame } from '../../lib/profile/frameSources';
@@ -13,6 +14,7 @@
   import { commonLine, isFriendCode, relationHint } from '../../lib/social/view';
   import { navigate } from '../../lib/stores/router';
   import { toast } from '../../lib/stores/toasts';
+  import { userSession } from '../../lib/stores/user';
   import { composing } from '../../lib/utils/shortcut';
   import { msg } from '../../lib/i18n';
 
@@ -89,6 +91,7 @@
   let destroyed = false;
   onDestroy(() => {
     destroyed = true;
+    attempt += 1;
     clearTimeout(timer);
   });
 
@@ -110,15 +113,18 @@
     if (!found || !canSend || sending) return;
     sending = true;
     sendError = '';
+    const started = get(userSession);
     const player = found;
     const username = player.username;
     try {
       const result = await sendRequest(username);
+      if (started !== get(userSession)) return;
       toast(result.accepted ? msg('social.friendsNowFriends') : msg('social.relationOutgoing'), 'success');
       open = false;
       reset();
       onsent?.();
     } catch (err) {
+      if (started !== get(userSession)) return;
       const text = sendFailed(player, err);
       // A dialog gone before the answer leaves the failure to a toast.
       if (destroyed || !open) toast(text, 'danger');

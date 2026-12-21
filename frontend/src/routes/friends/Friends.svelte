@@ -1,6 +1,7 @@
 <script lang="ts">
   import Page from '../../lib/components/Page.svelte';
   import { untrack } from 'svelte';
+  import { get } from 'svelte/store';
   import { SvelteMap } from 'svelte/reactivity';
   import { LogIn, ShieldCheck, UserPlus, Users } from '@lucide/svelte';
   import Button from '../../lib/components/Button.svelte';
@@ -39,7 +40,7 @@
     showFriendsState,
   } from '../../lib/stores/social';
   import { toast } from '../../lib/stores/toasts';
-  import { authState, leaveGuest } from '../../lib/stores/user';
+  import { authState, leaveGuest, userSession } from '../../lib/stores/user';
   import { relativeDate } from '../../lib/utils/format';
   import { msg } from '../../lib/i18n';
   import AddFriendModal from './AddFriendModal.svelte';
@@ -156,15 +157,16 @@
   /** Reads the blocked list; answers whether it is there. A failure before any list is kept as state. */
   async function loadBlocks(): Promise<boolean> {
     const mine = ++blocksAsked;
+    const started = get(userSession);
     try {
       const list = await fetchBlocks();
-      if (mine !== blocksAsked) return blockedLoaded;
+      if (mine !== blocksAsked || started !== get(userSession)) return blockedLoaded;
       blocked = list;
       blockedLoaded = true;
       blockedError = null;
       return true;
     } catch (err) {
-      if (mine !== blocksAsked) return blockedLoaded;
+      if (mine !== blocksAsked || started !== get(userSession)) return blockedLoaded;
       if (blockedLoaded) report(err, msg('social.friendsBlockedLoadFailed'));
       else blockedError = err;
       return false;
@@ -180,17 +182,21 @@
    */
   async function run(action: string, id: string, call: () => Promise<void>, fallback: string, done?: string, confirmed = false) {
     if (pressed.has(id) && !confirmed) return;
+    const started = get(userSession);
     pressed.set(id, action);
     try {
       try {
         await call();
       } catch (err) {
+        if (started !== get(userSession)) return;
         if (confirmed) throw err;
         report(err, fallback);
         return;
       }
+      if (started !== get(userSession)) return;
       if (done) toast(done, 'success');
       await reloadFriends();
+      if (started !== get(userSession)) return;
       if (action === 'block' || action === 'unblock') await loadBlocks();
     } finally {
       if (pressed.get(id) === action) pressed.delete(id);
