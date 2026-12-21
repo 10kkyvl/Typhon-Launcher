@@ -22,6 +22,8 @@ export const overlay = {
   'overlay.musicPrevious': 'Предыдущий трек',
   'overlay.browserOpen': 'Браузер',
   'overlay.gameLabel': 'Запущенная игра',
+  'overlay.gameControl': '{label} · {game}',
+  'overlay.gamePosition': '{game} ({number})',
   'overlay.gameRunning': 'Сейчас запущено',
   'overlay.gameUntitled': 'Игра',
   'overlay.closeGame': 'Закрыть игру',

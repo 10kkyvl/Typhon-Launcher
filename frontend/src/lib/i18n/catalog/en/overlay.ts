@@ -25,6 +25,8 @@ export const overlay: Record<OverlayKey, Message> = {
   'overlay.musicPrevious': 'Previous track',
   'overlay.browserOpen': 'Browser',
   'overlay.gameLabel': 'Running game',
+  'overlay.gameControl': '{label} · {game}',
+  'overlay.gamePosition': '{game} ({number})',
   'overlay.gameRunning': 'Now running',
   'overlay.gameUntitled': 'Game',
   'overlay.closeGame': 'Close game',
