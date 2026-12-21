@@ -197,6 +197,7 @@ type Service struct {
 	relocating      map[string]struct{}
 	removing        map[string]struct{}
 	updating        map[string]int
+	wrapping        map[string]bool
 	recoveryPending func(string) bool
 	moveCopy        func(string) bool
 	holds           []*folderHold

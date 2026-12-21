@@ -16,7 +16,9 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"typhon/internal/library"
 	"typhon/internal/storage"
+	"typhon/internal/uierr"
 )
 
 func TestSuggest(t *testing.T) {
@@ -850,5 +852,100 @@ func TestDamagedCacheIsRebuilt(t *testing.T) {
 	}
 	if err := f.svc.Enable(ctx, "g1", WrapperDXVK, "default"); err != nil || f.hits.Load() != 3 {
 		t.Fatalf("err = %v, downloads = %d", err, f.hits.Load())
+	}
+}
+
+type reassignOnFind struct {
+	*library.Service
+	next string
+	err  error
+}
+
+func (g *reassignOnFind) Find(id string) (library.Game, error) {
+	game, err := g.Service.Find(id)
+	if err == nil {
+		_, g.err = g.Service.SetExecutable(id, g.next)
+	}
+	return game, err
+}
+
+func TestEnableHoldsTheExecutableBeforeReadingItsFolder(t *testing.T) {
+	f := newFixture(t, makeTgz(t, dxvkEntries()), dxvkRelease, machineX86, []string{"d3d11.dll"})
+	lib, err := library.NewServiceAt(filepath.Join(t.TempDir(), "library.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := lib.ServiceShutdown(); err != nil {
+			t.Error(err)
+		}
+	})
+	game, err := lib.AddGame(t.Context(), f.games.game.Executable, "Game")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := filepath.Join(f.dir, "bin", "other.exe")
+	if err := os.MkdirAll(filepath.Dir(next), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(next, buildPE(machineX86, []string{"d3d11.dll"}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	games := &reassignOnFind{Service: lib, next: next}
+	f.svc.games = games
+	if err := f.svc.Enable(t.Context(), game.ID, WrapperDXVK, "default"); err != nil {
+		t.Fatal(err)
+	}
+	if uierr.Code(games.err) != "library.compatibility_busy" {
+		t.Fatalf("moved the executable while enabling: %v", games.err)
+	}
+	current, err := lib.Find(game.ID)
+	if err != nil || current.Executable != game.Executable || f.read(t, "d3d11.dll") != "DXVK-d3d11" {
+		t.Fatalf("wrapper and game diverged: %+v %v", current, err)
+	}
+	if _, err := lib.SetExecutable(game.ID, next); err != nil {
+		t.Fatalf("hold leaked after enable: %v", err)
+	}
+}
+
+func TestUnsuccessfulEnableReleasesTheExecutable(t *testing.T) {
+	f := newFixture(t, makeTgz(t, dxvkEntries()), dxvkRelease, machineX86, []string{"KERNEL32.dll"})
+	lib, err := library.NewServiceAt(filepath.Join(t.TempDir(), "library.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := lib.ServiceShutdown(); err != nil {
+			t.Error(err)
+		}
+	})
+	game, err := lib.AddGame(t.Context(), f.games.game.Executable, "Game")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.games = lib
+	next := filepath.Join(f.dir, "other.exe")
+	f.write(t, "other.exe", "other")
+	release, err := lib.BeginUpdate(game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Enable(t.Context(), game.ID, WrapperDXVK, "default"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("during update: %v", err)
+	}
+	release()
+	if err := f.svc.Enable(t.Context(), game.ID, WrapperDXVK, "default"); !errors.Is(err, ErrNoTarget) {
+		t.Fatalf("unsupported game: %v", err)
+	}
+	if _, err := lib.SetExecutable(game.ID, next); err != nil {
+		t.Fatalf("executable held after failure: %v", err)
+	}
+	release, err = lib.BeginCompatibility(game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := lib.BeginUpdate(game.ID); !errors.Is(err, library.ErrGameUpdating) {
+		t.Fatalf("update during Enable: %v", err)
 	}
 }

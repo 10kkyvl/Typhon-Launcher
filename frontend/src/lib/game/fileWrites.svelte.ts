@@ -14,10 +14,8 @@ export const fileWriteHeld = {
 } as const satisfies Record<FileWrite['kind'], MessageKey>;
 
 /**
- * The file writes of a game, one at a time. Go's Enable takes the executable's folder at its start
- * and places the wrapper files there, and Go does not guard SetExecutable: an executable set while a
- * switch runs leaves the files beside the old one, so the properties dialog and the installed row's
- * "Choose launch file" both take the game's slot. The saves folder, which Enable never reads, takes
+ * Both the properties dialog and the installed row take the game's slot. This explains a refusal
+ * before sending the request while Go holds the executable during Enable. The saves folder takes
  * it too because the dialog shows one write at a time. Kept by game, not by opening: a write goes on
  * when its dialog closes (a file dialog has no owner window), so a dialog of that game opened again
  * holds the others until it ends; a dialog of another game is free. `fileWrites` is module state,

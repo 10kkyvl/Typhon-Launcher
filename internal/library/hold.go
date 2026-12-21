@@ -234,6 +234,18 @@ func (s *Service) reservedLocked(id string) error {
 //
 //wails:ignore
 func (s *Service) BeginUpdate(id string) (func(), error) {
+	return s.beginFolderWrite(id, false)
+}
+
+// BeginCompatibility keeps the executable and game files stable while the
+// compatibility libraries are selected, downloaded and placed beside it.
+//
+//wails:ignore
+func (s *Service) BeginCompatibility(id string) (func(), error) {
+	return s.beginFolderWrite(id, true)
+}
+
+func (s *Service) beginFolderWrite(id string, compatibility bool) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.findLocked(id) == nil {
@@ -245,6 +257,15 @@ func (s *Service) BeginUpdate(id string) (func(), error) {
 	if _, ok := s.running[id]; ok || s.starting[id] != nil {
 		return nil, ErrRelocateGameRunning
 	}
+	if s.wrapping[id] || compatibility && s.updating[id] > 0 {
+		return nil, ErrGameUpdating
+	}
+	if compatibility {
+		if s.wrapping == nil {
+			s.wrapping = make(map[string]bool)
+		}
+		s.wrapping[id] = true
+	}
 	if s.updating == nil {
 		s.updating = map[string]int{}
 	}
@@ -254,6 +275,9 @@ func (s *Service) BeginUpdate(id string) (func(), error) {
 		once.Do(func() {
 			s.mu.Lock()
 			defer s.mu.Unlock()
+			if compatibility {
+				delete(s.wrapping, id)
+			}
 			if s.updating[id]--; s.updating[id] <= 0 {
 				delete(s.updating, id)
 			}

@@ -277,6 +277,9 @@ func (s *Service) SetExecutable(id, executable string) (Game, error) {
 		if strings.EqualFold(s.games[i].Executable, executable) {
 			return s.games[i], nil
 		}
+		if s.wrapping[id] {
+			return Game{}, uierr.New("library.compatibility_busy", "compatibility settings are being applied")
+		}
 		previous := s.games[i]
 		s.games[i].Executable = executable
 		if err := s.persist(); err != nil {

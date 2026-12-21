@@ -41,6 +41,7 @@ const (
 )
 
 type Games interface {
+	BeginCompatibility(id string) (func(), error)
 	Find(id string) (library.Game, error)
 	IsRunning(id string) bool
 }
@@ -497,6 +498,18 @@ func (s *Service) Enable(ctx context.Context, gameID, wrapper, preset string) er
 	if err := validID(gameID); err != nil {
 		return err
 	}
+	if err := s.begin(gameID); err != nil {
+		return err
+	}
+	defer s.end(gameID)
+	release, err := s.games.BeginCompatibility(gameID)
+	if errors.Is(err, library.ErrRelocateGameRunning) {
+		return ErrRunning
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBusy, err)
+	}
+	defer release()
 	g, err := s.games.Find(gameID)
 	if err != nil {
 		return fmt.Errorf("find game %s: %w", gameID, err)
@@ -519,10 +532,6 @@ func (s *Service) Enable(ctx context.Context, gameID, wrapper, preset string) er
 	if len(tg) == 0 {
 		return fmt.Errorf("%w: %s on %s", ErrNoTarget, wrapper, arch)
 	}
-	if err := s.begin(gameID); err != nil {
-		return err
-	}
-	defer s.end(gameID)
 	if cur, exists := s.get(gameID); exists {
 		if cur.Problem != nil || cur.Phase != phaseApplied {
 			return ErrNeedsRepair

@@ -194,6 +194,8 @@ type fakeGames struct {
 	running bool
 }
 
+func (*fakeGames) BeginCompatibility(string) (func(), error) { return func() {}, nil }
+
 func (f *fakeGames) Find(id string) (library.Game, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
