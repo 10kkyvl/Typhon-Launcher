@@ -48,6 +48,7 @@ type Service struct {
 	recommendationPath    string
 	recommendationLoadErr error
 	games                 []Game
+	startupProvisions     map[string]bool
 	overrides             []MatchOverride
 	overrideMap           map[string]string
 	idx                   *index
@@ -446,6 +447,11 @@ func (s *Service) Provision(queries []Query) (map[string]Game, error) {
 			return nil, fmt.Errorf("save catalog: %w", err)
 		}
 		slog.Info("catalog games provisioned", "created", created, "total", len(s.games))
+	}
+	if s.startupProvisions != nil {
+		for _, g := range out {
+			s.startupProvisions[g.ID] = true
+		}
 	}
 	return out, nil
 }

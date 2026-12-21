@@ -19,6 +19,22 @@ type CompactResult struct {
 	Backup  string
 }
 
+// TrackStartupProvisions keeps matches returned to a scan or sync while
+// the startup trim collects references. The library may have reported its
+// IDs before it received the match. End tracking even on a skipped trim.
+//
+//wails:ignore
+func (s *Service) TrackStartupProvisions() func() {
+	s.mu.Lock()
+	s.startupProvisions = make(map[string]bool)
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		s.startupProvisions = nil
+		s.mu.Unlock()
+	}
+}
+
 //wails:ignore
 func (s *Service) Compact(ctx context.Context, referenced []string) (CompactResult, error) {
 	if err := ctx.Err(); err != nil {
@@ -34,7 +50,7 @@ func (s *Service) Compact(ctx context.Context, referenced []string) (CompactResu
 	keep := s.keptIDsLocked(referenced)
 	kept := make([]Game, 0, len(s.games))
 	for _, g := range s.games {
-		if keepGame(g, keep) {
+		if s.startupProvisions[g.ID] || keepGame(g, keep) {
 			kept = append(kept, g)
 		}
 	}

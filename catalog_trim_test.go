@@ -128,7 +128,8 @@ func TestTrimWaitsForTheHeldBackStartups(t *testing.T) {
 		defer close(compacted)
 		return s.Compact(ctx, refs)
 	}
-	trim := newCatalogTrim(t.Context(), compact, []catalogReferences{{owner: "downloads", list: downloads}})
+	trim := newCatalogTrim(t.Context(), s, []catalogReferences{{owner: "downloads", list: downloads}})
+	trim.compact = compact
 
 	trim.Start()
 	handoffgate.Open()
@@ -153,7 +154,7 @@ func TestStoppedTrimDoesNotRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trim := newCatalogTrim(t.Context(), s.Compact, []catalogReferences{{owner: "sources", list: listOf()}})
+	trim := newCatalogTrim(t.Context(), s, []catalogReferences{{owner: "sources", list: listOf()}})
 
 	trim.Start()
 	trim.Stop()
@@ -170,7 +171,51 @@ func TestStoppedTrimDoesNotRun(t *testing.T) {
 
 func TestStopWithoutStartReturns(t *testing.T) {
 	s, _ := trimRig(t)
-	trim := newCatalogTrim(t.Context(), s.Compact, nil)
+	trim := newCatalogTrim(t.Context(), s, nil)
 	trim.Stop()
 	trim.Stop()
+}
+
+func TestTrimProtectsProvisionsUntilReferencesAreCollected(t *testing.T) {
+	s, path := trimRig(t, "unused", "claimed")
+	// A library scan can claim an existing match as well as create a
+	// provisional game, after the library has already reported its IDs.
+	requests := []catalog.Query{{Title: "Game claimed"}, {Title: "New placeholder"}}
+	var pending []string
+	trim := newCatalogTrim(t.Context(), s, everyList(func() ([]string, error) {
+		games, err := s.Provision(requests)
+		if err != nil {
+			return nil, err
+		}
+		for _, game := range games {
+			pending = append(pending, game.ID)
+		}
+		return nil, nil
+	}))
+	trim.Start()
+	select {
+	case <-trim.done:
+	case <-time.After(10 * time.Second):
+		trim.Stop()
+		t.Fatal("trim blocked while the scan provisioned a game")
+	}
+	trim.Stop()
+	if len(pending) != 2 {
+		t.Fatalf("provisioned %v", pending)
+	}
+	reloaded, err := catalog.NewServiceAt(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cat := range []*catalog.Service{s, reloaded} {
+		for _, id := range pending {
+			if _, err := cat.GetGame(id); err != nil {
+				t.Errorf("trim deleted a pending match %q: %v", id, err)
+			}
+		}
+		wantRecords(t, cat, nil, []string{"unused"})
+	}
+	if result, err := s.Compact(t.Context(), nil); err != nil || result.Removed != 2 {
+		t.Fatalf("trim retained its holds after finishing: %+v %v", result, err)
+	}
 }

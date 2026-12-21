@@ -55,23 +55,28 @@ func trimCatalog(ctx context.Context, compact compactFunc, lists []catalogRefere
 // a seamless update the downloads and installs read their lists only after the
 // old launcher is gone, and the trim waits for that as well.
 type catalogTrim struct {
-	compact compactFunc
-	lists   []catalogReferences
-	ctx     context.Context
-	cancel  context.CancelFunc
-	once    sync.Once
-	done    chan struct{}
+	compact     compactFunc
+	endTracking func()
+	lists       []catalogReferences
+	ctx         context.Context
+	cancel      context.CancelFunc
+	once        sync.Once
+	done        chan struct{}
 }
 
-func newCatalogTrim(parent context.Context, compact compactFunc, lists []catalogReferences) *catalogTrim {
+func newCatalogTrim(parent context.Context, service *catalog.Service, lists []catalogReferences) *catalogTrim {
 	ctx, cancel := context.WithCancel(parent)
-	return &catalogTrim{compact: compact, lists: lists, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	return &catalogTrim{
+		compact: service.Compact, endTracking: service.TrackStartupProvisions(),
+		lists: lists, ctx: ctx, cancel: cancel, done: make(chan struct{}),
+	}
 }
 
 func (t *catalogTrim) Start() {
 	t.once.Do(func() {
 		go func() {
 			defer close(t.done)
+			defer t.endTracking()
 			if !handoffgate.Wait(t.ctx) {
 				return
 			}
@@ -96,6 +101,9 @@ func (t *catalogTrim) Start() {
 // compaction holds the catalog until its file is written.
 func (t *catalogTrim) Stop() {
 	t.cancel()
-	t.once.Do(func() { close(t.done) })
+	t.once.Do(func() {
+		t.endTracking()
+		close(t.done)
+	})
 	<-t.done
 }

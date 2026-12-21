@@ -511,7 +511,7 @@ func main() {
 	}
 	// Downloads and installs read their lists in ServiceStartup: the trim
 	// waits for every service to start (catalogTrim.Start, below).
-	catalogTrimmer := newCatalogTrim(context.Background(), catalogService.Compact, []catalogReferences{
+	catalogTrimmer := newCatalogTrim(context.Background(), catalogService, []catalogReferences{
 		{owner: "sources", list: readList(sourcesService.ReferencedGameIDs)},
 		{owner: "library", list: readList(libraryService.ReferencedCatalogIDs)},
 		{owner: "watch list", list: readList(watchlistService.ReferencedGameIDs)},
