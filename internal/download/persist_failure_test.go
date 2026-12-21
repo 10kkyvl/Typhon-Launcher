@@ -21,7 +21,7 @@ func breakStore(t *testing.T, m *Manager) {
 	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	m.store.dir = filepath.Join(blocker, "downloads")
 	m.mu.Unlock()
 }
@@ -145,7 +145,7 @@ func TestDeleteDataRollsBackOnPersistFailureWithoutTearingDown(t *testing.T) {
 	m := newTestManager(t, 2)
 	m.addTestItem("a", StatusCompleted)
 	eng := &fakeTorrent{size: 100}
-	m.mu.Lock()
+	m.lockQueue()
 	m.engines["a"] = eng
 	m.markVerifiedLocked("a")
 	// Keep cleanup.json writable or the removal stops before the queue save.

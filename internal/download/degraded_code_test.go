@@ -80,7 +80,7 @@ func TestSuccessfulSaveClearsTheWindowNoticeOnlyOnce(t *testing.T) {
 	if err := m.MoveTo("b", 0); err == nil {
 		t.Fatal("expected a failed save")
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	m.store.dir = dir
 	m.mu.Unlock()
 	for _, id := range []string{"b", "a"} {
