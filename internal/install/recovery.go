@@ -12,6 +12,7 @@ import (
 
 	"typhon/internal/library"
 	"typhon/internal/platform"
+	"typhon/internal/storage"
 )
 
 // crashFinalizable отличает "commit() успел переименовать .partial в
@@ -22,7 +23,7 @@ func crashFinalizable(item Installation) bool {
 	if !controlled(item.Type) || item.Destination == "" {
 		return false
 	}
-	if pathExists(item.Destination + partialSuffix) {
+	if partial, err := storage.Exists(item.Destination + partialSuffix); err != nil || partial {
 		return false
 	}
 	empty, err := dirEmpty(item.Destination)
@@ -30,14 +31,6 @@ func crashFinalizable(item Installation) bool {
 		return false
 	}
 	return true
-}
-
-func pathExists(path string) bool {
-	if path == "" {
-		return false
-	}
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 // spawnFinalize учтён в s.wg и работает по ctx жизни сервиса (инвариант 19),
@@ -397,9 +390,16 @@ func (s *Service) sweepPartialItem(ctx context.Context, item Installation) {
 		}
 		return
 	}
-	if item.Mode == ModeMove && !pathExists(item.ContentRoot) {
-		s.recoverMovePartial(ctx, item, partial)
-		return
+	if item.Mode == ModeMove {
+		source, err := storage.Exists(item.ContentRoot)
+		if err != nil {
+			slog.Warn("partial recovery deferred", "id", item.ID, "error", err)
+			return
+		}
+		if !source {
+			s.recoverMovePartial(ctx, item, partial)
+			return
+		}
 	}
 	if err := removePartialDir(partial); err != nil {
 		slog.Warn("remove partial install", "path", partial, "error", err)
@@ -420,7 +420,11 @@ func (s *Service) sweepPartialItem(ctx context.Context, item Installation) {
 func (s *Service) recoverMovePartial(ctx context.Context, item Installation, partial string) {
 	slog.Info("recovering move-mode install after crash", "id", item.ID, "partial", partial)
 	s.spawnFinalize(ctx, item.ID, func(ctx context.Context) error {
-		if item.Destination != "" && pathExists(item.Destination) {
+		destination, err := storage.Exists(item.Destination)
+		if err != nil {
+			return fmt.Errorf("check move destination: %w", err)
+		}
+		if destination {
 			full, err := sameTopLevelCount(partial, item.Destination)
 			if err != nil {
 				return err

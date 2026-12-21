@@ -224,7 +224,7 @@ func TestImageCopyWithAnotherHashKeepsTheSource(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "Game.iso")); err != nil {
 		t.Fatalf("the source went: %v", err)
 	}
-	if pathExists(failed.Destination + partialSuffix) {
+	if exists(failed.Destination + partialSuffix) {
 		t.Fatal("the bad copy stayed")
 	}
 	if len(r.lib.GetPlayableGames()) != 0 {
@@ -764,7 +764,7 @@ func TestImageCrashAfterCommitIsFinishedOnStartup(t *testing.T) {
 func TestImageCrashDuringCopyIsInterruptedAndRetried(t *testing.T) {
 	r, item := crashedImage(t, func(dest string) { mkFile(t, filepath.Join(dest+partialSuffix, "game.iso"), 16) }, ModeCopy)
 	interrupted := r.s.waitStatus(t, item.ID, StatusInterrupted)
-	waitFor(t, "partial swept", func() bool { return !pathExists(interrupted.Destination + partialSuffix) })
+	waitFor(t, "partial swept", func() bool { return !exists(interrupted.Destination + partialSuffix) })
 	if err := r.s.Retry(item.ID); err != nil {
 		t.Fatal(err)
 	}

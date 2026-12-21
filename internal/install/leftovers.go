@@ -7,12 +7,16 @@ import (
 	"typhon/internal/diskreason"
 	"typhon/internal/library"
 	"typhon/internal/platform"
+	"typhon/internal/storage"
 	"typhon/internal/uierr"
 )
 
 // rootExists is a var so a test can look at what the caller holds while the
 // disk is being read.
-var rootExists = pathExists
+var rootExists = func(path string) bool {
+	found, err := storage.Exists(path)
+	return err == nil && found
+}
 
 var errPartialRefused = uierr.New("install.partial_refused", "эту временную папку удалять нельзя")
 
