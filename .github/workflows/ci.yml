@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       full_checks:
-        description: Also run macOS builds/race tests and lint on all three platforms
+        description: Also build on Linux, run macOS builds and race tests, and lint on all three platforms
         type: boolean
         default: false
       lint_base:
@@ -87,6 +87,13 @@ jobs:
           npm run check
           npm test
           npm run build
+      - name: Build Linux launcher and devmock
+        if: github.event_name == 'workflow_dispatch' && inputs.full_checks
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          go build -o /dev/null .
+          go build -tags devmock -o /dev/null .
 
   macos-build:
     name: macOS builds and package
