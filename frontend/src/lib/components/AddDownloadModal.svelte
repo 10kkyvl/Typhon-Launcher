@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createDialogLifetime } from './dialogLifetime';
   import { onDestroy, tick, untrack } from 'svelte';
   import { get } from 'svelte/store';
   import { FileUp } from '@lucide/svelte';
@@ -93,10 +94,8 @@
   // One per opening: a Start, a picker or a fetch answered after the dialog closed or reopened is not
   // this opening's. A destroyed dialog hears nothing either, and leaves nothing waiting in Go: Go keeps
   // a fetched torrent until it is started or discarded.
-  let opening = 0;
-  let alive = true;
+  const lifetime = createDialogLifetime();
   onDestroy(() => {
-    alive = false;
     token++;
     if (step === 'loading') drop(cancelFetchMetadata(fetching), 'cancel the metadata fetch');
     if (pendingHash) drop(discardMetadata(pendingHash), 'discard the fetched torrent');
@@ -156,7 +155,7 @@
     const preset = initialSource;
     const ready = libraryReady;
     untrack(() => {
-      opening += 1;
+      lifetime.advance();
       reset();
       if (isOpen && ready) {
         const current = get(settings);
@@ -245,39 +244,38 @@
   }
 
   async function pickTorrent() {
-    const at = opening;
+    const heard = lifetime.capture();
     sourceFailure = '';
     let path: string;
     try {
       path = await selectTorrentFile();
     } catch (err) {
-      if (alive && at === opening) sourceFailure = installErrorText(err);
+      if (heard()) sourceFailure = installErrorText(err);
       return;
     }
-    if (!path || !alive || at !== opening) return;
+    if (!path || !heard()) return;
     source = path;
     await ask(path);
   }
 
   async function browseDestination() {
-    const at = opening;
+    const heard = lifetime.capture();
     try {
       const path = await selectFolder(msg('modals.addDownloadChooseFolder'));
       // A Start that is out was sent the folder shown: an answer of the picker must not change it under the player.
-      if (path && alive && at === opening && !starting) {
+      if (path && heard() && !starting) {
         destination = path;
         folderFailure = '';
       }
     } catch (err) {
       console.warn('add download: folder picker', err);
-      if (alive && at === opening) folderFailure = msg('modals.addDownloadFolderDialogFailed');
+      if (heard()) folderFailure = msg('modals.addDownloadFolderDialogFailed');
     }
   }
 
   async function start() {
     if (!info || starting || selectedCount === 0) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const files = info.files;
     const name = info.name;
     const hash = info.infoHash;

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { createDialogLifetime } from './dialogLifetime';
+  import { untrack } from 'svelte';
   import { loadFriends, saveSocialConsent } from '../stores/social';
   import { toast } from '../stores/toasts';
   import { focusHandOff } from '../utils/focusHandOff';
@@ -23,15 +24,11 @@
 
   let saving = $state(false);
   let failure = $state('');
-  let opening = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
   $effect(() => {
     void open;
     untrack(() => {
-      opening += 1;
+      lifetime.advance();
       saving = false;
       failure = '';
     });
@@ -49,8 +46,7 @@
 
   async function enable() {
     if (saving) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const pressed = document.activeElement;
     const hand = focusHandOff(() => pressed);
     saving = true;

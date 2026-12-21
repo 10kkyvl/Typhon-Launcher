@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { createDialogLifetime } from './dialogLifetime';
+  import { untrack } from 'svelte';
   import { HardDrive, ShieldCheck } from '@lucide/svelte';
   import { REASONS, moveErrorText } from '../relocate/moveMessages';
   import { movePercent, moveSummary } from '../relocate/moveText';
@@ -52,18 +53,14 @@
   let fieldBox = $state<HTMLElement>();
 
   // One per opening: the dialog stays mounted in the shell and is opened for one game after another.
-  let opening = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
 
   // Before the dialog draws: an opening that finds the game's move running draws its progress first,
   // and the layer gives focus to "continue in background", not to a form that is about to go.
   $effect.pre(() => {
     const target = $moveTarget;
     untrack(() => {
-      opening += 1;
+      lifetime.advance();
       picked = '';
       finalPath = '';
       diskInfo = null;
@@ -102,8 +99,7 @@
       toast(msg('modals.moveGameDesktopOnly'));
       return;
     }
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const id = game?.id;
     if (!id) return;
     let folder: string;
@@ -149,8 +145,7 @@
 
   async function start() {
     if (!game || !picked || !finalPath || starting || resolving) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const id = game.id;
     const title = game.title;
     const parent = picked;
@@ -181,8 +176,7 @@
 
   async function cancel() {
     if (!job || cancelling) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const id = job.id;
     const title = job.title || game?.title || '';
     cancelling = true;

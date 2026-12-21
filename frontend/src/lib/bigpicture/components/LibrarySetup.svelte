@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createDialogLifetime } from '../../components/dialogLifetime';
   import { onDestroy } from 'svelte';
   import { FolderOpen, FolderPlus, Keyboard } from '@lucide/svelte';
   import { t } from '../../i18n';
@@ -23,19 +24,17 @@
   let failure = $state('');
   let parent = $state('');
   let proposed = $state('');
-  let choice = 0;
-  let alive = true;
+  const lifetime = createDialogLifetime();
   let handOff: ReturnType<typeof focusHandOff> | undefined;
   onDestroy(() => {
-    alive = false;
     // settings:updated can remove setup before the create call returns.
     if (handOff) void handOff(next);
   });
 
   async function choose(pick: () => Promise<string | null>) {
     if (busy) return;
-    const at = ++choice;
-    const heard = () => alive && at === choice;
+    lifetime.advance();
+    const heard = lifetime.capture();
     failure = '';
     let picked: string | null;
     try {
@@ -62,14 +61,14 @@
   async function create() {
     if (busy || !parent) return;
     handOff = focusHandOff(() => root);
-    choice += 1;
+    lifetime.advance();
     failure = '';
     busy = true;
     try {
       await createLibrary(parent);
     } catch (error) {
       handOff = undefined;
-      if (alive) failure = actionErrorText(error, $t('modals.librarySetupCreateFailed'));
+      if (lifetime.alive) failure = actionErrorText(error, $t('modals.librarySetupCreateFailed'));
       return;
     } finally {
       busy = false;

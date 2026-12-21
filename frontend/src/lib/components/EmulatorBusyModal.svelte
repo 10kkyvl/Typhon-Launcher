@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { createDialogLifetime } from './dialogLifetime';
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
   import Notice from './Notice.svelte';
@@ -20,15 +20,11 @@
 
   // A launch can replace the prompt while the emulator closes: the answer then belongs to no prompt on
   // screen and is said once in a toast naming the emulator. A destroyed prompt hears nothing either.
-  let opening = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
 
   $effect(() => {
     const current = prompt;
-    opening += 1;
+    lifetime.advance();
     failure = '';
     closing = false;
     if (!current) return;
@@ -48,8 +44,7 @@
   async function closeAndPlay() {
     const current = prompt;
     if (!current || closing) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const name = emulator;
     closing = true;
     failure = '';

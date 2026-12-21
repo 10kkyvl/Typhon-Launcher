@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { createDialogLifetime } from './dialogLifetime';
+  import { untrack } from 'svelte';
   import { get } from 'svelte/store';
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
@@ -71,16 +72,12 @@
   // the library, which Go does before the removal answers: a destroyed dialog, or one turned to
   // another game, closes nothing and says the answer once, naming its game. It calls back only when
   // destroyed while the player is still on the page the removal was pressed on.
-  let opening = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
   $effect(() => {
     const isOpen = open;
     const id = gameId;
     untrack(() => {
-      opening += 1;
+      lifetime.advance();
       info = null;
       loading = false;
       readFailure = '';
@@ -97,23 +94,23 @@
   });
 
   async function load(): Promise<boolean | undefined> {
-    const at = opening;
+    const at = lifetime.revision;
     // A failed read stays on screen through its Retry (Notice's `retrying`) until the answer replaces it.
     loading = true;
     try {
       const loaded = await inspectRemoval(gameId);
-      if (at !== opening) return undefined;
+      if (at !== lifetime.revision) return undefined;
       readFailure = '';
       info = loaded;
       deleteFiles = loaded.owned && !loaded.dirMissing;
       deleteDownload = false;
       return true;
     } catch (err) {
-      if (at !== opening) return undefined;
+      if (at !== lifetime.revision) return undefined;
       readFailure = installErrorText(err, msg('modals.removeGameInspectFailed'));
       return false;
     } finally {
-      if (at === opening) loading = false;
+      if (at === lifetime.revision) loading = false;
     }
   }
 
@@ -138,8 +135,7 @@
 
   async function confirm() {
     if (!info || working || blocked) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const id = gameId;
     const name = title;
     const chosen = mode;
@@ -159,7 +155,7 @@
       if (!heard()) {
         // The game page unmounts the dialog when the card leaves first: while the player is still on
         // the page the removal was pressed on, the page's own flow (where it leaves to) finishes.
-        if (!alive && page === currentRouteKey()) onremoved?.(chosen);
+        if (!lifetime.alive && page === currentRouteKey()) onremoved?.(chosen);
         return;
       }
       working = false;

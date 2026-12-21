@@ -1,4 +1,5 @@
-import { onDestroy, untrack } from 'svelte';
+import { createDialogLifetime } from './dialogLifetime';
+import { untrack } from 'svelte';
 import { get } from 'svelte/store';
 import { addGame, launchGame, selectExecutable } from '../services/library';
 import { actionErrorText, lateGameErrorText } from '../library/errors';
@@ -172,10 +173,6 @@ export function createInstallDialog(input: InstallDialogInputs) {
   let failure = $state('');
   let readFailure = $state('');
   let readRetrying = $state(false);
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
 
   function reset() {
     token++;
@@ -281,13 +278,13 @@ export function createInstallDialog(input: InstallDialogInputs) {
   // One per opening and download. `token` also moves with every read inside an opening. Before the
   // dialog draws: an install already known for the download is drawn at once, and the layer gives the
   // focus to its step, not to a loading view that is about to go.
-  let opening = 0;
+  const lifetime = createDialogLifetime();
 
   $effect.pre(() => {
     const isOpen = input.open;
     const id = input.downloadId;
     untrack(() => {
-      opening += 1;
+      lifetime.advance();
       reset();
       if (isOpen && id) void load(id);
     });
@@ -306,16 +303,16 @@ export function createInstallDialog(input: InstallDialogInputs) {
 
   async function browseDestination() {
     if (busy) return;
-    const at = opening;
+    const heard = lifetime.capture();
     try {
       const path = await selectFolder(msg('modals.installChooseFolder'));
-      if (path && alive && at === opening && !busy) {
+      if (path && heard() && !busy) {
         destination = path;
         replan(true, 'pick');
       }
     } catch (err) {
       console.warn('install dialog: folder picker', err);
-      if (alive && at === opening) failure = msg('modals.installFolderDialogFailed');
+      if (heard()) failure = msg('modals.installFolderDialogFailed');
     }
   }
 
@@ -344,8 +341,7 @@ export function createInstallDialog(input: InstallDialogInputs) {
     lateText = (err: unknown, title: string) => msg('modals.installRefusedFor', { title, reason: errorText(err) }),
   ) {
     if (busy) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const title = subject();
     const pressed = document.activeElement;
     const hand = focusHandOff(() => pressed);

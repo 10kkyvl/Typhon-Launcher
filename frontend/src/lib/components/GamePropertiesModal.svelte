@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { createDialogLifetime } from './dialogLifetime';
+  import { untrack } from 'svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import Modal from './Modal.svelte';
   import GameProfiles from './GameProfiles.svelte';
@@ -80,7 +81,7 @@
 
   const running = $derived(Boolean(game && $runningGames.has(game.id)));
   const compat = createCompatSwitch({
-    target: () => (alive ? target : null),
+    target: () => (lifetime.alive ? target : null),
     game: () => game,
     pressedNow,
     held: () => compatHeld,
@@ -104,11 +105,7 @@
   let seq = 0;
   // One per opening, and per game shown: a write answered after its opening has passed paints
   // nothing and is said once in a toast naming its game. A destroyed dialog hears nothing either.
-  let opening = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
 
   const argsDirty = $derived(argsLine !== argsSaved);
 
@@ -120,8 +117,7 @@
 
   /** Taken at a press: whether the opening it was pressed in still hears its answer, and its game. */
   function pressedNow() {
-    const at = opening;
-    return { heard: () => alive && at === opening, title: game?.title ?? '' };
+    return { heard: lifetime.capture(), title: game?.title ?? '' };
   }
 
   $effect(() => {
@@ -209,7 +205,7 @@
 
   /** Compatibility mode reads the executable: a dialog that shows the game reads it again once it changed. */
   function exeChanged(id: string) {
-    if (alive && target?.gameId === id) void compat.load(id);
+    if (lifetime.alive && target?.gameId === id) void compat.load(id);
   }
 
   async function pickCandidate(path: string) {
@@ -248,7 +244,7 @@
         : await selectGameExecutable(dialogTitle, current.installDir, current.executable);
       // A file picked after the dialog was torn down is not set: the window it was chosen in is gone,
       // and the player chooses again in the one on screen.
-      if (path && !alive) return toast(msg('modals.propertiesExeLateDropped', { title }), 'warning');
+      if (path && !lifetime.alive) return toast(msg('modals.propertiesExeLateDropped', { title }), 'warning');
       if (path) {
         changed = true;
         await setExecutable(current.id, path);
@@ -317,8 +313,8 @@
 
   /** An opening passes: one whose game mode changes were all answered while it was open says nothing. */
   function passOpening() {
-    if (gameModeBatches.get(opening)?.left === 0) gameModeBatches.delete(opening);
-    opening++;
+    if (gameModeBatches.get(lifetime.revision)?.left === 0) gameModeBatches.delete(lifetime.revision);
+    lifetime.advance();
   }
 
   // A change made while another is written waits its turn. An opening that passed with changes still
@@ -327,7 +323,7 @@
   async function changeGameMode(key: GameModeKey, state: OverrideState) {
     if (!game) return;
     const id = game.id;
-    const at = opening;
+    const at = lifetime.revision;
     const { heard, title } = pressedNow();
     const batch = gameModeBatches.get(at) ?? { title, left: 0, rows: new Map() };
     gameModeBatches.set(at, batch);
@@ -404,7 +400,7 @@
     try {
       const dir = await selectFolder(msg('ui.savesDirDialogTitle', { title: current.title }));
       // As a file picked late: not set.
-      if (dir && !alive) return toast(msg('modals.propertiesSavesLateDropped', { title }), 'warning');
+      if (dir && !lifetime.alive) return toast(msg('modals.propertiesSavesLateDropped', { title }), 'warning');
       if (dir) {
         changed = true;
         await setSavesDir(current.id, dir);

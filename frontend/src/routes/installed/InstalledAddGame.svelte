@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { createDialogLifetime } from '../../lib/components/dialogLifetime';
   import Button from '../../lib/components/Button.svelte';
   import Modal from '../../lib/components/Modal.svelte';
   import PathField from '../../lib/components/PathField.svelte';
@@ -29,11 +29,7 @@
   let newTitle = $state('');
   let adding = $state(false);
   let failure = $state('');
-  let opening = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
 
   // AddGame's refusals about the chosen file, said as the field's own error; any other says the action
   // first in the same place (a folder held by a removal, a game being removed, unreadable library files).
@@ -46,7 +42,7 @@
 
   /** Opens the dialog with both fields empty. */
   export function show() {
-    opening += 1;
+    lifetime.advance();
     newExecutable = '';
     newTitle = '';
     adding = false;
@@ -55,24 +51,23 @@
   }
 
   async function browseExecutable() {
-    const at = opening;
+    const heard = lifetime.capture();
     try {
       const path = await selectExecutable(msg('games.installedSelectExeDialog'));
-      if (path && alive && at === opening) {
+      if (path && heard()) {
         newExecutable = path;
         failure = '';
         if (!newTitle.trim()) newTitle = titleFromPath(path);
       }
     } catch (err) {
       console.warn('add game: executable picker', err);
-      if (alive && at === opening) failure = msg('games.installedOpenDialogError');
+      if (heard()) failure = msg('games.installedOpenDialogError');
     }
   }
 
   async function submitAdd() {
     if (!newExecutable.trim() || adding) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const executable = newExecutable.trim();
     const title = newTitle.trim();
     adding = true;

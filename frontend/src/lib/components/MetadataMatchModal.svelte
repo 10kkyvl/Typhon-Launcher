@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { createDialogLifetime } from './dialogLifetime';
+  import { untrack } from 'svelte';
   import {
     applyMetadataMatch,
     findMetadataCandidates,
@@ -70,18 +71,14 @@
   // One per opening and game: an apply answered after the dialog closed or turned to another game is
   // that game's, not the one on screen. A destroyed dialog (the page showed a missing game) hears
   // nothing either: its bound `open` may already be the next game's dialog.
-  let opening = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => {
     const isOpen = open;
     const id = gameId;
     untrack(() => {
-      opening += 1;
+      lifetime.advance();
       // A search typed or sent in an earlier opening, or for another game, is dropped with it.
       clearTimeout(searchTimer);
       searchToken += 1;
@@ -203,8 +200,7 @@
   // on: a toast names that game, and the dialog and the page now on screen are left as they are.
   async function apply(candidate: MetadataCandidate, hand: ReturnType<typeof focusHandOff>) {
     if (applying) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const id = gameId;
     const title = gameTitle;
     applying = true;
@@ -225,7 +221,7 @@
     }
     toast(msg('modals.metadataMatchApplied', { title: view.game.title }), 'success');
     // Turned away and back (A → B → A), the dialog open on that game again ends as an ordinary success.
-    if (!heard() && !(alive && open && gameId === id)) return;
+    if (!heard() && !(lifetime.alive && open && gameId === id)) return;
     settle();
     open = false;
     onapplied?.(view);

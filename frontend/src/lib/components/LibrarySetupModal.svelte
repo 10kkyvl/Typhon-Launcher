@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { createDialogLifetime } from './dialogLifetime';
+  import { untrack } from 'svelte';
   import { FolderPlus, HardDrive } from '@lucide/svelte';
   import { proposeLibraryPath, selectFolder, type Settings } from '../services/settings';
   import { getStorageInfoFor, type StorageInfo } from '../services/system';
@@ -28,16 +29,12 @@
   // One per opening: a folder picked or a library made after the dialog closed is not this opening's.
   // The settings store learns a library made late all the same; the dialog then closes and calls
   // nothing.
-  let opening = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
 
   $effect(() => {
     const isOpen = open;
     untrack(() => {
-      opening += 1;
+      lifetime.advance();
       if (isOpen) return;
       parent = '';
       proposed = '';
@@ -48,8 +45,7 @@
   });
 
   async function pickFolder() {
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     let picked = '';
     try {
       picked = await selectFolder(msg('modals.librarySetupChooseFolder'));
@@ -86,8 +82,7 @@
 
   async function confirm() {
     if (!parent || busy) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     busy = true;
     failure = '';
     try {

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { createDialogLifetime } from './dialogLifetime';
+  import { untrack } from 'svelte';
   import Button from './Button.svelte';
   import EmptyState from './EmptyState.svelte';
   import Modal from './Modal.svelte';
@@ -51,11 +52,7 @@
   let runtimesRead = 0;
   // One per opening of the dialog: a retry or an installer that answers after its opening has
   // passed paints nothing; an installer's answer is then said once in a toast naming the package.
-  let opening = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
 
   const vcRuntimes = $derived(runtimes.filter((runtime) => runtime.name.includes('Visual C++')));
   const missing = $derived(systemLoading || systemError ? [] : missingVcArches(vcRuntimes));
@@ -68,7 +65,7 @@
     const current = $redistTarget;
     untrack(() => {
       // A retry still running when the dialog closes belongs to that opening: the next starts clean.
-      opening += 1;
+      lifetime.advance();
       scanRetrying = false;
       if (current) void load(current.gameId);
       else reset();
@@ -155,12 +152,11 @@
 
   async function install(pkg: RedistPackage) {
     if (!target || running) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const gameId = target.gameId;
     // An opening of the same game since then shows what was read before the installer was done: it
     // reads the runtimes again once the answer is said.
-    const later = () => alive && target?.gameId === gameId;
+    const later = () => lifetime.alive && target?.gameId === gameId;
     running = { gameId, path: pkg.path };
     try {
       const result = await installRedist(gameId, pkg.path);
@@ -192,9 +188,9 @@
   // focus goes to the first package it found, else to the dialog.
   async function retryScan(): Promise<boolean | undefined> {
     if (!target) return false;
-    const mine = opening;
+    const mine = lifetime.revision;
     await load(target.gameId, true);
-    return mine === opening ? scanError === '' : undefined;
+    return mine === lifetime.revision ? scanError === '' : undefined;
   }
 
   function meta(pkg: RedistPackage): string {

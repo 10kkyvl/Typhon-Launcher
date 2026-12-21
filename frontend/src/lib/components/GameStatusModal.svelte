@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { createDialogLifetime } from './dialogLifetime';
+  import { untrack } from 'svelte';
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
   import Notice from './Notice.svelte';
@@ -62,16 +63,12 @@
   // Keyed on the id, not the object: the library sends a new copy of the same game after each write.
   // A destroyed dialog hears nothing either: its bound `open` may already be the next game's dialog.
   const gameId = $derived(game.id);
-  let opening = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
   $effect(() => {
     const isOpen = open;
     void gameId;
     untrack(() => {
-      opening += 1;
+      lifetime.advance();
       picked = null;
       saved = null;
       saving = false;
@@ -87,8 +84,7 @@
   // longer shows is said once, in a toast naming the game.
   async function apply(status: GameStatus, from: GameStatus | 'save' = status) {
     if (saving) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const id = game.id;
     const title = game.title;
     const changes = status !== current;

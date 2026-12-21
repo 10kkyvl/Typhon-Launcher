@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { createDialogLifetime } from './dialogLifetime';
+  import { untrack } from 'svelte';
   import { FolderOpen, RefreshCw } from '@lucide/svelte';
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
@@ -27,16 +28,12 @@
 
   // A launch can replace the prompt while the folder opens: the answer then belongs to no prompt on
   // screen and is said once in a toast naming the emulator. A destroyed prompt hears nothing either.
-  let asked = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
 
   $effect(() => {
     void question;
     const current = untrack(() => prompt);
-    asked += 1;
+    lifetime.advance();
     failure = '';
     folder = '';
     folderFailed = false;
@@ -71,8 +68,7 @@
   async function openFolder() {
     const current = prompt;
     if (!current || opening || !folder) return;
-    const at = asked;
-    const heard = () => alive && at === asked;
+    const heard = lifetime.capture();
     const emulator = info?.emulator ?? current.platform;
     opening = true;
     failure = '';

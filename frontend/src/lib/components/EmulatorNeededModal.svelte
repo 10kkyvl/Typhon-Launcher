@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { createDialogLifetime } from './dialogLifetime';
   import { ExternalLink, FolderOpen } from '@lucide/svelte';
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
@@ -34,15 +34,11 @@
 
   // A launch can replace the prompt while its action runs: the answer then belongs to no prompt on
   // screen and is said once in a toast naming the emulator. A destroyed prompt hears nothing either.
-  let opening = 0;
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
-  });
+  const lifetime = createDialogLifetime();
 
   $effect(() => {
     const current = prompt;
-    opening += 1;
+    lifetime.advance();
     failure = '';
     busy = '';
     if (!current) return;
@@ -69,24 +65,23 @@
   async function openSite() {
     const current = prompt;
     if (!current || busy || !info) return;
-    const at = opening;
+    const heard = lifetime.capture();
     const emulator = info.emulator;
     busy = 'site';
     failure = '';
     try {
       await openOfficialPage(current.platform);
     } catch (err) {
-      if (alive && at === opening) failure = actionErrorText(err, msg('emul.openSiteFailed'));
+      if (heard()) failure = actionErrorText(err, msg('emul.openSiteFailed'));
       else toast(lateErrorText(err, msg('emul.openSiteFailedFor', { emulator })), 'danger');
     }
-    if (alive && at === opening) busy = '';
+    if (heard()) busy = '';
   }
 
   async function choose() {
     const current = prompt;
     if (!current || busy) return;
-    const at = opening;
-    const heard = () => alive && at === opening;
+    const heard = lifetime.capture();
     const emulator = info?.emulator ?? current.platform;
     busy = 'choose';
     failure = '';
