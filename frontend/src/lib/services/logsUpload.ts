@@ -1,6 +1,5 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { Service as DiagnosticsService } from '../../../bindings/typhon/internal/diagnostics';
-import { Events } from '@wailsio/runtime';
 import { inWails } from './backend';
 
 export interface SendLogsResult {
@@ -16,7 +15,7 @@ export type LogUploadStatus = {
 
 export function onLogUploadStatus(handler: (status: LogUploadStatus) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.DiagnosticsLogsStatus, (event) => {
+  return on(AppEvents.DiagnosticsLogsStatus, (event) => {
     const data = event.data;
     if (
       data.state === 'preparing' ||

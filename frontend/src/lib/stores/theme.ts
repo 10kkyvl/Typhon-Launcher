@@ -1,7 +1,6 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { updateSettings } from './settings';
 import { get, writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { msg } from '../i18n';
 import { inWails } from '../services/backend';
 import { subscriptions } from './listenFirst';
@@ -234,7 +233,7 @@ export async function initTheme(signal?: AbortSignal) {
 }
 
 function subscribeThemeEvents(track: (stop: () => void) => void) {
-  track(Events.On(AppEvents.ThemeUpdated, (event) => {
+  track(on(AppEvents.ThemeUpdated, (event) => {
     const theme = toTheme(event.data);
     themeList.update((list) => {
       const index = list.findIndex((t) => t.id === theme.id);
@@ -256,18 +255,18 @@ function subscribeThemeEvents(track: (stop: () => void) => void) {
     }
   }));
 
-  track(Events.On(AppEvents.ThemeSourceFailed, (event) => {
+  track(on(AppEvents.ThemeSourceFailed, (event) => {
     const info = event.data;
     toast(msg('settings.appearanceSourceFailedToast', { name: info.name, reason: themeCodeText(info.code, info.message) }), 'danger');
   }));
 
-  track(Events.On(AppEvents.ThemeList, (event) => {
+  track(on(AppEvents.ThemeList, (event) => {
     listRevision += 1;
     const list = event.data ?? [];
     themeList.set(list.map(toTheme));
   }));
 
-  track(Events.On(AppEvents.ThemeReverted, (event) => {
+  track(on(AppEvents.ThemeReverted, (event) => {
     cancelConfirm();
     setActive(toTheme(event.data));
   }));

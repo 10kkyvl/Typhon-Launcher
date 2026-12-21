@@ -1,5 +1,4 @@
-import * as AppEvents from '../../../bindings/events';
-import { Events } from '@wailsio/runtime';
+import { AppEvents, on } from '../events';
 import { Service as PlaylogService } from '../../../bindings/typhon/internal/playlog';
 import type {
   DayTotal,
@@ -36,5 +35,5 @@ export async function getSessions(period: StatsPeriod): Promise<SessionList> {
 
 export function onPlaylogRecorded(handler: () => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.PlaylogRecorded, () => handler());
+  return on(AppEvents.PlaylogRecorded, () => handler());
 }

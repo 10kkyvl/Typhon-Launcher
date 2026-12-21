@@ -1,5 +1,4 @@
-import * as AppEvents from '../../../bindings/events';
-import { Events } from '@wailsio/runtime';
+import { AppEvents, on } from '../events';
 import { derived, get, writable } from 'svelte/store';
 import { TakePending } from '../../../bindings/typhon/pendinglaunchservice';
 import type { PendingLaunch } from '../../../bindings/typhon/models';
@@ -113,7 +112,7 @@ export function setWindowReady(next: boolean) {
 export function initPendingLaunch() {
   if (!inWails) return () => {};
   void takePendingLaunch();
-  const off = Events.On(AppEvents.LaunchPending, () => void takePendingLaunch());
+  const off = on(AppEvents.LaunchPending, () => void takePendingLaunch());
   return () => {
     off();
     dropWaiting?.();

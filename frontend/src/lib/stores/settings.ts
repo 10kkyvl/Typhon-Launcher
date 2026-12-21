@@ -1,6 +1,6 @@
 import { checkArtDensity } from '../library/artWidth';
 import { normalizeSettings } from '../services/settingsWire';
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents } from '../events';
 import { applyPersonalAccent } from '../theme/apply';
 import { get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';

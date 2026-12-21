@@ -1,6 +1,5 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { get } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { hintKey, shouldSuggestMastered, shouldSuggestPlaying } from '../game/hints';
 import { msg } from '../i18n';
 import { fetchAchievements, onAchievementsUnlocked } from '../services/achievements';
@@ -74,7 +73,7 @@ async function suggestMastered(gameId: string) {
 
 export function initCompletionHints(): () => void {
   if (!inWails) return () => {};
-  const offStarted = Events.On(AppEvents.GameStarted, (event) => {
+  const offStarted = on(AppEvents.GameStarted, (event) => {
     const { gameId } = event.data;
     suggestPlaying(gameId);
   });

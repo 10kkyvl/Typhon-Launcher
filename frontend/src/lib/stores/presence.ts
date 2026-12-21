@@ -1,6 +1,5 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { get, writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
 import { subscriptions } from './listenFirst';
 import {
@@ -36,7 +35,7 @@ export async function initPresence(signal?: AbortSignal) {
       if (!changed || state !== 'authenticated') return;
       kick().catch((err) => console.warn('presence kick failed', err));
     }));
-    track(Events.On(AppEvents.PresenceStatus, (event) => {
+    track(on(AppEvents.PresenceStatus, (event) => {
       observed = true;
       const data = event.data ?? {};
       presenceStatus.set(toPresenceStatus(data.chosen ?? get(presenceStatus)));

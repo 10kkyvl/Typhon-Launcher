@@ -31,9 +31,15 @@ export function eventSubscriptions(file: string, text: string, generated: Readon
   }
 
   function visit(node: ts.Node, loop?: { variable: string; values: ts.Expression }) {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text.endsWith('/bindings/events')) {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text.endsWith('/events')) {
       const imports = node.importClause?.namedBindings;
-      if (imports && ts.isNamespaceImport(imports)) namespaces.add(imports.name.text);
+      if (imports && ts.isNamespaceImport(imports) && node.moduleSpecifier.text.endsWith('/bindings/events')) {
+        namespaces.add(imports.name.text);
+      } else if (imports && ts.isNamedImports(imports)) {
+        for (const binding of imports.elements) {
+          if ((binding.propertyName ?? binding.name).text === 'AppEvents') namespaces.add(binding.name.text);
+        }
+      }
     }
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       tables.set(node.name.text, node.initializer);

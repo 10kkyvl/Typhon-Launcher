@@ -1,6 +1,6 @@
 import { hasEnumFields } from '../utils/enumFields';
 import type { Job } from '../../../bindings/typhon/internal/relocate';
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents } from '../events';
 import { derived, get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { moveTitle } from '../relocate/moveText';

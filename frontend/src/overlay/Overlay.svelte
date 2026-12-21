@@ -1,5 +1,5 @@
 <script lang="ts">
-  import * as AppEvents from '../../bindings/events';
+  import { AppEvents } from '../lib/events';
   import { Globe, Trophy, X } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import IconButton from '../lib/components/IconButton.svelte';

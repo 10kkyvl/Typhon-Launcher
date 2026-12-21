@@ -1,5 +1,5 @@
 import { hasEnumFields } from '../utils/enumFields';
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents } from '../events';
 import { get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';

@@ -1,4 +1,4 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { Events } from '@wailsio/runtime';
 import { Service as OverlayService } from '../../../bindings/typhon/internal/overlay';
 import { inWails } from './backend';
@@ -40,7 +40,7 @@ export async function overlayStatus(): Promise<OverlayStatus> {
 
 export function onOverlayStatus(handler: (status: OverlayStatus) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.OverlayStatus, (event) => handler(toOverlayStatus(event.data)));
+  return on(AppEvents.OverlayStatus, (event) => handler(toOverlayStatus(event.data)));
 }
 
 export function onOverlayEvent(
@@ -48,7 +48,7 @@ export function onOverlayEvent(
   handler: () => void,
 ): () => void {
   if (!inWails) return () => {};
-  return Events.On(name, () => handler());
+  return on(name, () => handler());
 }
 
 export async function hideOverlay(): Promise<void> {

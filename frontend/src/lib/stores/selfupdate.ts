@@ -1,6 +1,5 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { derived, get, writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
 import { subscriptions } from './listenFirst';
 import {
@@ -175,7 +174,7 @@ export async function initSelfUpdate(signal?: AbortSignal) {
   const { track, dispose } = subscriptions(signal);
   if (inWails) {
     for (const off of [
-      Events.On(AppEvents.LauncherUpdateStatus, (event) => {
+      on(AppEvents.LauncherUpdateStatus, (event) => {
         statusFromEvent = true;
         const status = event.data;
         applyStatus(status);
@@ -184,8 +183,8 @@ export async function initSelfUpdate(signal?: AbortSignal) {
           toast(msg('state.selfupdateRollbackMissedToast'), 'danger');
         }
       }),
-      Events.On(AppEvents.LauncherUpdateProgress, (event) => selfUpdateProgress.set(event.data)),
-      Events.On(AppEvents.LauncherReleaseNotes, (event) => {
+      on(AppEvents.LauncherUpdateProgress, (event) => selfUpdateProgress.set(event.data)),
+      on(AppEvents.LauncherReleaseNotes, (event) => {
         notesFromEvent = true;
         releaseNotes.set(toReleaseNotes(event.data));
       }),

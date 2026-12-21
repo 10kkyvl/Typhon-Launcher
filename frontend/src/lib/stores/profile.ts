@@ -1,6 +1,5 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { get, writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
 import { EMPTY_SNAPSHOT, getProfileSnapshot, type ProfileSnapshot } from '../services/profile';
 import { subscriptions } from './listenFirst';
@@ -62,8 +61,8 @@ function snapshotKey(user: CurrentUser | null): string | null {
 
 function listenForProfileChanges() {
   const { track, dispose } = subscriptions();
-  for (const name of [AppEvents.LibraryUpdated, AppEvents.GameStarted, AppEvents.GameStopped, AppEvents.PlaylogRecorded]) {
-    track(Events.On(name, () => void refreshProfile()));
+  for (const name of [AppEvents.LibraryUpdated, AppEvents.GameStarted, AppEvents.GameStopped, AppEvents.PlaylogRecorded] as const) {
+    track(on(name, () => void refreshProfile()));
   }
   let seen = snapshotKey(get(currentUser));
   track(currentUser.subscribe((user) => {

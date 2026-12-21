@@ -1,5 +1,4 @@
-import * as AppEvents from '../../../bindings/events';
-import { Events } from '@wailsio/runtime';
+import { AppEvents, on } from '../events';
 import { Service as ScreenshotsService } from '../../../bindings/typhon/internal/screenshots';
 import type { Failed, Saved, Shot, Status } from '../../../bindings/typhon/internal/screenshots';
 import { inWails } from './backend';
@@ -33,10 +32,10 @@ export async function screenshotsStatus(): Promise<Status> {
 
 export function onScreenshotSaved(handler: (saved: Saved) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.ScreenshotSaved, (event) => handler(event.data));
+  return on(AppEvents.ScreenshotSaved, (event) => handler(event.data));
 }
 
 export function onScreenshotFailed(handler: (failed: Failed) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.ScreenshotFailed, (event) => handler(event.data));
+  return on(AppEvents.ScreenshotFailed, (event) => handler(event.data));
 }

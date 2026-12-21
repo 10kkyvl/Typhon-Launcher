@@ -1,5 +1,4 @@
-import * as AppEvents from '../../../bindings/events';
-import { Events } from '@wailsio/runtime';
+import { AppEvents, on } from '../events';
 import { Service as WrappersService } from '../../../bindings/typhon/internal/wrappers';
 import { inWails } from './backend';
 
@@ -65,7 +64,7 @@ export async function disableWrapper(gameId: string): Promise<void> {
 
 export function onWrapperProgress(handler: (event: WrapperProgress) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.WrappersProgress, (event) => {
+  return on(AppEvents.WrappersProgress, (event) => {
     const { stage } = event.data;
     if (stage === 'download' || stage === 'extract' || stage === 'apply') handler({ ...event.data, stage });
   });

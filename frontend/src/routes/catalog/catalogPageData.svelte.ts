@@ -1,9 +1,8 @@
 import { toMetadataView } from '../../lib/services/metadataWire';
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../../lib/events';
 import { onDestroy, onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
 import { SvelteMap } from 'svelte/reactivity';
-import { Events } from '@wailsio/runtime';
 import { catalogWithoutDiscovery } from '../../lib/catalog/display';
 import { nextGenre } from '../../lib/catalog/filters';
 import { latestRunner, serialQueue } from '../../lib/catalog/serial';
@@ -427,14 +426,14 @@ export function createCatalogPageData() {
 
   onMount(() => {
     if (!inWails) return;
-    return Events.On(AppEvents.MetadataUpdated, (event) => {
+    return on(AppEvents.MetadataUpdated, (event) => {
       pages.refreshForMetadata(toMetadataView(event.data));
     });
   });
 
   onMount(() => {
     if (!inWails) return;
-    return Events.On(AppEvents.CatalogPage, (event) => {
+    return on(AppEvents.CatalogPage, (event) => {
       const data = event.data;
       if (!data || (!data.page && !data.failed)) return;
       pages.onFreshPage({ ...data, page: data.page ? toCatalogPage(data.page) : undefined });

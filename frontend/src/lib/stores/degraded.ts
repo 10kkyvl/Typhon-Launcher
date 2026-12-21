@@ -1,6 +1,5 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
 import { msg, type MessageKey } from '../i18n';
 import { toast } from './toasts';
@@ -62,7 +61,7 @@ export function applyDegraded(name: DegradedEvent, status: DegradedStatus): bool
 export function initDegradedNotices() {
   if (!inWails) return () => {};
   const offs = EVENTS.map((name) =>
-    Events.On(name, (event) => {
+    on(name, (event) => {
       const status = event.data;
       if (!status) return;
       if (applyDegraded(name, status)) {

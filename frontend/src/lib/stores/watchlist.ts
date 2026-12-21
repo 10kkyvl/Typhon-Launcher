@@ -1,4 +1,4 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents } from '../events';
 import { derived, get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';

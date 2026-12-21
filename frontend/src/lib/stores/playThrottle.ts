@@ -1,6 +1,5 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
 import { subscriptions } from './listenFirst';
 import { fetchPlayThrottle, idlePlayThrottle, type PlayThrottle } from '../services/playThrottle';
@@ -13,7 +12,7 @@ export async function initPlayThrottle(signal?: AbortSignal) {
   if (!inWails) return () => {};
   const { track, dispose } = subscriptions(signal);
   let eventSeen = false;
-  track(Events.On(AppEvents.DownloadsPlayThrottle, (event) => {
+  track(on(AppEvents.DownloadsPlayThrottle, (event) => {
     const { mode } = event.data;
     if (mode !== 'limit' && mode !== 'pause' && mode !== 'off') return;
     eventSeen = true;

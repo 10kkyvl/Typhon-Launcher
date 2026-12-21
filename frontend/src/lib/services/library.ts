@@ -1,6 +1,5 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { derived, get, writable, type Readable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { locale } from '../i18n/locale';
 import { Service as LibraryService } from '../../../bindings/typhon/internal/library';
 import { Service as AppService } from '../../../bindings/typhon/internal/app';
@@ -163,13 +162,13 @@ const unavailable = () => new Error('unavailable in browser');
 /** The whole list after every change; a payload that is not a list counts as an empty library. */
 export function onLibraryUpdated(handler: (games: LibraryGame[]) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.LibraryUpdated, (event) => handler(Array.isArray(event.data) ? event.data : []));
+  return on(AppEvents.LibraryUpdated, (event) => handler(Array.isArray(event.data) ? event.data : []));
 }
 
 /** The whole list of collections after every change; a payload that is not a list counts as none. */
 export function onCollectionsChanged(handler: (collections: LibraryCollection[]) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.LibraryCollections, (event) =>
+  return on(AppEvents.LibraryCollections, (event) =>
     handler(Array.isArray(event.data) ? event.data : []),
   );
 }

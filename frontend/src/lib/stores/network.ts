@@ -1,6 +1,5 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { derived, get, writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
 import { subscriptions } from './listenFirst';
 import { getNetworkStatus, type NetworkState } from '../services/network';
@@ -31,7 +30,7 @@ export async function initNetwork(signal?: AbortSignal) {
   const { track, dispose } = subscriptions(signal);
   let changed = false;
   if (inWails) {
-    track(Events.On(AppEvents.DownloadNetwork, (event) => {
+    track(on(AppEvents.DownloadNetwork, (event) => {
       changed = true;
       applyChange(event.data);
     }));

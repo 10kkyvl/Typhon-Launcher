@@ -1,6 +1,5 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { derived, get, writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { AccountError } from '../services/account';
 import { accountErrorText } from '../services/accountMessages';
 import { inWails } from '../services/backend';
@@ -257,13 +256,13 @@ export async function initSocial(owner?: AbortSignal) {
   started = true;
   const { track, dispose } = subscriptions(owner);
 
-  track(Events.On(AppEvents.SocialFriends, (event) => {
+  track(on(AppEvents.SocialFriends, (event) => {
     // Go's poll can answer after a sign-out, and its page is the account that left.
     if (!mayReadFriends()) return;
     heard += 1;
     received(toFriendsPage(event.data));
   }));
-  track(Events.On(AppEvents.SocialRequests, (event) => {
+  track(on(AppEvents.SocialRequests, (event) => {
     // As with the page: a count Go sends after a sign-out is the account that left.
     if (!mayReadFriends()) return;
     const signal = event.data;

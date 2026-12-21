@@ -1,5 +1,4 @@
-import * as AppEvents from '../../../bindings/events';
-import { Events } from '@wailsio/runtime';
+import { AppEvents, on } from '../events';
 import { Service as AchievementsService } from '../../../bindings/typhon/internal/achievements';
 import type { RecentUnlock } from '../../../bindings/typhon/internal/achievements';
 import { msg } from '../i18n';
@@ -62,7 +61,7 @@ export async function recentUnlocks(limit: number): Promise<RecentUnlock[]> {
 
 export function onAchievementsUnlocked(handler: (event: AchievementsUnlocked) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.AchievementsUnlocked, (event) => {
+  return on(AppEvents.AchievementsUnlocked, (event) => {
     const data = event.data;
     handler({ gameId: data?.gameId ?? '', keys: data?.keys ?? [], names: data?.names ?? [] });
   });

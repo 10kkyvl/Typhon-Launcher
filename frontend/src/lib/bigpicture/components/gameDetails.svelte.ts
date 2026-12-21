@@ -1,7 +1,7 @@
 import { toMetadataView } from '../../services/metadataWire';
-import * as AppEvents from '../../../../bindings/events';
-import { onDestroy, onMount, untrack } from 'svelte';
 import { Events } from '@wailsio/runtime';
+import { AppEvents, on } from '../../events';
+import { onDestroy, onMount, untrack } from 'svelte';
 import { msg } from '../../i18n';
 import type { LibraryGame } from '../../services/library';
 import { getCatalogGame, getReleasesForGame, getReleasesForTitle, type CatalogGame, type ReleaseGroup } from '../../services/sources';
@@ -66,7 +66,7 @@ export function createGameDetails(page: {
 
   onMount(() => {
     if (!Events?.On) return;
-    return Events.On(AppEvents.MetadataUpdated, (event) => {
+    return on(AppEvents.MetadataUpdated, (event) => {
       const update = toMetadataView(event.data);
       if (update?.game?.id === canonicalId) metadata = update;
     });

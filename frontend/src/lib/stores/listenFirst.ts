@@ -1,4 +1,4 @@
-import { Events } from '@wailsio/runtime';
+import { on as subscribe, type AppEventHandler, type AppEventName } from '../events';
 
 /** Keep the owning window's subscriptions together while its first request is in flight. */
 export function subscriptions(signal?: AbortSignal) {
@@ -52,8 +52,8 @@ export function listenFirst(signal?: AbortSignal) {
       const value = await load(request);
       if (!signal?.aborted) apply(value);
     },
-    on<E extends Events.WailsEventName>(name: E, handler: Events.WailsEventCallback<E>) {
-      return track(Events.On(name, (event) => {
+    on<E extends AppEventName>(name: E, handler: AppEventHandler<E>) {
+      return track(subscribe(name, (event) => {
         seen += 1;
         handler(event);
       }));

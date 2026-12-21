@@ -275,6 +275,22 @@ describe('runtime events', () => {
     expect(events.filter(({ via }) => via === 'loop').map(({ name }) => name)).toEqual(['source:degraded', 'verify:started', 'verify:updated']);
   });
 
+  it('follows shared event constants through direct and iterated subscriptions', () => {
+    const file = [
+      "import { AppEvents as E, on } from '../events';",
+      'on(E.PlaylogRecorded, handler);',
+      'const events = [E.DownloadDegraded] as const;',
+      'events.map((name) => on(name, handler));',
+      'on(E.DoesNotExist, handler);',
+    ].join('\n');
+    expect(scan({ file }).map(({ name }) => name)).toEqual(['playlog:recorded', 'download:degraded', 'E.DoesNotExist']);
+  });
+
+  it('uses one typed entry point for generated application events', () => {
+    const direct = Object.entries(frontendSources).filter(([, source]) => /from\s+['"][^'"]*\/bindings\/events['"]/.test(source));
+    expect(direct.map(([path]) => path)).toEqual(['lib/events.ts']);
+  });
+
   it('checks listeners installed when mapping names to disposers', () => {
     const source = [
       "import * as AppEvents from '../../../bindings/events';",

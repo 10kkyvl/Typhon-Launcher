@@ -1,5 +1,5 @@
 import { toCatalogGame } from '../catalog/wire';
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents } from '../events';
 import { get, writable, type Readable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';

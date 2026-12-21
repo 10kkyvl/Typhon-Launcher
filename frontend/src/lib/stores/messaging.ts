@@ -1,6 +1,5 @@
-import * as AppEvents from '../../../bindings/events';
+import { AppEvents, on } from '../events';
 import { derived, get, writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
 import { subscriptions } from './listenFirst';
 import { needsSocialConsent } from './social';
@@ -829,7 +828,7 @@ export async function retryMessaging(): Promise<void> {
 
 function listenChatEvents() {
   if (!inWails) return () => {};
-  const offEvent = Events.On(AppEvents.ChatEvent, (event) => {
+  const offEvent = on(AppEvents.ChatEvent, (event) => {
     const { kind, message } = event.data;
     switch (kind) {
       case 'sync':
@@ -841,7 +840,7 @@ function listenChatEvents() {
         void handleEvent({ ...event.data, kind, message: message ? normalizeMessage(message) : undefined });
     }
   });
-  const offOpen = Events.On(AppEvents.ChatOpen, (event) => {
+  const offOpen = on(AppEvents.ChatOpen, (event) => {
     const data = event.data;
     if (!data || data.ownerId !== get(currentUser)?.id || !data.peerId) return;
     openChatById(data.peerId);

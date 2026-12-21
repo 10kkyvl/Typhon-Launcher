@@ -1,5 +1,4 @@
-import * as AppEvents from '../../../bindings/events';
-import { Events } from '@wailsio/runtime';
+import { AppEvents, on } from '../events';
 import { Service as CloudsavesService } from '../../../bindings/typhon/internal/cloudsaves';
 import { inWails } from './backend';
 
@@ -86,7 +85,7 @@ export async function cloudForget(): Promise<void> {
 
 export function onCloudEvent(handler: (event: CloudEvent) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.SavesCloud, (event) => {
+  return on(AppEvents.SavesCloud, (event) => {
     const { status } = event.data;
     if (status) handler({ ...event.data, status });
   });
