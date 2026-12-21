@@ -37,7 +37,7 @@
   import { activeTheme } from '../../lib/stores/theme';
   import { installStatusLabels, installations } from '../../lib/stores/install';
   import { installIndeterminate } from '../../lib/install/progress';
-  import { libraryGames, runningGames } from '../../lib/stores/library';
+  import { libraryIndex, runningGames } from '../../lib/stores/library';
   import { emulationPlatform, isEmulated, pageGame } from '../../lib/library/emulation';
   import { externalLabel, isExternal } from '../../lib/library/external';
   import { canPlay } from '../../lib/library/launch';
@@ -59,10 +59,8 @@
 
   const uid = $props.id();
 
-  const pageOwn = $derived(
-    $libraryGames.find((g) => g.id === id) ?? $libraryGames.find((g) => g.canonicalGameId === id || catalogGame?.aliasIds?.includes(g.canonicalGameId ?? '')),
-  );
-  const found = $derived.by(() => pageGame(pageOwn, $libraryGames, [id, ...(catalogGame?.aliasIds ?? []), ...(data.relatedFailed ? [] : sameGameIds(data.related))]));
+  const pageOwn = $derived.by(() => $libraryIndex.findPage(id, catalogGame?.aliasIds));
+  const found = $derived.by(() => pageGame(pageOwn, $libraryIndex.games, [id, ...(catalogGame?.aliasIds ?? []), ...(data.relatedFailed ? [] : sameGameIds(data.related))]));
   const localGame = $derived(found.game);
   const viaCatalog = $derived(found.viaCatalog);
   const wasInstalled = $derived(Boolean(localGame?.installedAt && Date.parse(localGame.installedAt) > 0));
@@ -144,7 +142,7 @@
   const catalogGame = $derived(data.catalogGame);
   const metaView = $derived(data.metaView);
 
-  const catalogKey = $derived(catalogLoadKey(id, $libraryGames));
+  const catalogKey = $derived(catalogLoadKey(id, $libraryIndex));
 
   const canonicalId = $derived(localGame && !viaCatalog ? localGame.canonicalGameId : catalogGame?.id || id);
   const releaseTitle = $derived(pageTitle(localGame, viaCatalog, catalogGame?.title));

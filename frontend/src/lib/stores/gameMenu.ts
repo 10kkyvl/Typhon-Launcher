@@ -3,7 +3,7 @@ import type { Attachment } from 'svelte/attachments';
 import { get, writable } from 'svelte/store';
 import { menuButtonHandlers, type MenuFocus, type MenuTriggerProps } from '../components/menu';
 import { contextMenuTrigger, type ContextPlace } from '../utils/contextmenu';
-import { libraryGames } from './library';
+import { libraryGamesById } from './library';
 
 /** The game menu is one menu in the window; its id is what a menu button's `aria-controls` names. */
 export const GAME_MENU_ID = 'game-menu';
@@ -28,7 +28,7 @@ export const gameMenu = writable<GameMenuState | null>(null);
 
 /** Opens the menu of a game in the library; false (nothing opens) for any other id. Each call is a new opening. */
 export function openGameMenu(gameId: string, opening: Omit<GameMenuState, 'gameId'>): boolean {
-  if (!get(libraryGames).some((game) => game.id === gameId)) return false;
+  if (!get(libraryGamesById).has(gameId)) return false;
   gameMenu.set({ gameId, ...opening });
   return true;
 }

@@ -6,7 +6,7 @@ import { fetchAchievements, onAchievementsUnlocked } from '../services/achieveme
 import { inWails } from '../services/backend';
 import { setStatus } from '../services/library';
 import { lateGameErrorText } from '../library/errors';
-import { libraryGames } from './library';
+import { libraryGamesById } from './library';
 import { toast } from './toasts';
 
 const shown = new Set<string>();
@@ -15,7 +15,7 @@ export const PLAYING_HINT_DELAY_MS = 60_000;
 const pending = new Map<string, ReturnType<typeof setTimeout>>();
 
 function find(gameId: string) {
-  return get(libraryGames).find((game) => game.id === gameId);
+  return get(libraryGamesById).get(gameId);
 }
 
 async function mark(gameId: string, status: 'playing' | 'mastered') {

@@ -1,5 +1,5 @@
 import { get, writable } from 'svelte/store';
-import { libraryGames } from './library';
+import { libraryGamesById } from './library';
 
 export interface GamePropertiesTarget {
   gameId: string;
@@ -8,7 +8,7 @@ export interface GamePropertiesTarget {
 export const gamePropertiesTarget = writable<GamePropertiesTarget | null>(null);
 
 export function openGameProperties(gameId: string) {
-  const game = get(libraryGames).find((g) => g.id === gameId);
+  const game = get(libraryGamesById).get(gameId);
   if (!game || game.uninstalled || !game.installDir) return;
   gamePropertiesTarget.set({ gameId });
 }

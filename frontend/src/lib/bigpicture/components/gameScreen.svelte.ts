@@ -9,7 +9,7 @@ import type { GameStatus } from '../../game/status';
 import { msg, type Params } from '../../i18n';
 import { installStatusLabels, installations } from '../../stores/install';
 import { downloads } from '../../stores/downloads';
-import { libraryGames, runningGames } from '../../stores/library';
+import { libraryIndex, runningGames } from '../../stores/library';
 import { addCatalogGame, launchesInFlight, setFavorite, setStatus, stopGame } from '../../services/library';
 import { downloadCommand } from '../downloadCommand';
 import type { Download as DownloadItem } from '../../services/downloads';
@@ -40,7 +40,7 @@ export function createGameScreen(host: {
   const downloadsView = fromStore(downloads);
   const installationsView = fromStore(installations);
   const launchesInFlightView = fromStore(launchesInFlight);
-  const libraryGamesView = fromStore(libraryGames);
+  const libraryView = fromStore(libraryIndex);
   const runningGamesView = fromStore(runningGames);
   type Dialog = 'download' | 'status' | 'stop' | 'cancel-download' | 'screenshot' | 'description' | null;
 
@@ -66,7 +66,7 @@ export function createGameScreen(host: {
 
   const details = createGameDetails({
     get id() { return host.id; },
-    get games() { return libraryGamesView.current; },
+    get library() { return libraryView.current; },
     reset() { activeTab = 'overview'; pageError = ''; },
   });
   const localGame = $derived(details.localGame);

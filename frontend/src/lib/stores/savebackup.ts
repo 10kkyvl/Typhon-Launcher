@@ -3,7 +3,7 @@ import { isEmulated, type EmulatedGame } from '../library/emulation';
 import { backupsEnabled, onBackupEvent } from '../services/savebackup';
 import { backupNotice } from '../savebackup/messages';
 import { msg } from '../i18n';
-import { libraryGames } from './library';
+import { libraryGamesById } from './library';
 import { settings } from './settings';
 import { toast } from './toasts';
 
@@ -79,7 +79,7 @@ export async function runSavesWork(gameId: string, lane: SavesLane, work: SavesW
 }
 
 export function openSaveBackups(gameId: string) {
-  const game = get(libraryGames).find((g) => g.id === gameId);
+  const game = get(libraryGamesById).get(gameId);
   if (!game) return;
   saveBackupTarget.set({ gameId, title: game.title });
 }
@@ -95,7 +95,7 @@ export function initSaveBackups() {
   };
   void backupsEnabled().then(apply, () => apply(false));
   const off = onBackupEvent((event) => {
-    const title = get(libraryGames).find((g) => g.id === event.gameId)?.title ?? '';
+    const title = get(libraryGamesById).get(event.gameId)?.title ?? '';
     const notice = backupNotice(event, title);
     if (notice) toast(notice.text, notice.kind === 'info' ? undefined : notice.kind);
   });

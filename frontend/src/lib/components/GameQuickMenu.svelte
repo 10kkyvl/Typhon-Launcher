@@ -31,7 +31,7 @@
   import { share as shareLan, shares, unshare as unshareLan } from '../stores/lan';
   import { settings } from '../stores/settings';
   import { closeGameMenu, GAME_MENU_ID, gameMenu, type GameMenuState } from '../stores/gameMenu';
-  import { libraryGames, libraryGamesById, runningGames } from '../stores/library';
+  import { libraryGamesById, runningGames } from '../stores/library';
   import { navigate } from '../stores/router';
   import { openGameProperties } from '../stores/gameProperties';
   import { openRedist } from '../stores/redist';
@@ -48,7 +48,7 @@
   import { topModalLayer } from '../layers';
   import { onDestroy, tick } from 'svelte';
 
-  const game = $derived($gameMenu ? ($libraryGames.find((g) => g.id === $gameMenu?.gameId) ?? null) : null);
+  const game = $derived($gameMenu ? ($libraryGamesById.get($gameMenu.gameId) ?? null) : null);
 
   let steam = $state<{ id: string; added: boolean } | null>(null);
   let steamConfirmID = $state<string | null>(null);
@@ -123,7 +123,7 @@
       const home = returnHome();
       if (home) focusQuietly(home);
     };
-    const unsubscribe = libraryGames.subscribe(() => void tick().then(check));
+    const unsubscribe = libraryGamesById.subscribe(() => void tick().then(check));
     unfollow = stop;
   }
 
@@ -135,7 +135,7 @@
     if (!menu) return;
     unfollow?.();
     const id = menu.gameId;
-    const current = get(libraryGames).find((g) => g.id === id);
+    const current = get(libraryGamesById).get(id);
     if (
       !current ||
       !steamEligible({
@@ -191,11 +191,11 @@
 
   let statusOpen = $state(false);
   let statusID = $state<string | null>(null);
-  const statusGame = $derived(statusID ? ($libraryGames.find((g) => g.id === statusID) ?? null) : null);
+  const statusGame = $derived(statusID ? ($libraryGamesById.get(statusID) ?? null) : null);
 
   let tagsOpen = $state(false);
   let tagsID = $state<string | null>(null);
-  const tagsGame = $derived(tagsID ? ($libraryGames.find((g) => g.id === tagsID) ?? null) : null);
+  const tagsGame = $derived(tagsID ? ($libraryGamesById.get(tagsID) ?? null) : null);
 
   const CHANGES_GAME: ReadonlySet<QuickAction> = new Set(['favorite-add', 'favorite-remove', 'status', 'tags', 'hide', 'unhide', 'uninstall', 'remove']);
 

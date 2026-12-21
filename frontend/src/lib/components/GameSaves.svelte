@@ -25,7 +25,7 @@
   } from '../services/savebackup';
   import { openFolder } from '../services/settings';
   import { cloudStatus, openCloudConflict, refreshCloudStatus } from '../stores/cloudsaves';
-  import { libraryGames, runningGames } from '../stores/library';
+  import { libraryGamesById, runningGames } from '../stores/library';
   import { navigate } from '../stores/router';
   import { settings } from '../stores/settings';
   import { closeSaveBackups, runSavesWork, saveBackupsEnabled, savesInFlight, type SavesInFlight, type SavesWork } from '../stores/savebackup';
@@ -65,7 +65,7 @@
   let list = $state<HTMLElement>();
   let root = $state<HTMLElement>();
 
-  const game = $derived($libraryGames.find((g) => g.id === gameId));
+  const game = $derived($libraryGamesById.get(gameId));
   // What an action was started for: the game as it was at the press.
   const target = $derived({ gameId, title: game?.title ?? '' });
   const gameRunning = $derived($runningGames.has(gameId));

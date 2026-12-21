@@ -32,12 +32,12 @@
   import { executableCandidates, type Candidate } from '../services/install';
   import { appInfo, elevationSupported } from '../services/system';
   import { closeGameProperties, gamePropertiesTarget } from '../stores/gameProperties';
-  import { libraryGames, runningGames } from '../stores/library';
+  import { libraryGamesById, runningGames } from '../stores/library';
   import { gameModeKeys, type GameModeKey, type OverrideState } from '../gamemode/gamemode';
   import { toast } from '../stores/toasts';
 
   const target = $derived($gamePropertiesTarget);
-  const game = $derived(target ? ($libraryGames.find((g) => g.id === target.gameId) ?? null) : null);
+  const game = $derived(target ? ($libraryGamesById.get(target.gameId) ?? null) : null);
 
   const emulated = $derived(isEmulated(game));
 

@@ -8,7 +8,7 @@ import { moveErrorText } from '../relocate/moveMessages';
 import { inWails } from '../services/backend';
 import { listMoves, type MoveJob } from '../services/relocate';
 import { msg } from '../i18n';
-import { libraryGames } from './library';
+import { libraryGamesById } from './library';
 import { toast } from './toasts';
 
 export const moves = writable<MoveJob[]>([]);
@@ -39,7 +39,7 @@ export interface MoveTarget {
 export const moveTarget = writable<MoveTarget | null>(null);
 
 export function openMoveGame(gameId: string) {
-  const game = get(libraryGames).find((g) => g.id === gameId);
+  const game = get(libraryGamesById).get(gameId);
   if (!game) return;
   moveTarget.set({ gameId, title: game.title });
 }

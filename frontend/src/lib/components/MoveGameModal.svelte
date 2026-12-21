@@ -7,7 +7,7 @@
   import { inWails } from '../services/backend';
   import { cancelMove, moveGame, moveGameTarget, selectMoveTargetFolder, type MoveJob } from '../services/relocate';
   import { getStorageInfoFor, type StorageInfo } from '../services/system';
-  import { libraryGames } from '../stores/library';
+  import { libraryGamesById } from '../stores/library';
   import { closeMoveGame, moves, moveTarget } from '../stores/relocate';
   import { navigate } from '../stores/router';
   import { toast } from '../stores/toasts';
@@ -32,7 +32,7 @@
   const uid = $props.id();
   const keepId = `${uid}-keep`;
 
-  const game = $derived($moveTarget ? ($libraryGames.find((g) => g.id === $moveTarget?.gameId) ?? null) : null);
+  const game = $derived($moveTarget ? ($libraryGamesById.get($moveTarget.gameId) ?? null) : null);
 
   let jobId = $state<string | null>(null);
   let startedJob = $state<MoveJob | null>(null);

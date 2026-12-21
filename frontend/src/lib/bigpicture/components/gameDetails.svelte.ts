@@ -3,6 +3,7 @@ import { Events } from '@wailsio/runtime';
 import { AppEvents, on } from '../../events';
 import { onDestroy, onMount, untrack } from 'svelte';
 import { msg } from '../../i18n';
+import type { indexLibrary } from '../../game/pageLoad';
 import type { LibraryGame } from '../../services/library';
 import { getCatalogGame, getReleasesForGame, getReleasesForTitle, type CatalogGame, type ReleaseGroup } from '../../services/sources';
 import { getMetadataView, ensureMetadataFresh, type MetadataView } from '../../services/metadata';
@@ -13,7 +14,7 @@ import { metadataErrorText } from '../../metadata/metadataErrors';
 /** A page owns its library match, metadata stream and latest detail and release reads. */
 export function createGameDetails(page: {
   readonly id: string;
-  readonly games: LibraryGame[];
+  readonly library: ReturnType<typeof indexLibrary<LibraryGame>>;
   reset(): void;
 }) {
   const gameRequests = new LatestRequestGate();
@@ -29,11 +30,8 @@ export function createGameDetails(page: {
   let detailLoadId = '';
   let releaseLoadKey = '';
 
-  const pageOwn = $derived(
-    page.games.find((game) => game.id === page.id) ??
-      page.games.find((game) => game.canonicalGameId === page.id || (game.canonicalGameId && catalogGame?.aliasIds?.includes(game.canonicalGameId))),
-  );
-  const found = $derived(pageGame(pageOwn, page.games, [page.id, ...(catalogGame?.aliasIds ?? [])]));
+  const pageOwn = $derived(page.library.findPage(page.id, catalogGame?.aliasIds));
+  const found = $derived(pageGame(pageOwn, page.library.games, [page.id, ...(catalogGame?.aliasIds ?? [])]));
   const localGame = $derived(found.game);
   const viaCatalog = $derived(found.viaCatalog);
   const canonicalId = $derived(localGame?.canonicalGameId || catalogGame?.id || page.id);

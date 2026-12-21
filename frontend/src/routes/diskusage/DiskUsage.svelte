@@ -17,7 +17,7 @@
   import { refreshStorage, storageInfo } from '../../lib/stores/storage';
   import { usageSectionIds, type UsageSection as UsageSectionKey } from './sections';
   import { isEmulated } from '../../lib/library/emulation';
-  import { libraryGames, libraryLoaded } from '../../lib/stores/library';
+  import { libraryGames, libraryGamesById, libraryLoaded } from '../../lib/stores/library';
   import { msg } from '../../lib/i18n';
   import { deleteErrorText } from '../../lib/diskusage/errors';
   import { activeMove } from '../../lib/stores/relocate';
@@ -226,7 +226,7 @@
       bind:mode={removeMode}
       gameId={removeTarget.id}
       title={removeTarget.title}
-      emulated={isEmulated($libraryGames.find((game) => game.id === removeTarget?.id))}
+      emulated={isEmulated($libraryGamesById.get(removeTarget.id))}
       onremoved={() => void page.refresh()}
       returnFocus={() => returnTo(removePlace)}
     />

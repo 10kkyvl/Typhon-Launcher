@@ -11,7 +11,7 @@ import { downloads, statusLabels } from './downloads';
 import { playThrottle } from './playThrottle';
 import { installActive, installStatusLabels, installations } from './install';
 import { installIndeterminate, installTotalUnknown } from '../install/progress';
-import { libraryGames } from './library';
+import { libraryGamesById } from './library';
 import { activeMoves } from './relocate';
 import { verifications } from './updates';
 import { movePercent, stageLabel } from '../relocate/moveText';
@@ -145,8 +145,8 @@ function fromMove(job: MoveJob): ActivityItem {
 }
 
 export const activity = derived(
-  [downloads, installations, verifications, activeMoves, libraryGames, playThrottle, locale],
-  ([$downloads, $installations, $verifications, $activeMoves, $libraryGames, $playThrottle]) => {
+  [downloads, installations, verifications, activeMoves, libraryGamesById, playThrottle, locale],
+  ([$downloads, $installations, $verifications, $activeMoves, $libraryGamesById, $playThrottle]) => {
     const installItems = $installations
       .filter((i) => installActive(i.status) || i.status === 'waiting_for_user')
       .map(fromInstall);
@@ -157,7 +157,7 @@ export const activity = derived(
     const verifyItems = Object.values($verifications)
       .filter((v) => v.running)
       .map((v) =>
-        fromVerify(v, $libraryGames.find((g) => g.id === v.gameId)?.title || msg('ui.game')),
+        fromVerify(v, $libraryGamesById.get(v.gameId)?.title || msg('ui.game')),
       );
     const moveItems = $activeMoves.map(fromMove);
     return [...installItems, ...verifyItems, ...downloadItems, ...moveItems].sort(

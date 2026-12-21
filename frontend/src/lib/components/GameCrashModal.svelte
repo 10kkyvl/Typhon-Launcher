@@ -12,7 +12,7 @@
   import { openFolder } from '../services/settings';
   import { closeCrash, crashTarget } from '../stores/crash';
   import { openGameProperties } from '../stores/gameProperties';
-  import { libraryGames } from '../stores/library';
+  import { libraryGamesById } from '../stores/library';
   import { openRedist } from '../stores/redist';
   import { navigate } from '../stores/router';
   import { toast } from '../stores/toasts';
@@ -20,8 +20,9 @@
   import { focusHandOff } from '../utils/focusHandOff';
 
   const record = $derived($crashTarget);
-  const title = $derived(record ? ($libraryGames.find((g) => g.id === record.gameId)?.title ?? '') : '');
-  const emulated = $derived(record ? isEmulated($libraryGames.find((g) => g.id === record.gameId)) : false);
+  const game = $derived(record ? $libraryGamesById.get(record.gameId) : undefined);
+  const title = $derived(game?.title ?? '');
+  const emulated = $derived(isEmulated(game));
   const view = $derived(record ? crashView(record, emulated) : null);
   const reason = $derived(view?.reason ? msg(view.reason.key, view.reason.params) : record ? crashReasonText(record.reasonCode) : '');
 

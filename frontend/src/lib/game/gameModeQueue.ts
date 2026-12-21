@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { setGameModeOverride } from '../services/library';
-import { libraryGames } from '../stores/library';
+import { libraryGamesById } from '../stores/library';
 import { createGameModeQueue } from './gameModeWrites.svelte';
 
 /**
@@ -10,7 +10,7 @@ import { createGameModeQueue } from './gameModeWrites.svelte';
  */
 export const gameModeQueue = createGameModeQueue(
   (gameId, override) => setGameModeOverride(gameId, override),
-  (gameId) => get(libraryGames).find((game) => game.id === gameId),
+  (gameId) => get(libraryGamesById).get(gameId),
 );
 // For the session, like the store it follows: nothing to unsubscribe.
-libraryGames.subscribe(() => gameModeQueue.settle());
+libraryGamesById.subscribe(() => gameModeQueue.settle());

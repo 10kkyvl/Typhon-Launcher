@@ -11,7 +11,7 @@ import {
   type CloudGameStatus,
   type CloudStatus,
 } from '../services/cloudsaves';
-import { libraryGames } from './library';
+import { libraryGamesById } from './library';
 import { toast } from './toasts';
 import { currentUser } from './user';
 
@@ -170,7 +170,7 @@ function show(next: CloudConflictTarget | null, resolved = false) {
 // report the same conflict, in either order, and the player sees one question.
 export function openCloudConflict(gameId: string): boolean {
   if (get(cloudConflictTarget)?.gameId === gameId) return true;
-  const game = get(libraryGames).find((g) => g.id === gameId);
+  const game = get(libraryGamesById).get(gameId);
   if (!game) return false;
   show({ gameId, title: game.title });
   return true;

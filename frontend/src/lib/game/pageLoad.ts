@@ -3,11 +3,35 @@ export interface PageKeyGame {
   canonicalGameId?: string;
 }
 
+// Library order breaks ties when multiple installations refer to the
+// same catalog entry or to aliases that have been merged.
+export function indexLibrary<T extends PageKeyGame>(games: readonly T[]) {
+  const byId = new Map<string, T>();
+  const firstByCanonicalId = new Map<string, number>();
+  games.forEach((game, index) => {
+    byId.set(game.id, game);
+    const id = game.canonicalGameId;
+    if (id && !firstByCanonicalId.has(id)) firstByCanonicalId.set(id, index);
+  });
+
+  function findPage(id: string, aliases?: readonly string[]): T | undefined {
+    const direct = byId.get(id);
+    if (direct) return direct;
+    let first = firstByCanonicalId.get(id) ?? games.length;
+    for (const alias of aliases ?? []) {
+      first = Math.min(first, firstByCanonicalId.get(alias) ?? games.length);
+    }
+    return games[first];
+  }
+
+  return { games, byId, findPage };
+}
+
 // The catalog entry is fetched for a page the library does not hold by id. The key
 // must not look at the card found through that entry: it appears only after the
 // fetch, and a key that follows it refetches forever.
-export function catalogLoadKey(id: string, games: readonly PageKeyGame[]): string {
-  return games.some((game) => game.id === id || game.canonicalGameId === id) ? '' : id;
+export function catalogLoadKey(id: string, library: ReturnType<typeof indexLibrary>): string {
+  return library.findPage(id) ? '' : id;
 }
 
 export interface ReleaseLoadInput {
