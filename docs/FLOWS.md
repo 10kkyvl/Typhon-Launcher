@@ -131,7 +131,22 @@ Entry: UI `updates.Service.PreparePlan(gameID)` → (optional `PrefetchUpdate`) 
 Plan (`plan.go`): job slot (`beginJob`, one per game; `Busy` consulted by install/relocate) → `planInputFor` re-resolves and refuses if target/installed moved (`updates.no_target`) → `inspectReuse` (if `AllowTorrentReuse` and infohash) → first strategy that `CanHandle`: patch chain (path bytes < target size) → torrent reuse (`direct_files`, matched ≥15 %) → full release → `locateSaves` (plan-time only) → `Plan{Steps, RequiredDiskBytes, Patches…}`.
 
 Apply (`apply.go::StartUpdate` → `runUpdate`): `validatePlan` twice (identity, target, patch set) → history `running` → `updating` → `saves.go::backupSaves` if `UpdateSaveBackup` (verified copy into `saves/<gameID>`; failure fails the update) → strategy:
-- **Full release** `applyFullRelease`: wipe `<Library>/Games/.staging/<gameID>` → `downloadRelease` (`AddTask` with `Origin{Purpose=update, UpdatePlanID, LibraryID}`; `existingTask` reuse) → `waitDownload` (1 s poll, 15 min stall) → `installInto(staging)` (install `Start` with `Unattended, SkipRegister`; waits on `HandleInstallFinished` waiter) → staging non-empty, game not running → `swapDirectories` (remove stale `.previous` → **journal `swap` persisted** → install→`.previous` → staging→install, restore on failure) → `resolveExecutable` (`undoSwapAndClear` on failure) → `carryOverExtras` (`.previous` files missing in the new install, engine extensions skipped, 4 GiB cap; failure leaves journal + `.previous` for recovery) → `registerVersion` (`library.ApplyInstalledUpdate`, manifest rebuild) → `clearJournal` → `rememberPrevious` (delete now if `KeepPreviousVersion=off`, else `registerRollback` with `AwaitLaunch` or `KeepUntil` +24 h).
+- **Full release** (`applyFullRelease`) clears `<Library>/Games/.staging/<gameID>`,
+  calls `downloadRelease` with `Purpose=update`, `UpdatePlanID` and `LibraryID`,
+  and reuses an `existingTask` where possible. `waitDownload` checks once a
+  second with a 15-minute stall timeout. `installInto` waits for the unattended
+  installation with `SkipRegister` through `HandleInstallFinished`.
+  With non-empty staging and the game stopped, `swapDirectories` journals the
+  swap before the first rename. It retains any older rollback, moves the
+  current version to `.previous` and installs staging. `resolveExecutable`
+  triggers `undoSwapAndClear` if no valid target is available.
+  `carryOverExtras` copies missing user files within the two directory roots,
+  skipping engine extensions. It syncs regular files and compares both copies
+  by size and SHA-256. Any error or skipped data beyond the 4 GiB budget leaves
+  the journal and `.previous` for startup recovery. Success goes through
+  `registerVersion`, `registerRollback`, `clearJournal` and `settlePrevious`.
+  The `off` policy removes the old version only after these steps. Other
+  policies keep it until a successful launch or the 24-hour deadline.
 - **Patch chain** `applyPatchChain`: `copyInstallAside` (verified copy → `.previous`) → `registerRollback` before the first patch → per patch: download → extract to staging → journal `patch` → `install.MergeDirWithBackup(staging, installDir, <installDir>.patch-backup)` → `resolveExecutable` → `registerVersionAs(ToVersion)` (intermediate version committed before the next patch) → `clearJournal` → drop backup. Failure: `undoPatch` (`RestoreMergeBackup`), error prefixed "патч X → Y".
 - **Torrent reuse** `applyTorrentReuse`: `backupInPlace` (verified copy → `.previous`, then journal `inplace`) → `downloadRelease(installDir, inPlace, flat)` with `Verify` (existing files re-hashed, only missing pieces fetched) → `waitDownload` → `resolveExecutable` → `registerVersion` → `clearJournal` → `rememberPrevious`. Failures `stopRepairDownload` (`download.StopAndWait`) then `undoSwapAndClear`.
 Outcomes: success → `idle`, `update:completed`, `recheck`, history `updated`; ctx cancelled → `update_available` + "обновление было прервано"; error → `update_failed`, `update:failed`, history `update_failed`.
