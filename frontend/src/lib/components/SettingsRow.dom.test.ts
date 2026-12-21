@@ -59,6 +59,24 @@ describe('SettingsRow', () => {
     expect(held[0].closest('.settings-row')?.querySelector('.hint')?.textContent).toBe(`${why} Прогресс в облаке Последняя попытка не удалась`);
   });
 
+  it('keeps the visual hint on focus without repeating the accessible reason', async () => {
+    const why = 'Нужен вход в аккаунт';
+    const { getByRole, user } = renderDom(SettingsRowHarness, { reason: why });
+    const button = getByRole('button', { name: 'Синхронизировать' });
+    const toggle = getByRole('switch', { name: 'Синхронизация' });
+    toggle.focus();
+    for (const control of [button, toggle]) {
+      await user.tab({ shift: control === toggle });
+      expect(document.activeElement).toBe(control);
+      expect(control.closest('.settings-row')?.querySelector('.hint')?.textContent).toContain(why);
+      expect(document.querySelector('[data-part="tooltip"]')?.textContent?.trim()).toBe(why);
+      expect(description(control).split(why)).toHaveLength(2);
+      await user.keyboard('{Escape}');
+      expect(document.querySelector('[data-part="tooltip"]')).toBeNull();
+      expect(description(control).split(why)).toHaveLength(2);
+    }
+  });
+
   // The slider, the number field, the speed limit and the schedule say the reason the way Button does.
   describe('a held row of a control that holds a value', () => {
     const why = 'Задано игровым режимом';
