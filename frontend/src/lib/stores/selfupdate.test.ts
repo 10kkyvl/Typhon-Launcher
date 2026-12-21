@@ -8,7 +8,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: (event: { data: unknown }) => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return vi.fn(() => {
+        if (handlers[name] === cb) delete handlers[name];
+      });
     }),
   },
 }));
@@ -61,6 +63,19 @@ beforeEach(() => {
 });
 
 describe('initSelfUpdate', () => {
+  it('does not consume an outcome or subscribe twice across a closing window', async () => {
+    const { service, store } = await load();
+    vi.mocked(service.getStatus).mockResolvedValue(makeStatus() as never);
+    const owner = new AbortController();
+    const loading = store.initSelfUpdate(owner.signal);
+    expect(Object.keys(handlers)).toHaveLength(3);
+    owner.abort();
+    expect(Object.keys(handlers)).toHaveLength(0);
+    (await loading)();
+    expect(service.getOutcome).not.toHaveBeenCalled();
+    expect(service.getRollback).not.toHaveBeenCalled();
+  });
+
   it('reads the initial status from getStatus', async () => {
     const { service, store } = await load();
     vi.mocked(service.getStatus).mockResolvedValue(

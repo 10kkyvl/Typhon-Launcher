@@ -2,6 +2,7 @@ import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
+import { subscriptions } from './listenFirst';
 import { getNetworkStatus, type NetworkState } from '../services/network';
 import { networkActionErrorText, networkChecking, networkDownTitle, networkIsDown } from '../network/networkText';
 import { msg } from '../i18n';
@@ -26,21 +27,23 @@ function applyChange(next: NetworkState) {
   if (!isDown && wasDown) toast(msg('ui.networkRestoredToast'), 'success');
 }
 
-export async function initNetwork() {
+export async function initNetwork(signal?: AbortSignal) {
+  const { track, dispose } = subscriptions(signal);
   let changed = false;
   if (inWails) {
-    Events.On(AppEvents.DownloadNetwork, (event) => {
+    track(Events.On(AppEvents.DownloadNetwork, (event) => {
       changed = true;
       applyChange(event.data);
-    });
+    }));
   }
   try {
     const initial = await getNetworkStatus();
-    if (!changed) {
+    if (!signal?.aborted && !changed) {
       networkState.set(initial);
       if (!networkChecking(initial)) settled = initial;
     }
   } catch (err) {
-    toast(networkActionErrorText(err, msg('settings.networkFallbackError')), 'danger');
+    if (!signal?.aborted) toast(networkActionErrorText(err, msg('settings.networkFallbackError')), 'danger');
   }
+  return dispose;
 }

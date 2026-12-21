@@ -30,6 +30,15 @@ describe('playThrottle store', () => {
     vi.mocked(toast).mockReset();
   });
 
+  it('does not announce a failed read from a closed window', async () => {
+    fetchPlayThrottle.mockRejectedValue(new Error('offline'));
+    const owner = new AbortController();
+    const pending = initPlayThrottle(owner.signal);
+    owner.abort();
+    await pending;
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it('loads the initial state and follows the event', async () => {
     fetchPlayThrottle.mockResolvedValue({ active: true, mode: 'pause', downloadLimit: 0, uploadLimit: 0 });
     await initPlayThrottle();

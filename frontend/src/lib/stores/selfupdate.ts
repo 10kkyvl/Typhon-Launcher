@@ -2,6 +2,7 @@ import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
+import { subscriptions } from './listenFirst';
 import {
   acknowledgeReleaseNotes as acknowledgeReleaseNotesRequest,
   applyRollback as applyRollbackRequest,
@@ -163,7 +164,7 @@ function applyStatus(status: SelfUpdateStatus) {
   }
 }
 
-export async function initSelfUpdate() {
+export async function initSelfUpdate(signal?: AbortSignal) {
   // Listen before asking. The backend runs its own check at startup and
   // answers with an event; landing between the first request and a
   // subscription made after it, that answer would be lost until the next
@@ -171,9 +172,9 @@ export async function initSelfUpdate() {
   // newer of the two, so the request's answer must not overwrite it.
   let statusFromEvent = false;
   let notesFromEvent = false;
-  const offs: Array<() => void> = [];
+  const { track, dispose } = subscriptions(signal);
   if (inWails) {
-    offs.push(
+    for (const off of [
       Events.On(AppEvents.LauncherUpdateStatus, (event) => {
         statusFromEvent = true;
         const status = event.data;
@@ -188,27 +189,32 @@ export async function initSelfUpdate() {
         notesFromEvent = true;
         releaseNotes.set(toReleaseNotes(event.data));
       }),
-    );
+    ]) track(off);
   }
   try {
     const status = await getStatus();
+    if (signal?.aborted) return dispose;
     if (!statusFromEvent) applyStatus(status);
   } catch (err) {
+    if (signal?.aborted) return dispose;
     toast(updateReason(err), 'danger');
   }
   try {
     const notes = await getReleaseNotesRequest();
+    if (signal?.aborted) return dispose;
     if (!notesFromEvent) releaseNotes.set(notes);
   } catch (err) {
+    if (signal?.aborted) return dispose;
     toast(updateReason(err), 'danger');
   }
   try {
     const outcome = await getOutcome();
+    if (signal?.aborted) return dispose;
     if (outcome) {
       selfUpdateOutcome.set(outcome);
       // Read once the shell is up, the update is said by the card alone (resumeFinishedShow).
       if (outcome.ok && outcome.kind !== 'rolled_back' && resumeFinishedShow()) {
-        offs.push(hideOutcomeAfterShow());
+        track(hideOutcomeAfterShow());
       } else if (outcome.ok) {
         hideOutcomeSoon();
       } else {
@@ -217,20 +223,19 @@ export async function initSelfUpdate() {
       }
     }
   } catch (err) {
+    if (signal?.aborted) return dispose;
     toast(updateReason(err), 'danger');
   }
-  await refreshRollback();
-
-  return () => {
-    for (const off of offs) off();
-  };
+  await refreshRollback(signal);
+  return dispose;
 }
 
-export async function refreshRollback() {
+export async function refreshRollback(signal?: AbortSignal) {
   try {
-    rollbackInfo.set(await getRollback());
+    const info = await getRollback();
+    if (!signal?.aborted) rollbackInfo.set(info);
   } catch (err) {
-    toast(updateReason(err), 'danger');
+    if (!signal?.aborted) toast(updateReason(err), 'danger');
   }
 }
 

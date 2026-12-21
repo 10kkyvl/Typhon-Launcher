@@ -60,14 +60,17 @@ export function applyDegraded(name: DegradedEvent, status: DegradedStatus): bool
 }
 
 export function initDegradedNotices() {
-  if (!inWails) return;
-  for (const name of EVENTS) {
+  if (!inWails) return () => {};
+  const offs = EVENTS.map((name) =>
     Events.On(name, (event) => {
       const status = event.data;
       if (!status) return;
       if (applyDegraded(name, status)) {
         toast(noticeText(status), 'danger');
       }
-    });
-  }
+    }),
+  );
+  return () => {
+    for (const off of offs) off();
+  };
 }

@@ -44,6 +44,17 @@ beforeEach(() => {
   enabled = async () => true;
 });
 
+it('drops a backup settings response after disposal and stops listening', async () => {
+  vi.resetModules();
+  const store = await import('./savebackup');
+  const service = await import('../services/savebackup');
+  const stop = store.initSaveBackups();
+  stop();
+  await Promise.resolve();
+  expect(get(store.saveBackupsEnabled)).toBe(false);
+  expect(vi.mocked(service.onBackupEvent).mock.results[0].value).toHaveBeenCalledOnce();
+});
+
 describe('save backups switch', () => {
   it('follows the backend when backups are shipped', async () => {
     enabled = async () => true;

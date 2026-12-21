@@ -25,18 +25,21 @@ export function resetGameModeNotices() {
 export async function reportGameModeStatus(
   load: () => Promise<{ blocked: boolean; code?: string }>,
   now: number = Date.now(),
+  signal?: AbortSignal,
 ) {
   try {
     const status = await load();
-    if (status.blocked) reportGameModeError({ toggle: 'marker', code: status.code ?? '', detail: '' }, now);
+    if (!signal?.aborted && status.blocked) reportGameModeError({ toggle: 'marker', code: status.code ?? '', detail: '' }, now);
   } catch (err) {
+    if (signal?.aborted) return;
     console.error('game mode status', err);
     toast(gameModeErrorText(''), 'danger');
   }
 }
 
-export function initGameModeNotices() {
-  if (!inWails) return;
-  Events.On(AppEvents.GamemodeError, (event) => reportGameModeError(event.data));
-  void reportGameModeStatus(() => GameModeService.Status());
+export function initGameModeNotices(signal?: AbortSignal) {
+  if (!inWails) return () => {};
+  const off = Events.On(AppEvents.GamemodeError, (event) => reportGameModeError(event.data));
+  void reportGameModeStatus(() => GameModeService.Status(), Date.now(), signal);
+  return off;
 }

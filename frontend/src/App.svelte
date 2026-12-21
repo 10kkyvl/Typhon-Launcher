@@ -82,7 +82,7 @@
   // afterHandoff: the store reads a service a successor of a seamless restart holds back (handoff.ts).
   onDestroy(initNativeLanguage());
   onDestroy(initWindowState());
-  initDegradedNotices();
+  onDestroy(initDegradedNotices());
   onDestroy(afterHandoff(initGameModeNotices));
   onDestroy(afterHandoff(initDownloads));
   onDestroy(afterHandoff(initPlayThrottle));
@@ -94,7 +94,7 @@
   onDestroy(afterHandoff(initLibrary));
   onDestroy(afterHandoff(initMoves));
   onDestroy(afterHandoff(initSources));
-  initSourceProgress();
+  onDestroy(initSourceProgress());
   onDestroy(afterHandoff(initUpdates));
   onDestroy(startStore(initSelfUpdate));
   onDestroy(afterHandoff(initMetadata));

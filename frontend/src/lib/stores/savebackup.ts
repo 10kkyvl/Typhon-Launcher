@@ -89,13 +89,18 @@ export function closeSaveBackups() {
 }
 
 export function initSaveBackups() {
-  backupsEnabled().then(
-    (on) => saveBackupsEnabled.set(on),
-    () => saveBackupsEnabled.set(false),
-  );
-  onBackupEvent((event) => {
+  let active = true;
+  const apply = (enabled: boolean) => {
+    if (active) saveBackupsEnabled.set(enabled);
+  };
+  void backupsEnabled().then(apply, () => apply(false));
+  const off = onBackupEvent((event) => {
     const title = get(libraryGames).find((g) => g.id === event.gameId)?.title ?? '';
     const notice = backupNotice(event, title);
     if (notice) toast(notice.text, notice.kind === 'info' ? undefined : notice.kind);
   });
+  return () => {
+    active = false;
+    off();
+  };
 }
