@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/account"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"typhon/internal/achievements"
@@ -266,6 +268,10 @@ func TestClientClassifiesFailures(t *testing.T) {
 	}
 	r.srv.status = http.StatusServiceUnavailable
 	err = r.svc.client.report(context.Background(), "tok", request{})
+	var failure *account.StatusError
+	if !errors.As(err, &failure) || failure.Status != http.StatusServiceUnavailable {
+		t.Errorf("report lost HTTP status: %v", err)
+	}
 	if !errors.As(err, &retry) || retry.Stop || retry.Code != "bad_request" {
 		t.Fatalf("503 = %#v", err)
 	}

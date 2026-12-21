@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"typhon/internal/account"
 )
 
 func testToken() (string, error) { return "tok", nil }
@@ -144,6 +146,10 @@ func TestHTTPClientPut(t *testing.T) {
 	for _, status := range []int{http.StatusTooManyRequests, http.StatusInternalServerError} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("X-Typhon-Version") != "" {
+					t.Error("sync started reporting a client version")
+				}
+				w.Header().Set("Retry-After", "180")
 				if status == http.StatusTooManyRequests {
 					writeSyncError(w, status, "rate_limited", "")
 					return
@@ -157,6 +163,10 @@ func TestHTTPClientPut(t *testing.T) {
 				t.Fatalf("newHTTPClient: %v", err)
 			}
 			_, err = c.put(t.Context(), putRequest{DeviceID: "d", Games: []wireGame{}})
+			var failure *account.StatusError
+			if !errors.As(err, &failure) || failure.RetryAfter != 3*time.Minute {
+				t.Errorf("sync lost retry delay: %v", err)
+			}
 			var serverErr *ServerError
 			if !errors.As(err, &serverErr) || serverErr.Status != status {
 				t.Fatalf("expected *ServerError with status %d, got %T: %v", status, err, err)

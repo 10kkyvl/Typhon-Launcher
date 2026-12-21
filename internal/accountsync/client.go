@@ -1,13 +1,11 @@
 package accountsync
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -196,52 +194,25 @@ func (c *httpClient) do(ctx context.Context, method string, reqBody, out any) er
 		return err
 	}
 
-	var reader io.Reader
-	if reqBody != nil {
-		encoded, err := json.Marshal(reqBody)
-		if err != nil {
-			return fmt.Errorf("encode sync request: %w", err)
-		}
-		reader = bytes.NewReader(encoded)
-	}
-
-	c.forgetFeaturesIfAccountChanged(tok)
-
-	httpReq, err := http.NewRequestWithContext(ctx, method, c.baseURL+syncPath, reader)
+	req, err := account.NewJSONRequest(ctx, method, c.baseURL+syncPath, tok, reqBody)
 	if err != nil {
 		return fmt.Errorf("build sync request: %w", err)
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+tok)
-	httpReq.Header.Set("User-Agent", account.UserAgent)
-	if reqBody != nil {
-		httpReq.Header.Set("Content-Type", "application/json")
+	// Keep version reporting off sync requests.
+	req.Header.Del("X-Typhon-Version")
+	c.forgetFeaturesIfAccountChanged(tok)
+	reply := account.JSONResponse{
+		Limit: maxSyncResponseBytes, DecodeError: decodeSyncError, Out: out,
+		OnSuccess: func(h http.Header) { c.noteFeatures(tok, h) },
 	}
-
-	resp, err := c.client.Do(httpReq)
+	err = reply.Do(c.client, req)
+	if transport, ok := errors.AsType[*account.TransportError](err); ok {
+		return &NetworkError{cause: transport.Unwrap()}
+	}
 	if err != nil {
-		return &NetworkError{cause: err}
-	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.Debug("close sync response body", "error", err)
+		if status, ok := errors.AsType[*account.StatusError](err); ok {
+			return status
 		}
-	}()
-
-	limited := io.LimitReader(resp.Body, maxSyncResponseBytes)
-
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		c.noteFeatures(tok, resp.Header)
-	}
-	if resp.StatusCode == http.StatusNoContent {
-		return nil
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return decodeSyncError(resp.StatusCode, limited)
-	}
-	if out == nil {
-		return nil
-	}
-	if err := json.NewDecoder(limited).Decode(out); err != nil {
 		return fmt.Errorf("decode sync response: %w", err)
 	}
 	return nil

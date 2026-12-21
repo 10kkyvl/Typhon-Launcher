@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"typhon/internal/account"
 )
@@ -344,6 +345,10 @@ func TestClient_RetryAfterHeaderDoesNotHideCode(t *testing.T) {
 		}
 	})
 	err := c.delete(t.Context(), "1942")
+	var failure *account.StatusError
+	if !errors.As(err, &failure) || failure.RetryAfter != 42*time.Second {
+		t.Errorf("review cooldown missing: %v", err)
+	}
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Code != "review_post_cooldown" || apiErr.Status != http.StatusTooManyRequests {
 		t.Fatalf("error = %v (%T), want APIError review_post_cooldown/429", err, err)

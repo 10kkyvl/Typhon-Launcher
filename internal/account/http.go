@@ -66,13 +66,27 @@ type JSONResponse struct {
 	Limit       int64
 	Out         any
 	RequireBody bool
+	OnSuccess   func(http.Header)
 	DecodeError func(int, io.Reader) error
 }
 
-// Read takes ownership of the response. A failed status is always wrapped,
-// so a protocol error is distinguishable from invalid JSON in a 2xx reply.
-func (r JSONResponse) Read(resp *http.Response) error {
+type TransportError struct{ cause error }
+
+func (e *TransportError) Error() string { return e.cause.Error() }
+func (e *TransportError) Unwrap() error { return e.cause }
+
+func (r JSONResponse) Do(client *http.Client, req *http.Request) error {
+	//nolint:gosec // G704: API clients validate the configured origin, use fixed routes and enforce CheckRedirect.
+	resp, err := client.Do(req)
+	if err != nil {
+		return &TransportError{cause: err}
+	}
 	defer closeBody(resp)
+	return r.Read(resp)
+}
+
+// Read decodes an open response. The caller retains ownership of the body.
+func (r JSONResponse) Read(resp *http.Response) error {
 	body := io.LimitReader(resp.Body, r.Limit)
 	status := resp.StatusCode
 	if status < 200 || status >= 300 {
@@ -84,6 +98,9 @@ func (r JSONResponse) Read(resp *http.Response) error {
 			failure.cause = r.DecodeError(status, body)
 		}
 		return failure
+	}
+	if r.OnSuccess != nil {
+		r.OnSuccess(resp.Header)
 	}
 	if r.Out == nil || (status == http.StatusNoContent && !r.RequireBody) {
 		return nil

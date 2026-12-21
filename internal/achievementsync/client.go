@@ -1,17 +1,15 @@
 package achievementsync
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"time"
 
 	"typhon/internal/account"
-	"typhon/internal/app"
 )
 
 const (
@@ -40,48 +38,35 @@ func newClient(baseURL string) (*client, error) {
 }
 
 // report sends one batch. A nil result means the server accepted it; every
-// failure is a *PermanentError, a *RetryableError, ErrNotSignedIn or a context
-// error.
+// HTTP failure wraps a *PermanentError or *RetryableError.
 func (c *client) report(ctx context.Context, tok string, req request) error {
 	if tok == "" {
 		return ErrNotSignedIn
 	}
-	body, err := json.Marshal(req)
-	if err != nil {
-		return fmt.Errorf("encode achievements report: %w", err)
-	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+account.APIPrefix+"/me/achievements", bytes.NewReader(body))
+	httpReq, err := account.NewJSONRequest(ctx, http.MethodPost, c.baseURL+account.APIPrefix+"/me/achievements", tok, req)
 	if err != nil {
 		return fmt.Errorf("build achievements request: %w", err)
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+tok)
-	httpReq.Header.Set("User-Agent", account.UserAgent)
-	httpReq.Header.Set("X-Typhon-Version", app.Version)
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.httpClient.Do(httpReq)
-	if err != nil {
+	reply := account.JSONResponse{Limit: maxResponseBytes, DecodeError: decodeReportError}
+	err = reply.Do(c.httpClient, httpReq)
+	if transport, ok := errors.AsType[*account.TransportError](err); ok {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		return &RetryableError{cause: err, Stop: true}
+		return &RetryableError{cause: transport.Unwrap(), Stop: true}
 	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.Debug("close achievements response body", "error", err)
-		}
-	}()
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return nil
-	}
-	code := errorCode(io.LimitReader(resp.Body, maxResponseBytes))
+	return err
+}
+
+func decodeReportError(status int, body io.Reader) error {
+	code := errorCode(body)
 	switch {
-	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusRequestTimeout, resp.StatusCode == http.StatusTooManyRequests:
-		return &RetryableError{Status: resp.StatusCode, Code: code, Stop: true}
-	case resp.StatusCode >= 500:
-		return &RetryableError{Status: resp.StatusCode, Code: code}
+	case status == http.StatusUnauthorized, status == http.StatusRequestTimeout, status == http.StatusTooManyRequests:
+		return &RetryableError{Status: status, Code: code, Stop: true}
+	case status >= 500:
+		return &RetryableError{Status: status, Code: code}
 	}
-	return &PermanentError{Status: resp.StatusCode, Code: code}
+	return &PermanentError{Status: status, Code: code}
 }
 
 func errorCode(body io.Reader) string {

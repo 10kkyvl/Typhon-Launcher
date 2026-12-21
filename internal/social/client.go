@@ -290,12 +290,12 @@ func (c *client) do(ctx context.Context, method, path string, reqBody, out any) 
 	if err != nil {
 		return fmt.Errorf("build social request: %w", err)
 	}
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return &NetworkError{cause: err}
-	}
 	reply := account.JSONResponse{Limit: maxResponseBytes, DecodeError: decodeError, Out: out}
-	if err := reply.Read(resp); err != nil {
+	err = reply.Do(c.httpClient, req)
+	if transport, ok := errors.AsType[*account.TransportError](err); ok {
+		return &NetworkError{cause: transport.Unwrap()}
+	}
+	if err != nil {
 		if status, ok := errors.AsType[*account.StatusError](err); ok {
 			return status
 		}

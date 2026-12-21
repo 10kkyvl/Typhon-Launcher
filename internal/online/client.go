@@ -102,12 +102,12 @@ func (c *client) do(ctx context.Context, method string, body any) error {
 	if err != nil {
 		return fmt.Errorf("build presence request: %w", err)
 	}
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return &NetworkError{cause: err}
-	}
 	reply := account.JSONResponse{Limit: maxResponseBytes, DecodeError: decodeError}
-	return reply.Read(resp)
+	err = reply.Do(c.httpClient, req)
+	if transport, ok := errors.AsType[*account.TransportError](err); ok {
+		return &NetworkError{cause: transport.Unwrap()}
+	}
+	return err
 }
 
 func (c *client) resolveToken() (string, error) {
