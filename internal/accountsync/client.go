@@ -284,7 +284,7 @@ func decodeSyncError(status int, body io.Reader) error {
 		return ErrDeviceLimit
 	case status == http.StatusUnauthorized:
 		return ErrUnauthorized
-	case status >= 500:
+	case status == http.StatusTooManyRequests || status >= 500:
 		return &ServerError{Status: status}
 	default:
 		return &ValidationError{Code: env.Error.Code, Field: env.Error.Field}

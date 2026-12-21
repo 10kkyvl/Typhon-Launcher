@@ -141,25 +141,28 @@ func TestHTTPClientPut(t *testing.T) {
 		}
 	})
 
-	t.Run("5xx maps to ServerError, not swallowed as validation", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusInternalServerError)
-		}))
-		defer srv.Close()
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if status == http.StatusTooManyRequests {
+					writeSyncError(w, status, "rate_limited", "")
+					return
+				}
+				w.WriteHeader(status)
+			}))
+			defer srv.Close()
 
-		c, err := newHTTPClient(srv.URL, testToken)
-		if err != nil {
-			t.Fatalf("newHTTPClient: %v", err)
-		}
-		_, err = c.put(context.Background(), putRequest{DeviceID: "d", Games: []wireGame{}})
-		var serverErr *ServerError
-		if !errors.As(err, &serverErr) {
-			t.Fatalf("expected *ServerError, got %T: %v", err, err)
-		}
-		if serverErr.Status != http.StatusInternalServerError {
-			t.Fatalf("unexpected status: %d", serverErr.Status)
-		}
-	})
+			c, err := newHTTPClient(srv.URL, testToken)
+			if err != nil {
+				t.Fatalf("newHTTPClient: %v", err)
+			}
+			_, err = c.put(t.Context(), putRequest{DeviceID: "d", Games: []wireGame{}})
+			var serverErr *ServerError
+			if !errors.As(err, &serverErr) || serverErr.Status != status {
+				t.Fatalf("expected *ServerError with status %d, got %T: %v", status, err, err)
+			}
+		})
+	}
 
 	t.Run("successful put returns skipped ids", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
