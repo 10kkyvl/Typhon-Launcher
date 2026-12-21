@@ -1,3 +1,4 @@
+import authorNames from './repackerLabels.json';
 import type { MessageKey } from '../i18n';
 import type { DownloadOrigin } from '../services/downloads';
 import type { RelatedReleases, Release, ReleaseDownloadRequest, RelatedRelation, Source } from '../services/sources';
@@ -84,33 +85,8 @@ const buildLabels: Record<Exclude<BuildKind, 'none'>, MessageKey> = {
   p2p: 'release.buildP2P',
 };
 
-// Слаг уезжает на сервер общей статистики и потому латинский, а подписаны
-// сборщики так, как их знают в раздачах.
-const repackerLabels: Record<string, string> = {
-  fitgirl: 'FitGirl',
-  elamigos: 'ElAmigos',
-  dodi: 'DODI',
-  kaoskrew: 'KaosKrew',
-  mechanics: 'Механики',
-  elementarts: 'Element Arts',
-  rggames: 'R.G. Games',
-  blackbeard: 'Black Beard',
-  masterdarkness: 'MasterDarkness',
-  mop030b: 'MOP030B',
-  spacex: 'SpaceX',
-  xlaser: 'XLASER',
-  seyter: 'SEYTER',
-  vicknet: 'VickNet',
-  recoding: 'ReCoding',
-  unigamers: 'UniGamers',
-  revolution: 'REVOLUTiON',
-  armeniac: 'ARMENIAC',
-  others: "Other's",
-  nemos: 'nemos',
-  qoob: 'qoob',
-  z10yded: 'z10yded',
-  dixen18: 'dixen18',
-};
+// Keep the names used by the authors, independent of the interface language.
+const repackerLabels = new Map(Object.entries(authorNames));
 
 export function buildKind(release: Pick<Release, 'tags'>): BuildKind {
   const tags = release.tags ?? [];
@@ -125,7 +101,7 @@ export function buildLabel(kind: BuildKind): MessageKey | null {
 }
 
 export function repackerLabel(slug: string): string {
-  return repackerLabels[slug] ?? slug.charAt(0).toUpperCase() + slug.slice(1);
+  return repackerLabels.get(slug) ?? slug.charAt(0).toUpperCase() + slug.slice(1);
 }
 
 // Приписка к источнику: кто собрал раздачу. Отдельно от формы поставки, потому

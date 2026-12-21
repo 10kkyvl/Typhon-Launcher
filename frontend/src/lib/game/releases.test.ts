@@ -147,6 +147,8 @@ describe('repackNote', () => {
 
   it('spells a packer the way the feed knows them', () => {
     expect(repackNote({ tags: ['repack'], repacker: 'mechanics' }, 'Репак')).toBe('Репак Механики');
+    expect(repackNote({ tags: ['repack'], repacker: 'fitgirl' }, 'Repack')).toBe('Repack FitGirl');
+    expect(repackNote({ tags: [], repacker: 'constructor' }, 'Repack')).toBe('Constructor');
   });
 
   it('still calls it a repack when nobody signed it', () => {
