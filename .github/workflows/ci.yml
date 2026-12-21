@@ -32,7 +32,8 @@ jobs:
   test-windows:
     name: Test on Windows
     runs-on: windows-latest
-    timeout-minutes: 15
+    # A cold Go build and test run can leave less than four minutes to save the cache.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-go
