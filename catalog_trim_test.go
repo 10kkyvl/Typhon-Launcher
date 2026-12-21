@@ -219,3 +219,44 @@ func TestTrimProtectsProvisionsUntilReferencesAreCollected(t *testing.T) {
 		t.Fatalf("trim retained its holds after finishing: %+v %v", result, err)
 	}
 }
+
+func TestTrimOnlyPrunesAfterSuccessfulCompaction(t *testing.T) {
+	for _, mode := range []string{"ok", "unread", "failure", "cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			cat, _ := trimRig(t, "obsolete")
+			lists := []catalogReferences{{owner: "test", list: func() ([]string, error) {
+				if mode == "unread" {
+					return nil, errors.New("fixture read failure")
+				}
+				return nil, nil
+			}}}
+			trim := newCatalogTrim(t.Context(), cat, lists)
+			defer trim.Stop()
+			switch mode {
+			case "failure":
+				trim.compact = func(context.Context, []string) (catalog.CompactResult, error) {
+					return catalog.CompactResult{}, errors.New("fixture compaction failure")
+				}
+			case "cancel":
+				trim.cancel()
+			}
+			runs := 0
+			trim.prune = func(ctx context.Context) error {
+				runs++
+				if len(cat.ListGames()) != 0 {
+					t.Error("prune preceded compaction")
+				}
+				return ctx.Err()
+			}
+			trim.Start()
+			select {
+			case <-trim.done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("trim did not return")
+			}
+			if (mode == "ok" && runs != 1) || (mode != "ok" && runs != 0) {
+				t.Errorf("pruned %d times in %s", runs, mode)
+			}
+		})
+	}
+}

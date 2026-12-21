@@ -81,6 +81,30 @@ func (s *Service) Compact(ctx context.Context, referenced []string) (CompactResu
 	return CompactResult{Removed: removed, Kept: len(kept), Backup: backup}, nil
 }
 
+// MetadataOwners lists durable identities, including redirects and server
+// keys. Preview-only search results do not own installed media.
+//
+//wails:ignore
+func (s *Service) MetadataOwners() map[string]ExternalIDs {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string]ExternalIDs, len(s.idx.byID))
+	for _, g := range s.games {
+		out[g.ID] = g.ExternalIDs
+		if g.ServerID != "" {
+			if _, ok := out[g.ServerID]; !ok {
+				out[g.ServerID] = g.ExternalIDs
+			}
+		}
+	}
+	for id := range s.redirects {
+		if _, ok := out[id]; !ok {
+			out[id] = ExternalIDs{}
+		}
+	}
+	return out
+}
+
 func (s *Service) keptIDsLocked(referenced []string) map[string]bool {
 	keep := make(map[string]bool, len(referenced)+2*len(s.redirects)+len(s.overrides)+len(s.preferences.NotInterested))
 	for _, id := range referenced {

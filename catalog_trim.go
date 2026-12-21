@@ -56,6 +56,7 @@ func trimCatalog(ctx context.Context, compact compactFunc, lists []catalogRefere
 // old launcher is gone, and the trim waits for that as well.
 type catalogTrim struct {
 	compact     compactFunc
+	prune       func(context.Context) error
 	endTracking func()
 	lists       []catalogReferences
 	ctx         context.Context
@@ -92,6 +93,10 @@ func (t *catalogTrim) Start() {
 			case err != nil:
 				// Compaction only trims the catalog; on failure the file on disk is untouched and still valid.
 				slog.Error("compact catalog", "error", err)
+			case t.prune != nil && t.ctx.Err() == nil:
+				if err := t.prune(t.ctx); err != nil && !errors.Is(err, context.Canceled) {
+					slog.Warn("prune metadata caches", "error", err)
+				}
 			}
 		}()
 	})

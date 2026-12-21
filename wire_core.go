@@ -247,6 +247,7 @@ func (d *launcherDeps) wireCore(ctx context.Context) {
 	if err != nil {
 		fatal("start metadata service", err)
 	}
+	d.catalogTrimmer.prune = d.metadataService.PruneCaches
 	d.deeplinkService, err = deeplink.NewService(d.catalogService, d.metadataService, d.appService.UILanguage)
 	if err != nil {
 		fatal("start link service", err)
