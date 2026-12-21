@@ -62,12 +62,40 @@ currentUser.subscribe((user) => {
 
 let bootstrapping: Promise<void> | null = null;
 
-export function initAuth(): Promise<void> {
+let authWindow: symbol | undefined;
+
+function bootstrap(): Promise<void> {
   if (bootstrapping) return bootstrapping;
-  bootstrapping = runBootstrap().finally(() => {
-    bootstrapping = null;
+  const request = runBootstrap().finally(() => {
+    if (bootstrapping === request) bootstrapping = null;
   });
-  return bootstrapping;
+  bootstrapping = request;
+  return request;
+}
+
+export async function initAuth(signal?: AbortSignal) {
+  if (signal?.aborted) return () => {};
+  if (authWindow) {
+    await bootstrap();
+    return () => {};
+  }
+  const windowId = Symbol();
+  authWindow = windowId;
+  const off = authState.subscribe((state) => {
+    if (state === 'offline') startReconnectLoop();
+    else stopReconnectLoop();
+  });
+  function dispose() {
+    if (authWindow !== windowId) return;
+    signal?.removeEventListener('abort', dispose);
+    off();
+    stopReconnectLoop();
+    authWindow = undefined;
+    bootstrapping = null;
+  }
+  signal?.addEventListener('abort', dispose);
+  await bootstrap();
+  return dispose;
 }
 
 export function retryBootstrap(): Promise<void> {
@@ -78,14 +106,15 @@ export function retryBootstrap(): Promise<void> {
   }
   retryingBootstrap.set(true);
   authState.set('bootstrapping');
-  return initAuth().finally(() => retryingBootstrap.set(false));
+  return bootstrap().finally(() => retryingBootstrap.set(false));
 }
 
 async function runBootstrap(): Promise<void> {
   const started = session;
+  const windowId = authWindow;
   try {
     const state = await bootstrapSession();
-    if (session !== started) return;
+    if (session !== started || windowId !== authWindow) return;
     if (state.status === 'authenticated') {
       currentUser.set(state.user);
       authReason.set('');
@@ -106,7 +135,7 @@ async function runBootstrap(): Promise<void> {
     }
     authState.set('unauthenticated');
   } catch (err) {
-    if (session !== started) return;
+    if (session !== started || windowId !== authWindow) return;
     currentUser.set(null);
     authReason.set(err instanceof AccountError ? err.code : 'server_error');
     authState.set('unavailable');
@@ -143,8 +172,9 @@ function scheduleReconnect(): void {
 async function performReconnectAttempt(): Promise<void> {
   if (get(authState) !== 'offline') return;
   clearReconnectTimer();
-  await initAuth();
-  if (get(authState) === 'offline') scheduleReconnect();
+  const windowId = authWindow;
+  await bootstrap();
+  if (windowId === authWindow && get(authState) === 'offline') scheduleReconnect();
 }
 
 function onWindowOnline(): void {
@@ -169,11 +199,6 @@ function stopReconnectLoop(): void {
     onlineListenerAttached = false;
   }
 }
-
-authState.subscribe((state) => {
-  if (state === 'offline') startReconnectLoop();
-  else stopReconnectLoop();
-});
 
 export async function enterAsGuest(): Promise<void> {
   const started = session;

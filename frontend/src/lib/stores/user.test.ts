@@ -660,6 +660,32 @@ describe('offline mode and reconnect', () => {
     expect(win.listenerCount('online')).toBe(1);
   });
 
+  it('stops reconnecting after teardown even when an offline reply arrives late', async () => {
+    const { accountMock, userStore } = await loadModules();
+    let finish!: (value: ReturnType<typeof offlineState>) => void;
+    vi.mocked(accountMock.bootstrapSession)
+      .mockResolvedValueOnce(offlineState() as never)
+      .mockReturnValueOnce(new Promise((resolve) => {
+        finish = resolve as typeof finish;
+      }) as never)
+      .mockResolvedValue(offlineState() as never);
+    const owner = new AbortController();
+    const release = await userStore.initAuth(owner.signal);
+    expect(win.listenerCount('online')).toBe(1);
+    await vi.advanceTimersByTimeAsync(15000);
+    owner.abort();
+    expect(win.listenerCount('online')).toBe(0);
+    finish(offlineState());
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(accountMock.bootstrapSession).toHaveBeenCalledTimes(2);
+    const close = await userStore.initAuth();
+    release();
+    expect(win.listenerCount('online')).toBe(1);
+    close();
+    expect(win.listenerCount('online')).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('retries bootstrap once the first backoff delay elapses while still offline', async () => {
     const { accountMock, userStore } = await loadModules();
     vi.mocked(accountMock.bootstrapSession).mockResolvedValue(offlineState() as never);
