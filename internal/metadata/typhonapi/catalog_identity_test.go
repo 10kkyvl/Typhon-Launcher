@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sync/atomic"
 	"testing"
+
 	"typhon/internal/catalog"
 )
 
@@ -30,15 +31,21 @@ func TestBrowseHTTPPreservesNewProviderLinkAndDeveloper(t *testing.T) {
 	if err != nil || len(first.Items) != 2 {
 		t.Fatalf("first=%+v err=%v", first, err)
 	}
-	// A browsed page no longer writes unopened games to catalog.json (they sit
-	// in a temporary cache until GetGame commits one). Opening both cards here
-	// is what makes them durable, matching what triggers persistence in the
-	// running launcher: a click, not a glance at the list.
-	if _, err := svc.GetGame("canonical"); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{"canonical", "steam-home"} {
+		if _, err := svc.GetGame(id); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := svc.GetGame("steam-home"); err != nil {
-		t.Fatal(err)
+	if saved := svc.ListGames(); len(saved) != 0 {
+		t.Fatalf("reading preview rows saved %d games", len(saved))
+	}
+	for _, id := range []string{"canonical", "steam-home"} {
+		if _, err := svc.Promote(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if saved := svc.ListGames(); len(saved) != 2 {
+		t.Fatalf("opening both cards saved %d games", len(saved))
 	}
 	linked.Store(true)
 	page, err := svc.BrowseGames(context.Background(), catalog.GameQuery{})
