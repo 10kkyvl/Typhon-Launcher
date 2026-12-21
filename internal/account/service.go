@@ -52,7 +52,8 @@ type Service struct {
 	ctx          context.Context
 	cancel       context.CancelFunc
 
-	profileMu sync.Mutex
+	profileMu         sync.Mutex
+	onSessionRejected func()
 
 	wg               sync.WaitGroup
 	accepted         func() string
@@ -91,7 +92,7 @@ func newService(store CredentialStore, baseURL, path string) (*Service, error) {
 	} else if err := s.loadAccount(); err != nil {
 		return nil, err
 	}
-	client, err := NewClient(baseURL, SessionAccess{Token: s.token})
+	client, err := NewClient(baseURL, SessionAccess{Token: s.token, Rejected: s.rejectSession})
 	if err != nil {
 		return nil, err
 	}
@@ -234,6 +235,8 @@ func (s *Service) Bootstrap() (State, error) {
 
 	client := *s.client
 	client.token = func() (string, error) { return cred.Token, nil }
+	// Bootstrap reports a failed credential deletion to its caller.
+	client.rejected = nil
 	user, err := client.Me(ctx)
 	if err == nil {
 		s.bindSyncIdentity(cred.Token, user.ID)
@@ -249,17 +252,9 @@ func (s *Service) Bootstrap() (State, error) {
 		return State{}, err
 	}
 
-	if apiErr.Code == CodeUnauthenticated {
-		s.profileMu.Lock()
-		defer s.profileMu.Unlock()
-		if epoch != s.profileEpoch {
-			return s.signedOutState(), nil
-		}
-		if delErr := s.store.Delete(); delErr != nil {
-			return State{}, fmt.Errorf("discard rejected credential: %w", delErr)
-		}
-		if delErr := s.forgetProfileLocked(); delErr != nil {
-			return State{}, fmt.Errorf("discard cached profile: %w", delErr)
+	if apiErr.Code == CodeUnauthenticated && apiErr.Status == http.StatusUnauthorized {
+		if err := s.discardRejected(cred.Token, &epoch); err != nil {
+			return State{}, err
 		}
 		return s.signedOutState(), nil
 	}

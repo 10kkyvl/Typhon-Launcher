@@ -65,6 +65,7 @@ type errorEnvelope struct {
 type Client struct {
 	baseURL    string
 	token      func() (string, error)
+	rejected   SessionRejector
 	httpClient *http.Client
 	uploadHTTP *http.Client
 	// transferHTTP carries save archives, whose duration depends on the size and
@@ -106,8 +107,9 @@ func NewClient(baseURL string, access SessionAccess) (*Client, error) {
 		return nil, err
 	}
 	return &Client{
-		baseURL: base,
-		token:   access.Token,
+		baseURL:  base,
+		token:    access.Token,
+		rejected: access.Rejected,
 		httpClient: &http.Client{
 			Timeout:       30 * time.Second,
 			Transport:     NewTransport(),
@@ -330,6 +332,21 @@ func (c *Client) doWith(
 	if err != nil {
 		slog.Debug("account api request failed", "method", method, "path", path, "error", err)
 		return nil, &Error{Code: CodeNetwork, cause: err}
+	}
+	// Deleting an account also returns 401 for a wrong password. Only
+	// the API's session failure can invalidate a stored credential.
+	if resp.StatusCode == http.StatusUnauthorized && token != "" && path != APIPrefix+"/auth/logout" {
+		defer closeBody(resp)
+		problem := decodeError(resp.StatusCode, io.LimitReader(resp.Body, maxResponseBodySize))
+		if errors.Is(problem, ErrUnauthorized) {
+			if rejectedToken(resp) != token {
+				return nil, &Error{Code: CodeBlocked, Status: resp.StatusCode}
+			}
+			if c.rejected != nil {
+				c.rejected(token)
+			}
+		}
+		return nil, problem
 	}
 	return resp, nil
 }

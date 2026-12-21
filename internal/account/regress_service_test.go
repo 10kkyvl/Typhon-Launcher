@@ -251,7 +251,7 @@ func TestRemoveAvatarRefreshesTheCachedProfile(t *testing.T) {
 		wantCache string
 	}{
 		{"removed", http.StatusOK, "", ""},
-		{"session expired", http.StatusUnauthorized, CodeUnauthenticated, "old-name"},
+		{"session expired", http.StatusUnauthorized, CodeUnauthenticated, ""},
 		{"server failure", http.StatusInternalServerError, CodeServer, "old-name"},
 	}
 	for _, tc := range cases {
@@ -286,6 +286,10 @@ func TestRemoveAvatarRefreshesTheCachedProfile(t *testing.T) {
 			}
 			if tc.wantErr == "" && user.AvatarURL != "" {
 				t.Fatalf("avatar still set: %+v", user)
+			}
+			expired := tc.status == http.StatusUnauthorized
+			if _, present := store.snapshot(); present == expired || (s.currentProfile().User.ID == "") != expired {
+				t.Errorf("credential and profile should be cleared only on session expiry: status %d", tc.status)
 			}
 			if got := s.currentProfile().User.DisplayName; got != tc.wantCache {
 				t.Fatalf("cached display name = %q, want %q", got, tc.wantCache)

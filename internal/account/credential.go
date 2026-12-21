@@ -11,19 +11,21 @@ var ErrNoCredential = errors.New("no stored credential")
 var ErrNoCredentialStore = errors.New("no OS credential store is available on this platform")
 
 type Credential struct {
-	Token    string
-	Username string
+	Token           string
+	Username        string
+	fromEnvironment bool
 }
 
 // SessionAccess belongs to the account service. Callers that pin tokens
 // for a sequence of requests still have to check ownership before committing.
 type SessionAccess struct {
-	Token func() (string, error)
+	Token    func() (string, error)
+	Rejected SessionRejector
 }
 
 //wails:ignore
 func (s *Service) SessionAccess() SessionAccess {
-	return SessionAccess{Token: s.SessionToken}
+	return SessionAccess{Token: s.SessionToken, Rejected: s.rejectSession}
 }
 
 type CredentialStore interface {
@@ -59,7 +61,7 @@ func NewNamedCredentialStore(name string) (CredentialStore, error) {
 
 func (s envCredentialStore) Load() (Credential, error) {
 	if token := os.Getenv("TYPHON_API_TOKEN"); token != "" {
-		return Credential{Token: token}, nil
+		return Credential{Token: token, fromEnvironment: true}, nil
 	}
 	return s.inner.Load()
 }
