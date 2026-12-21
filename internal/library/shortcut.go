@@ -79,52 +79,8 @@ func (s *Service) CreateProfileShortcut(id, profileID string) error {
 	if game == nil {
 		return errNotFound
 	}
-	if game.Uninstalled {
-		return errShortcutUninstalled
-	}
-	if game.Executable == "" {
-		return errShortcutNoExecutable
-	}
-	if !safeCommandLineID(id) {
-		return fmt.Errorf("%w: %q", errShortcutBadID, id)
-	}
-	if profileID != "" && !safeCommandLineID(profileID) {
-		return fmt.Errorf("%w: %q", errProfileBadID, profileID)
-	}
-	chosen, err := chooseProfile(game, profileID, true)
+	path, link, err := s.writeShortcutLocked(game, profileID)
 	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(chosen.executable); err != nil {
-		return fmt.Errorf("исполняемый файл игры: %w", err)
-	}
-	launcher, err := s.launcherPath()
-	if err != nil {
-		return fmt.Errorf("путь к лаунчеру: %w", err)
-	}
-	dir, err := s.shortcuts.DesktopDir()
-	if err != nil {
-		return err
-	}
-	title := game.Title
-	if profileID != "" {
-		title = profileTitle(*game, profileID)
-	}
-	name, err := s.shortcuts.FileName(title)
-	if err != nil {
-		return err
-	}
-
-	path := filepath.Join(dir, name)
-	icon := chosen.executable
-	if game.Emulation != nil {
-		icon = launcher
-	}
-	link, err := gameShortcutLink(*game, profileID, icon, launcher)
-	if err != nil {
-		return err
-	}
-	if err := s.shortcuts.Create(path, link); err != nil {
 		return err
 	}
 
@@ -157,6 +113,59 @@ func (s *Service) CreateProfileShortcut(id, profileID string) error {
 	slog.Info("shortcut created", "id", id, "title", game.Title, "path", path)
 	s.emitUpdated()
 	return nil
+}
+
+func (s *Service) writeShortcutLocked(game *Game, profileID string) (string, shortcut.Link, error) {
+	id := game.ID
+	if game.Uninstalled {
+		return "", shortcut.Link{}, errShortcutUninstalled
+	}
+	if game.Executable == "" {
+		return "", shortcut.Link{}, errShortcutNoExecutable
+	}
+	if !safeCommandLineID(id) {
+		return "", shortcut.Link{}, fmt.Errorf("%w: %q", errShortcutBadID, id)
+	}
+	if profileID != "" && !safeCommandLineID(profileID) {
+		return "", shortcut.Link{}, fmt.Errorf("%w: %q", errProfileBadID, profileID)
+	}
+	chosen, err := chooseProfile(game, profileID, true)
+	if err != nil {
+		return "", shortcut.Link{}, err
+	}
+	if _, err := os.Stat(chosen.executable); err != nil {
+		return "", shortcut.Link{}, fmt.Errorf("исполняемый файл игры: %w", err)
+	}
+	launcher, err := s.launcherPath()
+	if err != nil {
+		return "", shortcut.Link{}, fmt.Errorf("путь к лаунчеру: %w", err)
+	}
+	dir, err := s.shortcuts.DesktopDir()
+	if err != nil {
+		return "", shortcut.Link{}, err
+	}
+	title := game.Title
+	if profileID != "" {
+		title = profileTitle(*game, profileID)
+	}
+	name, err := s.shortcuts.FileName(title)
+	if err != nil {
+		return "", shortcut.Link{}, err
+	}
+
+	path := filepath.Join(dir, name)
+	icon := chosen.executable
+	if game.Emulation != nil {
+		icon = launcher
+	}
+	link, err := gameShortcutLink(*game, profileID, icon, launcher)
+	if err != nil {
+		return "", shortcut.Link{}, err
+	}
+	if err := s.shortcuts.Create(path, link); err != nil {
+		return "", shortcut.Link{}, err
+	}
+	return path, link, nil
 }
 
 func (s *Service) RemoveShortcut(id string) error {
