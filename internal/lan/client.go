@@ -204,11 +204,25 @@ func (c *lanClient) addForSeeding(mi *metainfo.MetaInfo, root string) (*torrent.
 	return t, nil
 }
 
+// Drop waits for the engine, but a chunk write or part-file rename may
+// still be in progress. Drain those before removing or publishing staging.
+type receivingTorrent struct {
+	*torrent.Torrent
+	storage io.Closer
+}
+
+func (t *receivingTorrent) Drop() {
+	t.Torrent.Drop()
+	if err := t.storage.Close(); err != nil {
+		slog.Warn("close lan receive storage", "error", err)
+	}
+}
+
 // addForReceiving adds a torrent known only by infohash; its metainfo
 // arrives from the peer over BEP 9 (ut_metadata) once AddPeers connects us.
-func (c *lanClient) addForReceiving(hash metainfo.Hash, displayName, dest string) (*torrent.Torrent, error) {
+func (c *lanClient) addForReceiving(hash metainfo.Hash, displayName, dest string) (*receivingTorrent, error) {
 	st := guardedStorage{
-		ClientImplCloser: receiveStorage(dest),
+		ClientImplCloser: torrentpath.GateStorage(receiveStorage(dest)),
 		refuse:           func(err error) { c.recordRefusal(dest, err) },
 	}
 	spec := &torrent.TorrentSpec{
@@ -231,7 +245,7 @@ func (c *lanClient) addForReceiving(hash metainfo.Hash, displayName, dest string
 	t.AllowDataDownload()
 	t.DisallowDataUpload()
 	t.SetMaxEstablishedConns(maxTorrentConns)
-	return t, nil
+	return &receivingTorrent{Torrent: t, storage: st}, nil
 }
 
 // flatStorage stores torrent files directly under dir, ignoring whatever

@@ -55,7 +55,7 @@ var (
 // transferState is one in-flight or finished Receive, guarded by runState.mu.
 type transferState struct {
 	transfer Transfer
-	t        *torrent.Torrent
+	t        *receivingTorrent
 	cancel   context.CancelFunc
 }
 
@@ -810,7 +810,7 @@ func (s *Service) Receive(infoHash, peerID string) (Transfer, error) {
 	return tr, nil
 }
 
-func (s *Service) openTransfer(run *runState, id string, offer Offer, hash metainfo.Hash, gamesPath string) (*torrent.Torrent, string, error) {
+func (s *Service) openTransfer(run *runState, id string, offer Offer, hash metainfo.Hash, gamesPath string) (*receivingTorrent, string, error) {
 	if err := os.MkdirAll(gamesPath, 0o755); err != nil {
 		return nil, "", err
 	}
@@ -846,7 +846,7 @@ func (s *Service) Cancel(id string) error {
 	return nil
 }
 
-func (s *Service) transferTorrent(run *runState, id string) *torrent.Torrent {
+func (s *Service) transferTorrent(run *runState, id string) *receivingTorrent {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	ts, ok := run.transfers[id]
@@ -931,7 +931,7 @@ func (s *Service) watchTransfer(run *runState, ctx context.Context, id, dest str
 				s.finishTransfer(run, id, TransferFailed, err)
 				return
 			}
-			redialIfAlone(t, peer)
+			redialIfAlone(t.Torrent, peer)
 		}
 	}
 	run.cl.forgetRefusal(dest)
@@ -945,7 +945,7 @@ func (s *Service) watchTransfer(run *runState, ctx context.Context, id, dest str
 		// A live torrent re-stats its files for piece completion: once the
 		// marker is removed it would mark the piece missing and fetch it back.
 		t.Drop()
-		s.completeTransfer(ctx, run, id, dest, offer, t)
+		s.completeTransfer(ctx, run, id, dest, offer, t.Torrent)
 	}
 
 	for {
@@ -966,7 +966,7 @@ func (s *Service) watchTransfer(run *runState, ctx context.Context, id, dest str
 			finish()
 			return
 		case <-ticker.C:
-			redialIfAlone(t, peer)
+			redialIfAlone(t.Torrent, peer)
 			completed := t.BytesCompleted()
 			s.updateTransfer(run, id, func(tr *Transfer) { tr.Downloaded = completed })
 		}
