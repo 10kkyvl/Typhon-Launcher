@@ -311,7 +311,7 @@ func TestFinishHistoryRollsBackOnPersistFailure(t *testing.T) {
 func TestEmitVerifyRollsBackOnPersistFailure(t *testing.T) {
 	skipOnWindowsPermissions(t)
 	h := newHarness(t)
-	h.service.emitVerify("local-1", eventVerifyStarted, func(v *VerifyState) {
+	h.service.emitVerify("local-1", EventVerifyStarted, func(v *VerifyState) {
 		*v = VerifyState{GameID: "local-1", Method: MethodManifest, Running: true}
 	})
 	h.service.mu.Lock()
@@ -320,7 +320,7 @@ func TestEmitVerifyRollsBackOnPersistFailure(t *testing.T) {
 
 	makeDirUnwritable(t, h.service.store.dir)
 
-	snap := h.service.emitVerify("local-1", eventRepairStarted, func(v *VerifyState) {
+	snap := h.service.emitVerify("local-1", EventRepairStarted, func(v *VerifyState) {
 		v.Running = false
 		v.Error = "boom"
 	})

@@ -8,7 +8,7 @@ import (
 	"typhon/internal/settings"
 )
 
-const eventPlayThrottle = "downloads:play-throttle"
+const EventPlayThrottle = "downloads:play-throttle"
 
 type PlayThrottleState struct {
 	Active        bool           `json:"active"`
@@ -81,7 +81,7 @@ func (m *Manager) emitPlayStateLocked() {
 		return
 	}
 	m.playShown = state
-	emit(eventPlayThrottle, state)
+	emit(EventPlayThrottle, state)
 }
 
 func (m *Manager) playPausedLocked() bool {

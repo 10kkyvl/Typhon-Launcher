@@ -226,8 +226,8 @@ func (s *Service) recordImageRefusal(d download.Download, cause error) error {
 	s.mu.Unlock()
 
 	slog.Warn("image install refused", "id", snap.ID, "download", d.ID, "error", cause)
-	emit(eventFailed, snap)
-	emit(eventUpdated, snap)
+	emit(EventFailed, snap)
+	emit(EventUpdated, snap)
 	return nil
 }
 

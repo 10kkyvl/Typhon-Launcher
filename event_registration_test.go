@@ -737,9 +737,12 @@ func (tree *eventTree) registeredEvents(t *testing.T) map[string]string {
 			t.Errorf("%s: RegisterEvent with %d arguments", tree.pos(call), len(call.Args))
 			return true
 		}
+		if _, literal := call.Args[0].(*ast.BasicLit); literal {
+			t.Errorf("%s: register the issuing package's event constant", tree.pos(call))
+		}
 		r, err := tree.resolve(mainGo, stack, call.Args[0], 0)
 		if err != nil || len(r.names) != 1 || len(r.forwards) > 0 {
-			t.Errorf("%s: the registered name is not a literal or a constant: %v", tree.pos(call), err)
+			t.Errorf("%s: the registered name is not a constant: %v", tree.pos(call), err)
 			return true
 		}
 		if at, twice := registered[r.names[0]]; twice {

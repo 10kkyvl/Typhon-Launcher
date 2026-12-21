@@ -19,6 +19,12 @@ import (
 	"typhon/internal/usagestats"
 )
 
+const (
+	EventGameStarted = "game:started"
+	EventGameStopped = "game:stopped"
+	EventGameCrash   = "game:crash"
+)
+
 type SessionEvent struct {
 	GameID          string `json:"gameId"`
 	SessionSeconds  int64  `json:"sessionSeconds"`
@@ -38,7 +44,7 @@ const (
 	emulatorQuickExitSeconds = 5
 )
 
-var emitStopped = func(ev SessionEvent) { emit("game:stopped", ev) }
+var emitStopped = func(ev SessionEvent) { emit(EventGameStopped, ev) }
 
 type CrashEvent struct {
 	GameID         string `json:"gameId"`
@@ -72,7 +78,7 @@ func defaultCrashHooks() crashHooks {
 		await: crashlog.Lookup,
 		dumps: crashlog.FindDump,
 		dir:   crashlog.CrashDumpsDir,
-		emit:  func(ev CrashEvent) { emit("game:crash", ev) },
+		emit:  func(ev CrashEvent) { emit(EventGameCrash, ev) },
 	}
 }
 
@@ -405,7 +411,7 @@ func (s *Service) play(id, profileID string, explicit bool) error {
 			GameID: game.CanonicalGameID,
 		},
 	})
-	emit("game:started", SessionEvent{GameID: id})
+	emit(EventGameStarted, SessionEvent{GameID: id})
 
 	s.sessionWG.Add(1)
 	go func() {

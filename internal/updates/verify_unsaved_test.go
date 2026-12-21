@@ -178,7 +178,7 @@ func TestFinishedCheckEndsWhenItsStateCannotBeSaved(t *testing.T) {
 	}
 	h.awaitJob(t, "local-1")
 
-	endedUnsaved(t, h, events, eventVerifyCompleted, "updates.verify_state_unsaved", closedBy(t, opened), false)
+	endedUnsaved(t, h, events, EventVerifyCompleted, "updates.verify_state_unsaved", closedBy(t, opened), false)
 }
 
 // The repair fails at its first write in the closed folder, the journal of
@@ -196,7 +196,7 @@ func TestFailedRepairEndsWhenItsStateCannotBeSaved(t *testing.T) {
 	}
 	h.awaitJob(t, "local-1")
 
-	endedUnsaved(t, h, events, eventRepairCompleted, "updates.verify_state_unsaved", closedBy(t, opened), false)
+	endedUnsaved(t, h, events, EventRepairCompleted, "updates.verify_state_unsaved", closedBy(t, opened), false)
 }
 
 // closingDownloads closes the state folder when the repair sees its download
@@ -236,7 +236,7 @@ func TestFinishedRepairEndsWhenItsStateCannotBeSaved(t *testing.T) {
 		t.Fatal("the repair never saw its download done")
 	}
 
-	endedUnsaved(t, h, events, eventRepairCompleted, "updates.verify_state_unsaved", open, true)
+	endedUnsaved(t, h, events, EventRepairCompleted, "updates.verify_state_unsaved", open, true)
 }
 
 // closeStateDirOnEvent closes the state folder once the window has been sent
@@ -278,14 +278,14 @@ func TestOtherEndsOfACheckEndWhenTheirStateCannotBeSaved(t *testing.T) {
 			h := newHarness(t)
 			tc.setup(t, h)
 			events := recordEmits(t, h)
-			opened := closeStateDirOnEvent(t, h, eventVerifyStarted)
+			opened := closeStateDirOnEvent(t, h, EventVerifyStarted)
 
 			if err := tc.start(h); err != nil {
 				t.Fatalf("start: %v", err)
 			}
 			h.awaitJob(t, "local-1")
 
-			endedUnsaved(t, h, events, eventVerifyCompleted, tc.firstCode, closedBy(t, opened), false)
+			endedUnsaved(t, h, events, EventVerifyCompleted, tc.firstCode, closedBy(t, opened), false)
 		})
 	}
 }
@@ -304,10 +304,10 @@ func TestUnsavedStartOfACheckIsNotSent(t *testing.T) {
 	}
 	h.awaitJob(t, "local-1")
 
-	if sent := events.named(eventVerifyStarted); len(sent) != 0 {
+	if sent := events.named(EventVerifyStarted); len(sent) != 0 {
 		t.Fatalf("verify:started sent without a saved state: %+v", sent)
 	}
-	endedUnsaved(t, h, events, eventVerifyCompleted, "updates.verify_state_unsaved", open, false)
+	endedUnsaved(t, h, events, EventVerifyCompleted, "updates.verify_state_unsaved", open, false)
 }
 
 // A verdict saved for an earlier version of the game is not shown as the end
@@ -328,7 +328,7 @@ func TestUnsavedEndShowsNoVerdictOfAnotherVersion(t *testing.T) {
 		t.Fatalf("verify of a version with no identity = %v, want updates.no_identity", err)
 	}
 
-	end := events.last(t, eventVerifyCompleted)
+	end := events.last(t, EventVerifyCompleted)
 	if end.Method != MethodPending || end.CheckedAt != nil || end.CorruptedPieces != 0 || end.Repairable {
 		t.Fatalf("verify:completed = %+v, want no verdict of version 1.0", end)
 	}
@@ -358,14 +358,14 @@ func TestUnsavedEndOfAFailedCheckSaysItsOwnFailureFirst(t *testing.T) {
 	h.withTorrent(damagedTorrentReport())
 	h.downloads.reuseErr = fmt.Errorf("%w: the torrent cannot be read", errDownloadFailed)
 	events := recordEmits(t, h)
-	opened := closeStateDirOnEvent(t, h, eventVerifyStarted)
+	opened := closeStateDirOnEvent(t, h, EventVerifyStarted)
 
 	if err := h.service.VerifyGame("local-1"); err != nil {
 		t.Fatalf("verify: %v", err)
 	}
 	h.awaitJob(t, "local-1")
 
-	endedUnsaved(t, h, events, eventVerifyCompleted, "updates.download_failed", closedBy(t, opened), false)
+	endedUnsaved(t, h, events, EventVerifyCompleted, "updates.download_failed", closedBy(t, opened), false)
 }
 
 // When the state file cannot even be read back, memory takes the entry as it
@@ -398,5 +398,5 @@ func TestUnsavedEndWhenTheStateFileCannotBeRead(t *testing.T) {
 	if !ok || memory.Method != MethodTorrent || memory.Running || memory.CheckedAt != nil {
 		t.Fatalf("memory = %+v (present %v), want the started entry with its run over", memory, ok)
 	}
-	endedUnsaved(t, h, events, eventVerifyCompleted, "updates.verify_state_unsaved", closedBy(t, opened), false)
+	endedUnsaved(t, h, events, EventVerifyCompleted, "updates.verify_state_unsaved", closedBy(t, opened), false)
 }

@@ -211,14 +211,14 @@ func (s *Service) interruptResumed(id string) {
 		snap, wrapped := s.markPersistFailureLocked(item, err)
 		s.mu.Unlock()
 		slog.Error("persist interrupted installation", "id", id, "error", wrapped)
-		emit(eventFailed, snap)
-		emit(eventUpdated, snap)
+		emit(EventFailed, snap)
+		emit(EventUpdated, snap)
 		return
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
 	slog.Info("resumed installation interrupted", "id", id, "name", snap.Name)
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 }
 
 // finishResumed завершает установку по итогу воркера, обнаруженного живым на

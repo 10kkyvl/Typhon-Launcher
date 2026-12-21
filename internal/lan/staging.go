@@ -218,7 +218,7 @@ func (s *Service) completeTransfer(ctx context.Context, run *runState, id, stagi
 	}
 	run.mu.Unlock()
 	if ok {
-		s.emit("lan:transfer", out)
+		s.emit(EventTransfer, out)
 	}
 
 	s.mu.Lock()

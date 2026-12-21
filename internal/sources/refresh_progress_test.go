@@ -23,7 +23,7 @@ type progressLog struct {
 }
 
 func (l *progressLog) emit(name string, data any) {
-	if name != eventProgress {
+	if name != EventProgress {
 		return
 	}
 	p, ok := data.(RefreshProgress)

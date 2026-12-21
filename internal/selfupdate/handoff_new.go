@@ -15,9 +15,9 @@ import (
 	"typhon/internal/windowhandoff"
 )
 
-// eventHandoffDone tells the update screen that the old launcher is gone and
+// EventHandoffDone tells the update screen that the old launcher is gone and
 // this one owns the installation.
-const eventHandoffDone = "launcher:handoff_done"
+const EventHandoffDone = "launcher:handoff_done"
 
 // Seams for tests: the reveal and the step to an ordinary application.
 var (
@@ -28,9 +28,9 @@ var (
 // handoffSettleTimeout bounds the wait for held-back services to start.
 const handoffSettleTimeout = 30 * time.Second
 
-// eventHandoffWaiting tells the update screen that the old launcher is still
+// EventHandoffWaiting tells the update screen that the old launcher is still
 // shutting down handoffSlowAfter after this window was revealed.
-const eventHandoffWaiting = "launcher:handoff_waiting"
+const EventHandoffWaiting = "launcher:handoff_waiting"
 
 // handoffSlowAfter is how long after the reveal an old launcher still
 // shutting down is shown as a wait. A variable for the tests only.
@@ -176,7 +176,7 @@ func (s *Service) CompleteHandoff(ctx context.Context, takeover func() error) er
 	s.mu.Lock()
 	s.handoffFinished = true
 	s.mu.Unlock()
-	emit(eventHandoffDone, s.HandoffInfo())
+	emit(EventHandoffDone, s.HandoffInfo())
 	return nil
 }
 
@@ -255,7 +255,7 @@ func (s *Service) markSlow(now time.Time) {
 	s.mu.Unlock()
 	if due {
 		slog.Info("selfupdate: the old launcher is slow to exit, the update screen says so", "after", handoffSlowAfter)
-		emit(eventHandoffWaiting, nil)
+		emit(EventHandoffWaiting, nil)
 	}
 }
 

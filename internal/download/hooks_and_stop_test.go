@@ -177,8 +177,8 @@ func TestStopAndWait(t *testing.T) {
 		if _, left := persistedStatuses(t, m)["a"]; left {
 			t.Fatal("the download is still persisted")
 		}
-		if log.count(eventRemoved) != 1 {
-			t.Fatalf("download:removed emitted %d times", log.count(eventRemoved))
+		if log.count(EventRemoved) != 1 {
+			t.Fatalf("download:removed emitted %d times", log.count(EventRemoved))
 		}
 		m.mu.Lock()
 		pending := len(m.teardowns)

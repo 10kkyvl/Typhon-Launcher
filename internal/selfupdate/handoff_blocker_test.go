@@ -191,7 +191,7 @@ func TestInstallStableIsRefusedBeforeItDownloadsWhileWorkRuns(t *testing.T) {
 	var notifications atomic.Int32
 	original := emit
 	emit = func(name string, data any) {
-		if name == eventStatus {
+		if name == EventStatus {
 			notifications.Add(1)
 		}
 		original(name, data)

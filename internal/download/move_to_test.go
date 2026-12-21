@@ -42,7 +42,7 @@ func (l *emitLog) reorders() []ReorderedEvent {
 	defer l.mu.Unlock()
 	var out []ReorderedEvent
 	for _, e := range l.events {
-		if ev, ok := e.data.(ReorderedEvent); ok && e.name == eventReordered {
+		if ev, ok := e.data.(ReorderedEvent); ok && e.name == EventReordered {
 			out = append(out, ev)
 		}
 	}
@@ -81,7 +81,7 @@ func TestMoveToPlacesAQueuedDownloadAmongTheQueuedOnes(t *testing.T) {
 			if len(reorders) != 1 || !slices.Equal(reorders[0].IDs, c.want) {
 				t.Fatalf("reorder events = %+v, want one carrying %v", reorders, c.want)
 			}
-			if n := log.count(eventUpdated); n != 0 {
+			if n := log.count(EventUpdated); n != 0 {
 				t.Fatalf("download:updated emitted %d times; a move changes no download, only the order", n)
 			}
 		})
@@ -157,7 +157,7 @@ func TestMoveToRollsBackOnPersistFailure(t *testing.T) {
 	if got := m.order(); !slices.Equal(got, before) {
 		t.Fatalf("order = %v, want it rolled back to %v", got, before)
 	}
-	if n := log.count(eventReordered) + log.count(eventUpdated); n != 0 {
+	if n := log.count(EventReordered) + log.count(EventUpdated); n != 0 {
 		t.Fatalf("%d order or download events emitted for a move that was not saved", n)
 	}
 	if st := m.DegradedStatus(); !st.Degraded {
@@ -251,7 +251,7 @@ func TestAStepSaysTheNewOrder(t *testing.T) {
 			if want := listedOrder(m); len(reorders) != 1 || !slices.Equal(reorders[0].IDs, want) {
 				t.Fatalf("reorder events = %+v, want one carrying %v", reorders, want)
 			}
-			want := []string{eventUpdated, eventUpdated, eventReordered}
+			want := []string{EventUpdated, EventUpdated, EventReordered}
 			if got := log.names(); !slices.Equal(got, want) {
 				t.Fatalf("events = %v, want %v", got, want)
 			}
@@ -305,7 +305,7 @@ func TestAStepThatIsNotSavedSaysNoOrder(t *testing.T) {
 	if got := m.order(); !slices.Equal(got, before) {
 		t.Fatalf("order = %v, want it rolled back to %v", got, before)
 	}
-	if n := log.count(eventReordered) + log.count(eventUpdated); n != 0 {
+	if n := log.count(EventReordered) + log.count(EventUpdated); n != 0 {
 		t.Fatalf("%d order or download events emitted for a step that was not saved", n)
 	}
 }

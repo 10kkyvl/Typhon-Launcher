@@ -25,9 +25,9 @@ import (
 )
 
 const (
-	eventStatus       = "launcher:update_status"
-	eventProgress     = "launcher:update_progress"
-	eventReleaseNotes = "launcher:release_notes"
+	EventStatus       = "launcher:update_status"
+	EventProgress     = "launcher:update_progress"
+	EventReleaseNotes = "launcher:release_notes"
 )
 
 // checkInterval is how often a running launcher asks whether a release went
@@ -622,7 +622,7 @@ func (s *Service) commitStatus(status Status) {
 	s.mu.Lock()
 	s.status = status
 	s.mu.Unlock()
-	emit(eventStatus, status)
+	emit(EventStatus, status)
 }
 
 func (s *Service) setError(code string, cause error) Status {
@@ -873,7 +873,7 @@ func (s *Service) doCheck(ctx context.Context, call *checkCall) (Status, error) 
 		s.readyArtifact = nil
 	}
 	s.mu.Unlock()
-	emit(eventStatus, status)
+	emit(EventStatus, status)
 
 	if err := s.storeReleaseNotes(m.Releases); err != nil {
 		return status, err
@@ -963,7 +963,7 @@ func (s *Service) backToOffer(cause error) Status {
 	}
 	status := s.status
 	s.mu.Unlock()
-	emit(eventStatus, status)
+	emit(EventStatus, status)
 	return status
 }
 
@@ -978,7 +978,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 		s.status = status
 		s.mu.Unlock()
 		if changed {
-			emit(eventStatus, status)
+			emit(EventStatus, status)
 		}
 		return status, nil
 	}
@@ -986,7 +986,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 		status := errorStatus(s.status, "not-checked", errNoUpdateChecked)
 		s.status = status
 		s.mu.Unlock()
-		emit(eventStatus, status)
+		emit(EventStatus, status)
 		return status, errNoUpdateChecked
 	}
 	art := *s.pendingArtifact
@@ -1022,7 +1022,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 	case dlCtx.Err() == nil:
 		slog.Info("selfupdate: downloading the full file instead of a patch", "reason", planErr)
 	}
-	emit(eventStatus, downloading)
+	emit(EventStatus, downloading)
 
 	failed := func(err error) (Status, error) {
 		// Cancelled by the user, by shutdown or by the caller going away:
@@ -1046,7 +1046,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 
 	progressFor := func(total int64) func(int64) {
 		return func(downloaded int64) {
-			emit(eventProgress, Progress{Version: version, TotalBytes: total, DownloadedBytes: downloaded})
+			emit(EventProgress, Progress{Version: version, TotalBytes: total, DownloadedBytes: downloaded})
 		}
 	}
 
@@ -1066,7 +1066,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 			s.mu.Lock()
 			s.status = downloading
 			s.mu.Unlock()
-			emit(eventStatus, downloading)
+			emit(EventStatus, downloading)
 		}
 	}
 	plan.base = nil
@@ -1100,7 +1100,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 	s.readyPath = path
 	s.readyArtifact = &readyArt
 	s.mu.Unlock()
-	emit(eventStatus, ready)
+	emit(EventStatus, ready)
 	return ready, nil
 }
 
@@ -1158,7 +1158,7 @@ func (s *Service) applyReady(language string, downgrade bool) error {
 	s.status.State = StateApplying
 	applying := s.status
 	s.mu.Unlock()
-	emit(eventStatus, applying)
+	emit(EventStatus, applying)
 
 	rollback := func(cause error) error {
 		s.mu.Lock()
@@ -1166,7 +1166,7 @@ func (s *Service) applyReady(language string, downgrade bool) error {
 		s.status.State = StateReady
 		status := s.status
 		s.mu.Unlock()
-		emit(eventStatus, status)
+		emit(EventStatus, status)
 		return cause
 	}
 
@@ -1257,7 +1257,7 @@ func (s *Service) restartMissed() {
 		s.status = status
 		hook := s.onRestartMissed
 		s.mu.Unlock()
-		emit(eventStatus, status)
+		emit(EventStatus, status)
 		if hook != nil {
 			hook()
 		}
@@ -1273,7 +1273,7 @@ func (s *Service) restartMissed() {
 	s.status = status
 	hook := s.onRestartMissed
 	s.mu.Unlock()
-	emit(eventStatus, status)
+	emit(EventStatus, status)
 	if hook != nil {
 		hook()
 	}
@@ -1318,7 +1318,7 @@ func (s *Service) DismissUpdate() error {
 	s.readyArtifact = nil
 	status := s.status
 	s.mu.Unlock()
-	emit(eventStatus, status)
+	emit(EventStatus, status)
 
 	err := removeCached(s.dir, readyPath)
 	switch {
@@ -1396,7 +1396,7 @@ func (s *Service) emitReleaseNotes() {
 		slog.Warn("selfupdate: release notes event", "error", err)
 		return
 	}
-	emit(eventReleaseNotes, view)
+	emit(EventReleaseNotes, view)
 }
 
 func (s *Service) GetReleaseNotes() (ReleaseNotes, error) {

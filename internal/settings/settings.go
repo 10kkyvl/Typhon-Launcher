@@ -22,6 +22,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+const EventUpdated = "settings:updated"
+
 const (
 	CleanupKeep   = "keep"
 	CleanupAsk    = "ask"
@@ -883,7 +885,7 @@ func (s *Service) publish(prev, next Settings, base *uint64) (saved Settings, st
 		return Settings{}, false, undoAppliers(err, appliers, prev, next)
 	}
 	if app := application.Get(); app != nil {
-		app.Event.Emit("settings:updated", saved)
+		app.Event.Emit(EventUpdated, saved)
 	}
 	for _, notify := range subs {
 		notify(saved)

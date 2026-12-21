@@ -597,7 +597,7 @@ func (m *Manager) setNetStateLocked(next NetworkState) bool {
 	if prev.Mode == next.Mode && prev.State == next.State && prev.Code == next.Code && prev.Address == next.Address && prev.Warning == next.Warning {
 		return false
 	}
-	emit(eventNetwork, next)
+	emit(EventNetwork, next)
 	return true
 }
 
@@ -731,7 +731,7 @@ func (m *Manager) teardownClient() {
 		}
 		d.Seeders, d.Peers = 0, 0
 		persist = true
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 	}
 	if persist {
 		if err := m.persistLocked(); err != nil {
@@ -787,10 +787,10 @@ func (m *Manager) queueWhileDownLocked(d *Download, what string, force bool) err
 	d.Error = ""
 	if err := m.persistLocked(); err != nil {
 		*d = before
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	m.markResumeLocked(d.ID, false, force)
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	return nil
 }

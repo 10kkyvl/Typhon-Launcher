@@ -79,7 +79,7 @@ func TestRouteBackBringsParkedDownloadsAndSkipsFailedOnes(t *testing.T) {
 			if _, err := r.m.FetchMetadata("magnet:?xt=urn:btih:a748597437835a2fd0d2e06f8edd86fee316a84d"); !errors.Is(err, errNetworkDown) {
 				t.Fatalf("a request while the route is lost = %v, want errNetworkDown", err)
 			}
-			if log.count(eventFailed) != 0 {
+			if log.count(EventFailed) != 0 {
 				t.Fatal("a lost route must not emit download:failed")
 			}
 			downs := 0

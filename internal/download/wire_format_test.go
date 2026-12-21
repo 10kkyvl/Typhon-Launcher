@@ -215,7 +215,7 @@ func packageEvents(t *testing.T) map[string]string {
 	}
 	events := map[string]string{}
 	for name, value := range stringConsts(top.files) {
-		if strings.HasPrefix(name, "event") && strings.HasPrefix(value, "download") {
+		if (strings.HasPrefix(name, "Event") || strings.HasPrefix(name, "event")) && strings.HasPrefix(value, "download") {
 			events[name] = value
 		}
 	}

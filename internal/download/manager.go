@@ -32,20 +32,20 @@ import (
 )
 
 const (
-	eventAdded     = "download:added"
-	eventUpdated   = "download:updated"
-	eventProgress  = "download:progress"
-	eventCompleted = "download:completed"
-	eventFailed    = "download:failed"
-	eventRemoved   = "download:removed"
-	eventDegraded  = "download:degraded"
-	eventReordered = "download:reordered"
+	EventAdded     = "download:added"
+	EventUpdated   = "download:updated"
+	EventProgress  = "download:progress"
+	EventCompleted = "download:completed"
+	EventFailed    = "download:failed"
+	EventRemoved   = "download:removed"
+	EventDegraded  = "download:degraded"
+	EventReordered = "download:reordered"
 
 	tickInterval    = 250 * time.Millisecond
 	persistInterval = 5 * time.Second
 )
 
-// DegradedStatus is the eventDegraded payload, the same shape as the other
+// DegradedStatus is the EventDegraded payload, the same shape as the other
 // services' degraded events: the frontend learns about a refused or failed
 // write of the list only through it. Code is the uierr code the window words
 // the notice by; Message is the technical cause.
@@ -502,7 +502,7 @@ func applySelection(info *metainfo.Info, selected []int) ([]FileState, error) {
 }
 
 // persistLocked writes the current in-memory queue to disk. On failure it
-// flips the manager into a degraded state and emits eventDegraded so the
+// flips the manager into a degraded state and emits EventDegraded so the
 // frontend learns about it even from call sites that have no error to return
 // to (see the callers below); on success it clears that state, mirroring
 // history.Service.Record. The caller decides, based on what it just mutated,
@@ -516,7 +516,7 @@ func (m *Manager) persistLocked() error {
 	}
 	if m.loadErr != nil {
 		m.degraded = DegradedStatus{Degraded: true, Message: m.loadErr.Error(), Code: uierr.Code(errStateUnread)}
-		emit(eventDegraded, m.degraded)
+		emit(EventDegraded, m.degraded)
 		return fmt.Errorf("%w: %w", errStateUnread, m.loadErr)
 	}
 	records := make([]record, 0, len(m.items))
@@ -547,12 +547,12 @@ func (m *Manager) persistLocked() error {
 	}
 	if err := m.store.save(records); err != nil {
 		m.degraded = DegradedStatus{Degraded: true, Message: err.Error(), Code: uierr.Code(errSaveFailed)}
-		emit(eventDegraded, m.degraded)
+		emit(EventDegraded, m.degraded)
 		return fmt.Errorf("%w: persist downloads: %w", errSaveFailed, err)
 	}
 	if m.degraded.Degraded {
 		m.degraded = DegradedStatus{}
-		emit(eventDegraded, m.degraded)
+		emit(EventDegraded, m.degraded)
 	}
 	return nil
 }
@@ -671,7 +671,7 @@ func (m *Manager) Pause(id string) error {
 	m.idleLocked(d, StatusPaused)
 	if err := m.persistLocked(); err != nil {
 		*d = before
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 		return fmt.Errorf("поставить загрузку на паузу: %w", err)
 	}
 	// Gating the engine only after a successful persist keeps the two in
@@ -682,7 +682,7 @@ func (m *Manager) Pause(id string) error {
 		eng.disallowDownload()
 		eng.disallowUpload()
 	}
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	m.schedule()
 	return nil
 }
@@ -711,10 +711,10 @@ func (m *Manager) Resume(id string) error {
 	d.Error = ""
 	if err := m.persistLocked(); err != nil {
 		*d = before
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 		return fmt.Errorf("возобновить загрузку: %w", err)
 	}
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	m.schedule()
 	return nil
 }
@@ -744,16 +744,16 @@ func (m *Manager) ForceStart(id string) error {
 	started := m.startLocked(d)
 	if err := m.persistLocked(); err != nil {
 		// startLocked may have already gated the engine on and emitted an
-		// optimistic eventUpdated; there is no clean way to un-gate it from
+		// optimistic EventUpdated; there is no clean way to un-gate it from
 		// here (schedule() shares startLocked without persisting at all), so
 		// the best this can do is restore the Download record and correct
 		// the frontend with a second, accurate event.
 		*d = before
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 		return fmt.Errorf("запустить загрузку: %w", err)
 	}
 	if !started {
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 	}
 	return nil
 }
@@ -927,11 +927,11 @@ func (m *Manager) move(id string, step int) error {
 		m.items[index], m.items[target] = m.items[target], m.items[index]
 		return fmt.Errorf("изменить порядок загрузок: %w", err)
 	}
-	emit(eventUpdated, snapshot(m.items[index]))
-	emit(eventUpdated, snapshot(m.items[target]))
+	emit(EventUpdated, snapshot(m.items[index]))
+	emit(EventUpdated, snapshot(m.items[target]))
 	// Under m.mu for the same reason as in MoveTo: the last order event to
 	// leave carries the final order.
-	emit(eventReordered, m.orderLocked())
+	emit(EventReordered, m.orderLocked())
 	return nil
 }
 
@@ -978,7 +978,7 @@ func (m *Manager) MoveTo(id string, position int) error {
 	}
 	// Emitted under m.mu: the hold orders two concurrent reorders, so the last
 	// event to leave carries the final order.
-	emit(eventReordered, m.orderLocked())
+	emit(EventReordered, m.orderLocked())
 	return nil
 }
 
@@ -1027,7 +1027,7 @@ func (m *Manager) startLocked(d *Download) bool {
 	d.StalledSince = nil
 	m.rates[d.ID] = newRateState()
 	slog.Info("download started", "download_id", d.ID, "name", d.Name)
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	return true
 }
 
@@ -1072,7 +1072,7 @@ func (m *Manager) markFailed(id, message string, cause error) {
 		// several backgrounds paths with no caller of its own, so there is
 		// nothing to roll this back to that would be safer than Failed, and
 		// persistLocked has already surfaced the write failure through the
-		// degraded state and eventDegraded.
+		// degraded state and EventDegraded.
 		slog.Error("persist failed download", "download_id", id, "error", err)
 	}
 	errorCode := usagestats.Classify(cause)
@@ -1089,8 +1089,8 @@ func (m *Manager) markFailed(id, message string, cause error) {
 			ErrorCode:       errorCode,
 		},
 	})
-	emit(eventFailed, snapshot(d))
-	emit(eventUpdated, snapshot(d))
+	emit(EventFailed, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	m.notifyOutcomeLocked(d)
 	m.schedule()
 }
@@ -1129,13 +1129,13 @@ func (m *Manager) sample(ctx context.Context, now time.Time) {
 			m.idleLocked(d, StatusVerifying)
 			id, dest := d.ID, d.Destination
 			files := append([]FileState(nil), d.Files...)
-			emit(eventUpdated, snapshot(d))
+			emit(EventUpdated, snapshot(d))
 			m.spawnVerifyLocked(ctx, id, eng, dest, files)
 			changed = true
 			continue
 		}
 		if differs(&before, d) {
-			emit(eventProgress, progressOf(d))
+			emit(EventProgress, progressOf(d))
 			changed = true
 		}
 	}
@@ -1146,7 +1146,7 @@ func (m *Manager) sample(ctx context.Context, now time.Time) {
 			// re-derived from the live engines on the very next tick, 250ms
 			// later, regardless of whether this write lands, so there is
 			// nothing meaningful to roll back; persistLocked has already
-			// raised eventDegraded for the frontend to act on.
+			// raised EventDegraded for the frontend to act on.
 			slog.Error("persist download progress", "error", err)
 		}
 	}
@@ -1299,8 +1299,8 @@ func (m *Manager) completeLocked(d *Download) {
 			AverageSpeedBytes: avgSpeed,
 		},
 	})
-	emit(eventCompleted, snapshot(d))
-	emit(eventUpdated, snapshot(d))
+	emit(EventCompleted, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	if m.historyRecorder != nil {
 		if err := m.historyRecorder(history.Record{
 			Kind:       history.KindDownloaded,
@@ -1376,7 +1376,7 @@ func (m *Manager) applySettings(next settings.Settings) {
 		case !next.SeedAfterDownload:
 			if d.Seeding {
 				d.Seeding = false
-				emit(eventUpdated, snapshot(d))
+				emit(EventUpdated, snapshot(d))
 			}
 			if eng == nil {
 				continue
@@ -1393,7 +1393,7 @@ func (m *Manager) applySettings(next settings.Settings) {
 			if !d.Seeding {
 				d.Seeding = true
 				m.allowUploadLocked(d, eng)
-				emit(eventUpdated, snapshot(d))
+				emit(EventUpdated, snapshot(d))
 			}
 		default:
 			if m.client == nil && m.offlineLocked() {
@@ -1401,14 +1401,14 @@ func (m *Manager) applySettings(next settings.Settings) {
 				// keeps the wish and is restored with the client.
 				if !d.Seeding {
 					d.Seeding = true
-					emit(eventUpdated, snapshot(d))
+					emit(EventUpdated, snapshot(d))
 				}
 				m.markResumeLocked(d.ID, false, false)
 				continue
 			}
 			if d.Seeding {
 				d.Seeding = false
-				emit(eventUpdated, snapshot(d))
+				emit(EventUpdated, snapshot(d))
 			}
 			m.reseedLocked(d)
 		}
@@ -1418,7 +1418,7 @@ func (m *Manager) applySettings(next settings.Settings) {
 		// above (and already emitted individually); a settings change has
 		// no caller to report a persist failure to, and re-deriving which
 		// of possibly many items to roll back is not worth it when
-		// persistLocked already raised eventDegraded.
+		// persistLocked already raised EventDegraded.
 		slog.Error("persist settings-driven seeding change", "error", err)
 	}
 	m.schedule()
@@ -1437,7 +1437,7 @@ func (m *Manager) setStatus(id string, status Status, gen uint64) bool {
 		return true
 	}
 	d.Status = status
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	return true
 }
 
@@ -1449,7 +1449,7 @@ func (m *Manager) setSeeding(id string, seeding bool) {
 		return
 	}
 	d.Seeding = seeding
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 }
 
 func newID() string {
@@ -1502,7 +1502,7 @@ func (m *Manager) StopAndWait(id string) error {
 	if eng != nil {
 		eng.drop()
 	}
-	emit(eventRemoved, RemovedEvent{ID: id})
+	emit(EventRemoved, RemovedEvent{ID: id})
 	return nil
 }
 
@@ -1555,7 +1555,7 @@ func (m *Manager) StopSeeding(id string) error {
 	snap := snapshot(d)
 	if eng == nil {
 		m.mu.Unlock()
-		emit(eventUpdated, snap)
+		emit(EventUpdated, snap)
 		return nil
 	}
 	eng.disallowUpload()
@@ -1567,6 +1567,6 @@ func (m *Manager) StopSeeding(id string) error {
 	defer m.wg.Done()
 	defer m.finishTeardown(id, done)
 	eng.drop()
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 	return nil
 }

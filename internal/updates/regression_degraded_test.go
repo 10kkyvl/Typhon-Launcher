@@ -221,12 +221,12 @@ func TestStateChangesRollBackWhenTheStateFileRefusesTheWrite(t *testing.T) {
 		{
 			name: "verification progress", file: "verify.json",
 			seed: func(t *testing.T, f *persistFixture) {
-				f.svc.emitVerify(f.game.ID, eventVerifyStarted, func(v *VerifyState) {
+				f.svc.emitVerify(f.game.ID, EventVerifyStarted, func(v *VerifyState) {
 					*v = VerifyState{GameID: f.game.ID, Method: MethodManifest, Running: true}
 				})
 			},
 			act: func(t *testing.T, f *persistFixture) {
-				snap := f.svc.emitVerify(f.game.ID, eventRepairStarted, func(v *VerifyState) {
+				snap := f.svc.emitVerify(f.game.ID, EventRepairStarted, func(v *VerifyState) {
 					v.Running = false
 					v.Error = "boom"
 				})

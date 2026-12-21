@@ -517,7 +517,7 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 	}
 	delete(m.reserved, infoHash)
 	slog.Info("download added", "download_id", d.ID, "name", d.Name)
-	emit(eventAdded, snapshot(d))
+	emit(EventAdded, snapshot(d))
 	if m.onStarted != nil {
 		notify, started := m.onStarted, snapshot(d)
 		m.spawnTrackedLocked(func() { notify(started) })

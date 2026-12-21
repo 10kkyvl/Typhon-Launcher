@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	eventNetwork = "download:network"
+	EventNetwork = "download:network"
 
 	NetworkOK   = "ok"
 	NetworkDown = "down"

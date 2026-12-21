@@ -15,7 +15,7 @@ import (
 
 const (
 	catalogPageStaleWindow = 30 * time.Minute
-	pageEventName          = "catalog:page"
+	EventPage              = "catalog:page"
 )
 
 // PageEvent carries the result of a background refresh of a first page that
@@ -154,7 +154,7 @@ func (s *Service) refreshPage(ctx context.Context, q GameQuery, remote RemoteCat
 	if ctx.Err() != nil {
 		return
 	}
-	s.emit(pageEventName, PageEvent{Key: key, Page: page})
+	s.emit(EventPage, PageEvent{Key: key, Page: page})
 }
 
 func (s *Service) emitRefreshFailure(ctx context.Context, key string, err error) {
@@ -168,5 +168,5 @@ func (s *Service) emitRefreshFailure(ctx context.Context, key string, err error)
 	case errors.Is(err, ErrCatalogChanged):
 		code = "catalog.changed"
 	}
-	s.emit(pageEventName, PageEvent{Key: key, Failed: true, Error: code})
+	s.emit(EventPage, PageEvent{Key: key, Failed: true, Error: code})
 }

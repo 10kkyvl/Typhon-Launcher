@@ -242,6 +242,22 @@ describe('runtime events', () => {
   const scan = (files: Record<string, string>) => Object.entries(files).flatMap(([file, text]) => eventSubscriptions(file, text, generated));
   const subscriptions = scan(frontendSources);
 
+  it('matches every Go registration, including events with no active listener', () => {
+    const names = new Map<string, string>();
+    for (const [file, source] of Object.entries(goSources)) {
+      const head = file.match(/^internal\/(\w+)\/[^/]+\.go$/);
+      if (!head && file.includes('/')) continue;
+      const prefix = head ? head[1] + '.' : '';
+      for (const [, id, name] of source.matchAll(/^\s*(?:const\s+)?(\w+)\s*=\s*"([\w-]+:[\w-]+)"/gm)) {
+        names.set(prefix + id, name);
+      }
+    }
+    const calls = [...goSources['main.go'].matchAll(/application\.RegisterEvent\[.+?\]\(([^)]+)\)/g)];
+    const fromGo = calls.map(([, id]) => names.get(id) ?? id);
+    expect(fromGo.length).toBeGreaterThan(90);
+    expect(fromGo.sort()).toEqual([...registered].sort());
+  });
+
   it('follows generated names through calls, tables and both forms of a loop', () => {
     const source = [
       "import * as AppEvents from '../../../bindings/events';",

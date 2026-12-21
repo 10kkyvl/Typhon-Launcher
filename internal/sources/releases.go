@@ -425,9 +425,9 @@ func (s *Service) ConfirmMatch(releaseID, gameID string) error {
 
 	slog.Info("release matched manually", "release", releaseID, "game", gameID, "pattern", normalized)
 	for _, snapshot := range snapshots {
-		emit(eventUpdated, snapshot)
+		emit(EventUpdated, snapshot)
 	}
-	emit(eventReleaseMatched, ReleaseBatch{Count: len(touched)})
+	emit(EventReleaseMatched, ReleaseBatch{Count: len(touched)})
 	return nil
 }
 
@@ -458,7 +458,7 @@ func (s *Service) IgnoreRelease(releaseID string, ignored bool) error {
 	s.mu.Unlock()
 
 	for _, snapshot := range snapshots {
-		emit(eventUpdated, snapshot)
+		emit(EventUpdated, snapshot)
 	}
 	return nil
 }
@@ -491,7 +491,7 @@ func (s *Service) AcknowledgeNew(sourceID string) error {
 	s.mu.Unlock()
 
 	for _, snapshot := range snapshots {
-		emit(eventUpdated, snapshot)
+		emit(EventUpdated, snapshot)
 	}
 	return nil
 }

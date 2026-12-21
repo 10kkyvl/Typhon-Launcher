@@ -28,21 +28,21 @@ import (
 )
 
 const (
-	eventAvailable = "update:available"
-	eventStarted   = "update:started"
-	eventUpdated   = "update:updated"
-	eventCompleted = "update:completed"
-	eventFailed    = "update:failed"
-	eventRollback  = "update:rollback"
-	eventDegraded  = "update:degraded"
+	EventAvailable = "update:available"
+	EventStarted   = "update:started"
+	EventUpdated   = "update:updated"
+	EventCompleted = "update:completed"
+	EventFailed    = "update:failed"
+	EventRollback  = "update:rollback"
+	EventDegraded  = "update:degraded"
 
-	eventVerifyStarted   = "verify:started"
-	eventVerifyUpdated   = "verify:updated"
-	eventVerifyCompleted = "verify:completed"
+	EventVerifyStarted   = "verify:started"
+	EventVerifyUpdated   = "verify:updated"
+	EventVerifyCompleted = "verify:completed"
 
-	eventRepairStarted   = "repair:started"
-	eventRepairUpdated   = "repair:updated"
-	eventRepairCompleted = "repair:completed"
+	EventRepairStarted   = "repair:started"
+	EventRepairUpdated   = "repair:updated"
+	EventRepairCompleted = "repair:completed"
 
 	progressPeriodEvents = 300 * time.Millisecond
 	minSuccessfulSession = 60 * time.Second
@@ -256,7 +256,7 @@ var emit = func(name string, data any) {
 // The caller must hold s.mu.
 func (s *Service) markDegradedLocked(err error) {
 	s.status = degradedBy(err)
-	emit(eventDegraded, s.status)
+	emit(EventDegraded, s.status)
 }
 
 // clearDegradedLocked resets a previously recorded persist failure once a
@@ -268,7 +268,7 @@ func (s *Service) clearDegradedLocked() {
 		return
 	}
 	s.status = DegradedStatus{}
-	emit(eventDegraded, s.status)
+	emit(EventDegraded, s.status)
 }
 
 // ServiceStartup runs the startup at once, or after the old launcher has
@@ -570,7 +570,7 @@ func (s *Service) mutate(gameID string, apply func(*Update)) (Update, bool) {
 	s.clearDegradedLocked()
 	snap := *u
 	s.mu.Unlock()
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 	return snap, true
 }
 
@@ -636,7 +636,7 @@ func (s *Service) planProgress(gameID string, apply func(*Update)) {
 	apply(u)
 	snap := *u
 	s.mu.Unlock()
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 }
 
 func (s *Service) GetUpdates() []Update {
@@ -957,12 +957,12 @@ func (s *Service) check(game library.Game) error {
 	snap := *current
 	s.mu.Unlock()
 
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 	if !busy && availability.Available && changed {
 		slog.Info("update available", "game", game.ID, "kind", availability.Kind,
 			"from", availability.InstalledVersion, "to", availability.TargetVersion,
 			"strategy", availability.Strategy, "confidence", availability.Confidence)
-		emit(eventAvailable, snap)
+		emit(EventAvailable, snap)
 	}
 	return nil
 }

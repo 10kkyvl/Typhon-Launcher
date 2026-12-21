@@ -85,6 +85,6 @@ func (m *Manager) DownloadNow(id string) error {
 	}
 	m.syncPlayLocked()
 	m.schedule()
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	return nil
 }

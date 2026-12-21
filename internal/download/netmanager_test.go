@@ -59,7 +59,7 @@ func (l *emitLog) networks() []NetworkState {
 	defer l.mu.Unlock()
 	var out []NetworkState
 	for _, e := range l.events {
-		if st, ok := e.data.(NetworkState); ok && e.name == eventNetwork {
+		if st, ok := e.data.(NetworkState); ok && e.name == EventNetwork {
 			out = append(out, st)
 		}
 	}
@@ -572,7 +572,7 @@ func TestLostInterfaceParksDownloadsInsteadOfFailingThem(t *testing.T) {
 	if dl.Downloaded != 40 || dl.DownloadSpeed != 0 || dl.Peers != 0 || dl.Seeders != 0 || dl.Error != "" {
 		t.Fatalf("a parked download keeps its progress and drops the live numbers: %+v", dl)
 	}
-	if log.count(eventFailed) != 0 {
+	if log.count(EventFailed) != 0 {
 		t.Fatal("a lost route must not emit download:failed")
 	}
 	downs := 0
@@ -796,7 +796,7 @@ func TestStartInDownIsNotAFailure(t *testing.T) {
 		t.Fatal("a client was built with no adapter to bind to")
 	}
 	assertStatuses(t, m, map[string]Status{"dl": StatusQueued, "seed": StatusCompleted})
-	if log.count(eventFailed) != 0 {
+	if log.count(EventFailed) != 0 {
 		t.Fatal("a start without the network must not fail any download")
 	}
 	m.mu.Lock()

@@ -29,12 +29,12 @@ import (
 )
 
 const (
-	eventStarted   = "move:started"
-	eventProgress  = "move:progress"
-	eventCompleted = "move:completed"
-	eventFailed    = "move:failed"
-	eventCancelled = "move:cancelled"
-	eventDegraded  = "move:degraded"
+	EventStarted   = "move:started"
+	EventProgress  = "move:progress"
+	EventCompleted = "move:completed"
+	EventFailed    = "move:failed"
+	EventCancelled = "move:cancelled"
+	EventDegraded  = "move:degraded"
 
 	progressThrottle = 250 * time.Millisecond
 )
@@ -330,9 +330,9 @@ func (s *Service) registerLocked(job Job) ([]Job, error) {
 
 func emitRegistered(job Job, ended []Job) {
 	for _, old := range ended {
-		emit(eventFailed, old)
+		emit(EventFailed, old)
 	}
-	emit(eventStarted, job.clone())
+	emit(EventStarted, job.clone())
 }
 
 // supersedeLocked ends every resumable failed move of gameID but keep, as a
@@ -400,15 +400,15 @@ func (s *Service) startGameItem(jobID string, mutate func(*Job)) error {
 		s.status = degradedBy(err)
 		status := s.status
 		s.mu.Unlock()
-		emit(eventDegraded, status)
+		emit(EventDegraded, status)
 		return fmt.Errorf("persist move transition: %w", err)
 	}
 	s.status = DegradedStatus{}
 	s.mu.Unlock()
 	for _, old := range ended {
-		emit(eventFailed, old)
+		emit(EventFailed, old)
 	}
-	emit(eventProgress, snap)
+	emit(EventProgress, snap)
 	return nil
 }
 
@@ -528,7 +528,7 @@ func (s *Service) removeJob(id string) error {
 		status := s.status
 		s.mu.Unlock()
 		slog.Error("persist moves journal after cleanup", "job", id, "error", err)
-		emit(eventDegraded, status)
+		emit(EventDegraded, status)
 		return fmt.Errorf("persist moves journal after cleanup: %w", err)
 	}
 	s.status = DegradedStatus{}
@@ -576,7 +576,7 @@ func (s *Service) guardedTransition(id string, stage Stage, guard func() error, 
 		s.status = degradedBy(err)
 		status := s.status
 		s.mu.Unlock()
-		emit(eventDegraded, status)
+		emit(EventDegraded, status)
 		return Job{}, fmt.Errorf("persist move transition: %w", err)
 	}
 	s.status = DegradedStatus{}
@@ -588,13 +588,13 @@ func (s *Service) guardedTransition(id string, stage Stage, guard func() error, 
 func eventForStage(stage Stage) string {
 	switch stage {
 	case StageDone:
-		return eventCompleted
+		return EventCompleted
 	case StageFailed:
-		return eventFailed
+		return EventFailed
 	case StageCancelled:
-		return eventCancelled
+		return EventCancelled
 	default:
-		return eventProgress
+		return EventProgress
 	}
 }
 
@@ -617,7 +617,7 @@ func (s *Service) setProgress(id string, copied int64, currentFile string) {
 	}
 	s.mu.Unlock()
 	if shouldEmit {
-		emit(eventProgress, snap)
+		emit(EventProgress, snap)
 	}
 }
 
@@ -988,7 +988,7 @@ func (s *Service) completeJob(jobID string) {
 	}
 	job.Stage = StageDone
 	job.UpdatedAt = time.Now()
-	emit(eventCompleted, job.clone())
+	emit(EventCompleted, job.clone())
 	if err := s.removeJob(jobID); err != nil {
 		// Logged and surfaced via move:degraded inside removeJob already;
 		// completeJob runs at the tail of a background goroutine with no

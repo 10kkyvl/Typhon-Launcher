@@ -26,12 +26,12 @@ import (
 )
 
 const (
-	eventStarted   = "install:started"
-	eventUpdated   = "install:updated"
-	eventCompleted = "install:completed"
-	eventFailed    = "install:failed"
-	eventCancelled = "install:cancelled"
-	eventRemoved   = "install:removed"
+	EventStarted   = "install:started"
+	EventUpdated   = "install:updated"
+	EventCompleted = "install:completed"
+	EventFailed    = "install:failed"
+	EventCancelled = "install:cancelled"
+	EventRemoved   = "install:removed"
 
 	partialSuffix    = ".partial"
 	progressEpsilon  = 0.002
@@ -739,7 +739,7 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 
 	s.rememberInstallRoot(snap.Destination)
 	slog.Info("install started", "id", item.ID, "name", item.Name, "type", item.Type, "mode", item.Mode)
-	emit(eventStarted, snap)
+	emit(EventStarted, snap)
 	s.recordUsage(usagestats.Event{
 		Type:      usagestats.TypeInstallStarted,
 		Timestamp: time.Now(),
@@ -748,7 +748,7 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 			InstallerType: installerType(snap.Type),
 		},
 	})
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 	return snap, nil
 }
 
@@ -890,7 +890,7 @@ func (s *Service) ConfirmExecutable(id, executable string) error {
 	snap := snapshotOf(item)
 	s.mu.Unlock()
 	slog.Info("install executable confirmed", "id", id, "executable", executable)
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 
 	if err := s.complete(confirmCtx, id); err != nil {
 		s.fail(id, err)
@@ -949,7 +949,7 @@ func (s *Service) Dismiss(id string) error {
 		s.spawnCleanup(base, snap, release)
 	}
 	slog.Info("install dismissed", "id", id)
-	emit(eventRemoved, RemovedEvent{ID: id})
+	emit(EventRemoved, RemovedEvent{ID: id})
 	return nil
 }
 
@@ -1142,7 +1142,7 @@ func (s *Service) setStatus(id string, status Status) error {
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 	return nil
 }
 
@@ -1173,7 +1173,7 @@ func (s *Service) updateProgress(id string, p Progress) {
 	item.CurrentFile = p.CurrentFile
 	snap := snapshotOf(item)
 	s.mu.Unlock()
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 }
 
 func (s *Service) waitForUser(id string, candidates []Candidate) error {
@@ -1200,7 +1200,7 @@ func (s *Service) waitForUser(id string, candidates []Candidate) error {
 	s.mu.Unlock()
 	slog.Info("install waiting for user", "id", id, "candidates", len(candidates),
 		"offered", candidatePaths(candidates))
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 	return nil
 }
 
@@ -1220,6 +1220,6 @@ func (s *Service) setInstallerVerifying(id string) error {
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 	return nil
 }

@@ -72,7 +72,7 @@ func (s *Service) sendAnnounces(run *runState) {
 		}
 		run.stats.addSent(1)
 	}
-	s.emit("lan:stats", s.StatsOf())
+	s.emit(EventStats, s.StatsOf())
 }
 
 func (s *Service) receiveLoop(run *runState) {
@@ -90,22 +90,22 @@ func (s *Service) receiveLoop(run *runState) {
 		run.limiter.prune(now)
 		if !run.limiter.allow(addr, now) {
 			run.stats.reject("rate_limited")
-			s.emit("lan:stats", s.StatsOf())
+			s.emit(EventStats, s.StatsOf())
 			continue
 		}
 		msg, err := decodeAnnounce(payload, addr, s.selfID, now)
 		if err != nil {
 			run.stats.reject(reasonFor(err))
-			s.emit("lan:stats", s.StatsOf())
+			s.emit(EventStats, s.StatsOf())
 			continue
 		}
 		run.stats.addReceived()
 		if !run.table.observe(msg, addr, now) {
 			run.stats.reject("capacity")
-			s.emit("lan:stats", s.StatsOf())
+			s.emit(EventStats, s.StatsOf())
 			continue
 		}
-		s.emit("lan:peers", run.table.list(now))
-		s.emit("lan:stats", s.StatsOf())
+		s.emit(EventPeers, run.table.list(now))
+		s.emit(EventStats, s.StatsOf())
 	}
 }

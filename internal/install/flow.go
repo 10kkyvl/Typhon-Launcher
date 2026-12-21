@@ -995,7 +995,7 @@ func (s *Service) complete(ctx context.Context, id string) error {
 	s.mu.Unlock()
 
 	slog.Info("install completed", "id", id, "name", snap.Name, "game", game.ID, "version", version)
-	emit(eventCompleted, snap)
+	emit(EventCompleted, snap)
 	duration := time.Duration(0)
 	if snap.CompletedAt != nil {
 		duration = snap.CompletedAt.Sub(snap.StartedAt)
@@ -1009,7 +1009,7 @@ func (s *Service) complete(ctx context.Context, id string) error {
 			DurationSeconds: usageDurationSeconds(duration),
 		},
 	})
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 	switch {
 	case movedSource(item):
 		s.releaseMovedDownload(id, snap.DownloadID)
@@ -1144,7 +1144,7 @@ func (s *Service) setWarning(id, text string) {
 		slog.Error("persist install warning", "id", id, "error", persistErr)
 		snap.Warning = text
 	}
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 }
 
 // candidatePaths — то, что лаунчер предложил на выбор. Один только счётчик в

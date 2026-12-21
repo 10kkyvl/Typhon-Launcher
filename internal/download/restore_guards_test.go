@@ -221,7 +221,7 @@ func TestVerifyCompletionBacksOffInsteadOfFailingTheDownload(t *testing.T) {
 		if got := m.statusOf(t, "a"); got != StatusVerifying {
 			t.Fatalf("status = %s: a check that was interrupted says nothing about the files", got)
 		}
-		if log.count(eventFailed) != 0 {
+		if log.count(EventFailed) != 0 {
 			t.Fatal("download:failed was emitted for an interrupted check")
 		}
 		m.mu.Lock()

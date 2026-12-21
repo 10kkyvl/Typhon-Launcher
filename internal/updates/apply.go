@@ -111,7 +111,7 @@ func (s *Service) StartUpdate(gameID string) error {
 		u.Error = ""
 		u.Message = ""
 	})
-	emit(eventStarted, snap)
+	emit(EventStarted, snap)
 	s.recordUsage(usagestats.Event{
 		Type:       usagestats.TypeUpdateStarted,
 		Timestamp:  time.Now(),
@@ -136,7 +136,7 @@ func (s *Service) StartUpdate(gameID string) error {
 				u.Error = ""
 				u.Availability = UpdateAvailability{Kind: KindNone, GameID: gameID, InstalledVersion: plan.TargetVersion}
 			})
-			emit(eventCompleted, done)
+			emit(EventCompleted, done)
 			s.recordUsage(usagestats.Event{
 				Type:      usagestats.TypeUpdateCompleted,
 				Timestamp: time.Now(),
@@ -206,7 +206,7 @@ func (s *Service) StartUpdate(gameID string) error {
 					u.Error = err.Error()
 				})
 			}
-			emit(eventFailed, failed)
+			emit(EventFailed, failed)
 			s.recordUsage(usagestats.Event{
 				Type:      usagestats.TypeUpdateFailed,
 				Timestamp: time.Now(),
@@ -1180,7 +1180,7 @@ func (s *Service) Rollback(ctx context.Context, gameID string) error {
 		u.CanRollback = false
 	})
 	slog.Info("update rolled back", "game", gameID, "version", entry.Version)
-	emit(eventRollback, snap)
+	emit(EventRollback, snap)
 	s.recheck(gameID)
 	// Откат уже выполнен и зафиксирован. Ошибка журнала не должна превращать
 	// успешный откат в неуспешный: о сбое журнала сообщает он сам.

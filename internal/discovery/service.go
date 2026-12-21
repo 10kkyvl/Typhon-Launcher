@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	eventStarted   = "discovery:started"
-	eventProgress  = "discovery:progress"
-	eventCompleted = "discovery:completed"
+	EventStarted   = "discovery:started"
+	EventProgress  = "discovery:progress"
+	EventCompleted = "discovery:completed"
 )
 
 var (

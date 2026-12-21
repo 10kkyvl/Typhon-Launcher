@@ -80,7 +80,7 @@ func TestDeleteDataStopsSeedingAndRemovesFiles(t *testing.T) {
 	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("folder survived: %v", err)
 	}
-	if got := log.count(eventRemoved); got != 1 {
+	if got := log.count(EventRemoved); got != 1 {
 		t.Fatalf("download:removed emitted %d times, want 1", got)
 	}
 	if pending := m.PendingCleanups(); len(pending) != 0 {
@@ -323,10 +323,10 @@ func TestStopSeedingDropsTheEngineAndKeepsTheRecord(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(root, "game.bin")); statErr != nil {
 		t.Fatalf("files must stay: %v", statErr)
 	}
-	if got := log.count(eventUpdated); got != 1 {
+	if got := log.count(EventUpdated); got != 1 {
 		t.Fatalf("download:updated emitted %d times, want 1", got)
 	}
-	if got := log.count(eventRemoved); got != 0 {
+	if got := log.count(EventRemoved); got != 0 {
 		t.Fatalf("download:removed emitted %d times, want 0", got)
 	}
 }
@@ -365,7 +365,7 @@ func TestStopSeedingIsIdempotent(t *testing.T) {
 	if err := m.StopSeeding("a"); err != nil {
 		t.Fatalf("second StopSeeding: %v", err)
 	}
-	if got := log.count(eventUpdated); got != 0 {
+	if got := log.count(EventUpdated); got != 0 {
 		t.Fatalf("a repeated stop emitted %d updates, want 0", got)
 	}
 	if !eng.wasDropped() {

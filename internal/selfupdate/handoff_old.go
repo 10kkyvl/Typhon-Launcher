@@ -220,7 +220,7 @@ func (s *Service) BeginHandoff(phaseStart int64) error {
 	s.handoffRunning.Store(true)
 	s.wg.Add(1)
 	s.mu.Unlock()
-	emit(eventStatus, applying)
+	emit(EventStatus, applying)
 
 	go func() {
 		defer s.wg.Done()
@@ -559,7 +559,7 @@ func (s *Service) failHandoff(plan handoffPlan, j handoffJournal, proc handoffPr
 	status.State = StateReady
 	s.status = status
 	s.mu.Unlock()
-	emit(eventStatus, status)
+	emit(EventStatus, status)
 	if held != nil && replay != nil {
 		replay(held)
 	}

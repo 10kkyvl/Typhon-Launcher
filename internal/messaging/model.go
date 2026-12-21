@@ -81,7 +81,10 @@ type Page struct {
 	CanSend  bool      `json:"canSend"`
 }
 
-const EventName = "chat:event"
+const (
+	EventName = "chat:event"
+	EventOpen = "chat:open"
+)
 
 type Event struct {
 	OwnerID   string   `json:"ownerId"`

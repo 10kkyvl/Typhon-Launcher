@@ -27,9 +27,9 @@ const watchlistVersion = 1
 const maxAlerts = 200
 
 const (
-	eventAlert    = "watchlist:alert"
-	eventUpdated  = "watchlist:updated"
-	eventDegraded = "watchlist:degraded"
+	EventAlert    = "watchlist:alert"
+	EventUpdated  = "watchlist:updated"
+	EventDegraded = "watchlist:degraded"
 )
 
 var (
@@ -156,7 +156,7 @@ func (s *Service) entriesLocked() []Entry {
 
 func (s *Service) degradeLocked(err error) {
 	s.status = Status{Degraded: true, Message: err.Error()}
-	emit(eventDegraded, s.status)
+	emit(EventDegraded, s.status)
 }
 
 // commitLocked persists s.data; on failure it restores previous, enters the
@@ -263,7 +263,7 @@ func (s *Service) Watch(gameID string) (Entry, error) {
 	if err := s.commitLocked(previous); err != nil {
 		return Entry{}, uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(eventUpdated, s.entriesLocked())
+	emit(EventUpdated, s.entriesLocked())
 	return entry, nil
 }
 
@@ -280,7 +280,7 @@ func (s *Service) Unwatch(gameID string) error {
 	if err := s.commitLocked(previous); err != nil {
 		return uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(eventUpdated, s.entriesLocked())
+	emit(EventUpdated, s.entriesLocked())
 	return nil
 }
 
@@ -295,7 +295,7 @@ func (s *Service) DismissAlert(id string) error {
 	if err := s.commitLocked(previous); err != nil {
 		return uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(eventUpdated, s.entriesLocked())
+	emit(EventUpdated, s.entriesLocked())
 	return nil
 }
 
@@ -313,7 +313,7 @@ func (s *Service) DismissAlerts(gameID string) error {
 	if err := s.commitLocked(previous); err != nil {
 		return uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(eventUpdated, s.entriesLocked())
+	emit(EventUpdated, s.entriesLocked())
 	return nil
 }
 
@@ -386,8 +386,8 @@ func (s *Service) HandleSourcesRefreshed(ctx context.Context) {
 		slog.Error("watchlist: save new releases", "err", err)
 		return
 	}
-	emit(eventAlert, fresh)
-	emit(eventUpdated, s.entriesLocked())
+	emit(EventAlert, fresh)
+	emit(EventUpdated, s.entriesLocked())
 }
 
 func newID() string {

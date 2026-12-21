@@ -74,7 +74,7 @@ func (s *Service) run(ctx context.Context) (Result, error) {
 	result.Candidates = len(candidates)
 
 	slog.Info("discovery started", "roots", result.Roots, "candidates", result.Candidates)
-	emit(eventStarted, Progress{Total: result.Candidates})
+	emit(EventStarted, Progress{Total: result.Candidates})
 
 	provisioned := make([]string, 0, len(candidates))
 	last := time.Now()
@@ -99,14 +99,14 @@ func (s *Service) run(ctx context.Context) (Result, error) {
 		}
 		if now := time.Now(); now.Sub(last) >= progressInterval || i+1 == len(candidates) {
 			last = now
-			emit(eventProgress, Progress{Processed: i + 1, Total: len(candidates)})
+			emit(EventProgress, Progress{Processed: i + 1, Total: len(candidates)})
 		}
 	}
 
 	s.resolveMetadata(provisioned, &result)
 	slog.Info("discovery finished", "added", result.Added, "updated", result.Updated,
 		"known", result.Known, "skipped", result.Skipped, "errors", result.Errors, "cancelled", result.Cancelled)
-	emit(eventCompleted, result)
+	emit(EventCompleted, result)
 	return result, nil
 }
 

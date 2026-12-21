@@ -165,7 +165,7 @@ func (m *Manager) DeleteData(id string) error {
 	}
 
 	slog.Info("download data deleted", "download_id", id, "name", name)
-	emit(eventRemoved, RemovedEvent{ID: id})
+	emit(EventRemoved, RemovedEvent{ID: id})
 	m.schedule()
 	// With a job still winding down the teardown finishes after DeleteData
 	// returns, so its failure can only be logged; without one it is the engine
@@ -297,7 +297,7 @@ func (m *Manager) discard(id string, deleteData bool) error {
 	} else {
 		slog.Info("download removed", "download_id", id, "name", name)
 	}
-	emit(eventRemoved, RemovedEvent{ID: id})
+	emit(EventRemoved, RemovedEvent{ID: id})
 	m.schedule()
 	started := m.startTeardownLocked(id, job, eng, infoHash, func() {
 		switch {

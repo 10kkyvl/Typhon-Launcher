@@ -238,7 +238,7 @@ func TestFailedUndoOfARepairSaysTheFilesWereNotPutBack(t *testing.T) {
 	h.awaitJob(t, "local-1")
 	locking.opener(t)()
 
-	end := events.last(t, eventRepairCompleted)
+	end := events.last(t, EventRepairCompleted)
 	if !strings.HasPrefix(end.Error, "typhon:updates.put_back_failed:") || !strings.Contains(end.Error, refusal.Error()) ||
 		!strings.Contains(end.Error, "permission denied") {
 		t.Fatalf("repair:completed error = %q, want updates.put_back_failed with both causes", end.Error)
@@ -315,9 +315,9 @@ func TestUnsavedEndOfAFailedUndoSaysTheFilesWereNotPutBackFirst(t *testing.T) {
 	}
 	h.awaitJob(t, "local-1")
 
-	end := events.last(t, eventRepairCompleted)
+	end := events.last(t, EventRepairCompleted)
 	if !strings.Contains(end.Error, refusal.Error()) || !strings.Contains(end.Error, "permission denied") {
 		t.Fatalf("repair:completed error = %q, want both causes of the failed undo", end.Error)
 	}
-	endedUnsaved(t, h, events, eventRepairCompleted, "updates.put_back_failed", locking.opener(t), true)
+	endedUnsaved(t, h, events, EventRepairCompleted, "updates.put_back_failed", locking.opener(t), true)
 }

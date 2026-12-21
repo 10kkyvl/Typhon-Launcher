@@ -26,6 +26,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+const EventUpdated = "metadata:updated"
+
 const (
 	defaultTTL     = 7 * 24 * time.Hour
 	maxScreenshots = 8
@@ -472,7 +474,7 @@ func (s *Service) DismissMatch(gameID string) (View, error) {
 		return View{}, err
 	}
 	view := s.view(game)
-	emit("metadata:updated", view)
+	emit(EventUpdated, view)
 	return view, nil
 }
 
@@ -716,7 +718,7 @@ func (s *Service) report(game catalog.Game, view View, err error) {
 	case err == nil:
 		s.budget.reward()
 		s.attempts.succeed(game.ID)
-		emit("metadata:updated", view)
+		emit(EventUpdated, view)
 	case errors.Is(err, errBudgetBusy) && game.MetadataUpdatedAt != nil:
 		// The page already shows this game's metadata, so a refresh that yielded is not a
 		// failure; the event only clears the "searching" state set by EnsureFresh.
@@ -726,7 +728,7 @@ func (s *Service) report(game catalog.Game, view View, err error) {
 			slog.Debug("metadata refresh yielded: game is gone", "game", game.ID, "error", getErr)
 			return
 		}
-		emit("metadata:updated", s.view(current))
+		emit(EventUpdated, s.view(current))
 	case isRateLimited(err), errors.Is(err, errBudgetBusy),
 		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		slog.Debug("metadata refresh postponed", "game", game.ID)
@@ -748,7 +750,7 @@ func (s *Service) report(game catalog.Game, view View, err error) {
 func (s *Service) emitState(game catalog.Game, state MatchState) {
 	view := s.view(game)
 	view.Match = state
-	emit("metadata:updated", view)
+	emit(EventUpdated, view)
 }
 
 func (s *Service) baseContext() context.Context {
@@ -865,7 +867,7 @@ func (s *Service) runRefresh(gameID, providerID string) (View, error) {
 	}
 	s.budget.reward()
 	s.attempts.succeed(gameID)
-	emit("metadata:updated", view)
+	emit(EventUpdated, view)
 	return view, nil
 }
 

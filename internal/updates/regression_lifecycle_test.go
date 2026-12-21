@@ -226,7 +226,7 @@ func TestHandleSessionEndedDropsThePreviousVersionOnlyAfterARealLaunch(t *testin
 func TestPruneForgetsGamesThatAreNoLongerInstalled(t *testing.T) {
 	f := newPersistFixture(t)
 	f.track(t)
-	f.svc.emitVerify(f.game.ID, eventVerifyCompleted, func(v *VerifyState) {
+	f.svc.emitVerify(f.game.ID, EventVerifyCompleted, func(v *VerifyState) {
 		*v = VerifyState{GameID: f.game.ID, Method: MethodManifest}
 	})
 

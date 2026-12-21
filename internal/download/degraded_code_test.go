@@ -11,7 +11,7 @@ func (l *emitLog) degraded() []DegradedStatus {
 	defer l.mu.Unlock()
 	var out []DegradedStatus
 	for _, e := range l.events {
-		if st, ok := e.data.(DegradedStatus); ok && e.name == eventDegraded {
+		if st, ok := e.data.(DegradedStatus); ok && e.name == EventDegraded {
 			out = append(out, st)
 		}
 	}

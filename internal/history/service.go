@@ -23,9 +23,9 @@ import (
 const historyVersion = 1
 
 const (
-	eventRecorded = "history:recorded"
-	eventUpdated  = "history:updated"
-	eventDegraded = "history:degraded"
+	EventRecorded = "history:recorded"
+	EventUpdated  = "history:updated"
+	EventDegraded = "history:degraded"
 )
 
 type Service struct {
@@ -85,7 +85,7 @@ func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
 		s.status = status
 		s.mu.Unlock()
 		slog.Error("history: read the history again after the hand-over", "path", path, "error", err)
-		emit(eventDegraded, status)
+		emit(EventDegraded, status)
 		return fmt.Errorf("history: read the history again after the hand-over: %w", err)
 	}
 	s.mu.Lock()
@@ -93,7 +93,7 @@ func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
 	s.records = trimRecords(records, time.Now())
 	snapshot := append([]Record(nil), s.records...)
 	s.mu.Unlock()
-	emit(eventUpdated, snapshot)
+	emit(EventUpdated, snapshot)
 	return nil
 }
 
@@ -151,13 +151,13 @@ func (s *Service) Record(r Record) error {
 	if err := s.persistLocked(); err != nil {
 		s.records = previous
 		s.status = Status{Degraded: true, Message: err.Error()}
-		emit(eventDegraded, s.status)
+		emit(EventDegraded, s.status)
 		return fmt.Errorf("save history: %w", err)
 	}
 	s.status = Status{}
-	emit(eventRecorded, r)
+	emit(EventRecorded, r)
 	if len(s.records) != len(previous)+1 {
-		emit(eventUpdated, append([]Record(nil), s.records...))
+		emit(EventUpdated, append([]Record(nil), s.records...))
 	}
 	return nil
 }
@@ -196,11 +196,11 @@ func (s *Service) Clear() error {
 	if err := s.persistLocked(); err != nil {
 		s.records = previous
 		s.status = Status{Degraded: true, Message: err.Error()}
-		emit(eventDegraded, s.status)
+		emit(EventDegraded, s.status)
 		return uierr.Wrap("history.clear_failed", fmt.Errorf("clear history: %w", err))
 	}
 	s.status = Status{}
-	emit(eventUpdated, []Record{})
+	emit(EventUpdated, []Record{})
 	return nil
 }
 

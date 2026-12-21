@@ -147,8 +147,8 @@ func TestStartDownloadFromTurnsFetchedMetadataIntoARunningDownload(t *testing.T)
 	if got := usage.types(); len(got) != 1 || got[0] != usagestats.TypeDownloadStarted {
 		t.Fatalf("usage events = %v", got)
 	}
-	if log.count(eventAdded) != 1 {
-		t.Fatalf("download:added emitted %d times", log.count(eventAdded))
+	if log.count(EventAdded) != 1 {
+		t.Fatalf("download:added emitted %d times", log.count(EventAdded))
 	}
 
 	if _, err := m.StartDownloadFrom(hash, t.TempDir(), nil, Origin{}); !errors.Is(err, errMetadataRequired) {

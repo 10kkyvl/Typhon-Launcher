@@ -30,13 +30,13 @@ import (
 )
 
 const (
-	eventUpdated        = "source:updated"
-	eventError          = "source:error"
-	eventDegraded       = "source:degraded"
-	eventReleaseAdded   = "release:added"
-	eventReleaseRemoved = "release:removed"
-	eventReleaseMatched = "release:matched"
-	eventReleaseReview  = "release:needs-review"
+	EventUpdated        = "source:updated"
+	EventError          = "source:error"
+	EventDegraded       = "source:degraded"
+	EventReleaseAdded   = "release:added"
+	EventReleaseRemoved = "release:removed"
+	EventReleaseMatched = "release:matched"
+	EventReleaseReview  = "release:needs-review"
 
 	maxWarnings        = 10
 	previewCacheTTL    = 10 * time.Minute
@@ -243,7 +243,7 @@ func (s *Service) markDegradedLocked(err error) {
 func (s *Service) markSourceDegradedLocked(id string, err error) {
 	s.status = degradedBy(err)
 	s.status.SourceID = id
-	emit(eventDegraded, s.status)
+	emit(EventDegraded, s.status)
 }
 
 // clearDegradedLocked resets a previously recorded persist failure once a
@@ -255,7 +255,7 @@ func (s *Service) clearDegradedLocked() {
 		return
 	}
 	s.status = DegradedStatus{}
-	emit(eventDegraded, s.status)
+	emit(EventDegraded, s.status)
 }
 
 // cachedFeed держит фид, который только что разобрали для превью, чтобы
@@ -609,7 +609,7 @@ func (s *Service) RemoveSource(id string) error {
 		delete(s.retryAt, id)
 		s.mu.Unlock()
 		slog.Info("source removed", "source_id", id, "name", name)
-		emit(eventUpdated, Source{ID: id})
+		emit(EventUpdated, Source{ID: id})
 		return removeErr
 	}
 	s.mu.Unlock()
@@ -635,7 +635,7 @@ func (s *Service) SetSourceEnabled(id string, enabled bool) error {
 	s.mu.Unlock()
 
 	slog.Info("source enabled changed", "source_id", id, "enabled", enabled)
-	emit(eventUpdated, snapshot)
+	emit(EventUpdated, snapshot)
 	return nil
 }
 
@@ -744,7 +744,7 @@ func (s *Service) refreshLocked(ctx context.Context, src *Source, request refres
 	if request.added {
 		slog.Info("source added", "source_id", id, "type", string(kind))
 	}
-	emit(eventUpdated, snapshot)
+	emit(EventUpdated, snapshot)
 	defer func() {
 		s.mu.Lock()
 		current := s.findLocked(id)
@@ -755,7 +755,7 @@ func (s *Service) refreshLocked(ctx context.Context, src *Source, request refres
 		current.Status = statusOf(current)
 		settled := *current
 		s.mu.Unlock()
-		emit(eventUpdated, settled)
+		emit(EventUpdated, settled)
 	}()
 
 	slog.Info("source refresh started", "source_id", id, "name", name, "source_type", string(kind), "scheduled", scheduled, "timeout_ms", refreshTimeout.Milliseconds())
@@ -889,8 +889,8 @@ func (s *Service) fail(id string, err error, scheduled bool, diagnosticAttrs ...
 		logFail = slog.Warn
 	}
 	logFail("source refresh failed", attrs...)
-	emit(eventUpdated, snapshot)
-	emit(eventError, SourceError{SourceID: id, Name: snapshot.Name, Message: err.Error(), Scheduled: scheduled})
+	emit(EventUpdated, snapshot)
+	emit(EventError, SourceError{SourceID: id, Name: snapshot.Name, Message: err.Error(), Scheduled: scheduled})
 }
 
 func retryDelay(failures int, interval time.Duration) time.Duration {
@@ -1098,18 +1098,18 @@ func (s *Service) settle(ctx context.Context, id string, incoming []*Release, re
 			"cause", partial.Err)
 	}
 
-	emit(eventUpdated, snapshot)
+	emit(EventUpdated, snapshot)
 	if summary.Added > 0 {
-		emit(eventReleaseAdded, ReleaseBatch{SourceID: id, Count: summary.Added})
+		emit(EventReleaseAdded, ReleaseBatch{SourceID: id, Count: summary.Added})
 	}
 	if summary.Removed > 0 {
-		emit(eventReleaseRemoved, ReleaseBatch{SourceID: id, Count: summary.Removed})
+		emit(EventReleaseRemoved, ReleaseBatch{SourceID: id, Count: summary.Removed})
 	}
 	if summary.Matched > 0 {
-		emit(eventReleaseMatched, ReleaseBatch{SourceID: id, Count: summary.Matched})
+		emit(EventReleaseMatched, ReleaseBatch{SourceID: id, Count: summary.Matched})
 	}
 	if summary.Review > 0 {
-		emit(eventReleaseReview, ReleaseBatch{SourceID: id, Count: summary.Review})
+		emit(EventReleaseReview, ReleaseBatch{SourceID: id, Count: summary.Review})
 	}
 	if summary.Added > 0 || summary.Updated > 0 || summary.Restored > 0 {
 		s.notifyChanged()

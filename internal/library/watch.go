@@ -323,7 +323,7 @@ func (s *Service) detectTick(ctx context.Context) {
 		for _, w := range watchersSnap {
 			w.SessionStarted(game)
 		}
-		emit("game:started", SessionEvent{GameID: game.ID})
+		emit(EventGameStarted, SessionEvent{GameID: game.ID})
 		slog.Info("game session detected", "id", game.ID, "title", game.Title)
 	}
 	for _, id := range toClose {

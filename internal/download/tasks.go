@@ -201,7 +201,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 
 	slog.Info("download task added", "download_id", d.ID, "name", d.Name,
 		"purpose", req.Origin.Purpose, "inPlace", req.InPlace)
-	emit(eventAdded, snap)
+	emit(EventAdded, snap)
 	return snap, nil
 }
 

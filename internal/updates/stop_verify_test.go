@@ -252,7 +252,7 @@ func TestCancelVerifyKeepsThePreviousVerdict(t *testing.T) {
 			}
 			sameVerdict(t, "state after a reload", reloaded, prior)
 
-			completed := events.last(t, eventVerifyCompleted)
+			completed := events.last(t, EventVerifyCompleted)
 			stoppedPayload(t, "verify:completed", completed)
 			sameVerdict(t, "verify:completed", completed, prior)
 		})
@@ -268,19 +268,19 @@ func TestStoppedCheckEndsWhenItsStateCannotBeSaved(t *testing.T) {
 	h.withTorrent(damagedTorrentReport())
 	h.verdict(t)
 	before := h.service.verifyBefore("local-1")
-	h.service.emitVerify("local-1", eventVerifyStarted, func(v *VerifyState) {
+	h.service.emitVerify("local-1", EventVerifyStarted, func(v *VerifyState) {
 		*v = VerifyState{GameID: "local-1", Method: MethodTorrent, Running: true}
 	})
 	onDisk := h.verifyFile(t)
 	events := recordEmits(t, h)
 	open := closeStateDir(t, h)
 
-	h.service.settleStopped(h.library.games[0], eventVerifyCompleted, before)
+	h.service.settleStopped(h.library.games[0], EventVerifyCompleted, before)
 
 	if after := h.verifyFile(t); !bytes.Equal(after, onDisk) {
 		t.Fatalf("state file changed:\nbefore %s\nafter  %s", onDisk, after)
 	}
-	endedUnsaved(t, h, events, eventVerifyCompleted, "updates.verify_state_unsaved", open, false)
+	endedUnsaved(t, h, events, EventVerifyCompleted, "updates.verify_state_unsaved", open, false)
 }
 
 func TestCancelVerifyLeavesANeverCheckedGameUnchecked(t *testing.T) {
@@ -307,7 +307,7 @@ func TestCancelVerifyLeavesANeverCheckedGameUnchecked(t *testing.T) {
 	if reloaded, ok := h.reloadedVerdict(t); ok {
 		t.Fatalf("a stopped check left a stored state: %+v", reloaded)
 	}
-	completed := events.last(t, eventVerifyCompleted)
+	completed := events.last(t, EventVerifyCompleted)
 	stoppedPayload(t, "verify:completed", completed)
 	if completed.Method != MethodPending || completed.CheckedAt != nil {
 		t.Fatalf("verify:completed = %+v, want the never checked state", completed)
@@ -341,7 +341,7 @@ func TestCancelVerifyStopsARepairBeforeTheBackup(t *testing.T) {
 		t.Fatalf("verify state: %v", err)
 	}
 	sameVerdict(t, "state after the stop", state, prior)
-	completed := events.last(t, eventRepairCompleted)
+	completed := events.last(t, EventRepairCompleted)
 	stoppedPayload(t, "repair:completed", completed)
 	sameVerdict(t, "repair:completed", completed, prior)
 	if held := h.library.holdsLeft(); held != 0 {
@@ -428,7 +428,7 @@ func TestCancelVerifyPutsARepairedGameBack(t *testing.T) {
 		t.Fatal("the verdict is gone after a reload")
 	}
 	sameVerdict(t, "state after a reload", reloaded, prior)
-	completed := events.last(t, eventRepairCompleted)
+	completed := events.last(t, EventRepairCompleted)
 	stoppedPayload(t, "repair:completed", completed)
 	sameVerdict(t, "repair:completed", completed, prior)
 }
@@ -456,7 +456,7 @@ func TestCancelVerifyReportsAFailedPutBackAsAnError(t *testing.T) {
 	}
 	h.awaitJob(t, "local-1")
 
-	completed := events.last(t, eventRepairCompleted)
+	completed := events.last(t, EventRepairCompleted)
 	if completed.Stopped || !strings.HasPrefix(completed.Error, "typhon:updates.put_back_failed:") {
 		t.Fatalf("repair:completed = %+v, want the put-back error with its code", completed)
 	}
@@ -520,7 +520,7 @@ func TestCancelVerifyPutsBackARepairStoppedWhileItsDownloadIsAdded(t *testing.T)
 		t.Fatalf("verify state: %v", err)
 	}
 	sameVerdict(t, "state after the stop", state, prior)
-	completed := events.last(t, eventRepairCompleted)
+	completed := events.last(t, EventRepairCompleted)
 	stoppedPayload(t, "repair:completed", completed)
 	sameVerdict(t, "repair:completed", completed, prior)
 }
@@ -567,7 +567,7 @@ func TestCancelVerifyDoesNotShowAVerdictOfAnotherInstall(t *testing.T) {
 			}
 			h.awaitJob(t, "local-1")
 
-			completed := events.last(t, eventVerifyCompleted)
+			completed := events.last(t, EventVerifyCompleted)
 			stoppedPayload(t, "verify:completed", completed)
 			if completed.Method != MethodPending || completed.CheckedAt != nil || completed.Repairable ||
 				completed.TotalBytes != 0 {
@@ -647,7 +647,7 @@ func TestCancelVerifyTwice(t *testing.T) {
 	if err := h.service.CancelVerify("local-1"); uierr.Code(err) != uierr.Code(errNotTracked) {
 		t.Fatalf("stop after the run ended = %v, want code %s", err, uierr.Code(errNotTracked))
 	}
-	completed := events.named(eventVerifyCompleted)
+	completed := events.named(EventVerifyCompleted)
 	if len(completed) != 1 {
 		t.Fatalf("verify:completed sent %d times, want once", len(completed))
 	}
@@ -672,7 +672,7 @@ func TestCancelVerifyRacesTheRunsOwnEnd(t *testing.T) {
 		if state.CheckedAt.Before(*prior.CheckedAt) {
 			t.Fatalf("the second check left the first verdict: %+v", state)
 		}
-		completed := events.last(t, eventVerifyCompleted)
+		completed := events.last(t, EventVerifyCompleted)
 		if completed.Stopped || completed.Error != "" || completed.CheckedAt == nil {
 			t.Fatalf("verify:completed = %+v, want a fresh verdict", completed)
 		}
@@ -700,7 +700,7 @@ func raceStopWithEnd(t *testing.T) {
 	if err != nil && uierr.Code(err) != uierr.Code(errNotTracked) {
 		t.Fatalf("stop = %v", err)
 	}
-	completed := events.named(eventVerifyCompleted)
+	completed := events.named(EventVerifyCompleted)
 	if len(completed) != 1 {
 		t.Fatalf("verify:completed sent %d times, want once", len(completed))
 	}

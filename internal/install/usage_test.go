@@ -129,7 +129,7 @@ func TestCompleteEmitsUsageEventWithDuration(t *testing.T) {
 	s.waitStatus(t, item.ID, StatusCompleted)
 
 	// StatusCompleted становится видимым до вызова recordUsage (complete()
-	// сперва отпускает s.mu и эмитит eventCompleted, событие usagestats летит
+	// сперва отпускает s.mu и эмитит EventCompleted, событие usagestats летит
 	// следом в том же потоке) — ждём само событие, а не статус.
 	var completed []usagestats.Event
 	waitFor(t, "install_completed usage event", func() bool {

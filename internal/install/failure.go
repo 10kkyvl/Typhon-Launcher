@@ -18,14 +18,14 @@ func (s *Service) markCancelledLocked(item *Installation) error {
 	if err := s.persistLocked(); err != nil {
 		snap, wrapped := s.markPersistFailureLocked(item, err)
 		slog.Error("persist cancelled installation", "id", item.ID, "error", err)
-		emit(eventFailed, snap)
-		emit(eventUpdated, snap)
+		emit(EventFailed, snap)
+		emit(EventUpdated, snap)
 		return wrapped
 	}
 	snap := snapshotOf(item)
 	slog.Info("install cancelled", "id", item.ID, "name", item.Name)
-	emit(eventCancelled, snap)
-	emit(eventUpdated, snap)
+	emit(EventCancelled, snap)
+	emit(EventUpdated, snap)
 	return nil
 }
 
@@ -52,7 +52,7 @@ func (s *Service) fail(id string, cause error) {
 		snap := snapshotOf(item)
 		s.mu.Unlock()
 		slog.Error("install failed, installer still running", "id", id, "name", snap.Name, "error", cause)
-		emit(eventFailed, snap)
+		emit(EventFailed, snap)
 		s.recordUsage(usagestats.Event{
 			Type:      usagestats.TypeInstallFailed,
 			Timestamp: time.Now(),
@@ -63,7 +63,7 @@ func (s *Service) fail(id string, cause error) {
 				ErrorCode:       usagestats.Classify(cause),
 			},
 		})
-		emit(eventUpdated, snap)
+		emit(EventUpdated, snap)
 		s.notifyFinished(snap)
 		s.recordInstallFailure(id, snap, cause)
 	case j != nil && j.cancelled:
@@ -100,7 +100,7 @@ func (s *Service) fail(id string, cause error) {
 		} else {
 			slog.Error("install failed", "id", id, "name", snap.Name, "error", cause)
 		}
-		emit(eventFailed, snap)
+		emit(EventFailed, snap)
 		s.recordUsage(usagestats.Event{
 			Type:      usagestats.TypeInstallFailed,
 			Timestamp: time.Now(),
@@ -111,7 +111,7 @@ func (s *Service) fail(id string, cause error) {
 				ErrorCode:       usagestats.Classify(cause),
 			},
 		})
-		emit(eventUpdated, snap)
+		emit(EventUpdated, snap)
 		s.notifyFinished(snap)
 		s.recordInstallFailure(id, snap, cause)
 	}

@@ -40,7 +40,7 @@ func (s *Service) emitVerify(gameID, event string, apply func(*VerifyState)) Ver
 		s.verifications[gameID] = state
 	}
 	apply(state)
-	if event != eventVerifyUpdated && event != eventRepairUpdated {
+	if event != EventVerifyUpdated && event != EventRepairUpdated {
 		if err := s.persistVerifyLocked(); err != nil {
 			ended := *state
 			if existed {
@@ -153,7 +153,7 @@ func (s *Service) VerifyGame(gameID string) error {
 		return fmt.Errorf("load manifest %s: %w", gameID, err)
 	}
 	if !hasTorrent && !hasManifest {
-		s.emitVerify(gameID, eventVerifyCompleted, func(v *VerifyState) {
+		s.emitVerify(gameID, EventVerifyCompleted, func(v *VerifyState) {
 			*v = unavailableState(game)
 		})
 		return errNoIdentity
@@ -184,7 +184,7 @@ func (s *Service) verify(
 	if hasTorrent {
 		method = MethodTorrent
 	}
-	s.emitVerify(game.ID, eventVerifyStarted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyStarted, func(v *VerifyState) {
 		*v = VerifyState{GameID: game.ID, Method: method, Running: true}
 	})
 	s.recordUsage(usagestats.Event{
@@ -197,7 +197,7 @@ func (s *Service) verify(
 		switch {
 		case ctx.Err() != nil:
 			s.recordVerifyFailure(game.CanonicalGameID, started, terminalCause(ctx, err))
-			s.settleStopped(game, eventVerifyCompleted, before)
+			s.settleStopped(game, EventVerifyCompleted, before)
 			return
 		case err != nil && !hasManifest:
 			s.recordVerifyFailure(game.CanonicalGameID, started, err)
@@ -219,7 +219,7 @@ func (s *Service) verify(
 		s.verifyByManifest(ctx, game, manifest, started, before)
 		return
 	}
-	s.emitVerify(game.ID, eventVerifyCompleted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyCompleted, func(v *VerifyState) {
 		*v = unavailableState(game)
 	})
 	s.recordUsage(usagestats.Event{
@@ -263,7 +263,7 @@ func (s *Service) inspectInstall(
 			return
 		}
 		last = now
-		s.emitVerify(game.ID, eventVerifyUpdated, func(v *VerifyState) {
+		s.emitVerify(game.ID, EventVerifyUpdated, func(v *VerifyState) {
 			v.Progress = ratio(p.ProcessedBytes, p.TotalBytes)
 			v.ProcessedBytes = p.ProcessedBytes
 			v.CurrentFile = p.CurrentFile
@@ -299,7 +299,7 @@ func (s *Service) recordVerifyFailure(canonicalID string, started time.Time, cau
 }
 
 func (s *Service) failVerify(ctx context.Context, gameID string, cause error) {
-	s.emitVerify(gameID, eventVerifyCompleted, func(v *VerifyState) {
+	s.emitVerify(gameID, EventVerifyCompleted, func(v *VerifyState) {
 		v.Running = false
 		v.Progress = 0
 		v.Repairable = false
@@ -316,7 +316,7 @@ func (s *Service) failVerify(ctx context.Context, gameID string, cause error) {
 func (s *Service) applyReuseReport(game library.Game, report download.ReuseReport, started time.Time) {
 	now := time.Now()
 	damaged := report.MissingFiles > 0 || report.BadPieces > 0
-	s.emitVerify(game.ID, eventVerifyCompleted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyCompleted, func(v *VerifyState) {
 		*v = VerifyState{
 			GameID:          game.ID,
 			Method:          MethodTorrent,
@@ -354,7 +354,7 @@ func (s *Service) verifyByManifest(
 	started time.Time,
 	before verifyBefore,
 ) {
-	s.emitVerify(game.ID, eventVerifyUpdated, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyUpdated, func(v *VerifyState) {
 		v.Method = MethodManifest
 		v.Running = true
 		v.Progress = 0
@@ -370,7 +370,7 @@ func (s *Service) verifyByManifest(
 			return
 		}
 		last = now
-		s.emitVerify(game.ID, eventVerifyUpdated, func(v *VerifyState) {
+		s.emitVerify(game.ID, EventVerifyUpdated, func(v *VerifyState) {
 			v.Progress = ratio(p.ProcessedBytes, p.TotalBytes)
 			v.ProcessedBytes = p.ProcessedBytes
 			v.CurrentFile = p.CurrentFile
@@ -380,14 +380,14 @@ func (s *Service) verifyByManifest(
 	if err != nil {
 		s.recordVerifyFailure(game.CanonicalGameID, started, terminalCause(ctx, err))
 		if ctx.Err() != nil {
-			s.settleStopped(game, eventVerifyCompleted, before)
+			s.settleStopped(game, EventVerifyCompleted, before)
 			return
 		}
 		s.failVerify(ctx, game.ID, err)
 		return
 	}
 	now := time.Now()
-	s.emitVerify(game.ID, eventVerifyCompleted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyCompleted, func(v *VerifyState) {
 		*v = VerifyState{
 			GameID:          game.ID,
 			Method:          MethodManifest,
@@ -476,7 +476,7 @@ func (s *Service) RepairGame(gameID string) error {
 func (s *Service) repair(ctx context.Context, game library.Game, release sources.Release, flat bool) {
 	started := time.Now()
 	before := s.verifyBefore(game.ID)
-	s.emitVerify(game.ID, eventRepairStarted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventRepairStarted, func(v *VerifyState) {
 		v.Repairing = true
 		v.Progress = 0
 		v.Error = ""
@@ -493,7 +493,7 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 		if ctx.Err() != nil {
 			// The copy is removed and no journal written: the game folder is
 			// as it was.
-			s.settleStopped(game, eventRepairCompleted, before)
+			s.settleStopped(game, EventRepairCompleted, before)
 			return
 		}
 		s.failRepair(game.ID, err)
@@ -557,7 +557,7 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 			s.failRepair(game.ID, undone(errDownloadFailed, undo))
 			return
 		}
-		s.emitVerify(game.ID, eventRepairUpdated, func(v *VerifyState) {
+		s.emitVerify(game.ID, EventRepairUpdated, func(v *VerifyState) {
 			v.Progress = current.Progress
 			v.CurrentFile = ""
 		})
@@ -569,7 +569,7 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 			}
 			removeTree(previous)
 			now := time.Now()
-			s.emitVerify(game.ID, eventRepairCompleted, func(v *VerifyState) {
+			s.emitVerify(game.ID, EventRepairCompleted, func(v *VerifyState) {
 				v.Repairing = false
 				v.Progress = 1
 				v.Ratio = 1
@@ -623,7 +623,7 @@ func (s *Service) recordRepairFailure(canonicalID string, started time.Time, cau
 // settleStopped instead, so the cause is always written: an empty error here
 // would read as a finished repair.
 func (s *Service) failRepair(gameID string, cause error) {
-	s.emitVerify(gameID, eventRepairCompleted, func(v *VerifyState) {
+	s.emitVerify(gameID, EventRepairCompleted, func(v *VerifyState) {
 		v.Repairing = false
 		v.Progress = 0
 		if cause != nil {
@@ -651,7 +651,7 @@ func (s *Service) stopRepair(
 		return
 	}
 	s.recordRepairFailure(game.CanonicalGameID, started, ctx.Err())
-	s.settleStopped(game, eventRepairCompleted, before)
+	s.settleStopped(game, EventRepairCompleted, before)
 }
 
 func (s *Service) putBackRepair(gameID, installDir, taskID, previous string) error {
@@ -735,7 +735,7 @@ func (s *Service) settleStopped(game library.Game, event string, before verifyBe
 // runEnds says whether event ends a check or a repair: the window hears
 // nothing more of the run after it.
 func runEnds(event string) bool {
-	return event == eventVerifyCompleted || event == eventRepairCompleted
+	return event == EventVerifyCompleted || event == EventRepairCompleted
 }
 
 // endUnsavedLocked ends a check or a repair whose end could not be saved, and
@@ -827,7 +827,7 @@ func (s *Service) runManifest(ctx context.Context, game library.Game) {
 		s.failVerify(ctx, game.ID, errEmptyInstallDir)
 		return
 	}
-	s.emitVerify(game.ID, eventVerifyStarted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyStarted, func(v *VerifyState) {
 		*v = VerifyState{GameID: game.ID, Method: MethodManifest, Running: true}
 	})
 	last := time.Time{}
@@ -837,7 +837,7 @@ func (s *Service) runManifest(ctx context.Context, game library.Game) {
 			return
 		}
 		last = now
-		s.emitVerify(game.ID, eventVerifyUpdated, func(v *VerifyState) {
+		s.emitVerify(game.ID, EventVerifyUpdated, func(v *VerifyState) {
 			v.Progress = ratio(p.ProcessedBytes, p.TotalBytes)
 			v.CurrentFile = p.CurrentFile
 			v.TotalBytes = p.TotalBytes
@@ -855,7 +855,7 @@ func (s *Service) runManifest(ctx context.Context, game library.Game) {
 		return
 	}
 	now := time.Now()
-	s.emitVerify(game.ID, eventVerifyCompleted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyCompleted, func(v *VerifyState) {
 		*v = VerifyState{
 			GameID:         game.ID,
 			Method:         MethodManifest,

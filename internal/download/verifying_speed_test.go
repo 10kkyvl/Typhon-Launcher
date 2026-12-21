@@ -38,7 +38,7 @@ func (l *emitLog) firstUpdate(id string, status Status) (Download, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, e := range l.events {
-		if d, ok := e.data.(Download); ok && e.name == eventUpdated && d.ID == id && d.Status == status {
+		if d, ok := e.data.(Download); ok && e.name == EventUpdated && d.ID == id && d.Status == status {
 			return d, true
 		}
 	}

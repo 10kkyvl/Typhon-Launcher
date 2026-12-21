@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	eventProgress = "sources:progress"
+	EventProgress = "sources:progress"
 
 	stageFetch = "fetch"
 	stageParse = "parse"
@@ -50,7 +50,7 @@ func (s *Service) newRun(id string) *refreshRun {
 
 func (r *refreshRun) progress(stage string, done, total int) {
 	r.last[stage] = done
-	r.emit(eventProgress, RefreshProgress{SourceID: r.id, Stage: stage, Done: done, Total: total})
+	r.emit(EventProgress, RefreshProgress{SourceID: r.id, Stage: stage, Done: done, Total: total})
 }
 
 // finish closes a stage whose last batch report may not have reached total.

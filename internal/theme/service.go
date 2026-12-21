@@ -23,6 +23,13 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+const (
+	EventUpdated      = "theme:updated"
+	EventList         = "theme:list"
+	EventReverted     = "theme:reverted"
+	EventSourceFailed = "theme:source-failed"
+)
+
 const stateVersion = 1
 
 type state struct {
@@ -81,7 +88,7 @@ func NewServiceAt(path string) (*Service, error) {
 		if err := s.persist(); err != nil {
 			return nil, fmt.Errorf("revert pending theme: %w", err)
 		}
-		s.events("theme:reverted", defaultTheme())
+		s.events(EventReverted, defaultTheme())
 	}
 	return s, nil
 }
@@ -263,8 +270,8 @@ func (s *Service) upsertLocked(t Theme) (Theme, error) {
 		s.themes = before
 		return Theme{}, fmt.Errorf("сохранить тему %s: %w", id, err)
 	}
-	s.events("theme:updated", t)
-	s.events("theme:list", s.listLocked())
+	s.events(EventUpdated, t)
+	s.events(EventList, s.listLocked())
 	return t, nil
 }
 
@@ -315,7 +322,7 @@ func (s *Service) Delete(id string) error {
 		s.pending, s.confirmed = beforePending, beforeConfirmed
 		return fmt.Errorf("удалить тему %s: %w", id, err)
 	}
-	s.events("theme:list", s.listLocked())
+	s.events(EventList, s.listLocked())
 	return nil
 }
 
@@ -389,7 +396,7 @@ func (s *Service) Reset() error {
 		s.pending, s.confirmed = beforePending, beforeConfirmed
 		return fmt.Errorf("сбросить темы: %w", err)
 	}
-	s.events("theme:list", s.listLocked())
+	s.events(EventList, s.listLocked())
 	return nil
 }
 

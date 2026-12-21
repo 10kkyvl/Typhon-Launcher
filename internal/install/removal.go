@@ -478,7 +478,7 @@ func (s *Service) forgetInstallations(gameID string) error {
 	}
 	s.mu.Unlock()
 	for _, id := range dropped {
-		emit(eventRemoved, RemovedEvent{ID: id})
+		emit(EventRemoved, RemovedEvent{ID: id})
 	}
 	return nil
 }

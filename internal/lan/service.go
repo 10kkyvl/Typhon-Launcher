@@ -29,6 +29,14 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+const (
+	EventPeers    = "lan:peers"
+	EventShares   = "lan:shares"
+	EventHashing  = "lan:hashing"
+	EventTransfer = "lan:transfer"
+	EventStats    = "lan:stats"
+)
+
 const transferSampleInterval = 500 * time.Millisecond
 
 var (
@@ -288,11 +296,11 @@ func (s *Service) onSettingsChanged(next settings.Settings) {
 		}
 		// With no shares nothing announces, so nothing else would send the
 		// new session's figures.
-		s.emit("lan:stats", s.StatsOf())
+		s.emit(EventStats, s.StatsOf())
 		return
 	}
 	s.disable()
-	s.emit("lan:stats", s.StatsOf())
+	s.emit(EventStats, s.StatsOf())
 }
 
 // enable starts the LAN client and its background goroutines. It is a
@@ -409,7 +417,7 @@ func (s *Service) emit(name string, data any) {
 }
 
 func (s *Service) emitHashProgress(gameID string, p Progress, done bool, errMsg string) {
-	s.emit("lan:hashing", HashProgress{
+	s.emit(EventHashing, HashProgress{
 		GameID:         gameID,
 		ProcessedBytes: p.ProcessedBytes,
 		TotalBytes:     p.TotalBytes,
@@ -444,7 +452,7 @@ func (s *Service) persistShare(sh Share) error {
 	if err != nil {
 		return err
 	}
-	s.emit("lan:shares", list)
+	s.emit(EventShares, list)
 	return nil
 }
 
@@ -465,7 +473,7 @@ func (s *Service) undoShare(gameID string, previous Share, had bool, cause error
 	if err != nil {
 		return errors.Join(cause, fmt.Errorf("lan: undo share: %w", err))
 	}
-	s.emit("lan:shares", list)
+	s.emit(EventShares, list)
 	return cause
 }
 
@@ -595,7 +603,7 @@ func (s *Service) Unshare(gameID string) error {
 	list := s.store.list()
 	run := s.run
 	s.mu.Unlock()
-	s.emit("lan:shares", list)
+	s.emit(EventShares, list)
 
 	if run == nil {
 		return nil
@@ -795,7 +803,7 @@ func (s *Service) Receive(infoHash, peerID string) (Transfer, error) {
 	run.wg.Add(1)
 	go s.watchTransfer(run, transferCtx, id, dest, offer, peer)
 
-	s.emit("lan:transfer", tr)
+	s.emit(EventTransfer, tr)
 	return tr, nil
 }
 
@@ -856,7 +864,7 @@ func (s *Service) updateTransfer(run *runState, id string, mutate func(*Transfer
 	ts.transfer.UpdatedAt = time.Now()
 	out := ts.transfer
 	run.mu.Unlock()
-	s.emit("lan:transfer", out)
+	s.emit(EventTransfer, out)
 }
 
 func (s *Service) finishTransfer(run *runState, id string, status TransferStatus, err error) {
@@ -873,7 +881,7 @@ func (s *Service) finishTransfer(run *runState, id string, status TransferStatus
 	}
 	out := ts.transfer
 	run.mu.Unlock()
-	s.emit("lan:transfer", out)
+	s.emit(EventTransfer, out)
 }
 
 // redialIfAlone hands the sender back to the engine: it dials a peer once and

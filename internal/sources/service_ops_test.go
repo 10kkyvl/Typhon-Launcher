@@ -237,7 +237,7 @@ func TestRemoveSourceRefusesTheWholeRefresh(t *testing.T) {
 	t.Cleanup(func() { emit = original })
 	var calls int
 	emit = func(name string, payload any) {
-		if name != eventUpdated {
+		if name != EventUpdated {
 			return
 		}
 		item, ok := payload.(Source)

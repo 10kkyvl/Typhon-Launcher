@@ -140,8 +140,8 @@ func occupiesSlot(s Status) bool {
 // of a full snapshot on every ordinary tick so that a torrent with tens of
 // thousands of files does not re-serialize its whole file list four times a
 // second; the full snapshot (with Files) still goes out on add, on file-list
-// changes and on completion through the existing eventUpdated/eventAdded/
-// eventCompleted events.
+// changes and on completion through the existing EventUpdated/EventAdded/
+// EventCompleted events.
 type ProgressUpdate struct {
 	ID            string     `json:"id"`
 	Status        Status     `json:"status"`

@@ -41,10 +41,10 @@ func (m *Manager) reattachLocked(d *Download, force bool) error {
 	d.Error = ""
 	if err := m.persistLocked(); err != nil {
 		*d = before
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 		return fmt.Errorf("восстановить загрузку: %w", err)
 	}
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 
 	m.spawnRestoreLocked(job)
 	return nil
@@ -133,7 +133,7 @@ func (m *Manager) failWithoutClient() {
 		if d.Status == StatusCompleted {
 			if d.Seeding {
 				d.Seeding = false
-				emit(eventUpdated, snapshot(d))
+				emit(EventUpdated, snapshot(d))
 			}
 			continue
 		}
@@ -152,8 +152,8 @@ func (m *Manager) failWithoutClient() {
 				ErrorCode:       usagestats.Classify(errNoClient),
 			},
 		})
-		emit(eventFailed, snapshot(d))
-		emit(eventUpdated, snapshot(d))
+		emit(EventFailed, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 	}
 	if err := m.persistLocked(); err != nil {
 		// Same reasoning as markFailed: Failed is the safe landing state for
@@ -257,13 +257,13 @@ func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTo
 		} else {
 			m.detachEngineLocked(j.id, eng)
 		}
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 		if err := m.persistLocked(); err != nil {
 			// This branch only flips the Seeding flag to match the engine
 			// state and config that were already applied above; there is no
 			// earlier, still-actionable status to roll back to, and no
 			// caller to return the error to. persistLocked already flipped
-			// the manager into a degraded state and emitted eventDegraded.
+			// the manager into a degraded state and emitted EventDegraded.
 			slog.Error("persist restored seeding state", "download_id", j.id, "error", err)
 		}
 		m.mu.Unlock()
@@ -271,7 +271,7 @@ func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTo
 	}
 	if !j.trusted {
 		d.Status = StatusVerifying
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 		m.mu.Unlock()
 
 		if err := eng.verify(ctx); err != nil {
@@ -294,15 +294,15 @@ func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTo
 		eng.disallowDownload()
 		eng.disallowUpload()
 		m.idleLocked(d, StatusPaused)
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 	case j.force:
 		d.Status = StatusQueued
 		if !m.startLocked(d) {
-			emit(eventUpdated, snapshot(d))
+			emit(EventUpdated, snapshot(d))
 		}
 	default:
 		d.Status = StatusQueued
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 	}
 	if err := m.persistLocked(); err != nil {
 		// Paused/Queued/Downloading are all stable, user-actionable states,
@@ -310,7 +310,7 @@ func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTo
 		// Verifying here would strand the download in a status neither
 		// Resume nor ForceStart accept, with no job left to move it forward
 		// until the next restart. persistLocked has already surfaced the
-		// failure via the degraded state and eventDegraded.
+		// failure via the degraded state and EventDegraded.
 		slog.Error("persist restored download", "download_id", j.id, "error", err)
 	}
 	m.schedule()

@@ -292,7 +292,7 @@ func TestPlayThrottleEventFiresOnlyOnChange(t *testing.T) {
 	var states []PlayThrottleState
 	original := emit
 	emit = func(name string, data any) {
-		if name != eventPlayThrottle {
+		if name != EventPlayThrottle {
 			return
 		}
 		st, ok := data.(PlayThrottleState)

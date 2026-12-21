@@ -47,8 +47,8 @@ func eventTypes(events []usagestats.Event) []string {
 }
 
 // TestStartUpdateRecordsUsageLifecycle catches an update that never reports
-// its outcome to usagestats: before the fix, apply.go emitted eventCompleted
-// / eventFailed for the UI but never called into usagestats at all, so this
+// its outcome to usagestats: before the fix, apply.go emitted EventCompleted
+// / EventFailed for the UI but never called into usagestats at all, so this
 // test failed with "events = [update_started], want 2 events".
 func TestStartUpdateRecordsUsageLifecycle(t *testing.T) {
 	cases := []struct {

@@ -22,7 +22,7 @@ func recordSourceErrors(t *testing.T) *sentEvents {
 	sent := &sentEvents{}
 	original := emit
 	emit = func(name string, data any) {
-		if name != eventError {
+		if name != EventError {
 			return
 		}
 		payload, ok := data.(SourceError)

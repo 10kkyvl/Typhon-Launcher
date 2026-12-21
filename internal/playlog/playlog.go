@@ -22,8 +22,8 @@ const (
 	playlogVersion = 2
 	Retention      = 90 * 24 * time.Hour
 	daysRetention  = 400
-	eventRecorded  = "playlog:recorded"
-	eventDegraded  = "playlog:degraded"
+	EventRecorded  = "playlog:recorded"
+	EventDegraded  = "playlog:degraded"
 	dayLayout      = "2006-01-02"
 )
 
@@ -127,7 +127,7 @@ func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
 		s.status = status
 		s.mu.Unlock()
 		slog.Error("playlog: read the play log again after the hand-over", "path", path, "error", err)
-		emit(eventDegraded, status)
+		emit(EventDegraded, status)
 		return fmt.Errorf("playlog: read the play log again after the hand-over: %w", err)
 	}
 	s.mu.Lock()
@@ -260,11 +260,11 @@ func (s *Service) Record(gameID string, startedAt, endedAt time.Time) {
 		s.days = previousDays
 		s.status = DegradedStatus{Degraded: true, Message: err.Error()}
 		slog.Error("persist playlog", "path", s.path, "error", err)
-		emit(eventDegraded, s.status)
+		emit(EventDegraded, s.status)
 		return
 	}
 	s.status = DegradedStatus{}
-	emit(eventRecorded, session)
+	emit(EventRecorded, session)
 }
 
 func (s *Service) persistLocked() error {
