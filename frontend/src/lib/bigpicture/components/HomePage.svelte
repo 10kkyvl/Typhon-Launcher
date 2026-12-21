@@ -6,10 +6,10 @@
   import { focusControl } from '../navigation';
   import { collections } from '../../stores/collections';
   import { libraryGenres, requestLibraryGenres } from '../../stores/genres';
-  import { libraryGames, runningGames } from '../../stores/library';
+  import { libraryGames, runningGames, stoppedSinceList } from '../../stores/library';
   import { gameArt, requestArt } from '../../stores/metadata';
   import { playtime } from '../../utils/format';
-  import { t } from '../../i18n';
+  import { locale, t } from '../../i18n';
   import { actionErrorText } from '../../library/errors';
   import { stopGame } from '../../services/library';
   import GenreNotice from '../../components/GenreNotice.svelte';
@@ -22,7 +22,7 @@
   let busy = $state(false);
   let stopping = $state(false);
   let failure = $state('');
-  const shelves = $derived(buildShelves($libraryGames, { collections: $collections, genres: $libraryGenres }));
+  const shelves = $derived(buildShelves($libraryGames, { collections: $collections, genres: $libraryGenres, stopped: $stoppedSinceList }, $locale));
   const selected = $derived(resolveSelection(shelves, selectedId));
   const art = $derived(selected?.canonicalGameId ? $gameArt[selected.canonicalGameId] : undefined);
   const running = $derived(selected ? $runningGames.has(selected.id) : false);

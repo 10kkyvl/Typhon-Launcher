@@ -3,13 +3,15 @@ import { locale } from '../i18n/locale';
 import type { LibraryCollection, LibraryGame } from '../services/library';
 import { collectionShelfId, matchesCollection } from '../library/collections';
 import { gameEntry, type LibraryEntry } from '../library/entries';
-import { queryLibrary, type LibrarySort as ModelSort } from '../library/query';
+import { recentEntries } from '../library/spotlight';
+import { queryLibrary, type JustStopped, type LibrarySort as ModelSort } from '../library/query';
 
 export type ShelfID = 'recent' | 'favorites' | 'installed' | `collection:${string}`;
 
 export interface CollectionContext {
   collections: readonly LibraryCollection[];
   genres: Readonly<Record<string, string[]>>;
+  stopped?: JustStopped;
 }
 
 const noCollections: CollectionContext = { collections: [], genres: {} };
@@ -27,12 +29,12 @@ function timestamp(value: string | null | undefined): number {
   return Number.isFinite(time) ? time : 0;
 }
 
-export function buildShelves(games: LibraryGame[], context: CollectionContext = noCollections): Shelf[] {
+export function buildShelves(games: LibraryGame[], context: CollectionContext = noCollections, language: string = get(locale)): Shelf[] {
   const installed = games.filter((game) => !game.uninstalled && !game.hidden);
   const alphabetical = (a: LibraryGame, b: LibraryGame) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
   const shelves: Shelf[] = [
-    { id: 'recent', games: installed.filter((game) => timestamp(game.lastPlayed) > 0)
-      .toSorted((a, b) => timestamp(b.lastPlayed) - timestamp(a.lastPlayed) || alphabetical(a, b)).slice(0, 12) },
+    { id: 'recent', games: recentEntries(installed.map(entryOf), { locale: language, stopped: context.stopped })
+      .flatMap((entry) => entry.game ?? []) },
     { id: 'favorites', games: installed.filter((game) => game.favorite)
       .toSorted((a, b) => timestamp(b.favoriteAt) - timestamp(a.favoriteAt) || alphabetical(a, b)) },
     ...context.collections.map((collection): Shelf => ({
@@ -71,6 +73,6 @@ export function filterLibrary(games: LibraryGame[], query: string, filter: Libra
   const listed = queryLibrary(games.map(entryOf), [], {
     filter: shelf ? 'all' : (filter as Exclude<LibraryFilter, `collection:${string}`>),
     source: 'all', status: 'all', collection, search: query, sort,
-  }, { genres: context.genres, locale: language });
+  }, { genres: context.genres, locale: language, stopped: context.stopped });
   return listed.map((entry) => entry.game).filter((game): game is LibraryGame => game !== undefined);
 }

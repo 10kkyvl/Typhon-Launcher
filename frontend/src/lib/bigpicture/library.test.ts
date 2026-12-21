@@ -47,6 +47,15 @@ describe('Big Picture library', () => {
     expect(games.map((g) => g.id)).toEqual(['Zulu', 'Alpha', 'Beta']);
   });
 
+  it('puts just stopped games first in both recent views until the list catches up', () => {
+    const games = [game('A', { lastPlayed: '2026-09-22' }), game('B'), game('C'), game('hidden', { hidden: true })];
+    const context = { collections: [], genres: {}, stopped: new Map([['B', 1], ['C', 2], ['hidden', 3]]) };
+    const recent = buildShelves(games, context).find((row) => row.id === 'recent');
+    expect(recent?.games.map((g) => g.id)).toEqual(['C', 'B', 'A']);
+    expect(filterLibrary(games, '', 'all', 'recent', context).map((g) => g.id)).toEqual(['C', 'B', 'A']);
+    expect(buildShelves(games)[0].games.map((g) => g.id)).toEqual(['A']);
+  });
+
   it('limits the recent rail without dropping games from installed', () => {
     const games = Array.from({ length: 20 }, (_, index) => game(String(index), { lastPlayed: '2026-09-22' }));
     expect(buildShelves(games).map((shelf) => shelf.games.length)).toEqual([12, 20]);
@@ -137,6 +146,15 @@ describe('Big Picture library and the desktop library', () => {
 
 describe('Big Picture library without a language passed', () => {
   afterEach(() => locale.set('ru'));
+
+  it('uses the desktop tie-break for equally recent games in both languages', () => {
+    const games = [game('w', { title: 'Witcher', lastPlayed: '2026-09-22' }),
+      game('v', { title: 'Ведьмак', lastPlayed: '2026-09-22' })];
+    for (const language of ['ru', 'en'] as const) {
+      locale.set(language);
+      expect(buildShelves(games)[0].games).toEqual(filterLibrary(games, '', 'all', 'recent'));
+    }
+  });
 
   it('orders titles in the interface language of the moment', () => {
     const games = [game('w', { title: 'Witcher' }), game('v', { title: 'Ведьмак' })];

@@ -4,7 +4,7 @@
   import { locale, t } from '../../i18n';
   import { collections } from '../../stores/collections';
   import { libraryGenres, requestLibraryGenres } from '../../stores/genres';
-  import { libraryGames, runningGames } from '../../stores/library';
+  import { libraryGames, runningGames, stoppedSinceList } from '../../stores/library';
   import { gameArt, requestArt } from '../../stores/metadata';
   import { filterLibrary, type LibraryFilter, type LibrarySort } from '../library';
   import type { BigPictureCommand } from '../input';
@@ -22,7 +22,9 @@
   let root: HTMLElement;
   const filters = $derived<LibraryFilter[]>(['all', 'installed', 'favorites', 'uninstalled', 'hidden', ...$collections.map((collection): LibraryFilter => `collection:${collection.id}`)]);
   const sorts: LibrarySort[] = ['title', 'recent', 'playtime', 'added'];
-  const games = $derived(filterLibrary($libraryGames, query, filter, sort, { collections: $collections, genres: $libraryGenres }, $locale));
+  const games = $derived(filterLibrary($libraryGames, query, filter, sort, {
+    collections: $collections, genres: $libraryGenres, stopped: sort === 'recent' ? $stoppedSinceList : undefined,
+  }, $locale));
   const filterLabels = $derived<Record<string, string>>({ all: $t('bp.allGames'), installed: $t('bp.installed'), favorites: $t('bp.favorites'), uninstalled: $t('bp.notInstalled'), hidden: $t('bp.hidden'), ...Object.fromEntries($collections.map((collection) => [`collection:${collection.id}`, collection.name])) });
   const sortLabels = $derived({ title: $t('bp.sortTitle'), recent: $t('bp.lastPlayed'), playtime: $t('bp.playtime'), added: $t('bp.sortAdded') });
   async function search() {
