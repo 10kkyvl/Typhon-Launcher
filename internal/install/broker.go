@@ -244,7 +244,7 @@ func (timing brokerTiming) run(dir string, key ...string) (BrokerOutcome, error)
 				return brokerIdleOutcome(served, BrokerAborted), fmt.Errorf("consume broker spec: %w", err)
 			}
 			slog.Info("broker takes the install", "download", pin.DownloadID, "installer", spec.InstallerPath)
-			if err := runSignedBrokerSpec(spec); err != nil {
+			if err := newWorkerProcess().runSignedBrokerSpec(spec); err != nil {
 				return BrokerInstalled, err
 			}
 			served++

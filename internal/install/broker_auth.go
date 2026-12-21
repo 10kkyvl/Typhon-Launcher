@@ -100,8 +100,8 @@ func verifyBrokerSignature(spec workerSpec, keys []string) error {
 	return nil
 }
 
-func runSignedBrokerSpec(spec workerSpec) error {
-	err := runWorkerSpec(spec)
+func (w workerProcess) runSignedBrokerSpec(spec workerSpec) error {
+	err := w.runWorkerSpec(spec)
 	if errors.Is(err, errInstallerChanged) {
 		return fmt.Errorf("%w: %w", errBrokerOutsidePin, err)
 	}

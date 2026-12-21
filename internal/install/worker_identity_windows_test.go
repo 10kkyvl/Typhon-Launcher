@@ -38,9 +38,9 @@ func writeRawWorkerState(t *testing.T, path string, pid int, started int64) {
 // back as a live worker.
 func TestWorkerRecordsTheStartTimeItIsKnownBy(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "state.json")
-	install := workerInstall
+	worker := newWorkerProcess()
 	var seen workerState
-	workerInstall = func(context.Context, workerSpec, []string) (int, error) {
+	worker.install = func(context.Context, workerSpec, []string) (int, error) {
 		got, found, err := readWorkerState(state)
 		if err != nil || !found {
 			t.Errorf("state while installing = %+v found = %v err = %v", got, found, err)
@@ -48,9 +48,8 @@ func TestWorkerRecordsTheStartTimeItIsKnownBy(t *testing.T) {
 		seen = got
 		return 0, nil
 	}
-	t.Cleanup(func() { workerInstall = install })
 
-	if err := runWorkerSpec(withInstaller(t, workerSpec{ID: "w1", Run: "r1", StatePath: state, Destination: t.TempDir()})); err != nil {
+	if err := worker.runWorkerSpec(withInstaller(t, workerSpec{ID: "w1", Run: "r1", StatePath: state, Destination: t.TempDir()})); err != nil {
 		t.Fatalf("runWorkerSpec: %v", err)
 	}
 	if seen.PID != os.Getpid() || seen.Started != ownCreation(t) {

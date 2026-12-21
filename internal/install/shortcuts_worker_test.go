@@ -414,11 +414,10 @@ func TestRunWorkerSpecCleansSharedShortcuts(t *testing.T) {
 			if tc.withJob {
 				spec.Shell = &job
 			}
-			previous := workerInstall
-			workerInstall = install(t, shared, tc.installErr)
-			t.Cleanup(func() { workerInstall = previous })
+			worker := newWorkerProcess()
+			worker.install = install(t, shared, tc.installErr)
 
-			runErr := runWorkerSpec(withInstaller(t, spec))
+			runErr := worker.runWorkerSpec(withInstaller(t, spec))
 			if (runErr != nil) != (tc.installErr != nil) {
 				t.Fatalf("runWorkerSpec error = %v, want %v", runErr, tc.installErr)
 			}
@@ -514,14 +513,13 @@ func TestWorkerCleansSharedShortcutsOnlyAfterSuccess(t *testing.T) {
 			}
 			site := filepath.Join(shared, "ti.lnk")
 			spec := workerSpec{ID: "w1", Run: "r1", Engine: tc.engine, LogPath: logPath, StatePath: filepath.Join(dir, "state.json"), Destination: filepath.Join(dir, "games", "game"), Shell: &job}
-			previous := workerInstall
-			workerInstall = func(context.Context, workerSpec, []string) (int, error) {
+			worker := newWorkerProcess()
+			worker.install = func(context.Context, workerSpec, []string) (int, error) {
 				writeShortcut(t, site, `C:\Program Files (x86)\TI\TI.URL`)
 				return tc.code, nil
 			}
-			t.Cleanup(func() { workerInstall = previous })
 
-			if err := runWorkerSpec(withInstaller(t, spec)); err != nil {
+			if err := worker.runWorkerSpec(withInstaller(t, spec)); err != nil {
 				t.Fatalf("runWorkerSpec error = %v", err)
 			}
 			state, found, err := readWorkerState(spec.StatePath)
@@ -590,15 +588,14 @@ func TestRunWorkerSpecRejectsForgedJob(t *testing.T) {
 			site := filepath.Join(shared, "ti.lnk")
 			fresh := filepath.Join(shared, "fresh.url")
 			state := filepath.Join(t.TempDir(), "state.json")
-			install := workerInstall
-			workerInstall = func(context.Context, workerSpec, []string) (int, error) {
+			worker := newWorkerProcess()
+			worker.install = func(context.Context, workerSpec, []string) (int, error) {
 				writeShortcut(t, site, `C:\Program Files (x86)\TI\TI.URL`)
 				writeFile(t, fresh, pointing)
 				return 0, nil
 			}
-			t.Cleanup(func() { workerInstall = install })
 
-			if err := runWorkerSpec(withInstaller(t, workerSpec{ID: "w1", Run: "r1", StatePath: state, Destination: dest, Shell: &job})); err != nil {
+			if err := worker.runWorkerSpec(withInstaller(t, workerSpec{ID: "w1", Run: "r1", StatePath: state, Destination: dest, Shell: &job})); err != nil {
 				t.Fatalf("runWorkerSpec error = %v", err)
 			}
 			got, found, err := readWorkerState(state)

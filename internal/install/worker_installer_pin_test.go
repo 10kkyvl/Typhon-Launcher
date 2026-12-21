@@ -13,6 +13,7 @@ import (
 )
 
 func TestRunWorkerRefusesAnInstallerItCannotPin(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		digest func(t *testing.T, installer string) string
@@ -57,9 +58,9 @@ func TestRunWorkerRefusesAnInstallerItCannotPin(t *testing.T) {
 				t.Fatalf("writeWorkerSpecDigest: %v", err)
 			}
 			tc.tamper(t, installer)
-			calls := countWorkerInstalls(t)
+			worker, calls := countWorkerInstalls(t)
 
-			err = RunWorker(specPath, digest)
+			err = worker.run(specPath, digest)
 
 			if !errors.Is(err, tc.reason) {
 				t.Fatalf("RunWorker = %v, want %v", err, tc.reason)
@@ -151,10 +152,10 @@ func TestWorkerRefusesInstallerSwappedAfterHandoff(t *testing.T) {
 		Path: installer, InstallerPath: installer, Engine: EngineInno, Destination: filepath.Join(dir, "Game"),
 		ID: "swap", StatePath: filepath.Join(dir, "state.json"), CancelPath: filepath.Join(dir, "cancel"),
 	}
-	calls := countWorkerInstalls(t)
+	worker, calls := countWorkerInstalls(t)
 	elev := testElevatedRunner(func(launch runSpec) (workerHandle, error) {
 		mkText(t, installer, "payload planted by an unelevated process")
-		if err := RunWorker(ParseWorkerArgs(launch.Args[1:])); !errors.Is(err, errInstallerChanged) {
+		if err := worker.run(ParseWorkerArgs(launch.Args[1:])); !errors.Is(err, errInstallerChanged) {
 			t.Errorf("RunWorker = %v, want errInstallerChanged", err)
 		}
 		return quickExitProcess(t), nil
@@ -195,9 +196,9 @@ func TestBrokerReportsChangedInstallerAsOutsidePin(t *testing.T) {
 		t.Fatalf("readBrokerSpec: found = %v, err = %v", found, err)
 	}
 	mkText(t, spec.InstallerPath, "installer fixturE")
-	calls := countWorkerInstalls(t)
+	worker, calls := countWorkerInstalls(t)
 
-	err = runSignedBrokerSpec(signed)
+	err = worker.runSignedBrokerSpec(signed)
 
 	if !errors.Is(err, errBrokerOutsidePin) || !errors.Is(err, errInstallerChanged) {
 		t.Fatalf("runSignedBrokerSpec = %v, want errBrokerOutsidePin wrapping errInstallerChanged", err)

@@ -10,18 +10,41 @@ import (
 	"time"
 )
 
-var (
-	workerCancelPollInterval = 250 * time.Millisecond
+type workerProcess struct {
+	cancelPoll time.Duration
+	discover   func(context.Context, discoverySpec) (discoveryOutcome, error)
+	install    func(context.Context, workerSpec, []string) (int, error)
+}
 
-	// Подменяется в тестах: настоящий установщик в юнит-тесте не запустить.
-	workerInstall = runMainInstall
-)
+func newWorkerProcess() workerProcess {
+	// The parent has already resolved the destination. The worker never
+	// chooses a location under the launcher's default games directory.
+	return workerWithRunner(newRunner(func() string { return "" }), attemptDiscovery)
+}
+
+func workerWithRunner(r runner, discover func(context.Context, discoverySpec) (discoveryOutcome, error)) workerProcess {
+	return workerProcess{
+		cancelPoll: 250 * time.Millisecond,
+		discover:   discover,
+		install: func(ctx context.Context, spec workerSpec, components []string) (int, error) {
+			rs, err := mainRunSpec(spec, components)
+			if err != nil {
+				return 0, err
+			}
+			return r.run(ctx, rs)
+		},
+	}
+}
 
 // RunWorker — точка входа отдельного процесса с правами администратора: сам
 // лаунчер поднимает его один раз через startElevated и дальше общается с ним
 // только через файлы spec/state/cancel, потому что процесс с высоким уровнем
 // целостности лаунчеру не принадлежит и других каналов связи для него нет.
 func RunWorker(specPath, specSHA256 string) error {
+	return newWorkerProcess().run(specPath, specSHA256)
+}
+
+func (w workerProcess) run(specPath, specSHA256 string) error {
 	spec, specErr := readVerifiedWorkerSpec(specPath, specSHA256)
 	if specErr != nil {
 		if spec.StatePath != "" {
@@ -32,7 +55,7 @@ func RunWorker(specPath, specSHA256 string) error {
 		return specErr
 	}
 
-	return runWorkerSpec(spec)
+	return w.runWorkerSpec(spec)
 }
 
 // runWorkerSpec отделён от чтения файла ради брокера (broker.go): тот
@@ -40,14 +63,14 @@ func RunWorker(specPath, specSHA256 string) error {
 // проверки вернуло бы окно для подмены задания непривилегированным процессом.
 //
 //nolint:forbidigo // продолжение точки входа воркера: вызывающего ctx нет (инвариант 20 разрешает Background только в main)
-func runWorkerSpec(spec workerSpec) error {
+func (w workerProcess) runWorkerSpec(spec workerSpec) error {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func(path string) {
 		defer wg.Done()
-		watchWorkerCancel(ctx, path, cancel)
+		w.watchWorkerCancel(ctx, path, cancel)
 	}(spec.CancelPath)
 	defer func() {
 		cancel()
@@ -72,7 +95,7 @@ func runWorkerSpec(spec workerSpec) error {
 	defer closePinnedInstaller(f)
 	spec = pinned
 
-	components, reason, err := discoverComponents(ctx, spec.discovery())
+	components, reason, err := w.discoverComponents(ctx, spec.discovery())
 	if err != nil {
 		return finishWorkerState(spec.StatePath, state, err)
 	}
@@ -83,7 +106,7 @@ func runWorkerSpec(spec workerSpec) error {
 		return err
 	}
 
-	code, runErr := workerInstall(ctx, spec, components)
+	code, runErr := w.install(ctx, spec, components)
 	state.Code = code
 	state.Done = true
 	if runErr != nil {
@@ -137,11 +160,11 @@ func finishWorkerState(statePath string, state workerState, cause error) error {
 	return cause
 }
 
-func watchWorkerCancel(ctx context.Context, path string, cancel context.CancelFunc) {
+func (w workerProcess) watchWorkerCancel(ctx context.Context, path string, cancel context.CancelFunc) {
 	if path == "" {
 		return
 	}
-	ticker := time.NewTicker(workerCancelPollInterval)
+	ticker := time.NewTicker(w.cancelPoll)
 	defer ticker.Stop()
 	for {
 		select {
@@ -160,8 +183,8 @@ func watchWorkerCancel(ctx context.Context, path string, cancel context.CancelFu
 // поднят с правами администратора, поэтому запрос повышения на этом пути
 // невозможен в норме, а если всё же случился — это не повод останавливать
 // установку, только причина неудачной разведки.
-func discoverComponents(ctx context.Context, in discoverySpec) ([]string, string, error) {
-	outcome, err := attemptDiscovery(ctx, in)
+func (w workerProcess) discoverComponents(ctx context.Context, in discoverySpec) ([]string, string, error) {
+	outcome, err := w.discover(ctx, in)
 	if err != nil {
 		return nil, "", err
 	}
@@ -183,17 +206,6 @@ type discoveryOutcome struct {
 
 func shouldDiscoverComponents(in discoverySpec) bool {
 	return !in.Interactive && in.Engine == EngineInno && (in.Options.SkipExtras || in.Options.SkipShortcuts)
-}
-
-func runMainInstall(ctx context.Context, spec workerSpec, components []string) (int, error) {
-	rs, err := mainRunSpec(spec, components)
-	if err != nil {
-		return 0, err
-	}
-	// Neither runner needs gamesPath here: the worker only ever runs the main
-	// silent install with spec.Destination already resolved, never the
-	// devmock placement path under the library root.
-	return newRunner(func() string { return "" }).run(ctx, rs)
 }
 
 func mainRunSpec(spec workerSpec, components []string) (runSpec, error) {

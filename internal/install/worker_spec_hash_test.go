@@ -26,19 +26,19 @@ func fileDigest(t *testing.T, path string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func countWorkerInstalls(t *testing.T) *int {
+func countWorkerInstalls(t *testing.T) (workerProcess, *int) {
 	t.Helper()
 	calls := new(int)
-	previous := workerInstall
-	workerInstall = func(context.Context, workerSpec, []string) (int, error) {
+	worker := newWorkerProcess()
+	worker.install = func(context.Context, workerSpec, []string) (int, error) {
 		*calls++
 		return 0, nil
 	}
-	t.Cleanup(func() { workerInstall = previous })
-	return calls
+	return worker, calls
 }
 
 func TestRunWorkerRejectsUnverifiedSpec(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		setup  func(t *testing.T, dir, specPath string) string
@@ -117,9 +117,9 @@ func TestRunWorkerRejectsUnverifiedSpec(t *testing.T) {
 			dir := t.TempDir()
 			specPath := filepath.Join(dir, "spec.json")
 			digest := tc.setup(t, dir, specPath)
-			calls := countWorkerInstalls(t)
+			worker, calls := countWorkerInstalls(t)
 
-			err := RunWorker(specPath, digest)
+			err := worker.run(specPath, digest)
 
 			if !errors.Is(err, ErrWorkerSpecRejected) {
 				t.Fatalf("RunWorker = %v, want ErrWorkerSpecRejected", err)
@@ -143,6 +143,7 @@ func TestRunWorkerRejectsUnverifiedSpec(t *testing.T) {
 }
 
 func TestRunWorkerRunsSpecWithMatchingDigest(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	specPath := filepath.Join(dir, "spec.json")
 	statePath := filepath.Join(dir, "state.json")
@@ -165,15 +166,14 @@ func TestRunWorkerRunsSpecWithMatchingDigest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var got workerSpec
 			calls := 0
-			previous := workerInstall
-			workerInstall = func(_ context.Context, spec workerSpec, _ []string) (int, error) {
+			worker := newWorkerProcess()
+			worker.install = func(_ context.Context, spec workerSpec, _ []string) (int, error) {
 				calls++
 				got = spec
 				return 0, nil
 			}
-			t.Cleanup(func() { workerInstall = previous })
 
-			if err := RunWorker(specPath, tc.digest); err != nil {
+			if err := worker.run(specPath, tc.digest); err != nil {
 				t.Fatalf("RunWorker: %v", err)
 			}
 			if calls != 1 || got.InstallerPath != resolved {

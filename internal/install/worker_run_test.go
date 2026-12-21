@@ -162,9 +162,9 @@ func TestClearWorkerCancelPropagatesRemoveFailure(t *testing.T) {
 }
 
 func TestWatchWorkerCancelCancelsContext(t *testing.T) {
-	restore := workerCancelPollInterval
-	workerCancelPollInterval = 5 * time.Millisecond
-	t.Cleanup(func() { workerCancelPollInterval = restore })
+	t.Parallel()
+	worker := newWorkerProcess()
+	worker.cancelPoll = 5 * time.Millisecond
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "cancel")
@@ -173,7 +173,7 @@ func TestWatchWorkerCancelCancelsContext(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		watchWorkerCancel(ctx, path, cancel)
+		worker.watchWorkerCancel(ctx, path, cancel)
 		close(done)
 	}()
 
@@ -194,9 +194,10 @@ func TestWatchWorkerCancelCancelsContext(t *testing.T) {
 }
 
 func TestWatchWorkerCancelReturnsImmediatelyWithoutPath(t *testing.T) {
+	t.Parallel()
 	done := make(chan struct{})
 	go func() {
-		watchWorkerCancel(context.Background(), "", func() {})
+		newWorkerProcess().watchWorkerCancel(context.Background(), "", func() {})
 		close(done)
 	}()
 	select {
@@ -208,7 +209,7 @@ func TestWatchWorkerCancelReturnsImmediatelyWithoutPath(t *testing.T) {
 
 func TestDiscoverComponentsSkipsWhenNotInno(t *testing.T) {
 	in := discoverySpec{Engine: EngineNsis, Options: installOptions{SkipExtras: true, SkipShortcuts: true}}
-	components, reason, err := discoverComponents(context.Background(), in)
+	components, reason, err := newWorkerProcess().discoverComponents(context.Background(), in)
 	if err != nil || reason != "" || components != nil {
 		t.Fatalf("discoverComponents = (%v, %q, %v), want (nil, \"\", nil)", components, reason, err)
 	}
@@ -216,7 +217,7 @@ func TestDiscoverComponentsSkipsWhenNotInno(t *testing.T) {
 
 func TestDiscoverComponentsSkipsWhenNoOptionsRequested(t *testing.T) {
 	in := discoverySpec{Engine: EngineInno}
-	components, reason, err := discoverComponents(context.Background(), in)
+	components, reason, err := newWorkerProcess().discoverComponents(context.Background(), in)
 	if err != nil || reason != "" || components != nil {
 		t.Fatalf("discoverComponents = (%v, %q, %v), want (nil, \"\", nil)", components, reason, err)
 	}

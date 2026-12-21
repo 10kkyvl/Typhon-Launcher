@@ -133,7 +133,7 @@ func TestReadBrokerSpecRejectsTamperedSignedSpec(t *testing.T) {
 	if err := os.WriteFile(spec.InstallerPath, []byte("changed"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := runSignedBrokerSpec(signed); err == nil {
+	if err := newWorkerProcess().runSignedBrokerSpec(signed); err == nil {
 		t.Fatal("changed installer accepted")
 	}
 }

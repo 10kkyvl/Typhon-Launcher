@@ -32,16 +32,9 @@ func (g *guardRecorder) all() []installguard.Options {
 	return slices.Clone(g.opts)
 }
 
-func recordGuards(t *testing.T) *guardRecorder {
-	t.Helper()
-	rec := &guardRecorder{}
-	restore := startGuard
-	startGuard = func(_ context.Context, _ int, opts installguard.Options) func() {
-		rec.add(opts)
-		return func() {}
-	}
-	t.Cleanup(func() { startGuard = restore })
-	return rec
+func (g *guardRecorder) start(_ context.Context, _ int, opts installguard.Options) func() {
+	g.add(opts)
+	return func() {}
 }
 
 func wantGuards(t *testing.T, rec *guardRecorder, want ...installguard.Options) {
@@ -65,7 +58,7 @@ func (*inlineWorker) close() {}
 
 func (*inlineWorker) terminate() error { return errors.New("inline worker cannot be terminated") }
 
-func startInlineWorker(t *testing.T) func(runSpec) (workerHandle, error) {
+func startInlineWorker(t *testing.T, worker workerProcess) func(runSpec) (workerHandle, error) {
 	t.Helper()
 	var wg sync.WaitGroup
 	t.Cleanup(wg.Wait)
@@ -74,7 +67,7 @@ func startInlineWorker(t *testing.T) func(runSpec) (workerHandle, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			done <- RunWorker(ParseWorkerArgs(launch.Args[1:]))
+			done <- worker.run(ParseWorkerArgs(launch.Args[1:]))
 		}()
 		return &inlineWorker{done: done}, nil
 	}
@@ -84,13 +77,14 @@ func TestProcessRunnerHandsVerifyRepackToGuard(t *testing.T) {
 	ps := powershellPath(t)
 	for _, verify := range []bool{false, true} {
 		t.Run(fmt.Sprintf("verify=%v", verify), func(t *testing.T) {
-			rec := recordGuards(t)
+			rec := &guardRecorder{}
+			runner := processRunner{guard: rec.start}
 			spec := runSpec{
 				Path: ps, Dir: t.TempDir(), Hidden: true,
 				Options: installOptions{VerifyRepack: verify},
 				Args:    []string{"-NoProfile", "-NonInteractive", "-Command", "exit 0"},
 			}
-			if _, err := (processRunner{}).run(context.Background(), spec); err != nil {
+			if _, err := runner.run(context.Background(), spec); err != nil {
 				t.Fatal(err)
 			}
 			wantGuards(t, rec, installguard.Options{HideProgress: true, VerifyRepack: verify})
@@ -102,14 +96,15 @@ func TestDiscoveryRunHandsVerifyRepackToGuard(t *testing.T) {
 	ps := powershellPath(t)
 	for _, verify := range []bool{false, true} {
 		t.Run(fmt.Sprintf("verify=%v", verify), func(t *testing.T) {
-			rec := recordGuards(t)
+			rec := &guardRecorder{}
+			runner := processRunner{guard: rec.start}
 			dir := t.TempDir()
 			in := discoverySpec{
 				Engine: EngineInno, InstallerPath: ps, WorkingDir: dir,
 				Destination: filepath.Join(dir, "Game"), InfPath: filepath.Join(dir, "probe.inf"),
 				Options: installOptions{SkipExtras: true, VerifyRepack: verify},
 			}
-			if _, err := attemptDiscovery(context.Background(), in); err != nil {
+			if _, err := runner.discover(context.Background(), in); err != nil {
 				t.Fatal(err)
 			}
 			wantGuards(t, rec, installguard.Options{HideProgress: true, VerifyRepack: verify})
@@ -128,7 +123,8 @@ func TestVerifyRepackSettingReachesTheGuard(t *testing.T) {
 	} {
 		for _, verify := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/verify=%v", tc.name, verify), func(t *testing.T) {
-				rec := recordGuards(t)
+				rec := &guardRecorder{}
+				runner := processRunner{guard: rec.start}
 				dir := t.TempDir()
 				opts := installOptionsFrom(settings.Settings{InstallVerifyRepack: verify, InstallSkipExtras: true})
 				item := Installation{ID: "chain", Engine: EngineInno, InstallerPath: ps, Destination: filepath.Join(dir, "Game"), WorkingDir: dir}
@@ -140,10 +136,10 @@ func TestVerifyRepackSettingReachesTheGuard(t *testing.T) {
 				spec.CancelPath = filepath.Join(dir, "cancel")
 				spec.InfPath = filepath.Join(dir, "probe.inf")
 				if tc.elevated {
-					elev := testElevatedRunner(startInlineWorker(t))
+					elev := testElevatedRunner(startInlineWorker(t, workerWithRunner(runner, runner.discover)))
 					_, err = elev.run(context.Background(), spec)
 				} else {
-					_, err = (processRunner{}).run(context.Background(), spec)
+					_, err = runner.run(context.Background(), spec)
 				}
 				if err != nil {
 					t.Fatal(err)

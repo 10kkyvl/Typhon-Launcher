@@ -17,11 +17,16 @@ import (
 
 const backgroundSchedulingClass = 3
 
-type processRunner struct{}
+type processRunner struct {
+	guard func(context.Context, int, installguard.Options) func()
+}
 
-// startGuard подменяется в тестах: охранника нельзя проверить иначе, чем по
-// тому, с какими параметрами его запустили.
-var startGuard = installguard.Start
+func (r processRunner) startGuard(ctx context.Context, pid int, opts installguard.Options) func() {
+	if r.guard != nil {
+		return r.guard(ctx, pid, opts)
+	}
+	return installguard.Start(ctx, pid, opts)
+}
 
 func newRunner(func() string) runner { return processRunner{} }
 
@@ -30,8 +35,8 @@ func newRunner(func() string) runner { return processRunner{} }
 // нужен, тоже получают /COMPONENTS, а не только установки, ушедшие в
 // elevatedRunner. Требование повышения на разведке значит, что и основной
 // установщик его потребует: тогда всей установкой целиком занимается воркер.
-func (processRunner) run(ctx context.Context, spec runSpec) (int, error) {
-	outcome, err := attemptDiscovery(ctx, spec.discovery())
+func (r processRunner) run(ctx context.Context, spec runSpec) (int, error) {
+	outcome, err := r.discover(ctx, spec.discovery())
 	if err != nil {
 		return 0, err
 	}
@@ -58,7 +63,7 @@ func (processRunner) run(ctx context.Context, spec runSpec) (int, error) {
 		return 0, err
 	}
 
-	stopGuard := startGuard(ctx, cmd.Process.Pid, installguard.Options{HideProgress: execSpec.Hidden, VerifyRepack: execSpec.Options.VerifyRepack})
+	stopGuard := r.startGuard(ctx, cmd.Process.Pid, installguard.Options{HideProgress: execSpec.Hidden, VerifyRepack: execSpec.Options.VerifyRepack})
 	defer stopGuard()
 
 	// Установщик распаковывает себя во временный каталог и работает уже оттуда:

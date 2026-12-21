@@ -27,6 +27,10 @@ var (
 // DirectX/vcredist ровно как до появления воркера (инвариант 28 — один
 // источник правды на понятие).
 func attemptDiscovery(ctx context.Context, in discoverySpec) (discoveryOutcome, error) {
+	return processRunner{}.discover(ctx, in)
+}
+
+func (r processRunner) discover(ctx context.Context, in discoverySpec) (discoveryOutcome, error) {
 	if !shouldDiscoverComponents(in) {
 		return discoveryOutcome{}, nil
 	}
@@ -51,7 +55,7 @@ func attemptDiscovery(ctx context.Context, in discoverySpec) (discoveryOutcome, 
 		return discoveryOutcome{reason: fmt.Sprintf("запуск установщика для разведки: %v", startErr)}, nil
 	}
 
-	stopGuard := startGuard(ctx, cmd.Process.Pid, installguard.Options{HideProgress: true, VerifyRepack: in.Options.VerifyRepack})
+	stopGuard := r.startGuard(ctx, cmd.Process.Pid, installguard.Options{HideProgress: true, VerifyRepack: in.Options.VerifyRepack})
 	defer stopGuard()
 
 	reason, err := awaitDiscoveryIni(ctx, cmd, group, in.InfPath, in.InstallerPath)
