@@ -6,6 +6,7 @@ import { msg } from '../i18n';
 import { saveSettingsPatch, type Settings } from '../services/settings';
 import { emptyFriendsPage, friends } from '../services/social';
 import { settings, updateSettings } from '../stores/settings';
+import { saveSocialConsent } from '../stores/social';
 import { toasts } from '../stores/toasts';
 import { authState } from '../stores/user';
 import { user } from '../testing/dom';
@@ -233,6 +234,46 @@ describe('SocialConsentScreen: an answer after the screen is gone', () => {
     await vi.waitFor(() => expect(said()).toHaveLength(1));
 
     expect(said()).toEqual([[msg('modals.socialConsentEnableFailed'), 'danger']]);
+  });
+});
+
+describe('the sync consent saved (saveSocialConsent)', () => {
+  const save = vi.mocked(saveSettingsPatch);
+
+  it('sends only the consent once and writes only its key, after Go has saved it', async () => {
+    const answer = held<Settings>();
+    save.mockReturnValueOnce(answer.promise);
+
+    const saving = saveSocialConsent();
+    await tick();
+    expect(get(settings)).toEqual({ accountSync: false, language: 'ru' });
+    settings.update((current) => (current ? { ...current, language: 'en' } : current));
+    answer.resolve({ accountSync: true, language: 'ru' } as Settings);
+    await saving;
+
+    expect(save.mock.calls).toEqual([[{ accountSync: true }]]);
+    expect(get(settings)).toEqual({ accountSync: true, language: 'en' });
+  });
+
+  it('refused: rejects with Go\'s error and leaves the store as it was', async () => {
+    const before = { accountSync: false, language: 'ru' };
+    settings.set(before as Settings);
+    const refused = new Error('typhon:settings.save_failed: disk');
+    save.mockRejectedValueOnce(refused);
+
+    await expect(saveSocialConsent()).rejects.toBe(refused);
+
+    expect(get(settings)).toBe(before);
+  });
+
+  it('rejects when Go\'s answer does not hold the consent, the store untouched', async () => {
+    const before = { accountSync: false, language: 'ru' };
+    settings.set(before as Settings);
+    save.mockResolvedValueOnce({ accountSync: false, language: 'ru' } as Settings);
+
+    await expect(saveSocialConsent()).rejects.toThrow('account sync not kept');
+
+    expect(get(settings)).toBe(before);
   });
 });
 
