@@ -170,7 +170,7 @@ describe('an ordinary start', () => {
 
     expect(calls).toEqual(ORDINARY);
     view.unmount();
-    for (const name of [...HELD, 'initMessaging', 'initSelfUpdate', 'initDegradedNotices', 'initSourceProgress', 'initWatchlist', 'initDiscovery']) {
+    for (const name of [...HELD, 'initMessaging', 'initSelfUpdate', 'initDegradedNotices', 'initSourceProgress', 'initWatchlist', 'initDiscovery', 'initLegalAcceptance']) {
       expect(stopped.filter((entry) => entry === name), name).toHaveLength(1);
     }
   });

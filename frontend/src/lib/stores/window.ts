@@ -26,11 +26,12 @@ export const platform: Readable<string> = { subscribe: platformStore.subscribe }
 
 export const windowControls: Readable<WindowControls> = derived(platform, ($platform) => windowControlsFor($platform));
 
-export async function initPlatform(): Promise<void> {
+export async function initPlatform(signal?: AbortSignal): Promise<void> {
   try {
-    platformStore.set((await appInfo()).platform);
+    const info = await appInfo();
+    if (!signal?.aborted) platformStore.set(info.platform);
   } catch (err) {
-    console.error('read platform', err);
+    if (!signal?.aborted) console.error('read platform', err);
   }
 }
 

@@ -9,7 +9,8 @@ globalThis.document = {
   },
 } as unknown as Document;
 
-vi.mock('../services/backend', () => ({ inWails: false }));
+const runtime = vi.hoisted(() => ({ inWails: false }));
+vi.mock('../services/backend', () => runtime);
 vi.mock('./toasts', () => ({ toast: vi.fn() }));
 vi.mock('../services/legal', () => ({ legalVersion: vi.fn() }));
 vi.mock('../services/settings', () => ({
@@ -23,7 +24,7 @@ vi.mock('../services/settings', () => ({
 const { getSettings, saveLegalAcceptance } = await import('../services/settings');
 const { legalVersion } = await import('../services/legal');
 const { settings, initSettings } = await import('./settings');
-const { showLegalAcceptance, respondLegalAcceptance, loadLegalVersion, currentLegalVersion, legalVersionFailed } =
+const { initLegalAcceptance, showLegalAcceptance, respondLegalAcceptance, loadLegalVersion, currentLegalVersion, legalVersionFailed } =
   await import('./legalAcceptance');
 
 function makeSettings(legalAcceptedVersion: string): Settings {
@@ -45,6 +46,23 @@ describe('legalAcceptance', () => {
     settings.set(null);
     currentLegalVersion.set(null);
     legalVersionFailed.set(false);
+  });
+
+  it.each(['ready', 'failure'])('drops a late version result on unmount (%s)', async (outcome) => {
+    runtime.inWails = true;
+    try {
+      if (outcome === 'ready') vi.mocked(legalVersion).mockResolvedValueOnce('old');
+      else vi.mocked(legalVersion).mockRejectedValueOnce(new Error('offline'));
+      const stop = initLegalAcceptance();
+      expect(legalVersion).toHaveBeenCalledOnce();
+      stop();
+      currentLegalVersion.set('current');
+      await Promise.resolve();
+      expect(get(currentLegalVersion)).toBe('current');
+      expect(get(legalVersionFailed)).toBe(false);
+    } finally {
+      runtime.inWails = false;
+    }
   });
 
   it('показывает экран, когда условия ещё не приняты', async () => {

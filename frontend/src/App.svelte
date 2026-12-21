@@ -115,7 +115,7 @@
   onDestroy(afterHandoff(initMissingImages));
   onDestroy(initPendingLaunch());
   onDestroy(initProfileAccentSync());
-  initLegalAcceptance();
+  onDestroy(initLegalAcceptance());
 
   const linksReady = $derived(
     !$showLegalAcceptance &&

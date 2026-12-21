@@ -59,7 +59,7 @@ function dropBootBackground(handedOver: boolean) {
 
 async function start() {
   const handoffRead = overlay ? Promise.resolve(null) : loadHandoff();
-  const platformReady = overlay ? Promise.resolve() : initPlatform();
+  const platformReady = overlay ? Promise.resolve() : initPlatform(signal);
   const handoff = await handoffRead;
   if (signal.aborted) return;
   const boot = bootBackground();

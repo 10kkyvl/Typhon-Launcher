@@ -62,6 +62,15 @@ beforeEach(() => {
 });
 
 describe('window platform', () => {
+  it('ignores app info returned after page teardown', async () => {
+    const { store } = await load();
+    const owner = new AbortController();
+    const ready = store.initPlatform(owner.signal);
+    owner.abort();
+    await ready;
+    expect(get(store.platform)).toBe('unknown');
+  });
+
   it.each(['windows', 'linux', 'darwin', 'browser'])('takes %s from the app info', async (platform) => {
     info = Promise.resolve(appInfoFor(platform));
     const { store } = await load();
