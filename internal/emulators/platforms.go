@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -73,6 +74,16 @@ type Platform struct {
 	// them over and later starts the game from hddRoots.
 	packages []string
 	hddRoots func(program, goos string, env BIOSEnv) []string
+}
+
+// In RPCS3's game-only window Escape leaves fullscreen and Stop has no
+// default shortcut. On macOS leave the close control within reach unless
+// the player explicitly requests fullscreen in the launch arguments.
+func rpcs3Args(goos string) []string {
+	if goos == "darwin" {
+		return []string{"--no-gui", ImageArg}
+	}
+	return []string{"--no-gui", "--fullscreen", ImageArg}
 }
 
 var platforms = []Platform{
@@ -147,7 +158,7 @@ var platforms = []Platform{
 		Emulator:   "RPCS3",
 		Homepage:   "https://rpcs3.net/",
 		Extensions: []string{},
-		Args:       []string{"--no-gui", "--fullscreen", ImageArg},
+		Args:       rpcs3Args(runtime.GOOS),
 
 		CatalogPlatforms: []string{"PlayStation 3"},
 

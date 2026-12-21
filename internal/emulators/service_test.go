@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -56,6 +57,9 @@ func TestTableIsTheSingleSourceOfTruth(t *testing.T) {
 		PS3:  {"--no-gui", "--fullscreen", "image"},
 		Vita: {"--frontend", "sdl", "-F", "image"},
 		PS4:  {"-f", "true", "-g", "image"},
+	}
+	if runtime.GOOS == "darwin" {
+		want[PS3] = []string{"--no-gui", "image"}
 	}
 	for _, p := range Platforms() {
 		page, err := url.Parse(p.Homepage)

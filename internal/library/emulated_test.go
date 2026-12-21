@@ -645,6 +645,31 @@ func TestPlayPutsThePlayersArgumentsBeforeTheCommand(t *testing.T) {
 	}
 }
 
+func TestPlayKeepsExplicitRPCS3FullscreenOnMac(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the macOS windowed default")
+	}
+	s := newLibrary(t)
+	rec := recordLaunches(t, s)
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "PARAM.SFO"), string(sfotest.Bytes(map[string]string{"TITLE_ID": "NP0APOLLO", "CATEGORY": "HG"})))
+	eboot := writeFile(t, filepath.Join(dir, "USRDIR", "EBOOT.BIN"), "x")
+	game, err := s.AddEmulatedGame(t.Context(), eboot, emulators.PS3, "Apollo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetLaunchArgs(game.ID, []string{"--fullscreen"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PlayGame(game.ID); err != nil {
+		t.Fatal(err)
+	}
+	defer rec.finish(s)
+	if !slices.Equal(rec.req.args, []string{"--fullscreen", "--no-gui", eboot}) {
+		t.Fatalf("explicit fullscreen: %q", rec.req.args)
+	}
+}
+
 func TestPlayIgnoresAStoredAdminFlag(t *testing.T) {
 	s := newLibrary(t)
 	rec := recordLaunches(t, s)
@@ -1172,7 +1197,11 @@ func TestPlayAPS3Package(t *testing.T) {
 		t.Fatalf("after the installation: %v", err)
 	}
 	rec.finish(s)
-	if want := []string{"--no-gui", "--fullscreen", eboot}; rec.req.executable != program || !slices.Equal(rec.req.args, want) {
+	want := []string{"--no-gui", "--fullscreen", eboot}
+	if runtime.GOOS == "darwin" {
+		want = []string{"--no-gui", eboot}
+	}
+	if rec.req.executable != program || !slices.Equal(rec.req.args, want) {
 		t.Fatalf("launch %+v, want %v", rec.req, want)
 	}
 }
