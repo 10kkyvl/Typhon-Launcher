@@ -39,6 +39,26 @@ describe('catalog query filtering defaults', () => {
 });
 
 describe('catalog stale pages', () => {
+  it('normalizes a null page and optional fields while preserving provider identity', async () => {
+    const game = {
+      id: 'game', title: 'Game', sortTitle: 'game', createdAt: 'today',
+      externalIds: { igdb: '42', steam: '73' }, aliasIds: null, genres: null, rating: 0,
+      providerLinks: { igdb: ['42'], missing: null },
+    };
+    browseGames.mockResolvedValueOnce({ ...emptyPage, items: [game], providers: [{ provider: 'igdb', links: null }], facets: null });
+    const page = await queryCatalogGames({});
+    expect(page.items[0].externalIds).toEqual(game.externalIds);
+    expect(page.items[0].providerLinks).toEqual({ igdb: ['42'] });
+    expect(page.items[0].aliasIds).toBeUndefined();
+    expect(page.items[0].genres).toBeUndefined();
+    expect(page.items[0].rating).toBe(0);
+    expect(page.providers?.[0].links).toBeUndefined();
+    expect(page.facets).toEqual([]);
+    expect(game.providerLinks.missing).toBeNull();
+    browseGames.mockResolvedValueOnce({ ...emptyPage, items: null, compat: null });
+    expect(await queryCatalogGames({})).toMatchObject({ items: [], compat: {} });
+  });
+
   it('passes stale and key through from the binding', async () => {
     browseGames.mockResolvedValueOnce({ ...emptyPage, stale: true, key: 'cache-key' });
 

@@ -3,7 +3,7 @@ import { CancelError } from '@wailsio/runtime';
 import { locale } from '../i18n/locale';
 import { errorCode } from '../i18n/errors';
 import { Service as SourcesService } from '../../../bindings/typhon/internal/sources';
-import { Service as CatalogService } from '../../../bindings/typhon/internal/catalog';
+import { Service as CatalogService, type Game as WireGame, type GamePage as WirePage } from '../../../bindings/typhon/internal/catalog';
 import { inWails } from './backend';
 
 export type SourceType = 'url' | 'file';
@@ -439,10 +439,50 @@ export async function searchGames(query: string, limit = 20): Promise<CatalogGam
   return (await queryCatalogGames({ search: query, kind: 'all', page: 1, pageSize: limit })).items;
 }
 
+function presentValues<T>(entries: Record<string, T | null | undefined>): Record<string, T> {
+  return Object.fromEntries(Object.entries(entries).filter((pair): pair is [string, T] => pair[1] != null));
+}
+
+function toCatalogGame(game: WireGame): CatalogGame {
+  return {
+    ...game,
+    externalIds: game.externalIds && { ...game.externalIds },
+    providerLinks: game.providerLinks ? presentValues(game.providerLinks) : undefined,
+    aliasIds: game.aliasIds ?? undefined,
+    aliases: game.aliases ?? undefined,
+    releaseYear: game.releaseYear ?? undefined,
+    releaseDate: game.releaseDate ?? undefined,
+    rating: game.rating ?? undefined,
+    ratingCount: game.ratingCount ?? undefined,
+    genres: game.genres ?? undefined,
+    themes: game.themes ?? undefined,
+    platforms: game.platforms ?? undefined,
+    metadataUpdatedAt: game.metadataUpdatedAt ?? undefined,
+  };
+}
+
+/** A background refresh sends the same page as BrowseGames, including nil slices. */
+export function toCatalogPage(page: WirePage): CatalogPage {
+  return {
+    ...page,
+    items: (page.items ?? []).map(toCatalogGame),
+    facets: page.facets ?? [],
+    platforms: page.platforms ?? [],
+    compat: presentValues(page.compat ?? {}),
+    stale: page.stale === true,
+    key: page.key ?? '',
+    providers: page.providers?.map((provider) => ({
+      ...provider,
+      updatedAt: provider.updatedAt ?? undefined,
+      links: provider.links ? { ...provider.links, updatedAt: provider.links.updatedAt ?? undefined } : undefined,
+    })),
+  };
+}
+
 export async function getCatalogGame(id: string): Promise<CatalogGame | null> {
   if (!inWails) return null;
   try {
-    return (await CatalogService.GetGame(id)) as unknown as CatalogGame;
+    return toCatalogGame(await CatalogService.GetGame(id));
   } catch (err) {
     if (errorCode(err) === 'catalog.game_not_found') return null;
     throw err;
@@ -469,9 +509,8 @@ export async function queryCatalogGames(query: CatalogQuery, signal?: AbortSigna
     pageSize,
     ...(query.allowStale === true ? { allowStale: true } : {}),
   };
-  const call = CatalogService.BrowseGames(payload as never);
-  const result = (await (signal ? call.cancelOn(signal) : call)) as unknown as CatalogPage;
-  return { ...result, items: result.items ?? [], compat: result.compat ?? {}, stale: result.stale === true, key: result.key ?? '' };
+  const call = CatalogService.BrowseGames(payload);
+  return toCatalogPage(await (signal ? call.cancelOn(signal) : call));
 }
 
 export function isCancelledRequest(err: unknown): boolean {
@@ -485,10 +524,10 @@ export async function getGenreFacets(): Promise<GenreFacet[]> {
 
 export async function openByIGDB(igdbId: number, title: string): Promise<CatalogGame> {
   if (!inWails) throw unavailable();
-  return (await CatalogService.OpenByIGDB(String(igdbId), title)) as unknown as CatalogGame;
+  return toCatalogGame(await CatalogService.OpenByIGDB(String(igdbId), title));
 }
 
 export async function getCatalogGames(ids: string[]): Promise<CatalogGame[]> {
   if (!inWails || ids.length === 0) return [];
-  return ((await CatalogService.GetGames(ids)) ?? []) as unknown as CatalogGame[];
+  return ((await CatalogService.GetGames(ids)) ?? []).map(toCatalogGame);
 }
