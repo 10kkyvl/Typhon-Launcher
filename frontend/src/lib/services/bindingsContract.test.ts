@@ -259,6 +259,11 @@ describe('runtime events', () => {
     expect(events.filter(({ via }) => via === 'loop').map(({ name }) => name)).toEqual(['source:degraded', 'verify:started', 'verify:updated']);
   });
 
+  it('uses generated names for application event subscriptions', () => {
+    expect(subscriptions.filter((event) => !event.generated)).toEqual([]);
+    expect(new Set(subscriptions.map((event) => event.name)).size).toBeGreaterThan(85);
+  });
+
   it('are registered in main.go', () => {
     expect(registered.size).toBeGreaterThan(80);
     const loose = subscriptions.filter(({ name }) => !registered.has(name));

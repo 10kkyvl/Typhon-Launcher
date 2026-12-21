@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { Events } from '@wailsio/runtime';
 import { Service as AchievementsService } from '../../../bindings/typhon/internal/achievements';
 import type { RecentUnlock } from '../../../bindings/typhon/internal/achievements';
@@ -35,7 +36,6 @@ export interface AchievementsUnlocked {
   names: string[];
 }
 
-export const EVENT_UNLOCKED = 'achievements:unlocked';
 export const CODE_NO_STEAM_ID = 'achievements.no_steam_id';
 
 const unavailable = () => new Error('unavailable in browser');
@@ -62,7 +62,7 @@ export async function recentUnlocks(limit: number): Promise<RecentUnlock[]> {
 
 export function onAchievementsUnlocked(handler: (event: AchievementsUnlocked) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(EVENT_UNLOCKED, (event) => {
+  return Events.On(AppEvents.AchievementsUnlocked, (event) => {
     const data = event.data as Partial<AchievementsUnlocked> | null;
     handler({ gameId: data?.gameId ?? '', keys: data?.keys ?? [], names: data?.names ?? [] });
   });

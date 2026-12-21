@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as AppEvents from '../../bindings/events';
   import { ArrowLeft, ArrowRight, RotateCw, X } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import IconButton from '../lib/components/IconButton.svelte';
@@ -66,7 +67,7 @@
     input?.focus();
     const observer = new ResizeObserver(() => void place());
     if (viewport) observer.observe(viewport);
-    const offClosed = onOverlayEvent('overlay:browser-closed', () => {
+    const offClosed = onOverlayEvent(AppEvents.OverlayBrowserClosed, () => {
       loaded = false;
     });
     return () => {

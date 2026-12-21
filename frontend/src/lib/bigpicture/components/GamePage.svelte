@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as AppEvents from '../../../../bindings/events';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronLeft, ChevronRight, Download, Heart, Play, RotateCw, Square, X } from '@lucide/svelte';
@@ -185,7 +186,7 @@
 
   onMount(() => {
     if (!Events?.On) return;
-    eventOff = Events.On('metadata:updated', (event) => {
+    eventOff = Events.On(AppEvents.MetadataUpdated, (event) => {
       const update = event.data as MetadataView;
       if (update?.game?.id === canonicalId) metadata = update;
     });

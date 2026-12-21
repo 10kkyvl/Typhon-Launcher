@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { msg } from '../i18n';
@@ -23,7 +24,7 @@ export async function refreshMissingImages(): Promise<void> {
 export function initMissingImages() {
   void refreshMissingImages();
   if (!inWails) return () => {};
-  return Events.On('library:updated', () => {
+  return Events.On(AppEvents.LibraryUpdated, () => {
     void refreshMissingImages();
   });
 }

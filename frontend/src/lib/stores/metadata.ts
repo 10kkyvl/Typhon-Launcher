@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { get, writable, type Readable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
@@ -51,7 +52,7 @@ export async function initMetadata() {
     return;
   }
 
-  on('metadata:updated', (event) => {
+  on(AppEvents.MetadataUpdated, (event) => {
     const view = event.data as MetadataView;
     const id = view.game?.id;
     if (!id) return;

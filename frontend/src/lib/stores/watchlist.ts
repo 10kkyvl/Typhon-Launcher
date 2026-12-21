@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
@@ -50,16 +51,16 @@ export async function initWatchlist() {
     return;
   }
 
-  on('watchlist:alert', (event) => {
+  on(AppEvents.WatchlistAlert, (event) => {
     const fresh = event.data as Alert[];
     watchAlerts.update((list) => mergeAlerts(list, fresh));
     for (const alert of fresh) toast(msg('games.watchAlertToast', { title: alert.title }));
   });
-  on('watchlist:updated', (event) => {
+  on(AppEvents.WatchlistUpdated, (event) => {
     watchlist.set(event.data as Entry[]);
     watchlistStatus.set({ degraded: false, message: '' });
   });
-  on('watchlist:degraded', (event) => {
+  on(AppEvents.WatchlistDegraded, (event) => {
     const status = event.data as Status;
     watchlistStatus.set(status);
     if (status.degraded) toast(msg('games.watchDegraded', { message: status.message }), 'danger');

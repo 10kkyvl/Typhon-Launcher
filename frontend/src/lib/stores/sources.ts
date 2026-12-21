@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
@@ -178,7 +179,7 @@ export async function initSources(): Promise<void> {
       handler(event);
     });
 
-  on('source:updated', (event) => {
+  on(AppEvents.SourceUpdated, (event) => {
     const item = event.data as Source;
     noteStatus(item);
     if (!item.name) {
@@ -187,7 +188,7 @@ export async function initSources(): Promise<void> {
     }
     upsert(item);
   });
-  on('source:error', (event) => {
+  on(AppEvents.SourceError, (event) => {
     const { sourceId, name, message, scheduled } = event.data as SourceErrorEvent;
     if (scheduled) return;
     if (swallowed(sourceId)) return;
@@ -199,11 +200,11 @@ export async function initSources(): Promise<void> {
       toast(text, 'danger');
     }
   });
-  on('source:degraded', (event) => {
+  on(AppEvents.SourceDegraded, (event) => {
     const status = event.data as { degraded: boolean; message: string; code?: string; sourceId?: string } | null;
     if (status?.degraded) announce(status.sourceId, status.code ?? errorCode(status.message), true);
   });
-  on('release:added', (event) => {
+  on(AppEvents.ReleaseAdded, (event) => {
     const { count } = event.data as ReleaseBatchEvent;
     if (count > 0) toast(msg('state.sourcesNewEntries', { count }));
   });

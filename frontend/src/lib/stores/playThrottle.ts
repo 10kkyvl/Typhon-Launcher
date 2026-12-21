@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
@@ -10,7 +11,7 @@ export const playThrottle = writable<PlayThrottle>(idlePlayThrottle);
 export async function initPlayThrottle() {
   if (!inWails) return;
   let eventSeen = false;
-  Events.On('downloads:play-throttle', (event) => {
+  Events.On(AppEvents.DownloadsPlayThrottle, (event) => {
     eventSeen = true;
     playThrottle.set(event.data as PlayThrottle);
   });

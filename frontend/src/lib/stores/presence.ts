@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
@@ -29,7 +30,7 @@ export async function initPresence(): Promise<void> {
       if (!changed || state !== 'authenticated') return;
       kick().catch((err) => console.warn('presence kick failed', err));
     });
-    Events.On('presence:status', (event) => {
+    Events.On(AppEvents.PresenceStatus, (event) => {
       const data = (event.data ?? {}) as { status?: string; chosen?: string; auto?: boolean };
       presenceStatus.set(toPresenceStatus(data.chosen ?? get(presenceStatus)));
       shownPresence.set(toPresenceStatus(data.status ?? get(presenceStatus)));

@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { CancelError, Events } from '@wailsio/runtime';
 import { get, writable } from 'svelte/store';
 import { TakePending, TakePendingLink } from '../../../bindings/typhon/navigationservice';
@@ -147,7 +148,7 @@ export function setLinksReady(next: boolean) {
 
 export function initLaunchNavigation(): () => void {
   if (!inWails) return () => {};
-  const off = Events.On('app:navigate', () => void takePending());
+  const off = Events.On(AppEvents.AppNavigate, () => void takePending());
   return () => {
     off();
     ready = false;

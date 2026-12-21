@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { Events } from '@wailsio/runtime';
 import { Service as SaveBackupService } from '../../../bindings/typhon/internal/savebackup';
 import { inWails } from './backend';
@@ -60,5 +61,5 @@ export async function deleteBackup(gameId: string, snapshotId: string): Promise<
 
 export function onBackupEvent(handler: (event: BackupEvent) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On('saves:backups', (event) => handler(event.data as BackupEvent));
+  return Events.On(AppEvents.SavesBackups, (event) => handler(event.data as BackupEvent));
 }

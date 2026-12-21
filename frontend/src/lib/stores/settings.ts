@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { applyPersonalAccent } from '../theme/apply';
 import { get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
@@ -108,7 +109,7 @@ export async function initSettings(options: { windowFloor?: boolean } = {}) {
   const { on, load } = listenFirst();
   holdsFloor = options.windowFloor === true;
   if (inWails) {
-    on('settings:updated', (event) => {
+    on(AppEvents.SettingsUpdated, (event) => {
       applyExternalSettings(event.data as Settings);
     });
     if (holdsFloor) watchFullSize();

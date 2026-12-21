@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
@@ -28,11 +29,11 @@ function noticeText(status: DegradedStatus): string {
 // событием: бэкенд откатывает память и остаётся жить, а пользователь узнаёт
 // об этом только отсюда.
 const EVENTS = [
-  'download:degraded',
-  'update:degraded',
-  'source:degraded',
-  'playlog:degraded',
-  'move:degraded',
+  AppEvents.DownloadDegraded,
+  AppEvents.UpdateDegraded,
+  AppEvents.SourceDegraded,
+  AppEvents.PlaylogDegraded,
+  AppEvents.MoveDegraded,
 ] as const;
 
 export type DegradedEvent = (typeof EVENTS)[number];

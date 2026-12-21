@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
@@ -93,16 +94,16 @@ export async function initHistory(): Promise<void> {
       handler(event);
     });
 
-  on('history:recorded', (event) => {
+  on(AppEvents.HistoryRecorded, (event) => {
     const record = event.data as Record;
     history.update((list) => sortDesc([record, ...list.filter((r) => r.id !== record.id)]));
     historyStatus.set({ degraded: false, message: '' });
   });
-  on('history:updated', (event) => {
+  on(AppEvents.HistoryUpdated, (event) => {
     received(event.data as Record[]);
     historyStatus.set({ degraded: false, message: '' });
   });
-  on('history:degraded', (event) => {
+  on(AppEvents.HistoryDegraded, (event) => {
     historyStatus.set(event.data as Status);
   });
   await readList(() => first.load(listHistory));

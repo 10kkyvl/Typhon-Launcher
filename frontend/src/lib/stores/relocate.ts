@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { moveTitle } from '../relocate/moveText';
@@ -62,9 +63,9 @@ export async function initMoves() {
     return;
   }
 
-  on('move:started', (event) => upsertMove(event.data as MoveJob));
-  on('move:progress', (event) => upsertMove(event.data as MoveJob));
-  on('move:completed', (event) => {
+  on(AppEvents.MoveStarted, (event) => upsertMove(event.data as MoveJob));
+  on(AppEvents.MoveProgress, (event) => upsertMove(event.data as MoveJob));
+  on(AppEvents.MoveCompleted, (event) => {
     const job = event.data as MoveJob;
     upsertMove(job);
     const title = moveTitle(job);
@@ -75,7 +76,7 @@ export async function initMoves() {
       'success',
     );
   });
-  on('move:failed', (event) => {
+  on(AppEvents.MoveFailed, (event) => {
     const job = event.data as MoveJob;
     upsertMove(job);
     const title = moveTitle(job);
@@ -84,6 +85,6 @@ export async function initMoves() {
       : msg('state.relocateFailedLibrary');
     toast(moveErrorText(job.error, fallback), 'danger');
   });
-  on('move:cancelled', (event) => upsertMove(event.data as MoveJob));
+  on(AppEvents.MoveCancelled, (event) => upsertMove(event.data as MoveJob));
   moves.set(await load(listMoves));
 }

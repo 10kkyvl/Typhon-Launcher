@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
@@ -28,7 +29,7 @@ function applyChange(next: NetworkState) {
 export async function initNetwork() {
   let changed = false;
   if (inWails) {
-    Events.On('download:network', (event) => {
+    Events.On(AppEvents.DownloadNetwork, (event) => {
       changed = true;
       applyChange(event.data as NetworkState);
     });

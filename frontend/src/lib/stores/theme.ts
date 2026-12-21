@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { updateSettings } from './settings';
 import { get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
@@ -215,7 +216,7 @@ export async function initTheme() {
 }
 
 function subscribeThemeEvents() {
-  Events.On('theme:updated', (event) => {
+  Events.On(AppEvents.ThemeUpdated, (event) => {
     const theme = toTheme(event.data as BindingTheme);
     themeList.update((list) => {
       const index = list.findIndex((t) => t.id === theme.id);
@@ -237,17 +238,17 @@ function subscribeThemeEvents() {
     }
   });
 
-  Events.On('theme:source-failed', (event) => {
+  Events.On(AppEvents.ThemeSourceFailed, (event) => {
     const info = event.data as { id: string; name: string; code: string; message: string };
     toast(msg('settings.appearanceSourceFailedToast', { name: info.name, reason: themeCodeText(info.code, info.message) }), 'danger');
   });
 
-  Events.On('theme:list', (event) => {
+  Events.On(AppEvents.ThemeList, (event) => {
     const list = (event.data as BindingTheme[] | null) ?? [];
     themeList.set(list.map(toTheme));
   });
 
-  Events.On('theme:reverted', (event) => {
+  Events.On(AppEvents.ThemeReverted, (event) => {
     cancelConfirm();
     setActive(toTheme(event.data as BindingTheme));
   });

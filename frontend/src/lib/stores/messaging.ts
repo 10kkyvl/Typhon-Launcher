@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
@@ -814,10 +815,10 @@ export async function retryMessaging(): Promise<void> {
 
 function listenChatEvents(): void {
   if (!inWails) return;
-  Events.On('chat:event', (event) => {
+  Events.On(AppEvents.ChatEvent, (event) => {
     void handleEvent(event.data as ChatEvent);
   });
-  Events.On('chat:open', (event) => {
+  Events.On(AppEvents.ChatOpen, (event) => {
     const data = event.data as { ownerId?: string; peerId?: string } | null;
     if (!data || data.ownerId !== get(currentUser)?.id || !data.peerId) return;
     openChatById(data.peerId);

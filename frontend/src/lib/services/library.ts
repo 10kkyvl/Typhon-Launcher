@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable, type Readable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { locale } from '../i18n/locale';
@@ -162,13 +163,13 @@ const unavailable = () => new Error('unavailable in browser');
 /** The whole list after every change; a payload that is not a list counts as an empty library. */
 export function onLibraryUpdated(handler: (games: LibraryGame[]) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On('library:updated', (event) => handler(Array.isArray(event.data) ? (event.data as LibraryGame[]) : []));
+  return Events.On(AppEvents.LibraryUpdated, (event) => handler(Array.isArray(event.data) ? (event.data as LibraryGame[]) : []));
 }
 
 /** The whole list of collections after every change; a payload that is not a list counts as none. */
 export function onCollectionsChanged(handler: (collections: LibraryCollection[]) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On('library:collections', (event) =>
+  return Events.On(AppEvents.LibraryCollections, (event) =>
     handler(Array.isArray(event.data) ? (event.data as LibraryCollection[]) : []),
   );
 }

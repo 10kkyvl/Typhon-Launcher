@@ -3,6 +3,7 @@ import ts from 'typescript';
 interface Subscription {
   file: string;
   name: string;
+  generated: boolean;
   via: 'call' | 'table' | 'loop';
 }
 
@@ -17,9 +18,9 @@ export function eventSubscriptions(file: string, text: string, generated: Readon
 
   function collect(node: ts.Expression, via: Subscription['via']) {
     if (ts.isStringLiteralLike(node) && node.text.includes(':')) {
-      found.push({ file, name: node.text, via });
+      found.push({ file, name: node.text, via, generated: false });
     } else if (ts.isPropertyAccessExpression(node) && namespaces.has(node.expression.getText(tree))) {
-      found.push({ file, name: generated.get(node.name.text) ?? node.getText(tree), via });
+      found.push({ file, name: generated.get(node.name.text) ?? node.getText(tree), via, generated: true });
     } else if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) {
       collect(node.expression, via);
     } else if (ts.isArrayLiteralExpression(node)) {

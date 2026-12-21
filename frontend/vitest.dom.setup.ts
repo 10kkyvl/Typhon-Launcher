@@ -1,3 +1,4 @@
+import './vitest.events';
 import '@testing-library/svelte/vitest';
 import { afterEach, vi } from 'vitest';
 import { locale } from './src/lib/i18n';

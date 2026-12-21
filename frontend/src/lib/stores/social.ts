@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { AccountError } from '../services/account';
@@ -249,13 +250,13 @@ export async function initSocial(): Promise<void> {
   started = true;
   if (!inWails) return;
 
-  Events.On('social:friends', (event) => {
+  Events.On(AppEvents.SocialFriends, (event) => {
     // Go's poll can answer after a sign-out, and its page is the account that left.
     if (get(authState) !== 'authenticated') return;
     heard += 1;
     received(toFriendsPage(event.data));
   });
-  Events.On('social:requests', (event) => {
+  Events.On(AppEvents.SocialRequests, (event) => {
     // As with the page: a count Go sends after a sign-out is the account that left.
     if (get(authState) !== 'authenticated') return;
     const signal = event.data as RequestsSignal | null;

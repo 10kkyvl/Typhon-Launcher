@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { Events } from '@wailsio/runtime';
 import { Service as GameModeService } from '../../../bindings/typhon/internal/gamemode';
 import { inWails } from '../services/backend';
@@ -36,6 +37,6 @@ export async function reportGameModeStatus(
 
 export function initGameModeNotices() {
   if (!inWails) return;
-  Events.On('gamemode:error', (event) => reportGameModeError(event.data as GameModeErrorInfo));
+  Events.On(AppEvents.GamemodeError, (event) => reportGameModeError(event.data as GameModeErrorInfo));
   void reportGameModeStatus(() => GameModeService.Status());
 }

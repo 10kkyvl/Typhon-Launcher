@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { onMount, tick, untrack } from 'svelte';
 import { Events } from '@wailsio/runtime';
 import { metaStatus, preferView } from '../../lib/game/view';
@@ -202,7 +203,7 @@ export function createGamePageData(page: GamePageInputs) {
   });
 
   onMount(() => {
-    return Events.On('metadata:updated', (event) => {
+    return Events.On(AppEvents.MetadataUpdated, (event) => {
       const view = event.data as MetadataView;
       if (view.game?.id && view.game.id === page.canonicalId) {
         metaEventVersion++;

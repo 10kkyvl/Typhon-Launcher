@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { derived, get, readable, writable, type Readable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
@@ -36,9 +37,7 @@ export const downloadsLoadError = writable<unknown>(null);
 // running download changes every 250ms tick, without Files or anything else
 // that only changes on add, on a file-list change, or on completion — those
 // still arrive as a full Download through download:added/download:updated/
-// download:completed. Declared here rather than in bindings/ because the
-// generated bindings only know about wails-bound methods, not plain event
-// payload shapes.
+// download:completed.
 export interface DownloadProgress {
   id: string;
   status: DownloadStatus;
@@ -55,13 +54,13 @@ export interface DownloadProgress {
 
 /** The events Go's download Manager sends (the event* constants of internal/download/manager.go). */
 export const downloadEvents = {
-  added: 'download:added',
-  updated: 'download:updated',
-  progress: 'download:progress',
-  completed: 'download:completed',
-  failed: 'download:failed',
-  removed: 'download:removed',
-  reordered: 'download:reordered',
+  added: AppEvents.DownloadAdded,
+  updated: AppEvents.DownloadUpdated,
+  progress: AppEvents.DownloadProgress,
+  completed: AppEvents.DownloadCompleted,
+  failed: AppEvents.DownloadFailed,
+  removed: AppEvents.DownloadRemoved,
+  reordered: AppEvents.DownloadReordered,
 } as const;
 
 /** The payload of download:removed: internal/download.RemovedEvent. */

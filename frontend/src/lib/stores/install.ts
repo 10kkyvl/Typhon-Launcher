@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { derived, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
@@ -77,26 +78,26 @@ export async function initInstalls() {
     return;
   }
 
-  on('install:started', (event) => {
+  on(AppEvents.InstallStarted, (event) => {
     upsertInstallation(event.data as Installation);
   });
-  on('install:updated', (event) => {
+  on(AppEvents.InstallUpdated, (event) => {
     upsertInstallation(event.data as Installation);
   });
-  on('install:completed', (event) => {
+  on(AppEvents.InstallCompleted, (event) => {
     const item = event.data as Installation;
     upsertInstallation(item);
     toast(msg('state.installCompletedToast', { name: item.name }), 'success');
   });
-  on('install:failed', (event) => {
+  on(AppEvents.InstallFailed, (event) => {
     const item = event.data as Installation;
     upsertInstallation(item);
     toast(msg('state.installFailedToast', { name: item.name, error: installErrorText(item.error) }), 'danger');
   });
-  on('install:cancelled', (event) => {
+  on(AppEvents.InstallCancelled, (event) => {
     upsertInstallation(event.data as Installation);
   });
-  on('install:removed', (event) => {
+  on(AppEvents.InstallRemoved, (event) => {
     const { id } = event.data as { id: string };
     installations.update((list) => list.filter((i) => i.id !== id));
   });

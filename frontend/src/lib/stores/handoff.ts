@@ -1,7 +1,8 @@
+import * as AppEvents from '../../../bindings/events';
 import { writable, type Readable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
-import { EVENT_HANDOFF_DONE, EVENT_HANDOFF_WAITING, getHandoffInfo, handoffRendered, type HandoffInfo } from '../services/selfupdate';
+import { getHandoffInfo, handoffRendered, type HandoffInfo } from '../services/selfupdate';
 import { announceUpdated } from './selfupdate';
 import { releaseShow, takeOverShow } from './updateShow';
 
@@ -54,13 +55,13 @@ export async function loadHandoff(): Promise<HandoffInfo | null> {
   held = [];
   // Listen before asking: Go may finish, or say it waits, between the answer and a subscription made
   // after it.
-  offDone = Events.On(EVENT_HANDOFF_DONE, () => {
+  offDone = Events.On(AppEvents.LauncherHandoffDone, () => {
     oldGone = true;
     waiting.set(false);
     startHeld();
     settle();
   });
-  offWaiting = Events.On(EVENT_HANDOFF_WAITING, () => {
+  offWaiting = Events.On(AppEvents.LauncherHandoffWaiting, () => {
     if (oldGone) return;
     heardWaiting = true;
     if (successor) waiting.set(true);

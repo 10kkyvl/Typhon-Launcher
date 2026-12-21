@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { get } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { hintKey, shouldSuggestMastered, shouldSuggestPlaying } from '../game/hints';
@@ -73,7 +74,7 @@ async function suggestMastered(gameId: string) {
 
 export function initCompletionHints(): () => void {
   if (!inWails) return () => {};
-  const offStarted = Events.On('game:started', (event) => {
+  const offStarted = Events.On(AppEvents.GameStarted, (event) => {
     const { gameId } = event.data as SessionEvent;
     suggestPlaying(gameId);
   });

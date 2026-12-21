@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
@@ -70,10 +71,10 @@ export function applyProgress(event: ProgressEvent, now: number = Date.now()) {
 
 export function initSourceProgress() {
   if (!inWails) return;
-  Events.On('sources:progress', (event) => applyProgress(event.data as ProgressEvent));
-  Events.On('source:updated', (event) => {
+  Events.On(AppEvents.SourcesProgress, (event) => applyProgress(event.data as ProgressEvent));
+  Events.On(AppEvents.SourceUpdated, (event) => {
     const item = event.data as SourceEvent;
     if (!item.name || item.status !== 'updating') clearSourceProgress(item.id);
   });
-  Events.On('source:error', (event) => clearSourceProgress((event.data as SourceErrorEvent).sourceId));
+  Events.On(AppEvents.SourceError, (event) => clearSourceProgress((event.data as SourceErrorEvent).sourceId));
 }

@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
@@ -123,9 +124,9 @@ export async function initUpdates() {
     return;
   }
 
-  on('update:updated', (event) => upsert(event.data as Update));
-  on('update:started', (event) => upsert(event.data as Update));
-  on('update:available', (event) => {
+  on(AppEvents.UpdateUpdated, (event) => upsert(event.data as Update));
+  on(AppEvents.UpdateStarted, (event) => upsert(event.data as Update));
+  on(AppEvents.UpdateAvailable, (event) => {
     const item = event.data as Update;
     upsert(item);
     toast(
@@ -135,33 +136,33 @@ export async function initUpdates() {
       ),
     );
   });
-  on('update:completed', (event) => {
+  on(AppEvents.UpdateCompleted, (event) => {
     const item = event.data as Update;
     upsert(item);
     toast(msg('state.updatesUpdatedToast', { title: item.title }), 'success');
   });
-  on('update:failed', (event) => {
+  on(AppEvents.UpdateFailed, (event) => {
     const item = event.data as Update;
     upsert(item);
     toast(msg('state.updatesFailedToast', { title: item.title, error: updateErrorText(item.error) }), 'danger');
   });
-  on('update:rollback', (event) => {
+  on(AppEvents.UpdateRollback, (event) => {
     const item = event.data as Update;
     upsert(item);
     toast(msg('state.updatesRollbackToast', { title: item.title }));
   });
 
-  for (const name of ['verify:started', 'verify:updated', 'repair:started', 'repair:updated']) {
+  for (const name of [AppEvents.VerifyStarted, AppEvents.VerifyUpdated, AppEvents.RepairStarted, AppEvents.RepairUpdated]) {
     on(name, (event) => upsertVerify(event.data as VerifyState));
   }
-  on('verify:completed', (event) => {
+  on(AppEvents.VerifyCompleted, (event) => {
     const state = event.data as VerifyState;
     upsertVerify(state);
     if (state.stopped) toast(msg('state.updatesVerifyStopped'));
   });
   // A stopped repair carries the verdict from before it, that verdict's error included: stopped is
   // read first.
-  on('repair:completed', (event) => {
+  on(AppEvents.RepairCompleted, (event) => {
     const state = event.data as VerifyState;
     upsertVerify(state);
     if (state.stopped) toast(msg('state.updatesRepairStopped'));

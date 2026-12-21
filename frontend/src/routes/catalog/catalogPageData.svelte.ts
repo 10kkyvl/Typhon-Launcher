@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { onDestroy, onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
 import { SvelteMap } from 'svelte/reactivity';
@@ -5,13 +6,12 @@ import { Events } from '@wailsio/runtime';
 import { catalogWithoutDiscovery } from '../../lib/catalog/display';
 import { nextGenre } from '../../lib/catalog/filters';
 import { latestRunner, serialQueue } from '../../lib/catalog/serial';
-import type { FreshPageEvent } from '../../lib/catalog/stale';
 import { maxAutoPages, observerAvailable, shouldLoadMore, watchSentinel } from '../../lib/catalog/infinite';
 import type { Recommendation } from '../../lib/recommendations/display';
 import { discoveryCache } from '../../lib/recommendations/cache';
 import { defaultPreferences, emptyProfile, getDiscovery, getRecommendationPreferences, getRecommendationProfile, saveRecommendationPreferences, setNotInterested, type CatalogSort } from '../../lib/services/recommendations';
 import { setFavorite } from '../../lib/services/library';
-import { compatOnlyWorking, type CatalogGame } from '../../lib/services/sources';
+import { compatOnlyWorking, toCatalogPage, type CatalogGame } from '../../lib/services/sources';
 import { inWails } from '../../lib/services/backend';
 import { getAppInfo } from '../../lib/services/system';
 import type { MetadataView } from '../../lib/services/metadata';
@@ -427,15 +427,17 @@ export function createCatalogPageData() {
 
   onMount(() => {
     if (!inWails) return;
-    return Events.On('metadata:updated', (event) => {
+    return Events.On(AppEvents.MetadataUpdated, (event) => {
       pages.refreshForMetadata(event.data as MetadataView | undefined);
     });
   });
 
   onMount(() => {
     if (!inWails) return;
-    return Events.On('catalog:page', (event) => {
-      pages.onFreshPage(event.data as FreshPageEvent | undefined);
+    return Events.On(AppEvents.CatalogPage, (event) => {
+      const data = event.data;
+      if (!data || (!data.page && !data.failed)) return;
+      pages.onFreshPage({ ...data, page: data.page ? toCatalogPage(data.page) : undefined });
     });
   });
 

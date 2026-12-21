@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
@@ -17,16 +18,16 @@ export async function initDiscovery() {
   if (!inWails) return;
   const { on, load } = listenFirst();
 
-  on('discovery:started', (event) => {
+  on(AppEvents.DiscoveryStarted, (event) => {
     const data = event.data as DiscoveryProgress | undefined;
     scanning.set(true);
     scanProgress.set({ processed: 0, total: data?.total ?? 0 });
   });
-  on('discovery:progress', (event) => {
+  on(AppEvents.DiscoveryProgress, (event) => {
     const data = event.data as DiscoveryProgress | undefined;
     if (data) scanProgress.set(data);
   });
-  on('discovery:completed', (event) => {
+  on(AppEvents.DiscoveryCompleted, (event) => {
     scanning.set(false);
     lastScan.set((event.data as DiscoveryResult) ?? null);
   });

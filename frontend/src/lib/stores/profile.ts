@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
@@ -62,7 +63,7 @@ export function initProfile() {
   if (started) return;
   started = true;
   if (!inWails) return;
-  for (const name of ['library:updated', 'game:started', 'game:stopped', 'playlog:recorded']) {
+  for (const name of [AppEvents.LibraryUpdated, AppEvents.GameStarted, AppEvents.GameStopped, AppEvents.PlaylogRecorded]) {
     Events.On(name, () => void refreshProfile());
   }
   let seen = snapshotKey(get(currentUser));

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as AppEvents from '../../bindings/events';
   import { Globe, Trophy, X } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import IconButton from '../lib/components/IconButton.svelte';
@@ -81,14 +82,14 @@
         if (event) showUnlock(unlockMessage(event));
       }),
       () => clearTimeout(unlockTimer),
-      onOverlayEvent('overlay:shown', () => {
+      onOverlayEvent(AppEvents.OverlayShown, () => {
         shown = true;
         hideFailed = false;
         focusTick += 1;
         panel?.focus();
         void refreshOverlay();
       }),
-      onOverlayEvent('overlay:hidden', () => {
+      onOverlayEvent(AppEvents.OverlayHidden, () => {
         shown = false;
       }),
       onOverlayStatus((status) => {

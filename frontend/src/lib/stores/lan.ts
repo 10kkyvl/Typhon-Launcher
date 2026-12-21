@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
@@ -154,13 +155,13 @@ export async function initLan(): Promise<void> {
       handler(event);
     });
 
-  on('lan:peers', (event) => {
+  on(AppEvents.LanPeers, (event) => {
     peers.set((event.data as Peer[]) ?? []);
   });
-  on('lan:shares', (event) => {
+  on(AppEvents.LanShares, (event) => {
     shares.set(stillShared(event.data as Share[] | null));
   });
-  on('lan:hashing', (event) => {
+  on(AppEvents.LanHashing, (event) => {
     const progress = event.data as HashProgress;
     if (progress.done) {
       clearHashing(progress.gameId);
@@ -172,10 +173,10 @@ export async function initLan(): Promise<void> {
       return next;
     });
   });
-  on('lan:transfer', (event) => {
+  on(AppEvents.LanTransfer, (event) => {
     upsertTransfer(event.data as Transfer);
   });
-  on('lan:stats', (event) => {
+  on(AppEvents.LanStats, (event) => {
     settledOff = false;
     lanStats.set(event.data as Stats);
   });

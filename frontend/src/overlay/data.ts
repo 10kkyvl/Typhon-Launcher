@@ -1,3 +1,4 @@
+import * as AppEvents from '../../bindings/events';
 import { get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { AccountError, fetchCurrentUser } from '../lib/services/account';
@@ -69,7 +70,7 @@ export function retryFriends(): Promise<void> {
 
 export function listenFriends(): () => void {
   if (!inWails) return () => {};
-  return Events.On('social:friends', (event) => {
+  return Events.On(AppEvents.SocialFriends, (event) => {
     friendsPage.set(toFriendsPage(event.data));
     overlayFriendsFailed.set(false);
   });

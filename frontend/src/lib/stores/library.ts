@@ -1,3 +1,4 @@
+import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
@@ -116,19 +117,19 @@ export async function initLibrary(): Promise<() => void> {
       listGeneration += 1;
       received(games);
     }),
-    on('library:profile-fallback', (event) => {
+    on(AppEvents.LibraryProfileFallback, (event) => {
       const { profileName } = event.data as ProfileFallback;
       toast(msg('games.profileFallback', { name: profileName }), 'danger');
     }),
-    on('game:started', (event) => {
+    on(AppEvents.GameStarted, (event) => {
       const { gameId } = event.data as SessionEvent;
       runningGames.update((set) => new Set(set).add(gameId));
       sessionStarts.update((starts) => (starts.has(gameId) ? starts : new Map(starts).set(gameId, Date.now())));
     }),
-    on('game:crash', (event) => {
+    on(AppEvents.GameCrash, (event) => {
       recordCrashDetail(event.data as CrashEvent);
     }),
-    on('game:stopped', (event) => onSessionStopped(event.data as SessionEvent)),
+    on(AppEvents.GameStopped, (event) => onSessionStopped(event.data as SessionEvent)),
   ];
   await loadLibrary(load);
   return () => {
