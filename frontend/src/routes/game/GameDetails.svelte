@@ -218,16 +218,16 @@
   const ownMove = $derived(localGame ? holdingMove($activeMoves, localGame.id) : null);
 
   // An installed game keeps its main action while another release of it downloads: the download
-  // writes to the downloads folder, not to the game's. A check, a repair or a move of the game's own
-  // files holds it instead, unless the game already runs.
+  // writes to the downloads folder. A plain verification reads the files and leaves Play available,
+  // just as in the library. A repair or move holds Play while it changes the files.
   const busy = $derived(
     busyState([
       ownInstall ? { active: true, label: installStatusLabels(ownInstall.status), progress: ownInstall.progress, indeterminate: installIndeterminate(ownInstall) } : null,
       update && (update.state === 'updating' || update.state === 'update_downloading')
         ? { active: true, label: stepLabels(update.step ?? 'download'), progress: update.progress }
         : null,
-      verifyState && !running && (verifyState.repairing || verifyState.running)
-        ? { active: true, label: msg(verifyState.repairing ? 'games.mainActionRepairing' : 'games.mainActionVerifying'), progress: verifyState.progress }
+      verifyState?.repairing && !running
+        ? { active: true, label: msg('games.mainActionRepairing'), progress: verifyState.progress }
         : null,
       ownMove && !running
         ? { active: true, label: msg('games.mainActionMoving'), progress: ownMove.totalBytes > 0 ? ownMove.copiedBytes / ownMove.totalBytes : 0 }

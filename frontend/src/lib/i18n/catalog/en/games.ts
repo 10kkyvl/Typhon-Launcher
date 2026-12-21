@@ -246,7 +246,6 @@ export const games: Record<GamesKey, Message> = {
   'games.mainActionUpdate': 'Update',
   'games.mainActionLaunching': 'Launching…',
   'games.mainActionStopping': 'Stopping…',
-  'games.mainActionVerifying': 'Verifying files',
   'games.mainActionRepairing': 'Repairing files',
   'games.mainActionMoving': 'Moving',
   'games.mainActionChooseExecutable': 'Choose executable',

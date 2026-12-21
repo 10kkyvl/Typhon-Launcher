@@ -244,7 +244,6 @@ export const games = {
   'games.mainActionUpdate': 'Обновить',
   'games.mainActionLaunching': 'Запуск…',
   'games.mainActionStopping': 'Остановка…',
-  'games.mainActionVerifying': 'Проверка файлов',
   'games.mainActionRepairing': 'Восстановление файлов',
   'games.mainActionMoving': 'Перенос',
   'games.mainActionChooseExecutable': 'Выбрать исполняемый файл',

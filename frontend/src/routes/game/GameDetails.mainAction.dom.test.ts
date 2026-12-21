@@ -687,6 +687,13 @@ describe("GameDetails main action: work on an installed game's files", () => {
     expect(playGame).not.toHaveBeenCalled();
   });
 
+  it('can start the game during a read-only check, just like the library', async () => {
+    verifications.set({ g1: { gameId: 'g1', running: true, repairing: false, progress: 0.4 } as VerifyState });
+    const { user } = renderDom(GameDetails, { id: 'g1' });
+    await user.click(await mainAction(playName));
+    expect(playGame).toHaveBeenCalledExactlyOnceWith('g1');
+  });
+
   it('keeps Stop for a game that already runs while its files are checked', async () => {
     runningGames.set(new Set(['g1']));
     verifications.set({ g1: { gameId: 'g1', running: true, repairing: false, progress: 0.4 } as VerifyState });
