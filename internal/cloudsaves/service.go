@@ -108,8 +108,11 @@ type Service struct {
 	dirty    map[string]struct{}
 	global   string
 	pending  string
-	enabled  bool
-	wake     chan struct{}
+	// accountRevision counts account results, including repeated failures
+	// that no longer need an event. A launch reads the cloud outside opMu.
+	accountRevision uint64
+	enabled         bool
+	wake            chan struct{}
 	// fetching holds the catalog ids whose cloud copy is being downloaded
 	// over the local saves right now; launches holds the running launch
 	// check of each game.
@@ -888,6 +891,7 @@ func (s *Service) record(gameID string, o outcome) {
 	prev, had := s.statuses[gameID]
 	changed := o.changed || !had || prev.State != o.state || prev.Code != code
 	if gameID == "" {
+		s.accountRevision++
 		switch o.state {
 		case StateSynced:
 			changed = s.global != "" || s.pending != ""

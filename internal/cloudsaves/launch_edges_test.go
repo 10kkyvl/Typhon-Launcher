@@ -188,3 +188,51 @@ func TestLaunchOnAServiceThatShutDownStartsTheGame(t *testing.T) {
 
 	wantNotStarted(t, h, h.starting(gameLocal), calls)
 }
+
+func TestLaunchConflictRestoresOnlyAnOlderPendingStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		newer bool
+	}{
+		{"account was pending before launch", false},
+		{"fresh failure during the listing", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			writeTree(t, h.saves(), baseFiles)
+			h.pass()
+			writeTree(t, h.saves(), changedBase)
+			h.seedRemote(otherDevice, "other-device")
+			pending := func() {
+				h.setAccountErr(errors.New("not bound yet"))
+				h.pass()
+				h.setAccountErr(nil)
+				if !h.svc.Status().Pending {
+					t.Fatal("account should be pending before the listing returns")
+				}
+			}
+			pending()
+			h.open()
+			limitLaunch(h, time.Minute)
+			releaseList := h.client.hold(listKey)
+			t.Cleanup(releaseList)
+			done := h.startingAsync(context.Background(), gameLocal)
+			h.client.waitHeld(t, listKey)
+			if tc.newer {
+				pending()
+			}
+			h.drain()
+			releaseList()
+			wantBlock(t, await(t, done, "launch conflict"), wantConflictCode)
+			st := h.svc.Status()
+			if st.Pending != tc.newer {
+				t.Fatalf("pending = %v, want %v", st.Pending, tc.newer)
+			}
+			wantListedConflict(t, st, h.recorded(gameCloud).Conflict)
+			got := eventsFor(h.drain(), "")
+			if tc.newer && len(got) != 0 || !tc.newer && (len(got) != 1 || got[0].Status != StateSynced) {
+				t.Fatalf("account recovery events = %+v", got)
+			}
+		})
+	}
+}

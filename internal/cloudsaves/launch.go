@@ -21,6 +21,8 @@ type launchCheck struct {
 	done   chan struct{}
 	err    error
 
+	accountRevision uint64
+
 	// Guarded by Service.mu.
 	waiters int
 	// known is the block the check has already proved while it waits for opMu
@@ -206,6 +208,7 @@ func (s *Service) joinCheck(game library.Game, st gameState, token, owner string
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	c := &launchCheck{gameID: game.ID, key: key, cancel: cancel, done: make(chan struct{}), waiters: 1}
+	c.accountRevision = s.accountRevision
 	s.launches[game.ID] = c
 	s.wg.Add(1)
 	go func() {
@@ -328,6 +331,14 @@ func (s *Service) runCheck(ctx context.Context, c *launchCheck, g library.Game, 
 	r := s.loadRun(token, owner)
 	if r.stateErr != nil {
 		return checkFailed(ctx, r.stateErr)
+	}
+	// The session is confirmed again under opMu. Clear an older offline
+	// status before showing a new conflict, preserving any later result.
+	s.mu.Lock()
+	recovered := c.accountRevision == s.accountRevision && (s.global != "" || s.pending != "")
+	s.mu.Unlock()
+	if recovered {
+		s.record("", outcome{state: StateSynced})
 	}
 	r.list, r.remote = listed.list, listed.remote
 	st = s.gameState(key)
