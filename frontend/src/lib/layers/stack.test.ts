@@ -41,6 +41,24 @@ describe('LayerStack order', () => {
     expect(stack.isTopModal(menuId)).toBe(false);
   });
 
+  it('lets a floating card yield Escape and focus to the dialog underneath it', () => {
+    const { stack, box, open } = world();
+    const dialog = box('dialog', 'confirm');
+    const card = box('card', 'dismiss');
+    const cancel = vi.fn();
+    let pass = true;
+    open(dialog, { opener: 'page', dismiss: cancel });
+    open(card, { modal: false, outsidePress: true, passEscape: () => pass });
+
+    expect(stack.top()).toBe(card);
+    expect(stack.topActive()).toBe(dialog);
+    expect(stack.dismissTop()).toEqual({ consumed: true, closed: { focus: 'page', enter: null }, dismiss: cancel });
+    expect(stack.dismissTop().consumed).toBe(false);
+    pass = false;
+    expect(stack.dismissTop().consumed).toBe(true);
+    expect(stack.size).toBe(0);
+  });
+
   it('finds the layer that holds a focus target', () => {
     const { stack, box, open } = world();
     const lower = box('lower', 'a');

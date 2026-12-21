@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { topActiveLayer, topLayer } from '../layers';
 import { msg } from '../i18n';
 import { liveIsland, liveIslandCurrent, liveIslandOn } from '../stores/liveIsland';
 import { user } from '../testing/dom';
@@ -118,8 +119,12 @@ describe('LiveIsland: keyboard and focus', () => {
     expect(pill().getAttribute('aria-expanded')).toBe('true');
     expect(card().hasAttribute('inert')).toBe(false);
     expect(card().contains(document.activeElement)).toBe(true);
+    expect(topLayer()).toBe(island());
+    await fireEvent.keyDown(document.activeElement!, { key: 'Escape', repeat: true });
+    expect(topLayer()).toBe(island());
 
     await keys.keyboard('{Escape}');
+    expect(topLayer()).toBeNull();
     await tick();
     expect(island().dataset.phase).toBe('compact');
     expect(document.activeElement).toBe(pill());
@@ -237,6 +242,8 @@ describe('LiveIsland: keyboard and focus', () => {
     await keys.click(screen.getByRole('button', { name: 'Before' }));
     await tick();
     expect(island().dataset.phase).toBe('compact');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Before' }));
+    expect(topLayer()).toBeNull();
     await keys.click(screen.getByRole('button', { name: 'Before' }));
     await tick();
     expect(island().dataset.phase).toBe('compact');
@@ -266,6 +273,8 @@ describe('LiveIsland: keyboard and focus', () => {
     await tick();
     expect(island().dataset.phase).toBe('expanded');
     expect(island().contains(document.activeElement)).toBe(true);
+    expect(topLayer()).toBe(island());
+    expect(topActiveLayer()?.contains(screen.getByRole('dialog'))).toBe(true);
 
     await keys.keyboard('{Escape}');
     await tick();

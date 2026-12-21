@@ -13,7 +13,7 @@ import { LayerStack, type Closed } from './stack';
  *   the parts marked `data-layer-keep`: the title bar (the window can still be moved and closed) and
  *   the toast regions (a toast raised from a dialog is seen and its action pressed), including children mounted later (`{#key $locale}`, Big Picture swapping the shell);
  *   and every layer under the topmost modal one. It clears only the `inert` it set itself;
- * - answers Escape for the top layer only: a key pressed inside any layer, or anywhere outside them,
+ * - answers Escape for the top layer accepting it: a key pressed inside any layer, or anywhere outside them,
  *   closes the top one (if it may close) and goes no further, so pages and Big Picture never see it;
  *   an element inside a layer can claim Escape first with `preventDefault` or `stopPropagation`.
  *   A part outside the layers that closes on Escape itself (a toast, in a `data-layer-keep` region)
@@ -116,7 +116,9 @@ export interface LayerOptions {
   /** Read when Escape, Big Picture's back, an outside press or a dialog opening would close it. Default: always. */
   dismissible?: () => boolean;
   /** The layer is being closed by the user or by a dialog opening over it: unmount it. */
-  dismiss: () => void;
+  dismiss: (source?: 'escape') => void;
+  /** Non-modal: return true to pass Escape and navigation to the layer below or the page. */
+  passEscape?: () => boolean;
   /** An element or a selector inside the layer to focus on open; default per `initialFocus` in focus.ts. */
   initialFocus?: () => HTMLElement | string | null | undefined;
   /** Where focus goes on close when the element that opened the layer is gone. */
@@ -198,7 +200,7 @@ function isEscape(event: KeyboardEvent): boolean {
 }
 
 function onWindowKeydown(event: KeyboardEvent): void {
-  if (!isEscape(event)) return;
+  if (!isEscape(event) || !stack.escapeTarget()) return;
   if (event.target instanceof Element && stack.holding(event.target)) return;
   if (event.target instanceof Element && event.target.closest(`[${OWN_ESCAPE}]`)) return;
   event.preventDefault();
@@ -224,7 +226,7 @@ export function pressClosedLayer(event: Event): boolean {
 
 // The top layer and the layers it owns: where focus may be when it closes.
 function leavingSet(): HTMLElement[] {
-  const top = stack.top();
+  const top = stack.escapeTarget();
   return top ? [top, ...stack.owned(top).map((layer) => layer.element)] : [];
 }
 
@@ -256,7 +258,7 @@ function apply(closed: Closed<HTMLElement, Element> | null, dismiss: (() => void
 export function dismissTopLayer(): boolean {
   const leaving = leavingSet();
   const { consumed, closed, dismiss } = stack.dismissTop();
-  apply(closed, dismiss, leaving);
+  apply(closed, dismiss ? () => dismiss('escape') : null, leaving);
   return consumed;
 }
 
@@ -323,6 +325,7 @@ export function openLayer(element: HTMLElement, options: LayerOptions): () => vo
     modal,
     dismissible: options.dismissible ?? (() => true),
     dismiss: options.dismiss,
+    passEscape: modal ? undefined : options.passEscape,
     opener,
     adopted: dismissed.homes,
     returnFocus: options.returnFocus,
@@ -345,7 +348,7 @@ export function openLayer(element: HTMLElement, options: LayerOptions): () => vo
 
   function onKeydown(event: KeyboardEvent) {
     if (!stack.has(id)) return;
-    if (isEscape(event)) {
+    if (isEscape(event) && stack.escapeTarget()) {
       event.stopPropagation();
       if (event.defaultPrevented) return;
       event.preventDefault();

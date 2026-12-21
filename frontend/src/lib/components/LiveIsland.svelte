@@ -2,10 +2,9 @@
   import { CircleAlert, CircleCheck, Gamepad2, Info, TriangleAlert, type LucideIcon } from '@lucide/svelte';
   import { tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { on } from 'svelte/events';
   import { get } from 'svelte/store';
   import { msg } from '../i18n';
-  import { modalOpen, topModal } from '../layers';
+  import { modalOpen, openLayer, topModalLayer } from '../layers';
   import { SpringValue } from '../motion/spring';
   import {
     claimLiveIsland,
@@ -77,8 +76,6 @@
   const tone = $derived(primary?.tone ?? 'accent');
   const urgent = $derived($liveIslandMessages.filter((m) => liveIslandUrgent(m)));
   const polite = $derived($liveIslandMessages.filter((m) => !liveIslandUrgent(m)));
-  // Escape inside the open island is its own, unless a dialog is open: then it is the dialog's.
-  const ownEscape = $derived(expanded && !$topModal);
 
   // As an attribute, so `[inert]` finds it wherever it is asked (jsdom has no `inert` property to reflect).
   const inert =
@@ -220,12 +217,6 @@
     action.run();
   }
 
-  function onkeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !expanded || event.defaultPrevented || $topModal) return;
-    event.preventDefault();
-    collapse(true);
-  }
-
   function onfocusin(event: FocusEvent) {
     const from = event.relatedTarget;
     if (from instanceof HTMLElement && !shell?.contains(from)) origin = from;
@@ -253,16 +244,16 @@
     intent.unhover();
   }
 
-  // A press outside closes the open card. Not through lib/layers: a layer opened over a dialog becomes
-  // the top layer and takes the dialog's Escape (the stack closes the top layer, or swallows Escape when
-  // it may not close), and the stack has no layer that leaves Escape to the one under it. So one
-  // listener, only while the card is open. Escape is the island's own only with focus inside it
-  // (onkeydown); a card the pointer opened closes when the pointer leaves.
+  // Stay in the title bar's live region. The stack handles outside presses;
+  // the page or a dialog keeps Escape while the card is only being hovered.
   $effect(() => {
-    if (!expanded) return;
-    return on(window, 'pointerdown', (event) => {
-      if (event.target instanceof Node && !shell?.contains(event.target)) collapse(false);
-    });
+    const root = shell;
+    if (!root || !expanded) return;
+    return untrack(() => openLayer(root, {
+      modal: false,
+      passEscape: () => Boolean(topModalLayer()) || !focusedInside(),
+      dismiss: (source) => collapse(source === 'escape'),
+    }));
   });
 </script>
 
@@ -284,7 +275,7 @@
     {#each polite as m (m.id)}<p>{said(m)}</p>{/each}
   </div>
 
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions: the listeners watch hover, focus and Escape for the buttons inside -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions: the listeners watch hover and focus for the buttons inside -->
   <div
     bind:this={shell}
     class="live-island {tone}"
@@ -293,7 +284,6 @@
     data-part="live-island"
     data-phase={phase}
     data-kind={primary?.kind ?? 'info'}
-    data-layer-own-escape={ownEscape ? '' : undefined}
     role="group"
     aria-label={msg('ui.toastsLabel')}
     {@attach inert(!shown)}
@@ -304,7 +294,6 @@
     {onpointerleave}
     {onfocusin}
     {onfocusout}
-    {onkeydown}
   >
     <div class="content">
       <button bind:this={head} type="button" class="head" aria-expanded={expanded} {@attach inert(expanded)} onclick={open}>

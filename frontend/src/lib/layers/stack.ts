@@ -15,7 +15,9 @@ export interface LayerSpec<E, F> {
   element: E;
   modal: boolean;
   dismissible: () => boolean;
-  dismiss: () => void;
+  dismiss: (source?: 'escape') => void;
+  /** A floating card may leave Escape and keyboard focus to a dialog below. */
+  passEscape?: () => boolean;
   /** What had focus when the layer opened; focus goes back to it on close. */
   opener: F | null;
   /** Where focus goes when the opener is gone. */
@@ -70,7 +72,7 @@ export interface Dismissal<E, F> {
   /** Escape (or Big Picture's back) belongs to the layers: a layer was open, dismissible or not. */
   consumed: boolean;
   closed: Closed<E, F> | null;
-  dismiss: (() => void) | null;
+  dismiss: LayerSpec<E, F>['dismiss'] | null;
 }
 
 export interface StackEnv<E, F> {
@@ -129,9 +131,18 @@ export class LayerStack<E, F> {
     return this.#entries.at(-1)?.element ?? null;
   }
 
-  /** The element of the topmost layer that is not passive (the hints above it aside), or null. */
+  /** Hints and layers yielding the keyboard do not take navigation. */
   topActive(): E | null {
-    return this.#entries.findLast((entry) => !entry.passive)?.element ?? null;
+    return this.#entries.findLast((entry) => !entry.passive && !entry.passEscape?.())?.element ?? null;
+  }
+
+  /** A hint still takes Escape. A floating card can yield it to a lower layer or the page. */
+  escapeTarget(): E | null {
+    return this.#escapeEntry()?.element ?? null;
+  }
+
+  #escapeEntry(): Entry<E, F> | undefined {
+    return this.#entries.findLast((entry) => !entry.passEscape?.());
   }
 
   /** The element of the topmost modal layer: the dialog that owns the keyboard. */
@@ -198,7 +209,7 @@ export class LayerStack<E, F> {
   close(id: symbol): Closed<E, F> | null {
     const index = this.#entries.findIndex((entry) => entry.id === id);
     if (index < 0) return null;
-    const wasTop = this.#entries.slice(index + 1).every((above) => above.passive);
+    const wasTop = this.#entries.slice(index + 1).every((above) => above.passive || above.passEscape?.());
     const [entry] = this.#entries.splice(index, 1);
     if (entry.passive) return null;
     if (!wasTop) {
@@ -235,7 +246,7 @@ export class LayerStack<E, F> {
 
   /** Escape: the top layer closes if it may; a layer that may not still swallows the key. */
   dismissTop(): Dismissal<E, F> {
-    const top = this.#entries.at(-1);
+    const top = this.#escapeEntry();
     if (!top) return { consumed: false, closed: null, dismiss: null };
     if (!top.dismissible()) return { consumed: true, closed: null, dismiss: null };
     return { consumed: true, closed: this.close(top.id), dismiss: top.dismiss };
