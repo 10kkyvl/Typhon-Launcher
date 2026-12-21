@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"typhon/internal/account"
+	"typhon/internal/telemetrylog"
 )
 
 const (
@@ -96,6 +97,7 @@ func (c *client) post(ctx context.Context, path string, payload any) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 
+	telemetrylog.Record(telemetrylog.KindHeartbeat, path, body)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)

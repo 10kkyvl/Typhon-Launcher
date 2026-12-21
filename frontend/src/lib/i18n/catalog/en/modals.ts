@@ -158,6 +158,7 @@ export const modals: Record<ModalsKey, Message> = {
   // SentDataModal.svelte
   'modals.sentDataKindDiagnostics': 'Diagnostics',
   'modals.sentDataKindUsageStats': 'Usage statistics',
+  'modals.sentDataKindHeartbeat': 'Online status',
   'modals.sentDataKindCompat': 'Game compatibility',
   'modals.sentDataCopied': 'Copied',
   'modals.sentDataCopyFailed': 'Failed to copy',

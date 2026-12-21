@@ -1,6 +1,7 @@
 package heartbeat
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -8,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"typhon/internal/telemetrylog"
 )
 
 func TestNewClientRejectsInvalidBaseURL(t *testing.T) {
@@ -63,6 +66,7 @@ func TestClientHeartbeatSendsExpectedRequest(t *testing.T) {
 		t.Fatalf("unexpected content type: %q", gotHeader.Get("Content-Type"))
 	}
 
+	checkPresenceLog(t, gotPath, gotBody)
 	var decoded heartbeatPayload
 	if err := json.Unmarshal(gotBody, &decoded); err != nil {
 		t.Fatalf("decode body: %v", err)
@@ -128,6 +132,7 @@ func TestClientDisconnectSendsExpectedRequest(t *testing.T) {
 	if gotPath != "/v1/presence/disconnect" {
 		t.Fatalf("unexpected path: %q", gotPath)
 	}
+	checkPresenceLog(t, gotPath, gotBody)
 	var decoded disconnectPayload
 	if err := json.Unmarshal(gotBody, &decoded); err != nil {
 		t.Fatalf("decode body: %v", err)
@@ -164,5 +169,50 @@ func TestClientHeartbeatUnreachableServer(t *testing.T) {
 	}
 	if err := cl.heartbeat(context.Background(), heartbeatPayload{SessionID: "s", InstallationID: "i", State: stateIdle}); err == nil {
 		t.Fatal("expected error for unreachable server")
+	}
+}
+
+func checkPresenceLog(t *testing.T, endpoint string, sent []byte) {
+	t.Helper()
+	entries := telemetrylog.Entries()
+	if len(entries) == 0 {
+		t.Fatal("missing presence send attempt")
+	}
+	got := entries[0]
+	if got.Kind != "heartbeat" || got.Endpoint != endpoint || !bytes.Equal(got.Payload, sent) {
+		t.Errorf("logged %s %s %s, sent %s %s", got.Kind, got.Endpoint, got.Payload, endpoint, sent)
+	}
+}
+
+func TestAnonymousPresenceLogsOnlyWireFields(t *testing.T) {
+	bodies := make(chan []byte, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read request: %v", err)
+		}
+		bodies <- body
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	cl, err := newClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	game := "not-for-anonymous-presence"
+	if err := cl.heartbeat(t.Context(), heartbeatPayload{SessionID: "anon", State: stateIdle, GameID: &game}); err != nil {
+		t.Fatal(err)
+	}
+	checkPresenceLog(t, "/v1/presence/heartbeat", <-bodies)
+	if err := cl.disconnect(t.Context(), disconnectPayload{SessionID: "anon"}); err != nil {
+		t.Fatal(err)
+	}
+	checkPresenceLog(t, "/v1/presence/disconnect", <-bodies)
+	for _, entry := range telemetrylog.Entries()[:2] {
+		for _, omitted := range []string{"installation_id", "game_id", game} {
+			if bytes.Contains(entry.Payload, []byte(omitted)) {
+				t.Errorf("anonymous %s includes %q", entry.Endpoint, omitted)
+			}
+		}
 	}
 }

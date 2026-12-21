@@ -155,6 +155,7 @@ export const modals = {
   // SentDataModal.svelte
   'modals.sentDataKindDiagnostics': 'Диагностика',
   'modals.sentDataKindUsageStats': 'Статистика использования',
+  'modals.sentDataKindHeartbeat': 'Статус в сети',
   'modals.sentDataKindCompat': 'Совместимость игр',
   'modals.sentDataCopied': 'Скопировано',
   'modals.sentDataCopyFailed': 'Не удалось скопировать',

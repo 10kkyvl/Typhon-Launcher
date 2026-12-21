@@ -91,6 +91,16 @@ describe('SentDataModal', () => {
     expect(within(dialog).queryByRole('alert')).toBeNull();
   });
 
+  it('labels presence requests and displays the anonymous payload unchanged', async () => {
+    const endpoint = '/v1/presence/disconnect';
+    const payload = '{"session_id":"anon"}';
+    vi.mocked(listSentData).mockResolvedValueOnce([entry({ kind: 'heartbeat', endpoint, payload })]);
+    const { dialog } = show();
+    expect(await within(dialog).findByText(endpoint)).toBeTruthy();
+    expect(within(dialog).getByText(msg('modals.sentDataKindHeartbeat'))).toBeTruthy();
+    expect(within(dialog).getByText(payload)).toBeTruthy();
+  });
+
   it('shows each entry with its kind, time, address and payload, and copies the payload', async () => {
     vi.mocked(listSentData).mockResolvedValueOnce([entry()]);
     const { dialog } = show();
