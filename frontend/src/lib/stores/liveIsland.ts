@@ -6,9 +6,10 @@ import { QUEUE_STALE_MS, RESUME_FLOOR_MS } from './toasts';
  * message, a failed download, a friend who started playing) while motion is on. This store holds its
  * messages; LiveIsland.svelte draws the current one and liveIslandFeed.ts posts them.
  *
- * - One message is shown at a time, the rest wait: by rank (a save conflict, then an error, then a
- *   friend, then a plain note), and of one rank in the order they came, so a message on screen gives
- *   way only to a more important one, and comes back after it;
+ * - One message (or up to three adjacent errors with no action) is shown at a time. The rest
+ *   wait by rank (a save conflict, then an error, then a friend, then a plain note), and of one rank
+ *   in the order they came, so a message on screen gives way only to a more important one, and comes
+ *   back after it;
  * - `ttl` (ms) hides a message by itself, counted only while it is on screen and not being read
  *   (`hold`: the pill open, hovered or holding focus); after a hold it gets at least
  *   `RESUME_FLOOR_MS`, as a toast does. Without `ttl` it stays until `hide` (a toast: the toast store
@@ -51,6 +52,8 @@ export interface LiveIslandMessage {
   detail?: string;
   /** The open card's buttons, at most two are drawn; the first is the primary one. */
   actions?: LiveIslandAction[];
+  /** A plain error toast whose clock can run with its neighbours on one card. */
+  groupError?: boolean;
   /** How many times a toast was raised, once it is more than one. */
   count?: number;
   /** What dismissing it does (a toast: the toast store lets it go); default `hide`. */
@@ -222,8 +225,19 @@ export const liveIsland = { show, update, hide, has, hold, dialog, clear };
 
 /** Every message the island holds, in the order they came. */
 export const liveIslandMessages: Readable<LiveIslandMessage[]> = { subscribe: items.subscribe };
-/** The message on screen. */
-export const liveIslandCurrent: Readable<LiveIslandMessage | undefined> = derived([items, dialogFlag], ([list, dialog]) => order(list, dialog)[0]);
+/** The visible card. Never combine across an action, a conflict or another kind of message. */
+export const liveIslandCard: Readable<LiveIslandMessage[]> = derived([items, dialogFlag], ([list, dialog]) => {
+  const view = order(list, dialog);
+  if (!view[0]?.groupError) return view.slice(0, 1);
+  const card: LiveIslandMessage[] = [];
+  for (const message of view) {
+    if (!message.groupError || message.actions?.length || card.length === 3) break;
+    card.push(message);
+  }
+  return card.length ? card : view.slice(0, 1);
+});
+/** The leading message on screen. */
+export const liveIslandCurrent: Readable<LiveIslandMessage | undefined> = derived(liveIslandCard, (card) => card[0]);
 /** The reader holds the island: open, hovered or holding focus. */
 export const liveIslandHeld: Readable<boolean> = { subscribe: heldFlag.subscribe };
 

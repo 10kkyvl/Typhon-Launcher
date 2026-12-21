@@ -9,6 +9,7 @@
   import {
     claimLiveIsland,
     liveIsland,
+    liveIslandCard,
     liveIslandCurrent,
     liveIslandMessages,
     liveIslandUrgent,
@@ -72,7 +73,8 @@
   const expanded = $derived(shown && (pinned || hoverOpen));
   const phase = $derived(!shown ? 'hidden' : expanded ? 'expanded' : 'compact');
   // What waits behind the message on screen.
-  const waiting = $derived(shown ? $liveIslandMessages.length - 1 : 0);
+  const waiting = $derived($liveIslandMessages.length - $liveIslandCard.length);
+  const groupTitle = $derived($liveIslandCard.length > 1 ? msg('ui.liveIslandErrors', { count: $liveIslandCard.length }) : '');
   const tone = $derived(primary?.tone ?? 'accent');
   const urgent = $derived($liveIslandMessages.filter((m) => liveIslandUrgent(m)));
   const polite = $derived($liveIslandMessages.filter((m) => !liveIslandUrgent(m)));
@@ -168,6 +170,7 @@
   $effect(() => {
     void expanded;
     void primary;
+    void groupTitle;
     void tick().then(retarget);
   });
 
@@ -195,6 +198,10 @@
   function close(m: LiveIslandMessage) {
     if (m.close) m.close();
     else liveIsland.hide(m.id);
+  }
+
+  function closeCard() {
+    for (const message of get(liveIslandCard)) close(message);
   }
 
   function closeAll() {
@@ -299,8 +306,8 @@
       <button bind:this={head} type="button" class="head" aria-expanded={expanded} {@attach inert(expanded)} onclick={open}>
         {#if primary}
           <span class="mark">{@render mark(primary, '1.6rem')}</span>
-          <span class="text">{primary.text}</span>
-          {#if primary.count}
+          <span class="text">{groupTitle ? groupTitle + ' · ' + primary.text : primary.text}</span>
+          {#if primary.count && !groupTitle}
             <span class="times" aria-hidden="true">×{primary.count}</span>
             <span class="sr-only">{msg('ui.toastRepeated', { count: primary.count })}</span>
           {/if}
@@ -321,18 +328,24 @@
               {/if}
             </span>
             <span class="about">
-              <span class="title">{m.title ?? m.text}</span>
+              <span class="title">{groupTitle || (m.title ?? m.text)}</span>
               {#if m.title}<span class="sub">{m.text}</span>{/if}
               {#if m.detail}<span class="sub">{m.detail}</span>{/if}
             </span>
           </button>
+          {#if groupTitle}
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex: scroll long errors with the keyboard -->
+            <ul class="issues" tabindex="0">
+              {#each $liveIslandCard as issue (issue.id)}<li>{said(issue)}</li>{/each}
+            </ul>
+          {/if}
           <div class="actions">
             {#each (m.actions ?? []).slice(0, 2) as action, i (i)}
               <Button size="sm" variant={i === 0 ? 'primary' : 'secondary'} onclick={() => act(m, action)}>{action.label}</Button>
             {/each}
-            <Button size="sm" variant="ghost" onclick={() => close(m)}>{msg('ui.toastDismiss')}</Button>
+            <Button size="sm" variant="ghost" once onclick={closeCard}>{msg(groupTitle ? 'ui.liveIslandDismissGroup' : 'ui.toastDismiss')}</Button>
             {#if waiting > 0}
-              <Button size="sm" variant="ghost" onclick={closeAll}>{msg('ui.liveIslandDismissAll')}</Button>
+              <Button size="sm" variant="ghost" once onclick={closeAll}>{msg('ui.liveIslandDismissAll')}</Button>
             {/if}
           </div>
         {/if}
@@ -515,6 +528,22 @@
     color: var(--text-2);
     font-size: var(--font-sm);
     overflow-wrap: anywhere;
+  }
+
+  .issues {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding-inline-start: var(--space-4);
+    max-height: min(30vh, 20rem);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+
+  .issues:focus-visible {
+    outline: 2px solid var(--accent-ring);
+    outline-offset: 2px;
   }
 
   .actions {

@@ -7,7 +7,7 @@ import { isPlaying } from '../social/presence';
 import { cloudConflictTarget, cloudStatus, conflictsHeldByPage, conflictsOnPage, openCloudConflict, unsettledConflicts } from './cloudsaves';
 import { downloads, failedMessageId } from './downloads';
 import { libraryGames } from './library';
-import { liveIsland, liveIslandCurrent, liveIslandHeld, liveIslandMessages, type LiveIslandMessage, type LiveIslandTone } from './liveIsland';
+import { liveIsland, liveIslandCard, liveIslandHeld, liveIslandMessages, type LiveIslandMessage, type LiveIslandTone } from './liveIsland';
 import { friendsPage } from './social';
 import { ACTION_MS, dismissToast, pauseToast, queuedToasts, resumeToast, toast, toasts, toastsInIsland, type Toast, type ToastKind } from './toasts';
 
@@ -43,6 +43,7 @@ function fromToast(t: Toast): LiveIslandMessage {
     text: t.message,
     tone: TOAST_TONE[t.kind],
     icon: t.kind,
+    groupError: t.kind === 'danger' && !t.action,
     count: t.count,
     actions: t.action ? [{ label: t.action.label, run: t.action.run }] : undefined,
     close: () => dismissToast(t.id),
@@ -66,16 +67,16 @@ function trackToasts(): () => void {
       if (!before) liveIsland.show(fromToast(t));
       else if (before.count !== t.count) liveIsland.update(toastId(t.id), { count: t.count });
     }
-    const shown = get(liveIslandCurrent)?.id;
+    const shown = new Set(get(liveIslandCard).map((message) => message.id));
     const reading = get(liveIslandHeld);
     for (const t of list) {
-      if (shown === toastId(t.id) && !reading) resumeToast(t.id);
+      if (shown.has(toastId(t.id)) && !reading) resumeToast(t.id);
       else pauseToast(t.id);
     }
   };
 
   toastsInIsland(true);
-  const offs = [toasts.subscribe(sync), liveIslandCurrent.subscribe(sync), liveIslandHeld.subscribe(sync)];
+  const offs = [toasts.subscribe(sync), liveIslandCard.subscribe(sync), liveIslandHeld.subscribe(sync)];
   return () => {
     for (const off of offs) off();
     for (const n of mirrored.keys()) {

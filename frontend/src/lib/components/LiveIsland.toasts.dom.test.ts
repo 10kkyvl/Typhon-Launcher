@@ -268,17 +268,71 @@ describe('a burst', () => {
     expect(get(liveIslandCurrent)).toBeUndefined();
   });
 
-  it('of ten errors: none is dropped, each gets its time', async () => {
+  it('shows all ten errors in four groups, with the full urgent time for each group', async () => {
     vi.useFakeTimers();
-    const { onIsland } = setup();
-    for (let i = 1; i <= 10; i++) toast(`Error ${i}`, 'danger');
+    const { island, onIsland } = setup();
+    const errors = Array.from({ length: 10 }, (_, i) => 'Error ' + (i + 1));
+    for (const text of errors) toast(text, 'danger');
     await tick();
-    vi.advanceTimersByTime(URGENT_MS * 9);
+    const alert = screen.getByTestId('live-island-alert');
+    expect([...alert.children].map((row) => row.textContent)).toEqual(errors);
+    const seen: string[] = [];
+    for (let start = 0; start < errors.length; start += 3) {
+      const current = errors.slice(start, start + 3);
+      vi.advanceTimersByTime(URGENT_MS - 1);
+      await tick();
+      expect(onIsland()).toContain(current[0]);
+      const lines = island()?.querySelectorAll('.issues li') ?? [];
+      seen.push(...(current.length === 1 ? [onIsland()] : [...lines].map((line) => line.textContent ?? '')));
+      vi.advanceTimersByTime(1);
+      await tick();
+    }
+    expect(seen).toEqual(errors);
+    expect(get(toasts)).toEqual([]);
+  });
+
+  it('keeps a newer error for its own six seconds and preserves repeated errors', async () => {
+    vi.useFakeTimers();
+    const { island, onIsland } = setup();
+    toast('First', 'danger');
+    vi.advanceTimersByTime(URGENT_MS - 1000);
+    toast('Second', 'danger');
+    toast('Second', 'danger');
     await tick();
-    expect(onIsland()).toContain('Error 10');
-    vi.advanceTimersByTime(URGENT_MS);
+    expect(island()?.querySelector('.issues')?.textContent).toContain(msg('ui.toastRepeated', { count: 2 }));
+    vi.advanceTimersByTime(1000);
+    await tick();
+    expect(onIsland()).toContain('Second');
+    vi.advanceTimersByTime(URGENT_MS - 1001);
+    await tick();
+    expect(onIsland()).toContain('Second');
+    vi.advanceTimersByTime(1);
     await tick();
     expect(get(toasts)).toEqual([]);
+  });
+
+  it('lets the player read a group, then dismiss only it and use a waiting retry', async () => {
+    vi.useFakeTimers();
+    const { keys, island, pill, onIsland } = setup();
+    const run = vi.fn();
+    toast('Disk is full', 'danger');
+    toast('Folder unavailable', 'danger');
+    toast('Download stopped', 'danger', { label: 'Retry', run });
+    toast('Write failed', 'danger');
+    await tick();
+    await keys.click(pill());
+    vi.advanceTimersByTime(URGENT_MS * 3);
+    await tick();
+    const card = within(island() as HTMLElement);
+    expect(card.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Disk is full', 'Folder unavailable']);
+    expect(card.queryByRole('button', { name: 'Retry' })).toBeNull();
+    await keys.click(card.getByRole('button', { name: msg('ui.liveIslandDismissGroup') }));
+    await tick();
+    expect(onIsland()).toBe('Download stopped');
+    await keys.click(pill());
+    await keys.click(card.getByRole('button', { name: 'Retry' }));
+    expect(run).toHaveBeenCalledOnce();
+    expect(onIsland()).toBe('Write failed');
   });
 });
 
@@ -287,8 +341,10 @@ describe('what waits behind the message on screen', () => {
     const { keys, pill, island } = setup();
     for (let i = 1; i <= 10; i++) toast(`Error ${i}`, 'danger');
     await tick();
-    expect(pill().querySelector('[data-part="count-badge"]')?.textContent).toContain('9');
-    expect(screen.getByRole('button', { name: `Error 1 ${msg('ui.liveIslandWaiting', { count: 9 })}` })).toBe(pill());
+    expect(pill().querySelector('[data-part="count-badge"]')?.textContent).toContain('7');
+    const errors = msg('ui.liveIslandErrors', { count: 3 });
+    const more = msg('ui.liveIslandWaiting', { count: 7 });
+    expect(screen.getByRole('button', { name: [errors, '· Error 1', more].join(' ') })).toBe(pill());
 
     const page = screen.getByRole('button', { name: 'Page' });
     page.focus();
