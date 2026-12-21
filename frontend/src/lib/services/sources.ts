@@ -6,7 +6,7 @@ import { locale } from '../i18n/locale';
 import { errorCode } from '../i18n/errors';
 import { Service as SourcesService } from '../../../bindings/typhon/internal/sources';
 import { Service as CatalogService, type GamePage as WirePage } from '../../../bindings/typhon/internal/catalog';
-import { inWails } from './backend';
+import { desktopCall, desktopEffect, requireDesktop } from './bridge';
 
 export type SourceType = 'url' | 'file';
 export type SourceStatus = 'active' | 'disabled' | 'error' | 'updating';
@@ -273,8 +273,6 @@ export interface ReleaseDownloadRequest {
   version?: string;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
 const emptyPage = (query: ReleaseQuery): ReleasePage => ({
   items: [],
   total: 0,
@@ -282,38 +280,37 @@ const emptyPage = (query: ReleaseQuery): ReleasePage => ({
   pageSize: query.pageSize ?? 50,
 });
 
-export async function listSources(): Promise<Source[]> {
-  if (!inWails) return [];
-  return ((await SourcesService.ListSources()) ?? []) as unknown as Source[];
+export function listSources(): Promise<Source[]> {
+  return desktopCall(async () => ((await SourcesService.ListSources()) ?? []) as unknown as Source[], async () => []);
 }
 
 export async function getSourceDetails(id: string): Promise<SourceDetails> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await SourcesService.GetSourceDetails(id)) as unknown as SourceDetails;
 }
 
 export async function testSource(url: string): Promise<SourcePreview> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await SourcesService.TestSource(url)) as unknown as SourcePreview;
 }
 
 export async function addSource(url: string): Promise<Source> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await SourcesService.AddSource(url)) as unknown as Source;
 }
 
 export async function testSourceFile(path: string): Promise<SourcePreview> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await SourcesService.TestSourceFile(path)) as unknown as SourcePreview;
 }
 
 export async function addSourceFile(path: string): Promise<Source> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await SourcesService.AddSourceFile(path)) as unknown as Source;
 }
 
 export async function selectFeedFile(): Promise<string> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await SourcesService.SelectFeedFile(get(locale))) ?? '';
 }
 
@@ -322,41 +319,47 @@ export function sourceLocation(source: Pick<Source, 'type' | 'url' | 'path'>): s
 }
 
 export async function removeSource(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await SourcesService.RemoveSource(id);
 }
 
 export async function setSourceEnabled(id: string, enabled: boolean): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await SourcesService.SetSourceEnabled(id, enabled);
 }
 
 export async function refreshSource(id: string): Promise<RefreshSummary> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await SourcesService.RefreshSource(id)) as unknown as RefreshSummary;
 }
 
 export async function refreshAllSources(): Promise<RefreshSummary[]> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return ((await SourcesService.RefreshAll()) ?? []) as unknown as RefreshSummary[];
 }
 
-export async function queryReleases(query: ReleaseQuery): Promise<ReleasePage> {
-  if (!inWails) return emptyPage(query);
-  const payload = {
-    sourceId: query.sourceId ?? '',
-    search: query.search ?? '',
-    status: query.status ?? 'all',
-    sort: query.sort ?? '',
-    page: query.page ?? 1,
-    pageSize: query.pageSize ?? 50,
-  };
-  return (await SourcesService.QueryReleases(payload as never)) as unknown as ReleasePage;
+export function queryReleases(query: ReleaseQuery): Promise<ReleasePage> {
+  return desktopCall(
+    async () => {
+      const payload = {
+        sourceId: query.sourceId ?? '',
+        search: query.search ?? '',
+        status: query.status ?? 'all',
+        sort: query.sort ?? '',
+        page: query.page ?? 1,
+        pageSize: query.pageSize ?? 50,
+      };
+      return (await SourcesService.QueryReleases(payload as never)) as unknown as ReleasePage;
+    },
+    async () => emptyPage(query),
+  );
 }
 
-export async function getReleasesForGame(gameId: string): Promise<ReleaseGroup[]> {
-  if (!inWails) return [];
-  return ((await SourcesService.GetReleasesForGame(gameId)) ?? []) as unknown as ReleaseGroup[];
+export function getReleasesForGame(gameId: string): Promise<ReleaseGroup[]> {
+  return desktopCall(
+    async () => ((await SourcesService.GetReleasesForGame(gameId)) ?? []) as unknown as ReleaseGroup[],
+    async () => [],
+  );
 }
 
 export type RelatedRelation = 'original' | 'base' | 'remake' | 'remaster' | 'expanded' | 'port' | 'edition' | 'update';
@@ -378,20 +381,28 @@ export interface RelatedReleases {
   groups: ReleaseGroup[];
 }
 
-export async function getRelatedReleases(gameId: string): Promise<RelatedReleases[]> {
-  if (!inWails) return [];
-  const list = (await SourcesService.GetRelatedReleases(gameId)) ?? [];
-  return list.map((item) => ({ ...item, groups: item.groups ?? [] })) as unknown as RelatedReleases[];
+export function getRelatedReleases(gameId: string): Promise<RelatedReleases[]> {
+  return desktopCall(
+    async () => {
+      const list = (await SourcesService.GetRelatedReleases(gameId)) ?? [];
+      return list.map((item) => ({ ...item, groups: item.groups ?? [] })) as unknown as RelatedReleases[];
+    },
+    async () => [],
+  );
 }
 
-export async function getReleasesForTitle(title: string): Promise<ReleaseGroup[]> {
-  if (!inWails) return [];
-  return ((await SourcesService.GetReleasesForTitle(title)) ?? []) as unknown as ReleaseGroup[];
+export function getReleasesForTitle(title: string): Promise<ReleaseGroup[]> {
+  return desktopCall(
+    async () => ((await SourcesService.GetReleasesForTitle(title)) ?? []) as unknown as ReleaseGroup[],
+    async () => [],
+  );
 }
 
-export async function getMatchCandidates(releaseId: string): Promise<MatchCandidate[]> {
-  if (!inWails) return [];
-  return ((await SourcesService.GetCandidates(releaseId)) ?? []) as unknown as MatchCandidate[];
+export function getMatchCandidates(releaseId: string): Promise<MatchCandidate[]> {
+  return desktopCall(
+    async () => ((await SourcesService.GetCandidates(releaseId)) ?? []) as unknown as MatchCandidate[],
+    async () => [],
+  );
 }
 
 export type SimilarReason = 'ambiguous' | 'none' | 'too_many' | 'platform' | '';
@@ -401,44 +412,51 @@ export interface SimilarRelease extends ReleaseView {
   reason: SimilarReason;
 }
 
-export async function similarReleases(gameId: string, familyIds: string[]): Promise<SimilarRelease[]> {
-  if (!inWails) return [];
-  return ((await SourcesService.SimilarReleases(gameId, familyIds)) ?? []) as unknown as SimilarRelease[];
+export function similarReleases(gameId: string, familyIds: string[]): Promise<SimilarRelease[]> {
+  return desktopCall(
+    async () => ((await SourcesService.SimilarReleases(gameId, familyIds)) ?? []) as unknown as SimilarRelease[],
+    async () => [],
+  );
 }
 
 export async function confirmMatch(releaseId: string, gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await SourcesService.ConfirmMatch(releaseId, gameId);
 }
 
 export async function ignoreRelease(releaseId: string, ignored: boolean): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await SourcesService.IgnoreRelease(releaseId, ignored);
 }
 
-export async function acknowledgeNewReleases(sourceId: string): Promise<void> {
-  if (!inWails) return;
-  await SourcesService.AcknowledgeNew(sourceId);
+export function acknowledgeNewReleases(sourceId: string): Promise<void> {
+  return desktopEffect(() => SourcesService.AcknowledgeNew(sourceId));
 }
 
 export async function prepareReleaseDownload(releaseId: string): Promise<ReleaseDownloadRequest> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await SourcesService.PrepareDownload(releaseId)) as unknown as ReleaseDownloadRequest;
 }
 
-export async function getRelease(releaseId: string): Promise<ReleaseView | null> {
-  if (!inWails) return null;
-  try {
-    return (await SourcesService.GetRelease(releaseId)) as unknown as ReleaseView;
-  } catch (err) {
-    if (errorCode(err) === 'sources.release_not_found') return null;
-    throw err;
-  }
+export function getRelease(releaseId: string): Promise<ReleaseView | null> {
+  return desktopCall(
+    async () => {
+      try {
+        return (await SourcesService.GetRelease(releaseId)) as unknown as ReleaseView;
+      } catch (err) {
+        if (errorCode(err) === 'sources.release_not_found') return null;
+        throw err;
+      }
+    },
+    async () => null,
+  );
 }
 
-export async function searchGames(query: string, limit = 20): Promise<CatalogGame[]> {
-  if (!inWails) return [];
-  return (await queryCatalogGames({ search: query, kind: 'all', page: 1, pageSize: limit })).items;
+export function searchGames(query: string, limit = 20): Promise<CatalogGame[]> {
+  return desktopCall(
+    async () => (await queryCatalogGames({ search: query, kind: 'all', page: 1, pageSize: limit })).items,
+    async () => [],
+  );
 }
 
 /** A background refresh sends the same page as BrowseGames, including nil slices. */
@@ -459,55 +477,70 @@ export function toCatalogPage(page: WirePage): CatalogPage {
   };
 }
 
-export async function getCatalogGame(id: string): Promise<CatalogGame | null> {
-  if (!inWails) return null;
-  try {
-    return toCatalogGame(await CatalogService.GetGame(id));
-  } catch (err) {
-    if (errorCode(err) === 'catalog.game_not_found') return null;
-    throw err;
-  }
+export function getCatalogGame(id: string): Promise<CatalogGame | null> {
+  return desktopCall(
+    async () => {
+      try {
+        return toCatalogGame(await CatalogService.GetGame(id));
+      } catch (err) {
+        if (errorCode(err) === 'catalog.game_not_found') return null;
+        throw err;
+      }
+    },
+    async () => null,
+  );
 }
 
 export async function queryCatalogGames(query: CatalogQuery, signal?: AbortSignal): Promise<CatalogPage> {
   const page = query.page ?? 1;
   const pageSize = query.pageSize ?? 60;
-  if (!inWails) return { items: [], total: 0, page, pageSize };
-  const payload = {
-    snapshot: query.snapshot ?? '',
-    hideLibrary: query.hideLibrary ?? false,
-    hideNotInterested: query.hideNotInterested ?? false,
-    excludeIds: query.excludeIds ?? [],
-    revision: query.revision ?? 0,
-    platform: query.platform ?? '',
-    kind: query.kind ?? '',
-    search: query.search ?? '',
-    genre: query.genre ?? '',
-    sort: query.sort ?? '',
-    compat: query.compat ?? '',
-    page,
-    pageSize,
-    ...(query.allowStale === true ? { allowStale: true } : {}),
-  };
-  const call = CatalogService.BrowseGames(payload);
-  return toCatalogPage(await (signal ? call.cancelOn(signal) : call));
+  return desktopCall(
+    async () => {
+      const payload = {
+        snapshot: query.snapshot ?? '',
+        hideLibrary: query.hideLibrary ?? false,
+        hideNotInterested: query.hideNotInterested ?? false,
+        excludeIds: query.excludeIds ?? [],
+        revision: query.revision ?? 0,
+        platform: query.platform ?? '',
+        kind: query.kind ?? '',
+        search: query.search ?? '',
+        genre: query.genre ?? '',
+        sort: query.sort ?? '',
+        compat: query.compat ?? '',
+        page,
+        pageSize,
+        ...(query.allowStale === true ? { allowStale: true } : {}),
+      };
+      const call = CatalogService.BrowseGames(payload);
+      return toCatalogPage(await (signal ? call.cancelOn(signal) : call));
+    },
+    async () => ({ items: [], total: 0, page, pageSize }),
+  );
 }
 
 export function isCancelledRequest(err: unknown): boolean {
   return err instanceof CancelError;
 }
 
-export async function getGenreFacets(): Promise<GenreFacet[]> {
-  if (!inWails) return [];
-  return ((await CatalogService.GenreFacets()) ?? []) as unknown as GenreFacet[];
+export function getGenreFacets(): Promise<GenreFacet[]> {
+  return desktopCall(
+    async () => ((await CatalogService.GenreFacets()) ?? []) as unknown as GenreFacet[],
+    async () => [],
+  );
 }
 
 export async function openByIGDB(igdbId: number, title: string): Promise<CatalogGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return toCatalogGame(await CatalogService.OpenByIGDB(String(igdbId), title));
 }
 
-export async function getCatalogGames(ids: string[]): Promise<CatalogGame[]> {
-  if (!inWails || ids.length === 0) return [];
-  return ((await CatalogService.GetGames(ids)) ?? []).map(toCatalogGame);
+export function getCatalogGames(ids: string[]): Promise<CatalogGame[]> {
+  return desktopCall(
+    async () => {
+      if (ids.length === 0) return [];
+      return ((await CatalogService.GetGames(ids)) ?? []).map(toCatalogGame);
+    },
+    async () => [],
+  );
 }

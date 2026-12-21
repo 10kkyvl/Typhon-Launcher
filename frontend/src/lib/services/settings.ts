@@ -1,7 +1,7 @@
 import { normalizeSettings } from './settingsWire';
 import { Service as SettingsService } from '../../../bindings/typhon/internal/settings';
 import { Service as AppService } from '../../../bindings/typhon/internal/app';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export interface GameMode {
   highPerformance: boolean;
@@ -168,46 +168,49 @@ const fallbackDefaults: Settings = {
 /** How many downloads may run at once: every count Go accepts (internal/settings clamps to 1…10). */
 export const maxActiveDownloadOptions = Array.from({ length: 10 }, (_, i) => ({ id: String(i + 1), label: String(i + 1) }));
 
-export async function getSettings(): Promise<Settings> {
-  if (inWails) {
-    return normalizeSettings(await SettingsService.GetSettings());
-  }
-  try {
-    const raw = localStorage.getItem(FALLBACK_KEY);
-    return raw ? { ...fallbackDefaults, ...JSON.parse(raw) } : { ...fallbackDefaults };
-  } catch {
-    return { ...fallbackDefaults };
-  }
+export function getSettings(): Promise<Settings> {
+  return desktopCall(
+    async () => normalizeSettings(await SettingsService.GetSettings()),
+    async () => {
+      try {
+        const raw = localStorage.getItem(FALLBACK_KEY);
+        return raw ? { ...fallbackDefaults, ...JSON.parse(raw) } : { ...fallbackDefaults };
+      } catch {
+        return { ...fallbackDefaults };
+      }
+    },
+  );
 }
 
 // Go rejects a patch that carries emulatorPaths: only the emulators service writes it.
 export async function saveSettingsPatch(patch: Partial<Settings>): Promise<Settings> {
   const { emulatorPaths: _readonly, ...writable } = patch;
-  if (inWails) {
-    return normalizeSettings(await SettingsService.SaveSettingsPatch(writable));
-  }
-  const merged = { ...(await getSettings()), ...writable };
-  localStorage.setItem(FALLBACK_KEY, JSON.stringify(merged));
-  return merged;
+  return desktopCall(
+    async () => normalizeSettings(await SettingsService.SaveSettingsPatch(writable)),
+    async () => {
+      const merged = { ...(await getSettings()), ...writable };
+      localStorage.setItem(FALLBACK_KEY, JSON.stringify(merged));
+      return merged;
+    },
+  );
 }
 
-export async function selectFolder(title: string): Promise<string> {
-  if (!inWails) return '';
-  return await AppService.SelectFolder(title);
+export function selectFolder(title: string): Promise<string> {
+  return desktopCall(async () => await AppService.SelectFolder(title), async () => '');
 }
 
 export async function openFolder(path: string): Promise<void> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   await AppService.OpenFolder(path);
 }
 
 export async function proposeLibraryPath(parent: string): Promise<string> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   return await SettingsService.ProposeLibraryPath(parent);
 }
 
 export async function setupLibrary(parent: string): Promise<Settings> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   return normalizeSettings(await SettingsService.SetupLibrary(parent));
 }
 
@@ -219,32 +222,31 @@ export interface LibraryFolder {
   available: boolean;
 }
 
-export async function libraryFolders(): Promise<LibraryFolder[]> {
-  if (!inWails) return [];
-  return ((await SettingsService.LibraryFolders()) ?? []) as LibraryFolder[];
+export function libraryFolders(): Promise<LibraryFolder[]> {
+  return desktopCall(async () => ((await SettingsService.LibraryFolders()) ?? []) as LibraryFolder[], async () => []);
 }
 
 export async function addLibraryFolder(path: string): Promise<Settings> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   return normalizeSettings(await SettingsService.AddLibraryFolder(path));
 }
 
 export async function removeLibraryFolder(path: string): Promise<Settings> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   return normalizeSettings(await SettingsService.RemoveLibraryFolder(path));
 }
 
 export async function saveConsent(usageStats: boolean, diagnostics: boolean): Promise<Settings> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   return normalizeSettings(await SettingsService.SaveConsent(usageStats, diagnostics));
 }
 
 export async function saveLegalAcceptance(version: string): Promise<Settings> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   return normalizeSettings(await SettingsService.SaveLegalAcceptance(version));
 }
 
 export async function openGameFolder(path: string, executable: string): Promise<void> {
- if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
  await AppService.OpenGameFolder(path, executable);
 }

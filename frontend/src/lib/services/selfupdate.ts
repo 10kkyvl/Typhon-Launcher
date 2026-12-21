@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { locale } from '../i18n/locale';
 import { Service as SelfUpdateService, type ReleaseNotes as WireReleaseNotes } from '../../../bindings/typhon/internal/selfupdate';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export type UpdateChannel = 'beta' | 'stable';
 
@@ -106,27 +106,35 @@ function idleStatus(): SelfUpdateStatus {
   return { state: 'idle', currentVersion: '' };
 }
 
-export async function getStatus(): Promise<SelfUpdateStatus> {
-  if (!inWails) return idleStatus();
-  try {
-    return (await SelfUpdateService.GetStatus()) as unknown as SelfUpdateStatus;
-  } catch (err) {
-    throw toSelfUpdateError(err);
-  }
+export function getStatus(): Promise<SelfUpdateStatus> {
+  return desktopCall(
+    async () => {
+      try {
+        return (await SelfUpdateService.GetStatus()) as unknown as SelfUpdateStatus;
+      } catch (err) {
+        throw toSelfUpdateError(err);
+      }
+    },
+    async () => idleStatus(),
+  );
 }
 
-export async function getOutcome(): Promise<SelfUpdateOutcome | null> {
-  if (!inWails) return null;
-  try {
-    const outcome = (await SelfUpdateService.GetOutcome()) as unknown as SelfUpdateOutcome;
-    return outcome?.version ? outcome : null;
-  } catch (err) {
-    throw toSelfUpdateError(err);
-  }
+export function getOutcome(): Promise<SelfUpdateOutcome | null> {
+  return desktopCall(
+    async () => {
+      try {
+        const outcome = (await SelfUpdateService.GetOutcome()) as unknown as SelfUpdateOutcome;
+        return outcome?.version ? outcome : null;
+      } catch (err) {
+        throw toSelfUpdateError(err);
+      }
+    },
+    async () => null,
+  );
 }
 
 export async function checkForUpdate(): Promise<SelfUpdateStatus> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     return (await SelfUpdateService.CheckForUpdate()) as unknown as SelfUpdateStatus;
   } catch (err) {
@@ -135,7 +143,7 @@ export async function checkForUpdate(): Promise<SelfUpdateStatus> {
 }
 
 export async function downloadUpdate(): Promise<SelfUpdateStatus> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     return (await SelfUpdateService.DownloadUpdate()) as unknown as SelfUpdateStatus;
   } catch (err) {
@@ -144,7 +152,7 @@ export async function downloadUpdate(): Promise<SelfUpdateStatus> {
 }
 
 export async function applyUpdate(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     await SelfUpdateService.ApplyUpdate(get(locale));
   } catch (err) {
@@ -153,7 +161,7 @@ export async function applyUpdate(): Promise<void> {
 }
 
 export async function installStable(): Promise<SelfUpdateStatus> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     return (await SelfUpdateService.InstallStable(get(locale))) as unknown as SelfUpdateStatus;
   } catch (err) {
@@ -161,17 +169,21 @@ export async function installStable(): Promise<SelfUpdateStatus> {
   }
 }
 
-export async function getRollback(): Promise<RollbackInfo> {
-  if (!inWails) return noRollback();
-  try {
-    return (await SelfUpdateService.GetRollback()) as unknown as RollbackInfo;
-  } catch (err) {
-    throw toSelfUpdateError(err);
-  }
+export function getRollback(): Promise<RollbackInfo> {
+  return desktopCall(
+    async () => {
+      try {
+        return (await SelfUpdateService.GetRollback()) as unknown as RollbackInfo;
+      } catch (err) {
+        throw toSelfUpdateError(err);
+      }
+    },
+    async () => noRollback(),
+  );
 }
 
 export async function applyRollback(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     await SelfUpdateService.ApplyRollback(get(locale));
   } catch (err) {
@@ -180,7 +192,7 @@ export async function applyRollback(): Promise<void> {
 }
 
 export async function cancelDownload(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     await SelfUpdateService.CancelDownload();
   } catch (err) {
@@ -211,17 +223,21 @@ export function toReleaseNotes(value: unknown): ReleaseNotes {
   };
 }
 
-export async function getReleaseNotes(): Promise<ReleaseNotes> {
-  if (!inWails) return emptyReleaseNotes();
-  try {
-    return toReleaseNotes(await SelfUpdateService.GetReleaseNotes());
-  } catch (err) {
-    throw toSelfUpdateError(err);
-  }
+export function getReleaseNotes(): Promise<ReleaseNotes> {
+  return desktopCall(
+    async () => {
+      try {
+        return toReleaseNotes(await SelfUpdateService.GetReleaseNotes());
+      } catch (err) {
+        throw toSelfUpdateError(err);
+      }
+    },
+    async () => emptyReleaseNotes(),
+  );
 }
 
 export async function acknowledgeReleaseNotes(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     await SelfUpdateService.AcknowledgeReleaseNotes();
   } catch (err) {
@@ -230,7 +246,7 @@ export async function acknowledgeReleaseNotes(): Promise<void> {
 }
 
 export async function dismissUpdate(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     await SelfUpdateService.DismissUpdate();
   } catch (err) {
@@ -270,18 +286,22 @@ export function toHandoffInfo(value: unknown): HandoffInfo {
   };
 }
 
-export async function getHandoffInfo(): Promise<HandoffInfo> {
-  if (!inWails) return inactiveHandoff();
-  try {
-    return toHandoffInfo(await SelfUpdateService.HandoffInfo());
-  } catch (err) {
-    throw toSelfUpdateError(err);
-  }
+export function getHandoffInfo(): Promise<HandoffInfo> {
+  return desktopCall(
+    async () => {
+      try {
+        return toHandoffInfo(await SelfUpdateService.HandoffInfo());
+      } catch (err) {
+        throw toSelfUpdateError(err);
+      }
+    },
+    async () => inactiveHandoff(),
+  );
 }
 
 /** An error means nothing changed and `applyUpdate` (the restart through the worker) is still open. */
 export async function beginHandoff(phaseStart: number): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     await SelfUpdateService.BeginHandoff(phaseStart);
   } catch (err) {
@@ -291,7 +311,7 @@ export async function beginHandoff(phaseStart: number): Promise<void> {
 
 /** Closes this launcher while it is a successor still waiting for the old one; refused in any other state. */
 export async function quitWaitingSuccessor(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     await SelfUpdateService.QuitWaitingSuccessor();
   } catch (err) {
@@ -300,7 +320,7 @@ export async function quitWaitingSuccessor(): Promise<void> {
 }
 
 export async function handoffRendered(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     await SelfUpdateService.HandoffRendered();
   } catch (err) {

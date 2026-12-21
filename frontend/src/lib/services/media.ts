@@ -1,6 +1,6 @@
 import { Service as MediaService } from '../../../bindings/typhon/internal/media';
 import { errorCode } from '../i18n';
-import { inWails } from './backend';
+import { desktopCall } from './bridge';
 
 const UNAVAILABLE = 'media.unavailable';
 
@@ -55,9 +55,11 @@ export function toMediaState(value: unknown): MediaState {
   };
 }
 
-export async function currentMedia(): Promise<MediaState> {
-  if (!inWails) return { supported: false, active: false, track: emptyTrack };
-  return toMediaState(await MediaService.Current());
+export function currentMedia(): Promise<MediaState> {
+  return desktopCall(
+    async () => toMediaState(await MediaService.Current()),
+    async () => ({ supported: false, active: false, track: emptyTrack }),
+  );
 }
 
 export async function mediaToggle(): Promise<void> {

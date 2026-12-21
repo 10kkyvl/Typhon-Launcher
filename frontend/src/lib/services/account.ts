@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { locale } from '../i18n/locale';
 import { Service as AccountService } from '../../../bindings/typhon/internal/account';
 import { appearanceOf } from '../profile/appearance';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 import { SUPPORT_CODES, SUPPORT_CODE_FIELDS } from './supportCodes';
 import type { CropRect } from '../utils/crop';
 
@@ -280,17 +280,19 @@ export function toAccountError(err: unknown): AccountError {
 
 const unauthenticated = () => new AccountError('unauthenticated');
 
-export async function bootstrapSession(): Promise<BootstrapState> {
-  if (!inWails) {
-    return { status: 'unauthenticated', user: emptyUser(), reason: '' };
-  }
-  try {
-    const state = (await AccountService.Bootstrap()) as unknown as BootstrapState | null;
-    if (!state) throw new AccountError('server_error');
-    return { status: state.status, user: state.user ?? emptyUser(), reason: state.reason ?? '' };
-  } catch (err) {
-    throw toAccountError(err);
-  }
+export function bootstrapSession(): Promise<BootstrapState> {
+  return desktopCall(
+    async () => {
+      try {
+        const state = (await AccountService.Bootstrap()) as unknown as BootstrapState | null;
+        if (!state) throw new AccountError('server_error');
+        return { status: state.status, user: state.user ?? emptyUser(), reason: state.reason ?? '' };
+      } catch (err) {
+        throw toAccountError(err);
+      }
+    },
+    async () => ({ status: 'unauthenticated', user: emptyUser(), reason: '' }),
+  );
 }
 
 function emptyUser(): CurrentUser {
@@ -307,7 +309,7 @@ function emptyUser(): CurrentUser {
 }
 
 export async function continueAsGuest(): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await AccountService.ContinueAsGuest();
   } catch (err) {
@@ -316,7 +318,7 @@ export async function continueAsGuest(): Promise<void> {
 }
 
 export async function register(input: RegisterInput): Promise<CurrentUser> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return (await AccountService.Register(input)) as unknown as CurrentUser;
   } catch (err) {
@@ -325,7 +327,7 @@ export async function register(input: RegisterInput): Promise<CurrentUser> {
 }
 
 export async function login(input: LoginInput): Promise<CurrentUser> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return (await AccountService.Login(input)) as unknown as CurrentUser;
   } catch (err) {
@@ -334,7 +336,7 @@ export async function login(input: LoginInput): Promise<CurrentUser> {
 }
 
 export async function logout(): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await AccountService.Logout();
   } catch (err) {
@@ -343,7 +345,7 @@ export async function logout(): Promise<void> {
 }
 
 export async function openForgotPassword(): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await AccountService.OpenForgotPassword();
   } catch (err) {
@@ -352,7 +354,7 @@ export async function openForgotPassword(): Promise<void> {
 }
 
 export async function openStatusPage(): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await AccountService.OpenStatusPage();
   } catch (err) {
@@ -361,7 +363,7 @@ export async function openStatusPage(): Promise<void> {
 }
 
 export async function openSupportSite(): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await AccountService.OpenSupportSite();
   } catch (err) {
@@ -370,7 +372,7 @@ export async function openSupportSite(): Promise<void> {
 }
 
 export async function deleteAccount(password: string): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await AccountService.DeleteAccount(password);
   } catch (err) {
@@ -379,7 +381,7 @@ export async function deleteAccount(password: string): Promise<void> {
 }
 
 export async function fetchCurrentUser(): Promise<CurrentUser> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return (await AccountService.GetCurrentUser()) as CurrentUser;
   } catch (err) {
@@ -393,7 +395,7 @@ function withAppearanceChecked(profile: ProfileSettingsPatch): ProfileSettingsPa
 }
 
 export async function updateProfile(patch: ProfilePatch): Promise<CurrentUser> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return (await AccountService.UpdateProfile({ ...patch, profile: patch.profile ? withAppearanceChecked(patch.profile) : undefined })) as CurrentUser;
   } catch (err) {
@@ -402,7 +404,7 @@ export async function updateProfile(patch: ProfilePatch): Promise<CurrentUser> {
 }
 
 export async function pickAvatar(): Promise<AvatarImage> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     const image = (await AccountService.PickAvatar(get(locale))) as unknown as AvatarImage | null;
     if (!image) throw new AccountError('server_error');
@@ -413,7 +415,7 @@ export async function pickAvatar(): Promise<AvatarImage> {
 }
 
 export async function uploadAvatar(encoded: string, crop: CropRect = { x: 0, y: 0, size: 0 }): Promise<CurrentUser> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return (await AccountService.UploadAvatar(encoded, crop)) as CurrentUser;
   } catch (err) {
@@ -422,7 +424,7 @@ export async function uploadAvatar(encoded: string, crop: CropRect = { x: 0, y: 
 }
 
 export async function removeAvatar(): Promise<CurrentUser> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return (await AccountService.RemoveAvatar()) as CurrentUser;
   } catch (err) {

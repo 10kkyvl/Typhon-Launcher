@@ -16,6 +16,24 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe('download actions in browser preview', () => {
+  it('gives each read its own value, skips cancellation and refuses a start before invoking Go', async () => {
+    vi.resetModules();
+    vi.doMock('./backend', () => ({ inWails: false }));
+    const { listDownloads, startDownload, cancelFetchMetadata } = await import('./downloads');
+
+    const list = await listDownloads();
+    expect(list).toEqual([]);
+    expect(await listDownloads()).not.toBe(list);
+    await expect(cancelFetchMetadata('source')).resolves.toBeUndefined();
+    await expect(startDownload('hash', '/games', [])).rejects.toThrow('unavailable in browser');
+    expect(List).not.toHaveBeenCalled();
+    expect(CancelFetchMetadata).not.toHaveBeenCalled();
+    expect(StartDownload).not.toHaveBeenCalled();
+    vi.resetModules();
+  });
+});
+
 describe('cancelFetchMetadata', () => {
   it('reaches the backend when running inside Wails', async () => {
     vi.doMock('./backend', () => ({ inWails: true }));

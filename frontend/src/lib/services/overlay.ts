@@ -1,7 +1,7 @@
 import { AppEvents, on } from '../events';
 import { Events } from '@wailsio/runtime';
 import { Service as OverlayService } from '../../../bindings/typhon/internal/overlay';
-import { inWails } from './backend';
+import { desktopCall, desktopEffect, desktopListener } from './bridge';
 
 export interface OverlayStatus {
   supported: boolean;
@@ -33,31 +33,29 @@ export function toOverlayStatus(value: unknown): OverlayStatus {
   };
 }
 
-export async function overlayStatus(): Promise<OverlayStatus> {
-  if (!inWails) return toOverlayStatus(null);
-  return toOverlayStatus(await OverlayService.Status());
+export function overlayStatus(): Promise<OverlayStatus> {
+  return desktopCall(async () => toOverlayStatus(await OverlayService.Status()), async () => toOverlayStatus(null));
 }
 
 export function onOverlayStatus(handler: (status: OverlayStatus) => void): () => void {
-  if (!inWails) return () => {};
-  return on(AppEvents.OverlayStatus, (event) => handler(toOverlayStatus(event.data)));
+  return desktopListener(() => on(AppEvents.OverlayStatus, (event) => handler(toOverlayStatus(event.data))));
 }
 
 export function onOverlayEvent(
   name: typeof AppEvents.OverlayShown | typeof AppEvents.OverlayHidden | typeof AppEvents.OverlayBrowserClosed,
   handler: () => void,
 ): () => void {
-  if (!inWails) return () => {};
-  return on(name, () => handler());
+  return desktopListener(() => on(name, () => handler()));
 }
 
-export async function hideOverlay(): Promise<void> {
-  if (!inWails) return;
-  try {
-    await Events.Emit('overlay:hide');
-  } catch {
-    await OverlayService.Hide();
-  }
+export function hideOverlay(): Promise<void> {
+  return desktopEffect(async () => {
+    try {
+      await Events.Emit('overlay:hide');
+    } catch {
+      await OverlayService.Hide();
+    }
+  });
 }
 
 export interface BrowserArea {

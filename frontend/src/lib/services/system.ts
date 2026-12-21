@@ -1,13 +1,14 @@
 import { locale } from '../i18n/locale';
 import { Service as AppService } from '../../../bindings/typhon/internal/app';
-import { inWails } from './backend';
+import { desktopCall, desktopListener, requireDesktop } from './bridge';
 
 export function initNativeLanguage() {
-  if (!inWails) return () => {};
-  let queue = Promise.resolve();
-  return locale.subscribe((language) => {
-    queue = queue.then(() => AppService.SetUILanguage(language)).catch((err) => {
-      console.warn('Could not synchronize native UI language', err);
+  return desktopListener(() => {
+    let queue = Promise.resolve();
+    return locale.subscribe((language) => {
+      queue = queue.then(() => AppService.SetUILanguage(language)).catch((err) => {
+        console.warn('Could not synchronize native UI language', err);
+      });
     });
   });
 }
@@ -67,9 +68,11 @@ const fixtureStorage: StorageInfo = {
   usedBytes: 312 * GB,
 };
 
-export async function getAppInfo(): Promise<AppInfo> {
-  if (inWails) return (await AppService.GetAppInfo()) as AppInfo;
-  return { version: '0.1.0', platform: 'browser', arch: 'dev', devMock: false, portable: false, dataDir: '' };
+export function getAppInfo(): Promise<AppInfo> {
+  return desktopCall(
+    async () => (await AppService.GetAppInfo()) as AppInfo,
+    async () => ({ version: '0.1.0', platform: 'browser', arch: 'dev', devMock: false, portable: false, dataDir: '' }),
+  );
 }
 
 let pendingAppInfo: Promise<AppInfo> | null = null;
@@ -90,37 +93,44 @@ export function elevationSupported(info: AppInfo): boolean {
   return info.platform === 'windows' || info.devMock;
 }
 
-export async function getSystemInfo(): Promise<SystemInfo> {
-  if (inWails) return (await AppService.GetSystemInfo()) as SystemInfo;
-  return {
-    os: 'Browser preview',
-    osUnknown: false,
-    arch: 'dev',
-    cpu: 'Dev CPU',
-    cpuUnknown: false,
-    cores: 8,
-    physicalCores: 4,
-    physicalCoresUnknown: false,
-    ramBytes: 16 * GB,
-  };
+export function getSystemInfo(): Promise<SystemInfo> {
+  return desktopCall(
+    async () => (await AppService.GetSystemInfo()) as SystemInfo,
+    async () => {
+      return {
+        os: 'Browser preview',
+        osUnknown: false,
+        arch: 'dev',
+        cpu: 'Dev CPU',
+        cpuUnknown: false,
+        cores: 8,
+        physicalCores: 4,
+        physicalCoresUnknown: false,
+        ramBytes: 16 * GB,
+      };
+    },
+  );
 }
 
-export async function getWineStatus(): Promise<WineStatus> {
-  if (inWails) return (await AppService.GetWineStatus()) as WineStatus;
-  return { required: false, installed: false, version: '' };
+export function getWineStatus(): Promise<WineStatus> {
+  return desktopCall(
+    async () => (await AppService.GetWineStatus()) as WineStatus,
+    async () => ({ required: false, installed: false, version: '' }),
+  );
 }
 
-export async function getStorageInfo(): Promise<StorageInfo> {
-  if (inWails) return (await AppService.GetStorageInfo()) as StorageInfo;
-  return fixtureStorage;
+export function getStorageInfo(): Promise<StorageInfo> {
+  return desktopCall(async () => (await AppService.GetStorageInfo()) as StorageInfo, async () => fixtureStorage);
 }
 
-export async function getStorageInfoFor(path: string): Promise<StorageInfo> {
-  if (inWails) return (await AppService.GetStorageInfoFor(path)) as StorageInfo;
-  return { ...fixtureStorage, path };
+export function getStorageInfoFor(path: string): Promise<StorageInfo> {
+  return desktopCall(
+    async () => (await AppService.GetStorageInfoFor(path)) as StorageInfo,
+    async () => ({ ...fixtureStorage, path }),
+  );
 }
 
 export async function exportLogs(): Promise<LogBundle> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   return (await AppService.ExportLogs()) as LogBundle;
 }

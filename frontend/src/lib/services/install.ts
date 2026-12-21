@@ -1,5 +1,5 @@
 import { Service as InstallService } from '../../../bindings/typhon/internal/install';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export type InstallType =
   | 'portable'
@@ -145,8 +145,6 @@ export interface StartOptions {
   cover?: string;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
 export const controlledTypes: InstallType[] = ['portable', 'archive_zip', 'archive_7z', 'archive_rar', 'console_image'];
 export const externalTypes: InstallType[] = ['exe_installer', 'msi_installer'];
 
@@ -177,23 +175,22 @@ export function offerElevateAhead(offer: ElevateAheadOffer): boolean {
   return offer.elevationSupported && offer.autoInstall && installerLikely(offer.paths);
 }
 
-export async function listInstallations(): Promise<Installation[]> {
-  if (!inWails) return [];
-  return ((await InstallService.List()) ?? []) as unknown as Installation[];
+export function listInstallations(): Promise<Installation[]> {
+  return desktopCall(async () => ((await InstallService.List()) ?? []) as unknown as Installation[], async () => []);
 }
 
 export async function inspectDownload(downloadID: string): Promise<PlanInfo> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await InstallService.InspectDownload(downloadID)) as unknown as PlanInfo;
 }
 
 export async function planSpace(downloadID: string, destination: string, mode: string): Promise<SpaceInfo> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await InstallService.PlanSpace(downloadID, destination, mode)) as unknown as SpaceInfo;
 }
 
 export async function startInstall(downloadID: string, opts: StartOptions): Promise<Installation> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   const payload = {
     destination: opts.destination ?? '',
     mode: opts.mode ?? '',
@@ -205,46 +202,46 @@ export async function startInstall(downloadID: string, opts: StartOptions): Prom
 }
 
 export async function cancelInstall(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await InstallService.Cancel(id);
 }
 
 export async function confirmExecutable(id: string, executable: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await InstallService.ConfirmExecutable(id, executable);
 }
 
 export async function retryInstall(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await InstallService.Retry(id);
 }
 
 export async function retryInstallInteractive(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await InstallService.RetryInteractive(id);
 }
 
 export async function dismissInstall(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await InstallService.Dismiss(id);
 }
 
 export async function inspectRemoval(gameID: string): Promise<RemovalInfo> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await InstallService.InspectRemoval(gameID)) as unknown as RemovalInfo;
 }
 
 export async function removeGame(gameID: string, opts: RemoveOptions): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await InstallService.RemoveGame(gameID, opts as never);
 }
 
 export async function deleteDownloadData(downloadID: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await InstallService.DeleteDownloadData(downloadID);
 }
 
 export async function executableCandidates(gameID: string): Promise<Candidate[]> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   return ((await InstallService.ExecutableCandidates(gameID)) ?? []) as unknown as Candidate[];
 }

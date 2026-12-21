@@ -1,5 +1,5 @@
 import { Service as DiscoveryService } from '../../../bindings/typhon/internal/discovery';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export interface DiscoveryProblem {
   path: string;
@@ -24,19 +24,16 @@ export interface DiscoveryProgress {
   total: number;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
 export async function scanInstalledGames(): Promise<DiscoveryResult> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await DiscoveryService.Scan()) as unknown as DiscoveryResult;
 }
 
 export async function cancelScan(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await DiscoveryService.CancelScan();
 }
 
-export async function isScanning(): Promise<boolean> {
-  if (!inWails) return false;
-  return await DiscoveryService.Scanning();
+export function isScanning(): Promise<boolean> {
+  return desktopCall(async () => await DiscoveryService.Scanning(), async () => false);
 }

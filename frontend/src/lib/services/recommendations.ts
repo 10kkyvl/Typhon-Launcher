@@ -1,5 +1,5 @@
 import { Service as CatalogService } from '../../../bindings/typhon/internal/catalog';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 import type { CatalogQuery } from './sources';
 import type { Recommendation } from '../recommendations/display';
 
@@ -33,25 +33,35 @@ export const emptyProfile = (): RecommendationProfile => ({
   defaultSort: 'popular', confidence: 0, evidenceGames: 0, evidencePlaytimeSeconds: 0,
 });
 
-export async function getRecommendationPreferences(): Promise<RecommendationPreferences> {
-  if (!inWails) return defaultPreferences();
-  const result = await CatalogService.GetRecommendationPreferences();
-  return { ...defaultPreferences(), ...result, notInterested: result.notInterested ?? [] } as RecommendationPreferences;
+export function getRecommendationPreferences(): Promise<RecommendationPreferences> {
+  return desktopCall(
+    async () => {
+      const result = await CatalogService.GetRecommendationPreferences();
+      return { ...defaultPreferences(), ...result, notInterested: result.notInterested ?? [] } as RecommendationPreferences;
+    },
+    async () => defaultPreferences(),
+  );
 }
 export async function saveRecommendationPreferences(prefs: RecommendationPreferences): Promise<void> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   await CatalogService.SaveRecommendationPreferences(prefs as never);
 }
-export async function getRecommendationProfile(): Promise<RecommendationProfile> {
-  if (!inWails) return emptyProfile();
-  return await CatalogService.GetRecommendationProfile() as unknown as RecommendationProfile;
+export function getRecommendationProfile(): Promise<RecommendationProfile> {
+  return desktopCall(
+    async () => await CatalogService.GetRecommendationProfile() as unknown as RecommendationProfile,
+    async () => emptyProfile(),
+  );
 }
 export async function setNotInterested(gameId: string, on: boolean): Promise<void> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   await CatalogService.SetNotInterested(gameId, on);
 }
-export async function getDiscovery(query: CatalogQuery, refreshExcludeIds: string[] = []): Promise<DiscoveryResult> {
-  if (!inWails) return { items: [], fallback: false, profile: emptyProfile() };
-  const result = await CatalogService.GetDiscovery({ ...query, refreshExcludeIds, limit: 5 } as never) as unknown as DiscoveryResult;
-  return { ...result, items: result.items ?? [] };
+export function getDiscovery(query: CatalogQuery, refreshExcludeIds: string[] = []): Promise<DiscoveryResult> {
+  return desktopCall(
+    async () => {
+      const result = await CatalogService.GetDiscovery({ ...query, refreshExcludeIds, limit: 5 } as never) as unknown as DiscoveryResult;
+      return { ...result, items: result.items ?? [] };
+    },
+    async () => ({ items: [], fallback: false, profile: emptyProfile() }),
+  );
 }

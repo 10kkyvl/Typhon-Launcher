@@ -1,6 +1,6 @@
 import { Service as AccountService } from '../../../bindings/typhon/internal/account';
 import { AccountError, toAccountError } from './account';
-import { inWails } from './backend';
+import { requireDesktop } from './bridge';
 
 export interface DiscordLinkCode {
   code: string;
@@ -21,7 +21,7 @@ export interface DiscordApi {
 }
 
 async function call<T>(run: () => Promise<T>): Promise<T> {
-  if (!inWails) throw new AccountError('unauthenticated');
+  requireDesktop(() => new AccountError('unauthenticated'));
   try {
     return await run();
   } catch (err) {

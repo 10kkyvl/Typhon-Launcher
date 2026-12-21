@@ -1,5 +1,5 @@
 import * as CompatService from '../../../bindings/typhon/internal/compat/service';
-import { inWails } from './backend';
+import { desktopCall } from './bridge';
 
 export type CompatState = 'unknown' | 'works' | 'broken';
 
@@ -14,8 +14,12 @@ export interface CompatStatus {
 
 // Журнал ведётся локально и не обязан существовать: в браузерном предпросмотре
 // и до первого запуска игры он просто пуст.
-export async function compatStatuses(): Promise<Map<string, CompatStatus>> {
-  if (!inWails) return new Map();
-  const list = ((await CompatService.All()) ?? []) as CompatStatus[];
-  return new Map(list.map((s) => [s.gameId, s]));
+export function compatStatuses(): Promise<Map<string, CompatStatus>> {
+  return desktopCall(
+    async () => {
+      const list = ((await CompatService.All()) ?? []) as CompatStatus[];
+      return new Map(list.map((s) => [s.gameId, s]));
+    },
+    async () => new Map(),
+  );
 }

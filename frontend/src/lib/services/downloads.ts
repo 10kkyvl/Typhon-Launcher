@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { locale } from '../i18n/locale';
 import { Manager } from '../../../bindings/typhon/internal/download';
 import { withFiles } from '../utils/downloadFiles';
-import { inWails } from './backend';
+import { desktopCall, desktopEffect, requireDesktop } from './bridge';
 
 export type DownloadStatus =
   | 'queued'
@@ -81,31 +81,29 @@ export interface TorrentInfo {
   files: FileState[];
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
-export async function listDownloads(): Promise<Download[]> {
-  if (!inWails) return [];
-  return (((await Manager.List()) ?? []) as unknown as Download[]).map(withFiles);
+export function listDownloads(): Promise<Download[]> {
+  return desktopCall(
+    async () => (((await Manager.List()) ?? []) as unknown as Download[]).map(withFiles),
+    async () => [],
+  );
 }
 
 export async function getDownload(id: string): Promise<Download> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return withFiles((await Manager.Get(id)) as unknown as Download);
 }
 
 export async function fetchMetadata(source: string): Promise<TorrentInfo> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return withFiles((await Manager.FetchMetadata(source)) as unknown as TorrentInfo);
 }
 
-export async function discardMetadata(infoHash: string): Promise<void> {
-  if (!inWails) return;
-  await Manager.DiscardMetadata(infoHash);
+export function discardMetadata(infoHash: string): Promise<void> {
+  return desktopEffect(() => Manager.DiscardMetadata(infoHash));
 }
 
-export async function cancelFetchMetadata(source: string): Promise<void> {
-  if (!inWails) return;
-  await Manager.CancelFetchMetadata(source);
+export function cancelFetchMetadata(source: string): Promise<void> {
+  return desktopEffect(() => Manager.CancelFetchMetadata(source));
 }
 
 export async function startDownload(
@@ -113,7 +111,7 @@ export async function startDownload(
   destination: string,
   selectedIndices: number[],
 ): Promise<Download> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return withFiles((await Manager.StartDownload(infoHash, destination, selectedIndices)) as unknown as Download);
 }
 
@@ -123,64 +121,63 @@ export async function startDownloadFrom(
   selectedIndices: number[],
   origin: DownloadOrigin,
 ): Promise<Download> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return withFiles(
     (await Manager.StartDownloadFrom(infoHash, destination, selectedIndices, origin as never)) as unknown as Download,
   );
 }
 
-export async function selectTorrentFile(): Promise<string> {
-  if (!inWails) return '';
-  return await Manager.AddTorrentSelectFile(get(locale));
+export function selectTorrentFile(): Promise<string> {
+  return desktopCall(async () => await Manager.AddTorrentSelectFile(get(locale)), async () => '');
 }
 
 export async function pauseDownload(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.Pause(id);
 }
 
 export async function resumeDownload(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.Resume(id);
 }
 
 export async function cancelDownload(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.Cancel(id);
 }
 
 export async function removeDownload(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.Remove(id);
 }
 
 export async function deleteDownloadData(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.DeleteData(id);
 }
 
 export async function moveDownloadUp(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.MoveUp(id);
 }
 
 export async function moveDownloadDown(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.MoveDown(id);
 }
 
 /** Puts a queued download at `position` among the queued downloads (Go clamps a place past either end). */
 export async function moveDownloadTo(id: string, position: number): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.MoveTo(id, position);
 }
 
 export async function forceStartDownload(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.ForceStart(id);
 }
 
 export async function downloadNow(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.DownloadNow(id);
 }

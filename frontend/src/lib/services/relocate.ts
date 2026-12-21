@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { locale } from '../i18n/locale';
 import { Service as RelocateService } from '../../../bindings/typhon/internal/relocate';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export type MoveScope = 'game' | 'library';
 
@@ -43,34 +43,30 @@ export interface MoveJob {
   orphanedAt?: MoveStage;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
-export async function listMoves(): Promise<MoveJob[]> {
-  if (!inWails) return [];
-  return ((await RelocateService.List()) ?? []) as unknown as MoveJob[];
+export function listMoves(): Promise<MoveJob[]> {
+  return desktopCall(async () => ((await RelocateService.List()) ?? []) as unknown as MoveJob[], async () => []);
 }
 
 export async function moveGame(gameId: string, parent: string): Promise<MoveJob> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await RelocateService.MoveGame(gameId, parent)) as unknown as MoveJob;
 }
 
 export async function moveGameTarget(gameId: string, parent: string): Promise<string> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return await RelocateService.MoveGameTarget(gameId, parent);
 }
 
 export async function moveLibrary(parent: string): Promise<MoveJob> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await RelocateService.MoveLibrary(parent)) as unknown as MoveJob;
 }
 
 export async function cancelMove(jobId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await RelocateService.Cancel(jobId);
 }
 
-export async function selectMoveTargetFolder(): Promise<string> {
-  if (!inWails) return '';
-  return await RelocateService.SelectTargetFolder(get(locale));
+export function selectMoveTargetFolder(): Promise<string> {
+  return desktopCall(async () => await RelocateService.SelectTargetFolder(get(locale)), async () => '');
 }

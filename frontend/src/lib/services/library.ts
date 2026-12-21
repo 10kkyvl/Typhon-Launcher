@@ -3,7 +3,7 @@ import { derived, get, writable, type Readable } from 'svelte/store';
 import { locale } from '../i18n/locale';
 import { Service as LibraryService } from '../../../bindings/typhon/internal/library';
 import { Service as AppService } from '../../../bindings/typhon/internal/app';
-import { inWails } from './backend';
+import { desktopCall, desktopListener, requireDesktop } from './bridge';
 import { errorCode } from '../i18n/errors';
 import { markError } from '../game/markMessages';
 import { savesHeldBack } from '../cloudsaves/hold';
@@ -157,25 +157,25 @@ export interface CrashEvent {
   journalUnknown: boolean;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
 /** The whole list after every change; a payload that is not a list counts as an empty library. */
 export function onLibraryUpdated(handler: (games: LibraryGame[]) => void): () => void {
-  if (!inWails) return () => {};
-  return on(AppEvents.LibraryUpdated, (event) => handler(Array.isArray(event.data) ? event.data : []));
+  return desktopListener(() => on(AppEvents.LibraryUpdated, (event) => handler(Array.isArray(event.data) ? event.data : [])));
 }
 
 /** The whole list of collections after every change; a payload that is not a list counts as none. */
 export function onCollectionsChanged(handler: (collections: LibraryCollection[]) => void): () => void {
-  if (!inWails) return () => {};
-  return on(AppEvents.LibraryCollections, (event) =>
-    handler(Array.isArray(event.data) ? event.data : []),
-  );
+  return desktopListener(() => {
+    return on(AppEvents.LibraryCollections, (event) =>
+      handler(Array.isArray(event.data) ? event.data : []),
+    );
+  });
 }
 
-export async function getGames(): Promise<LibraryGame[]> {
-  if (!inWails) return [];
-  return ((await LibraryService.GetGames()) ?? []) as unknown as LibraryGame[];
+export function getGames(): Promise<LibraryGame[]> {
+  return desktopCall(
+    async () => ((await LibraryService.GetGames()) ?? []) as unknown as LibraryGame[],
+    async () => [],
+  );
 }
 
 /** The card Go holds for the game now, read from the whole list; undefined when it is not there. */
@@ -183,33 +183,32 @@ export async function gameCard(id: string): Promise<LibraryGame | undefined> {
   return (await getGames()).find((game) => game.id === id);
 }
 
-export async function getRunningGames(): Promise<string[]> {
-  if (!inWails) return [];
-  return (await LibraryService.GetRunningGames()) ?? [];
+export function getRunningGames(): Promise<string[]> {
+  return desktopCall(async () => (await LibraryService.GetRunningGames()) ?? [], async () => []);
 }
 
 export async function addGame(executable: string, title: string): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.AddGame(executable, title)) as unknown as LibraryGame;
 }
 
 export async function addEmulatedGame(romPath: string, platformID: string, title: string): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.AddEmulatedGame(romPath, platformID, title)) as unknown as LibraryGame;
 }
 
 export async function findEmulatedCover(id: string): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.FindEmulatedCover(id)) as unknown as LibraryGame;
 }
 
 export async function addCatalogGame(canonicalGameId: string, title: string, cover: string): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.AddCatalogGame(canonicalGameId, title, cover)) as unknown as LibraryGame;
 }
 
 export async function setExecutable(id: string, executable: string): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SetExecutable(id, executable)) as unknown as LibraryGame;
 }
 
@@ -260,7 +259,7 @@ async function call(id: string, play: () => Promise<void>, recover: (err: unknow
 // Keep cancellation distinguishable for surfaces that own the return from a game.
 // Existing callers of playGame still treat a dismissed native prompt as a no-op.
 export async function launchGame(id: string): Promise<boolean> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return await relaunch(id, new Set());
 }
 
@@ -359,7 +358,7 @@ async function launchAfterSaves(
 }
 
 export async function playGameProfile(id: string, profileID: string): Promise<boolean> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return await relaunchProfile(id, profileID, new Set());
 }
 
@@ -373,58 +372,59 @@ async function relaunchProfile(id: string, profileID: string, answered: Answered
   });
 }
 
-export async function getProfiles(id: string): Promise<ProfileView[]> {
-  if (!inWails) return [];
-  return ((await LibraryService.Profiles(id)) ?? []) as ProfileView[];
+export function getProfiles(id: string): Promise<ProfileView[]> {
+  return desktopCall(async () => ((await LibraryService.Profiles(id)) ?? []) as ProfileView[], async () => []);
 }
 
 export async function addProfile(id: string, input: ProfileInput): Promise<ProfileView> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.AddProfile(id, input)) as ProfileView;
 }
 
 export async function updateProfile(id: string, profileID: string, input: ProfileInput): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.UpdateProfile(id, profileID, input);
 }
 
 export async function removeProfile(id: string, profileID: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.RemoveProfile(id, profileID);
 }
 
 export async function createProfileShortcut(id: string, profileID: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.CreateProfileShortcut(id, profileID);
 }
 
-export async function profileSteamStatus(id: string, profileID: string): Promise<SteamStatus> {
-  if (!inWails) return { supported: false, installed: false, added: false };
-  return await LibraryService.SteamProfileStatus(id, profileID);
+export function profileSteamStatus(id: string, profileID: string): Promise<SteamStatus> {
+  return desktopCall(
+    async () => await LibraryService.SteamProfileStatus(id, profileID),
+    async () => ({ supported: false, installed: false, added: false }),
+  );
 }
 
 export async function addProfileToSteam(id: string, profileID: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.AddProfileToSteam(id, profileID);
 }
 
 export async function removeProfileFromSteam(id: string, profileID: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.RemoveProfileFromSteam(id, profileID);
 }
 
 export async function stopGame(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.StopGame(id);
 }
 
 export async function createShortcut(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.CreateShortcut(id);
 }
 
 export async function removeShortcut(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.RemoveShortcut(id);
 }
 
@@ -434,127 +434,131 @@ export interface SteamStatus {
   added: boolean;
 }
 
-export async function steamStatus(id: string): Promise<SteamStatus> {
-  if (!inWails) return { supported: false, installed: false, added: false };
-  return await LibraryService.SteamStatus(id);
+export function steamStatus(id: string): Promise<SteamStatus> {
+  return desktopCall(
+    async () => await LibraryService.SteamStatus(id),
+    async () => ({ supported: false, installed: false, added: false }),
+  );
 }
 
 export async function addToSteam(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.AddToSteam(id);
 }
 
 export async function removeFromSteam(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.RemoveFromSteam(id);
 }
 
 export async function setFavorite(id: string, on: boolean): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SetFavorite(id, on)) as unknown as LibraryGame;
 }
 
 export async function setRequiresSteam(id: string, on: boolean): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SetRequiresSteam(id, on)) as unknown as LibraryGame;
 }
 
 export async function setStatus(id: string, status: string): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SetStatus(id, status)) as unknown as LibraryGame;
 }
 
 export async function setCompletedAt(id: string, date: Date): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.SetCompletedAt(id, date.toISOString());
 }
 
 export async function setTags(id: string, tags: string[]): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SetTags(id, tags)) as unknown as LibraryGame;
 }
 
 export async function setHidden(id: string, on: boolean): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SetHidden(id, on)) as unknown as LibraryGame;
 }
 
 export async function setNotes(id: string, text: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.SetNotes(id, text);
 }
 
 export async function notesLimit(): Promise<number> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return await LibraryService.NotesLimit();
 }
 
-export async function allTags(): Promise<string[]> {
-  if (!inWails) return [];
-  return (await LibraryService.AllTags()) ?? [];
+export function allTags(): Promise<string[]> {
+  return desktopCall(async () => (await LibraryService.AllTags()) ?? [], async () => []);
 }
 
-export async function getCollections(): Promise<LibraryCollection[]> {
-  if (!inWails) return [];
-  return ((await LibraryService.GetCollections()) ?? []) as unknown as LibraryCollection[];
+export function getCollections(): Promise<LibraryCollection[]> {
+  return desktopCall(
+    async () => ((await LibraryService.GetCollections()) ?? []) as unknown as LibraryCollection[],
+    async () => [],
+  );
 }
 
 export async function saveCollection(collection: LibraryCollection): Promise<LibraryCollection> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SaveCollection(collection as never)) as unknown as LibraryCollection;
 }
 
 export async function deleteCollection(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LibraryService.DeleteCollection(id);
 }
 
 export async function locateSaves(id: string): Promise<SavesResult> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.LocateSaves(id)) as unknown as SavesResult;
 }
 
 export async function setSavesDir(id: string, dir: string): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SetSavesDir(id, dir)) as unknown as LibraryGame;
 }
 
 export async function clearSavesDir(id: string): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.ClearSavesDir(id)) as unknown as LibraryGame;
 }
 
 export async function getLaunchArgsLine(id: string): Promise<string> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return await LibraryService.GetLaunchArgsLine(id);
 }
 
 export async function setLaunchArgsLine(id: string, line: string): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SetLaunchArgsLine(id, line)) as unknown as LibraryGame;
 }
 
 export async function setRunAsAdmin(id: string, on: boolean): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SetRunAsAdmin(id, on)) as unknown as LibraryGame;
 }
 
 export async function setHidePresence(id: string, on: boolean): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SetHidePresence(id, on)) as unknown as LibraryGame;
 }
 
 export async function setGameModeOverride(id: string, o: GameModeOverride): Promise<LibraryGame> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LibraryService.SetGameModeOverride(id, o)) as unknown as LibraryGame;
 }
 
-export async function selectExecutable(title: string): Promise<string> {
-  if (!inWails) return '';
-  return await AppService.SelectExecutable(title, get(locale));
+export function selectExecutable(title: string): Promise<string> {
+  return desktopCall(async () => await AppService.SelectExecutable(title, get(locale)), async () => '');
 }
 
-export async function selectGameExecutable(title: string, installDir: string, current: string): Promise<string> {
-  if (!inWails) return '';
-  return await AppService.SelectGameExecutable(title, installDir, current, get(locale));
+export function selectGameExecutable(title: string, installDir: string, current: string): Promise<string> {
+  return desktopCall(
+    async () => await AppService.SelectGameExecutable(title, installDir, current, get(locale)),
+    async () => '',
+  );
 }

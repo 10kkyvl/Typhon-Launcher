@@ -8,7 +8,7 @@ import type {
   PlayedSession,
   Stats,
 } from '../../../bindings/typhon/internal/playlog';
-import { inWails } from './backend';
+import { desktopListener, requireDesktop } from './bridge';
 
 export type { DayTotal, GameTotal, LongestSession, PeriodSessions, PlayedSession, Stats };
 
@@ -20,20 +20,17 @@ export type StatsPeriod = 'week' | 'month' | 'year';
 
 export const STATS_PERIODS: readonly StatsPeriod[] = ['week', 'month', 'year'];
 
-const unavailable = () => new Error('unavailable in browser');
-
 export async function getStats(period: StatsPeriod): Promise<Stats> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await PlaylogService.Stats(period)) as Stats;
 }
 
 export async function getSessions(period: StatsPeriod): Promise<SessionList> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   const list = await PlaylogService.Sessions(period);
   return { ...list, sessions: list.sessions ?? [] };
 }
 
 export function onPlaylogRecorded(handler: () => void): () => void {
-  if (!inWails) return () => {};
-  return on(AppEvents.PlaylogRecorded, () => handler());
+  return desktopListener(() => on(AppEvents.PlaylogRecorded, () => handler()));
 }

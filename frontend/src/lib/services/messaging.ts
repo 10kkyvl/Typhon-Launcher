@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { Service as MessagingService, type Message as WireMessage } from '../../../bindings/typhon/internal/messaging';
 import { locale } from '../i18n/locale';
-import { inWails } from './backend';
+import { desktopCall, desktopEffect, requireDesktop } from './bridge';
 import type { FrameImage } from './account';
 
 export interface ChatPeer {
@@ -109,80 +109,81 @@ export function normalizeMessage(value: Message | WireMessage): Message {
   };
 }
 
-function unavailable(): never {
-  throw new Error('messaging_unavailable');
+const unavailable = () => new Error('messaging_unavailable');
+
+export function conversations(): Promise<Conversation[]> {
+  return desktopCall(
+    async () => {
+      return (((await MessagingService.Conversations()) as unknown as Conversation[] | null) ?? []).map((conversation) => ({
+        ...conversation,
+        lastMessage: conversation.lastMessage ? normalizeMessage(conversation.lastMessage) : null,
+      }));
+    },
+    async () => [],
+  );
 }
 
-export async function conversations(): Promise<Conversation[]> {
-  if (!inWails) return [];
-  return (((await MessagingService.Conversations()) as unknown as Conversation[] | null) ?? []).map((conversation) => ({
-    ...conversation,
-    lastMessage: conversation.lastMessage ? normalizeMessage(conversation.lastMessage) : null,
-  }));
-}
-
-export async function messages(peerId: string, before = ''): Promise<MessagePage> {
-  if (!inWails) return { messages: [], next: '', canSend: false };
-  const page = (await MessagingService.Messages(peerId, before)) as unknown as Partial<MessagePage> | null;
-  return {
-    messages: (page?.messages ?? []).map(normalizeMessage),
-    next: page?.next ?? '',
-    canSend: page?.canSend,
-  };
+export function messages(peerId: string, before = ''): Promise<MessagePage> {
+  return desktopCall(
+    async () => {
+      const page = (await MessagingService.Messages(peerId, before)) as unknown as Partial<MessagePage> | null;
+      return {
+        messages: (page?.messages ?? []).map(normalizeMessage),
+        next: page?.next ?? '',
+        canSend: page?.canSend,
+      };
+    },
+    async () => ({ messages: [], next: '', canSend: false }),
+  );
 }
 
 export async function send(peerId: string, clientId: string, text: string, attachmentIds: string[] = []): Promise<Message> {
-  if (!inWails) return unavailable();
+  requireDesktop(unavailable);
   return (await MessagingService.Send(peerId, clientId, text, attachmentIds)) as unknown as Message;
 }
 
 export async function pickChatImages(): Promise<ChatImage[]> {
-  if (!inWails) return unavailable();
+  requireDesktop(unavailable);
   const images = (await MessagingService.PickChatImages(get(locale))) as unknown as ChatImage[] | null;
   return (images ?? []).filter((image) => image.encoded !== '');
 }
 
 export async function uploadChatImage(encoded: string): Promise<Attachment> {
-  if (!inWails) return unavailable();
+  requireDesktop(unavailable);
   return (await MessagingService.UploadChatImage(encoded)) as unknown as Attachment;
 }
 
 export async function edit(peerId: string, messageId: string, text: string): Promise<Message> {
-  if (!inWails) return unavailable();
+  requireDesktop(unavailable);
   return (await MessagingService.Edit(peerId, messageId, text)) as unknown as Message;
 }
 
 export async function react(peerId: string, messageId: string, emoji: ReactionKey): Promise<void> {
-  if (!inWails) return unavailable();
+  requireDesktop(unavailable);
   await MessagingService.React(peerId, messageId, emoji);
 }
 
 export async function unreact(peerId: string, messageId: string, emoji: ReactionKey): Promise<void> {
-  if (!inWails) return unavailable();
+  requireDesktop(unavailable);
   await MessagingService.Unreact(peerId, messageId, emoji);
 }
 
-export async function read(peerId: string, messageId: string): Promise<void> {
-  if (!inWails) return;
-  await MessagingService.Read(peerId, messageId);
+export function read(peerId: string, messageId: string): Promise<void> {
+  return desktopEffect(() => MessagingService.Read(peerId, messageId));
 }
 
-export async function typing(peerId: string, value: boolean): Promise<void> {
-  if (!inWails) return;
-  await MessagingService.Typing(peerId, value);
+export function typing(peerId: string, value: boolean): Promise<void> {
+  return desktopEffect(() => MessagingService.Typing(peerId, value));
 }
 
-export async function start(): Promise<void> {
-  if (!inWails) return;
-  await MessagingService.Start();
+export function start(): Promise<void> {
+  return desktopEffect(() => MessagingService.Start());
 }
 
-export async function stop(): Promise<void> {
-  if (!inWails) return;
-  await MessagingService.Stop();
+export function stop(): Promise<void> {
+  return desktopEffect(() => MessagingService.Stop());
 }
 
-export async function notify(peerId: string, title: string, body: string): Promise<boolean> {
-  if (!inWails) return false;
-  return Boolean(await MessagingService.Notify(peerId, title, body));
+export function notify(peerId: string, title: string, body: string): Promise<boolean> {
+  return desktopCall(async () => Boolean(await MessagingService.Notify(peerId, title, body)), async () => false);
 }

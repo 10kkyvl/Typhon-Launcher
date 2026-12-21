@@ -1,6 +1,6 @@
 import { Service as HistoryService } from '../../../bindings/typhon/internal/history';
 import { Kind, type Filter, type Record, type Status } from '../../../bindings/typhon/internal/history';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export { Kind };
 export type { Record, Status };
@@ -10,8 +10,6 @@ export interface HistoryFilter {
   query?: string;
   limit?: number;
 }
-
-const unavailable = () => new Error('unavailable in browser');
 
 const emptyStatus: Status = { degraded: false, message: '' };
 
@@ -23,22 +21,22 @@ function toFilter(filter: HistoryFilter): Filter {
   };
 }
 
-export async function listHistory(filter: HistoryFilter = {}): Promise<Record[]> {
-  if (!inWails) return [];
-  return ((await HistoryService.List(toFilter(filter))) ?? []) as unknown as Record[];
+export function listHistory(filter: HistoryFilter = {}): Promise<Record[]> {
+  return desktopCall(
+    async () => ((await HistoryService.List(toFilter(filter))) ?? []) as unknown as Record[],
+    async () => [],
+  );
 }
 
-export async function recentHistory(n: number): Promise<Record[]> {
-  if (!inWails) return [];
-  return ((await HistoryService.Recent(n)) ?? []) as unknown as Record[];
+export function recentHistory(n: number): Promise<Record[]> {
+  return desktopCall(async () => ((await HistoryService.Recent(n)) ?? []) as unknown as Record[], async () => []);
 }
 
-export async function getHistoryStatus(): Promise<Status> {
-  if (!inWails) return emptyStatus;
-  return (await HistoryService.StatusOf()) as unknown as Status;
+export function getHistoryStatus(): Promise<Status> {
+  return desktopCall(async () => (await HistoryService.StatusOf()) as unknown as Status, async () => emptyStatus);
 }
 
 export async function clearHistory(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await HistoryService.Clear();
 }

@@ -1,5 +1,5 @@
 import { Service as DiskUsageService } from '../../../bindings/typhon/internal/diskusage';
-import { inWails } from './backend';
+import { requireDesktop } from './bridge';
 
 export type LeftoverKind =
   | 'install_partial'
@@ -110,8 +110,6 @@ export interface Report {
   scannedAt: string;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
 type Raw = {
   games: unknown[] | null;
   downloads: unknown[] | null;
@@ -141,38 +139,38 @@ function groupDelete(raw: { deleted: number; gone: number; failed: number; code:
 }
 
 export async function cachedUsage(): Promise<Report | null> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   const raw = await DiskUsageService.Cached();
   return raw ? normalize(raw as unknown as Raw) : null;
 }
 
 export async function scanUsage(): Promise<Report> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return normalize((await DiskUsageService.Scan()) as unknown as Raw);
 }
 
 /** Stops the running scan; its requests answer diskusage.scan_cancelled. Nothing runs: nothing happens. */
 export async function cancelScan(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await DiskUsageService.CancelScan();
 }
 
 export async function deleteLeftover(path: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await DiskUsageService.DeleteLeftover(path);
 }
 
 export async function deleteDownloadData(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await DiskUsageService.DeleteDownloadData(id);
 }
 
 export async function deleteScreenshots(group: GroupUsage): Promise<GroupDelete> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return groupDelete(await DiskUsageService.DeleteScreenshots(group));
 }
 
 export async function deleteSnapshots(group: GroupUsage): Promise<GroupDelete> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return groupDelete(await DiskUsageService.DeleteSnapshots(group));
 }

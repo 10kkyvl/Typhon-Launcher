@@ -1,6 +1,7 @@
 import { CancelledRejectionError } from '@wailsio/runtime';
 import { Service as DiagnosticsService } from '../../../bindings/typhon/internal/diagnostics';
 import { inWails } from './backend';
+import { desktopEffect } from './bridge';
 
 const MAX_MESSAGE = 2000;
 const MAX_STACK = 8000;
@@ -96,17 +97,18 @@ function shouldReport(key: string): boolean {
   return true;
 }
 
-async function send(component: string, operation: string, message: string, stack: string, fatal: boolean): Promise<void> {
-  try {
-    if (!inWails) return;
-    const sanitizedMessage = sanitize(message).slice(0, MAX_MESSAGE);
-    const sanitizedStack = sanitize(stack).slice(0, MAX_STACK);
-    const key = `${component}|${operation}|${sanitizedMessage.slice(0, 200)}`;
-    if (!shouldReport(key)) return;
-    await DiagnosticsService.ReportClientError(component, operation, sanitizedMessage, sanitizedStack, fatal);
-  } catch {
-    // a failed diagnostics report is silent by design: it never becomes a user-visible error
-  }
+function send(component: string, operation: string, message: string, stack: string, fatal: boolean): Promise<void> {
+  return desktopEffect(async () => {
+    try {
+      const sanitizedMessage = sanitize(message).slice(0, MAX_MESSAGE);
+      const sanitizedStack = sanitize(stack).slice(0, MAX_STACK);
+      const key = `${component}|${operation}|${sanitizedMessage.slice(0, 200)}`;
+      if (!shouldReport(key)) return;
+      await DiagnosticsService.ReportClientError(component, operation, sanitizedMessage, sanitizedStack, fatal);
+    } catch {
+      // a failed diagnostics report is silent by design: it never becomes a user-visible error
+    }
+  });
 }
 
 function handleError(event: ErrorEvent) {

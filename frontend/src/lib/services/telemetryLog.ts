@@ -1,6 +1,6 @@
 import { Service as TelemetryLogService } from '../../../bindings/typhon/internal/telemetrylog';
 import type { EntryView as RawEntry } from '../../../bindings/typhon/internal/telemetrylog/models';
-import { inWails } from './backend';
+import { requireDesktop } from './bridge';
 
 export type SentDataKind = 'diagnostics' | 'usagestats' | 'compat' | 'heartbeat' | '';
 
@@ -11,8 +11,6 @@ export interface SentDataEntry {
   payload: string;
   formatted: boolean;
 }
-
-const unavailable = () => new Error('unavailable in browser');
 
 function toEntry(raw: RawEntry): SentDataEntry {
   return {
@@ -25,7 +23,7 @@ function toEntry(raw: RawEntry): SentDataEntry {
 }
 
 export async function listSentData(): Promise<SentDataEntry[]> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   const raw = (await TelemetryLogService.List()) ?? [];
   return raw.map(toEntry);
 }

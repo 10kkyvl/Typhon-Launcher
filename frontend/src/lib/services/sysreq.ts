@@ -1,5 +1,5 @@
 import { Service as SysreqService } from '../../../bindings/typhon/internal/sysreq';
-import { inWails } from './backend';
+import { desktopCall } from './bridge';
 
 export type SysreqVerdict = 'good' | 'minimum' | 'not_enough' | 'unknown';
 export type SysreqReason = '' | 'no_requirements' | 'not_comparable' | 'partial';
@@ -30,8 +30,12 @@ export interface SysreqReport {
   checks: SysreqCheck[];
 }
 
-export async function checkSystemRequirements(gameId: string, installPath: string, installed = false): Promise<SysreqReport> {
-  if (!inWails) return { verdict: 'unknown', reason: 'no_requirements', checks: [] };
-  const report = await SysreqService.Check(gameId, installPath, installed);
-  return { ...report, checks: report.checks ?? [] } as SysreqReport;
+export function checkSystemRequirements(gameId: string, installPath: string, installed = false): Promise<SysreqReport> {
+  return desktopCall(
+    async () => {
+      const report = await SysreqService.Check(gameId, installPath, installed);
+      return { ...report, checks: report.checks ?? [] } as SysreqReport;
+    },
+    async () => ({ verdict: 'unknown', reason: 'no_requirements', checks: [] }),
+  );
 }

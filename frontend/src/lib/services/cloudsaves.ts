@@ -1,6 +1,6 @@
 import { AppEvents, on } from '../events';
 import { Service as CloudsavesService } from '../../../bindings/typhon/internal/cloudsaves';
-import { inWails } from './backend';
+import { desktopListener, requireDesktop } from './bridge';
 
 export type CloudState = 'synced' | 'pending' | 'conflict' | 'failed' | 'skipped';
 
@@ -45,48 +45,47 @@ export interface CloudEvent {
   quotaBytes: number;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
 export async function loadCloudStatus(): Promise<CloudStatus> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   const status = (await CloudsavesService.Status()) as unknown as CloudStatus;
   return { ...status, games: status.games ?? [] };
 }
 
 export async function cloudSyncNow(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await CloudsavesService.SyncNow(gameId);
 }
 
 export async function cloudResolveConflict(gameId: string, keepLocal: boolean): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await CloudsavesService.ResolveConflict(gameId, keepLocal);
 }
 
 export async function cloudAllowLaunchOnce(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await CloudsavesService.AllowLaunchOnce(gameId);
 }
 
 export async function cloudPullRemote(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await CloudsavesService.PullRemote(gameId);
 }
 
 export async function cloudDeleteRemote(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await CloudsavesService.DeleteRemote(gameId);
 }
 
 export async function cloudForget(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await CloudsavesService.Forget();
 }
 
 export function onCloudEvent(handler: (event: CloudEvent) => void): () => void {
-  if (!inWails) return () => {};
-  return on(AppEvents.SavesCloud, (event) => {
-    const { status } = event.data;
-    if (status) handler({ ...event.data, status });
+  return desktopListener(() => {
+    return on(AppEvents.SavesCloud, (event) => {
+      const { status } = event.data;
+      if (status) handler({ ...event.data, status });
+    });
   });
 }

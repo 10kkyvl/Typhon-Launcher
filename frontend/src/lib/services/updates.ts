@@ -1,6 +1,6 @@
 import { toUpdate, toVerifyState } from './updatesWire';
 import { Service as UpdatesService } from '../../../bindings/typhon/internal/updates';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export type UpdateState =
   | 'idle'
@@ -146,74 +146,71 @@ export interface UpdateHistory {
   error?: string;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
-export async function listUpdates(): Promise<Update[]> {
-  if (!inWails) return [];
-  return ((await UpdatesService.GetUpdates()) ?? []).map(toUpdate);
+export function listUpdates(): Promise<Update[]> {
+  return desktopCall(async () => ((await UpdatesService.GetUpdates()) ?? []).map(toUpdate), async () => []);
 }
 
-export async function checkUpdates(): Promise<Update[]> {
-  if (!inWails) return [];
-  return ((await UpdatesService.CheckUpdates()) ?? []).map(toUpdate);
+export function checkUpdates(): Promise<Update[]> {
+  return desktopCall(async () => ((await UpdatesService.CheckUpdates()) ?? []).map(toUpdate), async () => []);
 }
 
 export async function checkGameUpdate(gameId: string): Promise<Update> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return toUpdate(await UpdatesService.CheckGame(gameId));
 }
 
 export async function prepareUpdatePlan(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await UpdatesService.PreparePlan(gameId);
 }
 
 export async function startUpdate(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await UpdatesService.StartUpdate(gameId);
 }
 
 export async function prefetchUpdate(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await UpdatesService.PrefetchUpdate(gameId);
 }
 
 export async function cancelUpdate(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await UpdatesService.CancelUpdate(gameId);
 }
 
 export async function rollbackUpdate(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await UpdatesService.Rollback(gameId);
 }
 
 export async function verifyGame(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await UpdatesService.VerifyGame(gameId);
 }
 
 export async function repairGame(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await UpdatesService.RepairGame(gameId);
 }
 
 export async function cancelVerify(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await UpdatesService.CancelVerify(gameId);
 }
 
 export async function buildManifest(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await UpdatesService.BuildManifest(gameId);
 }
 
-export async function getVerifyState(gameId: string): Promise<VerifyState | null> {
-  if (!inWails) return null;
-  return toVerifyState(await UpdatesService.GetVerifyState(gameId));
+export function getVerifyState(gameId: string): Promise<VerifyState | null> {
+  return desktopCall(async () => toVerifyState(await UpdatesService.GetVerifyState(gameId)), async () => null);
 }
 
-export async function getUpdateHistory(gameId: string): Promise<UpdateHistory[]> {
-  if (!inWails) return [];
-  return ((await UpdatesService.GetHistory(gameId)) ?? []) as unknown as UpdateHistory[];
+export function getUpdateHistory(gameId: string): Promise<UpdateHistory[]> {
+  return desktopCall(
+    async () => ((await UpdatesService.GetHistory(gameId)) ?? []) as unknown as UpdateHistory[],
+    async () => [],
+  );
 }

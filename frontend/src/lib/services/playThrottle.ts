@@ -1,6 +1,6 @@
 import { Manager } from '../../../bindings/typhon/internal/download';
 import { clockTime, weekday } from '../utils/format';
-import { inWails } from './backend';
+import { desktopCall } from './bridge';
 
 export type PlayDownloadMode = 'off' | 'pause' | 'limit';
 
@@ -22,9 +22,11 @@ export const idlePlayThrottle: PlayThrottle = { active: false, mode: 'off', down
 export const defaultPlayDownloadLimit = 5 * 1024 * 1024;
 export const defaultPlayUploadLimit = 1024 * 1024;
 
-export async function fetchPlayThrottle(): Promise<PlayThrottle> {
-  if (!inWails) return idlePlayThrottle;
-  return (await Manager.PlayThrottle()) as unknown as PlayThrottle;
+export function fetchPlayThrottle(): Promise<PlayThrottle> {
+  return desktopCall(
+    async () => (await Manager.PlayThrottle()) as unknown as PlayThrottle,
+    async () => idlePlayThrottle,
+  );
 }
 
 export type PlayThrottleBanner =

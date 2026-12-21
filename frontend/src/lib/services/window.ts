@@ -1,25 +1,23 @@
 import { Window } from '@wailsio/runtime';
-import { inWails } from './backend';
+import { desktopCall, desktopEffect, requireDesktop } from './bridge';
 import type { WorkArea } from '../utils/windowFloor';
 
 export type WindowAction = 'minimise' | 'toggleMaximise' | 'toggleFullscreen' | 'close';
 
 export async function windowAction(action: WindowAction): Promise<void> {
-  if (!inWails) throw new Error('unavailable in browser');
+  requireDesktop();
   if (action === 'minimise') await Window.Minimise();
   else if (action === 'toggleMaximise') await Window.ToggleMaximise();
   else if (action === 'toggleFullscreen') await Window.ToggleFullscreen();
   else await Window.Close();
 }
 
-export async function isWindowMaximised(): Promise<boolean> {
-  if (!inWails) return false;
-  return Window.IsMaximised();
+export function isWindowMaximised(): Promise<boolean> {
+  return desktopCall(async () => Window.IsMaximised(), async () => false);
 }
 
-export async function isWindowFullscreen(): Promise<boolean> {
-  if (!inWails) return false;
-  return Window.IsFullscreen();
+export function isWindowFullscreen(): Promise<boolean> {
+  return desktopCall(async () => Window.IsFullscreen(), async () => false);
 }
 
 /**
@@ -27,16 +25,19 @@ export async function isWindowFullscreen(): Promise<boolean> {
  * minimum itself (WebviewWindow.SetMinSize, every platform). A browser preview has no window to
  * hold: nothing to do there.
  */
-export async function setWindowMinSize(width: number, height: number): Promise<void> {
-  if (!inWails) return;
-  await Window.SetMinSize(width, height);
+export function setWindowMinSize(width: number, height: number): Promise<void> {
+  return desktopEffect(() => Window.SetMinSize(width, height));
 }
 
 /** Whether the window is maximised or fullscreen: Wails lifts its minimum in both. */
-export async function isWindowFullSize(): Promise<boolean> {
-  if (!inWails) return false;
-  const [maximised, fullscreen] = await Promise.all([Window.IsMaximised(), Window.IsFullscreen()]);
-  return maximised || fullscreen;
+export function isWindowFullSize(): Promise<boolean> {
+  return desktopCall(
+    async () => {
+      const [maximised, fullscreen] = await Promise.all([Window.IsMaximised(), Window.IsFullscreen()]);
+      return maximised || fullscreen;
+    },
+    async () => false,
+  );
 }
 
 /**
@@ -50,15 +51,19 @@ export async function isWindowFullSize(): Promise<boolean> {
  * (screen_windows.go:71-72, screenmanager.go:289-302). So a WorkArea as large as PhysicalWorkArea on a
  * screen scaled above 1 is in device px, whatever the platform, and is divided here.
  */
-export async function windowWorkArea(): Promise<WorkArea | undefined> {
-  if (!inWails) return undefined;
-  const screen = await Window.GetScreen();
-  // The server runtime has Wails bindings but no native screen. Use the uncapped floor until one is known.
-  if (!screen?.WorkArea) return undefined;
-  const { WorkArea: area, PhysicalWorkArea: physical, ScaleFactor: factor } = screen;
-  if (![area.Width, area.Height].every((size) => Number.isFinite(size) && size > 0)) return undefined;
-  const inDevicePx =
-    Number.isFinite(factor) && factor > 1 && physical != null && area.Width === physical.Width && area.Height === physical.Height;
-  const divisor = inDevicePx ? factor : 1;
-  return { width: area.Width / divisor, height: area.Height / divisor };
+export function windowWorkArea(): Promise<WorkArea | undefined> {
+  return desktopCall(
+    async () => {
+      const screen = await Window.GetScreen();
+      // The server runtime has Wails bindings but no native screen. Use the uncapped floor until one is known.
+      if (!screen?.WorkArea) return undefined;
+      const { WorkArea: area, PhysicalWorkArea: physical, ScaleFactor: factor } = screen;
+      if (![area.Width, area.Height].every((size) => Number.isFinite(size) && size > 0)) return undefined;
+      const inDevicePx =
+        Number.isFinite(factor) && factor > 1 && physical != null && area.Width === physical.Width && area.Height === physical.Height;
+      const divisor = inDevicePx ? factor : 1;
+      return { width: area.Width / divisor, height: area.Height / divisor };
+    },
+    async () => undefined,
+  );
 }
