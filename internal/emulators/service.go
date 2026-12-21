@@ -439,6 +439,9 @@ func (s *Service) candidates(p Platform, roots []string) []string {
 			}
 			continue
 		}
+		for _, program := range p.macStandalone {
+			out = append(out, filepath.Join(root, program))
+		}
 		for _, bundle := range p.macBundles {
 			for _, binary := range p.macBinaries {
 				out = append(out, filepath.Join(root, bundle, "Contents", "MacOS", binary))

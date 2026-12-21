@@ -43,10 +43,11 @@ type Platform struct {
 	// mean this console.
 	CatalogPlatforms []string
 
-	dirs        []string
-	windowsExes []string
-	macBundles  []string
-	macBinaries []string
+	dirs          []string
+	windowsExes   []string
+	macBundles    []string
+	macBinaries   []string
+	macStandalone []string
 
 	// game describes the unpacked form of a console, on top of Extensions.
 	game gameFile
@@ -213,6 +214,8 @@ var platforms = []Platform{
 
 		dirs:        []string{"shadPS4"},
 		windowsExes: []string{"shadPS4.exe"},
+		// The macOS SDL release ships a loose executable next to its Vulkan libraries.
+		macStandalone: []string{filepath.Join("shadPS4", "shadps4")},
 
 		game:             gameFile{name: "eboot.bin", proof: []string{"sce_sys", "param.sfo"}},
 		manualForms:      []string{".iso", ".pkg"},

@@ -519,6 +519,29 @@ func TestDetectFindsNextGenMacBundles(t *testing.T) {
 	}
 }
 
+func TestDetectFindsStandaloneShadPS4OnMac(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "shadPS4")
+	mac := touch(t, filepath.Join(dir, "shadps4"))
+	win := touch(t, filepath.Join(dir, "shadPS4.exe"))
+	touch(t, filepath.Join(dir, "libvulkan.dylib"))
+	touch(t, filepath.Join(root, "unrelated", "shadps4"))
+	for _, tc := range []struct{ os, path string }{{"darwin", mac}, {"windows", win}} {
+		s, store := newTestService(t, tc.os)
+		s.roots = func() ([]string, error) { return []string{root}, nil }
+		got, err := s.Detect(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Found, []Found{{Platform: PS4, Path: tc.path}}) || got.Unreadable != 0 {
+			t.Errorf("%s: Detect = %+v, want just %q", tc.os, got, tc.path)
+		}
+		if len(store.GetSettings().EmulatorPaths) != 0 {
+			t.Fatal("discovery saved a path")
+		}
+	}
+}
+
 func TestDetectCountsWhatItCouldNotCheck(t *testing.T) {
 	s, _ := newTestService(t, "windows")
 	s.roots = func() ([]string, error) { return []string{t.TempDir()}, nil }
