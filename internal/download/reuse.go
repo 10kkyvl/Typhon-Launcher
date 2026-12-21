@@ -356,7 +356,11 @@ func (m *Manager) reserveHashExcept(infoHash, excludeID string) bool {
 }
 
 func (m *Manager) releaseHashLocked(infoHash string) {
+	discarded := m.reserved[infoHash].discarded
 	delete(m.reserved, infoHash)
+	if discarded {
+		m.discardMetainfoLocked(infoHash)
+	}
 }
 
 func (m *Manager) releaseHash(infoHash string) {

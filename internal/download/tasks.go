@@ -42,7 +42,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 	if err := m.checkOrigin(req.Origin); err != nil {
 		return Download{}, err
 	}
-	cl, _, err := m.engine()
+	cl, lifetime, err := m.engine()
 	if err != nil {
 		return Download{}, err
 	}
@@ -58,7 +58,13 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		return Download{}, errDestUnavailable
 	}
 
-	mi, err := m.metainfoFor(ctx, cl, req.Source, req.InfoHash)
+	// Shutdown waits for admission. It must also wake a metadata wait
+	// whose caller remains alive longer than the manager.
+	fetchCtx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(lifetime, cancel)
+	mi, err := m.metainfoFor(fetchCtx, cl, req.Source, req.InfoHash)
+	stop()
+	cancel()
 	if err != nil {
 		return Download{}, err
 	}
@@ -134,6 +140,10 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 	lt.setPriorities(selectionOf(d))
 	m.watchWriteErrors(d.ID, lt)
 
+	if err := m.keepMetainfo(infoHash, mi, req.Source, d.ID); err != nil {
+		lt.drop()
+		return Download{}, err
+	}
 	m.mu.Lock()
 	if m.closing {
 		m.mu.Unlock()
@@ -144,11 +154,6 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		m.mu.Unlock()
 		lt.drop()
 		return Download{}, errNetworkDown
-	}
-	if err := m.keepMetainfo(infoHash, mi, req.Source, d.ID); err != nil {
-		m.mu.Unlock()
-		lt.drop()
-		return Download{}, err
 	}
 	if area, ok := areaOf(d); ok && m.claimedLocked(area) {
 		m.mu.Unlock()

@@ -518,7 +518,7 @@ func TestLostInterfaceParksDownloadsInsteadOfFailingThem(t *testing.T) {
 	}()
 	fetchCancelled := make(chan struct{})
 	r.m.mu.Lock()
-	r.m.fetching["magnet:x"] = fetchEntry{id: 1, cancel: func() { close(fetchCancelled) }}
+	r.m.fetching[&fetchEntry{source: "magnet:x", done: fetchCancelled, cancel: func() { close(fetchCancelled) }}] = struct{}{}
 	r.m.mu.Unlock()
 
 	r.net.set()

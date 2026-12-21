@@ -109,10 +109,11 @@ type pending struct {
 }
 
 // reservation holds an infohash between a busy check and the act that depends
-// on it. discarded records a DiscardMetadata that came while a Start held the
-// hash: what that Start would have left waiting is dropped instead.
+// on it. Discard can cancel a fetch, but a Start that succeeds owns its
+// cached metadata even if the window has meanwhile closed.
 type reservation struct {
-	discarded bool
+	discarded   bool
+	cancelFetch context.CancelFunc
 }
 
 type jobState struct {
@@ -120,15 +121,12 @@ type jobState struct {
 	done   chan struct{}
 }
 
-// fetchEntry tracks the cancel func for one in-flight FetchMetadata call,
-// keyed by the source string the frontend already has (see fetching on
-// Manager). id disambiguates two overlapping calls for the same exact source
-// string, since context.CancelFunc values cannot be compared for equality:
-// a call's own cleanup must remove only its own entry, never a newer one
-// that a second, unrelated call for the same source has since registered.
+// Requests for one source may overlap before its infohash is known. A
+// duplicate that returns early must not unregister the original request.
 type fetchEntry struct {
-	id     int64
+	source string
 	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 type Manager struct {
@@ -151,8 +149,7 @@ type Manager struct {
 	pending  map[string]*pending
 	jobs     map[string]*jobState
 	reserved map[string]reservation
-	fetching map[string]fetchEntry
-	fetchSeq int64
+	fetching map[*fetchEntry]struct{}
 	promoter *partPromoter
 
 	client          *client
@@ -282,7 +279,7 @@ func newManagerAt(dir string, settingsService *settings.Service) (*Manager, erro
 		pending:  map[string]*pending{},
 		jobs:     map[string]*jobState{},
 		reserved: map[string]reservation{},
-		fetching: map[string]fetchEntry{},
+		fetching: map[*fetchEntry]struct{}{},
 		promoter: newPartPromoter(),
 
 		netKick:     make(chan struct{}, 1),
@@ -666,32 +663,23 @@ func (m *Manager) FetchMetadata(source string) (TorrentInfo, error) {
 
 	m.mu.Lock()
 	cl := m.client
-	parent := m.ctx
-	noClient := m.noClientLocked()
-	m.mu.Unlock()
-	if cl == nil || parent == nil {
-		return TorrentInfo{}, noClient
+	if cl == nil || m.ctx == nil || m.closing {
+		err := m.noClientLocked()
+		m.mu.Unlock()
+		return TorrentInfo{}, err
 	}
-
-	// ctx is derived per call, not m.ctx (the manager's whole-lifetime
-	// context), so CancelFetchMetadata can end this one fetch without
-	// touching any other in-flight call or waiting for the app to shut down.
-	// See CancelFetchMetadata: the frontend calls it when the add-download
-	// window closes before metadata arrives, which otherwise left the
-	// torrent added and the infohash reserved for the full metadataTimeout.
-	ctx, cancel := context.WithCancel(parent)
-	m.mu.Lock()
-	m.fetchSeq++
-	fetchID := m.fetchSeq
-	m.fetching[source] = fetchEntry{id: fetchID, cancel: cancel}
+	ctx, cancel := context.WithCancel(m.ctx)
+	fetch := &fetchEntry{source: source, cancel: cancel, done: make(chan struct{})}
+	m.fetching[fetch] = struct{}{}
+	m.wg.Add(1)
 	m.mu.Unlock()
 	defer func() {
-		m.mu.Lock()
-		if e, ok := m.fetching[source]; ok && e.id == fetchID {
-			delete(m.fetching, source)
-		}
-		m.mu.Unlock()
 		cancel()
+		m.mu.Lock()
+		delete(m.fetching, fetch)
+		close(fetch.done)
+		m.mu.Unlock()
+		m.wg.Done()
 	}()
 
 	spec, err := buildSpec(source)
@@ -707,6 +695,10 @@ func (m *Manager) FetchMetadata(source string) (TorrentInfo, error) {
 	// either the duplicate-download, the already-pending, or the reserved
 	// outcome, never a false "free" in between.
 	m.mu.Lock()
+	if m.client != cl || ctx.Err() != nil {
+		m.mu.Unlock()
+		return TorrentInfo{}, m.fetchCancelled(cl)
+	}
 	if m.findByHashLocked(infoHash) != nil {
 		m.mu.Unlock()
 		return TorrentInfo{}, errDuplicateDownload
@@ -723,7 +715,7 @@ func (m *Manager) FetchMetadata(source string) (TorrentInfo, error) {
 		m.mu.Unlock()
 		return TorrentInfo{}, errHashBusy
 	}
-	m.reserved[infoHash] = reservation{}
+	m.reserved[infoHash] = reservation{cancelFetch: cancel}
 	m.mu.Unlock()
 	reserved := true
 	defer func() {
@@ -734,6 +726,9 @@ func (m *Manager) FetchMetadata(source string) (TorrentInfo, error) {
 
 	lt, err := cl.add(spec, cl.metaDir, storageOpts{})
 	if err != nil {
+		if ctx.Err() != nil {
+			return TorrentInfo{}, m.fetchCancelled(cl)
+		}
 		slog.Error("add torrent for metadata", "operation", "fetch_metadata", "source", redact.Source(source), "error", err)
 		return TorrentInfo{}, fmt.Errorf("%w: %w", errAddTorrentFailed, err)
 	}
@@ -765,10 +760,13 @@ func (m *Manager) FetchMetadata(source string) (TorrentInfo, error) {
 	}
 
 	m.mu.Lock()
-	if m.client != cl {
+	if m.client != cl || ctx.Err() != nil || m.reserved[infoHash].discarded {
 		m.mu.Unlock()
 		lt.drop()
-		return TorrentInfo{}, errNetworkDown
+		// The reservation excludes the next fetch until this stale write
+		// is gone. A pending or listed download never reached this point.
+		m.store.removeMetainfo(infoHash)
+		return TorrentInfo{}, m.fetchCancelled(cl)
 	}
 	m.pending[infoHash] = &pending{torrent: lt, source: source}
 	delete(m.reserved, infoHash)
@@ -838,21 +836,16 @@ func fileStates(info *metainfo.Info, selected []int) []FileState {
 	return states
 }
 
-// CancelFetchMetadata abandons an in-flight FetchMetadata call for source,
-// so the frontend can call it when the add-download window closes before
-// metadata has arrived instead of leaving the call to run until
-// metadataTimeout. FetchMetadata's own deferred cleanup — not this method —
-// releases the infohash reservation and drops the added torrent under m.mu,
-// once the cancelled select actually returns (invariant 17: the same lock
-// that made the reservation also releases it, no unlocked gap in between).
-// A source with nothing in flight is a no-op.
+// CancelFetchMetadata cancels all calls still reading this source.
+// Each call drops its own torrent and releases its own reservation.
 func (m *Manager) CancelFetchMetadata(source string) {
 	source = strings.TrimSpace(source)
 	m.mu.Lock()
-	e, ok := m.fetching[source]
-	m.mu.Unlock()
-	if ok {
-		e.cancel()
+	defer m.mu.Unlock()
+	for fetch := range m.fetching {
+		if fetch.source == source {
+			fetch.cancel()
+		}
 	}
 }
 
@@ -867,6 +860,11 @@ func (m *Manager) DiscardMetadata(infoHash string) {
 	if r, held := m.reserved[infoHash]; held && p == nil {
 		r.discarded = true
 		m.reserved[infoHash] = r
+		if r.cancelFetch != nil {
+			r.cancelFetch()
+		}
+		m.mu.Unlock()
+		return
 	}
 	m.mu.Unlock()
 	if p != nil {
@@ -882,7 +880,7 @@ func (m *Manager) discardMetainfo(infoHash string) {
 }
 
 func (m *Manager) discardMetainfoLocked(infoHash string) {
-	if m.findByHashLocked(infoHash) != nil || m.pending[infoHash] != nil {
+	if _, held := m.reserved[infoHash]; held || m.findByHashLocked(infoHash) != nil || m.pending[infoHash] != nil {
 		return
 	}
 	m.store.removeMetainfo(infoHash)
@@ -895,10 +893,10 @@ func (m *Manager) discardMetainfoLocked(infoHash string) {
 // m.pending (or dropped because someone else raced in and left a different
 // entry there), hashBusyLocked's own pending check covers the hash again. A
 // discard that came meanwhile drops p instead.
-func (m *Manager) returnPending(infoHash string, p *pending) {
+func (m *Manager) returnPending(cl *client, infoHash string, p *pending) {
 	m.mu.Lock()
 	discarded := m.releaseStartLocked(infoHash)
-	if _, taken := m.pending[infoHash]; !taken && !discarded {
+	if _, taken := m.pending[infoHash]; !taken && !discarded && m.client == cl && !m.closing {
 		m.pending[infoHash] = p
 		m.mu.Unlock()
 		return
@@ -919,7 +917,7 @@ func (m *Manager) returnPending(infoHash string, p *pending) {
 // every path.
 func (m *Manager) handBack(cl *client, infoHash string, mi *metainfo.MetaInfo, source string, cause error) error {
 	m.mu.Lock()
-	if m.client != cl {
+	if m.client != cl || m.closing {
 		err := m.giveUpLocked(infoHash, cause)
 		m.mu.Unlock()
 		return err
@@ -936,7 +934,7 @@ func (m *Manager) handBack(cl *client, infoHash string, mi *metainfo.MetaInfo, s
 		return m.giveUp(infoHash, cause)
 	}
 	m.mu.Lock()
-	if m.client != cl {
+	if m.client != cl || m.closing {
 		err := m.giveUpLocked(infoHash, cause)
 		m.mu.Unlock()
 		probe.drop()
@@ -972,9 +970,6 @@ func (m *Manager) giveUpLocked(infoHash string, cause error) error {
 func (m *Manager) releaseStartLocked(infoHash string) bool {
 	r := m.reserved[infoHash]
 	m.releaseHashLocked(infoHash)
-	if r.discarded {
-		m.discardMetainfoLocked(infoHash)
-	}
 	return r.discarded
 }
 
@@ -1020,18 +1015,18 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 		return Download{}, errMetadataRequired
 	}
 	if cl == nil {
-		m.returnPending(infoHash, p)
+		m.returnPending(cl, infoHash, p)
 		return Download{}, errNoClient
 	}
 
 	destination = strings.TrimSpace(destination)
 	if destination == "" {
-		m.returnPending(infoHash, p)
+		m.returnPending(cl, infoHash, p)
 		return Download{}, errEmptyDestination
 	}
 	if err := os.MkdirAll(destination, 0o755); err != nil {
 		slog.Error("create destination", "path", destination, "error", err)
-		m.returnPending(infoHash, p)
+		m.returnPending(cl, infoHash, p)
 		if errors.Is(err, fs.ErrPermission) {
 			return Download{}, errDestPermission
 		}
@@ -1041,21 +1036,21 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 	info := p.torrent.t.Info()
 	folder := filepath.Join(destination, info.BestName())
 	if m.folderTaken(folder) {
-		m.returnPending(infoHash, p)
+		m.returnPending(cl, infoHash, p)
 		return Download{}, errFolderTaken
 	}
 	files := fileStates(info, selectedIndices)
 	needed, err := requiredBytes(files)
 	if err != nil {
-		m.returnPending(infoHash, p)
+		m.returnPending(cl, infoHash, p)
 		return Download{}, err
 	}
 	if needed == 0 {
-		m.returnPending(infoHash, p)
+		m.returnPending(cl, infoHash, p)
 		return Download{}, errNoFilesSelected
 	}
 	if err := checkFreeSpace(destination, needed); err != nil {
-		m.returnPending(infoHash, p)
+		m.returnPending(cl, infoHash, p)
 		return Download{}, err
 	}
 
@@ -1086,8 +1081,12 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 	lt.setPriorities(selectionOf(d))
 	m.watchWriteErrors(d.ID, lt)
 
+	if err := m.keepMetainfo(infoHash, &mi, p.source, d.ID); err != nil {
+		lt.drop()
+		return Download{}, m.handBack(cl, infoHash, &mi, p.source, err)
+	}
 	m.mu.Lock()
-	if m.client != cl {
+	if m.client != cl || m.closing {
 		err := m.giveUpLocked(infoHash, errNetworkDown)
 		m.mu.Unlock()
 		lt.drop()
@@ -1097,11 +1096,6 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 		m.mu.Unlock()
 		lt.drop()
 		return Download{}, m.handBack(cl, infoHash, &mi, p.source, errFolderTaken)
-	}
-	if err := m.keepMetainfo(infoHash, &mi, p.source, d.ID); err != nil {
-		m.mu.Unlock()
-		lt.drop()
-		return Download{}, m.handBack(cl, infoHash, &mi, p.source, err)
 	}
 	m.items = append(m.items, d)
 	m.engines[d.ID] = lt
@@ -1137,7 +1131,8 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 // link can be resolved again from the swarm and the selection no longer depends
 // on the cache, so for it a failed write costs only a wait and is logged. A
 // torrent file is never read again after it is added: without the cache the
-// download could not be restored, so the add is refused. The caller holds m.mu.
+// download could not be restored, so the add is refused. The caller owns
+// the hash reservation and writes without holding the manager lock.
 func (m *Manager) keepMetainfo(infoHash string, mi *metainfo.MetaInfo, source, id string) error {
 	err := m.store.saveMetainfo(infoHash, mi)
 	if err == nil {

@@ -694,9 +694,9 @@ func (m *Manager) teardownClient() {
 		pendings = append(pendings, p)
 		delete(m.pending, hash)
 	}
-	fetches := make([]context.CancelFunc, 0, len(m.fetching))
-	for _, e := range m.fetching {
-		fetches = append(fetches, e.cancel)
+	fetches := make([]*fetchEntry, 0, len(m.fetching))
+	for e := range m.fetching {
+		fetches = append(fetches, e)
 	}
 	jobs := make([]*jobState, 0, len(m.jobs))
 	for _, j := range m.jobs {
@@ -709,8 +709,8 @@ func (m *Manager) teardownClient() {
 	if cancelClient != nil {
 		cancelClient()
 	}
-	for _, cancel := range fetches {
-		cancel()
+	for _, fetch := range fetches {
+		fetch.cancel()
 	}
 	for _, j := range jobs {
 		j.cancel()
@@ -745,6 +745,9 @@ func (m *Manager) teardownClient() {
 
 	for _, j := range jobs {
 		<-j.done
+	}
+	for _, fetch := range fetches {
+		<-fetch.done
 	}
 	for _, p := range pendings {
 		p.torrent.drop()

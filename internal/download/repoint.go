@@ -50,6 +50,9 @@ func (m *Manager) movingLocked() bool { return m.libraryMoving || m.repointing }
 func (m *Manager) beginAdmission(destination string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.closing {
+		return m.noClientLocked()
+	}
 	if m.movingLocked() {
 		return errLibraryMoving
 	}
@@ -57,6 +60,7 @@ func (m *Manager) beginAdmission(destination string) error {
 		return errCleanupClaimed
 	}
 	m.admitting++
+	m.wg.Add(1)
 	return nil
 }
 
@@ -64,6 +68,7 @@ func (m *Manager) endAdmission() {
 	m.mu.Lock()
 	m.admitting--
 	m.mu.Unlock()
+	m.wg.Done()
 }
 
 func (m *Manager) canRepointLocked(allowPaused bool) error {
