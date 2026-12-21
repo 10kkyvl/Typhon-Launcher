@@ -30,7 +30,7 @@ func TestSyncDirDiagnostics(t *testing.T) {
 	var log bytes.Buffer
 	before := slog.Default()
 	defer slog.SetDefault(before)
-	slog.SetDefault(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn})))
 
 	syncDir(filepath.Join(t.TempDir(), "missing"))
 	if !strings.Contains(log.String(), "open dir for sync") {

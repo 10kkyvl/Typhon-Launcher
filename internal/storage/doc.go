@@ -283,9 +283,6 @@ func Save(path string, version int, data any) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	return WriteAtomic(path, encoded)
 }
 
@@ -318,18 +315,27 @@ func EnvelopeVersion(raw []byte) (version int, ok bool, err error) {
 	return version, version != 0, nil
 }
 
+// WriteAtomic creates missing state directories and replaces a file in place.
 func WriteAtomic(path string, data []byte) error {
-	return WriteAtomicInExistingDir(path, data)
+	return writeAtomic(path, data, true)
 }
 
 // WriteAtomicInExistingDir never creates the parent. Use it when the
 // caller selected a destination or already prepared a private directory.
 func WriteAtomicInExistingDir(path string, data []byte) error {
+	return writeAtomic(path, data, false)
+}
+
+func writeAtomic(path string, data []byte, createParent bool) error {
 	mode := fs.FileMode(0o600)
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("stat %s: %w", path, err)
+	} else if createParent {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return fmt.Errorf("create state directory: %w", err)
+		}
 	}
 	return WriteAtomicStream(path, mode, func(w io.Writer) error {
 		_, err := w.Write(data)
@@ -337,8 +343,8 @@ func WriteAtomicInExistingDir(path string, data []byte) error {
 	})
 }
 
-// WriteAtomicStream is WriteAtomic for content that is produced as it is
-// written, such as a copy of a multi-megabyte executable or a file whose hash
+// WriteAtomicStream writes in an existing directory as content is
+// produced, such as a copy of a multi-megabyte executable or a file whose hash
 // is taken on the way. mode applies to the file that replaces path.
 func WriteAtomicStream(path string, mode fs.FileMode, fill func(io.Writer) error) error {
 	return WriteAtomicStreamTemp(path, mode, ".tmp-*", fill)
@@ -389,18 +395,22 @@ func discardTemp(f *os.File) {
 	}
 }
 
-// Windows не даёт открыть каталог как файл и не поддерживает его fsync, поэтому
-// долговечность самой записи каталога здесь best-effort.
+// A failed directory flush weakens crash durability. The rename has
+// already committed, so callers must not roll back the in-memory change.
 func syncDir(dir string) {
 	d, err := os.Open(filepath.Clean(dir))
 	if err != nil {
-		slog.Debug("open dir for sync", "dir", dir, "err", err)
+		slog.Warn("open dir for sync", "dir", dir, "err", err)
 		return
 	}
 	if err := d.Sync(); err != nil {
-		slog.Debug("sync dir", "dir", dir, "err", err)
+		if unsupportedDirSync(err) {
+			slog.Debug("sync dir", "dir", dir, "err", err)
+		} else {
+			slog.Warn("sync dir", "dir", dir, "err", err)
+		}
 	}
 	if err := d.Close(); err != nil {
-		slog.Debug("close dir", "dir", dir, "err", err)
+		slog.Warn("close dir", "dir", dir, "err", err)
 	}
 }
