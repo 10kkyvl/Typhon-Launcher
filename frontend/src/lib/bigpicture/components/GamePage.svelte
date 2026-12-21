@@ -1,9 +1,6 @@
 <script lang="ts">
   import { createDialogLifetime } from '../../components/dialogLifetime';
-  import { toMetadataView } from '../../services/metadataWire';
-  import * as AppEvents from '../../../../bindings/events';
-  import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { Events } from '@wailsio/runtime';
+  import { onDestroy, tick } from 'svelte';
   import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronLeft, ChevronRight, Download, Heart, Play, RotateCw, Square, X } from '@lucide/svelte';
   import Artwork from '../../components/Artwork.svelte';
   import StoreLinks from '../../components/StoreLinks.svelte';
@@ -20,16 +17,14 @@
   import { downloads } from '../../stores/downloads';
   import { libraryGames, runningGames } from '../../stores/library';
   import { settings } from '../../stores/settings';
-  import { addCatalogGame, launchesInFlight, setFavorite, setStatus, stopGame, type LibraryGame } from '../../services/library';
+  import { addCatalogGame, launchesInFlight, setFavorite, setStatus, stopGame } from '../../services/library';
   import { cancelDownload, pauseDownload, resumeDownload, type Download as DownloadItem, type DownloadOrigin, type TorrentInfo } from '../../services/downloads';
-  import { getCatalogGame, getReleasesForGame, getReleasesForTitle, type CatalogGame, type ReleaseGroup } from '../../services/sources';
-  import { getMetadataView, ensureMetadataFresh, openStoreLink, type MetadataView, type StoreId } from '../../services/metadata';
+  import { openStoreLink, type StoreId } from '../../services/metadata';
   import { appInfo, elevationSupported, type AppInfo } from '../../services/system';
   import { offerElevateAhead } from '../../services/install';
   import { selectFolder } from '../../services/settings';
-  import { isEmulated, pageGame, platformBadge } from '../../library/emulation';
+  import { platformBadge } from '../../library/emulation';
   import { canPlay } from '../../library/launch';
-  import { LatestRequestGate } from '../latestRequest';
   import { GameDownloadFlow } from '../gameDownload';
   import type { BigPictureCommand } from '../input';
   import { focusControl } from '../navigation';
@@ -41,8 +36,8 @@
   import { metadataErrorText } from '../../metadata/metadataErrors';
   import { actionErrorText, lateErrorText, lateGameErrorText } from '../../library/errors';
   import { toast } from '../../stores/toasts';
-
   import { bigpictureCatalog } from '../../i18n/catalog/en/bigpictureCatalog';
+  import { createGameDetails } from './gameDetails.svelte';
 
   let { id, onback, ondownloads, onlaunch, requestText }: {
     id: string;
@@ -57,20 +52,10 @@
   type Dialog = 'download' | 'status' | 'stop' | 'cancel-download' | 'screenshot' | 'description' | null;
   type DownloadStep = 'preparing' | 'fetching' | 'files' | 'prepare-error' | 'fetch-error';
 
-  const gameRequests = new LatestRequestGate();
-  const releaseRequests = new LatestRequestGate();
   const downloadFlow = new GameDownloadFlow();
 
-  let catalogGame = $state<CatalogGame | null>(null);
-  let metadata = $state<MetadataView | null>(null);
-  let detailsLoading = $state(false);
-  let detailsFailed = $state(false);
-  let releaseGroups = $state<ReleaseGroup[]>([]);
-  let releasesLoading = $state(false);
-  let releasesFailed = $state(false);
   let activeTab = $state<'overview' | 'releases'>('overview');
   let pageError = $state('');
-  let metadataError = $state('');
   const dialogLifetime = createDialogLifetime();
   let dialog = $state<Dialog>(null);
   let dialogRoot: HTMLElement | undefined = $state();
@@ -101,26 +86,18 @@
   let screenshotIndex = $state(0);
   let dlcExpanded = $state(false);
   let descriptionReader: HTMLDivElement | undefined = $state();
-  let detailLoadId = '';
-  let releaseLoadKey = '';
-  let eventOff: (() => void) | undefined;
   let alive = true;
 
-  const pageOwn = $derived(
-    $libraryGames.find((game) => game.id === id) ??
-      $libraryGames.find((game) => game.canonicalGameId === id || (game.canonicalGameId && catalogGame?.aliasIds?.includes(game.canonicalGameId))),
-  );
-  const found = $derived(pageGame(pageOwn, $libraryGames, [id, ...(catalogGame?.aliasIds ?? [])]));
-  const localGame = $derived(found.game);
-  const viaCatalog = $derived(found.viaCatalog);
+  const details = createGameDetails({
+    get id() { return id; },
+    get games() { return $libraryGames; },
+    reset() { activeTab = 'overview'; pageError = ''; },
+  });
+  const localGame = $derived(details.localGame);
+  const metadata = $derived(details.metadata);
+  const catalogGame = $derived(details.catalogGame);
+  const canonicalId = $derived(details.canonicalId);
   const title = $derived(localGame?.title || metadata?.game.title || catalogGame?.title || bp('bp.game.unknownTitle'));
-  const canonicalId = $derived(localGame?.canonicalGameId || catalogGame?.id || id);
-  const releaseCanonicalId = $derived(
-    (viaCatalog ? '' : localGame?.canonicalGameId) || catalogGame?.id || (localGame && !viaCatalog ? '' : id),
-  );
-  const installed = $derived(Boolean(localGame && !localGame.uninstalled));
-  const emulated = $derived(isEmulated(localGame));
-  const sideloaded = $derived(emulated && !viaCatalog);
   const running = $derived(Boolean(localGame && $runningGames.has(localGame.id)));
   // A launch from this page or from another screen: Play stays focused and busy, and ignores presses.
   // The desktop page's and the library's rule: an installed game with nothing to start offers no Launch.
@@ -136,10 +113,10 @@
   const year = $derived(metadata?.game.releaseYear || catalogGame?.releaseYear || (metadata?.game.releaseDate ? new Date(metadata.game.releaseDate).getFullYear() : 0));
   const gameMeta = $derived([year || '', metadata?.game.developer || catalogGame?.developer, metadata?.game.publisher || catalogGame?.publisher].filter(Boolean).join(' · '));
   const genres = $derived([...new Set([...(metadata?.game.genres ?? []), ...(catalogGame?.genres ?? [])].map(genreLabel))]);
-  const availableReleases = $derived(releaseGroups.filter((group) => group.release.availability !== 'removed'));
+  const availableReleases = $derived(details.releaseGroups.filter((group) => group.release.availability !== 'removed'));
   const releaseSplit = $derived(splitReleases(availableReleases));
-  const orderedReleases = $derived(orderReleases(releaseGroups));
-  const consoleStart = $derived(consoleGroupStart(releaseGroups));
+  const orderedReleases = $derived(orderReleases(details.releaseGroups));
+  const consoleStart = $derived(consoleGroupStart(details.releaseGroups));
   const heroDownloadLabel = $derived(
     releaseSplit.pc.length === 0 && releaseSplit.console.length > 0
       ? primaryAction({
@@ -167,93 +144,10 @@
   const canElevate = $derived(offerElevateAhead({ elevationSupported: Boolean(platform && elevationSupported(platform)), autoInstall, paths: selectedPaths }));
   const canStartDownload = $derived(selectedCount > 0 && Boolean(destination.trim()) && Boolean($settings?.libraryPath) && !startingDownload);
 
-  $effect(() => {
-    const targetId = id;
-    const knownGame = localGame;
-    untrack(() => {
-      void loadDetails(targetId, knownGame);
-    });
-  });
-
-  $effect(() => {
-    const key = `${id}|${releaseCanonicalId}|${localGame?.title ?? catalogGame?.title ?? ''}`;
-    const gameId = releaseCanonicalId;
-    const gameTitle = localGame?.title ?? catalogGame?.title ?? '';
-    if (sideloaded) return;
-    untrack(() => {
-      if (key === releaseLoadKey) return;
-      releaseLoadKey = key;
-      void loadReleases(gameId, gameTitle);
-    });
-  });
-
-  onMount(() => {
-    if (!Events?.On) return;
-    eventOff = Events.On(AppEvents.MetadataUpdated, (event) => {
-      const update = toMetadataView(event.data);
-      if (update?.game?.id === canonicalId) metadata = update;
-    });
-  });
-
   onDestroy(() => {
     alive = false;
-    gameRequests.invalidate();
-    releaseRequests.invalidate();
     void downloadFlow.cancel();
-    eventOff?.();
   });
-
-  async function loadDetails(targetId: string, game: LibraryGame | undefined) {
-    if (detailLoadId === targetId) return;
-    detailLoadId = targetId;
-    const gameId = game?.canonicalGameId || targetId;
-    const ticket = gameRequests.begin();
-    detailsLoading = true;
-    detailsFailed = false;
-    catalogGame = null;
-    metadata = null;
-    activeTab = 'overview';
-    pageError = '';
-    metadataError = '';
-    const [catalog, view] = await Promise.all([
-      gameRequests.settle(ticket, getCatalogGame(gameId)),
-      gameRequests.settle(ticket, getMetadataView(gameId)),
-    ]);
-    if (catalog.kind === 'stale' || view.kind === 'stale') return;
-    if (catalog.kind === 'error') {
-      detailsFailed = true;
-      metadataError = metadataErrorText(catalog.error, bp('bp.game.loadFailed'));
-    } else {
-      catalogGame = catalog.value;
-      if (!catalogGame && !game) detailsFailed = true;
-    }
-    if (view.kind === 'error') {
-      metadataError = metadataErrorText(view.error, bp('bp.game.loadFailed'));
-    } else {
-      metadata = view.value;
-      ensureMetadataFresh(gameId).catch((error) => {
-        if (gameRequests.isCurrent(ticket)) metadataError = metadataErrorText(error, bp('bp.game.loadFailed'));
-      });
-    }
-    if (gameRequests.isCurrent(ticket)) detailsLoading = false;
-  }
-
-  async function loadReleases(gameId: string, gameTitle: string) {
-    const ticket = releaseRequests.begin();
-    releasesLoading = true;
-    releasesFailed = false;
-    const request = gameId ? getReleasesForGame(gameId) : gameTitle ? getReleasesForTitle(gameTitle) : Promise.resolve([]);
-    const result = await releaseRequests.settle(ticket, request);
-    if (result.kind === 'stale') return;
-    if (result.kind === 'error') {
-      releasesFailed = true;
-      releaseGroups = [];
-    } else {
-      releasesFailed = false;
-      releaseGroups = result.value;
-    }
-    if (releaseRequests.isCurrent(ticket)) releasesLoading = false;
-  }
 
   function focusKey(key: string) {
     const nodes = [...document.querySelectorAll<HTMLButtonElement>('[data-bp-focus]')];
@@ -332,7 +226,7 @@
     }
     if (dialog) return false;
     if (command === 'previous' || command === 'next') {
-      activeTab = command === 'previous' || sideloaded ? 'overview' : 'releases';
+      activeTab = command === 'previous' || details.sideloaded ? 'overview' : 'releases';
       return true;
     }
     return false;
@@ -396,7 +290,7 @@
   }
 
   async function launch() {
-    if (!localGame || !installed || !launchable || running || launchBusy) return;
+    if (!localGame || !details.installed || !launchable || running || launchBusy) return;
     const gameTitle = localGame.title;
     launching = true;
     pageError = '';
@@ -431,7 +325,7 @@
   }
 
   function openReleases() {
-    if (sideloaded) return;
+    if (details.sideloaded) return;
     activeTab = 'releases';
   }
 
@@ -442,7 +336,7 @@
     }
     pendingReleaseId = releaseId;
     dialogError = '';
-    const picked = releaseGroups.find((group) => group.release.id === releaseId);
+    const picked = details.releaseGroups.find((group) => group.release.id === releaseId);
     consoleDownload = picked ? consoleOrigin(picked.release, title, firstWebUrl(catalogGame?.coverUrl, metadata?.cover, localGame?.cover), canonicalId) : {};
     downloadStep = 'preparing';
     torrent = null;
@@ -639,16 +533,16 @@
       <button class="large-button secondary back-button" data-bp-focus="game:back" onclick={onback}><ArrowLeft size="2.2rem" />{bp('bp.game.back')}</button>
       <div class="head-tabs" role="tablist" aria-label={title}>
         <button class="tab" class:selected={activeTab === 'overview'} role="tab" aria-selected={activeTab === 'overview'} data-bp-focus="game:tab:overview" onclick={() => activeTab = 'overview'}>{bp('bp.game.tabOverview')}</button>
-        {#if !sideloaded}<button class="tab" class:selected={activeTab === 'releases'} role="tab" aria-selected={activeTab === 'releases'} data-bp-focus="game:tab:releases" onclick={openReleases}>{bp('bp.game.tabReleases')}<span>{availableReleases.length}</span></button>{/if}
+        {#if !details.sideloaded}<button class="tab" class:selected={activeTab === 'releases'} role="tab" aria-selected={activeTab === 'releases'} data-bp-focus="game:tab:releases" onclick={openReleases}>{bp('bp.game.tabReleases')}<span>{availableReleases.length}</span></button>{/if}
       </div>
     </header>
 
-    {#if detailsLoading && !catalogGame && !localGame}
+    {#if details.loading && !catalogGame && !localGame}
       <div class="loading-state" role="status"><span class="spinner"></span><span>{bp('bp.game.loading')}</span></div>
-    {:else if detailsFailed && !catalogGame && !localGame}
+    {:else if details.failed && !catalogGame && !localGame}
       <section class="bp-empty" role="alert">
         <h1>{bp('bp.game.loadFailed')}</h1>
-        <button class="large-button primary" data-bp-focus="game:retry-details" data-bp-default onclick={() => { detailLoadId = ''; void loadDetails(id, localGame); }}><RotateCw size="1.98rem" />{bp('bp.game.retry')}</button>
+        <button class="large-button primary" data-bp-focus="game:retry-details" data-bp-default onclick={() => void details.retryDetails()}><RotateCw size="1.98rem" />{bp('bp.game.retry')}</button>
       </section>
     {:else}
       <section class="hero" style:background-image={`linear-gradient(90deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 85%, transparent) 55%, color-mix(in srgb, var(--bg) 40%, transparent) 100%), linear-gradient(0deg, var(--bg), transparent 70%), url("${hero}")`}>
@@ -661,13 +555,13 @@
           <StoreLinks links={metadata?.storeLinks} onopen={(store) => void openStore(store)} focusPrefix="game:store:" />
           <div class="badges">
             {#if running}<span class="badge running"><span class="dot"></span>{bp('bp.game.running')}</span>
-            {:else if installed}<span class="badge installed">{bp('bp.game.installed')}</span>
+            {:else if details.installed}<span class="badge installed">{bp('bp.game.installed')}</span>
             {:else if localGame}<span class="badge">{bp('bp.game.notInstalled')}</span>{/if}
-            {#if emulated && localGame?.emulation}<span class="badge">{platformBadge(localGame.emulation.platform)}</span>{/if}
+            {#if details.emulated && localGame?.emulation}<span class="badge">{platformBadge(localGame.emulation.platform)}</span>{/if}
             {#if localGame?.status}<span class="badge status">{statusLabel(localGame.status)}</span>{/if}
           </div>
           <div class="hero-actions">
-            {#if installed && localGame}
+            {#if details.installed && localGame}
               {#if running}
                 <button class="large-button danger" data-bp-focus="game:play-toggle" data-bp-default onclick={() => { pageError = ''; showDialog('stop'); }}><Square size="1.98rem" fill="currentColor" />{bp('bp.game.stop')}</button>
               {:else if launchable}
@@ -690,11 +584,11 @@
               <button class="large-button secondary" data-bp-focus="game:status" onclick={() => { dialogError = ''; showDialog('status'); }}>{bp('bp.game.status')}: {statusLabel(localGame.status)}</button>
             {/if}
           </div>
-          {#if installed && localGame && !running && !launchable}<p class="launch-note">{bp('bp.game.noExecutable')}</p>{/if}
+          {#if details.installed && localGame && !running && !launchable}<p class="launch-note">{bp('bp.game.noExecutable')}</p>{/if}
         </div>
       </section>
 
-      {#if metadataError}<div class="page-error" role="alert">{metadataError}</div>{/if}
+      {#if details.metadataError}<div class="page-error" role="alert">{details.metadataError}</div>{/if}
       {#if pageError}<div class="page-error" role="alert">{pageError}</div>{/if}
 
       {#if currentDownload}
@@ -802,11 +696,11 @@
       {:else}
         <section class="release-section" aria-label={bp('bp.game.releases')}>
           <div class="section-title"><div><span class="section-kicker">{bp('bp.game.eyebrow')}</span><h2>{bp('bp.game.releases')}</h2></div>
-            {#if releasesLoading}<span class="loading-inline">{bp('bp.game.releaseLoading')}</span>{/if}
+            {#if details.releasesLoading}<span class="loading-inline">{bp('bp.game.releaseLoading')}</span>{/if}
           </div>
-          {#if releasesFailed}
-            <div class="notice error" role="alert"><span>{bp('bp.game.releaseFailed')}</span><button class="large-button secondary" data-bp-focus="game:retry-releases" onclick={() => void loadReleases(releaseCanonicalId, localGame?.title ?? catalogGame?.title ?? '')}><RotateCw size="1.87rem" />{bp('bp.game.releaseRetry')}</button></div>
-          {:else if releasesLoading && !releaseGroups.length}
+          {#if details.releasesFailed}
+            <div class="notice error" role="alert"><span>{bp('bp.game.releaseFailed')}</span><button class="large-button secondary" data-bp-focus="game:retry-releases" onclick={() => void details.retryReleases()}><RotateCw size="1.87rem" />{bp('bp.game.releaseRetry')}</button></div>
+          {:else if details.releasesLoading && !details.releaseGroups.length}
             <div class="loading-state compact" role="status"><span class="spinner"></span><span>{bp('bp.game.releaseLoading')}</span></div>
           {:else if !availableReleases.length}
             <div class="bp-empty small"><h2>{bp('bp.game.releaseEmpty')}</h2></div>
