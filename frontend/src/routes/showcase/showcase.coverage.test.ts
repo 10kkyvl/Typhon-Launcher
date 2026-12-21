@@ -29,6 +29,7 @@ const BASE = [
   'SearchInput',
   'TextField',
   'TextArea',
+  'FieldCounter',
   'PathField',
   'HexColorField',
   'IntegerInput',
@@ -64,7 +65,10 @@ const BASE = [
 ];
 
 /** Shown by what the page does rather than by a tag: the shell mounts the toast stack, the page raises toasts. */
-const SHOWN_BY: Record<string, RegExp> = { Toasts: /\btoast\(/ };
+const SHOWN_BY: Record<string, RegExp> = {
+  Toasts: /\btoast\(/,
+  FieldCounter: /<Text(?:Area|Field)\b[^>]*\bcounter=/,
+};
 
 const NOT_BASE: Record<string, string> = {
   Artwork: "a game's picture with its fallbacks, drawn from the game's data",

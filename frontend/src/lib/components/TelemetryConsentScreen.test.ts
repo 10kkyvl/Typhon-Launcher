@@ -6,7 +6,7 @@ import source from './TelemetryConsentScreen.svelte?raw';
 globalThis.document = {
   documentElement: {
     style: { setProperty: () => {} },
-    classList: { toggle: () => {} },
+    classList: { toggle: () => {}, contains: () => false },
   },
 } as unknown as Document;
 

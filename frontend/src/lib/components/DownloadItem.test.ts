@@ -110,9 +110,12 @@ describe('download card', () => {
     const repair = html(download({ origin: { gameId: 'g1', purpose: 'repair' } }));
     const plain = html(download({ origin: {} }));
 
-    expect(game).toContain('Game</span>');
-    expect(update).toContain('Update');
-    expect(repair).toContain('Repair');
-    expect(plain).not.toMatch(/>(Game|Update|Repair)</);
+    // Ignore Svelte's branch markers. The title "Game One" must not satisfy the Game badge.
+    const kinds = (body: string) => [...body.replace(/<!--.*?-->/g, '').matchAll(/<span class="badge [^"]*">\s*(Game|Update|Repair)\s*<\/span>/g)]
+      .map((match) => match[1]);
+    expect(kinds(game)).toEqual(['Game']);
+    expect(kinds(update)).toEqual(['Update']);
+    expect(kinds(repair)).toEqual(['Repair']);
+    expect(kinds(plain)).toEqual([]);
   });
 });

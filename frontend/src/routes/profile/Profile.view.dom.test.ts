@@ -78,10 +78,10 @@ describe('the profile page', () => {
     vi.mocked(getProfileSnapshot).mockResolvedValue({ ...EMPTY_SNAPSHOT, running: [running] });
     renderDom(Profile);
 
-    const badge = await screen.findByText(`Playing ${title}`);
-    expect(badge.classList.contains('badge')).toBe(true);
-    expect(badge.classList.contains('accent')).toBe(true);
-    expect(badge.querySelector('.icon svg')).not.toBeNull();
+    const label = await screen.findByText(`Playing ${title}`);
+    const badge = label.closest('.badge.accent.wrap');
+    expect(badge).not.toBeNull();
+    expect(badge?.querySelector('.icon svg')).toBeTruthy();
   });
 
   it('"View all activity" is a text link under the activity; Enter on it opens the history', async () => {
