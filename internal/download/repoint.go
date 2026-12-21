@@ -47,14 +47,17 @@ var errLibraryMoving = uierr.New("download.library_moving", "the library is movi
 func (m *Manager) movingLocked() bool { return m.libraryMoving || m.repointing }
 
 // A download can open its destination well before the new record is listed.
-func (m *Manager) beginAdmission() bool {
+func (m *Manager) beginAdmission(destination string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.movingLocked() {
-		return false
+		return errLibraryMoving
+	}
+	if m.claimedLocked(strings.TrimSpace(destination)) {
+		return errCleanupClaimed
 	}
 	m.admitting++
-	return true
+	return nil
 }
 
 func (m *Manager) endAdmission() {

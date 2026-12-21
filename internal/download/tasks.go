@@ -35,8 +35,8 @@ type AddRequest struct {
 //
 //wails:ignore
 func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error) {
-	if !m.beginAdmission() {
-		return Download{}, errLibraryMoving
+	if err := m.beginAdmission(req.Destination); err != nil {
+		return Download{}, err
 	}
 	defer m.endAdmission()
 	if err := m.checkOrigin(req.Origin); err != nil {

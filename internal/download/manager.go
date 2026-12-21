@@ -996,8 +996,8 @@ func (m *Manager) StartDownload(infoHash, destination string, selectedIndices []
 // this is not one of the four windows the audit named, but the same TOCTOU
 // applies to it and anacrolix/torrent's own dedup cannot be relied on either).
 func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndices []int, origin Origin) (Download, error) {
-	if !m.beginAdmission() {
-		return Download{}, errLibraryMoving
+	if err := m.beginAdmission(destination); err != nil {
+		return Download{}, err
 	}
 	defer m.endAdmission()
 	if err := m.checkOrigin(origin); err != nil {

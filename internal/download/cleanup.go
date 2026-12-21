@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"typhon/internal/diskreason"
@@ -321,14 +322,41 @@ func (m *Manager) ReserveCleanup(path string) (func(), error) {
 		}
 		return nil, errCleanupInUse
 	}
-	m.claims = append(m.claims, path)
-	return func() {
+	if m.admitting != 0 {
+		return nil, errCleanupInUse
+	}
+	return m.holdFoldersLocked(path), nil
+}
+
+// ReserveMoveFolders protects the two trees being compared for deletion
+// from download admission, teardown, pending cleanup and a root change.
+//
+//wails:ignore
+func (m *Manager) ReserveMoveFolders(copyDir, liveDir string) (func(), error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closing || m.loadErr != nil || m.cleanupErr != nil || m.movingLocked() || m.admitting != 0 || len(m.teardowns) != 0 {
+		return nil, errCleanupInUse
+	}
+	for _, path := range []string{copyDir, liveDir} {
+		if path == "" || m.coveredLocked(path) || m.claimedLocked(path) || slices.ContainsFunc(m.cleanups, func(c Cleanup) bool { return overlaps(c.Path, path) }) {
+			return nil, errCleanupInUse
+		}
+	}
+	return m.holdFoldersLocked(copyDir, liveDir), nil
+}
+
+func (m *Manager) holdFoldersLocked(paths ...string) func() {
+	m.claims = append(m.claims, paths...)
+	return sync.OnceFunc(func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if i := slices.Index(m.claims, path); i >= 0 {
-			m.claims = slices.Delete(m.claims, i, i+1)
+		for _, path := range paths {
+			if i := slices.Index(m.claims, path); i >= 0 {
+				m.claims = slices.Delete(m.claims, i, i+1)
+			}
 		}
-	}, nil
+	})
 }
 
 // RemoveCleanup deletes the leftover and its entry. Nothing here runs by
