@@ -208,6 +208,10 @@ func TestPlayGameOpensExternalURI(t *testing.T) {
 			s.mu.Lock()
 			s.findLocked(id).External.LaunchURI = tc.uri
 			s.mu.Unlock()
+			s.AddLaunchHook(hookFunc(func(context.Context, Game) error {
+				t.Error("an external launcher must not run an executable launch hook")
+				return nil
+			}))
 			var opened []string
 			s.openURI = func(uri string) error {
 				opened = append(opened, uri)
