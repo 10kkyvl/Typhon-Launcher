@@ -13,34 +13,35 @@ import { artAnswered, gameArt } from './metadata';
  */
 
 interface Claim {
-  token: symbol;
   id: string;
+  fallback: string;
 }
 
 let claims: Claim[] = [];
-const claimed = writable<string | null>(null);
+const claimed = writable<Claim | null>(null);
 
 /** The game of the newest live claim; null when no screen stands on the stage. */
-export const stageGame: Readable<string | null> = { subscribe: claimed.subscribe };
+export const stageGame: Readable<string | null> = derived(claimed, (claim) => claim?.id ?? null);
 
 /**
  * Puts `gameId` on the stage while the claim is live, the newest live claim winning over older ones. The
  * caller calls the returned release once it stops showing the game, usually as an effect's cleanup:
  * `$effect(() => claimStage(id))`. A release removes only its own claim, in any order and at most once;
  * it is published after the current task, so one screen giving way to the next never empties the stage
- * in between. `null` claims nothing and leaves other claims alone.
+ * in between. `null` claims nothing and leaves other claims alone. The page can already have a wide
+ * picture from its metadata while the catalog's art requests are still queued.
  */
-export function claimStage(gameId: string | null): () => void {
+export function claimStage(gameId: string | null, fallback = ''): () => void {
   if (!gameId) return () => {};
-  const token = Symbol(gameId);
-  claims = [...claims, { token, id: gameId }];
-  claimed.set(gameId);
+  const claim = { id: gameId, fallback };
+  claims = [...claims, claim];
+  claimed.set(claim);
   return () => {
     const before = claims.length;
-    claims = claims.filter((claim) => claim.token !== token);
+    claims = claims.filter((entry) => entry !== claim);
     if (claims.length === before) return;
     queueMicrotask(() => {
-      const next = claims.at(-1)?.id ?? null;
+      const next = claims.at(-1) ?? null;
       if (get(claimed) !== next) claimed.set(next);
     });
   };
@@ -70,8 +71,10 @@ function answer(
   art: Readonly<Record<string, GameArt>>,
   heard: ReadonlySet<string>,
   broken: ReadonlySet<string>,
+  fallback: string,
 ): WideArt {
   const wide = wideArt(id, games, art, heard);
+  if (wide.state === 'unknown' && fallback) return broken.has(fallback) ? { state: 'no' } : { state: 'yes', src: fallback };
   return wide.state === 'yes' && broken.has(wide.src) ? { state: 'no' } : wide;
 }
 
@@ -82,16 +85,19 @@ function answer(
  * has none shows its cover itself; its claim still stands and the stage stays empty. A "no" from the
  * backend's answer turns to "yes" if art it went to fetch arrives later.
  */
-export function stageWide(gameId: string): Readable<WideArt> {
-  return derived([libraryGames, gameArt, artAnswered, failed], ([games, art, heard, broken]) => answer(gameId, games, art, heard, broken));
+export function stageWide(gameId: string, fallback = ''): Readable<WideArt> {
+  return derived([libraryGames, gameArt, artAnswered, failed], ([games, art, heard, broken]) =>
+    answer(gameId, games, art, heard, broken, fallback),
+  );
 }
 
 /** What the stage draws: the staged game and its wide picture ('' when it has none); null with no claim. */
 export const stagePicture: Readable<{ id: string; src: string } | null> = derived(
   [claimed, libraryGames, gameArt, artAnswered, failed],
-  ([id, games, art, heard, broken]) => {
-    if (!id) return null;
-    const wide = answer(id, games, art, heard, broken);
+  ([claim, games, art, heard, broken]) => {
+    if (!claim) return null;
+    const { id, fallback } = claim;
+    const wide = answer(id, games, art, heard, broken, fallback);
     return { id, src: wide.state === 'yes' ? wide.src : '' };
   },
 );

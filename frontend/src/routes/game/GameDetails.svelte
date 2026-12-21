@@ -428,21 +428,20 @@
   const gameShown = $derived(!missing && !loadFailed);
   const ambientId = $derived(pageAmbient(localGame?.id, canonicalId, gameShown));
   $effect(() => claimAmbient(ambientId));
-  $effect(() => claimStage(ambientId));
+  $effect(() => claimStage(ambientId, heroSrc));
 
   // Whether the header stands on the stage: the stage's own answer once it has one (a picture that
   // failed to load there is a "no"); until then the page's metadata, whose hero is the same choice. The
   // art store may never answer for a game with no art at all, so the page does not wait on it; it waits
   // only while its metadata is read, and not when there is none to read or the read failed.
-  const wide = $derived(ambientId ? stageWide(ambientId) : null);
+  const wide = $derived(ambientId ? stageWide(ambientId, heroSrc) : null);
   const metaKnown = $derived(Boolean(metaView) || !canonicalId || data.metaReadFailed);
   const heroLook = $derived.by((): 'stage' | 'cover' | 'pending' => {
     const answer = $wide?.state ?? 'unknown';
     if (answer !== 'unknown') return answer === 'yes' ? 'stage' : 'cover';
-    if (!metaKnown) return 'pending';
-    return heroSrc ? 'stage' : 'cover';
+    return metaKnown ? 'cover' : 'pending';
   });
-  const stagedSrc = $derived(heroLook !== 'stage' ? '' : $wide?.state === 'yes' ? $wide.src : heroSrc);
+  const stagedSrc = $derived($wide?.state === 'yes' ? $wide.src : '');
 
   // The main button scrolls to or drives these sections, so a theme that hides
   // them must not leave the button doing nothing.

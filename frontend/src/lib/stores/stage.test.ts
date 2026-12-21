@@ -191,6 +191,18 @@ describe('the picture the stage draws', () => {
     expect(get(stage.stagePicture)).toBeNull();
   });
 
+  it('restores the previous page picture for the same game and respects a later poster answer', async () => {
+    const release = stage.claimStage('c2', '/first.jpg');
+    const next = stage.claimStage('c2', '/second.jpg');
+    expect(get(stage.stagePicture)?.src).toBe('/second.jpg');
+    next();
+    await settled();
+    expect(get(stage.stagePicture)?.src).toBe('/first.jpg');
+    metadata.gameArt.set({ c2: { cover: '/poster.jpg', hero: '/poster.jpg', heroIsPoster: true } });
+    expect(get(stage.stagePicture)?.src).toBe('');
+    release();
+  });
+
   it('keeps the claim with an empty picture for a game without wide art', () => {
     metadata.gameArt.set({ c2: { cover: '/media/cover.jpg', hero: '/media/cover.jpg', heroIsPoster: true } });
     const release = stage.claimStage('c2');

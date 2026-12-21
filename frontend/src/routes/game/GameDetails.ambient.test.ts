@@ -18,7 +18,7 @@ describe('the game page, the window backdrop and the stage', () => {
 
   it('claims the stage for the same game as the backdrop and asks the stage about that game', () => {
     const [, claimed] = /const (\w+) = \$derived\(pageAmbient\(/.exec(source) as RegExpExecArray;
-    expect(source).toMatch(new RegExp(`\\$effect\\(\\(\\) => claimStage\\(${claimed}\\)\\);`));
-    expect(source).toMatch(new RegExp(`stageWide\\(${claimed}\\)`));
+    expect(source).toMatch(new RegExp(`\\$effect\\(\\(\\) => claimStage\\(${claimed}, heroSrc\\)\\);`));
+    expect(source).toMatch(new RegExp(`stageWide\\(${claimed}, heroSrc\\)`));
   });
 });

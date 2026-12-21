@@ -8,7 +8,7 @@ import { getCatalogGame, getRelatedReleases, getReleasesForGame, type CatalogGam
 import { libraryGames } from '../../lib/stores/library';
 import { gameArt } from '../../lib/stores/metadata';
 import { resetHistory } from '../../lib/stores/router';
-import { stageGame, stagePictureFailed } from '../../lib/stores/stage';
+import { stageGame, stagePicture, stagePictureFailed } from '../../lib/stores/stage';
 import { toasts } from '../../lib/stores/toasts';
 import { renderDom } from '../../lib/testing/dom';
 import GameDetails from './GameDetails.svelte';
@@ -215,6 +215,24 @@ describe('GameDetails on the stage: the header', () => {
     read.resolve(view({ hero: '/media/c1-hero.jpg' }));
     await vi.waitFor(() => expect(words(h1)).not.toBeNull());
     expect(header().querySelector('.cover-skeleton')).toBeNull();
+    expect(get(stagePicture)).toEqual({ id: 'g1', src: '/media/c1-hero.jpg' });
+  });
+
+  it('uses the page picture until the queued art read answers and falls back to the cover on error', async () => {
+    const src = '/media/while-queued.jpg';
+    vi.mocked(getMetadataView).mockResolvedValue(view({ hero: src }));
+    renderDom(GameDetails, { id: 'g1' });
+    const h1 = await title();
+    await vi.waitFor(() => expect(get(stagePicture)?.src).toBe(src));
+
+    stagePictureFailed(src);
+    await vi.waitFor(() => expect(words(h1)).toBeNull());
+    expect(get(stagePicture)?.src).toBe('');
+    expect(screen.getByRole('img', { name: 'Hades' })).toBeTruthy();
+
+    art({ c1: { cover: '', hero: '/media/new.jpg', heroIsPoster: false } });
+    await vi.waitFor(() => expect(words(h1)).not.toBeNull());
+    expect(get(stagePicture)?.src).toBe('/media/new.jpg');
   });
 
   it('turns to the cover when the stage cannot load the picture, without loading it itself', async () => {
