@@ -14,6 +14,10 @@ on:
         description: Also build on Linux, run macOS builds and race tests, and lint on all three platforms
         type: boolean
         default: false
+      check_local:
+        description: Run the macOS pre-push task on one runner in place of split jobs (full checks only)
+        type: boolean
+        default: false
       lint_base:
         description: Git revision for new Linux lint findings (full checks only)
         default: origin/main
@@ -100,13 +104,14 @@ jobs:
     name: macOS builds and package
     if: github.event_name == 'workflow_dispatch' && inputs.full_checks
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.check_local && 70 || 15 }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-go
         with:
-          variant: production
+          variant: ${{ inputs.check_local && 'preflight' || 'production' }}
       - name: Build native and devmock launcher
+        if: ${{ !inputs.check_local }}
         run: |
           go build -o /dev/null .
           go build -tags devmock -o /dev/null .
@@ -120,11 +125,23 @@ jobs:
         with:
           version: ${{ env.WAILS_VERSION }}
       - name: Package the macOS bundle
+        if: ${{ !inputs.check_local }}
         run: wails3 task darwin:package:zip
+      - uses: ./.github/actions/setup-lint
+        if: inputs.check_local
+      - name: Run the macOS pre-push task including both race suites
+        if: inputs.check_local
+        run: |
+          sudo ifconfig lo0 alias 127.0.0.2 up
+          sudo ifconfig lo0 alias 127.0.0.3 up
+          rc=0
+          wails3 task check:local || rc=$?
+          echo "CHECK_LOCAL_EXIT=$rc"
+          exit "$rc"
 
   macos-race:
     name: macOS race tests (${{ matrix.mode }})
-    if: github.event_name == 'workflow_dispatch' && inputs.full_checks
+    if: github.event_name == 'workflow_dispatch' && inputs.full_checks && !inputs.check_local
     runs-on: macos-latest
     timeout-minutes: 15
     strategy:
