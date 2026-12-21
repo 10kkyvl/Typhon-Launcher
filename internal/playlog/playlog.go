@@ -174,11 +174,20 @@ func migrateV1(raw json.RawMessage, loc *time.Location) (json.RawMessage, error)
 }
 
 func addToDays(days []DayEntry, session Session, loc *time.Location) []DayEntry {
-	start := session.StartedAt.In(loc)
-	end := session.EndedAt.In(loc)
-	total := int64(end.Sub(start) / time.Second)
-	cursor := start
+	total := int64(session.EndedAt.Round(0).Sub(session.StartedAt.Round(0)) / time.Second)
 	first := true
+	session.EachDay(loc, func(date string, seconds int64) {
+		days = addDay(days, date, session.GameID, seconds, total, first)
+		first = false
+	})
+	return days
+}
+
+// EachDay splits a session at local midnights. In drops the monotonic
+// reading, so the segments use the same clock as a session read from disk.
+func (session Session) EachDay(loc *time.Location, visit func(date string, seconds int64)) {
+	cursor := session.StartedAt.In(loc)
+	end := session.EndedAt.In(loc)
 	for cursor.Before(end) {
 		y, m, d := cursor.Date()
 		next := time.Date(y, m, d+1, 0, 0, 0, 0, loc)
@@ -187,11 +196,9 @@ func addToDays(days []DayEntry, session Session, loc *time.Location) []DayEntry 
 			segmentEnd = next
 		}
 		seconds := int64(segmentEnd.Sub(cursor) / time.Second)
-		days = addDay(days, cursor.Format(dayLayout), session.GameID, seconds, total, first)
-		first = false
+		visit(cursor.Format(dayLayout), seconds)
 		cursor = segmentEnd
 	}
-	return days
 }
 
 func addDay(days []DayEntry, date, gameID string, seconds, longest int64, countSession bool) []DayEntry {
