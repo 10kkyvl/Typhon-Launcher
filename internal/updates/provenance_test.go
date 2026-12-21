@@ -174,6 +174,25 @@ func TestInstalledDistributionFlowImportsRegistersAndSelectsExactLine(t *testing
 	if got := releaseSource.QueryReleases(sources.ReleaseQuery{SourceID: source.ID, Status: "all", PageSize: 100}).Total; got != 2 {
 		t.Fatalf("catalog alternatives = %d, want 2", got)
 	}
+
+	// Re-adding the same feed rebuilds the release records. A fresh plan
+	// must follow distribution A to its new record, never the newer B.
+	if err := releaseSource.RemoveSource(source.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := releaseSource.AddSourceFile(feedPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateService.check(game); err != nil {
+		t.Fatal(err)
+	}
+	rebuilt, err := updateService.buildPlan(t.Context(), game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rebuilt.SourceID != source.ID || rebuilt.DistributionID != "distribution-a" || rebuilt.TargetReleaseID == plan.TargetReleaseID {
+		t.Fatalf("re-added source lost the installed distribution: %+v", rebuilt)
+	}
 }
 
 type feedRelease struct {

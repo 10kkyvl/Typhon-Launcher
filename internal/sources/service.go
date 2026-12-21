@@ -517,8 +517,13 @@ func (s *Service) addSource(kind Type, location string) (Source, error) {
 			return Source{}, errSourceExists
 		}
 	}
+	id, err := s.sourceIDLocked(kind, location)
+	if err != nil {
+		s.mu.Unlock()
+		return Source{}, fmt.Errorf("recover source ID: %w", err)
+	}
 	src := &Source{
-		ID:        catalog.NewID(),
+		ID:        id,
 		Name:      displayName(kind, location),
 		Type:      kind,
 		Enabled:   true,
@@ -542,11 +547,10 @@ func (s *Service) addSource(kind Type, location string) (Source, error) {
 	}
 	// Publish only after claiming the first refresh. An event listener may
 	// immediately try to remove or refresh the source from another window.
-	id := src.ID
 	snapshot := *src
 	ctx, cancel := context.WithTimeout(s.ctx, refreshTimeout)
 	defer cancel()
-	_, err := s.refreshLocked(ctx, src, false, time.Now())
+	_, err = s.refreshLocked(ctx, src, false, time.Now())
 	slog.Info("source added", "source_id", id, "type", string(kind))
 	if err != nil {
 		failed := uierr.Wrap(codeAddedRefreshFailed, err)
@@ -567,6 +571,10 @@ func (s *Service) RemoveSource(id string) error {
 		if s.refreshing[id] {
 			s.mu.Unlock()
 			return errSourceBusy
+		}
+		if err := s.store.rememberSource(src); err != nil {
+			s.mu.Unlock()
+			return fmt.Errorf("preserve source ID: %w", err)
 		}
 		name := src.Name
 		remaining := make([]*Source, 0, len(s.sources)-1)
