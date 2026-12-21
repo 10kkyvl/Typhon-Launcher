@@ -55,17 +55,17 @@ type Service struct {
 	kept   *keptBundle
 }
 
-func NewService(baseURL string, token func() (string, error), deps Deps) (*Service, error) {
+func NewService(baseURL string, access account.SessionAccess, deps Deps) (*Service, error) {
 	if deps.Language == nil {
 		return nil, errNoLanguage
 	}
-	client, err := NewClient(baseURL, token)
+	client, err := NewClient(baseURL, access)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
 		client:     client,
-		token:      token,
+		token:      access.Token,
 		language:   deps.Language,
 		uploadLogs: deps.UploadLogs,
 		info:       appClientInfo,

@@ -404,7 +404,7 @@ func (d *launcherDeps) wireShell(ctx context.Context) {
 	}
 	stopRemoteControl, err := startRemoteControl(ctx, remoteControlDeps{
 		installationID: remoteDeviceID,
-		token:          d.accountService.SessionToken,
+		access:         d.accountService.SessionAccess(),
 		downloads:      d.downloadManager,
 		manager:        d.downloadManager,
 		releases:       d.sourcesService,

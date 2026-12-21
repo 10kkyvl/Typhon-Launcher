@@ -482,7 +482,7 @@ func (w *lateWindow) Show() {
 }
 
 func newAchievementsService(configDir string, accountService *account.Service, libraryService *library.Service, catalogService *catalog.Service, appService *app.Service, reporter achievements.Reporter) *achievements.Service {
-	client, err := typhonapi.New(account.BaseURL(), accountService.SessionToken)
+	client, err := typhonapi.New(account.BaseURL(), accountService.SessionAccess())
 	if err != nil {
 		fatal("start achievements api client", err)
 	}
@@ -502,7 +502,7 @@ func newAchievementsService(configDir string, accountService *account.Service, l
 }
 
 func metadataProvider(accountService *account.Service) metadata.Provider {
-	client, err := typhonapi.New(account.BaseURL(), accountService.SessionToken)
+	client, err := typhonapi.New(account.BaseURL(), accountService.SessionAccess())
 	if err != nil {
 		slog.Error("metadata provider disabled", "error", err)
 		return nil

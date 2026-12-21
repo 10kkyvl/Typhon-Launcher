@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"typhon/internal/account"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"typhon/internal/achievements"
@@ -28,7 +30,7 @@ type GameSource interface {
 type Config struct {
 	ConfigDir string
 	BaseURL   string
-	Token     func() (string, error)
+	Session   account.SessionAccess
 	// AccountID returns the stable id of the account behind a token; an error
 	// means the account is not known yet.
 	AccountID func(token string) (string, error)
@@ -75,7 +77,7 @@ func New(cfg Config) (*Service, error) {
 	case cfg.IGDBID == nil:
 		return nil, errors.New("achievementsync: igdb resolver is required")
 	}
-	if cfg.Token == nil {
+	if cfg.Session.Token == nil {
 		return nil, errors.New("achievementsync: token resolver is nil")
 	}
 	cl, err := newClient(cfg.BaseURL)
@@ -92,7 +94,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	return &Service{
 		client:   cl,
-		token:    cfg.Token,
+		token:    cfg.Session.Token,
 		account:  cfg.AccountID,
 		consent:  cfg.Consent,
 		games:    cfg.Games,

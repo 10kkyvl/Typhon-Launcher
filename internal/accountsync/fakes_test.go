@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"typhon/internal/account"
 	"typhon/internal/settings"
 )
 
@@ -310,7 +311,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.settings.value.AccountSync = true
 
-	svc, err := NewService(dir, server.URL, testToken, h.settings, h.library, h.catalog, h.metadata)
+	svc, err := NewService(dir, server.URL, account.SessionAccess{Token: testToken}, h.settings, h.library, h.catalog, h.metadata)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -320,7 +321,7 @@ func newHarness(t *testing.T) *harness {
 
 func (h *harness) reopen() {
 	h.t.Helper()
-	svc, err := NewService(h.dir, h.server.URL, testToken, h.settings, h.library, h.catalog, h.metadata)
+	svc, err := NewService(h.dir, h.server.URL, account.SessionAccess{Token: testToken}, h.settings, h.library, h.catalog, h.metadata)
 	if err != nil {
 		h.t.Fatalf("NewService (reopen): %v", err)
 	}

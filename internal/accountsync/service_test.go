@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/clientid"
 	"typhon/internal/settings"
 
@@ -606,7 +607,7 @@ func TestNewServiceRejectsCorruptState(t *testing.T) {
 		catalog:  newFakeCatalog(),
 		metadata: newFakeMetadata(),
 	}
-	_, err := NewService(dir, "https://example.invalid", testToken, h.settings, h.library, h.catalog, h.metadata)
+	_, err := NewService(dir, "https://example.invalid", account.SessionAccess{Token: testToken}, h.settings, h.library, h.catalog, h.metadata)
 	if err == nil {
 		t.Fatal("expected NewService to fail on corrupt state instead of starting empty")
 	}

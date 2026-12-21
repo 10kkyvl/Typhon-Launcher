@@ -93,7 +93,7 @@ func newHarness(t *testing.T, resolve func(string) string, handler func(h *harne
 	}))
 	t.Cleanup(srv.Close)
 
-	svc, err := NewService(srv.URL, staticToken("tok"), h.settings, resolve)
+	svc, err := NewService(srv.URL, account.SessionAccess{Token: staticToken("tok")}, h.settings, resolve)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -663,22 +663,22 @@ func TestService_ShutdownStopsTheLoop(t *testing.T) {
 func TestNewService_Validates(t *testing.T) {
 	resolve := func(string) string { return "1942" }
 	set := &fakeSettings{on: true}
-	if _, err := NewService("", staticToken("tok"), set, resolve); err == nil {
+	if _, err := NewService("", account.SessionAccess{Token: staticToken("tok")}, set, resolve); err == nil {
 		t.Error("want an error for an empty base url")
 	}
-	if _, err := NewService("http://example.com", staticToken("tok"), set, resolve); err == nil {
+	if _, err := NewService("http://example.com", account.SessionAccess{Token: staticToken("tok")}, set, resolve); err == nil {
 		t.Error("want an error for a plain http non-loopback base url")
 	}
-	if _, err := NewService("https://api.example.com", nil, set, resolve); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: nil}, set, resolve); err == nil {
 		t.Error("want an error for a nil token resolver")
 	}
-	if _, err := NewService("https://api.example.com", staticToken("tok"), set, nil); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, set, nil); err == nil {
 		t.Error("want an error for a nil resolveIGDBID callback")
 	}
-	if _, err := NewService("https://api.example.com", staticToken("tok"), nil, resolve); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, nil, resolve); err == nil {
 		t.Error("want an error for a nil settings port")
 	}
-	svc, err := NewService("https://api.example.com", staticToken("tok"), set, resolve)
+	svc, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, set, resolve)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/account"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -87,11 +89,11 @@ type Service struct {
 	cancel context.CancelFunc
 }
 
-func NewService(baseURL string, token func() (string, error), resolveIGDBID func(canonicalGameID string) string) (*Service, error) {
+func NewService(baseURL string, access account.SessionAccess, resolveIGDBID func(canonicalGameID string) string) (*Service, error) {
 	if resolveIGDBID == nil {
 		return nil, errors.New("reviews: resolveIGDBID callback is nil")
 	}
-	cl, err := newClient(baseURL, token)
+	cl, err := newClient(baseURL, access.Token)
 	if err != nil {
 		return nil, err
 	}

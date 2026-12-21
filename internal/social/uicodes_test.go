@@ -95,7 +95,7 @@ func uiService(t *testing.T, token func() (string, error), syncOn, started bool,
 
 func uiServiceAt(t *testing.T, baseURL string, token func() (string, error), syncOn, started bool) *Service {
 	t.Helper()
-	svc, err := NewService(baseURL, token, &fakeSettings{on: syncOn}, func(string) string { return "1942" })
+	svc, err := NewService(baseURL, account.SessionAccess{Token: token}, &fakeSettings{on: syncOn}, func(string) string { return "1942" })
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}

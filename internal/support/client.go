@@ -20,11 +20,11 @@ type Client struct {
 	api *account.Client
 }
 
-func NewClient(baseURL string, token func() (string, error)) (*Client, error) {
-	if token == nil {
+func NewClient(baseURL string, access account.SessionAccess) (*Client, error) {
+	if access.Token == nil {
 		return nil, errors.New("support: token resolver is nil")
 	}
-	api, err := account.NewClient(baseURL, token)
+	api, err := account.NewClient(baseURL, access)
 	if err != nil {
 		return nil, err
 	}

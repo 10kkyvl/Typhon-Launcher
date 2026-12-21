@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/catalog"
 )
 
@@ -68,7 +69,7 @@ func TestSourceMatcherRetriesRateLimitedBatchWithoutOverlap(t *testing.T) {
 		writeMatches(t, w, titles)
 	}))
 	defer server.Close()
-	client, err := New(server.URL, func() (string, error) { return "", nil })
+	client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,7 @@ func TestSourceMatcherReturnsPlainErrorWhenAllBatchesFail(t *testing.T) {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
-	client, err := New(server.URL, func() (string, error) { return "", nil })
+	client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestSourceMatcherAbortsOutdatedEvenAfterPartialSuccess(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client, err := New(server.URL, func() (string, error) { return "", nil })
+	client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ func TestSourceMatcherStopsDispatchingAfterThreeTransientFailures(t *testing.T) 
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
-	client, err := New(server.URL, func() (string, error) { return "", nil })
+	client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +193,7 @@ func TestSourceMatcherReturnsPartialWhenParentDeadlineExpiresMidway(t *testing.T
 		}
 	}))
 	defer server.Close()
-	client, err := New(server.URL, func() (string, error) { return "", nil })
+	client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

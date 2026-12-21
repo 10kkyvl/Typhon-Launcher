@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/handoffgate"
 	"typhon/internal/library"
 	"typhon/internal/settings"
@@ -59,7 +60,7 @@ type Service struct {
 
 func NewService(
 	dir, baseURL string,
-	token func() (string, error),
+	access account.SessionAccess,
 	settingsPort SettingsPort,
 	library LibraryPort,
 	catalog CatalogPort,
@@ -72,7 +73,7 @@ func NewService(
 		return nil, errors.New("accountsync requires all ports")
 	}
 
-	client, err := newHTTPClient(baseURL, token)
+	client, err := newHTTPClient(baseURL, access.Token)
 	if err != nil {
 		return nil, err
 	}

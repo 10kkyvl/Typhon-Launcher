@@ -141,14 +141,14 @@ type Service struct {
 	kick chan struct{}
 }
 
-func NewService(baseURL string, token func() (string, error), settingsPort SettingsPort, resolveIGDBID func(canonicalGameID string) string) (*Service, error) {
+func NewService(baseURL string, access account.SessionAccess, settingsPort SettingsPort, resolveIGDBID func(canonicalGameID string) string) (*Service, error) {
 	if resolveIGDBID == nil {
 		return nil, errors.New("social: resolveIGDBID callback is nil")
 	}
 	if settingsPort == nil {
 		return nil, errors.New("social: settings port is nil")
 	}
-	cl, err := newClient(baseURL, token)
+	cl, err := newClient(baseURL, access.Token)
 	if err != nil {
 		return nil, err
 	}

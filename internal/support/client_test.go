@@ -80,7 +80,7 @@ func staticToken(tok string) func() (string, error) {
 
 func newTestClient(t *testing.T, base string, token func() (string, error)) *Client {
 	t.Helper()
-	c, err := NewClient(base, token)
+	c, err := NewClient(base, account.SessionAccess{Token: token})
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -531,7 +531,7 @@ func TestNewClientRejectsBadSetup(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := NewClient(tc.base, tc.token); err == nil {
+			if _, err := NewClient(tc.base, account.SessionAccess{Token: tc.token}); err == nil {
 				t.Fatal("NewClient accepted it")
 			}
 		})

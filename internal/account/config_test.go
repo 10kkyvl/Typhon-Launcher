@@ -85,7 +85,7 @@ func TestValidateBaseURL(t *testing.T) {
 }
 
 func TestNewClientRejectsInsecureBaseURL(t *testing.T) {
-	if _, err := NewClient("http://api.example.com", tokenOK("t")); err == nil {
+	if _, err := NewClient("http://api.example.com", SessionAccess{Token: tokenOK("t")}); err == nil {
 		t.Fatal("expected error for plain http base url")
 	}
 }

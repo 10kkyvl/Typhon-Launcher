@@ -27,7 +27,7 @@ func newTestClient(t *testing.T, handler http.Handler, token TokenFunc) *Client 
 	if token == nil {
 		token = func() (string, error) { return "", nil }
 	}
-	client, err := New(srv.URL, token)
+	client, err := New(srv.URL, account.SessionAccess{Token: token})
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestNewValidatesInput(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := New(tc.baseURL, tc.token); err == nil {
+			if _, err := New(tc.baseURL, account.SessionAccess{Token: tc.token}); err == nil {
 				t.Fatal("client accepted invalid configuration")
 			}
 		})

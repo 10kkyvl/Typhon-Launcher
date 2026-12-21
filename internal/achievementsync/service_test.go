@@ -105,7 +105,7 @@ func newRig(t *testing.T) *rig {
 	svc, err := New(Config{
 		ConfigDir: r.dir,
 		BaseURL:   ts.URL,
-		Token:     func() (string, error) { return r.token, nil },
+		Session:   account.SessionAccess{Token: func() (string, error) { return r.token, nil }},
 		AccountID: func(string) (string, error) { return r.account, nil },
 		Consent:   func() bool { return r.consent },
 		Games: fakeGames{games: map[string]library.Game{
@@ -470,7 +470,7 @@ func TestNewValidatesConfig(t *testing.T) {
 	ok := func() Config {
 		return Config{
 			ConfigDir: t.TempDir(), BaseURL: "https://api.test",
-			Token:     func() (string, error) { return "t", nil },
+			Session:   account.SessionAccess{Token: func() (string, error) { return "t", nil }},
 			AccountID: func(string) (string, error) { return "a", nil },
 			Consent:   func() bool { return true }, Games: fakeGames{}, IGDBID: func(string) string { return "" },
 		}
@@ -485,7 +485,7 @@ func TestNewValidatesConfig(t *testing.T) {
 		"no games":      func(c *Config) { c.Games = nil },
 		"no igdb":       func(c *Config) { c.IGDBID = nil },
 		"no account":    func(c *Config) { c.AccountID = nil },
-		"no token":      func(c *Config) { c.Token = nil },
+		"no token":      func(c *Config) { c.Session.Token = nil },
 		"insecure base": func(c *Config) { c.BaseURL = "http://api.example.com" },
 	} {
 		cfg := ok()

@@ -15,6 +15,17 @@ type Credential struct {
 	Username string
 }
 
+// SessionAccess belongs to the account service. Callers that pin tokens
+// for a sequence of requests still have to check ownership before committing.
+type SessionAccess struct {
+	Token func() (string, error)
+}
+
+//wails:ignore
+func (s *Service) SessionAccess() SessionAccess {
+	return SessionAccess{Token: s.SessionToken}
+}
+
 type CredentialStore interface {
 	Load() (Credential, error)
 	Save(cred Credential) error

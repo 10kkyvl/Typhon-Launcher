@@ -100,14 +100,14 @@ func CheckRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-func NewClient(baseURL string, token func() (string, error)) (*Client, error) {
+func NewClient(baseURL string, access SessionAccess) (*Client, error) {
 	base, err := ValidateBaseURL(baseURL)
 	if err != nil {
 		return nil, err
 	}
 	return &Client{
 		baseURL: base,
-		token:   token,
+		token:   access.Token,
 		httpClient: &http.Client{
 			Timeout:       30 * time.Second,
 			Transport:     NewTransport(),

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"typhon/internal/account"
 )
 
 func TestSyncDoesNotRehydrateALocallyRemovedGame(t *testing.T) {
@@ -180,7 +182,7 @@ func TestSyncPersistsOfflineRemovalUntilConfirmed(t *testing.T) {
 		writeJSON(w, http.StatusOK, snapshotBody{Games: []wireGame{{IGDBID: 1, PlaytimeSeconds: 10}}})
 	}
 
-	svc, err := NewService(h.dir, server2.URL, testToken, h.settings, h.library, h.catalog, h.metadata)
+	svc, err := NewService(h.dir, server2.URL, account.SessionAccess{Token: testToken}, h.settings, h.library, h.catalog, h.metadata)
 	if err != nil {
 		t.Fatalf("NewService after restart: %v", err)
 	}

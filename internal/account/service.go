@@ -91,7 +91,7 @@ func newService(store CredentialStore, baseURL, path string) (*Service, error) {
 	} else if err := s.loadAccount(); err != nil {
 		return nil, err
 	}
-	client, err := NewClient(baseURL, s.token)
+	client, err := NewClient(baseURL, SessionAccess{Token: s.token})
 	if err != nil {
 		return nil, err
 	}

@@ -98,7 +98,7 @@ func newSyncedHarness(t *testing.T, token func() (string, error), status int, re
 	if resolve == nil {
 		resolve = func(string) string { return "" }
 	}
-	svc, err := NewService(srv.URL, token, resolve, set)
+	svc, err := NewService(srv.URL, account.SessionAccess{Token: token}, resolve, set)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -224,17 +224,17 @@ func TestNewServiceValidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("settings service: %v", err)
 	}
-	if _, err := NewService("https://api.example.com", staticToken("tok"), nil, set); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, nil, set); err == nil {
 		t.Fatal("expected an error for a nil resolveIGDBID")
 	}
-	if _, err := NewService("https://api.example.com", staticToken("tok"), func(string) string { return "" }, nil); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, func(string) string { return "" }, nil); err == nil {
 		t.Fatal("expected an error for a nil settings service")
 	}
 	var missing *settings.Service
-	if _, err := NewService("https://api.example.com", staticToken("tok"), func(string) string { return "" }, missing); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, func(string) string { return "" }, missing); err == nil {
 		t.Fatal("expected an error for a typed nil settings service")
 	}
-	if _, err := NewService("https://api.example.com", nil, func(string) string { return "" }, set); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: nil}, func(string) string { return "" }, set); err == nil {
 		t.Fatal("expected an error for a nil token resolver")
 	}
 }
@@ -570,7 +570,7 @@ func newFlakyHarness(t *testing.T, status *atomic.Int32, resolve func(string) st
 	if resolve == nil {
 		resolve = func(string) string { return "" }
 	}
-	svc, err := NewService(srv.URL, staticToken("tok"), resolve, set)
+	svc, err := NewService(srv.URL, account.SessionAccess{Token: staticToken("tok")}, resolve, set)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -680,7 +680,7 @@ func newRateLimitedHarness(t *testing.T, resolve func(string) string) *harness {
 	if resolve == nil {
 		resolve = func(string) string { return "" }
 	}
-	svc, err := NewService(srv.URL, staticToken("tok"), resolve, set)
+	svc, err := NewService(srv.URL, account.SessionAccess{Token: staticToken("tok")}, resolve, set)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}

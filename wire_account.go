@@ -39,7 +39,7 @@ func (d *launcherDeps) wireAccount() {
 	d.accountSyncService, err = accountsync.NewService(
 		d.configDir,
 		account.BaseURL(),
-		d.accountService.SessionToken,
+		d.accountService.SessionAccess(),
 		syncSettings{d.settingsService},
 		syncLibrary{d.libraryService},
 		syncCatalog{d.catalogService},
@@ -62,7 +62,7 @@ func (d *launcherDeps) wireAccount() {
 	if err != nil {
 		fatal("start save backup service", err)
 	}
-	cloudClient, err := account.NewClient(account.BaseURL(), d.accountService.SessionToken)
+	cloudClient, err := account.NewClient(account.BaseURL(), d.accountService.SessionAccess())
 	if err != nil {
 		fatal("start cloud saves client", err)
 	}
@@ -88,7 +88,7 @@ func (d *launcherDeps) wireAccount() {
 	d.achievementsReporter, err = achievementsync.New(achievementsync.Config{
 		ConfigDir: d.configDir,
 		BaseURL:   account.BaseURL(),
-		Token:     d.accountService.SessionToken,
+		Session:   d.accountService.SessionAccess(),
 		AccountID: func(token string) (string, error) {
 			id := d.accountService.DurableAccountID(token)
 			if id == "" {
@@ -260,21 +260,21 @@ func (d *launcherDeps) wireAccount() {
 	d.settingsService.Subscribe(presenceWatcher.Apply)
 
 	d.resolveGameID = func(catalogGameID string) string { return d.catalogService.IGDBIDOf(catalogGameID) }
-	d.socialService, err = social.NewService(account.BaseURL(), d.accountService.SessionToken, socialSettings{d.settingsService}, d.resolveGameID)
+	d.socialService, err = social.NewService(account.BaseURL(), d.accountService.SessionAccess(), socialSettings{d.settingsService}, d.resolveGameID)
 	if err != nil {
 		fatal("start social service", err)
 	}
-	d.messagingService, err = messaging.NewService(account.BaseURL(), d.accountService.SessionToken, func() bool { return d.settingsService.GetSettings().AccountSync })
+	d.messagingService, err = messaging.NewService(account.BaseURL(), d.accountService.SessionAccess(), func() bool { return d.settingsService.GetSettings().AccountSync })
 	if err != nil {
 		fatal("start messaging service", err)
 	}
-	d.onlineService, err = online.NewService(account.BaseURL(), d.accountService.SessionToken, d.resolveGameID, d.settingsService)
+	d.onlineService, err = online.NewService(account.BaseURL(), d.accountService.SessionAccess(), d.resolveGameID, d.settingsService)
 	if err != nil {
 		fatal("start online service", err)
 	}
 	d.libraryService.AddSessionWatcher(d.onlineService)
 
-	d.reviewsService, err = reviews.NewService(account.BaseURL(), d.accountService.SessionToken, d.resolveGameID)
+	d.reviewsService, err = reviews.NewService(account.BaseURL(), d.accountService.SessionAccess(), d.resolveGameID)
 	if err != nil {
 		fatal("start reviews service", err)
 	}

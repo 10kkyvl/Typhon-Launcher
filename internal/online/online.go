@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/app"
 	"typhon/internal/devmock"
 	"typhon/internal/handoffgate"
@@ -118,14 +119,14 @@ type Service struct {
 	kick chan struct{}
 }
 
-func NewService(baseURL string, token func() (string, error), resolveIGDBID func(canonicalGameID string) string, set settingsSource) (*Service, error) {
+func NewService(baseURL string, access account.SessionAccess, resolveIGDBID func(canonicalGameID string) string, set settingsSource) (*Service, error) {
 	if resolveIGDBID == nil {
 		return nil, errors.New("online: resolveIGDBID callback is nil")
 	}
 	if platform.OptionalService(set) == nil {
 		return nil, errors.New("online: settings service is nil")
 	}
-	cl, err := newClient(baseURL, token)
+	cl, err := newClient(baseURL, access.Token)
 	if err != nil {
 		return nil, err
 	}

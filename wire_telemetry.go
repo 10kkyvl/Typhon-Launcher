@@ -80,7 +80,7 @@ func (d *launcherDeps) wireTelemetry() {
 		)
 	}
 
-	d.supportService, err = support.NewService(account.BaseURL(), d.accountService.SessionToken,
+	d.supportService, err = support.NewService(account.BaseURL(), d.accountService.SessionAccess(),
 		support.Deps{Language: d.appService.UILanguage, UploadLogs: uploadLogs})
 	if err != nil {
 		fatal("start support service", err)

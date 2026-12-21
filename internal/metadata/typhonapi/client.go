@@ -72,17 +72,17 @@ type Client struct {
 	rulesVersion atomic.Int64
 }
 
-func New(baseURL string, token TokenFunc) (*Client, error) {
+func New(baseURL string, access account.SessionAccess) (*Client, error) {
 	base, err := account.ValidateBaseURL(baseURL)
 	if err != nil {
 		return nil, err
 	}
-	if token == nil {
+	if access.Token == nil {
 		return nil, errors.New("не задан источник токена сессии")
 	}
 	return &Client{
 		baseURL: base,
-		token:   token,
+		token:   access.Token,
 		http: &http.Client{
 			Timeout: requestTimeout,
 			Transport: &http.Transport{

@@ -1,6 +1,8 @@
 package messaging
 
 import (
+	"typhon/internal/account"
+
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -55,7 +57,7 @@ func newHarness(t *testing.T, handle http.HandlerFunc) *chatHarness {
 		handle(w, r)
 	}))
 	t.Cleanup(server.Close)
-	svc, err := NewService(server.URL, func() (string, error) { h.mu.Lock(); defer h.mu.Unlock(); return h.token, h.tokenErr }, h.enabled.Load)
+	svc, err := NewService(server.URL, account.SessionAccess{Token: func() (string, error) { h.mu.Lock(); defer h.mu.Unlock(); return h.token, h.tokenErr }}, h.enabled.Load)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +258,7 @@ func TestConcurrentLogoutCancelsStart(t *testing.T) {
 	entered := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { close(entered); <-r.Context().Done() }))
 	defer server.Close()
-	s, err := NewService(server.URL, func() (string, error) { return "token", nil }, func() bool { return true })
+	s, err := NewService(server.URL, account.SessionAccess{Token: func() (string, error) { return "token", nil }}, func() bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +312,7 @@ func TestStreamReconnectSynchronisesWithoutReplayingNotifications(t *testing.T) 
 		<-r.Context().Done()
 	}))
 	defer server.Close()
-	s, err := NewService(server.URL, func() (string, error) { return "token", nil }, func() bool { return true })
+	s, err := NewService(server.URL, account.SessionAccess{Token: func() (string, error) { return "token", nil }}, func() bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}

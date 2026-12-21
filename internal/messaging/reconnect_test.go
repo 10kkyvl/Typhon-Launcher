@@ -35,7 +35,7 @@ func TestStreamStopsOnPermanentHTTPFailure(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			s, err := NewService(server.URL, func() (string, error) { return "token", nil }, func() bool { return true })
+			s, err := NewService(server.URL, account.SessionAccess{Token: func() (string, error) { return "token", nil }}, func() bool { return true })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -104,7 +104,7 @@ func TestStreamReconnectsAfterTransientHTTPFailure(t *testing.T) {
 				<-r.Context().Done()
 			}))
 			defer server.Close()
-			s, err := NewService(server.URL, func() (string, error) { return "token", nil }, func() bool { return true })
+			s, err := NewService(server.URL, account.SessionAccess{Token: func() (string, error) { return "token", nil }}, func() bool { return true })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -186,7 +186,7 @@ func TestRemoteEventsWakeRemoteControlOnly(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer server.Close()
-	s, err := NewService(server.URL, func() (string, error) { return "token", nil }, func() bool { return true })
+	s, err := NewService(server.URL, account.SessionAccess{Token: func() (string, error) { return "token", nil }}, func() bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}

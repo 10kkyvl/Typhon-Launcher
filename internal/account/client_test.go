@@ -18,7 +18,7 @@ import (
 
 func newTestClient(t *testing.T, baseURL string, token func() (string, error)) *Client {
 	t.Helper()
-	c, err := NewClient(baseURL, token)
+	c, err := NewClient(baseURL, SessionAccess{Token: token})
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

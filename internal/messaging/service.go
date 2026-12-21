@@ -73,12 +73,12 @@ func (s *Service) wakeRemote() {
 	}
 }
 
-func NewService(base string, token func() (string, error), enabled func() bool) (*Service, error) {
+func NewService(base string, access account.SessionAccess, enabled func() bool) (*Service, error) {
 	base, err := account.ValidateBaseURL(base)
 	if err != nil {
 		return nil, err
 	}
-	if token == nil || enabled == nil {
+	if access.Token == nil || enabled == nil {
 		return nil, errors.New("messaging: missing session ports")
 	}
 	transport := &http.Transport{
@@ -91,7 +91,7 @@ func NewService(base string, token func() (string, error), enabled func() bool) 
 		ExpectContinueTimeout: time.Second,
 		ResponseHeaderTimeout: 20 * time.Second,
 	}
-	s := &Service{base: base, token: token, enabled: enabled, http: &http.Client{Transport: transport, CheckRedirect: account.CheckRedirect}}
+	s := &Service{base: base, token: access.Token, enabled: enabled, http: &http.Client{Transport: transport, CheckRedirect: account.CheckRedirect}}
 	s.pickFiles = chooseImageFiles
 	s.emit = func(event Event) {
 		platform.Emit(EventName, event)

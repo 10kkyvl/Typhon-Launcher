@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/account"
+
 	"github.com/google/uuid"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -37,7 +39,7 @@ func TestLiveChatBridge(t *testing.T) {
 		t.Fatal("live chat fixture must use loopback API")
 	}
 	makeClient := func(token string) (*Service, chan Event) {
-		s, err := NewService(f.URL, func() (string, error) { return token, nil }, func() bool { return true })
+		s, err := NewService(f.URL, account.SessionAccess{Token: func() (string, error) { return token, nil }}, func() bool { return true })
 		if err != nil {
 			t.Fatal(err)
 		}
