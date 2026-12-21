@@ -92,11 +92,13 @@ func TestStateIsNotWrittenAfterAFailedStartup(t *testing.T) {
 		"history": func(_ *testing.T, svc *Service) {
 			svc.appendHistory(UpdateHistory{ID: "h1", GameID: "g1", Status: HistoryRunning})
 		},
-		"update": func(_ *testing.T, svc *Service) {
+		"update": func(t *testing.T, svc *Service) {
 			svc.mu.Lock()
 			svc.updates["g1"] = &Update{GameID: "g1"}
 			svc.mu.Unlock()
-			svc.mutate("g1", func(u *Update) { u.Message = "changed" })
+			if _, err := svc.mutate("g1", func(u *Update) { u.Message = "changed" }); err == nil {
+				t.Error("accepted an update with an unreadable store")
+			}
 		},
 	}
 	for name, act := range acts {

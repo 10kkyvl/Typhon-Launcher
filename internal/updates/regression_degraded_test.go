@@ -118,9 +118,9 @@ func TestStateChangesRollBackWhenTheStateFileRefusesTheWrite(t *testing.T) {
 			name: "mutate", file: "updates.json", track: true,
 			act: func(t *testing.T, f *persistFixture) {
 				before, _ := f.svc.snapshot(f.game.ID)
-				got, ok := f.svc.mutate(f.game.ID, func(u *Update) { u.Message = "changed" })
-				if !ok || got != before {
-					t.Fatalf("mutate returned %+v (ok=%v), want the unchanged %+v", got, ok, before)
+				got, err := f.svc.mutate(f.game.ID, func(u *Update) { u.Message = "changed" })
+				if err == nil || got != before {
+					t.Fatalf("mutate returned %+v (%v), want a write error and the unchanged %+v", got, err, before)
 				}
 			},
 			check: func(t *testing.T, f *persistFixture, before Update) {

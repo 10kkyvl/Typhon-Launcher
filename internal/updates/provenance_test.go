@@ -367,7 +367,7 @@ func TestTargetRevisionDateChangeInvalidatesReadyPlan(t *testing.T) {
 	h.releases.edit(func(list []sources.Release) []sources.Release { return []sources.Release{target} })
 
 	plan := h.plan(t)
-	h.service.mutate("local-1", func(u *Update) {
+	h.service.mustMutate(t, "local-1", func(u *Update) {
 		u.Plan = &plan
 		u.State = StateReady
 		u.DownloadID = "old-download"
@@ -396,7 +396,7 @@ func TestSameReleaseIDVersionChangeInvalidatesReadyPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.service.mutate("local-1", func(u *Update) {
+	h.service.mustMutate(t, "local-1", func(u *Update) {
 		u.Plan = plan
 		u.State = StateReady
 		u.DownloadID = "old-download"

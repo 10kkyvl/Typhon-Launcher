@@ -34,6 +34,7 @@ const REASONS: Record<string, MessageKey> = {
   'updates.download_stalled': 'errUpdates.updatesDownloadStalled',
   'updates.no_target': 'errUpdates.updatesNoTarget',
   'updates.repair_unavailable': 'errUpdates.updatesRepairUnavailable',
+  'updates.state_unsaved': 'errUpdates.updatesStateUnsaved',
   'updates.verify_state_unsaved': 'errUpdates.updatesVerifyStateUnsaved',
   'updates.download_deleting': 'errUpdates.updatesDownloadDeleting',
   'updates.download_in_use': 'errUpdates.updatesDownloadInUse',
@@ -62,7 +63,7 @@ export function updateErrorText(raw: unknown, fallback: string = msg('errUpdates
   const nested = errorCodes(raw).slice(1);
   const restore = code === 'updates.put_back_failed' || (step && nested[0] === 'updates.put_back_failed');
   for (const [index, detail] of nested.entries()) {
-    if (!restore && !(step && index === 0) && detail !== 'updates.verify_state_unsaved') continue;
+    if (!restore && !(step && index === 0) && detail !== 'updates.verify_state_unsaved' && detail !== 'updates.state_unsaved') continue;
     const cause = reasonOf(detail);
     if (cause) reasons.add(msg(cause));
   }

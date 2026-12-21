@@ -68,17 +68,20 @@ func (s *Service) PreparePlan(gameID string) error {
 	if !started {
 		return errBusy
 	}
-	s.mutate(gameID, func(u *Update) {
+	if _, err := s.mutate(gameID, func(u *Update) {
 		u.Planning = true
 		u.Error = ""
-	})
+	}); err != nil {
+		s.finishJob(gameID)
+		return err
+	}
 
 	go func() {
 		// The count beginJob took lasts past endJob below, over the prefetch
 		// start that follows it.
 		defer s.wg.Done()
 		plan, err := s.buildPlan(ctx, gameID)
-		s.mutate(gameID, func(u *Update) {
+		_, saveErr := s.endUpdate(gameID, func(u *Update) {
 			u.Planning = false
 			if err != nil {
 				if ctx.Err() == nil {
@@ -92,7 +95,10 @@ func (s *Service) PreparePlan(gameID string) error {
 			u.Availability.EstimatedDownloadBytes = plan.DownloadBytes
 			u.Availability.RequiresFullInstall = plan.Strategy == StrategyFullRelease
 		})
-		prefetch := err == nil && ctx.Err() == nil &&
+		if saveErr != nil {
+			slog.Error("persist update plan", "game", gameID, "error", saveErr)
+		}
+		prefetch := saveErr == nil && err == nil && ctx.Err() == nil &&
 			s.config().UpdateAutoDownload && plan.Strategy != StrategyTorrentReuse
 		s.endJob(gameID)
 		if prefetch {

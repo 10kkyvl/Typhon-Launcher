@@ -85,6 +85,14 @@ describe('download codes reach the update table', () => {
     expect(text).not.toMatch(/typhon:|private/);
   });
 
+  it('shows both an update error and the failed state write without exposing paths', () => {
+    const stored = 'typhon:updates.update_failed: /tmp/private\\ntyphon:updates.state_unsaved: /tmp/private';
+    const text = updateErrorText(stored);
+    expect(text.startsWith(msg('errUpdates.updatesUpdateFailed'))).toBe(true);
+    expect(text).toContain(msg('errUpdates.updatesStateUnsaved'));
+    expect(text).not.toMatch(/typhon:|private/);
+  });
+
   it('keeps the check failure when saving its result also failed', () => {
     const stored = 'typhon:updates.verify_failed: /tmp/private\ntyphon:updates.verify_state_unsaved: disk';
     const text = updateErrorText(stored);

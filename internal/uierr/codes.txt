@@ -670,6 +670,7 @@ updates.put_back_failed
 updates.registration_pending
 updates.repair_unavailable
 updates.staging_empty
+updates.state_unsaved
 updates.swap_failed
 updates.update_failed
 updates.verify_failed

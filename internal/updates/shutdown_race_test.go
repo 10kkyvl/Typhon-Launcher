@@ -97,7 +97,7 @@ func TestStalePlanRefusalLeavesNothingForShutdown(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
 			h.plan(t)
-			h.service.mutate("local-1", func(u *Update) {
+			h.service.mustMutate(t, "local-1", func(u *Update) {
 				stale := *u.Plan
 				stale.TargetReleaseID = "other-release"
 				u.Plan = &stale

@@ -309,13 +309,21 @@ func TestRecoverSwapMissingRenamePendingRegistration(t *testing.T) {
 	}
 }
 
-// With the config directory entirely read-only, every persist in the update
-// job fails, including the one that would have recorded "update_failed": an
-// in-memory-only failure status would vanish on the next restart while
-// claiming to be recorded, so the tracked state instead rolls back to the
-// last value that genuinely reached disk (invariant I.4) and the service
-// reports degraded so the failure is not silently lost.
 func TestApplyFullReleaseJournalPersistFailureAbortsBeforeRename(t *testing.T) {
+	h := newHarness(t)
+	h.plan(t)
+	(&persistFixture{svc: h.service}).refuseWrites(t, "journal.json")
+	if err := h.service.StartUpdate("local-1"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitJob(t, "local-1")
+	u, err := h.service.GetUpdate("local-1")
+	if err != nil || u.State != StateFailed || readGameFile(t, h.installDir) != "old executable" {
+		t.Fatalf("journal failure did not stop before rename: %+v, %v", u, err)
+	}
+}
+
+func TestApplyFullReleaseRefusesAnUnwritableStore(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("read-only directory permissions behave differently on windows")
 	}
@@ -330,8 +338,8 @@ func TestApplyFullReleaseJournalPersistFailureAbortsBeforeRename(t *testing.T) {
 		}
 	})
 
-	if err := h.service.StartUpdate("local-1"); err != nil {
-		t.Fatal(err)
+	if err := h.service.StartUpdate("local-1"); err == nil {
+		t.Fatal("started with an unwritable update state")
 	}
 	h.service.wg.Wait()
 

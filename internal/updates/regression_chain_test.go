@@ -73,7 +73,7 @@ func prepareChain(t *testing.T, svc *Service) *UpdatePlan {
 	if plan.Strategy != StrategyPatchChain || len(plan.Patches) == 0 {
 		t.Fatalf("plan = %+v, want a patch chain", plan)
 	}
-	svc.mutate("g1", func(u *Update) { u.Plan = plan })
+	svc.mustMutate(t, "g1", func(u *Update) { u.Plan = plan })
 	return plan
 }
 
@@ -144,7 +144,7 @@ func TestBrokenPatchChainFailsWithItsStepAndResumesFromTheLastCommittedPatch(t *
 	if len(resumed.Patches) != 1 || resumed.Patches[0].ID != "p2" || resumed.InstalledVersion != "1.1" {
 		t.Fatalf("resumed plan = %+v, want only p2 from 1.1", resumed)
 	}
-	svc.mutate("g1", func(u *Update) { u.Plan = resumed })
+	svc.mustMutate(t, "g1", func(u *Update) { u.Plan = resumed })
 	if err := svc.StartUpdate("g1"); err != nil {
 		t.Fatal(err)
 	}

@@ -62,16 +62,17 @@ var (
 	errExternalGame = uierr.Wrap("updates.not_tracked", errors.New("игра установлена другим лаунчером: обновляйте её там"))
 	errNotTracked   = uierr.New("updates.not_tracked", "для этой игры нет данных об обновлении")
 
-	errEmptyInstallDir = uierr.New("updates.no_install_dir", "каталог установки не задан")
-	errNoPlan          = uierr.New("updates.no_plan", "сначала подготовьте план обновления")
-	errGameRunning     = uierr.New("updates.game_running", "игра запущена — закройте её перед обновлением")
-	errBusy            = uierr.New("updates.busy", "операция уже выполняется")
-	errNoRollback      = uierr.New("updates.no_rollback", "предыдущая версия недоступна")
-	errNoIdentity      = uierr.New("updates.no_identity", "проверка недоступна для этой установки")
-	errNoDownloads     = uierr.New("updates.no_downloads", "менеджер загрузок недоступен")
-	errNoInstaller     = uierr.New("updates.no_installer", "установщик недоступен")
-	errNoLibrary       = uierr.New("updates.no_library", "библиотека недоступна")
-	errUpdateFailed    = uierr.New("updates.update_failed", "не удалось применить обновление")
+	errEmptyInstallDir    = uierr.New("updates.no_install_dir", "каталог установки не задан")
+	errNoPlan             = uierr.New("updates.no_plan", "сначала подготовьте план обновления")
+	errGameRunning        = uierr.New("updates.game_running", "игра запущена — закройте её перед обновлением")
+	errBusy               = uierr.New("updates.busy", "операция уже выполняется")
+	errNoRollback         = uierr.New("updates.no_rollback", "предыдущая версия недоступна")
+	errNoIdentity         = uierr.New("updates.no_identity", "проверка недоступна для этой установки")
+	errNoDownloads        = uierr.New("updates.no_downloads", "менеджер загрузок недоступен")
+	errNoInstaller        = uierr.New("updates.no_installer", "установщик недоступен")
+	errNoLibrary          = uierr.New("updates.no_library", "библиотека недоступна")
+	errUpdateStateUnsaved = uierr.New("updates.state_unsaved", "the update state could not be saved")
+	errUpdateFailed       = uierr.New("updates.update_failed", "не удалось применить обновление")
 )
 
 // gateName is this service's name at the hand-over gate.
@@ -528,57 +529,87 @@ func (s *Service) snapshot(gameID string) (Update, bool) {
 	return *u, true
 }
 
-// mutate applies apply to the tracked update for gameID and persists the
-// result. A persist failure rolls the in-memory copy back to what apply
-// started from, marks the service degraded (update:degraded) and logs the
-// error: mutate has no caller that could act differently on the error than
-// log it, so the handling lives here once instead of at every call site.
-func (s *Service) mutate(gameID string, apply func(*Update)) (Update, bool) {
-	s.mu.Lock()
-	u, ok := s.updates[gameID]
-	if !ok {
-		s.mu.Unlock()
-		return Update{}, false
-	}
-	before := *u
-	apply(u)
-	if err := s.persistLocked(); err != nil {
-		*u = before
-		s.markDegradedLocked(err)
-		s.mu.Unlock()
-		slog.Error("persist update", "game", gameID, "error", err)
-		return before, true
-	}
-	s.clearDegradedLocked()
-	snap := *u
-	s.mu.Unlock()
-	emit(EventUpdated, snap)
-	return snap, true
+// mutate publishes a change only once it has reached disk. A refused
+// start must release its job slot without starting any background work.
+func (s *Service) mutate(gameID string, apply func(*Update)) (Update, error) {
+	return s.saveChange(gameID, apply, false)
 }
 
-// updateFieldsBestEffort is mutate for recovery code that runs once at
-// startup for many games in a row: a single unwritable state file must not
-// stop every other game's journal recovery, so a persist failure here rolls
-// the change back, marks the service degraded and logs, rather than
-// aborting ServiceStartup.
-func (s *Service) updateFieldsBestEffort(gameID string, apply func(*Update)) {
+// endUpdate is for a job that has already ended. A failed write must not
+// put a finished operation back into a running state.
+func (s *Service) endUpdate(gameID string, apply func(*Update)) (Update, error) {
+	return s.saveChange(gameID, apply, true)
+}
+
+func (s *Service) saveChange(gameID string, apply func(*Update), ending bool) (Update, error) {
 	s.mu.Lock()
-	u, ok := s.updates[gameID]
-	if !ok {
+	u := s.updates[gameID]
+	if u == nil {
 		s.mu.Unlock()
-		return
+		return Update{}, errNotTracked
 	}
+	err := s.persistChangeLocked(u, apply, ending)
+	snap := *u
+	s.mu.Unlock()
+	if err == nil || ending {
+		emit(EventUpdated, snap)
+	}
+	return snap, err
+}
+
+func (s *Service) persistChangeLocked(u *Update, apply func(*Update), ending bool) error {
 	before := *u
 	apply(u)
 	if err := s.persistLocked(); err != nil {
+		attempted := *u
 		*u = before
+		if ending {
+			// As on startup, release transient flags and never offer a
+			// plan for a version that was already installed or rolled back.
+			u.Planning = false
+			u.Step, u.Message, u.Progress = "", "", 0
+			if before.State == StateUpdating || before.State == StateDownloading {
+				u.State = StateAvailable
+			}
+			if attempted.State == StateIdle || attempted.State == StateFailed {
+				u.State = attempted.State
+			}
+			if attempted.Plan == nil {
+				u.Plan, u.InstallID, u.DownloadID = nil, "", ""
+				u.Availability = attempted.Availability
+				u.CanRollback = s.rollbacks[u.GameID] != nil
+			}
+			u.Error = errUpdateStateUnsaved.Error()
+			if attempted.Error != "" {
+				u.Error = attempted.Error + "\n" + u.Error
+			}
+		}
 		s.markDegradedLocked(err)
-		s.mu.Unlock()
-		slog.Error("persist update", "game", gameID, "error", err)
-		return
+		return fmt.Errorf("%w: %w", errUpdateStateUnsaved, err)
 	}
 	s.clearDegradedLocked()
-	s.mu.Unlock()
+	return nil
+}
+
+// Progress and task links are advisory. Their write failure must not
+// abandon a running transfer or prevent its rollback. The swap journal
+// guards the actual file operations independently.
+func (s *Service) updateProgress(gameID string, apply func(*Update)) {
+	if _, err := s.mutate(gameID, apply); err != nil {
+		slog.Warn("persist update progress", "game", gameID, "error", err)
+	}
+}
+
+// Startup recovery has no caller waiting for an event and must continue
+// through the other games even when one state cannot be saved.
+func (s *Service) updateFieldsBestEffort(gameID string, apply func(*Update)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u := s.updates[gameID]; u != nil {
+		if err := s.persistChangeLocked(u, apply, false); err != nil {
+			slog.Error("persist recovered update", "game", gameID, "error", err)
+		}
+	}
 }
 
 // forgetRollbackBestEffort removes gameID's kept-previous-version record and

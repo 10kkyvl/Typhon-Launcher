@@ -334,7 +334,7 @@ func (h *harness) plan(t *testing.T) UpdatePlan {
 	if err != nil {
 		t.Fatalf("build plan: %v", err)
 	}
-	h.service.mutate("local-1", func(u *Update) { u.Plan = plan })
+	h.service.mustMutate(t, "local-1", func(u *Update) { u.Plan = plan })
 	return *plan
 }
 
@@ -742,5 +742,12 @@ func TestRunManifestReportsFailure(t *testing.T) {
 				t.Fatalf("verify state = %+v (tracked %v)", snap, tracked)
 			}
 		})
+	}
+}
+
+func (s *Service) mustMutate(t *testing.T, gameID string, apply func(*Update)) {
+	t.Helper()
+	if _, err := s.mutate(gameID, apply); err != nil {
+		t.Fatal(err)
 	}
 }

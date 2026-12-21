@@ -30,6 +30,7 @@ export const errUpdates = {
   'errUpdates.updatesDownloadStalled': 'загрузка остановилась: нет сети или источников, повторите обновление позже',
   'errUpdates.updatesNoTarget': 'релиз для обновления недоступен',
   'errUpdates.updatesRepairUnavailable': 'восстановление недоступно для этой установки',
+  'errUpdates.updatesStateUnsaved': 'не удалось сохранить состояние обновления',
   'errUpdates.updatesVerifyStateUnsaved': 'не удалось сохранить результат проверки файлов',
   'errUpdates.selfupdateReadOnly':
     'не удалось сохранить данные обновления из-за более ранней ошибки чтения. Перезапустите Typhon',

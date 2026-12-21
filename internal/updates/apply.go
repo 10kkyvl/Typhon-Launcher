@@ -103,15 +103,19 @@ func (s *Service) StartUpdate(gameID string) error {
 		StartedAt:     time.Now(),
 		Status:        HistoryRunning,
 	}
-	s.appendHistory(entry)
-
-	snap, _ := s.mutate(gameID, func(u *Update) {
+	snap, err := s.mutate(gameID, func(u *Update) {
 		u.State = StateUpdating
 		u.Step = StepDownload
 		u.Progress = 0
 		u.Error = ""
 		u.Message = ""
 	})
+	if err != nil {
+		release()
+		s.finishJob(gameID)
+		return err
+	}
+	s.appendHistory(entry)
 	emit(EventStarted, snap)
 	s.recordUsage(usagestats.Event{
 		Type:       usagestats.TypeUpdateStarted,
@@ -197,7 +201,7 @@ func (s *Service) installMovedFrom(plan UpdatePlan) bool {
 // validatePlan refuses both, so the offer is resolved again from what is on
 // disk now and the plan is dropped: the player's next PreparePlan builds one
 // from the committed version without waiting for a periodic check (invariant 14).
-func (s *Service) stopAtCommitted(gameID, message string) (Update, bool) {
+func (s *Service) stopAtCommitted(gameID, message string) (Update, error) {
 	availability := UpdateAvailability{Kind: KindNone, GameID: gameID}
 	if game, ok := s.installedGame(gameID); ok {
 		availability.InstalledVersion = game.Version
@@ -205,7 +209,7 @@ func (s *Service) stopAtCommitted(gameID, message string) (Update, bool) {
 			availability = s.resolveAvailability(game)
 		}
 	}
-	return s.mutate(gameID, func(u *Update) {
+	return s.endUpdate(gameID, func(u *Update) {
 		u.State = StateFailed
 		u.Step = ""
 		u.Progress = 0
@@ -257,13 +261,15 @@ func (s *Service) runUpdate(ctx context.Context, plan UpdatePlan) error {
 	}
 	if snapshot != "" {
 		slog.Info("saves snapshot taken", "game", plan.GameID, "from", plan.SavesPath, "path", snapshot)
-		s.mutate(plan.GameID, func(u *Update) { u.SavesBackup = snapshot })
+		if _, err := s.mutate(plan.GameID, func(u *Update) { u.SavesBackup = snapshot }); err != nil {
+			return err
+		}
 	}
 	return handler.Apply(ctx, plan)
 }
 
 func (s *Service) setStep(gameID string, step StepKind, message string) {
-	s.mutate(gameID, func(u *Update) {
+	s.updateProgress(gameID, func(u *Update) {
 		u.Step = step
 		u.Message = message
 	})
@@ -278,7 +284,7 @@ func (s *Service) downloadRelease(ctx context.Context, plan UpdatePlan, releaseI
 		return download.Download{}, errNoTarget
 	}
 	if existing, found := s.existingTask(plan, release, destination, inPlace, flat); found {
-		s.mutate(plan.GameID, func(u *Update) { u.DownloadID = existing.ID })
+		s.updateProgress(plan.GameID, func(u *Update) { u.DownloadID = existing.ID })
 		return existing, nil
 	}
 	task, err := s.downloads.AddTask(ctx, download.AddRequest{
@@ -304,7 +310,7 @@ func (s *Service) downloadRelease(ctx context.Context, plan UpdatePlan, releaseI
 	if err != nil {
 		return download.Download{}, err
 	}
-	s.mutate(plan.GameID, func(u *Update) { u.DownloadID = task.ID })
+	s.updateProgress(plan.GameID, func(u *Update) { u.DownloadID = task.ID })
 	return task, nil
 }
 
@@ -359,17 +365,20 @@ func (s *Service) PrefetchUpdate(gameID string) error {
 		return err
 	}
 	plan := *current.Plan
-	s.mutate(gameID, func(u *Update) {
+	if _, err := s.mutate(gameID, func(u *Update) {
 		u.State = StateDownloading
 		u.Step = StepDownload
 		u.Progress = 0
 		u.Error = ""
-	})
+	}); err != nil {
+		s.finishJob(gameID)
+		return err
+	}
 
 	go func() {
 		defer s.finishJob(gameID)
 		err := s.prefetch(ctx, plan)
-		s.mutate(gameID, func(u *Update) {
+		if _, saveErr := s.endUpdate(gameID, func(u *Update) {
 			switch {
 			case err == nil:
 				u.State = StateReady
@@ -385,7 +394,9 @@ func (s *Service) PrefetchUpdate(gameID string) error {
 				u.Progress = 0
 				u.Error = err.Error()
 			}
-		})
+		}); saveErr != nil {
+			slog.Error("persist prefetch outcome", "game", gameID, "error", saveErr)
+		}
 	}()
 	return nil
 }
@@ -428,7 +439,7 @@ func (s *Service) waitDownload(ctx context.Context, gameID, downloadID string) e
 		if task.Deleting() {
 			return errDownloadDeleting
 		}
-		s.mutate(gameID, func(u *Update) { u.Progress = task.Progress })
+		s.updateProgress(gameID, func(u *Update) { u.Progress = task.Progress })
 		switch task.Status {
 		case download.StatusCompleted:
 			return nil
@@ -517,7 +528,7 @@ func (s *Service) applyFullRelease(ctx context.Context, plan UpdatePlan) error {
 	if err != nil {
 		return err
 	}
-	s.mutate(plan.GameID, func(u *Update) { u.InstallID = item.ID })
+	s.updateProgress(plan.GameID, func(u *Update) { u.InstallID = item.ID })
 
 	s.setStep(plan.GameID, StepVerify, "Проверка установки")
 	if empty, err := isEmptyDir(staging); err != nil || empty {
@@ -1090,17 +1101,26 @@ func (s *Service) Rollback(ctx context.Context, gameID string) error {
 		s.runManifest(ctx, game)
 	}
 
-	snap, _ := s.mutate(gameID, func(u *Update) {
+	snap, stateErr := s.endUpdate(gameID, func(u *Update) {
 		u.State = StateIdle
 		u.Step = ""
 		u.Progress = 0
 		u.Error = ""
 		u.Plan = nil
 		u.CanRollback = false
+		// The swap is complete even when the subsequent save or recheck
+		// fails. Never keep the replaced version on the card.
+		u.Availability = UpdateAvailability{
+			Kind: KindNone, GameID: gameID, InstalledVersion: entry.Version,
+			InstalledReleaseID: entry.ReleaseID, InstalledReleaseUploadedAt: entry.ReleaseUploadedAt,
+			SourceID: entry.SourceID, DistributionID: entry.DistributionID,
+		}
 	})
 	slog.Info("update rolled back", "game", gameID, "version", entry.Version)
-	emit(EventRollback, snap)
-	s.recheck(gameID)
+	if stateErr == nil {
+		emit(EventRollback, snap)
+		s.recheck(gameID)
+	}
 	// Откат уже выполнен и зафиксирован. Ошибка журнала не должна превращать
 	// успешный откат в неуспешный: о сбое журнала сообщает он сам.
 	if s.historyRecorder != nil {
@@ -1115,7 +1135,7 @@ func (s *Service) Rollback(ctx context.Context, gameID string) error {
 			slog.Error("record history", "kind", history.KindRolledBack, "game", gameID, "error", err)
 		}
 	}
-	return nil
+	return stateErr
 }
 
 // forgetPrevious drops the rollback record together with the flag that offers

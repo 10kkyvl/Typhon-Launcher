@@ -100,7 +100,7 @@ func startDownloadingUpdate(t *testing.T, strategy StrategyType) *harness {
 	h := newHarness(t)
 	h.service.downloads = &hangingDownloads{fakeDownloads: h.downloads, hang: "r2"}
 	h.plan(t)
-	h.service.mutate("local-1", func(u *Update) {
+	h.service.mustMutate(t, "local-1", func(u *Update) {
 		plan := *u.Plan
 		plan.Strategy = strategy
 		u.Plan = &plan

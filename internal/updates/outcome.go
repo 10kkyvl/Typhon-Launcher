@@ -47,7 +47,7 @@ func (s *Service) recordOutcome(a updateAttempt, kind history.Kind, message stri
 func (s *Service) finishUpdateOK(a updateAttempt) {
 	gameID := a.entry.GameID
 	s.finishHistory(a.entry.ID, HistoryCompleted, "")
-	done, _ := s.mutate(gameID, func(u *Update) {
+	done, err := s.endUpdate(gameID, func(u *Update) {
 		u.State = StateIdle
 		u.Step = ""
 		u.Progress = 1
@@ -55,10 +55,16 @@ func (s *Service) finishUpdateOK(a updateAttempt) {
 		u.Error = ""
 		u.Availability = UpdateAvailability{Kind: KindNone, GameID: gameID, InstalledVersion: a.entry.ToVersion}
 	})
-	emit(EventCompleted, done)
+	if err != nil {
+		slog.Error("persist completed update", "game", gameID, "error", err)
+	} else {
+		emit(EventCompleted, done)
+	}
 	s.recordUsage(a.usage(nil))
 	slog.Info("update completed", "game", gameID, "version", a.entry.ToVersion)
-	s.recheck(gameID)
+	if err == nil {
+		s.recheck(gameID)
+	}
 	s.recordOutcome(a, history.KindUpdated, "")
 }
 
@@ -70,15 +76,8 @@ func (s *Service) finishUpdateCancelled(a updateAttempt, moved bool, cause, canc
 		message = interruptedAt(cause)
 	}
 	s.finishHistory(a.entry.ID, HistoryFailed, message)
-	if moved {
-		s.stopAtCommitted(a.entry.GameID, message)
-	} else {
-		s.mutate(a.entry.GameID, func(u *Update) {
-			u.State = StateAvailable
-			u.Step = ""
-			u.Progress = 0
-			u.Error = message
-		})
+	if _, err := s.finishInterrupted(a.entry.GameID, message, moved, StateAvailable); err != nil {
+		slog.Error("persist cancelled update", "game", a.entry.GameID, "error", err)
 	}
 	s.recordOutcome(a, history.KindUpdateFailed, message)
 }
@@ -86,19 +85,26 @@ func (s *Service) finishUpdateCancelled(a updateAttempt, moved bool, cause, canc
 func (s *Service) finishUpdateFailed(a updateAttempt, moved bool, cause error) {
 	gameID, message := a.entry.GameID, cause.Error()
 	s.finishHistory(a.entry.ID, HistoryFailed, message)
-	var failed Update
-	if moved {
-		failed, _ = s.stopAtCommitted(gameID, message)
-	} else {
-		failed, _ = s.mutate(gameID, func(u *Update) {
-			u.State = StateFailed
-			u.Step = ""
-			u.Progress = 0
-			u.Error = message
-		})
+	failed, err := s.finishInterrupted(gameID, message, moved, StateFailed)
+	if err != nil {
+		slog.Error("persist failed update", "game", gameID, "error", err)
 	}
-	emit(EventFailed, failed)
+	if failed.GameID != "" {
+		emit(EventFailed, failed)
+	}
 	s.recordUsage(a.usage(cause))
 	slog.Error("update failed", "game", gameID, "error", cause)
 	s.recordOutcome(a, history.KindUpdateFailed, message)
+}
+
+func (s *Service) finishInterrupted(gameID, message string, moved bool, state State) (Update, error) {
+	if moved {
+		return s.stopAtCommitted(gameID, message)
+	}
+	return s.endUpdate(gameID, func(u *Update) {
+		u.State = state
+		u.Step = ""
+		u.Progress = 0
+		u.Error = message
+	})
 }

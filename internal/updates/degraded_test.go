@@ -1,6 +1,7 @@
 package updates
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -49,9 +50,9 @@ func TestMutateRollsBackAndDegradesOnPersistFailure(t *testing.T) {
 
 	makeDirUnwritable(t, h.service.store.dir)
 
-	snap, ok := h.service.mutate("local-1", func(u *Update) { u.Message = "changed" })
-	if !ok {
-		t.Fatal("mutate reported the game as untracked")
+	snap, saveErr := h.service.mutate("local-1", func(u *Update) { u.Message = "changed" })
+	if !errors.Is(saveErr, errUpdateStateUnsaved) {
+		t.Fatalf("expected the write failure, got %v", saveErr)
 	}
 	if snap != before {
 		t.Fatalf("mutate returned %+v on a persist failure, want the unchanged %+v", snap, before)
@@ -69,8 +70,8 @@ func TestMutateRollsBackAndDegradesOnPersistFailure(t *testing.T) {
 	if err := os.Chmod(h.service.store.dir, 0o755); err != nil { //nolint:gosec // G302: возврат прав, выставленных выше по той же причине (инвариант 5)
 		t.Fatal(err)
 	}
-	if _, ok := h.service.mutate("local-1", func(u *Update) { u.Message = "changed" }); !ok {
-		t.Fatal("mutate reported the game as untracked")
+	if _, err := h.service.mutate("local-1", func(u *Update) { u.Message = "changed" }); err != nil {
+		t.Fatalf("save after restoring access: %v", err)
 	}
 	h.service.mu.Lock()
 	status = h.service.status
