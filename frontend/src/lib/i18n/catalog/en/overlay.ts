@@ -4,6 +4,7 @@ import type { OverlayKey } from '../ru/overlay';
 export const overlay: Record<OverlayKey, Message> = {
   'overlay.panelLabel': 'Typhon overlay',
   'overlay.hint': '{key} or Esc to return to the game',
+  'overlay.chatSendEmpty': 'Write a message first',
   'overlay.tabChat': 'Chat',
   'overlay.tabFriends': 'Friends',
   'overlay.signIn': 'Sign in to your account in the launcher',

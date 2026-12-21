@@ -1,6 +1,7 @@
 export const overlay = {
   'overlay.panelLabel': 'Оверлей Typhon',
   'overlay.hint': '{key} или Esc — вернуться в игру',
+  'overlay.chatSendEmpty': 'Сначала напишите сообщение',
   'overlay.tabChat': 'Чат',
   'overlay.tabFriends': 'Друзья',
   'overlay.signIn': 'Войдите в аккаунт в лаунчере',

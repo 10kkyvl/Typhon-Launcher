@@ -1,5 +1,9 @@
 <script lang="ts">
   import { ArrowLeft, ChevronUp, RefreshCw, Send } from '@lucide/svelte';
+  import { untrack } from 'svelte';
+  import Button from '../lib/components/Button.svelte';
+  import IconButton from '../lib/components/IconButton.svelte';
+  import { focusHandOff } from '../lib/utils/focusHandOff';
   import Avatar from '../lib/components/Avatar.svelte';
   import { fieldsFrame, frameReserve } from '../lib/profile/frameLook';
   import ChatAttachments from '../lib/components/ChatAttachments.svelte';
@@ -10,15 +14,20 @@
   import { attachmentsOf, messagePreview } from '../lib/social/chatImage';
   import {
     activePeer,
+    beginSend,
     canSendByPeer,
     chatConnected,
     chatConversationsError,
+    chatErrors,
+    chatSends,
+    chatSent,
     chatHistoryError,
     chatLoading,
     chatLoadingMore,
     chatTyping,
     closeChat,
     conversations,
+    endSend,
     failedMessages,
     getDraft,
     loadMessages,
@@ -30,7 +39,9 @@
     pendingMessages,
     refreshConversations,
     retryMessage,
+    sendLive,
     sendMessage,
+    setChatError,
     setDraft,
     setPanelVisible,
     setTyping,
@@ -43,11 +54,11 @@
   let draft = $state('');
   let composer = $state<HTMLTextAreaElement | undefined>(undefined);
   let scrollBox = $state<HTMLElement | undefined>(undefined);
-  let sending = $state(false);
-  let error = $state('');
   let lastRenderedLastMessage = '';
 
   const peer = $derived($activePeer);
+  const sending = $derived(!!peer && Object.hasOwn($chatSends, peer.id));
+  const error = $derived(peer ? $chatErrors[peer.id] : '');
   const activeMessages = $derived(peer ? ($messagesByPeer[peer.id] ?? []) : []);
   const conversation = $derived(peer ? $conversations.find((item) => item.peer.id === peer.id) : undefined);
   const conversationReserve = $derived(frameReserve($conversations.map((item) => fieldsFrame(item.peer))));
@@ -86,46 +97,49 @@
     }
   }
 
-  async function submit(): Promise<void> {
-    if (!peer || !canSend || !draft.trim() || sending) return;
-    const targetPeerId = peer.id;
-    const submitted = draft.trim();
-    sending = true;
-    error = '';
+  async function submit(failed?: Message): Promise<void> {
+    if (!peer || !canSend || sending) return;
+    const target = peer.id;
+    const submitted = (failed?.text ?? draft).trim();
+    if (!failed && !submitted) return;
+    const token = beginSend(target);
+    if (token === null) return;
+    setChatError(target, '');
+    let sent = false;
     try {
-      await sendMessage(targetPeerId, submitted);
-      if ($activePeer?.id === targetPeerId && draft.trim() === submitted) draft = '';
-      if ($activePeer?.id === targetPeerId) {
-        composer?.focus();
+      if (failed) await retryMessage(target, failed.clientId);
+      else await sendMessage(target, submitted);
+      if (!sendLive(target, token)) return;
+      sent = true;
+      if (active && $activePeer?.id === target) {
+        if (composer?.parentElement?.contains(document.activeElement) || document.activeElement === document.body) composer?.focus();
         scrollToEnd();
       }
     } catch (err) {
-      error = chatErrorText(err, 'social.chatSendError');
+      if (sendLive(target, token)) setChatError(target, chatErrorText(err, 'social.chatSendError'));
     } finally {
-      sending = false;
-    }
-  }
-
-  async function retry(message: Message): Promise<void> {
-    if (!peer) return;
-    error = '';
-    try {
-      await retryMessage(peer.id, message.clientId);
-    } catch (err) {
-      error = chatErrorText(err, 'social.chatSendError');
+      endSend(target, token, sent ? submitted : undefined);
     }
   }
 
   function onKeydown(event: KeyboardEvent): void {
-    if (event.key !== 'Enter' || event.shiftKey) return;
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     void submit();
   }
 
-  function retryHistory(): void {
-    if (!peer) return;
-    if ($nextByPeer[peer.id]) void loadMore(peer.id).catch(() => undefined);
-    else void loadMessages(peer.id).catch(() => undefined);
+  async function history(older: boolean): Promise<void> {
+    if (!peer || $chatLoadingMore || $chatLoading) return;
+    const target = peer.id;
+    const hand = focusHandOff();
+    try {
+      if (older) await loadMore(target);
+      else await loadMessages(target);
+      // The last page removes Earlier and a successful retry removes Retry.
+      await hand(() => peer?.id === target ? scrollBox : null);
+    } catch {
+      // loadMessages publishes the reason for this peer in chatHistoryError.
+    }
   }
 
   function showList(): void {
@@ -136,7 +150,17 @@
   $effect(() => {
     const target = peer;
     draft = target ? getDraft(target.id) : '';
-    error = '';
+  });
+
+  // A send can finish after the chat was redrawn or another conversation opened.
+  let seenSent = untrack(() => $chatSent?.id ?? 0);
+  $effect(() => {
+    const done = $chatSent;
+    untrack(() => {
+      if (!done || done.id <= seenSent) return;
+      seenSent = done.id;
+      if (peer?.id === done.peerId && draft.trim() === done.text) draft = '';
+    });
   });
 
   $effect(() => {
@@ -176,14 +200,20 @@
       </div>
     </header>
 
-    <div class="messages" bind:this={scrollBox}>
+    <div class="messages" bind:this={scrollBox} tabindex="-1" role="region" aria-label={msg('social.chatMessages')}>
       {#if $nextByPeer[peer.id]}
-        <button class="load-more" type="button" disabled={$chatLoadingMore} onclick={() => loadMore(peer.id).catch(() => undefined)}>
-          <ChevronUp size="1.54rem" /> {$chatLoadingMore ? msg('social.chatLoadingHistory') : msg('social.chatEarlier')}
-        </button>
+        <div class="load-more">
+          <Button variant="ghost" size="sm" busy={$chatLoadingMore || $chatLoading} onclick={() => history(true)}>
+            {#if !$chatLoadingMore && !$chatLoading}<ChevronUp size="1.54rem" />{/if}
+            {$chatLoadingMore || $chatLoading ? msg('social.chatLoadingHistory') : msg('social.chatEarlier')}
+          </Button>
+        </div>
       {/if}
       {#if $chatHistoryError}
-        <div class="notice error">{$chatHistoryError}<button type="button" onclick={retryHistory}>{msg('social.chatRetry')}</button></div>
+        <div class="notice error" role="alert">
+          {$chatHistoryError}
+          <Button size="sm" variant="ghost" busy={$chatLoadingMore || $chatLoading} onclick={() => history(!!$nextByPeer[peer.id])}>{msg('social.chatRetry')}</Button>
+        </div>
       {/if}
       {#if $chatLoading && activeMessages.length === 0 && !$chatHistoryError}
         <div class="notice">{msg('social.chatLoadingHistory')}</div>
@@ -210,7 +240,7 @@
                 <span class="status" role="status">{msg('social.chatSending')}</span>
               {/if}
               {#if $failedMessages.has(message.clientId)}
-                <button class="retry" type="button" onclick={() => retry(message)}><RefreshCw size="1.375rem" /> {msg('social.chatRetry')}</button>
+                <button class="retry" type="button" onclick={() => submit(message)}><RefreshCw size="1.375rem" /> {msg('social.chatRetry')}</button>
               {/if}
             </article>
           </div>
@@ -219,7 +249,7 @@
       {#if $chatTyping[peer.id]}<div class="typing">{msg('social.chatTyping', { name: displayName(peer) })}</div>{/if}
     </div>
 
-    {#if error}<div class="notice error">{error}</div>{/if}
+    {#if error}<div class="notice error" role="alert">{error}</div>{/if}
     {#if !$chatConnected}
       <div class="notice small" role="status">{msg('social.chatReconnecting')}</div>
     {/if}
@@ -233,11 +263,14 @@
           maxlength="2000"
           rows="2"
           placeholder={msg('social.chatPlaceholder')}
-          disabled={sending}
+          aria-label={msg('social.chatPlaceholder')}
+          readonly={sending}
           oninput={(event) => setComposer((event.currentTarget as HTMLTextAreaElement).value)}
           onkeydown={onKeydown}
         ></textarea>
-        <button class="send" type="button" aria-label={msg('social.chatSend')} disabled={!draft.trim() || sending} onclick={() => submit()}><Send size="1.87rem" /></button>
+        <IconButton tooltip={false} variant="primary" label={msg('social.chatSend')} disabled={!draft.trim()} reason={msg('overlay.chatSendEmpty')} busy={sending} onclick={() => submit()}>
+          <Send size="1.87rem" />
+        </IconButton>
       </div>
       <div class="hint">{msg('social.chatHint')}</div>
     {/if}
@@ -384,7 +417,6 @@
   }
 
   .notice button,
-  .load-more,
   .retry {
     border: 0;
     background: transparent;
@@ -399,10 +431,8 @@
 
   .load-more {
     display: flex;
-    align-items: center;
-    gap: 0.44rem;
-    margin: 0 auto var(--space-3);
-    font-size: var(--font-xs);
+    justify-content: center;
+    margin-bottom: var(--space-3);
   }
 
   .message-row {
@@ -510,23 +540,6 @@
 
   .composer textarea:focus {
     border-color: var(--accent-ring);
-  }
-
-  .send {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 4.18rem;
-    height: 4.18rem;
-    flex-shrink: 0;
-    border-radius: 50%;
-    background: var(--accent);
-    color: var(--accent-on, #fff);
-  }
-
-  .send:disabled {
-    opacity: 0.45;
-    cursor: default;
   }
 
   .hint {
