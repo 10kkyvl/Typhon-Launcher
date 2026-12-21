@@ -7,6 +7,7 @@ import { ru } from './catalog/ru';
 import { en } from './catalog/en';
 import { accountMessage } from '../services/accountMessages';
 import { frontendSources, goSources } from '../testing/sources';
+import registry from '../../../../internal/uierr/codes.txt?raw';
 
 const CODE = String.raw`[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+`;
 
@@ -56,6 +57,10 @@ afterEach(() => locale.set('ru'));
 
 describe('backend error codes', () => {
   const codes = goErrorCodes();
+
+  it('checks the complete wire registry against the frontend readers', () => {
+    expect(registry.trim().split(/\s+/)).toEqual([...codes.keys()].sort());
+  });
 
   it('finds the codes the backend attaches to user-facing errors', () => {
     expect(codes.size).toBeGreaterThan(300);
