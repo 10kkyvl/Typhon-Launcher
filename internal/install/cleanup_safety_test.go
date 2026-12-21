@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -139,7 +140,7 @@ func TestSilentFailureRetainsCustomFolderOutsideTheScan(t *testing.T) {
 func TestPartialCleanupResumesFromTheStagedPathOnly(t *testing.T) {
 	r := newRig(t)
 	item, partial := partialRecord(r, "retry", StatusFailed)
-	r.s.hooks.removeStaged = func(path string) error {
+	r.s.hooks.removeStaged = func(_ context.Context, path string) error {
 		if path != partial+removingSuffix {
 			t.Fatalf("unexpected cleanup of %s", path)
 		}

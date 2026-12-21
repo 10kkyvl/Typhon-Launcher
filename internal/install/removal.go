@@ -497,6 +497,17 @@ func (s *Service) removeInstallDir(dir string) error {
 // journal entry stays until the caller has updated the library too: a process
 // killed in between is finished by the startup sweep, both halves of it.
 func (s *Service) deleteStaged(entry removalEntry) (string, error) {
+	// The job may already be canceled. Only service shutdown interrupts
+	// cleanup once we have decided to discard the installation.
+	s.mu.Lock()
+	ctx := s.ctx
+	s.mu.Unlock()
+	if ctx == nil {
+		return "", errNotStarted
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	staged, err := s.stageForRemoval(entry)
 	if err != nil {
 		return "", err
@@ -504,7 +515,7 @@ func (s *Service) deleteStaged(entry removalEntry) (string, error) {
 	if staged == "" {
 		return "", nil
 	}
-	if err := s.hooks.removeStaged(staged); err != nil {
+	if err := s.hooks.removeStaged(ctx, staged); err != nil {
 		return "", fmt.Errorf("удалить %s: %w", entry.InstallDir, err)
 	}
 	return staged, nil
@@ -612,20 +623,14 @@ func IsRemovalFolder(name string) bool {
 	return library.IsRemovalStagingName(strings.ToLower(name))
 }
 
-// sweepRemovals доводит до конца удаления, прерванные выключением, — и файлы,
-// и запись библиотеки. Каждая запись проверяется так же, как путь перед
-// stageForRemoval: абсолютный, не корень, не symlink, настоящий каталог с
-// суффиксом staging. Запись, не прошедшая проверку, остаётся в журнале и
-// попадает в лог, но не удаляется; запись, у которой не удалась половина в
-// библиотеке, тоже остаётся до следующего запуска. Карточку решает только
-// самая поздняя запись игры, по которой проход может действовать: более ранняя
-// лишь удаляет свою папку и уходит из журнала, иначе прежний выбор игрока
-// перекрыл бы новый; отвергнутая запись не решает ничего и ничего не
-// перекрывает. Отмена ctx здесь не прерывает проход: журнал делает удаление
-// идемпотентным, а ServiceShutdown ждёт завершения этой горутины
-// (TestSweepRemovalsFinishesPending).
-func (s *Service) sweepRemovals(entries []removalEntry) {
+// Only the newest valid entry decides the library state. An older
+// entry can still finish deleting its own staged files. Stopping during
+// either phase leaves the journal for an idempotent retry.
+func (s *Service) sweepRemovals(ctx context.Context, entries []removalEntry) {
 	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return
+		}
 		if entry.note() {
 			continue
 		}
@@ -638,9 +643,15 @@ func (s *Service) sweepRemovals(entries []removalEntry) {
 			slog.Warn("keep pending removal, its location is not reachable", "path", path, "game", entry.GameID, "error", err)
 			continue
 		}
-		if err := os.RemoveAll(path); err != nil {
+		if err := s.hooks.removeStaged(ctx, path); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			slog.Warn("remove pending", "path", path, "error", err)
 			continue
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		older, err := s.supersededBySweepable(entry)
 		if err != nil {
@@ -719,13 +730,19 @@ func (s *Service) sweepLateRemovals() {
 		slog.Info("skip pending removals, service is closing", "count", len(entries))
 		return
 	}
+	base := s.ctx
+	if base == nil {
+		s.mu.Unlock()
+		slog.Error("start removal sweep", "error", errNotStarted)
+		return
+	}
 	s.wg.Add(1)
 	s.mu.Unlock()
 	slog.Info("removal journal readable again, finishing pending removals", "count", len(entries))
-	go func() {
+	go func(ctx context.Context) {
 		defer s.wg.Done()
-		s.sweepRemovals(entries)
-	}()
+		s.sweepRemovals(ctx, entries)
+	}(base)
 }
 
 // finishRemoval does what a killed removal did not get to after its files: the

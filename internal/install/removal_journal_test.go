@@ -45,10 +45,11 @@ func (r journalRig) start(t *testing.T) {
 	}
 }
 
-// restart is the next launch: ServiceShutdown waits for the startup sweep.
+// Let startup finish before requesting shutdown, which may now pause a sweep.
 func (r journalRig) restart(t *testing.T) {
 	t.Helper()
 	r.start(t)
+	r.s.wg.Wait()
 	if err := r.s.ServiceShutdown(); err != nil {
 		t.Fatalf("shutdown: %v", err)
 	}
@@ -573,6 +574,7 @@ func TestPendingRemovalsAreSweptOnceTheJournalBecomesReadable(t *testing.T) {
 	if err := r.s.RemoveGame("g1", RemoveOptions{DeleteFiles: true}); err != nil {
 		t.Fatalf("RemoveGame once the journal is readable = %v", err)
 	}
+	r.s.wg.Wait()
 	if err := r.s.ServiceShutdown(); err != nil {
 		t.Fatalf("shutdown: %v", err)
 	}

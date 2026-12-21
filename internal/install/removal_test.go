@@ -625,6 +625,7 @@ func TestSweepRemovalsFinishesPending(t *testing.T) {
 	if err := second.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)
 	}
+	second.wg.Wait()
 	if err := second.ServiceShutdown(); err != nil {
 		t.Fatalf("shutdown: %v", err)
 	}
@@ -1218,6 +1219,7 @@ func TestSweepRemovalsRefusesEntriesThatAreNotStagingDirectories(t *testing.T) {
 	if err := second.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)
 	}
+	second.wg.Wait()
 	if err := second.ServiceShutdown(); err != nil {
 		t.Fatalf("shutdown: %v", err)
 	}

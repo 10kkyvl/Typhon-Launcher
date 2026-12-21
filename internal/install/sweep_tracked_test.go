@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,7 +14,7 @@ func blockPartialRemoval(t *testing.T, s *Service) (started <-chan string, relea
 	t.Helper()
 	begun := make(chan string, 4)
 	gate := make(chan struct{})
-	s.hooks.removeStaged = func(path string) error {
+	s.hooks.removeStaged = func(_ context.Context, path string) error {
 		begun <- path
 		<-gate
 		return os.RemoveAll(path)

@@ -136,7 +136,7 @@ type installHooks struct {
 	progressInterval time.Duration
 	resumeInterval   time.Duration
 	readResumeState  func(string) (workerState, bool, error)
-	removeStaged     func(string) error
+	removeStaged     func(context.Context, string) error
 	removeSource     func(string) error
 	shortcutRoots    func() ([]string, error)
 }
@@ -147,7 +147,7 @@ func defaultInstallHooks() installHooks {
 		progressInterval: 2 * time.Second,
 		resumeInterval:   2 * time.Second,
 		readResumeState:  readWorkerState,
-		removeStaged:     os.RemoveAll,
+		removeStaged:     removeStagedTree,
 		removeSource:     os.RemoveAll,
 		shortcutRoots:    shortcutRoots,
 	}
@@ -411,7 +411,7 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 			return
 		}
 		s.sweepPartial(base, staleItems)
-		s.sweepRemovals(pendingRemovals)
+		s.sweepRemovals(base, pendingRemovals)
 		if err := s.releaseOrphanedWaiting(base, waitingDownloads); err != nil && !errors.Is(err, context.Canceled) {
 			slog.Error("release installs of downloads removed earlier", "error", err)
 		}
