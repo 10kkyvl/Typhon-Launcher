@@ -202,7 +202,7 @@ func newWindowsRelease(version, exe, dir string, port int, summary string, histo
 	}
 	placeholder := filepath.Join(dir, placeholderName(version))
 	text := fmt.Sprintf("devrelease publishes no installer for %s.\r\nA portable qa launcher downloads %s instead; this file only fills the installer entry of the manifest.\r\n", version, portableZipName(version))
-	if err := storage.WriteAtomic(placeholder, []byte(text)); err != nil {
+	if err := storage.WriteAtomicInExistingDir(placeholder, []byte(text)); err != nil {
 		return release{}, fmt.Errorf("write the installer placeholder: %w", err)
 	}
 

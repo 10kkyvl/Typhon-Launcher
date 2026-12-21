@@ -124,7 +124,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) (report, error) {
 		return report{}, errNotWorking
 	}
 
-	if err := storage.WriteAtomic(cfg.out, patch.Bytes()); err != nil {
+	if err := storage.WriteAtomicInExistingDir(cfg.out, patch.Bytes()); err != nil {
 		return report{}, fmt.Errorf("mkdelta: write %q: %w", cfg.out, err)
 	}
 	return report{

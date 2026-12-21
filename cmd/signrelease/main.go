@@ -470,7 +470,7 @@ func run(ctx context.Context, args []string, stderr io.Writer, getenv func(strin
 	if err := os.MkdirAll(filepath.Dir(cfg.out), 0o755); err != nil {
 		return nil, fmt.Errorf("signrelease: create output directory for %q: %w", cfg.out, err)
 	}
-	if err := storage.WriteAtomic(cfg.out, signed); err != nil {
+	if err := storage.WriteAtomicInExistingDir(cfg.out, signed); err != nil {
 		return nil, fmt.Errorf("signrelease: write %q: %w", cfg.out, err)
 	}
 	return signed, nil

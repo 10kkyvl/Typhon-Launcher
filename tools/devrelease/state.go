@@ -47,7 +47,7 @@ func stateKeyPair(dir string) (ed25519.PrivateKey, ed25519.PublicKey, error) {
 		return nil, nil, fmt.Errorf("create state dir: %w", err)
 	}
 	seed := base64.StdEncoding.EncodeToString(priv.Seed()) + "\n"
-	if err := storage.WriteAtomic(path, []byte(seed)); err != nil {
+	if err := storage.WriteAtomicInExistingDir(path, []byte(seed)); err != nil {
 		return nil, nil, fmt.Errorf("save signing key: %w", err)
 	}
 	return priv, pub, nil
@@ -75,7 +75,7 @@ func writePowerShellEnv(dir string, lines []string) error {
 		name, value, _ := strings.Cut(line, "=")
 		b.WriteString("$env:" + name + " = \"" + value + "\"\r\n")
 	}
-	if err := storage.WriteAtomic(filepath.Join(dir, psFileName), []byte(b.String())); err != nil {
+	if err := storage.WriteAtomicInExistingDir(filepath.Join(dir, psFileName), []byte(b.String())); err != nil {
 		return fmt.Errorf("write PowerShell env file: %w", err)
 	}
 	return nil
@@ -86,7 +86,7 @@ func writeEnvFile(dir string, lines []string) error {
 	for _, line := range lines {
 		b.WriteString("export " + line + "\n")
 	}
-	if err := storage.WriteAtomic(filepath.Join(dir, envFileName), []byte(b.String())); err != nil {
+	if err := storage.WriteAtomicInExistingDir(filepath.Join(dir, envFileName), []byte(b.String())); err != nil {
 		return fmt.Errorf("write env file: %w", err)
 	}
 	return nil
