@@ -273,6 +273,8 @@ func TestLibraryMoveSeesAnUnlistedDownload(t *testing.T) {
 func TestLibraryMoveGuardsBothEndsOfRepoint(t *testing.T) {
 	m := mustManagerAt(t, t.TempDir())
 	old, next := t.TempDir(), filepath.Join(t.TempDir(), "new")
+	// Repoint schedules restoreNow, which can still persist the paused item.
+	defer m.wg.Wait()
 	m.addRepointItem("x", old, StatusPaused, nil)
 	if _, err := m.ReserveLibraryMove(false); !errors.Is(err, errDownloadsActive) {
 		t.Fatalf("paused task allowed a new move: %v", err)
