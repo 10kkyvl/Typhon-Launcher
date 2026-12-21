@@ -13,6 +13,7 @@
   import { canPlay } from '../library/launch';
   import {
     pickCandidates,
+    pickGenres,
     pickRandom,
     readFilters,
     reducedMotion,
@@ -53,22 +54,7 @@
     { id: 'collection', label: () => msg('games.randomSourceCollection') },
   ];
 
-  // Hidden games are never picked, so their genres are not offered either.
-  const shownGames = $derived($libraryGames.filter((game) => !game.hidden));
-
-  const knownGenres = $derived(
-    [
-      ...new Set(
-        shownGames.flatMap((game) => (game.canonicalGameId ? ($libraryGenres[game.canonicalGameId] ?? []) : [])),
-      ),
-    ].toSorted((a, b) => a.localeCompare(b)),
-  );
-
-  // The genres of every game have arrived (none is still loading or failed): only then does a saved
-  // genre that none of them has no longer exist. Until then it is kept, and left out of the pick.
-  const genresLoaded = $derived(
-    shownGames.length > 0 && shownGames.every((game) => !game.canonicalGameId || game.canonicalGameId in $libraryGenres),
-  );
+  const { known: knownGenres, loaded: genresLoaded } = $derived(pickGenres($libraryGames, $libraryGenres));
   const pickGenre = $derived(knownGenres.includes(filters.genre) ? filters.genre : '');
 
   const genreOptions = $derived([
