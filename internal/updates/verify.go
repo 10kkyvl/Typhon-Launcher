@@ -569,6 +569,7 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 
 func (s *Service) finishRepairOK(game library.Game, started time.Time, releaseID, previous string) {
 	if err := s.clearJournal(game.ID); err != nil {
+		s.recordRepairFailure(game.CanonicalGameID, started, err)
 		s.failRepair(game.ID, err)
 		return
 	}
@@ -600,6 +601,7 @@ func (s *Service) finishRepairOK(game library.Game, started time.Time, releaseID
 // stop leaves the journal and copy in place for the next startup.
 func (s *Service) failActiveRepair(ctx context.Context, game library.Game, started time.Time, taskID, previous string, cause error) {
 	if err := s.stopRepairDownload(taskID); err != nil {
+		s.recordRepairFailure(game.CanonicalGameID, started, err)
 		s.failRepair(game.ID, err)
 		return
 	}

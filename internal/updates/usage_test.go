@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"typhon/internal/download"
 	"typhon/internal/sources"
@@ -370,4 +371,55 @@ func TestRepairGameRecordsUsageLifecycle(t *testing.T) {
 			t.Fatal("raw error text leaked into ErrorCode")
 		}
 	})
+}
+
+type refusedRepairStop struct{ *fakeDownloads }
+
+func (refusedRepairStop) StopAndWait(string) error { return errors.New("transfer still active") }
+
+func TestRepairRecordsFailureIfDownloadCannotStop(t *testing.T) {
+	h := newHarness(t)
+	h.withTorrent(damagedTorrentReport())
+	if err := h.service.VerifyGame("local-1"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitJob(t, "local-1")
+	rec := &usageRecorder{}
+	h.service.SetUsageRecorder(rec.record)
+	h.downloads.failTask = true
+	h.service.downloads = refusedRepairStop{h.downloads}
+	if err := h.service.RepairGame("local-1"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitJob(t, "local-1")
+	events := rec.snapshot()
+	if len(events) != 2 || events[0].Type != usagestats.TypeRepairStarted ||
+		events[1].Type != usagestats.TypeRepairFailed || events[1].Properties.ErrorCode == "" {
+		t.Errorf("expected one start and one classified failure, got %+v", events)
+	}
+	if len(journalsOnDisk(t, h.service)) != 1 {
+		t.Fatal("repair lost the journal while a download may still write")
+	}
+}
+
+func TestRepairRecordsFailureIfJournalCannotClear(t *testing.T) {
+	skipOnWindowsPermissions(t)
+	h := newHarness(t)
+	game := h.library.games[0]
+	previous := t.TempDir()
+	if err := h.service.setJournal(SwapJournal{GameID: game.ID, Kind: JournalInplace, Previous: previous}); err != nil {
+		t.Fatal(err)
+	}
+	rec := &usageRecorder{}
+	h.service.SetUsageRecorder(rec.record)
+	open := closeDirAs(t, h.service.store.dir, 0o500)
+	h.service.finishRepairOK(game, time.Now(), "release", previous)
+	open()
+	events := rec.snapshot()
+	if len(events) != 1 || events[0].Type != usagestats.TypeRepairFailed || events[0].Properties.GameID != game.CanonicalGameID {
+		t.Errorf("expected the terminal failure, got %+v", events)
+	}
+	if len(journalsOnDisk(t, h.service)) != 1 || !exists(t, previous) {
+		t.Fatal("lost the recovery journal or backup")
+	}
 }
