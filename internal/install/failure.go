@@ -53,20 +53,7 @@ func (s *Service) fail(id string, cause error) {
 		snap := snapshotOf(item)
 		s.mu.Unlock()
 		slog.Error("install failed, installer still running", "id", id, "name", snap.Name, "error", cause)
-		platform.Emit(EventFailed, snap)
-		s.recordUsage(usagestats.Event{
-			Type:      usagestats.TypeInstallFailed,
-			Timestamp: time.Now(),
-			Properties: usagestats.Properties{
-				GameID:          snap.Origin.GameID,
-				InstallerType:   installerType(snap.Type),
-				DurationSeconds: usageDurationSeconds(time.Since(snap.StartedAt)),
-				ErrorCode:       usagestats.Classify(cause),
-			},
-		})
-		platform.Emit(EventUpdated, snap)
-		s.notifyFinished(snap)
-		s.recordInstallFailure(id, snap, cause)
+		s.recordOutcome(snap, cause)
 	case j != nil && j.cancelled:
 		// пользовательская отмена — не провал, событие install_failed не шлём
 		err := s.markCancelledLocked(item)
@@ -86,8 +73,9 @@ func (s *Service) fail(id string, cause error) {
 		if err := s.persistLocked(); err != nil {
 			slog.Error("persist interrupted installation", "id", id, "error", err)
 		}
+		name := item.Name
 		s.mu.Unlock()
-		slog.Info("install interrupted", "id", id, "name", item.Name)
+		slog.Info("install interrupted", "id", id, "name", name)
 	default:
 		item.Status = StatusFailed
 		item.Error = cause.Error()
@@ -101,21 +89,25 @@ func (s *Service) fail(id string, cause error) {
 		} else {
 			slog.Error("install failed", "id", id, "name", snap.Name, "error", cause)
 		}
-		platform.Emit(EventFailed, snap)
-		s.recordUsage(usagestats.Event{
-			Type:      usagestats.TypeInstallFailed,
-			Timestamp: time.Now(),
-			Properties: usagestats.Properties{
-				GameID:          snap.Origin.GameID,
-				InstallerType:   installerType(snap.Type),
-				DurationSeconds: usageDurationSeconds(time.Since(snap.StartedAt)),
-				ErrorCode:       usagestats.Classify(cause),
-			},
-		})
-		platform.Emit(EventUpdated, snap)
-		s.notifyFinished(snap)
-		s.recordInstallFailure(id, snap, cause)
+		s.recordOutcome(snap, cause)
 	}
+}
+
+// Both terminal failure paths notify observers in the same order.
+// User cancellation and shutdown never enter this path.
+func (s *Service) recordOutcome(snap Installation, cause error) {
+	platform.Emit(EventFailed, snap)
+	props := usageProps(snap)
+	props.DurationSeconds = usageDurationSeconds(time.Since(snap.StartedAt))
+	props.ErrorCode = usagestats.Classify(cause)
+	s.recordUsage(usagestats.Event{
+		Type:       usagestats.TypeInstallFailed,
+		Timestamp:  time.Now(),
+		Properties: props,
+	})
+	platform.Emit(EventUpdated, snap)
+	s.notifyFinished(snap)
+	s.recordInstallFailure(snap.ID, snap, cause)
 }
 
 // recordInstallFailure writes the terminal install_failed entry. fail() runs

@@ -23,6 +23,13 @@ func (s *Service) recordUsage(ev usagestats.Event) {
 	rec(ev)
 }
 
+func usageProps(snap Installation) usagestats.Properties {
+	return usagestats.Properties{
+		GameID:        snap.Origin.GameID,
+		InstallerType: installerType(snap.Type),
+	}
+}
+
 // installerType переводит внутренний Type в строку, ожидаемую usagestats:
 // будущий Type, добавленный в model.go, обязан свестись к "unknown", а не
 // молча провалить валидацию всего события в usagestats.

@@ -986,14 +986,12 @@ func (s *Service) complete(ctx context.Context, id string) error {
 	if snap.CompletedAt != nil {
 		duration = snap.CompletedAt.Sub(snap.StartedAt)
 	}
+	props := usageProps(snap)
+	props.DurationSeconds = usageDurationSeconds(duration)
 	s.recordUsage(usagestats.Event{
-		Type:      usagestats.TypeInstallCompleted,
-		Timestamp: time.Now(),
-		Properties: usagestats.Properties{
-			GameID:          snap.Origin.GameID,
-			InstallerType:   installerType(snap.Type),
-			DurationSeconds: usageDurationSeconds(duration),
-		},
+		Type:       usagestats.TypeInstallCompleted,
+		Timestamp:  time.Now(),
+		Properties: props,
 	})
 	platform.Emit(EventUpdated, snap)
 	switch {

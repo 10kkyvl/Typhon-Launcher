@@ -748,12 +748,9 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 	slog.Info("install started", "id", snap.ID, "name", snap.Name, "type", snap.Type, "mode", snap.Mode)
 	platform.Emit(EventStarted, snap)
 	s.recordUsage(usagestats.Event{
-		Type:      usagestats.TypeInstallStarted,
-		Timestamp: time.Now(),
-		Properties: usagestats.Properties{
-			GameID:        snap.Origin.GameID,
-			InstallerType: installerType(snap.Type),
-		},
+		Type:       usagestats.TypeInstallStarted,
+		Timestamp:  time.Now(),
+		Properties: usageProps(snap),
 	})
 	platform.Emit(EventUpdated, snap)
 	return snap, nil
