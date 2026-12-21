@@ -262,6 +262,7 @@ func flatStorage(dir string, inPlace bool) tstorage.ClientImplCloser {
 	}
 	if inPlace {
 		opts.UsePartFiles = g.Some(false)
+		return seedStorage{ClientImplCloser: tstorage.NewFileOpts(opts), completion: opts.PieceCompletion}
 	}
 	return tstorage.NewFileOpts(opts)
 }
