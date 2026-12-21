@@ -733,6 +733,17 @@ func (s *Service) reserveGame(gameID, source, target string) (func(), error) {
 	release, err := s.lib.BeginMove(gameID, target, target+stagingSuffix)
 	switch {
 	case err == nil:
+		// Measuring the source can outlast another move. BeginMove holds
+		// the card's current folder, which may no longer be the one we read.
+		game, current, err := s.gameSource(gameID)
+		if err != nil {
+			release()
+			return nil, err
+		}
+		if game.Uninstalled || !platform.SamePath(current, source) {
+			release()
+			return nil, fmt.Errorf("%w: %s", ErrMovedOn, gameID)
+		}
 		releaseInstalls, err := s.reserveInstalls(source, target, target+stagingSuffix)
 		if err != nil {
 			release()

@@ -2,6 +2,7 @@ package relocate
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -805,6 +806,71 @@ func TestResumedCleanupKeepsAnOldFolderThatChanged(t *testing.T) {
 			if len(copies) != 1 || copies[0].Kind != CopySource || !samePathT(copies[0].Path, src) {
 				t.Fatalf("OrphanedCopies = %+v, want the old folder listed", copies)
 			}
+		})
+	}
+}
+
+type duringBusyCheck func()
+
+func (f duringBusyCheck) Busy(string) bool {
+	f()
+	return false
+}
+
+// Model a previous move finishing after the source was read but before
+// BeginMove takes the hold. The old folder may now contain unrelated data.
+func TestMoveCannotTakeAFolderTheCardLeftBeforeReservation(t *testing.T) {
+	for _, scope := range []string{"game", "library"} {
+		t.Run(scope, func(t *testing.T) {
+			set := newTestSettings(t)
+			lib := newTestLibrary(t)
+			oldRoot := set.GetSettings().LibraryPath
+			game := addGameAt(t, lib, set.GetSettings().GamesPath, "Game")
+			newDir := filepath.Join(t.TempDir(), "Game")
+			newExe := mustMkdirFile(t, newDir, "game.exe", "new")
+			destination := t.TempDir()
+			var changed bool
+			busy := duringBusyCheck(func() {
+				if changed {
+					return
+				}
+				changed = true
+				if _, err := lib.Relocate(game.ID, newDir); err != nil {
+					t.Fatal(err)
+				}
+			})
+			s := newTestService(t, set, lib, nil, nil, busy)
+			waitUntil(t, "startup", func() bool { return !s.WorkRunning() })
+			if scope == "game" {
+				job, err := s.MoveGame(game.ID, destination)
+				if err == nil {
+					s.wait(job.ID)
+				}
+				if !errors.Is(err, ErrMovedOn) {
+					t.Errorf("MoveGame = %v, want moved on", err)
+				}
+			} else {
+				job := Job{ID: "lib", Scope: ScopeLibrary, Stage: StagePrepare, Source: oldRoot, Target: destination}
+				if err := s.registerJob(job); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.runGameLibraryItem(t.Context(), job.ID, game.ID, nil, oldRoot, destination); !errors.Is(err, ErrMovedOn) {
+					t.Errorf("library item = %v, want moved on", err)
+				}
+			}
+			if current, err := lib.Find(game.ID); err != nil || current.InstallDir != newDir {
+				t.Errorf("game directory = %q, %v", current.InstallDir, err)
+			}
+			for path, want := range map[string]string{game.Executable: "stub", newExe: "new"} {
+				if got, err := os.ReadFile(path); err != nil || string(got) != want {
+					t.Errorf("%s = %q, %v", path, got, err)
+				}
+			}
+			release, err := lib.BeginMove(game.ID)
+			if err != nil {
+				t.Fatalf("move leaked its reservation: %v", err)
+			}
+			release()
 		})
 	}
 }

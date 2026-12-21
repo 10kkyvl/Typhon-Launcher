@@ -140,6 +140,7 @@ The UI maps `relocate.*` through `lib/relocate/moveMessages.ts`.
    outside the source and off the volume root. Check size and free space. `reserveGame` coordinates
    with the library and installer. `checkBusy` checks downloads by origin.
    The library holds the game, destination and staging paths against overlapping writers.
+   Under that hold, re-read the card and reject a source that changed while measuring it.
    `startJob` checks shutdown
    and conflicts, persists the job and counts the worker under the same lock before `move:started`.
 2. `runPipeline` first tries a rename. On success it records `Renamed` and goes to `repoint`.
