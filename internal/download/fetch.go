@@ -504,17 +504,13 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 		lt.drop()
 		return Download{}, m.handBack(cl, infoHash, &mi, p.source, errFolderTaken)
 	}
-	m.items = append(m.items, d)
-	m.engines[d.ID] = lt
-	m.markVerifiedLocked(d.ID)
-	if err := m.persistLocked(); err != nil {
-		m.items = m.items[:len(m.items)-1]
-		delete(m.engines, d.ID)
-		delete(m.verified, d.ID)
+	if err := m.appendAndPersistLocked(d); err != nil {
 		m.mu.Unlock()
 		lt.drop()
 		return Download{}, m.handBack(cl, infoHash, &mi, p.source, fmt.Errorf("добавить загрузку: %w", err))
 	}
+	m.engines[d.ID] = lt
+	m.markVerifiedLocked(d.ID)
 	delete(m.reserved, infoHash)
 	slog.Info("download added", "download_id", d.ID, "name", d.Name)
 	emit(EventAdded, snapshot(d))

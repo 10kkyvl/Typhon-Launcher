@@ -78,9 +78,9 @@ func (m *Manager) DownloadNow(id string) error {
 	if d.IgnoreSchedule {
 		return nil
 	}
-	d.IgnoreSchedule = true
-	if err := m.persistLocked(); err != nil {
-		d.IgnoreSchedule = false
+	next := *d
+	next.IgnoreSchedule = true
+	if err := m.replaceAndPersistLocked(d, next); err != nil {
 		return fmt.Errorf("скачать сейчас: %w", err)
 	}
 	m.syncPlayLocked()

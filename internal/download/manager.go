@@ -477,14 +477,44 @@ func applySelection(info *metainfo.Info, selected []int) ([]FileState, error) {
 	return fileStates(info, selected), nil
 }
 
-// persistLocked writes the current in-memory queue to disk. On failure it
-// flips the manager into a degraded state and emits EventDegraded so the
-// frontend learns about it even from call sites that have no error to return
-// to (see the callers below); on success it clears that state, mirroring
-// history.Service.Record. The caller decides, based on what it just mutated,
-// whether to also roll that change back — persistLocked only knows about
-// records, not about which Download field motivated this call.
+// Background progress, completed transfers and other irreversible changes
+// stay in memory on failure. Reversible operations save a proposed queue
+// first, leaving the live items, engine gates and rate samplers untouched.
 func (m *Manager) persistLocked() error {
+	return m.persistItemsLocked(m.items)
+}
+
+func (m *Manager) commitQueueLocked(next []*Download) error {
+	if err := m.persistItemsLocked(next); err != nil {
+		return err
+	}
+	m.items = next
+	return nil
+}
+
+func (m *Manager) appendAndPersistLocked(d *Download) error {
+	next := make([]*Download, len(m.items), len(m.items)+1)
+	copy(next, m.items)
+	return m.commitQueueLocked(append(next, d))
+}
+
+func (m *Manager) replaceAndPersistLocked(d *Download, next Download) error {
+	i := slices.Index(m.items, d)
+	if i < 0 {
+		return errNotFound
+	}
+	items := slices.Clone(m.items)
+	items[i] = &next
+	if err := m.persistItemsLocked(items); err != nil {
+		return err
+	}
+	*d = next
+	return nil
+}
+
+// Report even failures without a waiting caller. The next successful
+// save clears the degraded state.
+func (m *Manager) persistItemsLocked(items []*Download) error {
 	if m.ctx == nil {
 		// Not started (a successor's start held back): the list was never
 		// read, so whatever is in memory is not the user's list.
@@ -495,8 +525,8 @@ func (m *Manager) persistLocked() error {
 		emit(EventDegraded, m.degraded)
 		return fmt.Errorf("%w: %w", errStateUnread, m.loadErr)
 	}
-	records := make([]record, 0, len(m.items))
-	for _, d := range m.items {
+	records := make([]record, 0, len(items))
+	for _, d := range items {
 		records = append(records, toRecord(d))
 	}
 	if err := m.store.save(records); err != nil {
@@ -610,11 +640,10 @@ func (m *Manager) onWriteError(id string, gen uint64) func(error) {
 // mutation may replace fields, but must not edit slices or pointers in
 // place. Keep success events with the caller so engine gating, scheduling
 // and restore jobs still happen in the right order.
-func (m *Manager) mutateAndPersistLocked(d *Download, what string, change func()) error {
-	before := *d
-	change()
-	if err := m.persistLocked(); err != nil {
-		*d = before
+func (m *Manager) mutateAndPersistLocked(d *Download, what string, change func(*Download)) error {
+	next := *d
+	change(&next)
+	if err := m.replaceAndPersistLocked(d, next); err != nil {
 		emit(EventUpdated, snapshot(d))
 		return fmt.Errorf("%s: %w", what, err)
 	}
@@ -631,11 +660,12 @@ func (m *Manager) Pause(id string) error {
 	if d.Status != StatusDownloading && d.Status != StatusQueued {
 		return errUnavailable
 	}
-	if err := m.mutateAndPersistLocked(d, "поставить загрузку на паузу", func() {
-		m.idleLocked(d, StatusPaused)
+	if err := m.mutateAndPersistLocked(d, "поставить загрузку на паузу", func(d *Download) {
+		prepareIdle(d, StatusPaused)
 	}); err != nil {
 		return err
 	}
+	delete(m.rates, d.ID)
 	// Gating the engine only after a successful persist keeps the two in
 	// sync: if the write had failed, the download would still be
 	// downloading on disk, and nothing here would have told the engine
@@ -668,7 +698,7 @@ func (m *Manager) Resume(id string) error {
 		}
 		return m.reattachLocked(d, false)
 	}
-	if err := m.mutateAndPersistLocked(d, "возобновить загрузку", func() {
+	if err := m.mutateAndPersistLocked(d, "возобновить загрузку", func(d *Download) {
 		d.Status = StatusQueued
 		d.Error = ""
 	}); err != nil {
@@ -701,9 +731,7 @@ func (m *Manager) ForceStart(id string) error {
 	}
 	// A failed save must leave the engine idle as well as restoring the
 	// queue. Otherwise a paused item can silently start transferring.
-	if err := m.mutateAndPersistLocked(d, "запустить загрузку", func() {
-		prepareDownload(d)
-	}); err != nil {
+	if err := m.mutateAndPersistLocked(d, "запустить загрузку", prepareDownload); err != nil {
 		return err
 	}
 	m.activateLocked(d, eng)
@@ -758,12 +786,9 @@ func (m *Manager) MarkImageAttempted(id string) error {
 	if d.ImageAttempted {
 		return nil
 	}
-	d.ImageAttempted = true
-	if err := m.persistLocked(); err != nil {
-		d.ImageAttempted = false
-		return err
-	}
-	return nil
+	next := *d
+	next.ImageAttempted = true
+	return m.replaceAndPersistLocked(d, next)
 }
 
 // SetOnOutcome reports every download that completed or failed, after its
@@ -874,9 +899,9 @@ func (m *Manager) move(id string, step int) error {
 	if target < 0 || target >= len(m.items) {
 		return nil
 	}
-	m.items[index], m.items[target] = m.items[target], m.items[index]
-	if err := m.persistLocked(); err != nil {
-		m.items[index], m.items[target] = m.items[target], m.items[index]
+	next := slices.Clone(m.items)
+	next[index], next[target] = next[target], next[index]
+	if err := m.commitQueueLocked(next); err != nil {
 		return fmt.Errorf("изменить порядок загрузок: %w", err)
 	}
 	emit(EventUpdated, snapshot(m.items[index]))
@@ -919,13 +944,12 @@ func (m *Manager) MoveTo(id string, position int) error {
 	if to == from {
 		return nil
 	}
-	before := slices.Clone(m.items)
+	next := slices.Clone(m.items)
 	queued = slices.Insert(slices.Delete(queued, from, from+1), to, d)
 	for k, i := range slots {
-		m.items[i] = queued[k]
+		next[i] = queued[k]
 	}
-	if err := m.persistLocked(); err != nil {
-		m.items = before
+	if err := m.commitQueueLocked(next); err != nil {
 		return fmt.Errorf("изменить порядок загрузок: %w", err)
 	}
 	// Emitted under m.mu: the hold orders two concurrent reorders, so the last
@@ -999,13 +1023,17 @@ func applyUpload(eng engineTorrent, allow bool) {
 	eng.disallowUpload()
 }
 
-func (m *Manager) idleLocked(d *Download, status Status) {
+func prepareIdle(d *Download, status Status) {
 	d.Status = status
 	d.DownloadSpeed = 0
 	d.UploadSpeed = 0
 	d.ETASeconds = -1
 	d.Stalled = false
 	d.StalledSince = nil
+}
+
+func (m *Manager) idleLocked(d *Download, status Status) {
+	prepareIdle(d, status)
 	delete(m.rates, d.ID)
 }
 
@@ -1501,10 +1529,9 @@ func (m *Manager) StopSeeding(id string) error {
 		m.mu.Unlock()
 		return nil
 	}
-	was := d.Seeding
-	d.Seeding = false
-	if err := m.persistLocked(); err != nil {
-		d.Seeding = was
+	next := *d
+	next.Seeding = false
+	if err := m.replaceAndPersistLocked(d, next); err != nil {
 		m.mu.Unlock()
 		return fmt.Errorf("остановить раздачу: %w", err)
 	}

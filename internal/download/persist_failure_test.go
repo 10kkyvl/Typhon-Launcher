@@ -53,6 +53,9 @@ func TestPauseRollsBackOnPersistFailure(t *testing.T) {
 	if !eng.downloading {
 		t.Fatal("setup: engine not downloading")
 	}
+	m.mu.Lock()
+	rate := m.rates["a"]
+	m.mu.Unlock()
 	breakStore(t, m)
 
 	err := m.Pause("a")
@@ -67,6 +70,11 @@ func TestPauseRollsBackOnPersistFailure(t *testing.T) {
 	}
 	if st := m.DegradedStatus(); !st.Degraded || st.Message == "" {
 		t.Fatalf("degraded status = %+v, want degraded with a message", st)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if rate == nil || m.rates["a"] != rate {
+		t.Fatal("lost the live speed sampler despite a failed pause")
 	}
 }
 
@@ -139,19 +147,26 @@ func TestDeleteDataRollsBackOnPersistFailureWithoutTearingDown(t *testing.T) {
 	eng := &fakeTorrent{size: 100}
 	m.mu.Lock()
 	m.engines["a"] = eng
+	m.markVerifiedLocked("a")
+	// Keep cleanup.json writable or the removal stops before the queue save.
+	m.store.dir = t.TempDir()
 	m.mu.Unlock()
-	breakStore(t, m)
+	breakDownloadsFile(t, m)
 
 	err := m.DeleteData("a")
-	if err == nil {
-		t.Fatal("DeleteData must return the persist failure")
+	if !errors.Is(err, errSaveFailed) {
+		t.Fatalf("DeleteData must return the queue persist failure, got %v", err)
 	}
 	if got := m.statusOf(t, "a"); got != StatusCompleted {
 		t.Fatalf("status = %s, want %s (item must still be tracked)", got, StatusCompleted)
 	}
 	m.mu.Lock()
 	_, stillAttached := m.engines["a"]
+	verified := m.verified["a"]
 	m.mu.Unlock()
+	if !verified {
+		t.Error("a failed removal forgot that the download was verified")
+	}
 	if !stillAttached {
 		t.Fatal("engine was detached despite the failed removal; nothing must be torn down before the record is durably removed")
 	}
@@ -196,6 +211,11 @@ func TestAddTaskRollsBackOnPersistFailure(t *testing.T) {
 	}
 	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.verified) != 0 {
+		t.Error("failed admission left a phantom verified download")
 	}
 }
 

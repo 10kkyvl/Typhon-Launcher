@@ -35,7 +35,7 @@ func (m *Manager) reattachLocked(d *Download, force bool) error {
 		inPlace:  d.InPlace,
 		force:    force,
 	}
-	if err := m.mutateAndPersistLocked(d, "восстановить загрузку", func() {
+	if err := m.mutateAndPersistLocked(d, "восстановить загрузку", func(d *Download) {
 		d.Status = StatusVerifying
 		d.Error = ""
 	}); err != nil {

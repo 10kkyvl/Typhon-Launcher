@@ -159,19 +159,14 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		lt.drop()
 		return Download{}, errFolderTaken
 	}
-	m.items = append(m.items, d)
-	if !req.Verify {
-		m.engines[d.ID] = lt
-		m.markVerifiedLocked(d.ID)
-	}
-	if err := m.persistLocked(); err != nil {
-		m.items = m.items[:len(m.items)-1]
-		if !req.Verify {
-			delete(m.engines, d.ID)
-		}
+	if err := m.appendAndPersistLocked(d); err != nil {
 		m.mu.Unlock()
 		lt.drop()
 		return Download{}, err
+	}
+	if !req.Verify {
+		m.engines[d.ID] = lt
+		m.markVerifiedLocked(d.ID)
 	}
 	m.recordUsage(usagestats.Event{
 		Type:      usagestats.TypeDownloadStarted,

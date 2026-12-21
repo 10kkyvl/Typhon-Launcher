@@ -363,33 +363,19 @@ func (m *Manager) detachEngineLocked(id string, eng engineTorrent) {
 	m.spawnTrackedLocked(eng.drop)
 }
 
-// dropLocked removes id from the queue and persists that. On a persist
-// failure it re-inserts the item at its original index and returns the
-// error, so the caller can decide whether to still tear down the engine/job
-// side effects that go with a removal (it must not: those are irreversible).
+// Drop the rate sampler and verification claim only after the record
+// is durably gone. The caller then tears down the engine and job.
 func (m *Manager) dropLocked(id string) error {
-	index := -1
-	var removed *Download
-	for i, d := range m.items {
-		if d.ID == id {
-			index, removed = i, d
-			break
-		}
-	}
+	index := slices.IndexFunc(m.items, func(d *Download) bool { return d.ID == id })
 	if index < 0 {
 		return nil
 	}
-	m.items = append(m.items[:index], m.items[index+1:]...)
-	delete(m.rates, id)
-	delete(m.verified, id)
-	if err := m.persistLocked(); err != nil {
-		restored := make([]*Download, 0, len(m.items)+1)
-		restored = append(restored, m.items[:index]...)
-		restored = append(restored, removed)
-		restored = append(restored, m.items[index:]...)
-		m.items = restored
+	next := slices.Delete(slices.Clone(m.items), index, index+1)
+	if err := m.commitQueueLocked(next); err != nil {
 		return err
 	}
+	delete(m.rates, id)
+	delete(m.verified, id)
 	m.notifyGoneLocked(id)
 	return nil
 }
