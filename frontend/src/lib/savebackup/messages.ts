@@ -20,7 +20,8 @@ export function saveBackupErrorText(err: unknown, fallback: string = msg('saveba
   return saveBackupCodeText(errorCode(err), fallback);
 }
 
-export function snapshotKindLabel(kind: SnapshotKind): string {
+export function snapshotKindLabel(kind: Snapshot['kind']): string {
+  if (!kind) return '';
   const key = KIND_KEYS[kind];
   return key ? msg(key) : kind;
 }

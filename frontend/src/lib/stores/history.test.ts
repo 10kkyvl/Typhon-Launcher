@@ -90,6 +90,8 @@ describe('history store', () => {
     handlers['history:updated']({ data: [record('x', '2026-09-05T10:00:00Z'), record('y', '2026-09-06T10:00:00Z')] });
 
     expect(get(store.history).map((item) => item.id)).toEqual(['y', 'x']);
+    handlers['history:updated']({ data: null });
+    expect(get(store.history)).toEqual([]);
   });
 
   it('flags the journal as degraded and clears the flag once it records again', async () => {

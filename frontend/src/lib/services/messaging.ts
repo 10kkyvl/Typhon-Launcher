@@ -1,5 +1,5 @@
 import { get } from 'svelte/store';
-import { Service as MessagingService } from '../../../bindings/typhon/internal/messaging';
+import { Service as MessagingService, type Message as WireMessage } from '../../../bindings/typhon/internal/messaging';
 import { locale } from '../i18n/locale';
 import { inWails } from './backend';
 import type { FrameImage } from './account';
@@ -98,7 +98,7 @@ export function isMessageAlive(message: Message, now = Date.now()): boolean {
     (Number.isNaN(created) || created >= cutoff);
 }
 
-export function normalizeMessage(value: Message): Message {
+export function normalizeMessage(value: Message | WireMessage): Message {
   return {
     ...value,
     reactions: (value.reactions ?? []).map((reaction) => ({

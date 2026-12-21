@@ -12,8 +12,10 @@ export async function initPlayThrottle() {
   if (!inWails) return;
   let eventSeen = false;
   Events.On(AppEvents.DownloadsPlayThrottle, (event) => {
+    const { mode } = event.data;
+    if (mode !== 'limit' && mode !== 'pause' && mode !== 'off') return;
     eventSeen = true;
-    playThrottle.set(event.data as PlayThrottle);
+    playThrottle.set({ ...event.data, mode });
   });
   try {
     const state = await fetchPlayThrottle();

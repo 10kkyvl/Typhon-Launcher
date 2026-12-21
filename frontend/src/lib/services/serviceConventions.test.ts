@@ -103,6 +103,8 @@ beforeEach(() => {
   resetBindings();
 });
 
+const sampleUpdate = { gameId: 'g', state: 'idle', availability: { kind: 'none' } };
+
 interface ListCase {
   module: string;
   fn: string;
@@ -110,6 +112,7 @@ interface ListCase {
   binding: string;
   empty: unknown;
   converted?: boolean;
+  sample?: unknown;
 }
 
 const LISTS: ListCase[] = [
@@ -127,8 +130,8 @@ const LISTS: ListCase[] = [
   { module: 'sources', fn: 'getReleasesForTitle', args: ['t'], binding: 'sources.GetReleasesForTitle', empty: [] },
   { module: 'sources', fn: 'getMatchCandidates', args: ['r'], binding: 'sources.GetCandidates', empty: [] },
   { module: 'sources', fn: 'similarReleases', args: ['g', []], binding: 'sources.SimilarReleases', empty: [] },
-  { module: 'updates', fn: 'listUpdates', args: [], binding: 'updates.GetUpdates', empty: [] },
-  { module: 'updates', fn: 'checkUpdates', args: [], binding: 'updates.CheckUpdates', empty: [] },
+  { module: 'updates', fn: 'listUpdates', args: [], binding: 'updates.GetUpdates', empty: [], sample: sampleUpdate },
+  { module: 'updates', fn: 'checkUpdates', args: [], binding: 'updates.CheckUpdates', empty: [], sample: sampleUpdate },
   { module: 'updates', fn: 'getUpdateHistory', args: ['g'], binding: 'updates.GetHistory', empty: [] },
   { module: 'theme', fn: 'listThemes', args: [], binding: 'theme.List', empty: [], converted: true },
   { module: 'metadata', fn: 'findMetadataCandidates', args: ['g'], binding: 'metadata.FindCandidates', empty: [] },
@@ -146,8 +149,8 @@ describe('lists that Go may send as null', () => {
     expect(calls.map((call) => call.key)).toContain(binding);
   });
 
-  it.each(LISTS)('$module / $fn returns what Go sent when there is something', async ({ module, fn, args, binding, empty, converted }) => {
-    const sent = Array.isArray(empty) ? [{ id: 'x' }] : { g: { cover: 'c' } };
+  it.each(LISTS)('$module / $fn returns what Go sent when there is something', async ({ module, fn, args, binding, empty, converted, sample }) => {
+    const sent = Array.isArray(empty) ? [sample ?? { id: 'x' }] : { g: { cover: 'c' } };
     answer(binding, sent);
     const api = await service(module, true);
 
@@ -290,7 +293,7 @@ const ACTIONS: ActionCase[] = [
 
 describe('actions that need the desktop app', () => {
   it.each(ACTIONS)('$module / $fn calls $binding with its arguments', async ({ module, fn, args, binding, sent }) => {
-    answer(binding, {});
+    answer(binding, binding === 'updates.CheckGame' ? sampleUpdate : {});
     const api = await service(module, true);
 
     await api[fn](...args);

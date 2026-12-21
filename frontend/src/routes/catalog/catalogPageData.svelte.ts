@@ -1,3 +1,4 @@
+import { toMetadataView } from '../../lib/services/metadataWire';
 import * as AppEvents from '../../../bindings/events';
 import { onDestroy, onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
@@ -14,7 +15,6 @@ import { setFavorite } from '../../lib/services/library';
 import { compatOnlyWorking, toCatalogPage, type CatalogGame } from '../../lib/services/sources';
 import { inWails } from '../../lib/services/backend';
 import { getAppInfo } from '../../lib/services/system';
-import type { MetadataView } from '../../lib/services/metadata';
 import { libraryGames } from '../../lib/stores/library';
 import { currentRouteKey, recallRoute, route, stashRoute } from '../../lib/stores/router';
 import { dismissToast, toast } from '../../lib/stores/toasts';
@@ -428,7 +428,7 @@ export function createCatalogPageData() {
   onMount(() => {
     if (!inWails) return;
     return Events.On(AppEvents.MetadataUpdated, (event) => {
-      pages.refreshForMetadata(event.data as MetadataView | undefined);
+      pages.refreshForMetadata(toMetadataView(event.data));
     });
   });
 

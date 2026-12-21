@@ -16,7 +16,7 @@ export interface DiscoveryResult {
   skipped: number;
   errors: number;
   cancelled: boolean;
-  problems?: DiscoveryProblem[];
+  problems?: DiscoveryProblem[] | null;
 }
 
 export interface DiscoveryProgress {

@@ -31,7 +31,7 @@ export async function initNetwork() {
   if (inWails) {
     Events.On(AppEvents.DownloadNetwork, (event) => {
       changed = true;
-      applyChange(event.data as NetworkState);
+      applyChange(event.data);
     });
   }
   try {

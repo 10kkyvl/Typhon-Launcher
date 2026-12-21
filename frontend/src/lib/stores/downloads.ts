@@ -1,3 +1,4 @@
+import { hasEnumFields } from '../utils/enumFields';
 import * as AppEvents from '../../../bindings/events';
 import { derived, get, readable, writable, type Readable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
@@ -71,16 +72,6 @@ export interface DownloadRemoved {
 /** The payload of download:reordered: internal/download.ReorderedEvent, every download id in Go's order. */
 export interface DownloadReordered {
   ids: string[];
-}
-
-export interface DownloadEventPayloads {
-  added: Download;
-  updated: Download;
-  progress: DownloadProgress;
-  completed: Download;
-  failed: Download;
-  removed: DownloadRemoved;
-  reordered: DownloadReordered;
 }
 
 export const downloadsById = derived(downloads, ($downloads) => {
@@ -215,8 +206,8 @@ export function reloadDownloads(): Promise<boolean> {
   });
 }
 
-function hasId(data: unknown): boolean {
-  return typeof data === 'object' && data !== null && typeof (data as { id?: unknown }).id === 'string';
+function hasId(data: unknown): data is DownloadRemoved {
+  return typeof data === 'object' && data !== null && 'id' in data && typeof data.id === 'string';
 }
 
 function isOrder(data: unknown): data is DownloadReordered {
@@ -239,37 +230,37 @@ export async function initDownloads(): Promise<void> {
     });
 
   // Every download event names its download; one that does not is dropped rather than stored.
-  const listen = <K extends Exclude<keyof DownloadEventPayloads, 'reordered'>>(
-    kind: K,
-    handler: (payload: DownloadEventPayloads[K]) => void,
+  const listen = (
+    kind: 'added' | 'updated' | 'completed' | 'failed',
+    handler: (item: Download) => void,
   ) =>
     on(downloadEvents[kind], (event) => {
-      if (hasId(event.data)) handler(event.data as DownloadEventPayloads[K]);
+      const item = event.data;
+      if (!hasId(item) || !hasEnumFields(item, 'status')) return;
+      handler(withFiles(item));
     });
 
-  listen('added', (payload) => {
-    const item = withFiles(payload);
+  listen('added', (item) => {
     upsert(item);
     toast(msg('state.downloadsAddedToast', { name: item.name }));
   });
-  listen('updated', (payload) => {
-    upsert(withFiles(payload));
-  });
-  listen('progress', (patch) => {
+  listen('updated', upsert);
+  on(downloadEvents.progress, ({ data: patch }) => {
+    if (!hasId(patch) || !hasEnumFields(patch, 'status')) return;
     downloads.update((list) => mergeProgress(list, patch));
   });
-  listen('completed', (payload) => {
-    const item = withFiles(payload);
+  listen('completed', (item) => {
     upsert(item);
     toast(msg('state.downloadsCompletedToast', { name: item.name }), 'success');
   });
-  listen('failed', (payload) => {
-    const item = withFiles(payload);
+  listen('failed', (item) => {
     upsert(item);
     if (get(liveIslandOn)) liveIsland.show(failedMessage(item));
     else failedToast(item);
   });
-  listen('removed', ({ id }) => {
+  on(downloadEvents.removed, ({ data }) => {
+    if (!hasId(data)) return;
+    const { id } = data;
     downloads.update((list) => list.filter((d) => d.id !== id));
   });
   // Go sends its whole order after every move. The records and the set of downloads stay as the

@@ -6,9 +6,7 @@ import {
   getGames,
   getRunningGames,
   onLibraryUpdated,
-  type CrashEvent,
   type LibraryGame,
-  type ProfileFallback,
   type SessionEvent,
 } from '../services/library';
 import { getCatalogGames } from '../services/sources';
@@ -118,18 +116,18 @@ export async function initLibrary(): Promise<() => void> {
       received(games);
     }),
     on(AppEvents.LibraryProfileFallback, (event) => {
-      const { profileName } = event.data as ProfileFallback;
+      const { profileName } = event.data;
       toast(msg('games.profileFallback', { name: profileName }), 'danger');
     }),
     on(AppEvents.GameStarted, (event) => {
-      const { gameId } = event.data as SessionEvent;
+      const { gameId } = event.data;
       runningGames.update((set) => new Set(set).add(gameId));
       sessionStarts.update((starts) => (starts.has(gameId) ? starts : new Map(starts).set(gameId, Date.now())));
     }),
     on(AppEvents.GameCrash, (event) => {
-      recordCrashDetail(event.data as CrashEvent);
+      recordCrashDetail(event.data);
     }),
-    on(AppEvents.GameStopped, (event) => onSessionStopped(event.data as SessionEvent)),
+    on(AppEvents.GameStopped, (event) => onSessionStopped(event.data)),
   ];
   await loadLibrary(load);
   return () => {

@@ -61,7 +61,7 @@ export function gameEntry(game: LibraryGame): LibraryEntry {
     lastPlayed: game.lastPlayed,
     installedAt: game.installedAt,
     catalogId: game.canonicalGameId || undefined,
-    tags: game.tags,
+    tags: game.tags ?? undefined,
     status: game.status,
     completedAt: game.completedAt,
     source: gameSource(game),

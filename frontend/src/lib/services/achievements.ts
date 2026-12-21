@@ -63,7 +63,7 @@ export async function recentUnlocks(limit: number): Promise<RecentUnlock[]> {
 export function onAchievementsUnlocked(handler: (event: AchievementsUnlocked) => void): () => void {
   if (!inWails) return () => {};
   return Events.On(AppEvents.AchievementsUnlocked, (event) => {
-    const data = event.data as Partial<AchievementsUnlocked> | null;
+    const data = event.data;
     handler({ gameId: data?.gameId ?? '', keys: data?.keys ?? [], names: data?.names ?? [] });
   });
 }

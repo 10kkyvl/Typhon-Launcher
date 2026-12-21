@@ -1,3 +1,4 @@
+import { hasEnumFields } from '../utils/enumFields';
 import * as AppEvents from '../../../bindings/events';
 import { derived, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
@@ -79,26 +80,28 @@ export async function initInstalls() {
   }
 
   on(AppEvents.InstallStarted, (event) => {
-    upsertInstallation(event.data as Installation);
+    if (hasEnumFields(event.data, 'status', 'type')) upsertInstallation(event.data);
   });
   on(AppEvents.InstallUpdated, (event) => {
-    upsertInstallation(event.data as Installation);
+    if (hasEnumFields(event.data, 'status', 'type')) upsertInstallation(event.data);
   });
   on(AppEvents.InstallCompleted, (event) => {
-    const item = event.data as Installation;
+    const item = event.data;
+    if (!hasEnumFields(item, 'status', 'type')) return;
     upsertInstallation(item);
     toast(msg('state.installCompletedToast', { name: item.name }), 'success');
   });
   on(AppEvents.InstallFailed, (event) => {
-    const item = event.data as Installation;
+    const item = event.data;
+    if (!hasEnumFields(item, 'status', 'type')) return;
     upsertInstallation(item);
     toast(msg('state.installFailedToast', { name: item.name, error: installErrorText(item.error) }), 'danger');
   });
   on(AppEvents.InstallCancelled, (event) => {
-    upsertInstallation(event.data as Installation);
+    if (hasEnumFields(event.data, 'status', 'type')) upsertInstallation(event.data);
   });
   on(AppEvents.InstallRemoved, (event) => {
-    const { id } = event.data as { id: string };
+    const { id } = event.data;
     installations.update((list) => list.filter((i) => i.id !== id));
   });
   installations.set(await load(listInstallations));

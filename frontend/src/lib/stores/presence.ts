@@ -31,7 +31,7 @@ export async function initPresence(): Promise<void> {
       kick().catch((err) => console.warn('presence kick failed', err));
     });
     Events.On(AppEvents.PresenceStatus, (event) => {
-      const data = (event.data ?? {}) as { status?: string; chosen?: string; auto?: boolean };
+      const data = event.data ?? {};
       presenceStatus.set(toPresenceStatus(data.chosen ?? get(presenceStatus)));
       shownPresence.set(toPresenceStatus(data.status ?? get(presenceStatus)));
       autoAway.set(data.auto === true);

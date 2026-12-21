@@ -17,7 +17,7 @@ export type LogUploadStatus = {
 export function onLogUploadStatus(handler: (status: LogUploadStatus) => void): () => void {
   if (!inWails) return () => {};
   return Events.On(AppEvents.DiagnosticsLogsStatus, (event) => {
-    const data = event.data as Partial<LogUploadStatus>;
+    const data = event.data;
     if (
       data.state === 'preparing' ||
       data.state === 'sending' ||

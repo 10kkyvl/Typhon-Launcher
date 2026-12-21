@@ -171,6 +171,7 @@ describe('watchlist store', () => {
     alerts = [alert('a1', 'g1')];
     const { store, toast } = await load();
     handlers['watchlist:alert']({ data: [alert('a1', 'g1'), alert('a2', 'g2')] });
+    handlers['watchlist:alert']({ data: null });
     expect(get(store.watchAlerts).map((a) => a.id)).toEqual(['a1', 'a2']);
     expect(toast).toHaveBeenCalledTimes(2);
   });
@@ -180,5 +181,7 @@ describe('watchlist store', () => {
     const { store } = await load();
     handlers['watchlist:updated']({ data: [entry('g3')] });
     expect([...get(store.watchedIds)]).toEqual(['g3']);
+    handlers['watchlist:updated']({ data: null });
+    expect([...get(store.watchedIds)]).toEqual([]);
   });
 });

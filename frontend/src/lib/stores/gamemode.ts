@@ -37,6 +37,6 @@ export async function reportGameModeStatus(
 
 export function initGameModeNotices() {
   if (!inWails) return;
-  Events.On(AppEvents.GamemodeError, (event) => reportGameModeError(event.data as GameModeErrorInfo));
+  Events.On(AppEvents.GamemodeError, (event) => reportGameModeError(event.data));
   void reportGameModeStatus(() => GameModeService.Status());
 }

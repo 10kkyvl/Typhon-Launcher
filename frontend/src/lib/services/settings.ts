@@ -1,3 +1,4 @@
+import { normalizeSettings } from './settingsWire';
 import { Service as SettingsService } from '../../../bindings/typhon/internal/settings';
 import { Service as AppService } from '../../../bindings/typhon/internal/app';
 import { inWails } from './backend';
@@ -167,15 +168,9 @@ const fallbackDefaults: Settings = {
 /** How many downloads may run at once: every count Go accepts (internal/settings clamps to 1…10). */
 export const maxActiveDownloadOptions = Array.from({ length: 10 }, (_, i) => ({ id: String(i + 1), label: String(i + 1) }));
 
-
-// Go sends a nil slice as null.
-function normalize(s: Settings): Settings {
-  return { ...s, downloadSchedule: s.downloadSchedule ?? [], extraLibraryPaths: s.extraLibraryPaths ?? [] };
-}
-
 export async function getSettings(): Promise<Settings> {
   if (inWails) {
-    return normalize((await SettingsService.GetSettings()) as Settings);
+    return normalizeSettings(await SettingsService.GetSettings());
   }
   try {
     const raw = localStorage.getItem(FALLBACK_KEY);
@@ -189,7 +184,7 @@ export async function getSettings(): Promise<Settings> {
 export async function saveSettingsPatch(patch: Partial<Settings>): Promise<Settings> {
   const { emulatorPaths: _readonly, ...writable } = patch;
   if (inWails) {
-    return normalize((await SettingsService.SaveSettingsPatch(writable)) as Settings);
+    return normalizeSettings(await SettingsService.SaveSettingsPatch(writable));
   }
   const merged = { ...(await getSettings()), ...writable };
   localStorage.setItem(FALLBACK_KEY, JSON.stringify(merged));
@@ -213,7 +208,7 @@ export async function proposeLibraryPath(parent: string): Promise<string> {
 
 export async function setupLibrary(parent: string): Promise<Settings> {
   if (!inWails) throw new Error('unavailable in browser');
-  return normalize((await SettingsService.SetupLibrary(parent)) as Settings);
+  return normalizeSettings(await SettingsService.SetupLibrary(parent));
 }
 
 export interface LibraryFolder {
@@ -231,22 +226,22 @@ export async function libraryFolders(): Promise<LibraryFolder[]> {
 
 export async function addLibraryFolder(path: string): Promise<Settings> {
   if (!inWails) throw new Error('unavailable in browser');
-  return normalize((await SettingsService.AddLibraryFolder(path)) as Settings);
+  return normalizeSettings(await SettingsService.AddLibraryFolder(path));
 }
 
 export async function removeLibraryFolder(path: string): Promise<Settings> {
   if (!inWails) throw new Error('unavailable in browser');
-  return normalize((await SettingsService.RemoveLibraryFolder(path)) as Settings);
+  return normalizeSettings(await SettingsService.RemoveLibraryFolder(path));
 }
 
 export async function saveConsent(usageStats: boolean, diagnostics: boolean): Promise<Settings> {
   if (!inWails) throw new Error('unavailable in browser');
-  return normalize((await SettingsService.SaveConsent(usageStats, diagnostics)) as Settings);
+  return normalizeSettings(await SettingsService.SaveConsent(usageStats, diagnostics));
 }
 
 export async function saveLegalAcceptance(version: string): Promise<Settings> {
   if (!inWails) throw new Error('unavailable in browser');
-  return normalize((await SettingsService.SaveLegalAcceptance(version)) as Settings);
+  return normalizeSettings(await SettingsService.SaveLegalAcceptance(version));
 }
 
 export async function openGameFolder(path: string, executable: string): Promise<void> {

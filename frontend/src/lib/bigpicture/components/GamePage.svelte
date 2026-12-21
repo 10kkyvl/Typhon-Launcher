@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toMetadataView } from '../../services/metadataWire';
   import * as AppEvents from '../../../../bindings/events';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { Events } from '@wailsio/runtime';
@@ -187,7 +188,7 @@
   onMount(() => {
     if (!Events?.On) return;
     eventOff = Events.On(AppEvents.MetadataUpdated, (event) => {
-      const update = event.data as MetadataView;
+      const update = toMetadataView(event.data);
       if (update?.game?.id === canonicalId) metadata = update;
     });
   });

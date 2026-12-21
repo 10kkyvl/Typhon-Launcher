@@ -63,7 +63,7 @@ export function initDegradedNotices() {
   if (!inWails) return;
   for (const name of EVENTS) {
     Events.On(name, (event) => {
-      const status = event.data as DegradedStatus;
+      const status = event.data;
       if (!status) return;
       if (applyDegraded(name, status)) {
         toast(noticeText(status), 'danger');

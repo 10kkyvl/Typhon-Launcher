@@ -1,3 +1,5 @@
+import { hasEnumFields } from '../utils/enumFields';
+import { presentValues } from '../utils/presentValues';
 import * as AppEvents from '../../../bindings/events';
 import { get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
@@ -156,13 +158,13 @@ export async function initLan(): Promise<void> {
     });
 
   on(AppEvents.LanPeers, (event) => {
-    peers.set((event.data as Peer[]) ?? []);
+    peers.set(event.data ?? []);
   });
   on(AppEvents.LanShares, (event) => {
-    shares.set(stillShared(event.data as Share[] | null));
+    shares.set(stillShared(event.data));
   });
   on(AppEvents.LanHashing, (event) => {
-    const progress = event.data as HashProgress;
+    const progress = event.data;
     if (progress.done) {
       clearHashing(progress.gameId);
       return;
@@ -174,11 +176,12 @@ export async function initLan(): Promise<void> {
     });
   });
   on(AppEvents.LanTransfer, (event) => {
-    upsertTransfer(event.data as Transfer);
+    if (hasEnumFields(event.data, 'status')) upsertTransfer(event.data);
   });
   on(AppEvents.LanStats, (event) => {
     settledOff = false;
-    lanStats.set(event.data as Stats);
+    const { rejected } = event.data;
+    lanStats.set({ ...event.data, rejected: rejected && presentValues(rejected) });
   });
 
   await readAll(() => first.load(readSnapshot));

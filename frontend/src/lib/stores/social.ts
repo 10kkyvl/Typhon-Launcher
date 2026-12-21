@@ -12,7 +12,6 @@ import {
   refresh,
   toFriendsPage,
   type FriendsPage,
-  type RequestsSignal,
 } from '../services/social';
 import { msg } from '../i18n';
 import { resetFeed } from './feed';
@@ -259,7 +258,7 @@ export async function initSocial(): Promise<void> {
   Events.On(AppEvents.SocialRequests, (event) => {
     // As with the page: a count Go sends after a sign-out is the account that left.
     if (get(authState) !== 'authenticated') return;
-    const signal = event.data as RequestsSignal | null;
+    const signal = event.data;
     requestsSignal.set(signal ? signal.incoming : 0);
   });
 

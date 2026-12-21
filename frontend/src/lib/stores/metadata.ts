@@ -1,8 +1,9 @@
+import { toCatalogGame } from '../catalog/wire';
 import * as AppEvents from '../../../bindings/events';
 import { get, writable, type Readable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
-import { ensureArt, getGameArt, isMetadataAvailable, type GameArt, type MetadataView } from '../services/metadata';
+import { ensureArt, getGameArt, isMetadataAvailable, type GameArt } from '../services/metadata';
 import type { CatalogGame } from '../services/sources';
 import { msg } from '../i18n';
 import { metadataErrorText } from '../metadata/metadataErrors';
@@ -53,10 +54,10 @@ export async function initMetadata() {
   }
 
   on(AppEvents.MetadataUpdated, (event) => {
-    const view = event.data as MetadataView;
+    const view = event.data;
     const id = view.game?.id;
     if (!id) return;
-    gameInfo.update((map) => ({ ...map, [id]: view.game }));
+    gameInfo.update((map) => ({ ...map, [id]: toCatalogGame(view.game) }));
     gameArt.update((map) => {
       if (!view.cover && !view.hero) {
         if (!(id in map)) return map;

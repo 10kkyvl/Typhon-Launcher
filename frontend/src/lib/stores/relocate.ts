@@ -1,3 +1,5 @@
+import { hasEnumFields } from '../utils/enumFields';
+import type { Job } from '../../../bindings/typhon/internal/relocate';
 import * as AppEvents from '../../../bindings/events';
 import { derived, get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
@@ -46,14 +48,17 @@ export function closeMoveGame() {
   moveTarget.set(null);
 }
 
-function upsertMove(job: MoveJob) {
+function upsertMove(job: Job): MoveJob | undefined {
+  if (!hasEnumFields(job, 'stage', 'scope')) return;
+  const move: MoveJob = { ...job, failedAt: job.failedAt || undefined, orphanedAt: job.orphanedAt || undefined };
   moves.update((list) => {
     const index = list.findIndex((j) => j.id === job.id);
-    if (index < 0) return [...list, job];
+    if (index < 0) return [...list, move];
     const next = [...list];
-    next[index] = job;
+    next[index] = move;
     return next;
   });
+  return move;
 }
 
 export async function initMoves() {
@@ -63,11 +68,11 @@ export async function initMoves() {
     return;
   }
 
-  on(AppEvents.MoveStarted, (event) => upsertMove(event.data as MoveJob));
-  on(AppEvents.MoveProgress, (event) => upsertMove(event.data as MoveJob));
+  on(AppEvents.MoveStarted, (event) => upsertMove(event.data));
+  on(AppEvents.MoveProgress, (event) => upsertMove(event.data));
   on(AppEvents.MoveCompleted, (event) => {
-    const job = event.data as MoveJob;
-    upsertMove(job);
+    const job = upsertMove(event.data);
+    if (!job) return;
     const title = moveTitle(job);
     toast(
       title
@@ -77,14 +82,14 @@ export async function initMoves() {
     );
   });
   on(AppEvents.MoveFailed, (event) => {
-    const job = event.data as MoveJob;
-    upsertMove(job);
+    const job = upsertMove(event.data);
+    if (!job) return;
     const title = moveTitle(job);
     const fallback = title
       ? msg('state.relocateFailedNamed', { title })
       : msg('state.relocateFailedLibrary');
     toast(moveErrorText(job.error, fallback), 'danger');
   });
-  on(AppEvents.MoveCancelled, (event) => upsertMove(event.data as MoveJob));
+  on(AppEvents.MoveCancelled, (event) => upsertMove(event.data));
   moves.set(await load(listMoves));
 }

@@ -74,7 +74,7 @@ beforeEach(async () => {
   await initSettings({ windowFloor: true });
 });
 
-function emitUpdated(data: Settings) {
+function emitUpdated(data: unknown) {
   for (const { name, fn } of listeners) if (name === 'settings:updated') fn({ data });
 }
 
@@ -237,6 +237,20 @@ it('rolls back personal accent and icon after a failed save and shows a translat
   expect(get(settings)?.tintLogo).toBe(false);
   const { toast } = await import('./toasts');
   expect(toast).toHaveBeenLastCalledWith(msg('state.settingsSaveFailed'), 'danger');
+});
+
+it('normalizes nil collections on an external settings change', () => {
+  emitUpdated({
+    ...stored,
+    extraLibraryPaths: null,
+    downloadSchedule: [{ days: null, start: 0, end: 60 }],
+    emulatorPaths: { ps1: 'app', ps2: undefined },
+  });
+  expect(get(settings)).toMatchObject({
+    extraLibraryPaths: [],
+    downloadSchedule: [{ days: [], start: 0, end: 60 }],
+    emulatorPaths: { ps1: 'app' },
+  });
 });
 
 describe('settings:updated while saves are pending', () => {

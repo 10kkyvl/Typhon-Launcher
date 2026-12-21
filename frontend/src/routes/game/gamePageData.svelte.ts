@@ -1,3 +1,4 @@
+import { toMetadataView } from '../../lib/services/metadataWire';
 import * as AppEvents from '../../../bindings/events';
 import { onMount, tick, untrack } from 'svelte';
 import { Events } from '@wailsio/runtime';
@@ -204,7 +205,7 @@ export function createGamePageData(page: GamePageInputs) {
 
   onMount(() => {
     return Events.On(AppEvents.MetadataUpdated, (event) => {
-      const view = event.data as MetadataView;
+      const view = toMetadataView(event.data);
       if (view.game?.id && view.game.id === page.canonicalId) {
         metaEventVersion++;
         metaSearching = view.match === 'searching';

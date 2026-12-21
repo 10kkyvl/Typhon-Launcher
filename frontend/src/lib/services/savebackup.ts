@@ -9,7 +9,7 @@ export type BackupStatus = 'created' | 'skipped' | 'failed' | 'deleted' | 'resto
 export interface Snapshot {
   id: string;
   gameId: string;
-  kind: SnapshotKind;
+  kind: SnapshotKind | '';
   createdAt: string;
   sourcePath: string;
   sizeBytes: number;
@@ -25,7 +25,7 @@ export interface Snapshot {
 
 export interface BackupEvent {
   gameId: string;
-  kind: SnapshotKind;
+  kind: SnapshotKind | '';
   snapshot: Snapshot | null;
   status: BackupStatus;
   code: string;
@@ -41,12 +41,12 @@ export async function backupsEnabled(): Promise<boolean> {
 
 export async function listBackups(gameId: string): Promise<Snapshot[]> {
   if (!inWails) throw unavailable();
-  return ((await SaveBackupService.List(gameId)) ?? []) as unknown as Snapshot[];
+  return (await SaveBackupService.List(gameId)) ?? [];
 }
 
 export async function createBackup(gameId: string): Promise<Snapshot> {
   if (!inWails) throw unavailable();
-  return (await SaveBackupService.Create(gameId)) as unknown as Snapshot;
+  return SaveBackupService.Create(gameId);
 }
 
 export async function restoreBackup(gameId: string, snapshotId: string): Promise<void> {
@@ -61,5 +61,8 @@ export async function deleteBackup(gameId: string, snapshotId: string): Promise<
 
 export function onBackupEvent(handler: (event: BackupEvent) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.SavesBackups, (event) => handler(event.data as BackupEvent));
+  return Events.On(AppEvents.SavesBackups, (event) => {
+    const { status } = event.data;
+    if (status) handler({ ...event.data, status });
+  });
 }

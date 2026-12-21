@@ -68,7 +68,7 @@ export interface LibraryGame {
   id: string;
   title: string;
   executable: string;
-  launchArgs?: string[];
+  launchArgs?: string[] | null;
   requiresSteam?: boolean | null;
   installDir: string;
   cover: string;
@@ -81,7 +81,7 @@ export interface LibraryGame {
   releaseId?: string;
   sourceId?: string;
   distributionId?: string;
-  releaseUploadedAt?: string;
+  releaseUploadedAt?: string | null;
   canonicalGameId?: string;
   source?: 'external' | string;
   external?: LibraryExternal | null;
@@ -98,7 +98,7 @@ export interface LibraryGame {
   status?: string;
   statusAt?: string | null;
   completedAt?: string | null;
-  tags?: string[];
+  tags?: string[] | null;
   hidden?: boolean;
   notes?: string;
   profiles?: LaunchProfile[] | null;
@@ -109,8 +109,8 @@ export interface LibraryGame {
 export interface LibraryCollection {
   id: string;
   name: string;
-  tags?: string[];
-  genres?: string[];
+  tags?: string[] | null;
+  genres?: string[] | null;
   status?: string;
   createdAt: string;
   updatedAt: string;
@@ -163,14 +163,14 @@ const unavailable = () => new Error('unavailable in browser');
 /** The whole list after every change; a payload that is not a list counts as an empty library. */
 export function onLibraryUpdated(handler: (games: LibraryGame[]) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.LibraryUpdated, (event) => handler(Array.isArray(event.data) ? (event.data as LibraryGame[]) : []));
+  return Events.On(AppEvents.LibraryUpdated, (event) => handler(Array.isArray(event.data) ? event.data : []));
 }
 
 /** The whole list of collections after every change; a payload that is not a list counts as none. */
 export function onCollectionsChanged(handler: (collections: LibraryCollection[]) => void): () => void {
   if (!inWails) return () => {};
   return Events.On(AppEvents.LibraryCollections, (event) =>
-    handler(Array.isArray(event.data) ? (event.data as LibraryCollection[]) : []),
+    handler(Array.isArray(event.data) ? event.data : []),
   );
 }
 

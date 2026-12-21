@@ -5,7 +5,7 @@ import { hintKey, shouldSuggestMastered, shouldSuggestPlaying } from '../game/hi
 import { msg } from '../i18n';
 import { fetchAchievements, onAchievementsUnlocked } from '../services/achievements';
 import { inWails } from '../services/backend';
-import { setStatus, type CrashEvent, type SessionEvent } from '../services/library';
+import { setStatus } from '../services/library';
 import { lateGameErrorText } from '../library/errors';
 import { libraryGames } from './library';
 import { toast } from './toasts';
@@ -75,7 +75,7 @@ async function suggestMastered(gameId: string) {
 export function initCompletionHints(): () => void {
   if (!inWails) return () => {};
   const offStarted = Events.On(AppEvents.GameStarted, (event) => {
-    const { gameId } = event.data as SessionEvent;
+    const { gameId } = event.data;
     suggestPlaying(gameId);
   });
   const offUnlocked = onAchievementsUnlocked((event) => {

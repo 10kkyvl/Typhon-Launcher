@@ -11,7 +11,6 @@ import {
   listThemes,
   resetTheme as resetThemeRequest,
   toTheme,
-  type BindingTheme,
   type Theme,
 } from '../services/theme';
 import { applyTheme as applyThemeDom, clearTheme as clearThemeDom, displayedAccent } from '../theme/apply';
@@ -217,7 +216,7 @@ export async function initTheme() {
 
 function subscribeThemeEvents() {
   Events.On(AppEvents.ThemeUpdated, (event) => {
-    const theme = toTheme(event.data as BindingTheme);
+    const theme = toTheme(event.data);
     themeList.update((list) => {
       const index = list.findIndex((t) => t.id === theme.id);
       if (index < 0) return [...list, theme];
@@ -239,17 +238,17 @@ function subscribeThemeEvents() {
   });
 
   Events.On(AppEvents.ThemeSourceFailed, (event) => {
-    const info = event.data as { id: string; name: string; code: string; message: string };
+    const info = event.data;
     toast(msg('settings.appearanceSourceFailedToast', { name: info.name, reason: themeCodeText(info.code, info.message) }), 'danger');
   });
 
   Events.On(AppEvents.ThemeList, (event) => {
-    const list = (event.data as BindingTheme[] | null) ?? [];
+    const list = event.data ?? [];
     themeList.set(list.map(toTheme));
   });
 
   Events.On(AppEvents.ThemeReverted, (event) => {
     cancelConfirm();
-    setActive(toTheme(event.data as BindingTheme));
+    setActive(toTheme(event.data));
   });
 }

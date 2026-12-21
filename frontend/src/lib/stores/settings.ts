@@ -1,3 +1,4 @@
+import { normalizeSettings } from '../services/settingsWire';
 import * as AppEvents from '../../../bindings/events';
 import { applyPersonalAccent } from '../theme/apply';
 import { get, writable } from 'svelte/store';
@@ -110,7 +111,7 @@ export async function initSettings(options: { windowFloor?: boolean } = {}) {
   holdsFloor = options.windowFloor === true;
   if (inWails) {
     on(AppEvents.SettingsUpdated, (event) => {
-      applyExternalSettings(event.data as Settings);
+      applyExternalSettings(normalizeSettings(event.data));
     });
     if (holdsFloor) watchFullSize();
   }

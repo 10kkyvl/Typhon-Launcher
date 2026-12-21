@@ -95,16 +95,16 @@ export async function initHistory(): Promise<void> {
     });
 
   on(AppEvents.HistoryRecorded, (event) => {
-    const record = event.data as Record;
+    const record = event.data;
     history.update((list) => sortDesc([record, ...list.filter((r) => r.id !== record.id)]));
     historyStatus.set({ degraded: false, message: '' });
   });
   on(AppEvents.HistoryUpdated, (event) => {
-    received(event.data as Record[]);
+    received(event.data ?? []);
     historyStatus.set({ degraded: false, message: '' });
   });
   on(AppEvents.HistoryDegraded, (event) => {
-    historyStatus.set(event.data as Status);
+    historyStatus.set(event.data);
   });
   await readList(() => first.load(listHistory));
   await readStatus(() => first.load(getHistoryStatus));

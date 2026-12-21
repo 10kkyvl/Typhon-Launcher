@@ -52,16 +52,16 @@ export async function initWatchlist() {
   }
 
   on(AppEvents.WatchlistAlert, (event) => {
-    const fresh = event.data as Alert[];
+    const fresh = event.data ?? [];
     watchAlerts.update((list) => mergeAlerts(list, fresh));
     for (const alert of fresh) toast(msg('games.watchAlertToast', { title: alert.title }));
   });
   on(AppEvents.WatchlistUpdated, (event) => {
-    watchlist.set(event.data as Entry[]);
+    watchlist.set(event.data ?? []);
     watchlistStatus.set({ degraded: false, message: '' });
   });
   on(AppEvents.WatchlistDegraded, (event) => {
-    const status = event.data as Status;
+    const status = event.data;
     watchlistStatus.set(status);
     if (status.degraded) toast(msg('games.watchDegraded', { message: status.message }), 'danger');
   });

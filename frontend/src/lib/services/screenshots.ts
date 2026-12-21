@@ -33,10 +33,10 @@ export async function screenshotsStatus(): Promise<Status> {
 
 export function onScreenshotSaved(handler: (saved: Saved) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.ScreenshotSaved, (event) => handler(event.data as Saved));
+  return Events.On(AppEvents.ScreenshotSaved, (event) => handler(event.data));
 }
 
 export function onScreenshotFailed(handler: (failed: Failed) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.ScreenshotFailed, (event) => handler(event.data as Failed));
+  return Events.On(AppEvents.ScreenshotFailed, (event) => handler(event.data));
 }

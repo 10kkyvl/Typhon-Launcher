@@ -26,13 +26,13 @@ export interface DownloadOrigin {
   releaseId?: string;
   sourceId?: string;
   distributionId?: string;
-  releaseUploadedAt?: string;
+  releaseUploadedAt?: string | null;
   gameId?: string;
   version?: string;
-  purpose?: DownloadPurpose;
+  purpose?: DownloadPurpose | '';
   updatePlanId?: string;
   libraryId?: string;
-  autoInstall?: boolean;
+  autoInstall?: boolean | null;
   elevateAhead?: boolean;
   platform?: string;
   title?: string;

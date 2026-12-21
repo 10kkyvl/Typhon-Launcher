@@ -31,7 +31,7 @@ const api = {
 vi.mock('../services/sources', () => api);
 
 function source(id: string, name = id): Source {
-  return { id, name } as Source;
+  return { id, name, type: 'url', status: 'active', health: 'healthy' } as Source;
 }
 
 // Go's answer to an add that saved its source and then failed the first refresh: that refresh's error, wrapped.
@@ -321,7 +321,7 @@ describe('source actions', () => {
 // again to tell a saved source from a refusal that saved nothing.
 describe('an add whose first refresh failed', () => {
   const FEED = 'https://feed.example/feed.json';
-  const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'error', ...patch }) as Source;
+  const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'error', health: 'error', ...patch }) as Source;
   const refreshFailed = new Error('typhon:sources.feed_bad_status: GET https://feed.example/feed.json: status 503');
   const answer = added(refreshFailed);
 
@@ -415,7 +415,7 @@ describe('an add whose first refresh failed', () => {
 // Go answered with the source: a list that cannot be read after it is the list's trouble, not the add's.
 describe('an add whose list read after it fails', () => {
   const FEED = 'https://feed.example/feed.json';
-  const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'active', ...patch }) as Source;
+  const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'active', health: 'healthy', ...patch }) as Source;
   const refreshFailed = new Error('typhon:sources.feed_bad_status: GET https://feed.example/feed.json: status 503');
   const answer = added(refreshFailed);
 
@@ -489,7 +489,7 @@ describe('an add whose list read after it fails', () => {
 // before or after the add's answer, and the add may end without saying it.
 describe('the first refresh’s error, said once whatever the order', () => {
   const FEED = 'https://feed.example/feed.json';
-  const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'error', ...patch }) as Source;
+  const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'error', health: 'error', ...patch }) as Source;
   const refreshFailed = new Error('typhon:sources.feed_bad_status: GET https://feed.example/feed.json: status 503');
   const answer = added(refreshFailed);
   const errorOf = (sourceId: string, message = refreshFailed.message) => ({ data: { sourceId, name: sourceId, message, scheduled: false } });
@@ -641,7 +641,7 @@ describe('the first refresh’s error, said once whatever the order', () => {
 // refresh's own error; its error event carries that refresh error alone, in words that need not match.
 describe('an add that saved its source is known by its code, not by its words', () => {
   const FEED = 'https://feed.example/feed.json';
-  const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'error', ...patch }) as Source;
+  const saved = (patch: Partial<Source> = {}) => ({ id: 'n', name: 'feed.example', type: 'url', url: FEED, status: 'error', health: 'error', ...patch }) as Source;
   const addedFailed = new Error('typhon:sources.added_refresh_failed: typhon:sources.feed_bad_status: GET https://feed.example/feed.json: status 503');
   const eventOf = (message: string) => ({ data: { sourceId: 'n', name: 'feed.example', message, scheduled: false } });
 

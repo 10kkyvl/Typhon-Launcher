@@ -816,10 +816,19 @@ export async function retryMessaging(): Promise<void> {
 function listenChatEvents(): void {
   if (!inWails) return;
   Events.On(AppEvents.ChatEvent, (event) => {
-    void handleEvent(event.data as ChatEvent);
+    const { kind, message } = event.data;
+    switch (kind) {
+      case 'sync':
+      case 'message':
+      case 'updated':
+      case 'read':
+      case 'typing':
+      case 'connection':
+        void handleEvent({ ...event.data, kind, message: message ? normalizeMessage(message) : undefined });
+    }
   });
   Events.On(AppEvents.ChatOpen, (event) => {
-    const data = event.data as { ownerId?: string; peerId?: string } | null;
+    const data = event.data;
     if (!data || data.ownerId !== get(currentUser)?.id || !data.peerId) return;
     openChatById(data.peerId);
   });

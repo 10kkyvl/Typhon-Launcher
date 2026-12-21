@@ -1,3 +1,4 @@
+import { toMetadataView } from './metadataWire';
 import { Service as MetadataService } from '../../../bindings/typhon/internal/metadata';
 import { get } from 'svelte/store';
 import { locale } from '../i18n/locale';
@@ -8,7 +9,7 @@ import type { CatalogGame } from './sources';
 export interface MediaAsset {
   id: string;
   gameId: string;
-  type: 'cover' | 'screenshot';
+  type: 'cover' | 'screenshot' | 'artwork';
   sourceUrl: string;
   path: string;
   url?: string;
@@ -124,7 +125,7 @@ export async function getMetadataView(gameId: string): Promise<MetadataView> {
   if (!inWails) return emptyView(gameId);
   await syncLanguage();
   try {
-    return (await MetadataService.GetView(gameId)) as unknown as MetadataView;
+    return toMetadataView(await MetadataService.GetView(gameId));
   } catch (err) {
     if (unknownGame(err)) return emptyView(gameId);
     throw err;
@@ -158,19 +159,19 @@ export async function searchMetadataCandidates(query: string): Promise<MetadataC
 export async function applyMetadataMatch(gameId: string, providerId: string): Promise<MetadataView> {
   if (!inWails) throw unavailable();
   await syncLanguage();
-  return (await MetadataService.ApplyMatch(gameId, providerId)) as unknown as MetadataView;
+  return toMetadataView(await MetadataService.ApplyMatch(gameId, providerId));
 }
 
 export async function dismissMetadataMatch(gameId: string): Promise<MetadataView> {
   if (!inWails) throw unavailable();
   await syncLanguage();
-  return (await MetadataService.DismissMatch(gameId)) as unknown as MetadataView;
+  return toMetadataView(await MetadataService.DismissMatch(gameId));
 }
 
 export async function refreshMetadata(gameId: string): Promise<MetadataView> {
   if (!inWails) throw unavailable();
   await syncLanguage();
-  return (await MetadataService.Refresh(gameId)) as unknown as MetadataView;
+  return toMetadataView(await MetadataService.Refresh(gameId));
 }
 
 export async function ensureMetadataFresh(gameId: string): Promise<boolean> {

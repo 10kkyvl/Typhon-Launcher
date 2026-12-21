@@ -1,3 +1,4 @@
+import { toUpdate, toVerifyState } from './updatesWire';
 import { Service as UpdatesService } from '../../../bindings/typhon/internal/updates';
 import { inWails } from './backend';
 
@@ -32,8 +33,8 @@ export interface UpdateAvailability {
   targetReleaseId: string;
   sourceId?: string;
   distributionId?: string;
-  installedReleaseUploadedAt?: string;
-  targetReleaseUploadedAt?: string;
+  installedReleaseUploadedAt?: string | null;
+  targetReleaseUploadedAt?: string | null;
   installedVersion: string;
   targetVersion: string;
   confidence: number;
@@ -62,8 +63,8 @@ export interface UpdatePlan {
   targetReleaseId: string;
   sourceId: string;
   distributionId?: string;
-  installedReleaseUploadedAt?: string;
-  targetReleaseUploadedAt?: string;
+  installedReleaseUploadedAt?: string | null;
+  targetReleaseUploadedAt?: string | null;
   installedVersion: string;
   targetVersion: string;
   strategy: StrategyType;
@@ -98,7 +99,7 @@ export interface Update {
 
 export interface ManifestIssue {
   path: string;
-  kind: 'missing' | 'corrupted' | 'size' | 'unreadable';
+  kind: '' | 'missing' | 'corrupted' | 'size' | 'unreadable';
 }
 
 export interface VerifyState {
@@ -149,17 +150,17 @@ const unavailable = () => new Error('unavailable in browser');
 
 export async function listUpdates(): Promise<Update[]> {
   if (!inWails) return [];
-  return ((await UpdatesService.GetUpdates()) ?? []) as unknown as Update[];
+  return ((await UpdatesService.GetUpdates()) ?? []).map(toUpdate);
 }
 
 export async function checkUpdates(): Promise<Update[]> {
   if (!inWails) return [];
-  return ((await UpdatesService.CheckUpdates()) ?? []) as unknown as Update[];
+  return ((await UpdatesService.CheckUpdates()) ?? []).map(toUpdate);
 }
 
 export async function checkGameUpdate(gameId: string): Promise<Update> {
   if (!inWails) throw unavailable();
-  return (await UpdatesService.CheckGame(gameId)) as unknown as Update;
+  return toUpdate(await UpdatesService.CheckGame(gameId));
 }
 
 export async function prepareUpdatePlan(gameId: string): Promise<void> {
@@ -209,7 +210,7 @@ export async function buildManifest(gameId: string): Promise<void> {
 
 export async function getVerifyState(gameId: string): Promise<VerifyState | null> {
   if (!inWails) return null;
-  return (await UpdatesService.GetVerifyState(gameId)) as unknown as VerifyState;
+  return toVerifyState(await UpdatesService.GetVerifyState(gameId));
 }
 
 export async function getUpdateHistory(gameId: string): Promise<UpdateHistory[]> {

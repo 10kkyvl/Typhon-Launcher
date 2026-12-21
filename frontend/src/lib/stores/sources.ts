@@ -1,3 +1,4 @@
+import { hasEnumFields } from '../utils/enumFields';
 import * as AppEvents from '../../../bindings/events';
 import { get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
@@ -90,7 +91,7 @@ const locationOf = (item: Source) => (item.type === 'file' ? (item.path ?? '') :
 // after a settled state starts another refresh and ends the wait.
 const saidByAdd = new Map<string, { settled: boolean }>();
 
-function noteStatus(item: Source) {
+function noteStatus(item: { id: string; name: string; status: string }) {
   const settled = item.status !== 'updating';
   if (settled) for (const run of adding) if (!run.before.has(item.id)) run.settled.add(item.id);
   const said = saidByAdd.get(item.id);
@@ -180,16 +181,16 @@ export async function initSources(): Promise<void> {
     });
 
   on(AppEvents.SourceUpdated, (event) => {
-    const item = event.data as Source;
+    const item = event.data;
     noteStatus(item);
     if (!item.name) {
       sources.update((list) => list.filter((s) => s.id !== item.id));
       return;
     }
-    upsert(item);
+    if (hasEnumFields(item, 'type', 'status', 'health')) upsert({ ...item, warnings: item.warnings ?? undefined });
   });
   on(AppEvents.SourceError, (event) => {
-    const { sourceId, name, message, scheduled } = event.data as SourceErrorEvent;
+    const { sourceId, name, message, scheduled } = event.data;
     if (scheduled) return;
     if (swallowed(sourceId)) return;
     const code = errorCode(message);
@@ -201,11 +202,11 @@ export async function initSources(): Promise<void> {
     }
   });
   on(AppEvents.SourceDegraded, (event) => {
-    const status = event.data as { degraded: boolean; message: string; code?: string; sourceId?: string } | null;
+    const status = event.data;
     if (status?.degraded) announce(status.sourceId, status.code ?? errorCode(status.message), true);
   });
   on(AppEvents.ReleaseAdded, (event) => {
-    const { count } = event.data as ReleaseBatchEvent;
+    const { count } = event.data;
     if (count > 0) toast(msg('state.sourcesNewEntries', { count }));
   });
   await readList(() => first.load(listSources));

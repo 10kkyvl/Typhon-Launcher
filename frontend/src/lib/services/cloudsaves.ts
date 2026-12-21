@@ -86,5 +86,8 @@ export async function cloudForget(): Promise<void> {
 
 export function onCloudEvent(handler: (event: CloudEvent) => void): () => void {
   if (!inWails) return () => {};
-  return Events.On(AppEvents.SavesCloud, (event) => handler(event.data as CloudEvent));
+  return Events.On(AppEvents.SavesCloud, (event) => {
+    const { status } = event.data;
+    if (status) handler({ ...event.data, status });
+  });
 }

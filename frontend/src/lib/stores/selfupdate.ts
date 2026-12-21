@@ -176,14 +176,14 @@ export async function initSelfUpdate() {
     offs.push(
       Events.On(AppEvents.LauncherUpdateStatus, (event) => {
         statusFromEvent = true;
-        const status = event.data as SelfUpdateStatus;
+        const status = event.data;
         applyStatus(status);
         if (status.errorCode === 'rollback') {
           rollbackBusy.set(false);
           toast(msg('state.selfupdateRollbackMissedToast'), 'danger');
         }
       }),
-      Events.On(AppEvents.LauncherUpdateProgress, (event) => selfUpdateProgress.set(event.data as SelfUpdateProgress)),
+      Events.On(AppEvents.LauncherUpdateProgress, (event) => selfUpdateProgress.set(event.data)),
       Events.On(AppEvents.LauncherReleaseNotes, (event) => {
         notesFromEvent = true;
         releaseNotes.set(toReleaseNotes(event.data));
