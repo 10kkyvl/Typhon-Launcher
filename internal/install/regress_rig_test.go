@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -121,6 +122,13 @@ func (r *rig) restart() {
 func (r *rig) setRunner(run runner) {
 	r.runner = run
 	r.s.runner = run
+}
+
+func (r *rig) onSpaceCheck(free uint64, check func()) {
+	r.s.freeSpace = func(string) (platform.StorageInfo, error) {
+		check()
+		return platform.StorageInfo{FreeBytes: free}, nil
+	}
 }
 
 func (r *rig) setCleanup(policy string) {

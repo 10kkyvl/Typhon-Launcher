@@ -5,7 +5,9 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"typhon/internal/download"
 	"typhon/internal/emulators"
@@ -229,6 +231,58 @@ func TestSecondDownloadOfAnInstalledImageIsAVisibleRefusal(t *testing.T) {
 	}
 	if !r.current("d1").ImageAttempted {
 		t.Fatal("the download does not say its image was tried")
+	}
+}
+
+func TestImageRecoveryAndCompletionShareOneAttempt(t *testing.T) {
+	r := newRig(t)
+	d := r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin())
+	// Hold the startup request in the space check while a completion
+	// notification for the same image arrives.
+	checking, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var checks atomic.Int32
+	r.onSpaceCheck(16, func() {
+		if checks.Add(1) == 1 {
+			close(checking)
+			<-resume
+		}
+	})
+	go func() {
+		defer close(done)
+		r.s.resumeImageInstalls(t.Context())
+	}()
+	select {
+	case <-checking:
+	case <-done:
+		t.Fatal("recovery never considered the download")
+	case <-time.After(5 * time.Second):
+		close(resume)
+		t.Fatal("recovery never reached the space check")
+	}
+	r.s.HandleDownloadCompleted(d)
+	close(resume)
+	<-done
+	items := r.s.List()
+	if checks.Load() != 1 || len(items) != 1 || items[0].Status != StatusFailed || !r.triedImage(d.ID) {
+		t.Fatalf("space checks = %d, records = %d, want one of each", checks.Load(), len(items))
+	}
+}
+
+func TestStaleImageCompletionCannotReviveDismissedRefusal(t *testing.T) {
+	r := newRig(t)
+	r.freeSpace(16, nil)
+	d := r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin())
+	r.s.resumeImageInstalls(t.Context())
+	items := r.s.List()
+	if len(items) != 1 || items[0].Status != StatusFailed || !r.triedImage(d.ID) {
+		t.Fatal("missing initial refusal")
+	}
+	if err := r.s.Dismiss(items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	r.s.HandleDownloadCompleted(d)
+	if len(r.s.List()) != 0 {
+		t.Error("stale completion recreated the dismissed record")
 	}
 }
 
