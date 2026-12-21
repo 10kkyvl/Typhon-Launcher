@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -189,5 +190,76 @@ func TestSearchDownloadableOffersOnlyWhatCanStart(t *testing.T) {
 	}
 	if req, err := s.PrepareDownloadable("r-new"); err != nil || req.ReleaseID != "r-new" || req.URI == "" {
 		t.Fatalf("downloadable release: %+v %v", req, err)
+	}
+}
+
+func TestSearchUsesTheSameCatalogTitlesForResultsAndDownloads(t *testing.T) {
+	s, cat, _ := testService(t)
+	if _, err := cat.AddGame(catalog.Game{ID: "shared", Title: "North Shore"}); err != nil {
+		t.Fatal(err)
+	}
+	list := []*Release{
+		availableRelease("a", "src", "Base", "base", "shared", "1"),
+		availableRelease("b", "src", "Deluxe", "deluxe", "shared", "2"),
+		availableRelease("c", "src", "Unknown", "unknown", "missing", "1"),
+		availableRelease("d", "src", "North Shore", "north shore", "", "1"),
+	}
+	for _, r := range list {
+		r.URIs = []string{magnetOf(r.ID + "1")}
+	}
+	s.sources = []*Source{{ID: "src", Name: "Feed", Enabled: true}}
+	s.releases = map[string][]*Release{"src": list}
+	page := s.QueryReleases(ReleaseQuery{Search: " SHORE ", Sort: "title", PageSize: 1, Page: 2})
+	if page.Total != 3 || len(page.Items) != 1 || page.Items[0].Release.ID != "b" || page.Items[0].GameTitle != "North Shore" {
+		t.Fatalf("filtered page: %+v", page)
+	}
+	found := s.SearchDownloadable("shore", 10)
+	if len(found) != 3 {
+		t.Fatalf("downloads: %+v", found)
+	}
+	for _, item := range found {
+		want := "North Shore"
+		if item.Release.ID == "d" {
+			want = ""
+		}
+		if item.GameTitle != want || item.SourceName != "Feed" {
+			t.Errorf("unexpected label: %+v", item)
+		}
+	}
+	full := s.QueryReleases(ReleaseQuery{Sort: "title"})
+	if full.Total != 4 || full.Items[3].Release.ID != "c" || full.Items[3].GameTitle != "" {
+		t.Fatalf("search mutated source rows: %+v", full)
+	}
+}
+
+func TestQueryReleasesAcrossTitleBatches(t *testing.T) {
+	s, cat, _ := testService(t)
+	if _, err := cat.AddGame(catalog.Game{ID: "known", Title: "North Shore"}); err != nil {
+		t.Fatal(err)
+	}
+	const count = 617
+	n := 0
+	for i := range count {
+		game, title := "known", "Elsewhere"
+		if i%4 == 0 || i > 500 {
+			game = "missing"
+		}
+		if i%7 == 0 {
+			title = "shore"
+		}
+		if game == "known" || title == "shore" {
+			n++
+		}
+		r := availableRelease(fmt.Sprint(i), "src", title, title, game, "1")
+		s.releases["src"] = append(s.releases["src"], r)
+	}
+	page := s.QueryReleases(ReleaseQuery{SourceID: "src", Search: "shore", PageSize: 100, Page: 2})
+	if page.Total != n || len(page.Items) != 100 {
+		t.Fatalf("total=%d want %d, page=%d", page.Total, n, len(page.Items))
+	}
+	for _, v := range page.Items {
+		if v.Release.RawTitle != "shore" && v.GameTitle != "North Shore" {
+			t.Fatalf("unexpected match: %#v", v)
+		}
 	}
 }

@@ -773,6 +773,49 @@ func (s *Service) TitleOf(id string) string {
 	return game.Title
 }
 
+// TitlesOf returns a title at each requested position, including a
+// blank for a missing ID. Redirects follow the same index as TitleOf.
+// A caller scanning many batches may reuse the previous result buffer.
+//
+//wails:ignore
+func (s *Service) TitlesOf(ids, reuse []string) []string {
+	out := slices.Grow(reuse[:0], len(ids))[:len(ids)]
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i, id := range ids {
+		if pos, ok := s.idx.byID[id]; ok && id != "" {
+			out[i] = s.idx.games[pos].Title
+		} else {
+			out[i] = ""
+		}
+	}
+	return out
+}
+
+// GamesForArt preserves the requested keys. Only stored games own media.
+// A cached preview may refer to a game learned since that page arrived.
+//
+//wails:ignore
+func (s *Service) GamesForArt(ids []string) map[string]Game {
+	out := make(map[string]Game)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if _, seen := out[id]; id == "" || seen {
+			continue
+		}
+		game, ok := s.readGameLocked(id)
+		if !ok {
+			continue
+		}
+		if _, stored := s.idx.byID[game.ID]; stored {
+			out[id] = game
+		}
+	}
+	return out
+}
+
 //wails:ignore
 func (s *Service) IGDBIDOf(id string) string {
 	s.mu.RLock()

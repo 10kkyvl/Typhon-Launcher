@@ -36,26 +36,13 @@ func (s *Service) QueryReleases(q ReleaseQuery) ReleasePage {
 		q.Page = 1
 	}
 	search := strings.ToLower(strings.TrimSpace(q.Search))
-	normalizedSearch := titles.Normalize(search)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var filtered []*Release
-	for sourceID, list := range s.releases {
-		if q.SourceID != "" && sourceID != q.SourceID {
-			continue
-		}
-		for _, r := range list {
-			if !matchesStatus(r, q.Status) {
-				continue
-			}
-			if search != "" && !s.matchesSearch(r, search, normalizedSearch) {
-				continue
-			}
-			filtered = append(filtered, r)
-		}
-	}
+	filtered := s.filteredLocked(q.SourceID, search, func(r *Release) bool {
+		return matchesStatus(r, q.Status)
+	})
 	sortReleases(filtered, q.Sort)
 
 	total := len(filtered)
@@ -67,22 +54,34 @@ func (s *Service) QueryReleases(q ReleaseQuery) ReleasePage {
 	if end > total {
 		end = total
 	}
-	items := make([]ReleaseView, 0, end-start)
-	for _, r := range filtered[start:end] {
-		items = append(items, s.viewLocked(r))
-	}
+	items := s.viewsLocked(filtered[start:end])
 	return ReleasePage{Items: items, Total: total, Page: q.Page, PageSize: q.PageSize}
 }
 
-func (s *Service) viewLocked(r *Release) ReleaseView {
-	view := ReleaseView{Release: *r}
-	if src := s.findLocked(r.SourceID); src != nil {
-		view.SourceName = src.Name
+func (s *Service) titlesLocked(list []*Release) []string {
+	ids := make([]string, len(list))
+	if s.catalog == nil {
+		return ids
 	}
-	if r.CanonicalGameID != nil && s.catalog != nil {
-		view.GameTitle = s.catalog.TitleOf(*r.CanonicalGameID)
+	for i, r := range list {
+		if r.CanonicalGameID != nil {
+			ids[i] = *r.CanonicalGameID
+		}
 	}
-	return view
+	return s.catalog.TitlesOf(ids, nil)
+}
+
+func (s *Service) viewsLocked(list []*Release) []ReleaseView {
+	names := s.titlesLocked(list)
+	items := make([]ReleaseView, len(list))
+	for i, r := range list {
+		items[i] = s.viewLocked(r, names[i])
+	}
+	return items
+}
+
+func (s *Service) viewLocked(r *Release, title string) ReleaseView {
+	return ReleaseView{Release: *r, SourceName: s.sourceNameLocked(r.SourceID), GameTitle: title}
 }
 
 func matchesStatus(r *Release, status string) bool {
@@ -106,16 +105,53 @@ func matchesStatus(r *Release, status string) bool {
 	}
 }
 
-func (s *Service) matchesSearch(r *Release, search, normalizedSearch string) bool {
-	if releaseMatchesQuery(r, search, normalizedSearch) {
-		return true
+// Search the raw release first. Only unmatched rows with a stored game
+// need a catalog lookup. Bound the temporary storage and read-lock hold
+// even for a full feed. Both callers sort the combined hits afterwards.
+func (s *Service) filteredLocked(sourceID, search string, accept func(*Release) bool) []*Release {
+	const batchSize = 256
+	normalized := titles.Normalize(search)
+	var hits []*Release
+	var pending [batchSize]*Release
+	var ids [batchSize]string
+	var names []string
+	n := 0
+	flush := func() {
+		if n == 0 {
+			return
+		}
+		names = s.catalog.TitlesOf(ids[:n], names)
+		for i, title := range names {
+			if strings.Contains(strings.ToLower(title), search) {
+				hits = append(hits, pending[i])
+			}
+		}
+		n = 0
 	}
-	if r.CanonicalGameID != nil && s.catalog != nil {
-		if title := s.catalog.TitleOf(*r.CanonicalGameID); title != "" {
-			return strings.Contains(strings.ToLower(title), search)
+	for id, list := range s.releases {
+		if sourceID != "" && sourceID != id {
+			continue
+		}
+		for _, r := range list {
+			if !accept(r) {
+				continue
+			}
+			if search == "" || releaseMatchesQuery(r, search, normalized) {
+				hits = append(hits, r)
+				continue
+			}
+			if r.CanonicalGameID == nil || s.catalog == nil {
+				continue
+			}
+			pending[n], ids[n] = r, *r.CanonicalGameID
+			n++
+			if n == batchSize {
+				flush()
+			}
 		}
 	}
-	return false
+	flush()
+	return hits
 }
 
 func sortReleases(list []*Release, mode string) {
@@ -226,7 +262,11 @@ func (s *Service) GetRelease(id string) (ReleaseView, error) {
 	if r == nil {
 		return ReleaseView{}, errReleaseNotFound
 	}
-	return s.viewLocked(r), nil
+	var title string
+	if s.catalog != nil && r.CanonicalGameID != nil {
+		title = s.catalog.TitleOf(*r.CanonicalGameID)
+	}
+	return s.viewLocked(r, title), nil
 }
 
 func (s *Service) findReleaseLocked(id string) *Release {
@@ -332,11 +372,12 @@ func (s *Service) SimilarReleases(gameID string, familyIDs []string) ([]SimilarR
 	sort.SliceStable(list, func(a, b int) bool {
 		return hits[byRelease[list[a]]].direct && !hits[byRelease[list[b]]].direct
 	})
+	names := s.titlesLocked(list)
 	out := make([]SimilarRelease, 0, len(list))
-	for _, r := range list {
+	for i, r := range list {
 		h := hits[byRelease[r]]
 		out = append(out, SimilarRelease{
-			ReleaseView:      s.viewLocked(r),
+			ReleaseView:      s.viewLocked(r, names[i]),
 			MatchedCandidate: MatchedCandidate{ID: h.candidate.ID, Title: h.candidate.Title, Year: h.candidate.Year},
 			Reason:           r.RemoteMatch.Reason,
 		})
@@ -750,7 +791,7 @@ func (s *Service) SearchReleaseMatches(query string, gameIDs []string, unmatched
 		unmatched = unmatched[:unmatchedLimit]
 	}
 	for _, r := range unmatched {
-		matches.Unmatched = append(matches.Unmatched, s.viewLocked(r))
+		matches.Unmatched = append(matches.Unmatched, s.viewLocked(r, ""))
 	}
 	return matches
 }
@@ -819,29 +860,14 @@ func (s *Service) SearchDownloadable(query string, limit int) []ReleaseView {
 	if search == "" || limit <= 0 {
 		return []ReleaseView{}
 	}
-	normalized := titles.Normalize(search)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var found []*Release
-	for _, list := range s.releases {
-		for _, r := range list {
-			if !s.downloadableLocked(r) {
-				continue
-			}
-			if s.matchesSearch(r, search, normalized) {
-				found = append(found, r)
-			}
-		}
-	}
+	found := s.filteredLocked("", search, s.downloadableLocked)
 	sortReleases(found, "")
 	if len(found) > limit {
 		found = found[:limit]
 	}
-	out := make([]ReleaseView, 0, len(found))
-	for _, r := range found {
-		out = append(out, s.viewLocked(r))
-	}
-	return out
+	return s.viewsLocked(found)
 }
 
 // downloadableLocked is the rule SearchDownloadable and PrepareDownloadable

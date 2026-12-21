@@ -270,18 +270,7 @@ func (s *Service) busy(gameID string) bool {
 
 func (s *Service) GetArt(gameIDs []string) (map[string]Art, error) {
 	out := make(map[string]Art, len(gameIDs))
-	for _, id := range gameIDs {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			continue
-		}
-		game, err := s.catalog.GetGame(id)
-		if err != nil {
-			if errors.Is(err, catalog.ErrNoGame) {
-				continue
-			}
-			return nil, err
-		}
+	for id, game := range s.catalog.GamesForArt(gameIDs) {
 		hero := s.hero(game)
 		art := Art{Cover: s.coverURL(game), Hero: hero.asset.URL, HeroIsPoster: hero.poster, Logo: hero.logo}
 		if art.Cover == "" && art.Hero == "" && art.Logo == "" {
@@ -530,29 +519,32 @@ func (s *Service) EnsureArt(gameIDs []string) ([]string, error) {
 	if len(gameIDs) > maxArtBatch {
 		gameIDs = gameIDs[:maxArtBatch]
 	}
+	needed := s.catalog.GamesForArt(gameIDs)
+	for id, game := range needed {
+		if s.provider == nil || (s.coverURL(game) != "" && !s.stale(game)) {
+			delete(needed, id)
+		}
+	}
 	accepted := make([]string, 0, len(gameIDs))
-	batch := make([]catalog.Game, 0, len(gameIDs))
+	batch := make([]catalog.Game, 0, len(needed))
+	// Reserve all IDs and count the worker in the same critical section.
+	// Shutdown cannot strand a partially accepted batch or miss its worker.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, id := range gameIDs {
 		id = strings.TrimSpace(id)
 		if id == "" {
 			continue
 		}
-		game, err := s.catalog.Promote(id)
-		if err != nil {
-			if errors.Is(err, catalog.ErrNoGame) {
-				accepted = append(accepted, id)
-				continue
-			}
-			return accepted, err
-		}
-		if s.provider == nil || (s.coverURL(game) != "" && !s.stale(game)) {
+		game, ok := needed[id]
+		if !ok {
 			accepted = append(accepted, id)
 			continue
 		}
-		taken, queued, err := s.takeArt(game)
-		if err != nil {
-			return accepted, err
+		if s.closing || s.ctx == nil {
+			return accepted, errNotStarted
 		}
+		taken, queued := s.takeArtLocked(game)
 		if !taken {
 			continue
 		}
@@ -568,20 +560,15 @@ func (s *Service) EnsureArt(gameIDs []string) ([]string, error) {
 	return accepted, nil
 }
 
-func (s *Service) takeArt(game catalog.Game) (taken, queued bool, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closing || s.ctx == nil {
-		return false, false, errNotStarted
-	}
+func (s *Service) takeArtLocked(game catalog.Game) (taken, queued bool) {
 	if s.refreshing[game.ID] || !s.attempts.due(game.ID, false) {
-		return true, false, nil
+		return true, false
 	}
 	if len(s.refreshing) >= maxArtQueue {
-		return false, false, nil
+		return false, false
 	}
 	s.refreshing[game.ID] = true
-	return true, true, nil
+	return true, true
 }
 
 func (s *Service) runArtBatch(games []catalog.Game) {
