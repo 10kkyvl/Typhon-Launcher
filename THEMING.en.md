@@ -154,5 +154,9 @@ corner as `toast`.
    `.typhontheme` file, and you import it with "Import" or "Paste text".
 3. An imported file is watched: edits to it show up in the launcher right away.
 
-A theme id is lowercase Latin letters, digits and hyphens, up to 64 characters. If it equals a
-built-in id or is already taken, Typhon appends a number.
+A theme ID can contain up to 64 lowercase Latin letters, digits and hyphens. Start it with a
+letter or digit. If the ID matches a built-in theme, Typhon appends a number.
+
+**Importing a file replaces your custom theme with the same ID**, even if the names differ.
+To keep both versions, change the `id` in the copy. When you paste text, Typhon also checks
+the name. A matching ID with a different name creates a separate theme.
