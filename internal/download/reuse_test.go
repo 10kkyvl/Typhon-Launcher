@@ -24,7 +24,7 @@ func TestClassifyLayout(t *testing.T) {
 		file(700<<20, "data", "pak1.pak"),
 		file(120<<20, "data", "audio.bank"),
 	)
-	if got := ClassifyLayout(direct); got != LayoutDirectFiles {
+	if got := classifyLayout(direct); got != LayoutDirectFiles {
 		t.Fatalf("layout = %q, want %q", got, LayoutDirectFiles)
 	}
 
@@ -33,7 +33,7 @@ func TestClassifyLayout(t *testing.T) {
 		file(8<<30, "data1.bin"),
 		file(8<<30, "data2.bin"),
 	)
-	if got := ClassifyLayout(repack); got != LayoutArchivePackage {
+	if got := classifyLayout(repack); got != LayoutArchivePackage {
 		t.Fatalf("layout = %q, want %q", got, LayoutArchivePackage)
 	}
 
@@ -41,11 +41,11 @@ func TestClassifyLayout(t *testing.T) {
 		file(6<<30, "setup.exe"),
 		file(1<<10, "readme.txt"),
 	)
-	if got := ClassifyLayout(installer); got != LayoutInstallerPackage {
+	if got := classifyLayout(installer); got != LayoutInstallerPackage {
 		t.Fatalf("layout = %q, want %q", got, LayoutInstallerPackage)
 	}
 
-	if got := ClassifyLayout(infoWith("Empty")); got != LayoutUnknown {
+	if got := classifyLayout(infoWith("Empty")); got != LayoutUnknown {
 		t.Fatalf("layout = %q, want %q", got, LayoutUnknown)
 	}
 }

@@ -61,6 +61,24 @@ func newTestSettings(t *testing.T) *settings.Service {
 	return set
 }
 
+func TestRelocatePreservesAbsentServices(t *testing.T) {
+	var set *settings.Service
+	var lib *library.Service
+	var dl *download.Manager
+	s, err := NewServiceAt(t.TempDir(), set, lib, dl, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.lib != nil || s.settings != nil || s.dl != nil {
+		t.Fatal("a nil service pointer must not enable a dependency")
+	}
+	release, err := s.reserveDownloads(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+}
+
 func newTestService(t *testing.T, set *settings.Service, lib *library.Service, dl *download.Manager, inst installGuard, upd busyChecker) *Service {
 	t.Helper()
 	s, err := NewServiceAt(t.TempDir(), set, lib, dl, inst, upd)

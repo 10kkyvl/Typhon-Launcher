@@ -187,7 +187,7 @@ type Service struct {
 	wg      sync.WaitGroup
 }
 
-func NewService(settingsService *settings.Service, downloads *download.Manager, lib *library.Service) (*Service, error) {
+func NewService(settingsService *settings.Service, downloads downloadSource, lib *library.Service) (*Service, error) {
 	dir, err := settings.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
@@ -196,9 +196,7 @@ func NewService(settingsService *settings.Service, downloads *download.Manager, 
 	if err != nil {
 		return nil, err
 	}
-	if downloads != nil {
-		s.downloads = downloads
-	}
+	s.downloads = platform.OptionalService(downloads)
 	if lib != nil {
 		s.library = lib
 	}

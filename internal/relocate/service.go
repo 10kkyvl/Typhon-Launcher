@@ -52,6 +52,32 @@ type installGuard interface {
 	ReserveMove(...string) (func(), error)
 }
 
+type libraryOps interface {
+	Find(id string) (library.Game, error)
+	GetGames() []library.Game
+	GetInstalledGames() []library.Game
+	IsRunning(id string) bool
+	CheckRelocatable(id string) error
+	FolderNeighbours(id string) ([]library.FolderNeighbour, error)
+	BeginMove(id string, copies ...string) (func(), error)
+	BeginRecovery(id, source string, copies ...string) (func(), error)
+	BeginCopyRemoval(id, live, spare string) (func(), error)
+	Relocate(id, newInstallDir string) (library.Game, error)
+}
+
+type downloadOps interface {
+	ByOrigin(gameID string, purpose download.Purpose) []download.Download
+	ReserveMoveFolders(copyDir, liveDir string) (func(), error)
+	ReserveLibraryMove(recovering bool) (func(), error)
+	Repoint(ctx context.Context, oldRoot, newRoot string) error
+}
+
+type settingsOps interface {
+	GetSettings() settings.Settings
+	ProposeLibraryPath(parent string) (string, error)
+	Update(func(*settings.Settings) error) (settings.Settings, error)
+}
+
 type Service struct {
 	mu      sync.Mutex
 	st      *store
@@ -60,9 +86,9 @@ type Service struct {
 	done    map[string]chan struct{}
 	lastTx  map[string]time.Time
 
-	settings *settings.Service
-	lib      *library.Service
-	dl       *download.Manager
+	settings settingsOps
+	lib      libraryOps
+	dl       downloadOps
 	inst     installGuard
 	upd      busyChecker
 
@@ -90,7 +116,7 @@ type Service struct {
 
 const stagingSuffix = ".staging"
 
-func NewService(set *settings.Service, lib *library.Service, dl *download.Manager, inst installGuard, upd busyChecker) (*Service, error) {
+func NewService(set settingsOps, lib libraryOps, dl downloadOps, inst installGuard, upd busyChecker) (*Service, error) {
 	dir, err := settings.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
@@ -99,7 +125,7 @@ func NewService(set *settings.Service, lib *library.Service, dl *download.Manage
 }
 
 //wails:ignore
-func NewServiceAt(dir string, set *settings.Service, lib *library.Service, dl *download.Manager, inst installGuard, upd busyChecker) (*Service, error) {
+func NewServiceAt(dir string, set settingsOps, lib libraryOps, dl downloadOps, inst installGuard, upd busyChecker) (*Service, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, errors.New("moves state dir unavailable")
 	}
@@ -114,9 +140,9 @@ func NewServiceAt(dir string, set *settings.Service, lib *library.Service, dl *d
 		running:  map[string]context.CancelFunc{},
 		done:     map[string]chan struct{}{},
 		lastTx:   map[string]time.Time{},
-		settings: set,
-		lib:      lib,
-		dl:       dl,
+		settings: platform.OptionalService(set),
+		lib:      platform.OptionalService(lib),
+		dl:       platform.OptionalService(dl),
 		inst:     inst,
 		upd:      upd,
 	}, nil

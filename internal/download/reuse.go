@@ -109,9 +109,9 @@ func fileName(info *metainfo.Info, fi metainfo.FileInfo) string {
 	return info.BestName()
 }
 
-// ClassifyLayout tells apart torrents that hold playable game files from
+// classifyLayout tells apart torrents that hold playable game files from
 // installer or archive packages, where existing data can rarely be reused.
-func ClassifyLayout(info *metainfo.Info) Layout {
+func classifyLayout(info *metainfo.Info) Layout {
 	files := info.UpvertedFiles()
 	if len(files) == 0 {
 		return LayoutUnknown
@@ -426,7 +426,7 @@ func (m *Manager) InspectReuse(ctx context.Context, req ReuseRequest, onProgress
 	report := ReuseReport{
 		InfoHash:     infoHash,
 		Name:         info.BestName(),
-		Layout:       ClassifyLayout(&info),
+		Layout:       classifyLayout(&info),
 		Flat:         chosen.flat,
 		Applicable:   chosen.present > 0,
 		PresentFiles: chosen.present,
