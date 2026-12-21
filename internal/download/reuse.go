@@ -261,6 +261,12 @@ func (m *Manager) metainfoFor(ctx context.Context, cl *client, source, infoHash 
 	if err != nil {
 		return nil, errInvalidMagnet
 	}
+	// Reading a magnet itself attaches a temporary engine to the client.
+	hash := spec.InfoHash.HexString()
+	if !m.reserveHash(hash) {
+		return nil, errHashBusy
+	}
+	defer m.releaseHash(hash)
 	lt, err := cl.add(spec, cl.metaDir, storageOpts{})
 	if err != nil {
 		return nil, err
@@ -284,7 +290,6 @@ func (m *Manager) metainfoFor(ctx context.Context, cl *client, source, infoHash 
 	}
 	mi := lt.metainfo()
 	lt.drop()
-	hash := spec.InfoHash.HexString()
 	if err := m.store.saveMetainfo(hash, &mi); err != nil {
 		slog.Warn("save metainfo", "operation", "inspect_reuse", "error", err)
 	}
@@ -299,7 +304,7 @@ func (m *Manager) metainfoFor(ctx context.Context, cl *client, source, infoHash 
 // TOCTOU window between this check and actually adding the torrent
 // (invariant 17).
 func (m *Manager) hashBusyLocked(infoHash string) bool {
-	if _, held := m.reserved[infoHash]; held {
+	if _, held := m.reserved[infoHash]; held || m.hashTeardownLocked(infoHash) != nil {
 		return true
 	}
 	if _, waiting := m.pending[infoHash]; waiting {
@@ -321,7 +326,7 @@ func (m *Manager) hashBusyLocked(infoHash string) bool {
 // would share one engine and write to the wrong directory. The caller must
 // hold m.mu; see reserveHashExcept.
 func (m *Manager) hashInUseLocked(infoHash, excludeID string) bool {
-	if _, held := m.reserved[infoHash]; held {
+	if _, held := m.reserved[infoHash]; held || m.hashTeardownLocked(infoHash) != nil {
 		return true
 	}
 	for _, d := range m.items {

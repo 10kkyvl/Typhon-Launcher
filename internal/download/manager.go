@@ -99,7 +99,7 @@ type settingsSource interface {
 }
 
 type Manager struct {
-	teardowns map[string]chan struct{}
+	teardowns map[string]teardown
 
 	// Queue mutations take lockQueue. Plain mu readers can inspect the
 	// published items while downloads.json is being written.
@@ -875,6 +875,16 @@ func (m *Manager) beginJob(ctx context.Context, id string) (context.Context, boo
 // and cancelled by the teardown or sees the new generation and never starts.
 func (m *Manager) beginRestoreJob(ctx context.Context, j restoreJob) (context.Context, bool) {
 	m.lockQueue()
+	for m.teardowns[j.id].done != nil {
+		done := m.teardowns[j.id].done
+		m.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, false
+		case <-done:
+		}
+		m.lockQueue()
+	}
 	defer m.mu.Unlock()
 	d := m.findLocked(j.id)
 	if j.gen != m.gen || m.repointing || d == nil || d.Destination != j.dest {
@@ -1481,11 +1491,12 @@ func (m *Manager) StopAndWait(id string) error {
 		m.mu.Unlock()
 		return errUnavailable
 	}
-	if m.findLocked(id) == nil {
-		done := m.teardowns[id]
+	d := m.findLocked(id)
+	previous := m.teardowns[id].done
+	if d == nil {
 		m.mu.Unlock()
-		if done != nil {
-			<-done
+		if previous != nil {
+			<-previous
 		}
 		return nil
 	}
@@ -1499,11 +1510,14 @@ func (m *Manager) StopAndWait(id string) error {
 	}
 	eng := m.engines[id]
 	delete(m.engines, id)
-	done := m.trackTeardownLocked(id)
+	done := m.trackTeardownLocked(d)
 	m.wg.Add(1)
 	m.mu.Unlock()
 	defer m.wg.Done()
 	defer m.finishTeardown(id, done)
+	if previous != nil {
+		<-previous
+	}
 	if job != nil {
 		<-job.done
 	}
@@ -1537,6 +1551,12 @@ func (m *Manager) StopSeeding(id string) error {
 			m.mu.Unlock()
 			return nil
 		}
+		if done := m.teardowns[id].done; done != nil {
+			m.mu.Unlock()
+			<-done
+			m.lockQueue()
+			continue
+		}
 		// A restore job in flight attaches its engine when it lands, whatever
 		// it was cancelled for, so the stop is decided only after it is gone.
 		job := m.jobs[id]
@@ -1559,21 +1579,20 @@ func (m *Manager) StopSeeding(id string) error {
 		m.mu.Unlock()
 		return fmt.Errorf("остановить раздачу: %w", err)
 	}
-	snap := snapshot(d)
+	// Publish before unlocking: a removal during the drop must stay final.
+	emit(EventUpdated, snapshot(d))
 	if eng == nil {
 		m.mu.Unlock()
-		emit(EventUpdated, snap)
 		return nil
 	}
 	eng.disallowUpload()
 	delete(m.engines, id)
 	delete(m.rates, id)
-	done := m.trackTeardownLocked(id)
+	done := m.trackTeardownLocked(d)
 	m.wg.Add(1)
 	m.mu.Unlock()
 	defer m.wg.Done()
 	defer m.finishTeardown(id, done)
 	eng.drop()
-	emit(EventUpdated, snap)
 	return nil
 }

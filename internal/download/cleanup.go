@@ -203,7 +203,22 @@ func (m *Manager) coveredLocked(path string) bool {
 // count a record whose folder is unknown: that one would bar its whole
 // destination, the downloads folder itself, and its data is never deleted.
 func (m *Manager) folderTakenLocked(path, except string) bool {
+	if m.folderRetiringLocked(path, except) {
+		return true
+	}
 	return m.folderOwnedLocked(path, func(d *Download) bool { return d.ID == except })
+}
+
+func (m *Manager) folderRetiringLocked(path, except string) bool {
+	for id, drop := range m.teardowns {
+		if id == except || drop.area == "" {
+			continue
+		}
+		if overlaps(drop.area, path) || overlaps(drop.area+PartFileSuffix, path) || overlaps(drop.area, path+PartFileSuffix) {
+			return true
+		}
+	}
+	return false
 }
 
 // folderOwnedLocked is folderTakenLocked over every record but those skip
@@ -243,18 +258,22 @@ func (m *Manager) folderTaken(path string) bool {
 	return m.folderTakenLocked(path, "")
 }
 
-// folderTakenForTaskLocked is folderTakenLocked for a task of origin: an
-// update may write over the folder of its own game's earlier download
-// (replacedByUpdateLocked), which a repack's next version keeps the torrent
-// name of.
-func (m *Manager) folderTakenForTaskLocked(path string, origin Origin) bool {
-	return m.folderOwnedLocked(path, func(d *Download) bool { return m.replacedByUpdateLocked(d, origin) })
+// Repairs and updates may reuse game files, but never while they are
+// being removed. Check the same area before attaching and before publishing.
+func (m *Manager) folderTakenForTaskLocked(path string, req AddRequest) bool {
+	if m.folderRetiringLocked(path, "") {
+		return true
+	}
+	if req.Flat || req.InPlace {
+		return false
+	}
+	return m.folderOwnedLocked(path, func(d *Download) bool { return m.replacedByUpdateLocked(d, req.Origin) })
 }
 
-func (m *Manager) folderTakenForTask(path string, origin Origin) bool {
+func (m *Manager) folderTakenForTask(path string, req AddRequest) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.folderTakenForTaskLocked(path, origin)
+	return m.folderTakenForTaskLocked(path, req)
 }
 
 // replacedByUpdateLocked tells a download an update of origin may write over:

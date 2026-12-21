@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/anacrolix/torrent/bencode"
@@ -171,4 +172,27 @@ func attachFake(m *Manager, id string) *fakeTorrent {
 	m.engines[id] = eng
 	m.mu.Unlock()
 	return eng
+}
+
+// holdDownloadDrop models a storage engine waiting for its last writer.
+func holdDownloadDrop(t *testing.T, m *Manager, id string) func() {
+	t.Helper()
+	gate := make(chan struct{})
+	m.mu.Lock()
+	m.engines[id] = &gatedEngine{fakeTorrent: &fakeTorrent{size: 100}, gate: gate}
+	m.mu.Unlock()
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(func() { release(); m.wg.Wait() })
+	return release
+}
+
+func (m *Manager) fetchingSource(source string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for f := range m.fetching {
+		if f.source == source {
+			return true
+		}
+	}
+	return false
 }

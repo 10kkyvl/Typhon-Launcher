@@ -212,7 +212,7 @@ func TestCancelDeletesNothingWhileTheDownloadsJobStillRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.mu.Lock()
-	torndown := m.teardowns["a"]
+	torndown := m.teardowns["a"].done
 	m.mu.Unlock()
 	if torndown == nil {
 		t.Fatal("the teardown is not tracked")

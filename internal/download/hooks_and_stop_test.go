@@ -120,7 +120,7 @@ func TestStopAndWait(t *testing.T) {
 	t.Run("an unknown download waits for the teardown that is still running", func(t *testing.T) {
 		m := newTestManager(t, 1)
 		m.mu.Lock()
-		done := m.trackTeardownLocked("a")
+		done := m.trackTeardownLocked(&Download{ID: "a"})
 		m.mu.Unlock()
 		returned := make(chan error, 1)
 		go func() { returned <- m.StopAndWait("a") }()

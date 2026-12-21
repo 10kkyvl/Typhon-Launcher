@@ -102,6 +102,15 @@ func (m *Manager) FetchMetadata(source string) (TorrentInfo, error) {
 	// either the duplicate-download, the already-pending, or the reserved
 	// outcome, never a false "free" in between.
 	m.lockQueue()
+	for done := m.hashTeardownLocked(infoHash); done != nil; done = m.hashTeardownLocked(infoHash) {
+		m.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return TorrentInfo{}, m.fetchCancelled(cl)
+		case <-done:
+		}
+		m.lockQueue()
+	}
 	if m.client != cl || ctx.Err() != nil {
 		m.mu.Unlock()
 		return TorrentInfo{}, m.fetchCancelled(cl)

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"typhon/internal/usagestats"
@@ -122,7 +123,6 @@ func (m *Manager) DeleteData(id string) error {
 		return err
 	}
 	root, _ := removalRoot(d)
-	infoHash := d.InfoHash
 	destination, name := d.Destination, d.Name
 	flat := d.Flat
 	files := append([]FileState(nil), d.Files...)
@@ -172,7 +172,7 @@ func (m *Manager) DeleteData(id string) error {
 	// drop and a file removal, and the result is the caller's.
 	waitable := job == nil
 	result := make(chan error, 1)
-	started := m.startTeardownLocked(id, job, eng, infoHash, func() {
+	started := m.startTeardownLocked(d, job, eng, func() {
 		remove := func() error {
 			if flat {
 				return removeFlatFiles(destination, files)
@@ -253,7 +253,6 @@ func (m *Manager) discard(id string, deleteData bool) error {
 		m.mu.Unlock()
 		return errNotFound
 	}
-	infoHash := d.InfoHash
 	destination, name := d.Destination, d.Name
 	purge := deleteData && d.Status != StatusCompleted && !d.InPlace
 	root, haveRoot := removalRoot(d)
@@ -299,7 +298,7 @@ func (m *Manager) discard(id string, deleteData bool) error {
 	}
 	emit(EventRemoved, RemovedEvent{ID: id})
 	m.schedule()
-	started := m.startTeardownLocked(id, job, eng, infoHash, func() {
+	started := m.startTeardownLocked(d, job, eng, func() {
 		switch {
 		case !purge:
 		case shared:
@@ -328,13 +327,19 @@ func (m *Manager) discard(id string, deleteData bool) error {
 // Skipping it here is safe because dropLocked already removed the record
 // from m.items before this is reached; nothing keeps referring to the
 // engine or the files that would otherwise be cleaned up.
-func (m *Manager) startTeardownLocked(id string, job *jobState, eng engineTorrent, infoHash string, cleanup func()) bool {
+func (m *Manager) startTeardownLocked(d *Download, job *jobState, eng engineTorrent, cleanup func()) bool {
 	if m.closing {
 		return false
 	}
-	done := m.trackTeardownLocked(id)
+	id, infoHash := d.ID, d.InfoHash
+	// A seed may already be detaching. Its storage still owns the files.
+	previous := m.teardowns[id].done
+	done := m.trackTeardownLocked(d)
 	return m.spawnTrackedLocked(func() {
 		defer m.finishTeardown(id, done)
+		if previous != nil {
+			<-previous
+		}
 		if job != nil {
 			<-job.done
 		}
@@ -360,7 +365,19 @@ func (m *Manager) detachEngineLocked(id string, eng engineTorrent) {
 	eng.disallowUpload()
 	delete(m.engines, id)
 	delete(m.rates, id)
-	m.spawnTrackedLocked(eng.drop)
+	if m.closing {
+		return
+	}
+	d := m.findLocked(id)
+	if d == nil {
+		m.spawnTrackedLocked(eng.drop)
+		return
+	}
+	done := m.trackTeardownLocked(d)
+	m.spawnTrackedLocked(func() {
+		defer m.finishTeardown(id, done)
+		eng.drop()
+	})
 }
 
 // Drop the rate sampler and verification claim only after the record
@@ -437,17 +454,38 @@ func deleteContent(destination, name string) error {
 	return errors.Join(errs...)
 }
 
-func (m *Manager) trackTeardownLocked(id string) chan struct{} {
+// A removed record leaves the list immediately, but its hash and files
+// belong to the old engine until the last write and cleanup have finished.
+type teardown struct {
+	done chan struct{}
+	hash string
+	area string
+}
+
+func (m *Manager) trackTeardownLocked(d *Download) chan struct{} {
 	if m.teardowns == nil {
-		m.teardowns = map[string]chan struct{}{}
+		m.teardowns = make(map[string]teardown)
 	}
 	done := make(chan struct{})
-	m.teardowns[id] = done
+	area, _ := areaOf(d)
+	m.teardowns[d.ID] = teardown{done: done, hash: d.InfoHash, area: area}
 	return done
 }
+
 func (m *Manager) finishTeardown(id string, done chan struct{}) {
 	m.lockQueue()
-	delete(m.teardowns, id)
+	if m.teardowns[id].done == done {
+		delete(m.teardowns, id)
+	}
 	close(done)
 	m.mu.Unlock()
+}
+
+func (m *Manager) hashTeardownLocked(hash string) <-chan struct{} {
+	for _, pending := range m.teardowns {
+		if strings.EqualFold(pending.hash, hash) {
+			return pending.done
+		}
+	}
+	return nil
 }
