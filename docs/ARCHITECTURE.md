@@ -6,7 +6,7 @@ Technical map for coding agents. Facts reflect the working tree on 2026-09-11 (b
 
 One Go process (module `typhon`, Go 1.25, Wails v3.0.0-beta.17) hosts ~30 services and a WebView (Svelte 5, `frontend/`). Services are plain structs registered with `application.NewService`; Wails generates TS bindings for their exported methods (`frontend/bindings/`, gitignored, `wails3 task common:generate:bindings`). Go → UI communication is by events (`app.Event.Emit`, per-package `emit()` helper that no-ops when `application.Get()` is nil, i.e. in tests). UI → Go is by bound method calls.
 
-The same binary also runs as helper processes, dispatched at the top of `main.go::main`:
+The same binary also runs as helper processes, dispatched through `bootstrap_modes.go::runHelperMode` before ordinary service startup:
 
 | Argument | Runs | Purpose |
 |---|---|---|
@@ -27,14 +27,14 @@ Build variants (see `INVARIANTS.md` I-16):
 ```
 frontend/src (Svelte 5) ── stores subscribe to events, services call bindings
         │ @wailsio/runtime (Events.On / bound methods)   media via GET /media/<rel> (metadata.Middleware)
-main.go ── constructs services, wires callbacks (SetOn*, Set*Recorder, Subscribe, AddApplier)
+main.go → wire_*.go ── constructs services, wires callbacks (SetOn*, Set*Recorder, Subscribe, AddApplier)
 internal/* services ── one package per subsystem, mutex-guarded state, per-package emit()
 internal/storage (WriteAtomic/Load/Save envelope), internal/settings (ConfigDir, paths), internal/platform (OS shims)
 OS: filesystem, processes (procs/wine/devmock), Credential Manager/Keychain, LaunchAgent/registry, Discord IPC
 Network: api.typhon-launcher.com (/v1), feed URLs, BitTorrent (anacrolix/torrent), LAN multicast 239.255.71.84:42816
 ```
 
-Dependency direction (enforced by import graph, no cycles): `storage`/`uierr`/`version`/`titles`/`redact` ← `settings`/`platform` ← domain services ← `main.go`. Cross-service coupling is done by callbacks set in `main.go`, not by imports, except: `install` imports `download`, `library`, `wine`; `updates` imports `library`, `sources`, `download`, `install`; `relocate` imports all four; `discovery` imports `library`, `catalog`, `install` (executable detection; metadata is passed in as an interface); `sources` imports `catalog`; `library` imports `procs`, `shortcut`, `wine`, `usagestats`, `history` and does not import `cloudsaves` or `savebackup`; `cloudsaves` imports `library`, `savebackup`, `account`; `savebackup` imports `library`, `install`; only the external test package of `internal/library` (`cloud_launch_test.go`) imports `cloudsaves` and `savebackup`; `wine` imports nothing from the domain.
+Dependency direction (enforced by import graph, no cycles): `storage`/`uierr`/`version`/`titles`/`redact` ← `settings`/`platform` ← domain services ← package `main`. Cross-service coupling is done by callbacks set in `wire_*.go`, not by imports, except: `install` imports `download`, `library`, `wine`; `updates` imports `library`, `sources`, `download`, `install`; `relocate` imports all four; `discovery` imports `library`, `catalog`, `install` (executable detection; metadata is passed in as an interface); `sources` imports `catalog`; `library` imports `procs`, `shortcut`, `wine`, `usagestats`, `history` and does not import `cloudsaves` or `savebackup`; `cloudsaves` imports `library`, `savebackup`, `account`; `savebackup` imports `library`, `install`; only the external test package of `internal/library` (`cloud_launch_test.go`) imports `cloudsaves` and `savebackup`; `wine` imports nothing from the domain.
 
 ## 3. Packages
 
@@ -76,9 +76,16 @@ Dependency direction (enforced by import graph, no cycles): `storage`/`uierr`/`v
 | `installguard`, `exepicker` | Windows helpers used by install (installer window guard) and app (native picker) | — | — | — |
 | `uierr`, `version`, `idle` | error codes for UI (`typhon:<code>` parsed by `frontend/src/lib/i18n/errors.ts`); version parsing/compare (`Parse`, `Key`, `Newer`); idle time | — | `Error`; `Version`, `Kind` | — |
 
-## 4. Wiring in `main.go`
+## 4. Launcher wiring
 
-Order of construction matters only where a constructor takes another service; callbacks are set after all constructors. Fatal at startup (`main.go::fatal` → exit 1): any `NewService` error, `titles.Ready`, `settings.ConfigDir`, and any `ServiceStartup` error (Wails returns it from `Run`). Logged and continued: `app.InitLogging` failure, `clientid.Load` failure (then heartbeat/usagestats/diagnostics are not started), compat sharer failure, autostart/tray apply failure, `--play` parse failure.
+`main.go` creates one `launcherDeps` for the process after the second-instance check. Helper modes return before the service graph is built. The ordinary startup and the successor of a seamless update take the same four steps in order. Set callbacks as soon as both ends exist, before the service that consumes them starts.
+
+1. `wire_core.go` builds settings, account, library, downloads, install and the catalog stack. This includes the delete guard, release identity, metadata and Steam artwork.
+2. `wire_account.go` connects sync, recovery at launch, updates, moves, LAN, play watchers, profile and social services.
+3. `wire_telemetry.go` loads the installation identity and connects the optional heartbeat, usage and diagnostics. Support still starts if that identity is unavailable.
+4. `wire_shell.go` sets up overlay, screenshots and game mode, binds the Wails services in startup order, then creates the window, tray, launch handlers and shutdown hooks. Its deferred cleanup runs after `Run` returns.
+
+A failed required constructor, `titles.Ready` or `settings.ConfigDir` leads to `main.go::fatal` (exit 1). Wails returns a `ServiceStartup` error from `Run` to the same handler. The launcher logs failures in `app.InitLogging`, `clientid.Load`, compatibility sharing, applying autostart or tray preferences and parsing `--play`, then continues.
 
 | Producer → Consumer | Mechanism |
 |---|---|
