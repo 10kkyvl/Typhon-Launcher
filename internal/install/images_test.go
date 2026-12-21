@@ -356,6 +356,9 @@ func newImageRig(t *testing.T) imageRig {
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	// Finish the empty startup scan before a test supplies a completed
+	// console download that recovery would install on its own.
+	s.wg.Wait()
 	t.Cleanup(func() {
 		if err := s.ServiceShutdown(); err != nil {
 			t.Errorf("shutdown: %v", err)

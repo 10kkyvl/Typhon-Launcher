@@ -350,7 +350,8 @@ func TestStartTakesTheConsoleFromTheDownload(t *testing.T) {
 			t.Fatal(err)
 		}
 		done := r.s.waitStatus(t, item.ID, StatusCompleted)
-		if done.Type != TypeImage || done.Platform != emulators.PS2 || done.Name != "Console Game" || done.Cover != imageCover {
+		if done.Type != TypeImage || done.Mode != ModeCopy || done.Platform != emulators.PS2 ||
+			done.Name != "Console Game" || done.Cover != imageCover {
 			t.Fatalf("job = %+v", done)
 		}
 	})
