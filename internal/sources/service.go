@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -1323,19 +1324,16 @@ func displayName(kind Type, location string) string {
 
 func fileName(path string) string {
 	name := filepath.Base(path)
-	if name == "." || name == string(filepath.Separator) || name == "" {
-		return "Источник"
+	if name == string(filepath.Separator) || name == "." {
+		return filepath.Clean(path)
 	}
 	return name
 }
 
 func hostName(rawURL string) string {
-	trimmed := strings.TrimPrefix(strings.TrimPrefix(rawURL, "https://"), "http://")
-	if idx := strings.IndexAny(trimmed, "/?#"); idx > 0 {
-		trimmed = trimmed[:idx]
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
 	}
-	if trimmed == "" {
-		return "Источник"
-	}
-	return trimmed
+	return u.Host
 }

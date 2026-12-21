@@ -296,3 +296,16 @@ func TestRefreshFileSourceMissingFeedLogsAtWarn(t *testing.T) {
 		t.Fatalf("no Warn-level \"source refresh failed\" record among %+v", records)
 	}
 }
+
+func TestSourceFallbackNamesUseTheLocationWithoutCredentials(t *testing.T) {
+	root := filepath.VolumeName(t.TempDir()) + string(filepath.Separator)
+	if got := displayName(TypeFile, root); got != root {
+		t.Fatalf("drive name = %q, want %q", got, root)
+	}
+	if got := displayName(TypeURL, "https://myname:private@example.org:8443/file?private"); got != "example.org:8443" {
+		t.Fatalf("URL name = %q, want host and port only", got)
+	}
+	if got := displayName(TypeURL, ""); got != "" {
+		t.Fatalf("invalid URL produced a label %q", got)
+	}
+}
