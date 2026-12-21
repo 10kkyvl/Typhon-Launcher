@@ -138,6 +138,16 @@ func (f *fakeStartWindow) SetSize(w, h int) application.Window {
 	return nil
 }
 
+func (f *fakeStartWindow) Hide() application.Window {
+	f.calls = append(f.calls, "hide")
+	return nil
+}
+
+func (f *fakeStartWindow) Show() application.Window {
+	f.calls = append(f.calls, "show")
+	return nil
+}
+
 func (f *fakeStartWindow) Center() { f.calls = append(f.calls, "center") }
 
 // createdWindow is the main window as main.go creates it.
@@ -241,7 +251,7 @@ func TestStartFitSizesTheOptionsBeforeTheNativeWindow(t *testing.T) {
 	win := createdWindow()
 	fitter := newStartFitter(win, 1)
 
-	fit, done := fitter.beforeNative([]screenInfo{primary})
+	fit, done := fitter.beforeNative([]screenInfo{primary}, true)
 	if !done || !fit.Resized || fit.To != (Size{1248, 640}) {
 		t.Fatalf("beforeNative = %+v, %v; want the options sized for the primary screen", fit, done)
 	}
@@ -273,19 +283,19 @@ func TestStartFitBeforeTheNativeWindowLeavesItAloneWhenItCannotHelp(t *testing.T
 	desktop := screenInfo{ID: "desktop", Work: rect{0, 0, 1920, 1032}, IsPrimary: true}
 
 	unknown := createdWindow()
-	if _, done := newStartFitter(unknown, 1).beforeNative(nil); done || len(unknown.calls) != 0 {
+	if _, done := newStartFitter(unknown, 1).beforeNative(nil, true); done || len(unknown.calls) != 0 {
 		t.Fatalf("beforeNative with the screens unknown = %v with calls %v; want nothing written", done, unknown.calls)
 	}
 
 	created := createdWindow()
 	created.native = true
-	if _, done := newStartFitter(created, 1).beforeNative([]screenInfo{laptop}); done || len(created.calls) != 0 {
+	if _, done := newStartFitter(created, 1).beforeNative([]screenInfo{laptop}, true); done || len(created.calls) != 0 {
 		t.Fatalf("beforeNative after the native window = %v with calls %v; want it left to try", done, created.calls)
 	}
 
 	fits := createdWindow()
 	fitter := newStartFitter(fits, 1)
-	fit, done := fitter.beforeNative([]screenInfo{desktop})
+	fit, done := fitter.beforeNative([]screenInfo{desktop}, true)
 	if !done || fit.Resized || len(fits.calls) != 0 {
 		t.Fatalf("beforeNative on a screen the start size fits = %+v, %v with calls %v; want nothing written", fit, done, fits.calls)
 	}
@@ -335,4 +345,72 @@ func TestStartFitASecondCallerWaitsForTheRunningFit(t *testing.T) {
 			t.Fatalf("calls = %v, want %v", win.calls, want)
 		}
 	})
+}
+
+func TestStartFitShowsOnlyAfterSizingForTheSmallerScreen(t *testing.T) {
+	big := screenInfo{ID: "big", Work: rect{0, 0, 2560, 1392}, IsPrimary: true}
+	small := screenInfo{ID: "small", Work: rect{-1366, 0, 1366, 720}}
+	screens := []screenInfo{small, big}
+	win := createdWindow()
+	f := newStartFitter(win, 1)
+	if _, ok := f.beforeNative(screens, true); !ok || !reflect.DeepEqual(win.calls, []string{"hide"}) {
+		t.Fatalf("Windows could show the oversized window before measuring its screen: %v", win.calls)
+	}
+	win.native, win.x, win.y = true, -1403, -90
+	fit, ok := f.try(screens)
+	if !ok || fit.Screen != "small" || !fit.Resized {
+		t.Fatalf("fit on the screen to the left = %+v, %v", fit, ok)
+	}
+	if want := []string{"hide", "min 960x600", "size 1334x688", "center"}; !reflect.DeepEqual(win.calls, want) {
+		t.Fatalf("before navigation: %v, want %v", win.calls, want)
+	}
+	f.ShowAfterFit()
+	f.ShowAfterFit()
+	if want := []string{"hide", "min 960x600", "size 1334x688", "center", "show"}; !reflect.DeepEqual(win.calls, want) {
+		t.Fatalf("after two navigations: %v, want %v", win.calls, want)
+	}
+}
+
+func TestStartFitKeepsTheRequestedVisibility(t *testing.T) {
+	big := screenInfo{ID: "1", Work: rect{0, 0, 1920, 1032}, IsPrimary: true}
+	small := screenInfo{ID: "2", Work: rect{1920, 0, 1280, 672}}
+	for _, tt := range []struct {
+		name            string
+		other           screenInfo
+		visible, cancel bool
+		want            []string
+	}{
+		{"hidden shortcut", small, false, false, nil},
+		{"another large screen", screenInfo{ID: "2", Work: rect{1920, 0, 1536, 960}}, true, false, nil},
+		{"unknown work area", screenInfo{ID: "2"}, true, false, nil},
+		{"only the height is smaller", screenInfo{ID: "2", Work: rect{1920, 0, 1920, 804}}, true, false, []string{"hide", "show"}},
+		{"closed to tray before navigation", small, true, true, []string{"hide"}},
+		{"screens lost after creation", small, true, false, []string{"hide", "show"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			win := createdWindow()
+			f := newStartFitter(win, 1)
+			f.beforeNative([]screenInfo{big, tt.other}, tt.visible)
+			win.native = true
+			if tt.cancel {
+				f.CancelShow()
+			}
+			f.try(nil)
+			f.ShowAfterFit()
+			if !reflect.DeepEqual(win.calls, tt.want) {
+				t.Fatalf("calls = %v, want %v", win.calls, tt.want)
+			}
+		})
+	}
+}
+
+func TestStartFitComparesWithTheAlreadyReducedSize(t *testing.T) {
+	primary := screenInfo{ID: "1", Work: rect{0, 0, 1280, 672}, IsPrimary: true}
+	other := screenInfo{ID: "2", Work: rect{1280, 0, 1366, 720}}
+	win := createdWindow()
+	f := newStartFitter(win, 1)
+	f.beforeNative([]screenInfo{primary, other}, true)
+	if want := []string{"min 0x0", "size 1248x640"}; !reflect.DeepEqual(win.calls, want) {
+		t.Fatalf("calls = %v, want %v", win.calls, want)
+	}
 }

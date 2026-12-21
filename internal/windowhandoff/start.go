@@ -2,6 +2,7 @@ package windowhandoff
 
 import (
 	"math"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -69,6 +70,8 @@ type startWindow interface {
 	SetMinSize(minWidth, minHeight int) application.Window
 	SetSize(width, height int) application.Window
 	Center()
+	Hide() application.Window
+	Show() application.Window
 }
 
 // StartFit is what one step of the start fit found and did.
@@ -95,11 +98,12 @@ type StartFitter struct {
 	// running fit instead of returning while the window is between sizes. A
 	// channel rather than a sync.Mutex: a waiting caller is then visibly blocked
 	// to testing/synctest.
-	lock    chan struct{}
-	done    bool
-	minHeld bool
-	scale   float64
-	w       startWindow
+	lock        chan struct{}
+	done        bool
+	minHeld     bool
+	showPending atomic.Bool
+	scale       float64
+	w           startWindow
 }
 
 // NewStartFitter fits w at the interface scale scale (settings.Settings.UIScale).
@@ -113,13 +117,13 @@ func newStartFitter(w startWindow, scale float64) *StartFitter {
 
 // BeforeNative sizes the window's options for the primary screen if the
 // screens are known and the native window does not exist yet. done tells
-// whether it measured the screen; the window is then created at the start
-// size centred on its screen (Wails' default position), and it is not shown.
-func (f *StartFitter) BeforeNative() (fit StartFit, done bool) {
-	return f.beforeNative(screensFromApp(application.Get()))
+// whether it measured the screen. A normal Windows start can defer the
+// automatic show to ShowAfterFit when the system may pick a smaller screen.
+func (f *StartFitter) BeforeNative(canDeferShow bool) (fit StartFit, done bool) {
+	return f.beforeNative(screensFromApp(application.Get()), canDeferShow)
 }
 
-func (f *StartFitter) beforeNative(screens []screenInfo) (StartFit, bool) {
+func (f *StartFitter) beforeNative(screens []screenInfo, canDeferShow bool) (StartFit, bool) {
 	f.lock <- struct{}{}
 	defer func() { <-f.lock }()
 	if f.done || f.minHeld || len(screens) == 0 || f.w.NativeWindow() != nil {
@@ -132,18 +136,39 @@ func (f *StartFitter) beforeNative(screens []screenInfo) (StartFit, bool) {
 	size, least := StartSize(work, f.scale)
 	from := Size{StartWidth, StartHeight}
 	fit := StartFit{Screen: screen.ID, Work: work, From: from, To: from, Least: least}
-	if from.Width <= size.Width && from.Height <= size.Height {
-		return fit, true
+	if from.Width > size.Width || from.Height > size.Height {
+		// Before the native window Wails' SetMinSize raises the options' size to
+		// the minimum, and SetSize re-applies the minimum it holds. Try gives
+		// the window its minimum back once the native window exists.
+		f.w.SetMinSize(0, 0)
+		f.w.SetSize(size.Width, size.Height)
+		f.minHeld = true
+		fit.To, fit.Resized = size, true
 	}
-	// Before the native window Wails' SetMinSize raises the options' size to
-	// the minimum, and SetSize re-applies the minimum it holds; so the window is
-	// created without one, and Try gives it back once the native window exists.
-	f.w.SetMinSize(0, 0)
-	f.w.SetSize(size.Width, size.Height)
-	f.minHeld = true
-	fit.To, fit.Resized = size, true
+	if canDeferShow {
+		for _, other := range screens {
+			limit, _ := StartSize(Size{other.Work.W, other.Work.H}, f.scale)
+			if fit.To.Width > limit.Width || fit.To.Height > limit.Height {
+				// With no native window yet Hide only sets the Hidden option.
+				f.w.Hide()
+				f.showPending.Store(true)
+				break
+			}
+		}
+	}
 	return fit, true
 }
+
+// ShowAfterFit runs on the UI thread after navigation and Try. Even if
+// the screen list disappeared, the window must still be reachable.
+func (f *StartFitter) ShowAfterFit() {
+	if f.showPending.Swap(false) {
+		f.w.Show()
+	}
+}
+
+// CancelShow lets an explicit open or close take precedence over startup.
+func (f *StartFitter) CancelShow() { f.showPending.Store(false) }
 
 // Try fits the window if its native window exists, the screens are known and
 // no earlier call has fitted it. done tells whether this call did the work.

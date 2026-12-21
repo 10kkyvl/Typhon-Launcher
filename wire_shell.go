@@ -199,6 +199,12 @@ func (d *launcherDeps) wireShell(ctx context.Context) {
 		r, g, b := d.handoffSpec.BackgroundRGB()
 		windowBackground = application.NewRGB(r, g, b)
 	}
+	// Started from a game shortcut the launcher stays out of the way, but
+	// only when the tray icon is there to bring it back: hiding a window
+	// nobody can reopen leaves a process the user cannot reach.
+	// A successor stays hidden until its first frame is painted, then takes
+	// the old window's place (HandoffRendered).
+	startHidden := d.handoffMode || (d.playRequested && current.MinimizeToTray)
 	window := wails.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            windowTitle(),
 		Width:            windowhandoff.StartWidth,
@@ -207,12 +213,7 @@ func (d *launcherDeps) wireShell(ctx context.Context) {
 		MinHeight:        windowhandoff.FloorHeight,
 		Frameless:        !app.NativeWindowControls(),
 		BackgroundColour: windowBackground,
-		// Started from a game shortcut the launcher stays out of the way, but
-		// only when the tray icon is there to bring it back: hiding a window
-		// nobody can reopen leaves a process the user cannot reach.
-		// A successor stays hidden until its first frame is painted, then takes
-		// the old window's place (HandoffRendered).
-		Hidden: d.handoffMode || (d.playRequested && current.MinimizeToTray),
+		Hidden:           startHidden,
 		Mac: application.MacWindow{
 			Backdrop: application.MacBackdropTranslucent,
 			TitleBar: application.MacTitleBarHidden,
@@ -269,16 +270,18 @@ func (d *launcherDeps) wireShell(ctx context.Context) {
 		// On Windows the screens are known while the services start, before the
 		// window is made: the last service sizes its options there. Elsewhere,
 		// and as the check after it, the window is fitted from the first event
-		// that finds it and the screens. Wails shows the window once its first
-		// page has loaded: the macOS navigation hook runs before that show, the
-		// Windows one beside it, and the runtime-ready event is the last chance.
+		// that finds it and the screens. Wails queues the Windows navigation
+		// event without waiting for its hooks before showing the window.
+		// When the chosen screen might require another resize, keep the window
+		// hidden through that fit. The macOS hook already precedes the show.
+		deferWindowsShow := runtime.GOOS == "windows" && application.System.IsDesktop() && !startHidden
 		startFitter := windowhandoff.NewStartFitter(window, current.UIScale)
 		logStartFit := func(trigger string, fit windowhandoff.StartFit) {
 			slog.Info("start window measured against its screen", "trigger", trigger, "screen", fit.Screen,
 				"work", fit.Work, "from", fit.From, "to", fit.To, "least", fit.Least, "resized", fit.Resized)
 		}
 		wails.RegisterService(application.NewService(&beforeWindow{run: func() {
-			if fit, done := startFitter.BeforeNative(); done {
+			if fit, done := startFitter.BeforeNative(deferWindowsShow); done {
 				logStartFit("before the window", fit)
 			}
 		}}))
@@ -293,7 +296,17 @@ func (d *launcherDeps) wireShell(ctx context.Context) {
 		for _, navigated := range []events.WindowEventType{events.Mac.WebViewDidFinishNavigation, events.Windows.WebViewNavigationCompleted} {
 			window.RegisterHook(navigated, func(*application.WindowEvent) {
 				fitStartWindow("navigation finished")
+				if deferWindowsShow {
+					application.InvokeSync(startFitter.ShowAfterFit)
+				}
 			})
+		}
+		if deferWindowsShow {
+			for _, event := range []events.WindowEventType{events.Windows.WindowShow, events.Common.WindowClosing} {
+				window.RegisterHook(event, func(*application.WindowEvent) {
+					startFitter.CancelShow()
+				})
+			}
 		}
 		window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 			fitStartWindow("runtime ready")
