@@ -306,7 +306,7 @@ describe('AddSourceModal: adding', () => {
 
 // Go's AddSource saves the source, then answers its first refresh's error.
 describe('AddSourceModal: a source saved whose first refresh failed', () => {
-  const saved = { id: 'n', name: 'feed.test', type: 'url', url: FEED, status: 'error' } as Source;
+  const saved = { id: 'n', name: 'feed.test', type: 'url', url: FEED, status: 'error', health: 'error' } as Source;
   const told = () => [msg('modals.addSourceAddedRefreshFailed', { name: 'feed.test', reason: msg('errSources.srcFeedHttpStatus', { status: '503' }) }), 'warning'];
 
   it('says it was added with why the refresh failed, in one warning toast, and closes with the focus back on the opener', async () => {
