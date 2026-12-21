@@ -389,27 +389,26 @@ func (c *variantCache) warnOnce(full, stamp string, err error) {
 }
 
 // removeVariants removes every variant of the stored picture at rel.
-func (s *assetStore) removeVariants(rel string) {
-	rel = path.Clean(rel)
-	folder := filepath.Join(s.root, variantsDirName, filepath.FromSlash(path.Dir(rel)))
-	entries, err := os.ReadDir(folder)
-	if errors.Is(err, fs.ErrNotExist) {
+func removeVariants(root *os.Root, rel string) {
+	folder := path.Join(variantsDirName, path.Dir(rel))
+	if err := checkMediaFolder(root, folder); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("inspect media variants", "dir", folder, "error", err)
+		}
 		return
 	}
+	entries, err := fs.ReadDir(root.FS(), folder)
 	if err != nil {
 		slog.Warn("list media variants", "dir", folder, "error", err)
 		return
 	}
 	for _, e := range entries {
-		if e.IsDir() {
+		p := path.Join(folder, e.Name())
+		origin, _, _, ok := variantOrigin(p)
+		if !ok || origin != rel || !e.Type().IsRegular() {
 			continue
 		}
-		origin, _, _, ok := variantOrigin(path.Join(variantsDirName, path.Dir(rel), e.Name()))
-		if !ok || origin != rel {
-			continue
-		}
-		p := filepath.Join(folder, e.Name())
-		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := root.Remove(filepath.FromSlash(p)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("remove media variant", "path", p, "error", err)
 		}
 	}

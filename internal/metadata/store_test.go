@@ -231,3 +231,58 @@ func TestNewAssetIDIsFilesystemSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestMediaCleanupOnlyRemovesFilesOwnedByTheCard(t *testing.T) {
+	store, err := newAssetStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := sampleAsset("gone", "cover", AssetCover)
+	owned := writeAssetFile(t, store.root, stale.Path)
+	wrong := sampleAsset("gone", "other", AssetCover)
+	wrong.Path = "games/live/other.png"
+	live := writeAssetFile(t, store.root, wrong.Path)
+	if _, err := store.replace("live", []MediaAsset{sampleAsset("live", "other", AssetCover)}); err != nil {
+		t.Fatal(err)
+	}
+	unrelated := writeAssetFile(t, store.root, "games/gone/notes.txt")
+	store.removeFiles([]MediaAsset{stale, wrong})
+	if _, err := os.Stat(owned); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("orphan still present: %v", err)
+	}
+	if _, err := os.Stat(live); err != nil {
+		t.Errorf("other card's file was removed: %v", err)
+	}
+	if err := store.sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(unrelated); err != nil {
+		t.Errorf("unrelated file was removed: %v", err)
+	}
+}
+
+func TestMediaRemovalRefusesLinkedGameDirectories(t *testing.T) {
+	store, err := newAssetStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := sampleAsset("game", "cover", AssetCover)
+	outside := t.TempDir()
+	real := writeAssetFile(t, outside, "cover.png")
+	variant := writeAssetFile(t, outside, "cover.png.stamp.w256.jpg")
+	for _, folder := range []string{gamesDirName, variantsDirName + "/" + gamesDirName} {
+		parent := filepath.Join(store.root, filepath.FromSlash(folder))
+		if err := os.MkdirAll(parent, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(parent, a.GameID)); err != nil {
+			t.Skipf("directory symlinks unavailable: %v", err)
+		}
+	}
+	store.removeFiles([]MediaAsset{a})
+	for _, file := range []string{real, variant} {
+		if _, err := os.Stat(file); err != nil {
+			t.Errorf("followed link to %s: %v", file, err)
+		}
+	}
+}

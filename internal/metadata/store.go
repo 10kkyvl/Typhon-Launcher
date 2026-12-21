@@ -129,56 +129,129 @@ func (s *assetStore) replace(gameID string, next []MediaAsset) ([]MediaAsset, er
 	return previous, nil
 }
 
-func (s *assetStore) removeFiles(assets []MediaAsset) {
-	for _, a := range assets {
-		full, err := assetPath(s.root, a.Path)
+// Cleanup trusts only files named by writeAsset. A stale index is never
+// authority to remove another game's file or follow a directory link.
+func storedImagePath(rel string) (game, id string, ok bool) {
+	folder, file := path.Split(rel)
+	ext := path.Ext(file)
+	if ext != ".jpg" && ext != ".png" {
+		return "", "", false
+	}
+	game, ok = strings.CutPrefix(strings.TrimSuffix(folder, "/"), gamesDirName+"/")
+	id = strings.TrimSuffix(file, ext)
+	return game, id, ok && assetNamePattern.MatchString(game) && assetNamePattern.MatchString(id)
+}
+
+func (s *assetStore) cleanupRoot() (*os.Root, error) {
+	info, err := os.Lstat(s.root)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errAssetPath
+	}
+	return os.OpenRoot(s.root)
+}
+
+func checkMediaFolder(root *os.Root, dir string) error {
+	for ; dir != "."; dir = path.Dir(dir) {
+		info, err := root.Lstat(filepath.FromSlash(dir))
 		if err != nil {
-			slog.Warn("resolve media asset path", "asset", a.ID, "path", a.Path, "error", err)
-			continue
+			return err
 		}
-		if err := os.Remove(full); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			slog.Warn("remove media asset", "asset", a.ID, "path", full, "error", err)
+		if !info.IsDir() {
+			return errAssetPath
 		}
-		s.removeVariants(a.Path)
+	}
+	return nil
+}
+
+func closeMediaRoot(root *os.Root) {
+	if err := root.Close(); err != nil {
+		slog.Warn("close media directory", "error", err)
 	}
 }
 
+func (s *assetStore) removeFiles(assets []MediaAsset) {
+	if len(assets) == 0 {
+		return
+	}
+	root, err := s.cleanupRoot()
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("open media directory for cleanup", "error", err)
+		}
+		return
+	}
+	defer closeMediaRoot(root)
+	for _, a := range assets {
+		game, id, ok := storedImagePath(a.Path)
+		if !ok || game != a.GameID || id != a.ID {
+			slog.Warn("unexpected media asset path", "asset", a.ID)
+			continue
+		}
+		if err := removeMediaFile(root, a.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("remove media asset", "asset", a.ID, "error", err)
+			continue
+		}
+		removeVariants(root, a.Path)
+	}
+}
+
+func removeMediaFile(root *os.Root, rel string) error {
+	if err := checkMediaFolder(root, path.Dir(rel)); err != nil {
+		return err
+	}
+	name := filepath.FromSlash(rel)
+	info, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errAssetPath
+	}
+	return root.Remove(name)
+}
+
 func (s *assetStore) sweep(ctx context.Context) error {
-	root := filepath.Join(s.root, gamesDirName)
-	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+	root, err := s.cleanupRoot()
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errAssetPath) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open media root: %w", err)
+	}
+	defer closeMediaRoot(root)
+	if err := checkMediaFolder(root, gamesDirName); errors.Is(err, fs.ErrNotExist) || errors.Is(err, errAssetPath) {
 		return nil
 	} else if err != nil {
-		return fmt.Errorf("stat media root: %w", err)
+		return err
 	}
-
 	known := s.knownPaths()
 	var orphans []string
-	walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	walkErr := fs.WalkDir(root.FS(), gamesDirName, func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		if d.IsDir() {
-			return nil
+		if d.Type().IsRegular() && !known[rel] {
+			if _, _, ok := storedImagePath(rel); ok {
+				orphans = append(orphans, rel)
+			}
 		}
-		rel, err := filepath.Rel(s.root, p)
-		if err != nil {
-			return err
-		}
-		if known[filepath.ToSlash(rel)] {
-			return nil
-		}
-		orphans = append(orphans, p)
 		return nil
 	})
 	if walkErr != nil {
 		return fmt.Errorf("scan media root: %w", walkErr)
 	}
-	for _, p := range orphans {
-		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("remove orphan media file %s: %w", p, err)
+	for _, rel := range orphans {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := removeMediaFile(root, rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove orphan media file %s: %w", rel, err)
 		}
 	}
 	return nil
