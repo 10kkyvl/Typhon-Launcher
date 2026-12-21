@@ -6,6 +6,7 @@
   import Spinner from '../../components/Spinner.svelte';
   import ProgressBar from '../../components/ProgressBar.svelte';
   import LibrarySetup from './LibrarySetup.svelte';
+  import { downloadActive } from '../../game/transfers';
   import { languageLabel } from '../../game/view';
   import { hasRequirements } from '../../game/extras';
   import { GAME_STATUSES, statusLabel } from '../../game/status';
@@ -126,7 +127,7 @@
             {:else if goAccepts(page.currentDownload.status, 'resume')}
               <button class="large-button secondary" data-bp-focus="game:download-toggle" {...bpAction(page.changingDownloadState, () => void page.setDownloadPaused(true))}>{page.currentDownload.status === 'failed' ? bp('bp.game.downloadRetry') : bp('bp.game.downloadResume')}</button>
             {/if}
-            {#if ['queued', 'metadata', 'downloading', 'paused', 'verifying'].includes(page.currentDownload.status)}
+            {#if downloadActive(page.currentDownload.status)}
               <button class="large-button secondary" data-bp-focus="game:download-cancel" onclick={() => void page.requestCancelDownload()}>{bp('bp.game.downloadCancel')}</button>
             {:else}
               <button class="large-button primary" data-bp-focus="game:open-downloads" onclick={ondownloads}>{bp('bp.game.downloads')}</button>

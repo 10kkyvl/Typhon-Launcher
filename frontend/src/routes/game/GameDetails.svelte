@@ -24,9 +24,9 @@
   import { firstWebUrl, releaseDownloadOrigin, sharedPlatform, splitReleases, type ReleaseOwner } from '../../lib/game/releases';
   import { catalogLoadKey, pageTitle, releaseLoadKey, sameGameIds } from '../../lib/game/pageLoad';
   import { busyState, cancelFreesDisk, clean, galleryShots, hubAction, isGameMissing, notOnPcBadge, onPC, pickHero } from '../../lib/game/view';
-  import { activeDownload, activeInstall, gameDownloads, gameInstalls, ownsDownload as ownsGameDownload, terminalDownload as newestTerminalDownload } from '../../lib/game/transfers';
+  import { activeDownload, activeInstall, gameDownloads, gameInstalls, gameOwner, terminalDownload as newestTerminalDownload } from '../../lib/game/transfers';
   import { cancelDownload, deleteDownloadData, removeDownload, resumeDownload } from '../../lib/services/downloads';
-  import type { Download as DownloadItem, DownloadOrigin } from '../../lib/services/downloads';
+  import type { DownloadOrigin } from '../../lib/services/downloads';
   import type { MediaAsset } from '../../lib/services/metadata';
   import { missingImages, refreshMissingImages } from '../../lib/stores/missingImages';
   import { prepareReleaseDownload, type ReleaseGroup } from '../../lib/services/sources';
@@ -153,7 +153,9 @@
     releaseLoadKey({ id, canonicalId, title: releaseTitle, sideloaded, external: external }),
   );
 
-  const anyOwnDownload = $derived($downloads.find((item) => ownsDownload(item)));
+  const owner = $derived(gameOwner(id, localGame, catalogGame, metaView?.game));
+  const ownDownloads = $derived(gameDownloads($downloads, owner));
+  const anyOwnDownload = $derived(ownDownloads[0]);
 
   let matchOpen = $state(false);
   let matchMode = $state<'find' | 'change'>('find');
@@ -205,15 +207,9 @@
     if ((activeTab === 'screenshots' && !hasShotsTab) || (activeTab === 'saves' && !hasSavesTab)) activeTab = 'overview';
   });
 
-  const owner = $derived({ gameIds: [canonicalId], libraryId: localGame?.id });
-  function ownsDownload(item: DownloadItem) {
-    return ownsGameDownload(item, owner);
-  }
-
-  const ownDownloads = $derived(gameDownloads($downloads, owner));
   const ownDownload = $derived(activeDownload(ownDownloads));
   const terminalDownload = $derived(installed ? undefined : newestTerminalDownload(ownDownloads));
-  const ownInstall = $derived(activeInstall(gameInstalls($installations, ownDownloads, localGame?.id)));
+  const ownInstall = $derived(activeInstall(gameInstalls($installations, ownDownloads, owner.libraryId)));
 
   const ownMove = $derived(localGame ? holdingMove($activeMoves, localGame.id) : null);
 

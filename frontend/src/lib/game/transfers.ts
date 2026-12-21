@@ -1,5 +1,7 @@
 import type { Download, DownloadStatus } from '../services/downloads';
 import type { Installation } from '../services/install';
+import type { LibraryGame } from '../services/library';
+import type { CatalogGame } from '../services/sources';
 import { installActive } from '../stores/install';
 import type { TerminalDownloadStatus } from './view';
 
@@ -14,6 +16,25 @@ export interface GameOwner {
   gameIds: readonly (string | null | undefined)[];
   /** The game's library card, when it has one. */
   libraryId?: string;
+}
+
+type CatalogIdentity = Pick<CatalogGame, 'id' | 'aliasIds'>;
+
+// The same title may have been downloaded before two catalog entries
+// merged. The page may know the surviving id from either API response.
+export function gameOwner(
+  pageId: string,
+  local: Pick<LibraryGame, 'id' | 'canonicalGameId'> | undefined,
+  catalog: CatalogIdentity | null,
+  metadata: CatalogIdentity | undefined,
+): GameOwner {
+  return {
+    libraryId: local?.id,
+    gameIds: [
+      pageId, local?.canonicalGameId, catalog?.id, ...(catalog?.aliasIds ?? []),
+      metadata?.id, ...(metadata?.aliasIds ?? []),
+    ],
+  };
 }
 
 const activeStatuses: readonly DownloadStatus[] = ['queued', 'metadata', 'downloading', 'paused', 'verifying'];

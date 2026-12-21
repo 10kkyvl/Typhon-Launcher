@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Download } from '../services/downloads';
 import type { Installation } from '../services/install';
-import { activeDownload, activeInstall, gameDownloads, gameInstalls, ownsDownload, terminalDownload } from './transfers';
+import { activeDownload, activeInstall, gameDownloads, gameInstalls, gameOwner, ownsDownload, terminalDownload } from './transfers';
 
 vi.mock('../services/backend', () => ({ inWails: false }));
 
@@ -22,6 +22,18 @@ describe("a game's downloads", () => {
     expect(ownsDownload(download('c', { origin: { gameId: 'c2' } }), owner)).toBe(false);
     expect(ownsDownload(download('d', { origin: { gameId: '' } }), { gameIds: [''] })).toBe(false);
     expect(ownsDownload(download('e', { origin: {} }), { gameIds: ['c1'] })).toBe(false);
+  });
+
+  it('retains every known catalog alias alongside the library card', () => {
+    const current = gameOwner(
+      'requested', { id: 'g1', canonicalGameId: 'stored' },
+      { id: 'merged', aliasIds: ['previous'] }, { id: 'merged', aliasIds: ['cached'] },
+    );
+    for (const gameId of ['requested', 'stored', 'merged', 'previous', 'cached']) {
+      expect(ownsDownload(download('a', { origin: { gameId } }), current)).toBe(true);
+    }
+    expect(ownsDownload(download('b', { origin: { libraryId: 'g1' } }), current)).toBe(true);
+    expect(ownsDownload(download('c', { origin: { gameId: 'other', libraryId: 'g2' } }), current)).toBe(false);
   });
 
   it('come newest first, so the terminal one is the last the player started, not the first listed', () => {

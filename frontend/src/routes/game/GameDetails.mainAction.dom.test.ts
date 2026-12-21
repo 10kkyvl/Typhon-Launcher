@@ -735,6 +735,20 @@ describe("GameDetails main action: work on an installed game's files", () => {
   });
 });
 
+describe('GameDetails main action for a catalog alias', () => {
+  it.each(['old-id', 'sibling-id'])('tracks a download started under %s', async (origin) => {
+    libraryGames.set([]);
+    vi.mocked(getCatalogGame).mockResolvedValue({ id: 'c1', aliasIds: ['old-id', 'sibling-id'], title: 'Hades' } as CatalogGame);
+    downloads.set([download({ origin: { gameId: origin } })]);
+    renderDom(GameDetails, { id: 'old-id' });
+
+    await vi.waitFor(() => expect(getReleasesForGame).toHaveBeenCalledWith('c1'));
+    const lead = await mainAction(new RegExp(msg('state.downloadsStatusDownloading')));
+    expect(lead.getAttribute('aria-busy')).toBe('true');
+    expect(lead.textContent).toContain('37%');
+  });
+});
+
 describe('GameDetails main action: an install in progress', () => {
   it('wins over a running download of the game, and without a known size claims no percentage', async () => {
     libraryGames.set([]);

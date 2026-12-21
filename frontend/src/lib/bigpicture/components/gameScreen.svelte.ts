@@ -2,12 +2,12 @@ import { createDialogLifetime } from '../../components/dialogLifetime';
 import { onDestroy, tick } from 'svelte';
 import { galleryShots, pickHero, primaryAction } from '../../game/view';
 import { genreLabel } from '../../metadata/labels';
-import { downloadActive, gameDownloads, gameInstalls } from '../../game/transfers';
+import { activeDownload, activeInstall, downloadActive, gameDownloads, gameInstalls, gameOwner } from '../../game/transfers';
 import { consoleGroupStart, consoleOrigin, firstWebUrl, orderReleases, sharedPlatform, splitReleases } from '../../game/releases';
 import { dlcView, requirementColumns } from '../../game/extras';
 import type { GameStatus } from '../../game/status';
 import { msg, type Params } from '../../i18n';
-import { installActive, installStatusLabels, installations } from '../../stores/install';
+import { installStatusLabels, installations } from '../../stores/install';
 import { downloads } from '../../stores/downloads';
 import { libraryGames, runningGames } from '../../stores/library';
 import { addCatalogGame, launchesInFlight, setFavorite, setStatus, stopGame } from '../../services/library';
@@ -106,14 +106,15 @@ export function createGameScreen(host: {
         }).label
       : bp('bp.game.tabReleases'),
   );
-  const owner = $derived({ gameIds: [host.id, canonicalId, catalogGame?.id, localGame?.canonicalGameId], libraryId: localGame?.id });
+  const owner = $derived(gameOwner(host.id, localGame, catalogGame, metadata?.game));
   const downloadRows = $derived(gameDownloads(downloadsView.current, owner));
-  const currentDownload = $derived(downloadRows[0]);
-  const currentInstall = $derived(gameInstalls(installationsView.current, downloadRows, localGame?.id)[0]);
-  // A release card then leads to the running transfer: a second download of the game is not offered.
-  const transferRunning = $derived(
-    Boolean((currentDownload && downloadActive(currentDownload.status)) || (currentInstall && installActive(currentInstall.status))),
-  );
+  const installRows = $derived(gameInstalls(installationsView.current, downloadRows, owner.libraryId));
+  const pendingDownload = $derived(activeDownload(downloadRows));
+  const pendingInstall = $derived(activeInstall(installRows));
+  const currentDownload = $derived(pendingDownload ?? downloadRows[0]);
+  const currentInstall = $derived(pendingInstall ?? installRows[0]);
+  // A finished row cannot hide a transfer that still needs the player's attention.
+  const transferRunning = $derived(Boolean(pendingDownload || pendingInstall));
 
   const prompt = createGameDownloadPrompt({
     get root() { return dialogRoot; },
@@ -309,7 +310,7 @@ export function createGameScreen(host: {
   }
 
   async function requestCancelDownload() {
-    if (!currentDownload || !['queued', 'metadata', 'downloading', 'paused', 'verifying'].includes(currentDownload.status)) return;
+    if (!currentDownload || !downloadActive(currentDownload.status)) return;
     cancelDownloadId = currentDownload.id;
     showDialog('cancel-download');
   }

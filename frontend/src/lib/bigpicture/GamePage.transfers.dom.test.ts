@@ -195,6 +195,40 @@ describe('Big Picture game page: a release pressed while the game downloads', ()
     expect(prepareReleaseDownload).not.toHaveBeenCalled();
   });
 
+  it.each(['download', 'installation'])('continues an active %s even when a newer row already finished', async (kind) => {
+    downloads.set([
+      download(kind === 'installation' ? 'completed' : 'paused'),
+      { ...download('completed'), id: 'd2', addedAt: '2026-09-09T00:00:00Z' },
+    ]);
+    if (kind === 'installation') {
+      installations.set([
+        { ...install('installing'), startedAt: '2026-09-08T00:00:00Z' },
+        { ...install('failed'), id: 'i2', downloadId: 'd2', startedAt: '2026-09-09T00:00:00Z' },
+      ]);
+    }
+    const ondownloads = vi.fn();
+    renderPage({ ondownloads });
+
+    const card = await releaseCard();
+    expect(card.textContent).toContain(msg('bp.game.installContinue'));
+    await user().click(card);
+    expect(ondownloads).toHaveBeenCalledOnce();
+    expect(prepareReleaseDownload).not.toHaveBeenCalled();
+  });
+
+  it('continues the existing download of a catalog alias', async () => {
+    vi.mocked(getCatalogGame).mockResolvedValue({ id: 'c1', aliasIds: ['old-id'], title: 'Hades' } as CatalogGame);
+    downloads.set([{ ...download('downloading'), origin: { gameId: 'old-id' } }]);
+    const ondownloads = vi.fn();
+    renderPage({ ondownloads });
+
+    const card = await releaseCard();
+    expect(card.textContent).toContain(msg('bp.game.installContinue'));
+    await user().click(card);
+    expect(ondownloads).toHaveBeenCalledOnce();
+    expect(prepareReleaseDownload).not.toHaveBeenCalled();
+  });
+
   it('opens the download dialog as before when nothing of the game runs', async () => {
     const ondownloads = vi.fn();
     renderPage({ ondownloads });
