@@ -3,6 +3,7 @@ package savebackup
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -103,6 +104,39 @@ func TestSessionStartingReturnsAtTheDeadlineWhenAStepIgnoresContext(t *testing.T
 	}
 	if leftovers, err := filepath.Glob(filepath.Join(h.gameDir(), "*"+partialSuffix)); err != nil || len(leftovers) != 0 {
 		t.Fatalf("leftover partial copies %v (glob error %v)", leftovers, err)
+	}
+}
+
+func TestSessionStartingStillRecoversWhenSnapshotsAreOff(t *testing.T) {
+	h := newHarness(t)
+	h.setLaunch(false)
+	writeFile(t, filepath.Join(h.saves, "slot1.sav"), "original")
+	if err := os.Rename(h.saves, h.saves+previousSuffix); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(h.saves+stagingSuffix, "slot1.sav"), "staged")
+	writeJournal(t, h, h.saves, true)
+
+	if err := h.starting(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(h.saves, "slot1.sav")); got != "original" {
+		t.Fatalf("saves at Play = %q, want the previous tree", got)
+	}
+	for _, path := range []string{h.svc.journalPath(gameID), h.saves + stagingSuffix, h.saves + previousSuffix} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unfinished recovery at %s: %v", path, err)
+		}
+	}
+	if len(h.drain()) != 0 || len(h.list()) != 0 {
+		t.Fatal("recovery created a launch snapshot or notification with backups off")
+	}
+
+	writeFile(t, h.svc.journalPath(gameID), "{not json")
+	err := h.starting(context.Background())
+	var blocked *library.LaunchBlockedError
+	if !errors.As(err, &blocked) || uierr.Code(err) != "savebackup.recovery_pending" {
+		t.Fatalf("unreadable journal allowed Play with backups off: %v", err)
 	}
 }
 

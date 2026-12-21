@@ -435,7 +435,8 @@ func (s *Service) SessionStopped(gameID string) {
 	}()
 }
 
-// SessionStarting takes the copy before the game process starts. It is a
+// SessionStarting settles interrupted restores even when the player opted
+// out of taking a new snapshot before the game process starts. It is a
 // library.LaunchHook: the game launches whatever this returns, except for a
 // library.LaunchBlockedError, which means an interrupted rollback is still
 // unresolved and launching could cost the player's saves. The copy runs in a
@@ -446,9 +447,7 @@ func (s *Service) SessionStopped(gameID string) {
 //
 //wails:ignore
 func (s *Service) SessionStarting(ctx context.Context, game library.Game) error {
-	if !s.enabled || !s.config().SaveBackupBeforeLaunch {
-		return nil
-	}
+	takeCopy := s.enabled && s.config().SaveBackupBeforeLaunch
 	ctx, end, err := s.begin(ctx)
 	if err != nil {
 		return err
@@ -461,7 +460,7 @@ func (s *Service) SessionStarting(ctx context.Context, game library.Game) error 
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		snap, created, err := s.launchCapture(capCtx, game.ID)
+		snap, created, err := s.launchCapture(capCtx, game.ID, takeCopy)
 		done <- launchResult{snap, created, err}
 	}()
 	select {
@@ -502,8 +501,7 @@ func (s *Service) finishLaunch(ctx, capCtx context.Context, gameID string, r lau
 	}
 	var blocked *library.LaunchBlockedError
 	switch {
-	case r.err == nil && r.created:
-		s.emit(createdEvent(r.snap, nil))
+	case r.err == nil && !r.created:
 		return nil
 	case r.created:
 		s.emit(createdEvent(r.snap, r.err))
@@ -539,7 +537,7 @@ func (s *Service) warnOnce(gameID, code string, err error) {
 	}
 }
 
-func (s *Service) launchCapture(ctx context.Context, gameID string) (Snapshot, bool, error) {
+func (s *Service) launchCapture(ctx context.Context, gameID string, takeCopy bool) (Snapshot, bool, error) {
 	if !validName(gameID) {
 		return Snapshot{}, false, errInvalidID
 	}
@@ -550,6 +548,9 @@ func (s *Service) launchCapture(ctx context.Context, gameID string) (Snapshot, b
 	defer unlock()
 	if err := s.recoverJournal(gameID); err != nil {
 		return Snapshot{}, false, &library.LaunchBlockedError{Err: fmt.Errorf("%w: %w", ErrRecoveryPending, err)}
+	}
+	if !takeCopy {
+		return Snapshot{}, false, nil
 	}
 	if err := s.recoverGame(ctx, gameID); err != nil {
 		return Snapshot{}, false, err
