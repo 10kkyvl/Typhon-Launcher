@@ -13,6 +13,7 @@ import (
 	"typhon/internal/download"
 	"typhon/internal/emulators"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -1032,7 +1033,7 @@ func TestExpectedImageRefusalsAreNotLoggedAsFaults(t *testing.T) {
 		{"not found", errImageNotFound, slog.LevelWarn},
 		{"unreadable", fmt.Errorf("%w: %w", errImageUnreadable, library.ErrImageList), slog.LevelWarn},
 		{"already added", fmt.Errorf("%w: Game", library.ErrAlreadyAdded), slog.LevelWarn},
-		{"damaged copy", errCopyVerify, slog.LevelError},
+		{"damaged copy", platform.ErrCopyVerify, slog.LevelError},
 		{"disk failure", errors.New("disk full"), slog.LevelError},
 	}
 	for _, c := range cases {

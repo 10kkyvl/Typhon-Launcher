@@ -433,7 +433,7 @@ func (s *Service) recoverMovePartial(ctx context.Context, item Installation, par
 				if err := os.RemoveAll(item.Destination); err != nil {
 					return fmt.Errorf("remove half-written destination: %w", err)
 				}
-			} else if verifyErr := verifyCopy(ctx, partial, item.Destination); verifyErr == nil {
+			} else if verifyErr := platform.VerifyCopy(ctx, partial, item.Destination); verifyErr == nil {
 				if err := os.RemoveAll(partial); err != nil {
 					return fmt.Errorf("remove duplicate partial: %w", err)
 				}

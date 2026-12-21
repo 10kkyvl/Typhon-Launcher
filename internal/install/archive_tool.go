@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"typhon/internal/platform"
 	"typhon/internal/uierr"
 )
 
@@ -239,7 +240,7 @@ func (b *tailBuffer) line(p []byte) {
 
 func (b *tailBuffer) text() string {
 	fields := strings.Fields(strings.ToValidUTF8(string(b.buf), "?"))
-	return sanitizeText(strings.Join(fields, " "), toolOutputTail)
+	return platform.SanitizeDisplayText(strings.Join(fields, " "), toolOutputTail)
 }
 
 // Кандидаты — догадки о месте установки: отсутствующий или нечитаемый путь

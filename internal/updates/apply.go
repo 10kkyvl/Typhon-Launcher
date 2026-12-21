@@ -674,7 +674,7 @@ func (s *Service) copyInstallAside(ctx context.Context, gameID, installDir, suff
 		return "", err
 	}
 	previous += suffix
-	total, err := install.DirSize(ctx, installDir)
+	total, err := platform.DirSize(ctx, installDir)
 	if err != nil {
 		return "", err
 	}
@@ -687,7 +687,7 @@ func (s *Service) copyInstallAside(ctx context.Context, gameID, installDir, suff
 	if err := storage.RemoveTree(previous); err != nil {
 		return "", fmt.Errorf("clear previous version before backup: %w", err)
 	}
-	if err := install.CopyDirVerified(ctx, installDir, previous, nil); err != nil {
+	if err := platform.CopyDirVerified(ctx, installDir, previous, nil); err != nil {
 		discardTree(previous)
 		return "", err
 	}
@@ -752,7 +752,7 @@ func undone(cause, undo error) error {
 }
 
 func checkBackupFreeSpace(path string, needed int64) error {
-	if err := install.CheckFreeSpace(path, needed); err != nil {
+	if err := platform.CheckFreeSpace(path, needed); err != nil {
 		return fmt.Errorf("%w: %w", errNoFreeSpaceForBackup, err)
 	}
 	return nil
@@ -861,7 +861,7 @@ func (s *Service) runPatchChain(ctx context.Context, plan UpdatePlan, game libra
 		}); err != nil {
 			return applied > 0, err
 		}
-		if err := install.MergeDirWithBackup(ctx, staging, game.InstallDir, backup, nil); err != nil {
+		if err := platform.MergeDirWithBackup(ctx, staging, game.InstallDir, backup, nil); err != nil {
 			slog.Error("apply patch", "game", plan.GameID, "patch", patch.ID, "error", err)
 			restored := s.undoPatch(plan.GameID, patch.ID, game.InstallDir, backup)
 			return applied > 0 || !restored, errUpdateFailed
@@ -908,7 +908,7 @@ func (s *Service) runPatchChain(ctx context.Context, plan UpdatePlan, game libra
 // leaves files from the patch behind, and the copy taken before the chain is
 // then the only way back.
 func (s *Service) undoPatch(gameID, patchID, installDir, backup string) bool {
-	if err := install.RestoreMergeBackup(installDir, backup); err != nil {
+	if err := platform.RestoreMergeBackup(installDir, backup); err != nil {
 		slog.Error("restore patch backup", "game", gameID, "patch", patchID, "error", err)
 		return false
 	}
@@ -1326,7 +1326,7 @@ func (s *Service) recoverJournals(ctx context.Context) {
 }
 
 func (s *Service) recoverPatchJournal(ctx context.Context, j SwapJournal) {
-	if err := install.RestoreMergeBackup(j.InstallDir, j.Previous); err != nil {
+	if err := platform.RestoreMergeBackup(j.InstallDir, j.Previous); err != nil {
 		s.failJournalRecovery(j, err)
 		return
 	}

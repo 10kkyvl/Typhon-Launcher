@@ -1,4 +1,4 @@
-package install
+package platform
 
 import (
 	"bytes"
@@ -23,8 +23,8 @@ func TestCopyDirCopiesTree(t *testing.T) {
 	}
 	dst := filepath.Join(tmp, "dst")
 
-	var last Progress
-	if err := CopyDir(context.Background(), src, dst, func(p Progress) { last = p }); err != nil {
+	var last CopyProgress
+	if err := CopyDir(context.Background(), src, dst, func(p CopyProgress) { last = p }); err != nil {
 		t.Fatalf("CopyDir: %v", err)
 	}
 
@@ -46,8 +46,8 @@ func TestCopyDirCopiesTree(t *testing.T) {
 	if last.BytesTotal == 0 || last.BytesDone != last.BytesTotal {
 		t.Fatalf("final progress = %+v", last)
 	}
-	if err := verifyCopy(context.Background(), src, dst); err != nil {
-		t.Fatalf("verifyCopy: %v", err)
+	if err := VerifyCopy(context.Background(), src, dst); err != nil {
+		t.Fatalf("VerifyCopy: %v", err)
 	}
 }
 
@@ -58,8 +58,8 @@ func TestCopyDirRefusesNonEmptyDest(t *testing.T) {
 	dst := filepath.Join(tmp, "dst")
 	mkText(t, filepath.Join(dst, "keep.txt"), "keep")
 
-	if err := CopyDir(context.Background(), src, dst, nil); !errors.Is(err, errDestExists) {
-		t.Fatalf("err = %v, want errDestExists", err)
+	if err := CopyDir(context.Background(), src, dst, nil); !errors.Is(err, ErrDestExists) {
+		t.Fatalf("err = %v, want ErrDestExists", err)
 	}
 	if data, err := os.ReadFile(filepath.Join(dst, "keep.txt")); err != nil || string(data) != "keep" {
 		t.Fatalf("existing file damaged: %q %v", data, err)
@@ -91,7 +91,7 @@ func TestCopyDirCancelMidway(t *testing.T) {
 	dst := filepath.Join(tmp, "dst")
 
 	ctx, cancel := context.WithCancel(context.Background())
-	err := CopyDir(ctx, src, dst, func(Progress) { cancel() })
+	err := CopyDir(ctx, src, dst, func(CopyProgress) { cancel() })
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
@@ -117,8 +117,8 @@ func TestMoveDirSameVolumeRename(t *testing.T) {
 	want := mustDirSize(t, src)
 	dst := filepath.Join(tmp, "dst")
 
-	var last Progress
-	if err := MoveDir(context.Background(), src, dst, func(p Progress) { last = p }); err != nil {
+	var last CopyProgress
+	if err := MoveDir(context.Background(), src, dst, func(p CopyProgress) { last = p }); err != nil {
 		t.Fatalf("MoveDir: %v", err)
 	}
 	if exists(src) {
@@ -142,8 +142,8 @@ func TestMoveDirRefusesNonEmptyDest(t *testing.T) {
 	dst := filepath.Join(tmp, "dst")
 	mkText(t, filepath.Join(dst, "keep.txt"), "keep")
 
-	if err := MoveDir(context.Background(), src, dst, nil); !errors.Is(err, errDestExists) {
-		t.Fatalf("err = %v, want errDestExists", err)
+	if err := MoveDir(context.Background(), src, dst, nil); !errors.Is(err, ErrDestExists) {
+		t.Fatalf("err = %v, want ErrDestExists", err)
 	}
 	if !exists(filepath.Join(src, "a.txt")) {
 		t.Fatal("source removed on refused move")
@@ -160,8 +160,8 @@ func TestMoveDirCopyFallback(t *testing.T) {
 	if err := CopyDir(context.Background(), src, dst, nil); err != nil {
 		t.Fatalf("CopyDir: %v", err)
 	}
-	if err := verifyCopy(context.Background(), src, dst); err != nil {
-		t.Fatalf("verifyCopy: %v", err)
+	if err := VerifyCopy(context.Background(), src, dst); err != nil {
+		t.Fatalf("VerifyCopy: %v", err)
 	}
 	if err := os.RemoveAll(src); err != nil {
 		t.Fatalf("remove src: %v", err)
@@ -177,8 +177,8 @@ func TestVerifyCopyDetectsSameSizeDifferentContent(t *testing.T) {
 	dst := filepath.Join(tmp, "dst")
 	mkText(t, filepath.Join(src, "a.txt"), "alpha")
 	mkText(t, filepath.Join(dst, "a.txt"), "gamma")
-	if err := verifyCopy(context.Background(), src, dst); err == nil {
-		t.Fatal("expected verifyCopy to detect same-size, different-content corruption")
+	if err := VerifyCopy(context.Background(), src, dst); err == nil {
+		t.Fatal("expected VerifyCopy to detect same-size, different-content corruption")
 	}
 }
 
@@ -188,15 +188,15 @@ func TestVerifyCopyDetectsMismatch(t *testing.T) {
 	dst := filepath.Join(tmp, "dst")
 	mkText(t, filepath.Join(src, "a.txt"), "alpha")
 	mkText(t, filepath.Join(dst, "a.txt"), "al")
-	if err := verifyCopy(context.Background(), src, dst); !errors.Is(err, errCopyVerify) {
-		t.Fatalf("err = %v, want errCopyVerify", err)
+	if err := VerifyCopy(context.Background(), src, dst); !errors.Is(err, ErrCopyVerify) {
+		t.Fatalf("err = %v, want ErrCopyVerify", err)
 	}
 
 	missing := filepath.Join(tmp, "missing")
 	if err := os.MkdirAll(missing, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := verifyCopy(context.Background(), src, missing); err == nil {
+	if err := VerifyCopy(context.Background(), src, missing); err == nil {
 		t.Fatal("expected error for missing file")
 	}
 }
@@ -269,17 +269,17 @@ func TestSameVolume(t *testing.T) {
 }
 
 func TestEntryModeCaps(t *testing.T) {
-	if got := entryMode(0o777); got != 0o755 {
-		t.Fatalf("entryMode(0777) = %o, want 755", got)
+	if got := CopyEntryMode(0o777); got != 0o755 {
+		t.Fatalf("CopyEntryMode(0777) = %o, want 755", got)
 	}
-	if got := entryMode(0o666); got != 0o644 {
-		t.Fatalf("entryMode(0666) = %o, want 644", got)
+	if got := CopyEntryMode(0o666); got != 0o644 {
+		t.Fatalf("CopyEntryMode(0666) = %o, want 644", got)
 	}
 }
 
 func TestCopyStreamPropagatesWriteError(t *testing.T) {
-	rep := newReporter(nil, 0)
-	err := copyStream(context.Background(), failWriter{}, bytes.NewReader([]byte("data")), rep, make([]byte, 4))
+	rep := NewCopyReporter(nil, 0)
+	err := CopyStream(context.Background(), failWriter{}, bytes.NewReader([]byte("data")), rep, make([]byte, 4))
 	if err == nil {
 		t.Fatal("expected write error")
 	}
@@ -389,8 +389,8 @@ func TestCopyDirRejectsNonRegularNonSymlink(t *testing.T) {
 	mkUnixSocket(t, filepath.Join(src, "weird.sock"))
 	dst := filepath.Join(tmp, "dst")
 
-	if err := CopyDir(context.Background(), src, dst, nil); !errors.Is(err, errNonRegular) {
-		t.Fatalf("err = %v, want errNonRegular", err)
+	if err := CopyDir(context.Background(), src, dst, nil); !errors.Is(err, ErrNonRegular) {
+		t.Fatalf("err = %v, want ErrNonRegular", err)
 	}
 }
 
@@ -402,8 +402,8 @@ func TestMergeDirWithBackupRejectsNonRegularNonSymlink(t *testing.T) {
 	dst := filepath.Join(tmp, "dst")
 	backup := filepath.Join(tmp, "backup")
 
-	if err := MergeDirWithBackup(context.Background(), src, dst, backup, nil); !errors.Is(err, errNonRegular) {
-		t.Fatalf("err = %v, want errNonRegular", err)
+	if err := MergeDirWithBackup(context.Background(), src, dst, backup, nil); !errors.Is(err, ErrNonRegular) {
+		t.Fatalf("err = %v, want ErrNonRegular", err)
 	}
 }
 
@@ -504,9 +504,9 @@ func TestCopyFileProducesReadableFileAfterSync(t *testing.T) {
 	src := filepath.Join(tmp, "src.bin")
 	mkFile(t, src, 512*1024)
 	dst := filepath.Join(tmp, "dst.bin")
-	rep := newReporter(nil, 0)
-	if err := copyFile(context.Background(), src, dst, 0o644, rep, make([]byte, copyBufferSize)); err != nil {
-		t.Fatalf("copyFile: %v", err)
+	rep := NewCopyReporter(nil, 0)
+	if err := CopyFile(context.Background(), src, dst, 0o644, rep, make([]byte, CopyBufferSize)); err != nil {
+		t.Fatalf("CopyFile: %v", err)
 	}
 	got, err := os.ReadFile(dst)
 	if err != nil {
@@ -712,4 +712,24 @@ func mustDirSize(t *testing.T, dir string) int64 {
 		t.Fatalf("DirSize(%s): %v", dir, err)
 	}
 	return size
+}
+
+func mkFile(t *testing.T, path string, size int) {
+	t.Helper()
+	mkText(t, path, strings.Repeat("x", size))
+}
+
+func mkText(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Clean(path), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(filepath.Clean(path))
+	return err == nil
 }

@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+
+	"typhon/internal/platform"
 )
 
 func extractZip(ctx context.Context, archivePath, dest string, rep *reporter) error {
@@ -12,7 +14,7 @@ func extractZip(ctx context.Context, archivePath, dest string, rep *reporter) er
 	if err != nil {
 		return errUnsupportedArchive
 	}
-	defer closeReadOnly(archivePath, rc)
+	defer platform.CloseReadOnly(archivePath, rc)
 
 	buf := make([]byte, copyBufferSize)
 	for _, entry := range rc.File {
@@ -35,13 +37,13 @@ func extractZip(ctx context.Context, archivePath, dest string, rep *reporter) er
 			}
 			continue
 		}
-		rep.setFile(entry.Name)
+		rep.SetFile(entry.Name)
 		src, err := entry.Open()
 		if err != nil {
 			return err
 		}
 		err = writeEntry(ctx, target, info.Mode(), src, rep, buf)
-		closeReadOnly(entry.Name, src)
+		platform.CloseReadOnly(entry.Name, src)
 		if err != nil {
 			return err
 		}
@@ -54,7 +56,7 @@ func estimateZip(archivePath string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer closeReadOnly(archivePath, rc)
+	defer platform.CloseReadOnly(archivePath, rc)
 
 	var total int64
 	for _, entry := range rc.File {

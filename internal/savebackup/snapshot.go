@@ -19,7 +19,8 @@ import (
 	"time"
 
 	"typhon/internal/hashdir"
-	"typhon/internal/install"
+	"typhon/internal/platform"
+
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
 )
@@ -179,7 +180,7 @@ func (s *Service) capture(ctx context.Context, gameID, src string, kind Kind, op
 	if err := os.MkdirAll(gameDir, 0o700); err != nil {
 		return Snapshot{}, false, err
 	}
-	if err := install.CheckFreeSpace(gameDir, manifest.TotalSize); err != nil {
+	if err := platform.CheckFreeSpace(gameDir, manifest.TotalSize); err != nil {
 		return Snapshot{}, false, uierr.Wrap(codeNoFreeSpace, err)
 	}
 
@@ -197,7 +198,7 @@ func (s *Service) capture(ctx context.Context, gameID, src string, kind Kind, op
 	}
 
 	files := filepath.Join(partial, filesDirName)
-	if err := install.CopyDir(ctx, src, files, nil); err != nil {
+	if err := platform.CopyDir(ctx, src, files, nil); err != nil {
 		return fail(fmt.Errorf("копирование сохранений %s: %w", src, err))
 	}
 	if err := verifyFiles(ctx, files, manifest); err != nil {

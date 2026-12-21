@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"typhon/internal/platform"
+
 	rardecode "github.com/nwaples/rardecode/v2"
 
 	"typhon/internal/uierr"
@@ -184,7 +186,7 @@ func (v *volumeEOF) stoppedInZeroTail() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer closeReadOnly(v.name, f)
+	defer platform.CloseReadOnly(v.name, f)
 	info, err := f.Stat()
 	if err != nil {
 		return false, err
@@ -210,7 +212,7 @@ func (v *volumeEOF) blankHead() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer closeReadOnly(v.name, f)
+	defer platform.CloseReadOnly(v.name, f)
 	head, err := io.ReadAll(io.LimitReader(f, minTorrentPiece))
 	if err != nil {
 		return false, err
@@ -278,7 +280,7 @@ func decodeRar(ctx context.Context, archivePath, dest string, rep *reporter) err
 	if err != nil {
 		return classifyArchiveError(archivePath, rarListError(archivePath, err, eof))
 	}
-	defer closeReadOnly(archivePath, rc)
+	defer platform.CloseReadOnly(archivePath, rc)
 
 	src := rarSource{r: rc, archive: archivePath, eof: eof}
 	buf := make([]byte, copyBufferSize)
@@ -308,7 +310,7 @@ func decodeRar(ctx context.Context, archivePath, dest string, rep *reporter) err
 			}
 			continue
 		}
-		rep.setFile(header.Name)
+		rep.SetFile(header.Name)
 		if err := writeEntry(ctx, target, header.Mode(), src, rep, buf); err != nil {
 			return err
 		}
@@ -332,11 +334,11 @@ func extractRarWithTool(ctx context.Context, archivePath, dest string, rep *repo
 	slog.Warn("builtin rar decoder failed, trying external tools", "archive", archivePath, "error", decodeErr)
 	failures := slices.Clone(set.refused)
 	for _, tool := range set.tools {
-		rep.restart()
+		rep.Restart()
 		slog.Info("extract with external tool", "tool", tool.name, "path", tool.path, "archive", archivePath)
 		err := runArchiveTool(ctx, tool, archivePath, dest, listing, rep)
 		if err == nil {
-			rep.setPercent(100)
+			rep.SetPercent(100)
 			return nil
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -367,7 +369,7 @@ func stopsToolChain(err error) bool {
 }
 
 func runArchiveTool(ctx context.Context, tool archiveTool, archivePath, dest string, listing []*rardecode.File, rep *reporter) error {
-	err := tool.extract(ctx, archivePath, dest, rep.setPercent)
+	err := tool.extract(ctx, archivePath, dest, rep.SetPercent)
 	if err == nil {
 		return verifyExtracted(ctx, dest, listing, rep)
 	}

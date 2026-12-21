@@ -66,7 +66,7 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		// Тот же случай, что и в ServiceStartup (finding 4): .partial уже
 		// нет, Destination заполнен — файлы на месте, не хватает только
 		// регистрации. Запускать распаковку заново означало бы упасть на
-		// errDestExists поверх уже установленной игры.
+		// platform.ErrDestExists поверх уже установленной игры.
 		next := *item
 		next.Status = StatusVerifying
 		next.Error = ""

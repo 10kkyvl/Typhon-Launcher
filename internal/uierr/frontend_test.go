@@ -43,23 +43,43 @@ func TestFrontendErrorCodes(t *testing.T) {
 			if len(codes) == 0 {
 				t.Fatal("no Go error codes found")
 			}
-			paths := []string{table}
-			if !strings.HasSuffix(table, ".ts") {
-				paths = []string{"i18n/catalog/ru/" + table + ".ts", "i18n/catalog/en/" + table + ".ts"}
+			readers := make(map[string]map[string]string)
+			for code, source := range codes {
+				reader := table
+				// Copy operations keep the install wire codes even when
+				// called by other consumers of the shared filesystem code.
+				if strings.HasPrefix(code, "install.") {
+					reader = "install/installErrors.ts"
+				}
+				if readers[reader] == nil {
+					readers[reader] = make(map[string]string)
+				}
+				readers[reader][code] = source
 			}
-			for _, path := range paths {
-				body, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "lib", path))
-				if err != nil {
-					t.Fatal(err)
-				}
-				text := string(body)
-				for code, source := range codes {
-					if !strings.Contains(text, "'"+code+"'") && !strings.Contains(text, strconv.Quote(code)) {
-						t.Errorf("%s: missing %q from %s", path, code, source)
-					}
-				}
+			for reader, subset := range readers {
+				checkReader(t, reader, subset)
 			}
 		})
+	}
+}
+
+func checkReader(t *testing.T, table string, codes map[string]string) {
+	t.Helper()
+	paths := []string{table}
+	if !strings.HasSuffix(table, ".ts") {
+		paths = []string{"i18n/catalog/ru/" + table + ".ts", "i18n/catalog/en/" + table + ".ts"}
+	}
+	for _, path := range paths {
+		body, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "lib", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(body)
+		for code, source := range codes {
+			if !strings.Contains(text, "'"+code+"'") && !strings.Contains(text, strconv.Quote(code)) {
+				t.Errorf("%s: missing %q from %s", path, code, source)
+			}
+		}
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"typhon/internal/emulators"
 	"typhon/internal/hashdir"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/uierr"
 )
@@ -632,19 +633,19 @@ func copyImageSource(ctx context.Context, src, partial string, report func(Progr
 		return CopyDirVerified(ctx, src, partial, report)
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%w: %s", errNonRegular, src)
+		return fmt.Errorf("%w: %s", platform.ErrNonRegular, src)
 	}
-	if !destAvailable(partial) {
-		return errDestExists
+	if !platform.DestinationAvailable(partial) {
+		return platform.ErrDestExists
 	}
 	if err := os.MkdirAll(partial, 0o755); err != nil {
 		return err
 	}
 	target := filepath.Join(partial, filepath.Base(src))
 	rep := newReporter(report, info.Size())
-	rep.setFile(filepath.Base(src))
+	rep.SetFile(filepath.Base(src))
 	buf := make([]byte, copyBufferSize)
-	if err := copyFile(ctx, src, target, info.Mode(), rep, buf); err != nil {
+	if err := platform.CopyFile(ctx, src, target, info.Mode(), rep, buf); err != nil {
 		return err
 	}
 	want, _, err := hashImageFile(ctx, src, buf)
@@ -656,7 +657,7 @@ func copyImageSource(ctx context.Context, src, partial string, report func(Progr
 		return err
 	}
 	if want != got {
-		return fmt.Errorf("%w: %s", errCopyVerify, filepath.Base(src))
+		return fmt.Errorf("%w: %s", platform.ErrCopyVerify, filepath.Base(src))
 	}
 	return nil
 }

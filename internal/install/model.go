@@ -6,6 +6,7 @@ import (
 	"typhon/internal/download"
 	"typhon/internal/exepicker"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 )
 
 type Type string
@@ -58,11 +59,7 @@ type Plan struct {
 	ImagePath               string      `json:"imagePath,omitempty"`
 }
 
-type Progress struct {
-	BytesDone   int64
-	BytesTotal  int64
-	CurrentFile string
-}
+type Progress = platform.CopyProgress
 
 const (
 	ModeMove = "move"

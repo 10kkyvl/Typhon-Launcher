@@ -17,7 +17,7 @@ import (
 	"typhon/internal/handoffgate"
 	"typhon/internal/hashdir"
 	"typhon/internal/history"
-	"typhon/internal/install"
+
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/settings"
@@ -937,7 +937,7 @@ func (s *Service) MoveGame(gameID, parent string) (Job, error) {
 		return Job{}, err
 	}
 
-	total, err := install.DirSize(ctx, source)
+	total, err := platform.DirSize(ctx, source)
 	if err != nil {
 		return Job{}, fmt.Errorf("measure %s: %w", source, err)
 	}
@@ -1139,7 +1139,7 @@ func (s *Service) copyAndVerify(ctx context.Context, jobID, source, target strin
 	if err := s.st.saveManifest(jobID, manifest); err != nil {
 		return s.failOrCancel(jobID, err)
 	}
-	if err := install.CopyDir(ctx, source, staging, s.copyProgress(jobID)); err != nil {
+	if err := platform.CopyDir(ctx, source, staging, s.copyProgress(jobID)); err != nil {
 		removeStaging(staging)
 		return s.failOrCancel(jobID, err)
 	}
@@ -1261,8 +1261,8 @@ func (s *Service) hashProgress(jobID string) func(hashdir.Progress) {
 	}
 }
 
-func (s *Service) copyProgress(jobID string) func(install.Progress) {
-	return func(p install.Progress) {
+func (s *Service) copyProgress(jobID string) func(platform.CopyProgress) {
+	return func(p platform.CopyProgress) {
 		s.setProgress(jobID, p.BytesDone, p.CurrentFile)
 	}
 }
@@ -1524,7 +1524,7 @@ func (s *Service) runGameLibraryItem(ctx context.Context, jobID, gameID string, 
 		return s.refuseItem(jobID, oldRoot, root, err)
 	}
 	defer release()
-	total, err := install.DirSize(ctx, source)
+	total, err := platform.DirSize(ctx, source)
 	if err != nil {
 		return s.refuseItem(jobID, oldRoot, root, fmt.Errorf("measure %s: %w", source, err))
 	}
@@ -1589,7 +1589,7 @@ func (s *Service) runDirItem(ctx context.Context, jobID, itemID, title, source, 
 		return err
 	}
 
-	total, err := install.DirSize(ctx, source)
+	total, err := platform.DirSize(ctx, source)
 	if err != nil {
 		return s.refuseItem(jobID, oldRoot, root, fmt.Errorf("measure %s: %w", source, err))
 	}

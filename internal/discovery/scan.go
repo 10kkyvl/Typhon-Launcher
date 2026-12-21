@@ -232,7 +232,7 @@ func (s *Service) adopt(ctx context.Context, c candidate, marker library.Marker)
 	if err != nil {
 		return step{}, err
 	}
-	size, err := install.DirSize(ctx, c.path)
+	size, err := platform.DirSize(ctx, c.path)
 	if err != nil {
 		return step{}, err
 	}
@@ -279,7 +279,7 @@ func (s *Service) discover(ctx context.Context, c candidate) (step, error) {
 	if exepicker.HighConfidence(candidates) {
 		executable = candidates[0].Path
 	}
-	size, err := install.DirSize(ctx, c.path)
+	size, err := platform.DirSize(ctx, c.path)
 	if err != nil {
 		return step{}, err
 	}

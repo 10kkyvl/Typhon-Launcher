@@ -307,7 +307,7 @@ func TestServiceStartupSweepsPartialInCopyModeAsBefore(t *testing.T) {
 // TestRetryFinalizesAlreadyCommittedControlledInstall закрывает finding 4 для
 // Retry: перезапуск того же самого случая (.partial уже нет, Destination
 // заполнен) не должен заново запускать распаковку в занятый каталог
-// (errDestExists), а обязан просто дорегистрировать уже установленную игру.
+// (platform.ErrDestExists), а обязан просто дорегистрировать уже установленную игру.
 func TestRetryFinalizesAlreadyCommittedControlledInstall(t *testing.T) {
 	s, _, registrar := newTestService(t)
 

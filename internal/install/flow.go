@@ -781,7 +781,7 @@ func decodeLogText(data []byte) string {
 // rememberInstallerDestination persists an empty target before the installer can
 // write into it. Never claim an existing nonempty directory on a legacy retry.
 func (s *Service) rememberInstallerDestination(id, destination string) error {
-	if !destAvailable(destination) {
+	if !platform.DestinationAvailable(destination) {
 		return nil
 	}
 	s.mu.Lock()
