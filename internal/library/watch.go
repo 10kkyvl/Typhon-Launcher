@@ -167,7 +167,7 @@ func (s *Service) loop(ctx context.Context) {
 			}
 			s.detectTick(ctx)
 			s.mu.Lock()
-			idle = len(s.running) == 0 && len(s.starting) == 0
+			idle = len(s.running) == 0 && len(s.starting) == 0 && len(s.confirming) == 0
 			s.mu.Unlock()
 			delay := s.watchInterval
 			if idle {
@@ -176,6 +176,62 @@ func (s *Service) loop(ctx context.Context) {
 			timer.Reset(delay)
 		}
 	}
+}
+
+// A folder alone also matches installers and helpers. Require two seconds
+// of observation or three seconds of process age (Wine rounds down to whole
+// seconds). An already running game can hand off to a child immediately.
+const folderConfirmation = 2 * time.Second
+
+type folderCandidate struct {
+	proc      procs.Process
+	firstSeen time.Time
+}
+
+type processMatch struct {
+	procs.Process
+	exact bool
+}
+
+func (p processMatch) hasStart() bool {
+	return !p.CreatedAtUnknown && !p.CreatedAt.IsZero()
+}
+
+// A helper can be listed before the selected program. For two directory
+// matches, keep a mature process ahead of one that just appeared.
+func (p processMatch) preferredTo(old processMatch) bool {
+	if old.exact || p.exact {
+		return p.exact && !old.exact
+	}
+	return p.hasStart() && (!old.hasStart() || p.CreatedAt.Before(old.CreatedAt))
+}
+
+func (p processMatch) confirm(prev folderCandidate, scanAt, now time.Time) (time.Time, bool) {
+	start := now
+	known := p.hasStart() && !p.CreatedAt.After(now)
+	if known {
+		start = p.CreatedAt
+	}
+	if p.exact || known && scanAt.Sub(start) >= folderConfirmation+time.Second {
+		return start, true
+	}
+
+	// Do not count a slow enumeration as time observed. For an unknown
+	// creation time, credit play from first sight without inventing the
+	// start time used to verify the PID before stopping a game.
+	first := now
+	old := prev.proc
+	if old.PID == p.PID && old.Path == p.Path && old.CreatedAtUnknown == p.CreatedAtUnknown &&
+		old.CreatedAt.Equal(p.CreatedAt) && !prev.firstSeen.IsZero() {
+		first = prev.firstSeen
+	}
+	if scanAt.Sub(first) < folderConfirmation {
+		return first, false
+	}
+	if !known {
+		start = first
+	}
+	return start, true
 }
 
 type matchTarget struct {
@@ -194,6 +250,7 @@ func (s *Service) detectTick(ctx context.Context) {
 	s.mu.Lock()
 	active := maps.Clone(s.running)
 	s.mu.Unlock()
+	scanAt := s.now()
 	list, complete, err := s.scan(ctx)
 	if err != nil {
 		slog.Warn("scan running processes", "error", err)
@@ -224,8 +281,9 @@ func (s *Service) detectTick(ctx context.Context) {
 	now := s.now()
 
 	type opened struct {
-		id   string
-		proc procs.Process
+		id        string
+		proc      procs.Process
+		startedAt time.Time
 	}
 	var toOpen []opened
 	var toClose []string
@@ -235,6 +293,7 @@ func (s *Service) detectTick(ctx context.Context) {
 		s.mu.Unlock()
 		return
 	}
+	var confirming map[string]folderCandidate
 	for id, proc := range matches {
 		if s.starting[id] != nil {
 			continue
@@ -259,8 +318,17 @@ func (s *Service) detectTick(ctx context.Context) {
 			}
 			continue
 		}
-		toOpen = append(toOpen, opened{id: id, proc: proc})
+		startedAt, confirmed := proc.confirm(s.confirming[id], scanAt, now)
+		if !confirmed {
+			if confirming == nil {
+				confirming = make(map[string]folderCandidate)
+			}
+			confirming[id] = folderCandidate{proc: proc.Process, firstSeen: startedAt}
+			continue
+		}
+		toOpen = append(toOpen, opened{id: id, proc: proc.Process, startedAt: startedAt})
 	}
+	s.confirming = confirming
 	for id, sess := range active {
 		if _, ok := matches[id]; ok || s.running[id] != sess {
 			continue
@@ -301,12 +369,6 @@ func (s *Service) detectTick(ctx context.Context) {
 		if game == nil {
 			continue
 		}
-		startedAt := now
-		if !o.proc.CreatedAtUnknown {
-			startedAt = o.proc.CreatedAt
-		} else {
-			slog.Debug("detected game process start time unknown, session playtime will undercount", "id", o.id)
-		}
 		exePath := ""
 		if !o.proc.PathUnknown {
 			exePath = o.proc.Path
@@ -316,7 +378,7 @@ func (s *Service) detectTick(ctx context.Context) {
 			gamePID:   o.proc.PID,
 			pid:       o.proc.PID,
 			createdAt: o.proc.CreatedAt,
-			startedAt: startedAt,
+			startedAt: o.startedAt,
 			lastSeen:  now,
 			external:  true,
 		}
@@ -369,8 +431,8 @@ func sameProcessIdentity(sess *session, proc procs.Process) bool {
 	return proc.CreatedAt.Equal(sess.createdAt)
 }
 
-func matchProcesses(list []procs.Process, targets []matchTarget) map[string]procs.Process {
-	matches := make(map[string]procs.Process)
+func matchProcesses(list []procs.Process, targets []matchTarget) map[string]processMatch {
+	matches := make(map[string]processMatch)
 	var index matchIndex
 	for _, p := range list {
 		// По имени файла сопоставлять нельзя (Game.exe есть у сотни игр);
@@ -385,14 +447,14 @@ func matchProcesses(list []procs.Process, targets []matchTarget) map[string]proc
 		if index.executables == nil {
 			index = indexTargets(targets)
 		}
-		id := index.best(p.Path)
+		id, exact := index.best(p.Path)
 		if id == "" {
 			continue
 		}
-		if _, ok := matches[id]; ok {
-			continue
+		next := processMatch{Process: p, exact: exact}
+		if old, ok := matches[id]; !ok || next.preferredTo(old) {
+			matches[id] = next
 		}
-		matches[id] = p
 	}
 	return matches
 }
@@ -423,19 +485,19 @@ func indexTargets(targets []matchTarget) matchIndex {
 	return index
 }
 
-func (index matchIndex) best(path string) string {
+func (index matchIndex) best(path string) (string, bool) {
 	key := matchPathKey(path)
 	if id, found := index.executables[key]; found {
-		return id
+		return id, true
 	}
 	// Look up complete path components, from deepest directory to shallowest.
 	for {
 		if id, found := index.directories[key]; found {
-			return id
+			return id, false
 		}
 		sep := strings.LastIndexByte(key, filepath.Separator)
 		if sep <= 0 {
-			return ""
+			return "", false
 		}
 		key = key[:sep]
 	}

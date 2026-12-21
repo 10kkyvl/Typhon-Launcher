@@ -131,7 +131,7 @@ func TestDetectedSessionDeliversAConcurrentRemovalAfterStart(t *testing.T) {
 	s, external := syncFixture(t)
 	g := s.GetGames()[0]
 	s.scan = func(context.Context) ([]procs.Process, bool, error) {
-		return []procs.Process{{PID: 312, Path: filepath.Join(external.InstallDir, "game.exe"), CreatedAt: time.Now()}}, true, nil
+		return []procs.Process{{PID: 312, Path: filepath.Join(external.InstallDir, "game.exe"), CreatedAt: time.Now().Add(-time.Minute)}}, true, nil
 	}
 	synctest.Test(t, func(t *testing.T) {
 		entered, release, detected := make(chan struct{}), make(chan struct{}), make(chan struct{})

@@ -150,7 +150,7 @@ func TestDetectLongestInstallDirWins(t *testing.T) {
 
 	procPath := filepath.Join(innerDir, "game.exe")
 	s.scan = func(context.Context) ([]procs.Process, bool, error) {
-		return []procs.Process{{PID: 444, Path: procPath, CreatedAt: time.Now()}}, true, nil
+		return []procs.Process{{PID: 444, Path: procPath, CreatedAt: time.Now().Add(-time.Minute)}}, true, nil
 	}
 
 	s.detectTick(context.Background())
@@ -654,6 +654,10 @@ func TestDetectorSlowsDownWhileIdleAndWakesForLaunch(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		s, item := syncFixture(t)
+		item.Executable = mustExe(t, filepath.Join(item.InstallDir, "game.exe"))
+		if _, err := s.ApplyExternal(t.Context(), []ExternalGame{item}); err != nil {
+			t.Fatal(err)
+		}
 		game := s.GetGames()[0]
 		var scans atomic.Int32
 		var visible atomic.Bool
@@ -662,7 +666,7 @@ func TestDetectorSlowsDownWhileIdleAndWakesForLaunch(t *testing.T) {
 			if !visible.Load() {
 				return nil, true, nil
 			}
-			return []procs.Process{{PID: 12, Path: filepath.Join(item.InstallDir, "game.exe"), CreatedAt: time.Now()}}, true, nil
+			return []procs.Process{{PID: 12, Path: item.Executable, CreatedAt: time.Now()}}, true, nil
 		}
 		entered, release := make(chan struct{}), make(chan struct{})
 		s.openURI = func(string) error {
@@ -707,5 +711,48 @@ func TestDetectorSlowsDownWhileIdleAndWakesForLaunch(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(4*time.Second, 5)
+	})
+}
+
+func TestDetectorChecksUnconfirmedStoreProcessEverySecond(t *testing.T) {
+	if !procs.Supported() {
+		t.Skip("platform has no process detector")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		s, item := syncFixture(t)
+		game := s.GetGames()[0]
+		var visible atomic.Bool
+		var scans atomic.Int32
+		s.scan = func(context.Context) ([]procs.Process, bool, error) {
+			scans.Add(1)
+			if !visible.Load() {
+				return nil, true, nil
+			}
+			return []procs.Process{{PID: 13, Path: filepath.Join(item.InstallDir, "game.exe"), CreatedAtUnknown: true}}, true, nil
+		}
+		s.openURI = func(string) error { visible.Store(true); return nil }
+		if err := s.startService(t.Context(), application.ServiceOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if err := s.PlayGame(game.ID); err != nil {
+			t.Fatal(err)
+		}
+		for tick := 1; tick <= 3; tick++ {
+			<-time.After(time.Second)
+			synctest.Wait()
+			if got := s.IsRunning(game.ID); got != (tick == 3) || int(scans.Load()) != tick+1 {
+				t.Errorf("tick %d scans=%d running=%t", tick, scans.Load(), got)
+			}
+		}
+		visible.Store(false)
+		<-time.After(time.Second)
+		synctest.Wait()
+		if s.IsRunning(game.ID) || s.GetGames()[0].PlaytimeSeconds != 3 {
+			t.Error("time should count from first sight until disappearance")
+		}
+		if err := s.ServiceShutdown(); err != nil {
+			t.Fatal(err)
+		}
 	})
 }

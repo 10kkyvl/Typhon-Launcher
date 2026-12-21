@@ -214,6 +214,7 @@ type Service struct {
 	// a successor, so its held-back start does not.
 	rereadBeforeGate bool
 	running          map[string]*session
+	confirming       map[string]folderCandidate
 	onSession        func(gameID string, seconds int64)
 	// onOutcome получает исход запуска: сколько играли и закрыли ли игру
 	// сами. Отдельно от onSession, потому что у того другой смысл — учёт
