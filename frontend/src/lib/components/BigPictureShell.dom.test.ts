@@ -9,6 +9,7 @@ import { liveIslandOn } from '../stores/liveIsland';
 import { selfUpdateStatus } from '../stores/selfupdate';
 import { endUpdateShow } from '../stores/updateShow';
 import { toast, toasts } from '../stores/toasts';
+import { resized, stubResizeObserver } from '../testing/resizeObserver';
 import { user } from '../testing/dom';
 import BigPictureHarness from '../testing/BigPictureHarness.svelte';
 import modalSource from './Modal.svelte?raw';
@@ -49,6 +50,7 @@ let app: HTMLDivElement;
 let pad: { id: string; index: number; mapping: string; connected: boolean; axes: number[]; buttons: { pressed: boolean; value: number }[] };
 
 beforeEach(() => {
+  stubResizeObserver();
   app = document.createElement('div');
   app.id = 'app';
   document.body.append(app);
@@ -64,6 +66,7 @@ afterEach(() => {
   runningGames.set(new Set());
   app.remove();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, 'getGamepads');
 });
 
@@ -155,6 +158,27 @@ describe('a shared dialog over Big Picture', () => {
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     runningGames.set(new Set(['game-1']));
     expect(await screen.findByText('true')).toBeTruthy();
+  });
+
+  it('keeps the toast clear of the retry row in a short window', async () => {
+    // A 960x600 window at 125%. The button ends at y=525, under the usual corner.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.matches('.toast-corner')) return new DOMRect(429, 11, 502, 504);
+      if (this.matches('.toasts:has(.toast)')) return new DOMRect(429, 453, 502, 62);
+      if (this.matches('.toasts')) return new DOMRect();
+      if (this.matches('[data-part="dialog"]')) return new DOMRect(150, 110, 660, 435);
+      return new DOMRect(0, 0, 960, 600);
+    });
+    const { dialog } = await launchToPrompt('keyboard');
+    const corner = app.querySelector('.toast-corner')!;
+    expect(corner.classList.contains('at-top')).toBe(false);
+    toast('Save uploaded');
+    await screen.findByText('Save uploaded');
+    resized(corner.querySelector('.toasts')!);
+    await vi.waitFor(() => expect(corner.classList.contains('at-top')).toBe(true));
+    expect(dialog.parentElement?.style.getPropertyValue('--toast-room')).toBe('');
+    get(emulatorPrompt)?.settle(false);
+    await vi.waitFor(() => expect(corner.classList.contains('at-top')).toBe(false));
   });
 
   it('a toast raised while the prompt is open is outside the inert shell, above the dialog, and its action works', async () => {
