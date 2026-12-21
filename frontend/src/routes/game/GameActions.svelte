@@ -335,7 +335,7 @@
   }
 </script>
 
-<div class="cta" data-part="game-actions" bind:this={row}>
+<div class="cta" class:with-update={showUpdate} data-part="game-actions" bind:this={row}>
   <LeadAction
     kind={lead.kind}
     game={localGame}
@@ -459,6 +459,15 @@
     flex-wrap: wrap;
     margin-top: var(--space-5);
     animation: rise-in var(--dur-panel) var(--ease) backwards;
+  }
+
+  /* Opening the sidebar at the window floor leaves 65.6rem for seven actions.
+     Keep full-size targets and let longer profile or status labels wrap the row. */
+  @container (width < 82rem) {
+    .cta.with-update {
+      --game-lead-min: 12rem;
+      column-gap: var(--space-1);
+    }
   }
 
   .heart {

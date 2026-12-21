@@ -73,7 +73,7 @@ const shots = style(read('routes/game/GameShots.svelte'));
 const screenshots = style(read('routes/game/GameScreenshots.svelte'));
 
 const vars: Record<string, string> = {};
-for (const name of ['--space-3', '--space-4', '--space-5', '--space-6', '--space-8', '--space-10', '--space-12', '--page-x',
+for (const name of ['--space-1', '--space-3', '--space-4', '--space-5', '--space-6', '--space-8', '--space-10', '--space-12', '--page-x',
   '--topbar-h', '--font-xs', '--font-sm', '--control-lg', '--copy-fade-x']) vars[name] = declared(tokens, name);
 for (const name of ['--titlebar-h', '--stage-foot']) vars[name] = declared(shell, name);
 
@@ -154,8 +154,18 @@ describe('the game page at the smallest window', () => {
 
     it('wraps the action row, whose widest control is narrower than the page’s row', () => {
       expect(declared(body(actions, '.cta'), 'flex-wrap')).toBe('wrap');
-      const play = rem(/minWidth="([\d.]+rem)"/.exec(lead)?.[1] ?? '');
+      const play = rem(/minWidth="var\(--game-lead-min, ([\d.]+rem)\)"/.exec(lead)?.[1] ?? '');
       expect(play).toBeLessThanOrEqual(inner(FLOOR.width));
+    });
+
+    it('leaves room for Update with the sidebar opened at the window floor', () => {
+      const full = FLOOR.width / 10 - geometry.SIDEBAR_NOW.full;
+      const compact = body(block(actions, '(width < 82rem)'), '.cta.with-update');
+      const gap = rem(declared(compact, 'column-gap'));
+      const play = rem(declared(compact, '--game-lead-min'));
+      // Russian Update and Status (Not started), rounded up in Chromium with the bundled font.
+      const buttons = Math.max(play, 12.3) + 14.1 + 18.3 + 4 * rem('var(--control-lg)');
+      expect(buttons + gap * 6).toBeLessThanOrEqual(full - 2 * rem('var(--page-x)'));
     });
 
     it('lays the store’s pictures two to a row and the player’s own at 24rem or more at 960 px', () => {

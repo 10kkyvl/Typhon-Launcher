@@ -77,7 +77,7 @@
   <Button
     {variant}
     size="lg"
-    minWidth="18rem"
+    minWidth="var(--game-lead-min, 18rem)"
     join={split ? 'end' : undefined}
     {disabled}
     {reason}
