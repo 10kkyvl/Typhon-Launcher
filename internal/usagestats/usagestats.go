@@ -38,6 +38,7 @@ type Service struct {
 	mu           sync.Mutex
 	queue        []Event
 	disabled     bool
+	consentEpoch uint64
 	droppedTotal int64
 	sessionStart time.Time
 
@@ -132,6 +133,7 @@ func (s *Service) SetEnabled(on bool) {
 	s.mu.Lock()
 	s.disabled = !on
 	if !on {
+		s.consentEpoch++
 		s.queue = nil
 	}
 	s.mu.Unlock()
@@ -139,13 +141,10 @@ func (s *Service) SetEnabled(on bool) {
 
 //wails:ignore
 func (s *Service) Record(ev Event) {
-	if !s.enabled() {
-		return
-	}
 	s.mu.Lock()
-	disabled := s.disabled
+	disabled, epoch := s.disabled, s.consentEpoch
 	s.mu.Unlock()
-	if disabled {
+	if disabled || !s.enabled() {
 		return
 	}
 
@@ -156,11 +155,16 @@ func (s *Service) Record(ev Event) {
 		slog.Warn("usage stats event rejected", "type", ev.Type, "error", err)
 		return
 	}
-	s.enqueue(ev)
+	s.enqueue(ev, epoch)
 }
 
-func (s *Service) enqueue(ev Event) {
+func (s *Service) enqueue(ev Event, epoch uint64) {
 	s.mu.Lock()
+	// A resolver may finish after opt-out, even after a subsequent opt-in.
+	if s.disabled || s.consentEpoch != epoch {
+		s.mu.Unlock()
+		return
+	}
 	if len(s.queue) >= s.maxQueue {
 		s.queue = s.queue[1:]
 		s.droppedTotal++

@@ -234,6 +234,27 @@ func TestSetEnabledFalseClearsQueueAndBlocksSend(t *testing.T) {
 	}
 }
 
+func TestRecordDiscardsEventResolvedAcrossOptOut(t *testing.T) {
+	srv, reqs := newCapturingServer(t, http.StatusNoContent)
+	var svc *Service
+	svc = newTestServiceCustom(t, srv, nil, func(id string) string {
+		// A settings change can complete while the catalog resolves the id.
+		svc.SetEnabled(false)
+		svc.SetEnabled(true)
+		return id
+	})
+	svc.Record(Event{Type: TypeGameStarted, Timestamp: time.Now(), Properties: Properties{GameID: "1"}})
+	svc.flush(t.Context())
+	if len(reqs) != 0 {
+		t.Fatal("an event from before opt-out reached the next consent period")
+	}
+	svc.Record(Event{Type: TypeLauncherSessionStarted, Timestamp: time.Now()})
+	svc.flush(t.Context())
+	if len(reqs) != 1 {
+		t.Fatal("events recorded after opt-in should still be delivered")
+	}
+}
+
 func TestQueueOverflowDropsOldestNotNewest(t *testing.T) {
 	srv, _ := newCapturingServer(t, http.StatusNoContent)
 	svc := newTestServiceCustom(t, srv, nil, nil)
