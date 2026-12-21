@@ -3,6 +3,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { ArrowLeft, Download, Gamepad2, House, Library, Menu, Monitor, Search, Settings, TriangleAlert, User, Users, WifiOff } from '@lucide/svelte';
   import { startBigPictureInput, type BigPictureCommand, type BigPictureDevice } from '../bigpicture/input';
+  import { watchPageToasts } from '../bigpicture/pageToasts';
   import { watchPageFocus } from '../bigpicture/pageFocus';
   import { focusControl, moveFocus } from '../bigpicture/navigation';
   import { layerCommand, layerTakesInput } from '../bigpicture/layers';
@@ -59,7 +60,10 @@
   const active = $derived(pages[pages.length - 1]);
   let toastRegion = $state<HTMLElement>();
   let toastsAt = $state<ToastEnd>('bottom');
-  $effect(() => watchToastRegion(toastRegion, $topModal, (end) => (toastsAt = end)));
+  $effect(() => {
+    const place = (end: ToastEnd) => (toastsAt = end);
+    return $topModal ? watchToastRegion(toastRegion, $topModal, place) : watchPageToasts(shell, toastRegion, place);
+  });
 
   const palette = $derived(bigPictureStyle({ shown: $displayedAccent, theme: $activeTheme, personal: $settings?.accentColor ?? '' }));
   const applyingUpdate = $derived($selfUpdateApplying);

@@ -200,6 +200,25 @@ describe('a shared dialog over Big Picture', () => {
 // Big Picture keeps its own toast stack: the live island belongs to the main window (AppShell) and
 // never shows here, motion on or not.
 describe('toasts in Big Picture', () => {
+  it('moves the stack away from the focused action, including after scrolling', async () => {
+    render(BigPictureHarness, { target: app });
+    const play = await screen.findByRole('button', { name: 'Play' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(play));
+    const corner = app.querySelector<HTMLElement>('.toast-corner')!;
+    const stack = corner.querySelector<HTMLElement>('.toasts')!;
+    corner.getBoundingClientRect = () => new DOMRect(98, 11, 523, 384);
+    stack.getBoundingClientRect = () => new DOMRect(98, 236, 523, 159);
+    play.getBoundingClientRect = () => new DOMRect(68, 313, 163, 77);
+    toast('Saved');
+    await screen.findByText('Saved');
+    resized(stack);
+    await vi.waitFor(() => expect(corner.classList.contains('at-top')).toBe(true));
+    play.getBoundingClientRect = () => new DOMRect(68, 103, 163, 77);
+    play.parentElement!.dispatchEvent(new Event('scroll'));
+    await vi.waitFor(() => expect(corner.classList.contains('at-top')).toBe(false));
+    expect(document.activeElement).toBe(play);
+  });
+
   it('shows a toast in its own stack, with motion on, and no live island', async () => {
     render(BigPictureHarness, { target: app });
     await screen.findByRole('button', { name: 'Play' });
