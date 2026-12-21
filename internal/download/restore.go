@@ -3,7 +3,6 @@ package download
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -36,13 +35,11 @@ func (m *Manager) reattachLocked(d *Download, force bool) error {
 		inPlace:  d.InPlace,
 		force:    force,
 	}
-	before := *d
-	d.Status = StatusVerifying
-	d.Error = ""
-	if err := m.persistLocked(); err != nil {
-		*d = before
-		emit(EventUpdated, snapshot(d))
-		return fmt.Errorf("восстановить загрузку: %w", err)
+	if err := m.mutateAndPersistLocked(d, "восстановить загрузку", func() {
+		d.Status = StatusVerifying
+		d.Error = ""
+	}); err != nil {
+		return err
 	}
 	emit(EventUpdated, snapshot(d))
 

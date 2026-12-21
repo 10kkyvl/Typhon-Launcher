@@ -602,6 +602,21 @@ func (m *Manager) onWriteError(id string, gen uint64) func(error) {
 	}
 }
 
+// mutateAndPersistLocked is for reversible changes to one Download. The
+// mutation may replace fields, but must not edit slices or pointers in
+// place. Keep success events with the caller so engine gating, scheduling
+// and restore jobs still happen in the right order.
+func (m *Manager) mutateAndPersistLocked(d *Download, what string, change func()) error {
+	before := *d
+	change()
+	if err := m.persistLocked(); err != nil {
+		*d = before
+		emit(EventUpdated, snapshot(d))
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return nil
+}
+
 func (m *Manager) Pause(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -612,12 +627,10 @@ func (m *Manager) Pause(id string) error {
 	if d.Status != StatusDownloading && d.Status != StatusQueued {
 		return errUnavailable
 	}
-	before := *d
-	m.idleLocked(d, StatusPaused)
-	if err := m.persistLocked(); err != nil {
-		*d = before
-		emit(EventUpdated, snapshot(d))
-		return fmt.Errorf("поставить загрузку на паузу: %w", err)
+	if err := m.mutateAndPersistLocked(d, "поставить загрузку на паузу", func() {
+		m.idleLocked(d, StatusPaused)
+	}); err != nil {
+		return err
 	}
 	// Gating the engine only after a successful persist keeps the two in
 	// sync: if the write had failed, the download would still be
@@ -651,13 +664,11 @@ func (m *Manager) Resume(id string) error {
 		}
 		return m.reattachLocked(d, false)
 	}
-	before := *d
-	d.Status = StatusQueued
-	d.Error = ""
-	if err := m.persistLocked(); err != nil {
-		*d = before
-		emit(EventUpdated, snapshot(d))
-		return fmt.Errorf("возобновить загрузку: %w", err)
+	if err := m.mutateAndPersistLocked(d, "возобновить загрузку", func() {
+		d.Status = StatusQueued
+		d.Error = ""
+	}); err != nil {
+		return err
 	}
 	emit(EventUpdated, snapshot(d))
 	m.schedule()
@@ -683,19 +694,16 @@ func (m *Manager) ForceStart(id string) error {
 		}
 		return m.reattachLocked(d, true)
 	}
-	before := *d
-	d.Status = StatusQueued
-	d.Error = ""
-	started := m.startLocked(d)
-	if err := m.persistLocked(); err != nil {
-		// startLocked may have already gated the engine on and emitted an
-		// optimistic EventUpdated; there is no clean way to un-gate it from
-		// here (schedule() shares startLocked without persisting at all), so
-		// the best this can do is restore the Download record and correct
-		// the frontend with a second, accurate event.
-		*d = before
-		emit(EventUpdated, snapshot(d))
-		return fmt.Errorf("запустить загрузку: %w", err)
+	// startLocked can already emit an optimistic update and gate the
+	// engine. On failure the helper restores the record and corrects
+	// the UI, just as for the other transitions.
+	var started bool
+	if err := m.mutateAndPersistLocked(d, "запустить загрузку", func() {
+		d.Status = StatusQueued
+		d.Error = ""
+		started = m.startLocked(d)
+	}); err != nil {
+		return err
 	}
 	if !started {
 		emit(EventUpdated, snapshot(d))

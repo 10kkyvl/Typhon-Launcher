@@ -782,13 +782,11 @@ func (m *Manager) restorePass(ctx context.Context, cl *client, jobs []restoreJob
 }
 
 func (m *Manager) queueWhileDownLocked(d *Download, what string, force bool) error {
-	before := *d
-	d.Status = StatusQueued
-	d.Error = ""
-	if err := m.persistLocked(); err != nil {
-		*d = before
-		emit(EventUpdated, snapshot(d))
-		return fmt.Errorf("%s: %w", what, err)
+	if err := m.mutateAndPersistLocked(d, what, func() {
+		d.Status = StatusQueued
+		d.Error = ""
+	}); err != nil {
+		return err
 	}
 	m.markResumeLocked(d.ID, false, force)
 	emit(EventUpdated, snapshot(d))
