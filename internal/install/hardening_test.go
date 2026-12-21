@@ -87,9 +87,7 @@ func TestSourceCleanupFailureDoesNotFailInstallation(t *testing.T) {
 	root := t.TempDir()
 	portableSource(t, root, "Game")
 	downloads.add("d1", "Game", root)
-	old := removeInstalledSource
-	removeInstalledSource = func(string) error { return os.ErrPermission }
-	defer func() { removeInstalledSource = old }()
+	s.hooks.removeSource = func(string) error { return os.ErrPermission }
 	item, err := s.Start("d1", StartOptions{Destination: filepath.Join(t.TempDir(), "Game"), Mode: ModeMove})
 	if err != nil {
 		t.Fatal(err)

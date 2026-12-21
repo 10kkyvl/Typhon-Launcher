@@ -24,9 +24,7 @@ func writeSized(t *testing.T, path string, size int) {
 
 func TestExternalInstallerReportsBytesWithoutTotal(t *testing.T) {
 	s, downloads, _ := newTestService(t)
-	old := installPollInterval
-	installPollInterval = time.Millisecond
-	t.Cleanup(func() { installPollInterval = old })
+	s.hooks.progressInterval = time.Millisecond
 
 	root := t.TempDir()
 	innoSource(t, root)

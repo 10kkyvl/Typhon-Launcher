@@ -162,9 +162,7 @@ func TestResumedSilentInstallerFailureReportCarriesLogTail(t *testing.T) {
 		t.Fatalf("write installer log: %v", err)
 	}
 
-	restore := resumeWatchPollInterval
-	resumeWatchPollInterval = 10 * time.Millisecond
-	t.Cleanup(func() { resumeWatchPollInterval = restore })
+	s.hooks.resumeInterval = 10 * time.Millisecond
 
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)

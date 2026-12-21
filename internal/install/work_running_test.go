@@ -156,7 +156,7 @@ func TestWorkRunningWhileARetriedInstallSweepsItsPartialFolder(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "Game")
 	seedFailedInstall(t, r, archive, dest, true)
 	mkFile(t, filepath.Join(dest+partialSuffix, "data.bin"), 64)
-	started, release := blockPartialRemoval(t)
+	started, release := blockPartialRemoval(t, r.s)
 
 	retried := make(chan error, 1)
 	go func() { retried <- r.s.Retry("failed1") }()

@@ -100,7 +100,7 @@ func (s *Service) runPortable(ctx context.Context, id string, item Installation)
 		return err
 	}
 	if item.Mode == ModeMove {
-		if err := removeInstalledSource(item.ContentRoot); err != nil {
+		if err := s.hooks.removeSource(item.ContentRoot); err != nil {
 			slog.Warn("installed successfully, source cleanup incomplete", "path", item.ContentRoot, "error", err)
 		}
 	}
@@ -502,7 +502,7 @@ func installOptionsFrom(cfg settings.Settings) installOptions {
 // уборку целиком, а не разрешает удалять наугад. Берётся всегда, а не только
 // при InstallSkipShortcuts: ярлык сайта репака убирается независимо от неё.
 func (s *Service) shellBaseline(ctx context.Context, id string) shellSnapshot {
-	roots, err := shortcutRootsFn()
+	roots, err := s.hooks.shortcutRoots()
 	if err != nil {
 		slog.Error("resolve shortcut folders", "id", id, "error", err)
 		return shellSnapshot{}
@@ -604,7 +604,7 @@ func (s *Service) trackInstallSize(ctx context.Context, id, dir string, total in
 	go func() {
 		defer s.wg.Done()
 		defer close(done)
-		ticker := time.NewTicker(installPollInterval)
+		ticker := time.NewTicker(s.hooks.progressInterval)
 		defer ticker.Stop()
 		verifying := false
 		for {
@@ -1333,8 +1333,6 @@ func pickInstallDir(dirs []string, candidates []Candidate) string {
 	}
 	return ""
 }
-
-var removeInstalledSource = os.RemoveAll
 
 // adoptJob заводит запись job для продолжения цепочки после перезапуска:
 // без неё Cancel не видел бы идущий установщик и объявил бы отмену над

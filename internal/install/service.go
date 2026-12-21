@@ -45,10 +45,6 @@ const (
 	innoWizardRefusedMarker = "Failed to proceed to next wizard page"
 )
 
-var installPollInterval = 2 * time.Second
-
-var removePartialDir = os.RemoveAll
-
 var (
 	errNotFound         = uierr.New("install.not_found", "установка не найдена")
 	errNoDownloads      = uierr.New("install.no_downloads", "менеджер загрузок недоступен")
@@ -135,8 +131,29 @@ type settingsSource interface {
 	Update(func(*settings.Settings) error) (settings.Settings, error)
 }
 
+type installHooks struct {
+	progressInterval time.Duration
+	resumeInterval   time.Duration
+	readResumeState  func(string) (workerState, bool, error)
+	removePartial    func(string) error
+	removeSource     func(string) error
+	shortcutRoots    func() ([]string, error)
+}
+
+func defaultInstallHooks() installHooks {
+	return installHooks{
+		progressInterval: 2 * time.Second,
+		resumeInterval:   2 * time.Second,
+		readResumeState:  readWorkerState,
+		removePartial:    os.RemoveAll,
+		removeSource:     os.RemoveAll,
+		shortcutRoots:    shortcutRoots,
+	}
+}
+
 type Service struct {
-	mu sync.Mutex
+	hooks installHooks
+	mu    sync.Mutex
 	// reservedPartials holds the .partial folders that are being deleted from
 	// outside; no job may be registered on top of one of them.
 	reservedPartials map[string]int
@@ -214,6 +231,7 @@ func newServiceAt(dir string, settingsService settingsSource) (*Service, error) 
 		return nil, errors.New("installations path unavailable")
 	}
 	s := &Service{
+		hooks:         defaultInstallHooks(),
 		settings:      platform.OptionalService(settingsService),
 		store:         newStore(dir),
 		removals:      newRemovalStore(dir),

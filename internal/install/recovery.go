@@ -116,14 +116,6 @@ func (s *Service) transientWorkerStatus(id string) (alive, done bool) {
 	return l == workerAlive, l == workerDone
 }
 
-// var, не const: тесты укорачивают интервал, чтобы не ждать боевые тайминги.
-var resumeWatchPollInterval = 2 * time.Second
-
-// readWorkerStateForResume — шов для тестов: подделать транзиентный сбой
-// чтения state.json другого способа нет, а переживание такого сбоя и есть
-// проверяемое поведение watchResumedInstall.
-var readWorkerStateForResume = readWorkerState
-
 // spawnResumeWatcher принимает ctx от жизни сервиса: s.cancel() при
 // ServiceShutdown останавливает и наблюдателя, без чего s.wg.Wait() ждал бы
 // его вечно (инвариант 19).
@@ -141,7 +133,7 @@ func (s *Service) spawnResumeWatcher(ctx context.Context, id string) {
 // установщика, восстановить неоткуда, поэтому этот путь не пытается их
 // подделать — только ждёт Done и передаёт результат в finishResumed.
 func (s *Service) watchResumedInstall(ctx context.Context, id, statePath string) {
-	ticker := time.NewTicker(resumeWatchPollInterval)
+	ticker := time.NewTicker(s.hooks.resumeInterval)
 	defer ticker.Stop()
 	stateReadFailures := 0
 	for {
@@ -149,7 +141,7 @@ func (s *Service) watchResumedInstall(ctx context.Context, id, statePath string)
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			state, found, err := readWorkerStateForResume(statePath)
+			state, found, err := s.hooks.readResumeState(statePath)
 			if err != nil {
 				// Воркер подменяет state.json переименованием, и на Windows
 				// чтение ровно в этот момент транзиентно падает — то же, что
@@ -401,7 +393,7 @@ func (s *Service) sweepPartialItem(ctx context.Context, item Installation) {
 			return
 		}
 	}
-	if err := removePartialDir(partial); err != nil {
+	if err := s.hooks.removePartial(partial); err != nil {
 		slog.Warn("remove partial install", "path", partial, "error", err)
 		return
 	}

@@ -50,9 +50,7 @@ func TestPortableMoveRenamesOnTheSameVolume(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
 			r.s.sameVolume = tc.volumes
-			previous := removeInstalledSource
-			removeInstalledSource = func(string) error { return errors.New("source removal must not be what moves the data") }
-			t.Cleanup(func() { removeInstalledSource = previous })
+			r.s.hooks.removeSource = func(string) error { return errors.New("source removal must not be what moves the data") }
 			root := t.TempDir()
 			source := portableSource(t, root, "Game")
 			r.download("d1", "Game", root)

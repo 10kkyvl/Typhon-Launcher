@@ -9,6 +9,7 @@ import (
 )
 
 func TestTrackInstallSizeVerifyingFollowsOption(t *testing.T) {
+	t.Parallel()
 	log := `2026-09-10 Filename: C:\Games\_Redist\QuickSFV.exe` + "\n"
 	for _, tc := range []struct {
 		name   string
@@ -20,9 +21,7 @@ func TestTrackInstallSizeVerifyingFollowsOption(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, _ := newTestService(t)
-			old := installPollInterval
-			installPollInterval = time.Millisecond
-			t.Cleanup(func() { installPollInterval = old })
+			s.hooks.progressInterval = time.Millisecond
 
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "data.bin"), make([]byte, 10), 0o600); err != nil {

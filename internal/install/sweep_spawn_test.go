@@ -11,7 +11,7 @@ func sweepSnapshot(r *rig, id string) Installation {
 
 func TestPartialSweepIsSkippedOnceTheServiceIsClosing(t *testing.T) {
 	r := newRig(t)
-	started, release := blockPartialRemoval(t)
+	started, release := blockPartialRemoval(t, r.s)
 	release()
 	item, partial := partialRecord(r, "sweep2", StatusFailed)
 	snap := sweepSnapshot(r, item.ID)
@@ -32,7 +32,7 @@ func TestPartialSweepIsSkippedOnceTheServiceIsClosing(t *testing.T) {
 
 func TestPartialSweepStopsWhenTheServiceContextIsCancelled(t *testing.T) {
 	r := newRig(t)
-	started, release := blockPartialRemoval(t)
+	started, release := blockPartialRemoval(t, r.s)
 	release()
 	item, partial := partialRecord(r, "sweep3", StatusFailed)
 	snap := sweepSnapshot(r, item.ID)

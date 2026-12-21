@@ -24,6 +24,7 @@ import (
 // workerProcessAlive — на голом !windows-стенде без devmock он всегда
 // сообщает "мёртв" (stubs_other.go / alive_other.go).
 func TestServiceStartupResumesLiveWorkerAndFinalizes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := mustServiceAt(t, dir)
 	s.settings = newTestSettings(t)
@@ -51,9 +52,7 @@ func TestServiceStartupResumesLiveWorkerAndFinalizes(t *testing.T) {
 		t.Fatalf("write worker state: %v", err)
 	}
 
-	restore := resumeWatchPollInterval
-	resumeWatchPollInterval = 20 * time.Millisecond
-	t.Cleanup(func() { resumeWatchPollInterval = restore })
+	s.hooks.resumeInterval = 20 * time.Millisecond
 
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)
@@ -118,6 +117,7 @@ func TestRetryRejectedWhileWorkerStillAlive(t *testing.T) {
 // когда воркер сам подтверждает Cancelled в состоянии, запись становится
 // StatusCancelled через finishResumed -> cancelResumed.
 func TestCancelResumedInstallWritesMarkerAndWaitsForWorker(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := mustServiceAt(t, dir)
 	s.settings = newTestSettings(t)
@@ -140,9 +140,7 @@ func TestCancelResumedInstallWritesMarkerAndWaitsForWorker(t *testing.T) {
 		t.Fatalf("write worker state: %v", err)
 	}
 
-	restore := resumeWatchPollInterval
-	resumeWatchPollInterval = 20 * time.Millisecond
-	t.Cleanup(func() { resumeWatchPollInterval = restore })
+	s.hooks.resumeInterval = 20 * time.Millisecond
 
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)
@@ -190,6 +188,7 @@ func TestCancelResumedInstallWritesMarkerAndWaitsForWorker(t *testing.T) {
 // стоит. runElevated этот класс сбоя переживает давно; путь возобновления —
 // нет.
 func TestServiceStartupResumeSurvivesTransientStateRead(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := mustServiceAt(t, dir)
 	s.settings = newTestSettings(t)
@@ -220,19 +219,15 @@ func TestServiceStartupResumeSurvivesTransientStateRead(t *testing.T) {
 	// Первые два чтения падают так же, как падает открытие файла, который
 	// прямо сейчас подменяют: не ErrNotExist, а отказ доступа.
 	var failures int
-	restoreRead := readWorkerStateForResume
-	readWorkerStateForResume = func(path string) (workerState, bool, error) {
+	s.hooks.readResumeState = func(path string) (workerState, bool, error) {
 		if failures < 2 {
 			failures++
 			return workerState{}, false, fmt.Errorf("read worker state %s: %w", path, fs.ErrPermission)
 		}
-		return restoreRead(path)
+		return readWorkerState(path)
 	}
-	t.Cleanup(func() { readWorkerStateForResume = restoreRead })
 
-	restore := resumeWatchPollInterval
-	resumeWatchPollInterval = 20 * time.Millisecond
-	t.Cleanup(func() { resumeWatchPollInterval = restore })
+	s.hooks.resumeInterval = 20 * time.Millisecond
 
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)

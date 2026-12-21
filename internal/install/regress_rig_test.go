@@ -38,6 +38,7 @@ func errCode(err error) string {
 // restart поднимает новый Service над теми же файлами, как это делает лаунчер.
 // Всё, что трогает Windows (ярлыки), направлено во временные каталоги.
 type rig struct {
+	hooks     installHooks
 	t         *testing.T
 	dir       string
 	cfg       *settings.Service
@@ -68,9 +69,8 @@ func newRig(t *testing.T) *rig {
 	}
 	user, shared := t.TempDir(), t.TempDir()
 	useSharedRoots(t, shared)
-	previous := shortcutRootsFn
-	shortcutRootsFn = func() ([]string, error) { return []string{user, shared}, nil }
-	t.Cleanup(func() { shortcutRootsFn = previous })
+	r.hooks = defaultInstallHooks()
+	r.hooks.shortcutRoots = func() ([]string, error) { return []string{user, shared}, nil }
 	r.boot()
 	t.Cleanup(r.shutdown)
 	return r
@@ -79,6 +79,7 @@ func newRig(t *testing.T) *rig {
 func (r *rig) boot() {
 	r.t.Helper()
 	s := mustServiceAt(r.t, r.dir)
+	s.hooks = r.hooks
 	s.settings = r.cfg
 	s.downloads = r.downloads
 	if r.source != nil {

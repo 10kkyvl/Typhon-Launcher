@@ -75,8 +75,8 @@ func (r *rig) seedElevatedInstall(id string, prepare func()) {
 // unrelated process. That process is not the worker: the record must end as
 // interrupted at startup, and Dismiss must not be refused for ever.
 func TestStartupTellsTheWorkerFromAStrangerWithItsPid(t *testing.T) {
-	fastResumePolling(t)
 	r := newRig(t)
+	r.fastResumePolling()
 	const id = "reused"
 	stranger := os.Getpid()
 	workerStarted := ownCreation(t) - int64(time.Minute)
@@ -105,8 +105,8 @@ func TestStartupTellsTheWorkerFromAStrangerWithItsPid(t *testing.T) {
 // The same pid with the start time the worker recorded is the worker itself:
 // the install keeps waiting for it.
 func TestStartupWaitsForTheWorkerWhoseStartTimeMatches(t *testing.T) {
-	fastResumePolling(t)
 	r := newRig(t)
+	r.fastResumePolling()
 	const id = "same"
 	r.seedElevatedInstall(id, func() {
 		writeRawWorkerState(t, workerStatePath(r.dir, id), os.Getpid(), ownCreation(t))

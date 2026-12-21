@@ -946,9 +946,7 @@ func TestSilentChainCleansSharedShortcutOfUnelevatedInstaller(t *testing.T) {
 	user := t.TempDir()
 	shared := t.TempDir()
 	useSharedRoots(t, shared)
-	previous := shortcutRootsFn
-	shortcutRootsFn = func() ([]string, error) { return []string{user, shared}, nil }
-	t.Cleanup(func() { shortcutRootsFn = previous })
+	s.hooks.shortcutRoots = func() ([]string, error) { return []string{user, shared}, nil }
 
 	addonSite := filepath.Join(shared, "addon.lnk")
 	runner := &chainRunner{act: func(spec runSpec) {
@@ -999,9 +997,7 @@ func TestSilentInstallDelegatesSharedShortcuts(t *testing.T) {
 			user := t.TempDir()
 			shared := t.TempDir()
 			useSharedRoots(t, shared)
-			previous := shortcutRootsFn
-			shortcutRootsFn = func() ([]string, error) { return []string{user, shared}, nil }
-			t.Cleanup(func() { shortcutRootsFn = previous })
+			s.hooks.shortcutRoots = func() ([]string, error) { return []string{user, shared}, nil }
 
 			userSite := filepath.Join(user, "ti.lnk")
 			sharedSite := filepath.Join(shared, "ti.lnk")

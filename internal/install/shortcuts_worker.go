@@ -18,7 +18,6 @@ var (
 	errShellBroadTarget  = errors.New("каталог игры для уборки ярлыков охватывает чужие файлы")
 
 	// Подменяются в тестах: настоящие известные папки Windows трогать нельзя.
-	shortcutRootsFn = shortcutRoots
 	sharedRootsFn   = sharedShortcutRoots
 	systemFoldersFn = systemFolders
 )

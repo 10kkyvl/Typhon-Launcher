@@ -9,12 +9,11 @@ import (
 
 // blockPartialRemoval подменяет удаление .partial: оно сообщает о начале и стоит,
 // пока тест его не отпустит, а затем удаляет по-настоящему.
-func blockPartialRemoval(t *testing.T) (started <-chan string, release func()) {
+func blockPartialRemoval(t *testing.T, s *Service) (started <-chan string, release func()) {
 	t.Helper()
 	begun := make(chan string, 4)
 	gate := make(chan struct{})
-	previous := removePartialDir
-	removePartialDir = func(path string) error {
+	s.hooks.removePartial = func(path string) error {
 		begun <- path
 		<-gate
 		return os.RemoveAll(path)
@@ -26,10 +25,7 @@ func blockPartialRemoval(t *testing.T) (started <-chan string, release func()) {
 			close(gate)
 		}
 	}
-	t.Cleanup(func() {
-		release()
-		removePartialDir = previous
-	})
+	t.Cleanup(release)
 	return begun, release
 }
 
@@ -62,7 +58,7 @@ func TestShutdownWaitsForThePartialSweep(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
-			started, release := blockPartialRemoval(t)
+			started, release := blockPartialRemoval(t, r.s)
 			item, partial := partialRecord(r, "sweep1", tc.status)
 
 			if err := tc.do(r, item.ID); err != nil {
