@@ -1245,6 +1245,9 @@ func (s *Service) forceDestination(id, destination string) error {
 	if item == nil || destination == "" {
 		return nil
 	}
+	if s.moveBlocksLocked(&Installation{Destination: destination, Type: item.Type}) {
+		return library.ErrGameMoving
+	}
 	prev := item.Destination
 	item.Destination = destination
 	if err := s.persistLocked(); err != nil {
@@ -1260,6 +1263,9 @@ func (s *Service) setDestination(id, destination string) error {
 	item := s.findLocked(id)
 	if item == nil || item.Destination != "" {
 		return nil
+	}
+	if s.moveBlocksLocked(&Installation{Destination: destination, Type: item.Type}) {
+		return library.ErrGameMoving
 	}
 	item.Destination = destination
 	if err := s.persistLocked(); err != nil {

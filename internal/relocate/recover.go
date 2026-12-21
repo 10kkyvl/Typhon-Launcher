@@ -75,6 +75,11 @@ func (s *Service) recoverJob(ctx context.Context, job Job) bool {
 	}
 	if job.Scope == ScopeLibrary && (job.GameID == itemDownloads || job.GameID == itemSettings) &&
 		(job.Stage == StageRepoint || (job.Stage == StageFailed && job.FailedAt == StageRepoint)) {
+		releaseInstalls, err := s.reserveInstalls()
+		if err != nil {
+			return false
+		}
+		defer releaseInstalls()
 		releaseDownloads, err := s.reserveDownloads(true)
 		if err != nil {
 			slog.Warn("library recovery deferred", "job", job.ID, "error", err)
@@ -170,7 +175,13 @@ func (s *Service) reserveForRecovery(job Job) (func(), bool) {
 		release()
 		return nil, false
 	}
-	return release, true
+	releaseInstalls, err := s.reserveInstalls(current.Source, current.Target, current.Staging)
+	if err != nil {
+		release()
+		slog.Warn("recovery skipped: an install holds a folder", "job", job.ID, "error", err)
+		return nil, false
+	}
+	return func() { releaseInstalls(); release() }, true
 }
 
 // sameStage says whether a job is still where recovery found it: not over for

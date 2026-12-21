@@ -140,6 +140,8 @@ type Service struct {
 	// reservedPartials holds the .partial folders that are being deleted from
 	// outside; no job may be registered on top of one of them.
 	reservedPartials map[string]int
+	movePaths        map[string]int
+	fileWork         map[*Installation]struct{}
 	downloadGuards   []func(download.Download) error
 	settings         *settings.Service
 	downloads        downloadSource
@@ -859,6 +861,12 @@ func (s *Service) sweepPartialItem(ctx context.Context, item Installation) {
 	if partial == "" {
 		return
 	}
+	release, err := s.holdWork(item)
+	if err != nil {
+		slog.Warn("partial cleanup deferred", "id", item.ID, "error", err)
+		return
+	}
+	defer release()
 	if _, err := os.Stat(partial); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("stat partial install", "path", partial, "error", err)
@@ -1160,10 +1168,15 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 		if err != nil {
 			return Installation{}, err
 		}
+		item.Destination = dest
+		release, err := s.holdWork(*item)
+		if err != nil {
+			return Installation{}, err
+		}
+		defer release()
 		if s.insideGame(dest) {
 			return Installation{}, fmt.Errorf("%w: %s", errDestInsideGame, dest)
 		}
-		item.Destination = dest
 		item.Owned = controlled(plan.Type)
 		s.mu.Lock()
 		err = s.startBlockedLocked(item, downloadID)
@@ -1189,7 +1202,7 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 		return Installation{}, err
 	}
 	s.items = append(s.items, item)
-	if err := s.claimLocked(item); err != nil {
+	if err := s.claimLocked(item, d.Destination); err != nil {
 		s.items = s.items[:len(s.items)-1]
 		s.mu.Unlock()
 		return Installation{}, err
@@ -1421,6 +1434,10 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		s.mu.Unlock()
 		return errWorkerStateUnknown
 	}
+	if s.moveBlocksLocked(item) {
+		s.mu.Unlock()
+		return library.ErrGameMoving
+	}
 	if crashFinalizable(snapshotOf(item)) {
 		// Тот же случай, что и в ServiceStartup (finding 4): .partial уже
 		// нет, Destination заполнен — файлы на месте, не хватает только
@@ -1591,7 +1608,7 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 			item.Unattended = false
 		}
 	}
-	if err := s.claimLocked(item); err != nil {
+	if err := s.claimLocked(item, d.Destination); err != nil {
 		*item = prev
 		s.mu.Unlock()
 		return err
@@ -1781,7 +1798,10 @@ func (s *Service) completedDownload(id string) (download.Download, error) {
 // claimLocked is the last step of registering a job, taken once the item is
 // visible to s.items: DeleteData claims its download before it asks the guard,
 // so either the guard sees this item or this check sees the claim.
-func (s *Service) claimLocked(item *Installation) error {
+func (s *Service) claimLocked(item *Installation, originalDestination string) error {
+	if s.moveBlocksLocked(item) {
+		return library.ErrGameMoving
+	}
 	if item.Destination != "" && s.partialReservedLocked(item.Destination+partialSuffix) {
 		return errPartialReserved
 	}
@@ -1791,6 +1811,9 @@ func (s *Service) claimLocked(item *Installation) error {
 	}
 	if d.Deleting() {
 		return errDownloadDeleting
+	}
+	if d.Destination != originalDestination {
+		return library.ErrGameMoving
 	}
 	return nil
 }

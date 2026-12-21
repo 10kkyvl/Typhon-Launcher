@@ -32,7 +32,8 @@ func longRunningExecutable() string {
 
 type fakeBusy struct{ busy bool }
 
-func (f fakeBusy) Busy(string) bool { return f.busy }
+func (f fakeBusy) Busy(string) bool                    { return f.busy }
+func (fakeBusy) ReserveMove(...string) (func(), error) { return func() {}, nil }
 
 func newTestLibrary(t *testing.T) *library.Service {
 	t.Helper()
@@ -60,7 +61,7 @@ func newTestSettings(t *testing.T) *settings.Service {
 	return set
 }
 
-func newTestService(t *testing.T, set *settings.Service, lib *library.Service, dl *download.Manager, inst, upd busyChecker) *Service {
+func newTestService(t *testing.T, set *settings.Service, lib *library.Service, dl *download.Manager, inst installGuard, upd busyChecker) *Service {
 	t.Helper()
 	s, err := NewServiceAt(t.TempDir(), set, lib, dl, inst, upd)
 	if err != nil {
@@ -103,7 +104,7 @@ func addTestGame(t *testing.T, lib *library.Service) (library.Game, string) {
 func TestMoveGameRefusesBusy(t *testing.T) {
 	cases := []struct {
 		name string
-		inst busyChecker
+		inst installGuard
 		upd  busyChecker
 		want error
 	}{

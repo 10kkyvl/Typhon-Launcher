@@ -2,6 +2,7 @@ package install
 
 import (
 	"fmt"
+	"strings"
 
 	"typhon/internal/diskreason"
 	"typhon/internal/library"
@@ -52,6 +53,9 @@ func (s *Service) decidePartial(path string, onOK func()) (ok bool, code, reason
 }
 
 func (s *Service) partialVerdictLocked(path string, exists map[string]bool) (ok bool, code, reason string, unseen []string) {
+	if s.moveBlocksLocked(&Installation{Destination: strings.TrimSuffix(path, partialSuffix), Type: TypePortable}) {
+		return false, diskreason.OwnedByInstall, "идёт перенос", nil
+	}
 	found := false
 	for _, item := range s.items {
 		partial := partialPath(item)
@@ -126,22 +130,7 @@ func (s *Service) partialReservedLocked(path string) bool {
 func (s *Service) PathInUse(path string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, item := range s.items {
-		if !active(item.Status) {
-			continue
-		}
-		for _, p := range []string{item.Destination, item.SourcePath, item.ContentRoot, partialPath(item)} {
-			if sharesPath(path, p) {
-				return true
-			}
-		}
-	}
-	for key := range s.reservedPartials {
-		if sharesPath(path, key) {
-			return true
-		}
-	}
-	return false
+	return s.pathInUseLocked(path)
 }
 
 // GameBusy reports whether an install or update job works on the game's folder.

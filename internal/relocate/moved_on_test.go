@@ -330,6 +330,8 @@ type journalBreaker struct {
 	calls *atomic.Int32
 }
 
+func (journalBreaker) ReserveMove(...string) (func(), error) { return func() {}, nil }
+
 func (b journalBreaker) Busy(string) bool {
 	if b.calls.Add(1) == b.nth {
 		if err := os.Rename(b.dir, b.dir+"-away"); err != nil {

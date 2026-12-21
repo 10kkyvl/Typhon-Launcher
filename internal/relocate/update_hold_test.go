@@ -155,3 +155,64 @@ func TestUpdateRegisteredIntoTheOldFolderAfterAMoveIsRefused(t *testing.T) {
 		t.Fatalf("moved saves: %v", err)
 	}
 }
+
+type installMoveCheck struct {
+	held   bool
+	refuse bool
+	paths  []string
+}
+
+func (c *installMoveCheck) Busy(string) bool { return false }
+func (c *installMoveCheck) ReserveMove(paths ...string) (func(), error) {
+	if c.refuse {
+		return nil, errors.New("not yet registered")
+	}
+	c.held = true
+	c.paths = paths
+	return func() { c.held = false }, nil
+}
+
+func TestMoveWaitsForInstallBeforeItHasAGameID(t *testing.T) {
+	check := &installMoveCheck{refuse: true}
+	lib := newTestLibrary(t)
+	s := newTestService(t, nil, lib, nil, check, nil)
+	game, src := addTestGame(t, lib)
+	parent := t.TempDir()
+	if job, err := s.MoveGame(game.ID, parent); !errors.Is(err, ErrInstallBusy) {
+		if err == nil {
+			s.wait(job.ID)
+		}
+		t.Fatalf("move into an install: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(src, "game.exe")); err != nil {
+		t.Fatal(err)
+	}
+	check.refuse = false
+	target := filepath.Join(parent, filepath.Base(src))
+	job, err := s.MoveGame(game.ID, parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := s.wait(job.ID)
+	g, err := lib.Find(game.ID)
+	if err != nil || !samePathT(g.InstallDir, target) || len(s.List()) != 0 || check.held || !reflect.DeepEqual(check.paths, []string{src, target, target + stagingSuffix}) {
+		t.Fatalf("job %s, holds %+v", done.Stage, check)
+	}
+}
+
+func TestRecoveryWaitsForUnregisteredInstall(t *testing.T) {
+	f := newRecoveryFixture(t, StageFailed, StageRepoint)
+	check := &installMoveCheck{refuse: true}
+	f.s.inst = check
+	f.s.recoverAll(t.Context())
+	current, err := f.s.jobSnapshot(f.job.ID)
+	if err != nil || current.RecoveryAttempts != 0 || !sameStage(current, f.job) {
+		t.Fatalf("changed journal during install: %+v %v", current, err)
+	}
+	check.refuse = false
+	f.s.recoverAll(t.Context())
+	g, err := f.lib.Find(f.game.ID)
+	if err != nil || !samePathT(g.InstallDir, f.target) || check.held {
+		t.Fatalf("recovery ended at %q, hold=%v, err=%v", g.InstallDir, check.held, err)
+	}
+}

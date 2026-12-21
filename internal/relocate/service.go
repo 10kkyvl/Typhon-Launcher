@@ -56,6 +56,11 @@ func degradedBy(err error) DegradedStatus {
 // internal/updates.Service.Busy.
 type busyChecker interface{ Busy(gameID string) bool }
 
+type installGuard interface {
+	busyChecker
+	ReserveMove(...string) (func(), error)
+}
+
 type Service struct {
 	mu      sync.Mutex
 	st      *store
@@ -67,7 +72,7 @@ type Service struct {
 	settings *settings.Service
 	lib      *library.Service
 	dl       *download.Manager
-	inst     busyChecker
+	inst     installGuard
 	upd      busyChecker
 
 	historyRecord func(history.Record) error
@@ -93,7 +98,7 @@ type Service struct {
 
 const stagingSuffix = ".staging"
 
-func NewService(set *settings.Service, lib *library.Service, dl *download.Manager, inst, upd busyChecker) (*Service, error) {
+func NewService(set *settings.Service, lib *library.Service, dl *download.Manager, inst installGuard, upd busyChecker) (*Service, error) {
 	dir, err := settings.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
@@ -102,7 +107,7 @@ func NewService(set *settings.Service, lib *library.Service, dl *download.Manage
 }
 
 //wails:ignore
-func NewServiceAt(dir string, set *settings.Service, lib *library.Service, dl *download.Manager, inst, upd busyChecker) (*Service, error) {
+func NewServiceAt(dir string, set *settings.Service, lib *library.Service, dl *download.Manager, inst installGuard, upd busyChecker) (*Service, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, errors.New("moves state dir unavailable")
 	}
@@ -710,20 +715,29 @@ func (s *Service) checkBusy(gameID string) error {
 	return nil
 }
 
-// reserveGame takes the library's move hold on a game, its folder and the
-// folders the move writes: target and its staging folder. The running,
-// removal, update and shared-folder checks and the hold are one step inside
-// the library, so neither a launch, a removal, an update or repair (which
-// hold the game through library.BeginUpdate) nor a new card in those folders
-// can come between them and the move; it is taken before anything is made at
-// target. checkBusy is not part of it: it asks the install and download
-// services before the hold, which does not exclude an install or a download
-// that starts after that answer.
-func (s *Service) reserveGame(gameID, target string) (func(), error) {
+func (s *Service) reserveInstalls(paths ...string) (func(), error) {
+	if s.inst == nil {
+		return func() {}, nil
+	}
+	release, err := s.inst.ReserveMove(paths...)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInstallBusy, err)
+	}
+	return release, nil
+}
+
+// A card hold excludes play and updates. The install service also knows
+// about writers that have no game ID yet.
+func (s *Service) reserveGame(gameID, source, target string) (func(), error) {
 	release, err := s.lib.BeginMove(gameID, target, target+stagingSuffix)
 	switch {
 	case err == nil:
-		return release, nil
+		releaseInstalls, err := s.reserveInstalls(source, target, target+stagingSuffix)
+		if err != nil {
+			release()
+			return nil, err
+		}
+		return func() { releaseInstalls(); release() }, nil
 	case errors.Is(err, library.ErrRelocateGameRunning):
 		return nil, fmt.Errorf("%s: %w", gameID, ErrGameRunning)
 	case errors.Is(err, library.ErrGameUpdating):
@@ -923,11 +937,12 @@ func (s *Service) MoveGame(gameID, parent string) (Job, error) {
 	if err := s.gameConflict(gameID, source, cleanTarget); err != nil {
 		return Job{}, err
 	}
-	release, err := s.reserveGame(gameID, cleanTarget)
+	release, err := s.reserveGame(gameID, source, cleanTarget)
 	if err != nil {
 		return Job{}, err
 	}
 	if err := s.startJob(job, func(jobCtx context.Context) {
+		defer s.finishJob(job.ID)
 		defer release()
 		s.runGameJob(jobCtx, job.ID, source, cleanTarget)
 	}); err != nil {
@@ -938,7 +953,6 @@ func (s *Service) MoveGame(gameID, parent string) (Job, error) {
 }
 
 func (s *Service) runGameJob(ctx context.Context, jobID, source, target string) {
-	defer s.finishJob(jobID)
 	if err := s.runPipeline(ctx, jobID, source, target, s.repointGame); err != nil {
 		return
 	}
@@ -1309,6 +1323,16 @@ func (s *Service) MoveLibrary(parent string) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	releaseInstalls, err := s.reserveInstalls()
+	if err != nil {
+		return Job{}, err
+	}
+	started := false
+	defer func() {
+		if !started {
+			releaseInstalls()
+		}
+	}()
 	cfg := s.settings.GetSettings()
 	oldRoot := strings.TrimSpace(cfg.LibraryPath)
 	if oldRoot == "" {
@@ -1364,6 +1388,7 @@ func (s *Service) MoveLibrary(parent string) (Job, error) {
 	}
 	if err := s.startJob(job, func(jobCtx context.Context) {
 		defer s.finishJob(job.ID)
+		defer releaseInstalls()
 		defer release()
 		if s.processLibraryQueue(jobCtx, job.ID, cfg, oldRoot, root) {
 			s.completeJob(job.ID)
@@ -1372,6 +1397,7 @@ func (s *Service) MoveLibrary(parent string) (Job, error) {
 		release()
 		return Job{}, err
 	}
+	started = true
 	return job.clone(), nil
 }
 
@@ -1459,7 +1485,7 @@ func (s *Service) runGameLibraryItem(ctx context.Context, jobID, gameID string, 
 	if !targetAvailable(target) {
 		return s.refuseItem(jobID, oldRoot, root, fmt.Errorf("%s: %w", target, ErrTargetNotEmpty))
 	}
-	release, err := s.reserveGame(gameID, target)
+	release, err := s.reserveGame(gameID, source, target)
 	if err != nil {
 		return s.refuseItem(jobID, oldRoot, root, err)
 	}

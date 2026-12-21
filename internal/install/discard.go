@@ -77,6 +77,9 @@ func (s *Service) holdDiscardLocked(item *Installation) func() {
 }
 
 func (s *Service) holdLocked(item *Installation) func() {
+	if s.moveBlocksLocked(item) {
+		return nil
+	}
 	if !controlled(item.Type) || item.Destination == "" || !samePath(item.OwnedDestination, item.Destination) {
 		return nil
 	}
