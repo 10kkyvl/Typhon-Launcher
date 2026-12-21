@@ -125,9 +125,8 @@
           {@const label = day.at ? dayFormat.format(day.at) : day.date}
           <div class="day">
             <h3 id="{uid}-{day.date}" class="day-head">
-              <span class="sr-only">{msg('stats.sessionsDayLabel', { day: label, time: playtime(day.seconds) })}</span>
-              <span class="day-name" aria-hidden="true">{label}</span>
-              <span class="day-total" aria-hidden="true">{playtime(day.seconds)}</span>
+              <span class="day-name">{label}</span>
+              <span class="day-total">{msg('stats.sessionsStartedTotal', { time: playtime(day.seconds) })}</span>
             </h3>
             <ul aria-labelledby="{uid}-{day.date}">
               {#each day.rows as { index, session } (index)}
@@ -183,6 +182,7 @@
 
   .day-head {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: var(--space-3);
     margin-bottom: var(--space-1);

@@ -126,6 +126,19 @@ describe('Stats: the sessions of the period', () => {
     expect(vi.mocked(getSessions).mock.calls).toEqual([['week']]);
   });
 
+  it('names the total as the full duration of sessions started on that day, including an overnight play', async () => {
+    const overnight = session('g1', 'Hades', 21 * 60, 7200);
+    vi.mocked(getSessions).mockResolvedValue(list([overnight]));
+    renderDom(Stats);
+    const region = sessionsRegion();
+    const heading = await within(region).findByRole('heading', { level: 3 });
+    const summary = msg('stats.sessionsStartedTotal', { time: playtime(7200) });
+    expect(within(heading).getByText(summary).getAttribute('aria-hidden')).toBeNull();
+    expect(within(region).getByRole('heading', { name: (label) => label.includes(summary), level: 3 })).toBe(heading);
+    expect(rowsOf(region)).toHaveLength(1);
+    expect(text(rowsOf(region)[0])).toContain(playtime(7200));
+  });
+
   it('a title opens the game’s page; a game gone from the library is plain text by the title Go kept', async () => {
     vi.mocked(navigate).mockReset();
     vi.mocked(getSessions).mockResolvedValue(list([session('g1', 'Hades', 60), session('gone', 'Old Game', 120), session('lost', '', 180)]));

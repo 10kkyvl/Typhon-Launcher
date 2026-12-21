@@ -30,7 +30,7 @@ export const stats = {
   'stats.sessionsEmpty': 'За этот период сессий не было.',
   'stats.sessionsError': 'Не удалось загрузить сессии',
   'stats.sessionsOlderNotKept': 'Сессии хранятся 90 дней: более ранние в список не входят.',
-  'stats.sessionsDayLabel': '{day}, всего {time}',
+  'stats.sessionsStartedTotal': 'Сессии с началом в этот день · {time}',
   'stats.sessionTime': '{start}–{end}',
   'stats.sessionsMore': 'Показать ещё',
   'stats.unlocksTitle': 'Новые достижения',

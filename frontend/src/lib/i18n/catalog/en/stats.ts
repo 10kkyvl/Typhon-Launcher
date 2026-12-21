@@ -33,7 +33,7 @@ export const stats: Record<StatsKey, Message> = {
   'stats.sessionsEmpty': 'No sessions in this period.',
   'stats.sessionsError': 'Could not load sessions',
   'stats.sessionsOlderNotKept': 'Sessions are kept for 90 days: earlier ones are not listed.',
-  'stats.sessionsDayLabel': '{day}, {time} in total',
+  'stats.sessionsStartedTotal': 'Sessions started that day · {time}',
   'stats.sessionTime': '{start}–{end}',
   'stats.sessionsMore': 'Show more',
   'stats.unlocksTitle': 'New achievements',
