@@ -174,9 +174,9 @@
     opacity: 1;
   }
 
-  /* A screen whose pointer cannot hover (a touch screen alone): Play and the "…" show and take a tap
+  /* Touch, including a second pointer on a laptop: Play and the "…" show and take a tap
      from the start, or a tap would open the game's page under them. */
-  @media (hover: none) {
+  @media (hover: none), (any-pointer: coarse) {
     .card-play,
     .card-more {
       opacity: 1;

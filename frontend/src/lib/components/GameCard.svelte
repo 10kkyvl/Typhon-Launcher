@@ -405,7 +405,7 @@
   }
 
   /* A passing pointer should still hit the cover until the action is visible. */
-  @media (hover: hover) {
+  @media (hover: hover) and (not (any-pointer: coarse)) {
     .cover-wrap:hover .quick-btn.dismiss:not(.pinned, :focus, [aria-busy='true']) {
       transition-delay: var(--dur-fast), 0s, var(--dur-panel);
     }
@@ -457,10 +457,10 @@
     animation: pop-in var(--dur-slow) var(--ease-spring);
   }
 
-  /* A screen whose pointer cannot hover (a touch screen alone): the cover's controls show and take a
+  /* Touch, including a second pointer on a laptop: the cover's controls show and take a
      tap from the start, or a tap would land on the cover under them. Play keeps its corner; the
      verdict stands above it, and the source badge under the quick actions, which keep the top row. */
-  @media (hover: none) {
+  @media (hover: none), (any-pointer: coarse) {
     .play,
     .quick-btn {
       opacity: 1;

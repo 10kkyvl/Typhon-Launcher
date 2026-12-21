@@ -73,7 +73,7 @@ describe('Installed grid: the "…" of a card', () => {
 
   it('shows at rest on a screen whose pointer cannot hover', async () => {
     const { holder } = await opener('Hades');
-    applyStyles(holder, mediaMatching(gridSource, '(hover: none)'));
+    applyStyles(holder, mediaMatching(gridSource, '(hover: none), (any-pointer: coarse)'));
 
     expect(getComputedStyle(holder).opacity).toBe('1');
     expect(getComputedStyle(holder.closest('.card-media')!.querySelector('.card-play') ?? holder).opacity).toBe('1');

@@ -13,9 +13,9 @@ vi.mock('../services/backend', () => ({ inWails: false }));
 
 afterEach(() => resetHistory());
 
-// jsdom applies no @media and has no :hover: `mediaMatching` stands in for a screen whose primary
-// pointer cannot hover. The layout itself (nothing overlaps at the least cover) is Chromium's to show.
-const HOVER_NONE = '(hover: none)';
+// jsdom applies no @media and has no :hover: `mediaMatching` stands in for touch, including a secondary
+// pointer next to a trackpad. The layout itself (nothing overlaps at the least cover) is Chromium's to show.
+const TOUCH = '(hover: none), (any-pointer: coarse)';
 // jsdom resolves a rem at 16px, a calc of rems included.
 const rem = (n: number) => `${+(n * 16).toFixed(3)}px`;
 
@@ -44,10 +44,16 @@ describe('GameCard dismissal', () => {
     expect(onclick).toHaveBeenCalledTimes(1);
   });
 
+  it('only delays a mouse dismissal when there is no touch pointer', () => {
+    const rules = mediaMatching(source, '(hover: hover) and (not (any-pointer: coarse))');
+    expect(rules).not.toBe(source);
+    expect(rules).not.toContain('@media (hover: hover)');
+  });
+
   it('keeps the hidden corner clear for a cover click and reveals the action without a spring', async () => {
     const { part, user } = card({ actions: [dismiss] });
     const button = part('.quick-btn');
-    applyStyles(button, mediaMatching(source, '(hover: hover)'));
+    applyStyles(button, mediaMatching(source, '(hover: hover) and (not (any-pointer: coarse))'));
     expect(getComputedStyle(part('.quick')).pointerEvents).toBe('none');
     expect(getComputedStyle(button).pointerEvents).toBe('none');
     expect(getComputedStyle(button).transform).toBe('none');
@@ -65,7 +71,7 @@ describe('GameCard dismissal', () => {
     const onclick = vi.fn();
     const { part, user } = card({ actions: [{ ...dismiss, onclick }] });
     const button = part('.quick-btn');
-    applyStyles(button, mediaMatching(source, HOVER_NONE));
+    applyStyles(button, mediaMatching(source, TOUCH));
     expect(getComputedStyle(button).opacity).toBe('1');
     expect(getComputedStyle(button).pointerEvents).toBe('auto');
     await user.click(button);
@@ -76,7 +82,7 @@ describe('GameCard dismissal', () => {
 describe('GameCard on a screen without hover', () => {
   it('shows Play and the quick actions at rest, and they take a tap', () => {
     const { part } = card();
-    applyStyles(part('.play'), mediaMatching(source, HOVER_NONE));
+    applyStyles(part('.play'), mediaMatching(source, TOUCH));
 
     expect(getComputedStyle(part('.play')).opacity).toBe('1');
     expect(getComputedStyle(part('.quick-btn')).opacity).toBe('1');
@@ -85,7 +91,7 @@ describe('GameCard on a screen without hover', () => {
 
   it('keeps the compat verdict shown, above Play, while Play shows and while the game runs', () => {
     const { part } = card({ running: true });
-    applyStyles(part('.compat'), mediaMatching(source, HOVER_NONE));
+    applyStyles(part('.compat'), mediaMatching(source, TOUCH));
     const verdict = getComputedStyle(part('.compat'));
 
     expect(verdict.opacity).toBe('1');
@@ -96,14 +102,14 @@ describe('GameCard on a screen without hover', () => {
     const { part } = card({ source: 'steam' });
     const badge = part('.source');
     if (!badge) return expect.unreachable('the card draws no source badge');
-    applyStyles(badge, mediaMatching(source, HOVER_NONE));
+    applyStyles(badge, mediaMatching(source, TOUCH));
 
     expect(getComputedStyle(badge).top).toBe(rem(0.8 + 3 + 0.4));
   });
 
   it('a tap on the cover outside the buttons still opens the game', async () => {
     const { part, user } = card();
-    applyStyles(part('.cover'), mediaMatching(source, HOVER_NONE));
+    applyStyles(part('.cover'), mediaMatching(source, TOUCH));
 
     await user.click(part('.cover'));
 

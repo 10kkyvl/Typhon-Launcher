@@ -236,8 +236,8 @@
   .list-entry .list-row { flex: 1; min-width: 0; }
   .list-action { display: inline-flex; opacity: 0; pointer-events: none; transition: opacity var(--dur) var(--ease); }
   .list-entry:hover .list-action, .list-entry:focus-within .list-action, .list-action.pinned { opacity: 1; pointer-events: auto; }
-  /* A screen whose pointer cannot hover (a touch screen alone): the row's action shows and takes a tap from the start. */
-  @media (hover: none) { .list-action { opacity: 1; pointer-events: auto; } }
+  /* Touch, including a second pointer on a laptop: the row's action shows and takes a tap from the start. */
+  @media (hover: none), (any-pointer: coarse) { .list-action { opacity: 1; pointer-events: auto; } }
 
   .catalog-skeleton { margin-top: var(--space-4); }
   /* The first page's skeleton, still: a placeholder row lasts a drag, and a row bound anew starts no
