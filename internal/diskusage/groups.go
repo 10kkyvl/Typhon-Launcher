@@ -71,9 +71,13 @@ func selection(key groupKey, items []groupItem) string {
 	ordered := slices.Clone(items)
 	slices.SortFunc(ordered, func(a, b groupItem) int { return cmp.Compare(a.id, b.id) })
 	h := sha256.New()
-	fmt.Fprintf(h, "%d %q\n", key.kind, key.gameID)
+	if _, err := fmt.Fprintf(h, "%d %q\n", key.kind, key.gameID); err != nil {
+		return "" // No confirmation token means the group cannot be deleted.
+	}
 	for _, it := range ordered {
-		fmt.Fprintf(h, "%q %d %t\n", it.id, it.size, it.unknown)
+		if _, err := fmt.Fprintf(h, "%q %d %t\n", it.id, it.size, it.unknown); err != nil {
+			return ""
+		}
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
