@@ -53,7 +53,7 @@ func (s *Service) runPortable(ctx context.Context, id string, item Installation)
 		return err
 	}
 	partial := item.Destination + partialSuffix
-	if err := os.RemoveAll(partial); err != nil {
+	if err := requireFreePartial(partial); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -160,7 +160,7 @@ func (s *Service) runArchive(ctx context.Context, id string, item Installation) 
 		return err
 	}
 	partial := item.Destination + partialSuffix
-	if err := os.RemoveAll(partial); err != nil {
+	if err := requireFreePartial(partial); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -211,6 +211,17 @@ func (s *Service) runInstaller(ctx context.Context, id string, item Installation
 		return err
 	}
 	if runsSilently(item) {
+		// A custom target can be outside every scanned root. An installer
+		// failure must not authorize removing a pre-existing folder.
+		if _, seen := before.dirs[item.Destination]; !seen {
+			missing, err := dirMissing(item.Destination)
+			if err != nil {
+				return err
+			}
+			if !missing {
+				before.dirs[item.Destination] = dirState{}
+			}
+		}
 		if err := s.rememberInstallerDestination(id, item.Destination); err != nil {
 			return err
 		}
@@ -592,7 +603,7 @@ func (s *Service) discardSilent(item Installation, before fsSnapshot, cause erro
 	if _, existed := before.dirs[item.Destination]; existed {
 		return
 	}
-	if err := os.RemoveAll(item.Destination); err != nil {
+	if err := s.removeScratch(item, item.Destination); err != nil {
 		slog.Warn("remove failed install dir", "path", item.Destination, "error", err)
 	}
 }
@@ -861,7 +872,7 @@ func (s *Service) cleanupPartial(partial string) {
 	if partial == "" || s.isClosing() {
 		return
 	}
-	if err := os.RemoveAll(partial); err != nil {
+	if err := s.removeInstallDir(partial); err != nil {
 		slog.Warn("remove partial install", "path", partial, "error", err)
 	}
 }

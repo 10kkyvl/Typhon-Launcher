@@ -393,7 +393,7 @@ func (s *Service) sweepPartialItem(ctx context.Context, item Installation) {
 			return
 		}
 	}
-	if err := s.hooks.removePartial(partial); err != nil {
+	if err := s.removeScratch(item, partial); err != nil {
 		slog.Warn("remove partial install", "path", partial, "error", err)
 		return
 	}

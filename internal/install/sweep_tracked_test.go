@@ -13,7 +13,7 @@ func blockPartialRemoval(t *testing.T, s *Service) (started <-chan string, relea
 	t.Helper()
 	begun := make(chan string, 4)
 	gate := make(chan struct{})
-	s.hooks.removePartial = func(path string) error {
+	s.hooks.removeStaged = func(path string) error {
 		begun <- path
 		<-gate
 		return os.RemoveAll(path)
@@ -66,8 +66,9 @@ func TestShutdownWaitsForThePartialSweep(t *testing.T) {
 			}
 			select {
 			case got := <-started:
-				if got != partial {
-					t.Fatalf("sweep removes %s, want %s", got, partial)
+				pending, err := r.s.PendingRemovals()
+				if got != partial+removingSuffix || err != nil || len(pending) != 1 || pending[0] != got || exists(partial) {
+					t.Fatalf("sweeping %q before staging %q and journaling it: pending %v, %v", got, partial, pending, err)
 				}
 			case <-time.After(15 * time.Second):
 				t.Fatal("the partial sweep never started")

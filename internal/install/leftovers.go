@@ -60,6 +60,9 @@ func (s *Service) partialVerdictLocked(path string, exists map[string]bool) (ok 
 	if s.moveBlocksLocked(&Installation{Destination: strings.TrimSuffix(path, partialSuffix), Type: TypePortable}) {
 		return false, diskreason.OwnedByInstall, "идёт перенос", nil
 	}
+	if s.partialReservedLocked(path) {
+		return false, diskreason.OwnedByInstall, errPartialReserved.Error(), nil
+	}
 	found := false
 	for _, item := range s.items {
 		partial := partialPath(item)

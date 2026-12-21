@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 
+	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/uierr"
 )
@@ -319,4 +320,74 @@ func (s *Service) forgetCreatedDestination(id, destination string) error {
 	next := *item
 	next.OwnedDestination = ""
 	return s.replaceAndPersistLocked(item, next)
+}
+
+// An incoming installation must never be its own proof of ownership for
+// files already in .partial. Decide and reserve before adding the record.
+func (s *Service) reclaimPartial(item Installation) error {
+	partial := partialPath(&item)
+	if partial == "" {
+		return nil
+	}
+	if missing, err := dirMissing(partial); err != nil || missing {
+		return err
+	}
+	release, err := s.ReservePartial(partial)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return s.removeScratch(item, partial)
+}
+
+// Start and Retry finish cleanup before running the job. A folder that
+// appeared in between is not part of that cleanup.
+func requireFreePartial(path string) error {
+	missing, err := dirMissing(path)
+	if err != nil {
+		return err
+	}
+	if !missing {
+		return fmt.Errorf("%w: %s", errPartialRefused, path)
+	}
+	return nil
+}
+
+func (s *Service) checkScratch(item Installation, path string) error {
+	if err := removableDir(path); err != nil {
+		return err
+	}
+	for _, source := range []string{item.ContentRoot, item.InstallerPath, item.ArchivePath, item.SourcePath} {
+		if sharesPath(source, path) {
+			return fmt.Errorf("%w: %s", errDiscardSourceIn, source)
+		}
+	}
+	if s.library != nil {
+		for _, game := range s.library.GetGames() {
+			if sharesFootprint(game, path) {
+				return fmt.Errorf("%w: %s", errDiscardReferenced, game.Title)
+			}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.moveBlocksLocked(&item) {
+		return library.ErrGameMoving
+	}
+	for _, other := range s.items {
+		if other.ID != item.ID && (active(other.Status) || s.jobs[other.ID] != nil || other.Status == StatusCompleted) && installTouches(other, path) {
+			return errBusy
+		}
+	}
+	return nil
+}
+
+func (s *Service) removeScratch(item Installation, path string) error {
+	if missing, err := dirMissing(path); err != nil || missing {
+		return err
+	}
+	if err := s.checkScratch(item, path); err != nil {
+		return err
+	}
+	return s.removeInstallDir(path)
 }

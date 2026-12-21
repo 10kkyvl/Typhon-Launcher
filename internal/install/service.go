@@ -136,7 +136,7 @@ type installHooks struct {
 	progressInterval time.Duration
 	resumeInterval   time.Duration
 	readResumeState  func(string) (workerState, bool, error)
-	removePartial    func(string) error
+	removeStaged     func(string) error
 	removeSource     func(string) error
 	shortcutRoots    func() ([]string, error)
 }
@@ -147,7 +147,7 @@ func defaultInstallHooks() installHooks {
 		progressInterval: 2 * time.Second,
 		resumeInterval:   2 * time.Second,
 		readResumeState:  readWorkerState,
-		removePartial:    os.RemoveAll,
+		removeStaged:     os.RemoveAll,
 		removeSource:     os.RemoveAll,
 		shortcutRoots:    shortcutRoots,
 	}
@@ -736,6 +736,9 @@ func (s *Service) startCompleted(d download.Download, opts StartOptions) (Instal
 		}
 		need := spaceNeeded(plan, mode, s.sameVolume(plan.ContentRoot, dest))
 		if err := s.checkSpace(item.Destination, need); err != nil {
+			return Installation{}, err
+		}
+		if err := s.reclaimPartial(*item); err != nil {
 			return Installation{}, err
 		}
 		if err := s.prepareDestination(dest, item.Name); err != nil {

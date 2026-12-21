@@ -504,7 +504,7 @@ func (s *Service) deleteStaged(entry removalEntry) (string, error) {
 	if staged == "" {
 		return "", nil
 	}
-	if err := os.RemoveAll(staged); err != nil {
+	if err := s.hooks.removeStaged(staged); err != nil {
 		return "", fmt.Errorf("удалить %s: %w", entry.InstallDir, err)
 	}
 	return staged, nil
@@ -555,6 +555,12 @@ func (s *Service) deleteGameFolder(volume removalVolume, entry removalEntry) (st
 // а не после того, как половина файлов уже удалена.
 func (s *Service) stageForRemoval(entry removalEntry) (string, error) {
 	dir := entry.InstallDir
+	if filepath.Clean(dir) != dir {
+		return "", fmt.Errorf("%w: %s", errUnsafeRemoval, dir)
+	}
+	if err := removableDir(dir); err != nil {
+		return "", err
+	}
 	missing, err := dirMissing(dir)
 	if err != nil {
 		return "", err
