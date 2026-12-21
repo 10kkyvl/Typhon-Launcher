@@ -121,113 +121,21 @@ func (s *Service) StartUpdate(gameID string) error {
 	slog.Info("update started", "game", gameID, "strategy", plan.Strategy,
 		"from", plan.InstalledVersion, "to", plan.TargetVersion, "bytes", plan.DownloadBytes)
 
+	attempt := updateAttempt{entry: entry, canonicalID: canonicalID}
 	go func() {
 		defer s.finishJob(gameID)
 		defer release()
 		err := s.runUpdate(ctx, plan)
-		moved := err != nil && s.installMovedFrom(plan)
-		switch {
-		case err == nil:
-			s.finishHistory(entry.ID, HistoryCompleted, "")
-			done, _ := s.mutate(gameID, func(u *Update) {
-				u.State = StateIdle
-				u.Step = ""
-				u.Progress = 1
-				u.Plan = nil
-				u.Error = ""
-				u.Availability = UpdateAvailability{Kind: KindNone, GameID: gameID, InstalledVersion: plan.TargetVersion}
-			})
-			emit(EventCompleted, done)
-			s.recordUsage(usagestats.Event{
-				Type:      usagestats.TypeUpdateCompleted,
-				Timestamp: time.Now(),
-				Properties: usagestats.Properties{
-					GameID:          canonicalID,
-					DurationSeconds: int64(time.Since(entry.StartedAt).Seconds()),
-				},
-			})
-			slog.Info("update completed", "game", gameID, "version", plan.TargetVersion)
-			s.recheck(gameID)
-			s.recordUpdateHistory(history.Record{
-				Kind:        history.KindUpdated,
-				GameID:      canonicalID,
-				Title:       s.gameTitle(gameID),
-				FromVersion: plan.InstalledVersion,
-				ToVersion:   plan.TargetVersion,
-				RefID:       gameID,
-			})
-		case ctx.Err() != nil:
-			// Отмена через CancelUpdate или остановка сервиса. В UI это не
-			// «обновление упало», но терминальное событие всё равно нужно:
-			// без него update_started никогда не сойдётся с суммой исходов.
-			// Отличается по error_code "cancelled".
-			s.recordUsage(usagestats.Event{
-				Type:      usagestats.TypeUpdateFailed,
-				Timestamp: time.Now(),
-				Properties: usagestats.Properties{
-					GameID:          canonicalID,
-					DurationSeconds: int64(time.Since(entry.StartedAt).Seconds()),
-					ErrorCode:       usagestats.Classify(ctx.Err()),
-				},
-			})
-			message := interruptedUpdateText
-			if moved {
-				message = interruptedAt(err)
-			}
-			s.finishHistory(entry.ID, HistoryFailed, message)
-			if moved {
-				s.stopAtCommitted(gameID, message)
-			} else {
-				s.mutate(gameID, func(u *Update) {
-					u.State = StateAvailable
-					u.Step = ""
-					u.Progress = 0
-					u.Error = interruptedUpdateText
-				})
-			}
-			s.recordUpdateHistory(history.Record{
-				Kind:        history.KindUpdateFailed,
-				GameID:      canonicalID,
-				Title:       s.gameTitle(gameID),
-				FromVersion: plan.InstalledVersion,
-				ToVersion:   plan.TargetVersion,
-				Detail:      message,
-				RefID:       gameID,
-			})
-		default:
-			s.finishHistory(entry.ID, HistoryFailed, err.Error())
-			var failed Update
-			if moved {
-				failed, _ = s.stopAtCommitted(gameID, err.Error())
-			} else {
-				failed, _ = s.mutate(gameID, func(u *Update) {
-					u.State = StateFailed
-					u.Step = ""
-					u.Progress = 0
-					u.Error = err.Error()
-				})
-			}
-			emit(EventFailed, failed)
-			s.recordUsage(usagestats.Event{
-				Type:      usagestats.TypeUpdateFailed,
-				Timestamp: time.Now(),
-				Properties: usagestats.Properties{
-					GameID:          canonicalID,
-					DurationSeconds: int64(time.Since(entry.StartedAt).Seconds()),
-					ErrorCode:       usagestats.Classify(err),
-				},
-			})
-			slog.Error("update failed", "game", gameID, "error", err)
-			s.recordUpdateHistory(history.Record{
-				Kind:        history.KindUpdateFailed,
-				GameID:      canonicalID,
-				Title:       s.gameTitle(gameID),
-				FromVersion: plan.InstalledVersion,
-				ToVersion:   plan.TargetVersion,
-				Detail:      err.Error(),
-				RefID:       gameID,
-			})
+		if err == nil {
+			s.finishUpdateOK(attempt)
+			return
 		}
+		moved := s.installMovedFrom(plan)
+		if cancelled := ctx.Err(); cancelled != nil {
+			s.finishUpdateCancelled(attempt, moved, err, cancelled)
+			return
+		}
+		s.finishUpdateFailed(attempt, moved, err)
 	}()
 	return nil
 }

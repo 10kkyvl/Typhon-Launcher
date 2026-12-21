@@ -549,13 +549,7 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 			err = errDownloadDeleting
 		}
 		if err != nil {
-			if err := s.stopRepairDownload(task.ID); err != nil {
-				s.failRepair(game.ID, err)
-				return
-			}
-			undo := s.undoSwapAndClear(game.ID, game.InstallDir, previous)
-			s.recordRepairFailure(game.CanonicalGameID, started, terminalCause(ctx, errDownloadFailed))
-			s.failRepair(game.ID, undone(errDownloadFailed, undo))
+			s.failActiveRepair(ctx, game, started, task.ID, previous, errDownloadFailed)
 			return
 		}
 		s.emitVerify(game.ID, EventRepairUpdated, func(v *VerifyState) {
@@ -564,45 +558,54 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 		})
 		switch current.Status {
 		case download.StatusCompleted:
-			if err := s.clearJournal(game.ID); err != nil {
-				s.failRepair(game.ID, err)
-				return
-			}
-			discardTree(previous)
-			now := time.Now()
-			s.emitVerify(game.ID, EventRepairCompleted, func(v *VerifyState) {
-				v.Repairing = false
-				v.Progress = 1
-				v.Ratio = 1
-				v.OkBytes = v.TotalBytes
-				v.MissingFiles = 0
-				v.CorruptedPieces = 0
-				v.Issues = nil
-				v.Error = ""
-				v.CheckedAt = &now
-			})
-			s.recordUsage(usagestats.Event{
-				Type:      usagestats.TypeRepairCompleted,
-				Timestamp: now,
-				Properties: usagestats.Properties{
-					GameID:          game.CanonicalGameID,
-					DurationSeconds: int64(now.Sub(started).Seconds()),
-				},
-			})
-			slog.Info("game repaired", "game", game.ID, "release", release.ID)
+			s.finishRepairOK(game, started, release.ID, previous)
 			return
 		case download.StatusFailed:
-			if err := s.stopRepairDownload(task.ID); err != nil {
-				s.failRepair(game.ID, err)
-				return
-			}
-			undo := s.undoSwapAndClear(game.ID, game.InstallDir, previous)
-			cause := errors.New(current.Error)
-			s.recordRepairFailure(game.CanonicalGameID, started, terminalCause(ctx, cause))
-			s.failRepair(game.ID, undone(cause, undo))
+			s.failActiveRepair(ctx, game, started, task.ID, previous, errors.New(current.Error))
 			return
 		}
 	}
+}
+
+func (s *Service) finishRepairOK(game library.Game, started time.Time, releaseID, previous string) {
+	if err := s.clearJournal(game.ID); err != nil {
+		s.failRepair(game.ID, err)
+		return
+	}
+	discardTree(previous)
+	now := time.Now()
+	s.emitVerify(game.ID, EventRepairCompleted, func(v *VerifyState) {
+		v.Repairing = false
+		v.Progress = 1
+		v.Ratio = 1
+		v.OkBytes = v.TotalBytes
+		v.MissingFiles = 0
+		v.CorruptedPieces = 0
+		v.Issues = nil
+		v.Error = ""
+		v.CheckedAt = &now
+	})
+	s.recordUsage(usagestats.Event{
+		Type:      usagestats.TypeRepairCompleted,
+		Timestamp: now,
+		Properties: usagestats.Properties{
+			GameID:          game.CanonicalGameID,
+			DurationSeconds: int64(now.Sub(started).Seconds()),
+		},
+	})
+	slog.Info("game repaired", "game", game.ID, "release", releaseID)
+}
+
+// The engine must stop writing before its files can be replaced. A failed
+// stop leaves the journal and copy in place for the next startup.
+func (s *Service) failActiveRepair(ctx context.Context, game library.Game, started time.Time, taskID, previous string, cause error) {
+	if err := s.stopRepairDownload(taskID); err != nil {
+		s.failRepair(game.ID, err)
+		return
+	}
+	undo := s.undoSwapAndClear(game.ID, game.InstallDir, previous)
+	s.recordRepairFailure(game.CanonicalGameID, started, terminalCause(ctx, cause))
+	s.failRepair(game.ID, undone(cause, undo))
 }
 
 // recordRepairFailure emits usagestats.TypeRepairFailed. Cancellation is
