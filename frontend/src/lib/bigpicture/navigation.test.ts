@@ -162,6 +162,30 @@ describe('moveFocus', () => {
     expect(document.activeElement).toBe(bottom);
   });
 
+  it('moves through an explained hold under a boxless tooltip, skipping plain aria-disabled buttons', () => {
+    const document: FakeDocument = { activeElement: null, defaultView: null };
+    const current = element(document, 0, 0, 'current');
+    const unavailable = element(document, 100, 0, 'previous-page');
+    unavailable.attrs.set('aria-disabled', 'true');
+    const wrapper = element(document, 200, 0, 'tooltip');
+    wrapper.style.display = 'contents';
+    wrapper.getClientRects = () => [];
+    const held = element(document, 200, 0, 'start');
+    held.parentElement = wrapper;
+    held.attrs.set('aria-disabled', 'true');
+    held.attrs.set('data-bp-held', 'true');
+    const root = rootFor(document, [current, unavailable, held]);
+    current.focus();
+    expect(move(document, root, 'right')).toBe(true);
+    expect(document.activeElement).toBe(held);
+    expect(move(document, root, 'left')).toBe(true);
+    expect(document.activeElement).toBe(current);
+    held.attrs.delete('data-bp-held');
+    held.attrs.delete('aria-disabled');
+    expect(move(document, root, 'right')).toBe(true);
+    expect(document.activeElement).toBe(held);
+  });
+
   it('excludes controls hidden by an ancestor, display:none, or empty client rectangles', () => {
     const document: FakeDocument = { activeElement: null, defaultView: null };
     const current = element(document, 0, 0, 'current');

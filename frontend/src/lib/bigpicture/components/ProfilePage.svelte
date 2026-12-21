@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bpAction } from '../button';
   import { onMount, tick } from 'svelte';
   import { ArrowLeft, Clock3, Gamepad2, Pencil, Trophy, UserRound } from '@lucide/svelte';
   import Avatar from '../../components/Avatar.svelte';
@@ -120,7 +121,7 @@
       </div>
       <div class="identity-actions">
         {#if isAuthenticated}
-          <button class="bp-button" data-bp-focus="profile-edit-name" disabled={editBusy} onclick={editDisplayName}>
+          <button class="bp-button" data-bp-focus="profile-edit-name" {...bpAction(editBusy, editDisplayName)}>
             <Pencil size="1.05em" />{editBusy ? $t('bp.settings.saving') : $t('bp.profile.editName')}
           </button>
         {:else if isGuest || !isOffline}

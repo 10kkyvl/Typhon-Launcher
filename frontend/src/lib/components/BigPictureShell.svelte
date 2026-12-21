@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bpAction } from '../bigpicture/button';
   import { onMount, tick, untrack } from 'svelte';
   import { ArrowLeft, Download, Gamepad2, House, Library, Menu, Monitor, Search, Settings, User, Users, WifiOff } from '@lucide/svelte';
   import { startBigPictureInput, type BigPictureCommand, type BigPictureDevice } from '../bigpicture/input';
@@ -317,7 +318,7 @@
         <div class="menu-items">
           <button class="bp-button" data-bp-focus="menu-resume" data-bp-default onclick={() => showMenu(false)}><ArrowLeft />{$t('bp.resume')}</button>
           {#each sections as item}<button class="bp-button" data-bp-focus={`menu-${item.name}`} onclick={() => section(item.name)}><item.icon />{item.title}</button>{/each}
-          <button class="bp-button" data-bp-focus="menu-exit" disabled={exiting} onclick={() => leave()}><Monitor />{$t('bp.exit')}</button>
+          <button class="bp-button" data-bp-focus="menu-exit" {...bpAction(exiting, () => leave())}><Monitor />{$t('bp.exit')}</button>
         </div>
         {#if failure}<p class="bp-error" role="alert">{failure}</p>{/if}
       </div>

@@ -110,13 +110,19 @@ describe('Big Picture downloads: moving a queued download', () => {
 
     await user().click(control('queue:a:down'));
     expect(moveDownloadDown).toHaveBeenCalledWith('a');
+    const down = control('queue:a:down');
+    expect(down.disabled).toBe(false);
+    expect(down.getAttribute('aria-busy')).toBe('true');
+    expect(document.activeElement).toBe(down);
+    down.click();
+    expect(moveDownloadDown).toHaveBeenCalledTimes(1);
 
     emit('download:reordered', { ids: ['b', 'a', 'c'] });
     emit('download:removed', { id: 'b' });
     emit('download:added', queued('d'));
     move.resolve();
 
-    await vi.waitFor(() => expect(control('queue:a:down').disabled).toBe(false));
+    await vi.waitFor(() => expect(control('queue:a:down').matches(':disabled, [aria-busy="true"]')).toBe(false));
     expect(ids()).toEqual(['a', 'c', 'd']);
     expect(listDownloads).not.toHaveBeenCalled();
   });

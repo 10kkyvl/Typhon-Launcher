@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bpAction } from '../button';
   import { ArrowDown, ArrowLeft, ArrowUp, Check, CircleCheck, Download, FolderOpen, Gamepad2, Pause, Play, RefreshCw, Trash2, X } from '@lucide/svelte';
   import ProgressBar from '../../components/ProgressBar.svelte';
   import type { BigPictureCommand } from '../input';
@@ -92,15 +93,15 @@
               {/if}
               <div class="bp-actions card-actions">
                 {#if item.status === 'paused'}
-                  <button class="bp-button" data-bp-focus={`download:${item.id}:toggle`} disabled={page.actionPending(resumeKey)} onclick={() => page.perform(resumeKey, () => downloadCommand(item.id, 'resume'))}>
+                  <button class="bp-button" data-bp-focus={`download:${item.id}:toggle`} {...bpAction(page.actionPending(resumeKey), () => page.perform(resumeKey, () => downloadCommand(item.id, 'resume')))}>
                     <Play size={20} />{$t('bp.transfers.resume')}
                   </button>
                 {:else if item.status === 'downloading'}
-                  <button class="bp-button" data-bp-focus={`download:${item.id}:toggle`} disabled={page.actionPending(pauseKey)} onclick={() => page.perform(pauseKey, () => downloadCommand(item.id, 'pause'))}>
+                  <button class="bp-button" data-bp-focus={`download:${item.id}:toggle`} {...bpAction(page.actionPending(pauseKey), () => page.perform(pauseKey, () => downloadCommand(item.id, 'pause')))}>
                     <Pause size={20} />{$t('bp.transfers.pause')}
                   </button>
                 {/if}
-                <button class="bp-button bp-danger" data-bp-focus={`download:${item.id}:cancel`} disabled={page.actionPending(cancelKey)} onclick={() => page.requestCancelDownload(item)}>
+                <button class="bp-button bp-danger" data-bp-focus={`download:${item.id}:cancel`} {...bpAction(page.actionPending(cancelKey), () => page.requestCancelDownload(item))}>
                   <X size={20} />{$t('bp.transfers.cancelDownload')}
                 </button>
               </div>
@@ -131,15 +132,15 @@
               {#if page.actionError(cancelKey)}<div class="bp-error" role="alert"><span>{page.actionError(cancelKey)}</span><button data-bp-focus={`retry:${cancelKey}`} onclick={() => page.retryAction(cancelKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
               <div class="bp-actions card-actions">
                 {#if index > 0}
-                  <button class="bp-button icon-button" data-bp-focus={`queue:${item.id}:up`} aria-label={$t('bp.transfers.moveUp')} disabled={page.actionPending(moveUpKey)} onclick={() => page.queueAction(item, 'up')}><ArrowUp size={21} />{$t('bp.transfers.moveUp')}</button>
+                  <button class="bp-button icon-button" data-bp-focus={`queue:${item.id}:up`} aria-label={$t('bp.transfers.moveUp')} {...bpAction(page.actionPending(moveUpKey), () => page.queueAction(item, 'up'))}><ArrowUp size={21} />{$t('bp.transfers.moveUp')}</button>
                 {/if}
                 {#if index < $queue.length - 1}
-                  <button class="bp-button icon-button" data-bp-focus={`queue:${item.id}:down`} aria-label={$t('bp.transfers.moveDown')} disabled={page.actionPending(moveDownKey)} onclick={() => page.queueAction(item, 'down')}><ArrowDown size={21} />{$t('bp.transfers.moveDown')}</button>
+                  <button class="bp-button icon-button" data-bp-focus={`queue:${item.id}:down`} aria-label={$t('bp.transfers.moveDown')} {...bpAction(page.actionPending(moveDownKey), () => page.queueAction(item, 'down'))}><ArrowDown size={21} />{$t('bp.transfers.moveDown')}</button>
                 {/if}
-                <button class="bp-button bp-primary" data-bp-focus={`queue:${item.id}:start`} disabled={page.actionPending(startKey)} onclick={() => page.perform(startKey, () => downloadCommand(item.id, 'forceStart'))}>
+                <button class="bp-button bp-primary" data-bp-focus={`queue:${item.id}:start`} {...bpAction(page.actionPending(startKey), () => page.perform(startKey, () => downloadCommand(item.id, 'forceStart')))}>
                   <Play size={20} />{$t('bp.transfers.startNow')}
                 </button>
-                <button class="bp-button bp-danger" data-bp-focus={`queue:${item.id}:cancel`} disabled={page.actionPending(cancelKey)} onclick={() => page.requestCancelDownload(item)}>
+                <button class="bp-button bp-danger" data-bp-focus={`queue:${item.id}:cancel`} {...bpAction(page.actionPending(cancelKey), () => page.requestCancelDownload(item))}>
                   <X size={20} />{$t('bp.transfers.cancelDownload')}
                 </button>
               </div>
@@ -209,10 +210,10 @@
                 {:else if stage === 'installed'}
                   <span class="installed-label"><Check size={20} />{$t('bp.transfers.installed')}</span>
                 {/if}
-                <button class="bp-button" data-bp-focus={`download:${item.id}:folder`} disabled={page.actionPending(folderKey)} onclick={() => page.openDownloadFolder(item)}>
+                <button class="bp-button" data-bp-focus={`download:${item.id}:folder`} {...bpAction(page.actionPending(folderKey), () => page.openDownloadFolder(item))}>
                   <FolderOpen size={20} />{$t('bp.transfers.showFolder')}
                 </button>
-                <button class="bp-button bp-danger" data-bp-focus={`download:${item.id}:remove`} disabled={page.actionPending(removeKey)} onclick={() => page.requestRemoveDownload(item)}>
+                <button class="bp-button bp-danger" data-bp-focus={`download:${item.id}:remove`} {...bpAction(page.actionPending(removeKey), () => page.requestRemoveDownload(item))}>
                   <Trash2 size={20} />{$t('bp.transfers.removeDownload')}
                 </button>
               </div>
@@ -235,10 +236,10 @@
               {#if page.actionError(resumeKey)}<div class="bp-error" role="alert"><span>{page.actionError(resumeKey)}</span><button data-bp-focus={`retry:${resumeKey}`} onclick={() => page.retryAction(resumeKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
               {#if page.actionError(cancelKey)}<div class="bp-error" role="alert"><span>{page.actionError(cancelKey)}</span><button data-bp-focus={`retry:${cancelKey}`} onclick={() => page.retryAction(cancelKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
               <div class="bp-actions card-actions">
-                <button class="bp-button bp-primary" data-bp-focus={`failed:${item.id}:retry`} disabled={page.actionPending(resumeKey)} onclick={() => page.perform(resumeKey, () => downloadCommand(item.id, 'resume'))}>
+                <button class="bp-button bp-primary" data-bp-focus={`failed:${item.id}:retry`} {...bpAction(page.actionPending(resumeKey), () => page.perform(resumeKey, () => downloadCommand(item.id, 'resume')))}>
                   <RefreshCw size={20} />{$t('bp.transfers.retryDownload')}
                 </button>
-                <button class="bp-button bp-danger" data-bp-focus={`failed:${item.id}:cancel`} disabled={page.actionPending(cancelKey)} onclick={() => page.requestCancelDownload(item)}>
+                <button class="bp-button bp-danger" data-bp-focus={`failed:${item.id}:cancel`} {...bpAction(page.actionPending(cancelKey), () => page.requestCancelDownload(item))}>
                   <X size={20} />{$t('bp.transfers.cancelDownload')}
                 </button>
               </div>

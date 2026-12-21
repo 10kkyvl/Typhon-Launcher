@@ -75,7 +75,7 @@ function choices(): Record<string, string | null> {
 }
 
 async function openFiles() {
-  render(DownloadsPage, { props: { onback: vi.fn(), ongame: vi.fn(), requestText: vi.fn(async () => SOURCE) } });
+  render(DownloadsPage, { props: { onback: vi.fn(), ongame: vi.fn(), requestText: vi.fn(async () => '/new').mockResolvedValueOnce(SOURCE) } });
   const keys = user();
   await keys.click(control('transfers:add'));
   await vi.waitFor(() => control('files:start'));
@@ -86,6 +86,32 @@ async function openFiles() {
 }
 
 describe('Big Picture downloads: a start Go answers with nothing waiting', () => {
+  it.each([
+    ['files', 'bp.game.noFilesSelected'],
+    ['folder', 'modals.addDownloadChooseFolder'],
+  ] as const)('holds Start with an explanation for missing %s', async (missing, reason) => {
+    if (missing === 'folder') settings.set({ ...(await getSettings()), libraryPath: '/library', downloadsPath: ' ' });
+    vi.mocked(fetchMetadata).mockResolvedValueOnce(first);
+    const keys = await openFiles();
+    if (missing === 'files') await keys.click(control('file:0'));
+    const start = control('files:start');
+    expect(start.disabled).toBe(false);
+    expect(start.getAttribute('aria-disabled')).toBe('true');
+    const reasonText = document.getElementById(start.getAttribute('aria-describedby')!);
+    expect(reasonText?.hidden).toBe(false);
+    expect(reasonText?.textContent).toBe(msg(reason));
+    await keys.click(start);
+    expect(startDownloadFrom).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(start);
+    await keys.click(control(missing === 'files' ? 'file:0' : 'files:path'));
+    expect(start.hasAttribute('aria-disabled')).toBe(false);
+    vi.mocked(startDownloadFrom).mockResolvedValueOnce({ id: 'd1' } as Download);
+    await keys.click(start);
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(fetchMetadata).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(startDownloadFrom).mock.calls[0].slice(0, 3)).toEqual(['feed123', missing === 'files' ? '/downloads' : '/new', [0]]);
+  });
+
   it('fetches the source once more, keeps the files chosen, asks for Start again and starts with it', async () => {
     vi.mocked(fetchMetadata).mockResolvedValueOnce(first).mockResolvedValueOnce(again);
     vi.mocked(startDownloadFrom).mockRejectedValueOnce(nothingWaiting()).mockResolvedValueOnce({ id: 'd1' } as Download);

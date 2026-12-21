@@ -77,7 +77,8 @@ function missing(control: AST.Component, constants: Constants, trigger: boolean,
 }
 
 function unheld(text: string, path = ''): number {
-  if (!/<(?:Button|IconButton|Toggle|Select|TextField)\b/.test(text)) return 0;
+  const gamepad = path.startsWith('lib/bigpicture/') || path === 'lib/components/BigPictureShell.svelte';
+  if (!gamepad && !/<(?:Button|IconButton|Toggle|Select|TextField)\b/.test(text)) return 0;
   const ast = parse(text, { modern: true });
   const constants: Constants = new Map();
   for (const statement of ast.instance?.content.body ?? []) {
@@ -90,6 +91,9 @@ function unheld(text: string, path = ''): number {
   function visit(value: unknown, parent = '', trigger = false) {
     if (!value || typeof value !== 'object') return;
     const node = value as AST.TemplateNode;
+    // Native disabled drops gamepad focus even if the button stays on screen.
+    if (gamepad && node.type === 'RegularElement' && node.name === 'button'
+      && node.attributes.some((attr) => attr.type === 'Attribute' && attr.name === 'disabled')) count++;
     if (node.type === 'Component') {
       if (controls.has(node.name) && missing(node, constants, trigger, path)) count++;
       visit(node.fragment, node.name, trigger);
@@ -128,6 +132,12 @@ describe('held controls guard', () => {
     expect(unheld('<Button aria-disabled="true" data-disabled>Go</Button>')).toBe(0);
     expect(unheld('<ButtonGroup disabled />')).toBe(0);
     expect(unheld('<script>const x = "<Button disabled>";</script><p></p>')).toBe(0);
+  });
+
+  it('protects native gamepad targets on pages and in the shell', () => {
+    for (const path of ['lib/bigpicture/components/Page.svelte', 'lib/components/BigPictureShell.svelte']) {
+      expect(unheld('<button {disabled}></button><button disabled={busy}></button><button aria-disabled={held}></button>', path)).toBe(2);
+    }
   });
 
   it('covers selectors, toggles and the text field’s own reason prop', () => {

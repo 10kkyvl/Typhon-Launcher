@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bpAction } from '../button';
   import { Check, CircleCheck, Download, FileUp, FolderOpen, Gamepad2, Play, RefreshCw, Trash2, X } from '@lucide/svelte';
   import ProgressBar from '../../components/ProgressBar.svelte';
   import { canRetryInstall, needsInteractiveInstall } from '../../install/installErrors';
@@ -10,6 +11,7 @@
   import type { TransferScreen } from './transferScreen.svelte';
 
   let { page }: { page: TransferScreen } = $props();
+  const reasonId = $props.id();
 </script>
 
 {#if page.dialog}
@@ -26,7 +28,7 @@
           <p class="bp-error" role="alert">{page.actionError(metadataKey)}</p>
           <div class="bp-actions dialog-actions">
             <button class="bp-button bp-primary" data-bp-focus="metadata:retry" data-bp-default onclick={page.add.retryMetadata}><RefreshCw size={20} />{$t('bp.transfers.retryAction')}</button>
-            <button class="bp-button" data-bp-focus="metadata:torrent" disabled={page.actionPending(torrentKey)} onclick={page.add.chooseTorrentFile}><FileUp size={20} />{$t('bp.transfers.chooseTorrent')}</button>
+            <button class="bp-button" data-bp-focus="metadata:torrent" {...bpAction(page.actionPending(torrentKey), page.add.chooseTorrentFile)}><FileUp size={20} />{$t('bp.transfers.chooseTorrent')}</button>
             <button class="bp-button" data-bp-focus="metadata:close" onclick={page.closeDialog}>{$t('bp.transfers.close')}</button>
           </div>
           {#if page.actionError(torrentKey)}
@@ -35,7 +37,7 @@
         {:else}
           <p class="dialog-note">{$t('bp.transfers.emptyText')}</p>
           <div class="bp-actions dialog-actions">
-            <button class="bp-button bp-primary" data-bp-focus="metadata:torrent" data-bp-default disabled={page.actionPending(torrentKey)} onclick={page.add.chooseTorrentFile}><FileUp size={20} />{$t('bp.transfers.chooseTorrent')}</button>
+            <button class="bp-button bp-primary" data-bp-focus="metadata:torrent" data-bp-default {...bpAction(page.actionPending(torrentKey), page.add.chooseTorrentFile)}><FileUp size={20} />{$t('bp.transfers.chooseTorrent')}</button>
             <button class="bp-button" data-bp-focus="metadata:close" onclick={page.closeDialog}>{$t('bp.transfers.close')}</button>
           </div>
           {#if page.actionError(torrentKey)}
@@ -50,7 +52,7 @@
         {#if page.add.restartNeeded}<p class="muted" role="status">{$t('modals.addDownloadRestartNeeded')}</p>{/if}
         <div class="destination-row">
           <div><span class="field-label">{$t('bp.transfers.destination')}</span><span class="path-value">{page.add.downloadDestination || '—'}</span></div>
-          <button class="bp-button" data-bp-focus="files:folder" disabled={page.actionPending(folderKey)} onclick={page.add.chooseDownloadFolder}><FolderOpen size={20} />{$t('bp.transfers.changeFolder')}</button>
+          <button class="bp-button" data-bp-focus="files:folder" {...bpAction(page.actionPending(folderKey), page.add.chooseDownloadFolder)}><FolderOpen size={20} />{$t('bp.transfers.changeFolder')}</button>
           <button class="bp-button" data-bp-focus="files:path" onclick={page.add.editDownloadFolder}>{$t('bp.transfers.editPath')}</button>
         </div>
         {#if page.actionError(folderKey)}<div class="bp-error" role="alert"><span>{page.actionError(folderKey)}</span><button data-bp-focus="files:folder-retry" onclick={() => page.retryAction(folderKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
@@ -76,10 +78,11 @@
             </button>
           {/if}
         </div>
-        {#if page.actionError(page.add.addActionKey('start'))}<div class="bp-error" role="alert"><span>{page.actionError(page.add.addActionKey('start'))}</span><button data-bp-focus="files:start-retry" onclick={page.add.startDownload}>{$t('bp.transfers.retryAction')}</button></div>{/if}
+        {#if page.add.startReason}<p id={reasonId} class="bp-error" role="status">{page.add.startReason}</p>{/if}
+        {#if page.actionError(startKey)}<div class="bp-error" role="alert"><span>{page.actionError(startKey)}</span>{#if !page.add.startReason}<button data-bp-focus="files:start-retry" onclick={page.add.startDownload}>{$t('bp.transfers.retryAction')}</button>{/if}</div>{/if}
         <div class="bp-actions dialog-actions">
           <button class="bp-button" data-bp-focus="files:cancel" onclick={page.closeDialog}>{$t('bp.transfers.cancel')}</button>
-          <button class="bp-button bp-primary" data-bp-focus="files:start" disabled={page.add.selectedFilesCount === 0 || page.actionPending(startKey)} onclick={page.add.startDownload}>
+          <button class="bp-button bp-primary" data-bp-focus="files:start" {...bpAction(page.actionPending(startKey), page.add.startDownload, page.add.startReason, reasonId)}>
             <Download size={20} />{$t('bp.transfers.startDownload')}
           </button>
         </div>
@@ -107,14 +110,14 @@
             {#if page.install.planInfo.requiredBytes > 0}<div class="install-row"><span>{$t('bp.transfers.requiredSpace')}</span><strong class:danger-text={page.install.notEnoughSpace}>{bytesSize(page.install.planInfo.requiredBytes)}</strong></div>{/if}
             {#if page.install.planInfo.freeBytes > 0}<div class="install-row"><span>{$t('bp.transfers.freeSpace')}</span><strong class:danger-text={page.install.notEnoughSpace}>{bytesSize(page.install.planInfo.freeBytes)}</strong></div>{/if}
           </div>
-          {#if page.install.notEnoughSpace}<p class="bp-error" role="alert">{$t('bp.transfers.notEnoughSpace')}</p>{/if}
+          {#if page.install.startReason}<p id={reasonId} class="bp-error" role="alert">{page.install.startReason}</p>{/if}
           {#if page.install.controlledPlan || page.install.silentPlan}
             <div class="install-field">
               <span class="field-label">{$t('bp.transfers.installDestination')}</span>
               <p class="path-value">{page.install.installDestination || '—'}</p>
               <div class="bp-actions">
                 <button class="bp-button" data-bp-focus="install:edit-path" onclick={page.install.editInstallFolder}>{$t('bp.transfers.editPath')}</button>
-                <button class="bp-button" data-bp-focus="install:folder" disabled={page.actionPending(folderKey)} onclick={page.install.pickInstallFolder}><FolderOpen size={20} />{$t('bp.transfers.changeFolder')}</button>
+                <button class="bp-button" data-bp-focus="install:folder" {...bpAction(page.actionPending(folderKey), page.install.pickInstallFolder)}><FolderOpen size={20} />{$t('bp.transfers.changeFolder')}</button>
               </div>
               {#if page.actionError(folderKey)}<div class="bp-error" role="alert"><span>{page.actionError(folderKey)}</span><button data-bp-focus="install:folder-retry" onclick={() => page.retryAction(folderKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
             </div>
@@ -151,15 +154,16 @@
           <div class="bp-actions dialog-actions">
             <button class="bp-button" data-bp-focus="install:close-plan" onclick={page.closeDialog}>{$t('bp.transfers.close')}</button>
             {#if page.install.installPlan.type !== 'unknown'}
-              <button class="bp-button bp-primary" data-bp-focus="install:start" data-bp-default disabled={page.actionPending(startKey) || page.install.notEnoughSpace || ((page.install.controlledPlan || page.install.silentPlan) && page.install.installDestination.trim() === '')} onclick={page.install.startInstallFromPlan}>
+              <button class="bp-button bp-primary" data-bp-focus="install:start" data-bp-default {...bpAction(page.actionPending(startKey), page.install.startInstallFromPlan, page.install.startReason, reasonId)}>
                 <Play size={20} />{$t(page.install.portablePlan && page.install.installMode === 'move' ? 'bp.transfers.moveAndInstall' : page.install.portablePlan ? 'bp.transfers.copyAndInstall' : page.install.installPlan.type.startsWith('archive_') ? 'bp.transfers.extractAndInstall' : page.install.silentPlan ? 'bp.transfers.installAction' : 'bp.transfers.runInstaller')}
               </button>
             {/if}
           </div>
-          {#if page.actionError(startKey)}<div class="bp-error" role="alert"><span>{page.actionError(startKey)}</span><button data-bp-focus="install:start-retry" onclick={() => page.retryAction(startKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
+          {#if page.actionError(startKey)}<div class="bp-error" role="alert"><span>{page.actionError(startKey)}</span>{#if !page.install.startReason}<button data-bp-focus="install:start-retry" onclick={page.install.startInstallFromPlan}>{$t('bp.transfers.retryAction')}</button>{/if}</div>{/if}
         {:else if installStage === 'install-progress' && selectedInstallation}
-          {#if page.install.externalWait}
-            <p class="dialog-note">{$t('bp.transfers.waitingExternal')}</p>
+          {@const cancelReason = page.install.externalWait ? $t('bp.transfers.waitingExternal') : ''}
+          {#if cancelReason}
+            <p id={reasonId} class="dialog-note">{cancelReason}</p>
           {:else}
             <div class="install-progress">
               <div class="card-heading"><strong>{installStatusLabels(selectedInstallation.status)}</strong>{#if !installTotalUnknown(selectedInstallation)}<span>{progressPercent(selectedInstallation.progress)}%</span>{/if}</div>
@@ -171,12 +175,13 @@
           {#if page.actionError(actionKey('install', selectedInstallation.id, 'cancel'))}<p class="bp-error" role="alert">{page.actionError(actionKey('install', selectedInstallation.id, 'cancel'))}</p>{/if}
           <div class="bp-actions dialog-actions">
             <button class="bp-button" data-bp-focus="install:minimize" data-bp-default onclick={page.closeDialog}>{$t('bp.transfers.close')}</button>
-            <button class="bp-button bp-danger" data-bp-focus="install:cancel" disabled={page.install.externalWait || page.actionPending(actionKey('install', selectedInstallation.id, 'cancel'))} onclick={() => page.askConfirmation({ kind: 'cancel-install', installId: selectedInstallation.id })}>
+            <button class="bp-button bp-danger" data-bp-focus="install:cancel" {...bpAction(page.actionPending(actionKey('install', selectedInstallation.id, 'cancel')), () => page.askConfirmation({ kind: 'cancel-install', installId: selectedInstallation.id }), cancelReason, reasonId)}>
               <X size={20} />{$t('bp.transfers.cancelInstall')}
             </button>
           </div>
         {:else if installStage === 'choose-executable' && selectedInstallation}
-          <p class="dialog-note">{$t('bp.transfers.chooseExecutable')}</p>
+          {@const executableReason = page.install.chosenExecutable ? '' : $t('bp.transfers.chooseExecutable')}
+          <p id={reasonId} class="dialog-note">{$t('bp.transfers.chooseExecutable')}</p>
           <div class="candidate-list" role="radiogroup" aria-label={$t('bp.transfers.chooseExecutable')}>
             {#each page.install.candidatePaths as path, index (path)}
               <button class="candidate" role="radio" aria-checked={page.install.chosenExecutable === path} data-bp-focus={`executable:${index}`} onclick={() => (page.install.chosenExecutable = path)}>
@@ -189,10 +194,10 @@
           {#if page.actionError(chooseKey)}<div class="bp-error" role="alert"><span>{page.actionError(chooseKey)}</span><button data-bp-focus="executable:manual-retry" onclick={() => page.retryAction(chooseKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
           {#if page.actionError(confirmKey)}<div class="bp-error" role="alert"><span>{page.actionError(confirmKey)}</span><button data-bp-focus="executable:confirm-retry" onclick={() => page.retryAction(confirmKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
           <div class="bp-actions dialog-actions">
-            <button class="bp-button" data-bp-focus="executable:manual" disabled={page.actionPending(chooseKey)} onclick={page.install.chooseManualExecutable}><FileUp size={20} />{$t('bp.transfers.pickManually')}</button>
+            <button class="bp-button" data-bp-focus="executable:manual" {...bpAction(page.actionPending(chooseKey), page.install.chooseManualExecutable)}><FileUp size={20} />{$t('bp.transfers.pickManually')}</button>
             <button class="bp-button" data-bp-focus="executable:path" onclick={page.install.enterExecutablePath}>{$t('bp.transfers.enterExecutablePath')}</button>
             <button class="bp-button" data-bp-focus="executable:close" onclick={page.closeDialog}>{$t('bp.transfers.close')}</button>
-            <button class="bp-button bp-primary" data-bp-focus="executable:confirm" data-bp-default disabled={!page.install.chosenExecutable || page.actionPending(confirmKey)} onclick={page.install.confirmExecutableChoice}>{$t('bp.transfers.confirmExecutable')}</button>
+            <button class="bp-button bp-primary" data-bp-focus="executable:confirm" data-bp-default {...bpAction(page.actionPending(confirmKey), page.install.confirmExecutableChoice, executableReason, reasonId)}>{$t('bp.transfers.confirmExecutable')}</button>
           </div>
         {:else if (installStage === 'library' || installStage === 'installed') && selectedInstallation}
           <div class="installed-summary">
@@ -232,9 +237,9 @@
           {#if page.actionError(dismissKey)}<div class="bp-error" role="alert"><span>{page.actionError(dismissKey)}</span><button data-bp-focus="install:dismiss-action" onclick={() => page.retryAction(dismissKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
           <div class="bp-actions dialog-actions">
             <button class="bp-button" data-bp-focus="install:error-close" data-bp-default={!retryable || undefined} onclick={page.closeDialog}>{$t('bp.transfers.close')}</button>
-            <button class="bp-button" data-bp-focus="install:dismiss" disabled={page.actionPending(dismissKey)} onclick={() => page.askConfirmation({ kind: 'dismiss-install', installId: selectedInstallation.id })}>{$t('bp.transfers.dismissInstall')}</button>
+            <button class="bp-button" data-bp-focus="install:dismiss" {...bpAction(page.actionPending(dismissKey), () => page.askConfirmation({ kind: 'dismiss-install', installId: selectedInstallation.id }))}>{$t('bp.transfers.dismissInstall')}</button>
             {#if retryable}
-              <button class="bp-button bp-primary" data-bp-focus="install:retry" data-bp-default disabled={page.actionPending(retryKey)} onclick={needsInteractiveInstall(selectedInstallation.error) ? page.install.retryInstallationManually : page.install.retryInstallation}><RefreshCw size={20} />{needsInteractiveInstall(selectedInstallation.error) ? $t('bp.transfers.installManually') : $t('bp.transfers.retryInstall')}</button>
+              <button class="bp-button bp-primary" data-bp-focus="install:retry" data-bp-default {...bpAction(page.actionPending(retryKey), needsInteractiveInstall(selectedInstallation.error) ? page.install.retryInstallationManually : page.install.retryInstallation)}><RefreshCw size={20} />{needsInteractiveInstall(selectedInstallation.error) ? $t('bp.transfers.installManually') : $t('bp.transfers.retryInstall')}</button>
             {/if}
           </div>
         {/if}
@@ -252,8 +257,8 @@
         <p class="dialog-note">{page.confirmation.kind === 'cancel-download' ? $t('bp.transfers.cancelDownloadText') : page.confirmation.kind === 'remove-download' ? $t('bp.transfers.removeDownloadText') : page.confirmation.kind === 'cancel-install' ? $t('bp.transfers.cancelInstallText') : page.confirmation.kind === 'dismiss-install' ? $t('bp.transfers.dismissInstallText') : $t('bp.transfers.deleteFilesText')}</p>
         {#if page.actionError(confirmKey)}<p class="bp-error" role="alert">{page.actionError(confirmKey)}</p><button class="bp-button" data-bp-focus="confirm:retry" onclick={page.confirmDangerousAction}>{$t('bp.transfers.retryAction')}</button>{/if}
         <div class="bp-actions dialog-actions">
-          <button class="bp-button" data-bp-focus="confirm:cancel" data-bp-default disabled={page.actionPending(confirmKey)} onclick={page.leaveConfirmation}>{$t('bp.transfers.cancel')}</button>
-          <button class="bp-button bp-danger" data-bp-focus="confirm:accept" disabled={page.actionPending(confirmKey)} onclick={page.confirmDangerousAction}>{$t('bp.transfers.confirm')}</button>
+          <button class="bp-button" data-bp-focus="confirm:cancel" data-bp-default {...bpAction(page.actionPending(confirmKey), page.leaveConfirmation)}>{$t('bp.transfers.cancel')}</button>
+          <button class="bp-button bp-danger" data-bp-focus="confirm:accept" {...bpAction(page.actionPending(confirmKey), page.confirmDangerousAction)}>{$t('bp.transfers.confirm')}</button>
         </div>
       {/if}
     </div>

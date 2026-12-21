@@ -385,6 +385,8 @@ export function createGameScreen(host: {
     set dialogRoot(value) { dialogRoot = value; },
     get dialogError() { return dialogError; },
     set dialogError(value) { dialogError = value; },
+    get addingToLibrary() { return addingToLibrary; },
+    get changingStatus() { return changingStatus; },
     get changingFavorite() { return changingFavorite; },
     get stopping() { return stopping; },
     get changingDownloadState() { return changingDownloadState; },

@@ -31,6 +31,11 @@ export function createDownloadEntry(host: TransferHost) {
   let elevateAhead = $state(false);
   let platformInfo = $state<AppInfo | null>(null);
   const selectedFilesCount = $derived(selectedFiles.filter(Boolean).length);
+  const startReason = $derived(
+    !downloadDestination.trim() ? tView.current('modals.addDownloadChooseFolder')
+    : !selectedFilesCount ? tView.current('bp.game.noFilesSelected')
+    : '',
+  );
   const selectedFilesSize = $derived((torrentInfo?.files ?? []).reduce((sum, file, index) => sum + (selectedFiles[index] ? file.size : 0), 0));
   const allFilesSelected = $derived(selectedFiles.length > 0 && selectedFilesCount === selectedFiles.length);
   const selectedPaths = $derived((torrentInfo?.files ?? []).filter((_, index) => selectedFiles[index]).map((file) => file.path));
@@ -177,7 +182,7 @@ export function createDownloadEntry(host: TransferHost) {
   }
 
   async function startDownload() {
-    if (!torrentInfo || selectedFilesCount === 0) return;
+    if (!torrentInfo || startReason) return;
     const info = torrentInfo;
     const session = addSession;
     const indices = selectedFiles.map((selected, index) => selected ? index : -1).filter((index) => index >= 0);
@@ -244,6 +249,7 @@ export function createDownloadEntry(host: TransferHost) {
     set autoInstall(value) { autoInstall = value; },
     get elevateAhead() { return elevateAhead; },
     set elevateAhead(value) { elevateAhead = value; },
+    get startReason() { return startReason; },
     get selectedFilesCount() { return selectedFilesCount; },
     get selectedFilesSize() { return selectedFilesSize; },
     get allFilesSelected() { return allFilesSelected; },

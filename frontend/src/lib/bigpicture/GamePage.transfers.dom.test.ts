@@ -286,7 +286,9 @@ describe('Big Picture game page: a console image without a library folder', () =
     const start = screen.getByRole('button', { name: msg('bp.game.downloadStart') });
     expect(start.hasAttribute('disabled')).toBe(false);
     expect(start.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(start.getAttribute('aria-describedby')!)?.textContent).toBe(msg('bp.game.librarySetupRequired'));
+    const reasonText = document.getElementById(start.getAttribute('aria-describedby')!);
+    expect(reasonText?.hidden).toBe(false);
+    expect(reasonText?.textContent).toBe(msg('bp.game.librarySetupRequired'));
     focusControl(start);
     expect(document.activeElement).toBe(start);
     await user().keyboard('{Enter}');

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronLeft, ChevronRight, Download, Heart, Play, RotateCw, Square, X } from '@lucide/svelte';
   import { bpAction } from '../button';
-  import Tooltip from '../../components/Tooltip.svelte';
   import Artwork from '../../components/Artwork.svelte';
   import StoreLinks from '../../components/StoreLinks.svelte';
   import ProgressBar from '../../components/ProgressBar.svelte';
@@ -45,6 +44,7 @@
   export function handleCommand(command: BigPictureCommand): boolean {
     return page.handleCommand(command);
   }
+  const reasonId = $props.id();
 </script>
 
 <div class="bp-game">
@@ -97,10 +97,10 @@
               <button class="large-button primary" data-bp-focus="game:see-releases" data-bp-default onclick={page.openReleases}><Download size="2.09rem" />{page.heroDownloadLabel}</button>
             {/if}
             {#if !page.localGame && page.canonicalId}
-              <button class="large-button secondary" data-bp-focus="game:add-library" onclick={() => void page.addToLibrary()}><Check size="1.98rem" />{bp('bp.game.addToLibrary')}</button>
+              <button class="large-button secondary" data-bp-focus="game:add-library" {...bpAction(page.addingToLibrary, page.addToLibrary)}><Check size="1.98rem" />{bp('bp.game.addToLibrary')}</button>
             {/if}
             {#if page.localGame}
-              <button class="large-button secondary" data-bp-focus="game:favorite" aria-pressed={Boolean(page.localGame.favorite)} disabled={page.changingFavorite} onclick={() => void page.toggleFavorite()}><Heart size="1.98rem" fill={page.localGame.favorite ? 'currentColor' : 'none'} />{page.localGame.favorite ? bp('bp.game.favoriteRemove') : bp('bp.game.favoriteAdd')}</button>
+              <button class="large-button secondary" data-bp-focus="game:favorite" aria-pressed={Boolean(page.localGame.favorite)} {...bpAction(page.changingFavorite, () => void page.toggleFavorite())}><Heart size="1.98rem" fill={page.localGame.favorite ? 'currentColor' : 'none'} />{page.localGame.favorite ? bp('bp.game.favoriteRemove') : bp('bp.game.favoriteAdd')}</button>
               <button class="large-button secondary" data-bp-focus="game:status" onclick={() => { page.dialogError = ''; page.showDialog('status'); }}>{bp('bp.game.status')}: {statusLabel(page.localGame.status)}</button>
             {/if}
           </div>
@@ -121,9 +121,9 @@
           <div class="progress-foot"><span>{page.formattedSize(page.currentDownload.downloaded)} / {page.formattedSize(page.currentDownload.total)}</span><span>{progressPercent(page.currentDownload.progress)}%</span></div>
           <div class="state-actions">
             {#if goAccepts(page.currentDownload.status, 'pause')}
-              <button class="large-button secondary" data-bp-focus="game:download-toggle" disabled={page.changingDownloadState} onclick={() => void page.setDownloadPaused(false)}>{bp('bp.game.downloadPause')}</button>
+              <button class="large-button secondary" data-bp-focus="game:download-toggle" {...bpAction(page.changingDownloadState, () => void page.setDownloadPaused(false))}>{bp('bp.game.downloadPause')}</button>
             {:else if goAccepts(page.currentDownload.status, 'resume')}
-              <button class="large-button secondary" data-bp-focus="game:download-toggle" disabled={page.changingDownloadState} onclick={() => void page.setDownloadPaused(true)}>{page.currentDownload.status === 'failed' ? bp('bp.game.downloadRetry') : bp('bp.game.downloadResume')}</button>
+              <button class="large-button secondary" data-bp-focus="game:download-toggle" {...bpAction(page.changingDownloadState, () => void page.setDownloadPaused(true))}>{page.currentDownload.status === 'failed' ? bp('bp.game.downloadRetry') : bp('bp.game.downloadResume')}</button>
             {/if}
             {#if ['queued', 'metadata', 'downloading', 'paused', 'verifying'].includes(page.currentDownload.status)}
               <button class="large-button secondary" data-bp-focus="game:download-cancel" onclick={() => void page.requestCancelDownload()}>{bp('bp.game.downloadCancel')}</button>
@@ -230,7 +230,7 @@
                 {@const release = group.release}
                 {@const removed = release.availability === 'removed'}
                 {#if index === page.consoleStart}<h3 class="release-group">{bp('bp.game.consoleHeading')}</h3>{/if}
-                <button class="release-card" class:unavailable={removed} disabled={removed || Boolean(prompt.pendingReleaseId === release.id)} data-bp-focus={`game:release:${encodeURIComponent(release.id)}`} onclick={() => void page.beginDownload(release.id)}>
+                <button class="release-card" class:unavailable={removed} data-bp-focus={`game:release:${encodeURIComponent(release.id)}`} {...bpAction(prompt.pendingReleaseId === release.id, () => void page.beginDownload(release.id), removed ? bp('bp.game.releaseRemoved') : '')}>
                   <span class="release-heading"><strong>{release.version || release.rawTitle}</strong>{#if release.platform}<span class="console-chip">{platformBadge(release.platform)}</span>{/if}{#if release.new}<span class="new-badge">{$t('release.new')}</span>{/if}</span>
                   <span class="release-name">{release.rawTitle}</span>
                   {#if release.edition}<span class="release-edition">{release.edition}</span>{/if}
@@ -287,16 +287,14 @@
             </button>{/if}
             {#if prompt.elevationCheckFailed}<p class="muted">{bp('bp.game.elevationFailed')}</p>{/if}
             {#if prompt.dialogError}<div class="dialog-error" role="alert">{prompt.dialogError}</div>{/if}
-            {#if prompt.selectedCount === 0}<p class="dialog-error" role="status">{bp('bp.game.noFilesSelected')}</p>{/if}
             {/if}
             {@const reason = prompt.startReason ? bp(prompt.startReason) : ''}
+            {#if reason}<p id={reasonId} class="dialog-error" role="status">{reason}</p>{/if}
             <div class="dialog-actions">
               <button class="large-button secondary" data-bp-focus="game:dialog:cancel" data-bp-default onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button>
-              <Tooltip text={reason}>
-                <button class="large-button primary" data-bp-focus="game:dialog:start" {...bpAction(prompt.startingDownload, prompt.startDownload, reason)}>
-                  {prompt.startingDownload ? bp('bp.game.downloadStarting') : bp('bp.game.downloadStart')}
-                </button>
-              </Tooltip>
+              <button class="large-button primary" data-bp-focus="game:dialog:start" {...bpAction(prompt.startingDownload, prompt.startDownload, reason, reasonId)}>
+                {prompt.startingDownload ? bp('bp.game.downloadStarting') : bp('bp.game.downloadStart')}
+              </button>
             </div>
           {/if}
         {:else if page.dialog === 'screenshot'}
@@ -323,20 +321,20 @@
         {:else if page.dialog === 'status' && page.localGame}
           <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.status')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.statusTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.cancel')} data-bp-focus="game:dialog:status-close" data-bp-default onclick={() => void page.closeDialog()}><X size="2.2rem" /></button></header>
           <div class="status-options">
-            <button class="status-option" aria-pressed={!page.localGame.status} data-bp-focus="game:dialog:status:none" onclick={() => void page.updateStatus('')}>{bp('bp.game.statusNone')}</button>
-            {#each GAME_STATUSES as value (value)}<button class="status-option" aria-pressed={page.localGame.status === value} data-bp-focus={`game:dialog:status:${value}`} onclick={() => void page.updateStatus(value)}>{bp(`bp.game.status${value[0].toUpperCase()}${value.slice(1)}` as CatalogMessage)}</button>{/each}
+            <button class="status-option" aria-pressed={!page.localGame.status} data-bp-focus="game:dialog:status:none" {...bpAction(page.changingStatus, () => page.updateStatus(''))}>{bp('bp.game.statusNone')}</button>
+            {#each GAME_STATUSES as value (value)}<button class="status-option" aria-pressed={page.localGame.status === value} data-bp-focus={`game:dialog:status:${value}`} {...bpAction(page.changingStatus, () => page.updateStatus(value))}>{bp(`bp.game.status${value[0].toUpperCase()}${value.slice(1)}` as CatalogMessage)}</button>{/each}
           </div>
           {#if page.dialogError}<div class="dialog-error" role="alert">{page.dialogError}</div>{/if}
         {:else if page.dialog === 'stop'}
           <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.stop')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.stopTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.cancel')} data-bp-focus="game:dialog:stop-close" data-bp-default onclick={() => void page.closeDialog()}><X size="2.2rem" /></button></header>
           <p class="dialog-copy">{bp('bp.game.stopWarning')}</p>
           {#if page.dialogError}<div class="dialog-error" role="alert">{page.dialogError}</div>{/if}
-          <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:stop-cancel" onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button danger" data-bp-focus="game:dialog:stop-confirm" onclick={() => void page.stop()} disabled={page.stopping}>{bp('bp.game.confirmStop')}</button></div>
+          <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:stop-cancel" onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button danger" data-bp-focus="game:dialog:stop-confirm" {...bpAction(page.stopping, () => void page.stop())}>{bp('bp.game.confirmStop')}</button></div>
         {:else if page.dialog === 'cancel-download'}
           <header class="dialog-head"><div><span class="section-kicker">{bp('bp.game.downloads')}</span><h2 id="bp-game-dialog-title">{bp('bp.game.cancelDownloadTitle')}</h2></div><button class="icon-button" aria-label={bp('bp.game.cancel')} data-bp-focus="game:dialog:cancel-download-close" data-bp-default onclick={() => void page.closeDialog()}><X size="2.2rem" /></button></header>
           <p class="dialog-copy">{bp('bp.game.cancelDownloadText')}</p>
           {#if page.dialogError}<div class="dialog-error" role="alert">{page.dialogError}</div>{/if}
-          <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:cancel-download-keep" onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button danger" data-bp-focus="game:dialog:cancel-download-confirm" onclick={() => void page.confirmCancelDownload()} disabled={page.cancelingDownload}>{bp('bp.game.confirmCancelDownload')}</button></div>
+          <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:cancel-download-keep" onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button danger" data-bp-focus="game:dialog:cancel-download-confirm" {...bpAction(page.cancelingDownload, () => void page.confirmCancelDownload())}>{bp('bp.game.confirmCancelDownload')}</button></div>
         {/if}
       </div>
     </div>
@@ -349,11 +347,11 @@
   .page-head { display: flex; align-items: center; gap: 2.2rem; margin-bottom: 2.2rem; }
   .head-tabs { display: flex; align-items: center; gap: .88rem; }
   .large-button { min-height: 6.16rem; display: inline-flex; align-items: center; justify-content: center; gap: .99rem; padding: 0 1.98rem; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--surface-2); color: var(--text); font-size: 1.705rem; font-weight: 700; line-height: 1.2; text-align: center; cursor: pointer; transition: transform 120ms ease, border-color 120ms ease, background 120ms ease; }
-  .large-button:hover:not(:disabled, [aria-disabled='true']), .tab:hover, .status-option:hover { border-color: color-mix(in srgb, var(--text) 35%, transparent); }
+  .large-button:hover:not([aria-disabled='true']), .tab:hover, .status-option:hover { border-color: color-mix(in srgb, var(--text) 35%, transparent); }
   .large-button.primary { background: var(--accent); color: var(--accent-on, white); }
   .large-button.secondary { border-color: var(--border); background: color-mix(in srgb, var(--surface-2) 86%, transparent); }
   .large-button.danger { background: color-mix(in srgb, var(--danger) 84%, black); color: white; }
-  .large-button:disabled, .large-button[aria-disabled='true']:not(:focus) { opacity: .5; cursor: default; }
+  .large-button[aria-disabled='true']:not(:focus) { opacity: .5; cursor: default; }
   .large-button[aria-busy='true'] { cursor: progress; }
   :global([data-bp-focus]:focus-visible) { outline: 3px solid var(--accent-ring); outline-offset: 4px; }
   .back-button { min-height: 5.28rem; padding: 0 1.54rem; font-size: 1.485rem; }
@@ -419,8 +417,8 @@
   .loading-inline { color: var(--text-3); font-size: 1.54rem; }
   .release-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.32rem; }
   .release-card { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: .99rem; padding: 1.76rem; border: 1px solid var(--border); border-radius: 1.54rem; background: var(--surface-2); color: var(--text); text-align: left; cursor: pointer; transition: transform 120ms ease, border-color 120ms ease; }
-  .release-card:hover:not(:disabled) { border-color: var(--accent-bright); }
-  .release-card:disabled { opacity: .6; cursor: default; }
+  .release-card:hover:not([aria-disabled='true']) { border-color: var(--accent-bright); }
+  .release-card[aria-disabled='true']:not(:focus) { opacity: .6; cursor: default; }
   .release-card.unavailable { opacity: .4; }
   .release-heading { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 1.1rem; }
   .release-heading strong { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 1.925rem; }

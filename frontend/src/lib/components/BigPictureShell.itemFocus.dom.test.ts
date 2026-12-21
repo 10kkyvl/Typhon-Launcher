@@ -84,7 +84,7 @@ async function openSection(name: string) {
 
 // A gamepad's A: the shell presses the control that holds focus.
 async function pressA(keys: ReturnType<typeof user>, key: string) {
-  await vi.waitFor(() => expect(control(key).hasAttribute('disabled')).toBe(false));
+  await vi.waitFor(() => expect(control(key).matches(':disabled, [aria-busy="true"]')).toBe(false));
   control(key).focus();
   expect(focused()).toBe(key);
   await keys.keyboard('{Enter}');

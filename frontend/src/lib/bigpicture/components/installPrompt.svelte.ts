@@ -38,6 +38,11 @@ export function createInstallPrompt(host: TransferHost) {
   const notEnoughSpace = $derived(
     !!planInfo && planInfo.requiredBytes > 0 && planInfo.freeBytes > 0 && planInfo.freeBytes < planInfo.requiredBytes,
   );
+  const startReason = $derived(
+    notEnoughSpace ? tView.current('bp.transfers.notEnoughSpace')
+    : (controlledPlan || silentPlan) && !installDestination.trim() ? tView.current('modals.installChooseFolder')
+    : '',
+  );
   const seedingNow = $derived(!!selectedInstallation && (downloadsByIdView.current.get(selectedInstallation.downloadId)?.seeding ?? false));
   const askCleanup = $derived(settingsView.current?.installCleanupPolicy === 'ask');
   const externalWait = $derived(
@@ -137,7 +142,7 @@ export function createInstallPrompt(host: TransferHost) {
   }
 
   async function startInstallFromPlan() {
-    if (!planInfo || !installPlan || !installDownloadId) return;
+    if (!planInfo || !installPlan || !installDownloadId || startReason) return;
     const current = planInfo;
     const plan = current.plan;
     const request = installRequest;
@@ -269,6 +274,7 @@ export function createInstallPrompt(host: TransferHost) {
     get externalPlan() { return externalPlan; },
     get portablePlan() { return portablePlan; },
     get silentPlan() { return silentPlan; },
+    get startReason() { return startReason; },
     get notEnoughSpace() { return notEnoughSpace; },
     get seedingNow() { return seedingNow; },
     get askCleanup() { return askCleanup; },

@@ -2,10 +2,9 @@
 .big-picture :where(.bp-transfers) .card-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .44rem .88rem; min-width: 0; }
 .big-picture :where(.bp-transfers) .muted { color: var(--text-3); font-size: .83em; }
 .big-picture :where(.bp-transfers) .bp-button { border-radius: .715rem; color: var(--text); font: inherit; line-height: 1.2; text-align: left; }
-.big-picture :where(.bp-transfers) .bp-button:hover:not(:disabled) { background: var(--surface-4); }
-.big-picture :where(.bp-transfers) .bp-button:disabled { opacity: .5; cursor: wait; }
+.big-picture :where(.bp-transfers) .bp-button:hover:not([aria-disabled='true']) { background: var(--surface-4); }
 .big-picture :where(.bp-transfers) .bp-primary { color: var(--accent-on); }
-.big-picture :where(.bp-transfers) .bp-primary:hover:not(:disabled) { background: var(--accent-hover); }
+.big-picture :where(.bp-transfers) .bp-primary:hover:not([aria-disabled='true']) { background: var(--accent-hover); }
 .big-picture :where(.bp-transfers) .bp-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 .big-picture :where(.bp-transfers) .bp-error { display: flex; align-items: center; justify-content: space-between; gap: .88rem; line-height: 1.4; }
 .big-picture :where(.bp-transfers) .bp-error button { flex: none; color: inherit; text-decoration: underline; font: inherit; }
@@ -13,7 +12,8 @@
 .big-picture button { border-radius: 12px; transition: background 120ms, outline-color 120ms; outline: 3px solid transparent; outline-offset: 5px; }
 .big-picture button:focus { outline-color: var(--text); box-shadow: 0 0 0 7px var(--accent-ring); }
 .big-picture button:hover { background-color: var(--hover-strong); }
-.big-picture button:disabled { opacity: .55; cursor: wait; }
+.big-picture button[data-bp-held] { cursor: default; }
+.big-picture button[data-bp-held]:not(:focus) { opacity: .55; }
 .big-picture button[aria-busy='true'] { cursor: progress; }
 .big-picture .bp-page { padding: 28px 4vw 42px; min-height: 100%; }
 .big-picture .bp-page-header { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; margin-bottom: 28px; }

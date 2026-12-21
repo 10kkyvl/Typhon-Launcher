@@ -80,6 +80,40 @@ async function openPlan(requestText: () => Promise<string | null>) {
   return { keys, ongame };
 }
 
+describe('Big Picture downloads: held install commands', () => {
+  it.each([
+    ['folder', 'install:start', 'modals.installChooseFolder'],
+    ['space', 'install:start', 'bp.transfers.notEnoughSpace'],
+    ['installer', 'install:cancel', 'bp.transfers.waitingExternal'],
+    ['executable', 'executable:confirm', 'bp.transfers.chooseExecutable'],
+  ] as const)('keeps a command reachable and explains a missing or busy %s', async (kind, target, reason) => {
+    let action = 'download:a:install';
+    if (kind === 'installer' || kind === 'executable') {
+      action = kind === 'installer' ? 'download:a:install-progress' : 'download:a:continue-install';
+      installations.set([{ ...running(), silent: false, status: kind === 'installer' ? 'installing' : 'waiting_for_user' }]);
+    } else {
+      vi.mocked(inspectDownload).mockResolvedValueOnce({
+        ...unknown, requiredBytes: 100, freeBytes: kind === 'space' ? 50 : 200,
+        plan: { ...unknown.plan, type: 'portable', destination: kind === 'folder' ? '' : '/library/a' },
+      });
+    }
+    render(DownloadsPage, { props: { onback: vi.fn(), ongame: vi.fn(), requestText: vi.fn(async () => null) } });
+    const keys = user();
+    await keys.click(control(action)!);
+    await vi.waitFor(() => expect(control(target)).not.toBeNull());
+    const button = control(target)!;
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    const reasonText = document.getElementById(button.getAttribute('aria-describedby')!);
+    expect(reasonText?.hidden).toBe(false);
+    expect(reasonText?.textContent).toBe(msg(reason));
+    await keys.click(button);
+    expect(document.activeElement).toBe(button);
+    expect(startInstall).not.toHaveBeenCalled();
+    expect(control('confirm:accept')).toBeNull();
+  });
+});
+
 describe('Big Picture downloads: an install of a type Typhon does not know', () => {
   it('takes the installer path from the on-screen keyboard and starts that installer', async () => {
     const requestText = vi.fn(async () => '/downloads/a/setup.exe');

@@ -56,6 +56,7 @@ describe('Big Picture game actions with an independent metadata failure', () => 
     expect(screen.getByText(msg('bp.game.installAddError'))).toBeTruthy();
     await user.click(button('add-library'));
     await user.click(button('add-library'));
+    expect(button('add-library').getAttribute('aria-busy')).toBe('true');
     expect(addCatalogGame).toHaveBeenCalledTimes(2);
     expect(addCatalogGame).toHaveBeenLastCalledWith('c1', 'Waves', 'cover.jpg');
     add.resolve(game);
@@ -152,6 +153,7 @@ describe('Big Picture game actions with an independent metadata failure', () => 
     const { user } = await show();
     await user.click(button('status'));
     await user.click(button('dialog:status:playing'));
+    expect(button('dialog:status:playing').getAttribute('aria-busy')).toBe('true');
     await user.click(button('dialog:status-close'));
     await user.click(button('play-toggle'));
     const close = button('dialog:stop-close');

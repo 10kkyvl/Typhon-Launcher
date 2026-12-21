@@ -51,7 +51,7 @@ function isTrueAttribute(element: FocusableElement, name: string): boolean {
   return value !== null && value !== 'false';
 }
 
-function isHiddenSelf(element: FocusableElement): boolean {
+function isHiddenSelf(element: FocusableElement, target: boolean): boolean {
   if (element.hidden === true || isTrueAttribute(element, 'hidden') || isTrueAttribute(element, 'aria-hidden')) {
     return true;
   }
@@ -82,10 +82,9 @@ function isHiddenSelf(element: FocusableElement): boolean {
   }
 
   try {
-    // Unlike getBoundingClientRect(), an empty client-rect list is a reliable
-    // hidden/detached signal in a real browser and in focused DOM test doubles.
-    // Do not require it: jsdom-like hosts often omit layout APIs entirely.
-    if (typeof element.getClientRects === 'function' && element.getClientRects().length === 0) return true;
+    // The target needs a box. Its ancestors may use display: contents
+    // (e.g. a tooltip) and have no rectangles even when the button is visible.
+    if (target && typeof element.getClientRects === 'function' && element.getClientRects().length === 0) return true;
   } catch {
     // Ignore incomplete test doubles.
   }
@@ -98,7 +97,7 @@ function isHidden(element: FocusableElement): boolean {
   let current: FocusableElement | null | undefined = element;
   while (current && !seen.has(current)) {
     seen.add(current);
-    if (isHiddenSelf(current) || isTrueAttribute(current, 'inert')) return true;
+    if (isHiddenSelf(current, current === element) || isTrueAttribute(current, 'inert')) return true;
     current = current.parentElement;
   }
   return false;

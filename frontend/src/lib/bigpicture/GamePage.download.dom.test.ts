@@ -173,7 +173,9 @@ describe('Big Picture game page: a start Go answers with nothing waiting', () =>
     const file = screen.getByRole('checkbox', { name: /game\.bin/ });
     await keys.click(file);
     expect(start.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(start.getAttribute('aria-describedby')!)?.textContent).toBe(msg('bp.game.noFilesSelected'));
+    const reasonText = document.getElementById(start.getAttribute('aria-describedby')!);
+    expect(reasonText?.hidden).toBe(false);
+    expect(reasonText?.textContent).toBe(msg('bp.game.noFilesSelected'));
     await keys.click(start);
     expect(startDownloadFrom).not.toHaveBeenCalled();
     await keys.click(file);

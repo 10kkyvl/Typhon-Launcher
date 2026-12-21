@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bpAction } from '../button';
   import { onMount, tick, untrack } from 'svelte';
   import { ArrowLeft, Check, ChevronRight, Gamepad2, RefreshCw, Search, Users } from '@lucide/svelte';
   import Avatar from '../../components/Avatar.svelte';
@@ -466,8 +467,8 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
     <div class="bp-actions">
       <button class="bp-button back-button" data-bp-focus="social-back" data-bp-default onclick={back}><ArrowLeft size="1.1em" />{$t('bp.social.back')}</button>
       {#if availability === 'available' && !needsConsent && !viewingProfile}
-        <button class="bp-button bp-primary" data-bp-focus="social-add" disabled={searchBusy} onclick={() => void findFriend('social-add')}><Search size="1.05em" />{searchBusy ? $t('bp.social.searching') : $t('bp.social.addFriend')}</button>
-        <button class="bp-button" data-bp-focus="social-refresh" disabled={friendsLoading} onclick={() => void refreshFriendsPage()}><RefreshCw size="1.05em" />{$t('bp.social.refresh')}</button>
+        <button class="bp-button bp-primary" data-bp-focus="social-add" {...bpAction(searchBusy, () => void findFriend('social-add'))}><Search size="1.05em" />{searchBusy ? $t('bp.social.searching') : $t('bp.social.addFriend')}</button>
+        <button class="bp-button" data-bp-focus="social-refresh" {...bpAction(friendsLoading, () => void refreshFriendsPage())}><RefreshCw size="1.05em" />{$t('bp.social.refresh')}</button>
       {/if}
     </div>
   </header>
@@ -476,7 +477,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
     {#if profileLoading}
       <div class="bp-empty"><Users size="2.86rem" /><p>{$t('bp.social.profileLoading')}</p></div>
     {:else if profileError}
-      <div class="bp-error" role="alert"><p>{profileError}</p><button class="bp-button" data-bp-focus="social-profile-retry" disabled={!profileRetry} onclick={() => profileRetry && void showProfile(profileRetry)}>{$t('bp.social.retry')}</button></div>
+      <div class="bp-error" role="alert"><p>{profileError}</p>{#if profileRetry}<button class="bp-button" data-bp-focus="social-profile-retry" onclick={() => profileRetry && void showProfile(profileRetry)}>{$t('bp.social.retry')}</button>{/if}</div>
     {:else if viewedProfile}
       <section class="public-identity bp-card">
         <Avatar size="lg" name={viewedProfile.displayName || viewedProfile.username} src={viewedProfile.avatarUrl} {...publicFrame(viewedProfile)} status={viewedProfile.presence ? presenceDot(viewedProfile.presence) : undefined} />
@@ -495,12 +496,12 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
         {#if availability === 'available' && !needsConsent}
           <div class="relation-actions">
             {#if viewedProfile.relation === 'none'}
-              <button class="bp-button bp-primary" data-bp-focus="social-profile-add" disabled={!!actionBusy} onclick={() => void profileAction('add')}>{$t('bp.social.sendRequest')}</button>
+              <button class="bp-button bp-primary" data-bp-focus="social-profile-add" {...bpAction(!!actionBusy, () => void profileAction('add'))}>{$t('bp.social.sendRequest')}</button>
             {:else if viewedProfile.relation === 'incoming'}
-              <button class="bp-button bp-primary" data-bp-focus="social-profile-accept" disabled={!!actionBusy} onclick={() => void profileAction('accept')}>{$t('bp.social.accept')}</button>
-              <button class="bp-button" data-bp-focus="social-profile-decline" disabled={!!actionBusy} onclick={() => void profileAction('decline')}>{$t('bp.social.decline')}</button>
+              <button class="bp-button bp-primary" data-bp-focus="social-profile-accept" {...bpAction(!!actionBusy, () => void profileAction('accept'))}>{$t('bp.social.accept')}</button>
+              <button class="bp-button" data-bp-focus="social-profile-decline" {...bpAction(!!actionBusy, () => void profileAction('decline'))}>{$t('bp.social.decline')}</button>
             {:else if viewedProfile.relation === 'outgoing'}
-              <button class="bp-button" data-bp-focus="social-profile-cancel" disabled={!!actionBusy} onclick={() => void profileAction('cancel')}>{$t('bp.social.cancel')}</button>
+              <button class="bp-button" data-bp-focus="social-profile-cancel" {...bpAction(!!actionBusy, () => void profileAction('cancel'))}>{$t('bp.social.cancel')}</button>
             {:else if viewedProfile.relation === 'friend'}
               <span class="relation-pill"><Check size="1em" />{$t('bp.social.relationFriend')}</span>
             {:else if viewedProfile.relation === 'blocked'}
@@ -522,7 +523,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
             <h2>{$t('bp.social.recentGames')}</h2>
             <div class="game-grid">
               {#each viewedProfile.recentlyPlayed as game (game.igdbId)}
-                <button class="game-card bp-card" data-bp-focus={`social-recent-${game.igdbId}`} disabled={openingGame} onclick={() => void openGame(game.igdbId, game.title)} aria-label={game.title}>
+                <button class="game-card bp-card" data-bp-focus={`social-recent-${game.igdbId}`} {...bpAction(openingGame, () => void openGame(game.igdbId, game.title))} aria-label={game.title}>
                   <span class="cover"><Artwork src={game.coverUrl} alt="" label={game.title} ratio="3 / 4" width="auto" radius="inherit" /></span>
                   <span class="game-name">{game.title}</span><span class="game-meta">{playtime(game.playtimeSeconds ?? 0)}</span>
                 </button>
@@ -535,7 +536,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
             <h2>{$t('bp.social.favoriteGames')}</h2>
             <div class="game-grid">
               {#each viewedProfile.favorites as game (game.igdbId)}
-                <button class="game-card bp-card" data-bp-focus={`social-favorite-${game.igdbId}`} disabled={openingGame} onclick={() => void openGame(game.igdbId, game.title)} aria-label={game.title}>
+                <button class="game-card bp-card" data-bp-focus={`social-favorite-${game.igdbId}`} {...bpAction(openingGame, () => void openGame(game.igdbId, game.title))} aria-label={game.title}>
                   <span class="cover"><Artwork src={game.coverUrl} alt="" label={game.title} ratio="3 / 4" width="auto" radius="inherit" /></span>
                   <span class="game-name">{game.title}</span>
                 </button>
@@ -548,14 +549,14 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
             <h2>{$t('bp.social.allGames')}</h2>
             <div class="game-grid">
               {#each profileGames as game (game.igdbId)}
-                <button class="game-card bp-card" data-bp-focus={`social-all-${game.igdbId}`} disabled={openingGame} onclick={() => void openGame(game.igdbId, game.title)} aria-label={game.title}>
+                <button class="game-card bp-card" data-bp-focus={`social-all-${game.igdbId}`} {...bpAction(openingGame, () => void openGame(game.igdbId, game.title))} aria-label={game.title}>
                   <span class="cover"><Artwork src={game.coverUrl} alt="" label={game.title} ratio="3 / 4" width="auto" radius="inherit" /></span>
                   <span class="game-name">{game.title}</span><span class="game-meta">{playtime(game.playtimeSeconds ?? 0)}</span>
                 </button>
               {/each}
             </div>
             {#if gamesError}<p class="error-text" role="alert">{gamesError}</p>{/if}
-            {#if gamesCursor}<button class="bp-button" data-bp-focus="social-load-more" disabled={gamesLoading} onclick={() => viewedProfile && void loadUserGames(viewedProfile, $currentUser?.id ?? '')}>{gamesLoading ? $t('bp.social.searching') : $t('bp.social.loadMore')}</button>{/if}
+            {#if gamesCursor}<button class="bp-button" data-bp-focus="social-load-more" {...bpAction(gamesLoading, () => viewedProfile && void loadUserGames(viewedProfile, $currentUser?.id ?? ''))}>{gamesLoading ? $t('bp.social.searching') : $t('bp.social.loadMore')}</button>{/if}
           </section>
         {/if}
         {#if viewedProfile.recentlyPlayed.length === 0 && viewedProfile.favorites.length === 0 && profileGames.length === 0 && !gamesLoading}
@@ -580,17 +581,17 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
       <ul><li>{$t('modals.socialConsentListGames')}</li><li>{$t('modals.socialConsentListPlaytime')}</li><li>{$t('modals.socialConsentListFavoritesStatus')}</li><li>{$t('modals.socialConsentListDates')}</li></ul>
       <p>{$t('modals.socialConsentOutro')}</p>
       {#if consentError}<p class="error-text" role="alert">{consentError}</p>{/if}
-      <button class="bp-button bp-primary" data-bp-focus="social-enable-sync" disabled={consentBusy} onclick={enableSocial}>{consentBusy ? $t('modals.socialConsentEnabling') : $t('modals.socialConsentEnable')}</button>
+      <button class="bp-button bp-primary" data-bp-focus="social-enable-sync" {...bpAction(consentBusy, enableSocial)}>{consentBusy ? $t('modals.socialConsentEnabling') : $t('modals.socialConsentEnable')}</button>
     </section>
   {:else}
-    {#if friendsError}<div class="bp-error" role="alert"><p>{friendsError}</p><button class="bp-button" data-bp-focus="social-retry" disabled={friendsLoading} onclick={() => void refreshFriendsPage()}>{$t('bp.social.retry')}</button></div>{/if}
+    {#if friendsError}<div class="bp-error" role="alert"><p>{friendsError}</p><button class="bp-button" data-bp-focus="social-retry" {...bpAction(friendsLoading, () => void refreshFriendsPage())}>{$t('bp.social.retry')}</button></div>{/if}
     {#if searchError}<p class="error-text" role="alert">{searchError}</p>{/if}
 
     <section class="presence-card bp-card">
       <div class="presence-heading"><h2>{$t('bp.social.yourPresence')}</h2><span class="presence-indicator" class:busy={presenceBusy}></span></div>
       <div class="presence-choices">
         {#each PRESENCE_STATUSES as status (status)}
-          <button class="bp-button presence-choice" class:selected={currentPresence === status} aria-pressed={currentPresence === status} data-bp-focus={`social-presence-${status}`} disabled={presenceBusy} onclick={() => void changePresence(status)}>{presenceLabel(status)}</button>
+          <button class="bp-button presence-choice" class:selected={currentPresence === status} aria-pressed={currentPresence === status} data-bp-focus={`social-presence-${status}`} {...bpAction(presenceBusy, () => void changePresence(status))}>{presenceLabel(status)}</button>
         {/each}
       </div>
       {#if presenceError}<p class="error-text" role="alert">{presenceError}</p>{/if}
@@ -611,7 +612,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
           <h2>{$t('bp.social.friendsCount', { count: sortedFriends.length })}</h2>
           <div class="people-grid">
             {#each sortedFriends as friend (friend.id)}
-              <button class="person-card bp-card" data-bp-focus={`social-friend-${encodeURIComponent(friend.id)}`} disabled={!!actionBusy} onclick={() => void openUser(friend, `social-friend-${encodeURIComponent(friend.id)}`)}>
+              <button class="person-card bp-card" data-bp-focus={`social-friend-${encodeURIComponent(friend.id)}`} {...bpAction(!!actionBusy, () => void openUser(friend, `social-friend-${encodeURIComponent(friend.id)}`))}>
                 <Avatar size="md" name={friend.displayName || friend.username} src={friend.avatarUrl} {...cardFrame(friend.card)} status={presenceDot(friend.presence)} />
                 <span class="person-copy"><strong>{friend.displayName || friend.username}</strong><span>@{friend.username}</span><span class="person-presence">{presenceLine(friend.presence)}</span></span>
                 <ChevronRight class="person-chevron" size="1.4em" />
@@ -631,10 +632,10 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
             <div class="request-list" data-bp-list="incoming">
               {#each friendsPage.incoming as request (request.id)}
                 <div class="request-card bp-card" data-bp-item={encodeURIComponent(request.id)}>
-                  <button class="person-link" data-bp-focus={`social-incoming-profile-${encodeURIComponent(request.id)}`} disabled={!!actionBusy} onclick={() => void openUser(request, `social-incoming-profile-${encodeURIComponent(request.id)}`)}><Avatar size="md" name={request.displayName || request.username} src={request.avatarUrl} {...cardFrame(request.card)} /><span><strong>{request.displayName || request.username}</strong><small>@{request.username}</small></span><ChevronRight size="1.2em" /></button>
+                  <button class="person-link" data-bp-focus={`social-incoming-profile-${encodeURIComponent(request.id)}`} {...bpAction(!!actionBusy, () => void openUser(request, `social-incoming-profile-${encodeURIComponent(request.id)}`))}><Avatar size="md" name={request.displayName || request.username} src={request.avatarUrl} {...cardFrame(request.card)} /><span><strong>{request.displayName || request.username}</strong><small>@{request.username}</small></span><ChevronRight size="1.2em" /></button>
                   <div class="request-actions">
-                    <button class="bp-button bp-primary" data-bp-focus={`social-accept-${encodeURIComponent(request.id)}`} disabled={!!actionBusy || friendsLoading} onclick={() => void runAction(`accept:${request.id}`, () => accept(request.id), $t('bp.social.requestAccepted'))}>{actionBusy === `accept:${request.id}` ? $t('bp.social.searching') : $t('bp.social.accept')}</button>
-                    <button class="bp-button" data-bp-focus={`social-decline-${encodeURIComponent(request.id)}`} disabled={!!actionBusy || friendsLoading} onclick={() => void runAction(`decline:${request.id}`, () => decline(request.id), $t('bp.social.requestDeclined'))}>{$t('bp.social.decline')}</button>
+                    <button class="bp-button bp-primary" data-bp-focus={`social-accept-${encodeURIComponent(request.id)}`} {...bpAction(!!actionBusy || friendsLoading, () => void runAction(`accept:${request.id}`, () => accept(request.id), $t('bp.social.requestAccepted')))}>{actionBusy === `accept:${request.id}` ? $t('bp.social.searching') : $t('bp.social.accept')}</button>
+                    <button class="bp-button" data-bp-focus={`social-decline-${encodeURIComponent(request.id)}`} {...bpAction(!!actionBusy || friendsLoading, () => void runAction(`decline:${request.id}`, () => decline(request.id), $t('bp.social.requestDeclined')))}>{$t('bp.social.decline')}</button>
                   </div>
                 </div>
               {/each}
@@ -646,8 +647,8 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
             <div class="request-list" data-bp-list="outgoing">
               {#each friendsPage.outgoing as request (request.id)}
                 <div class="request-card bp-card" data-bp-item={encodeURIComponent(request.id)}>
-                  <button class="person-link" data-bp-focus={`social-outgoing-profile-${encodeURIComponent(request.id)}`} disabled={!!actionBusy} onclick={() => void openUser(request, `social-outgoing-profile-${encodeURIComponent(request.id)}`)}><Avatar size="md" name={request.displayName || request.username} src={request.avatarUrl} {...cardFrame(request.card)} /><span><strong>{request.displayName || request.username}</strong><small>@{request.username}</small></span><ChevronRight size="1.2em" /></button>
-                  <div class="request-actions"><button class="bp-button" data-bp-focus={`social-cancel-${encodeURIComponent(request.id)}`} disabled={!!actionBusy || friendsLoading} onclick={() => void runAction(`cancel:${request.id}`, () => decline(request.id), $t('bp.social.requestCancelled'))}>{$t('bp.social.cancel')}</button></div>
+                  <button class="person-link" data-bp-focus={`social-outgoing-profile-${encodeURIComponent(request.id)}`} {...bpAction(!!actionBusy, () => void openUser(request, `social-outgoing-profile-${encodeURIComponent(request.id)}`))}><Avatar size="md" name={request.displayName || request.username} src={request.avatarUrl} {...cardFrame(request.card)} /><span><strong>{request.displayName || request.username}</strong><small>@{request.username}</small></span><ChevronRight size="1.2em" /></button>
+                  <div class="request-actions"><button class="bp-button" data-bp-focus={`social-cancel-${encodeURIComponent(request.id)}`} {...bpAction(!!actionBusy || friendsLoading, () => void runAction(`cancel:${request.id}`, () => decline(request.id), $t('bp.social.requestCancelled')))}>{$t('bp.social.cancel')}</button></div>
                 </div>
               {/each}
             </div>
