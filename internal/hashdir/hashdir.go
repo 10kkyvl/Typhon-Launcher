@@ -128,7 +128,7 @@ func HashFile(ctx context.Context, path string, buf []byte) (string, int64, erro
 	if err != nil {
 		return "", 0, err
 	}
-	hash, size, hashErr := HashOpenFile(ctx, f, buf)
+	hash, size, hashErr := HashReader(ctx, f, buf)
 	closeErr := f.Close()
 	if hashErr != nil {
 		return "", 0, hashErr
@@ -139,9 +139,9 @@ func HashFile(ctx context.Context, path string, buf []byte) (string, int64, erro
 	return hash, size, nil
 }
 
-// HashOpenFile reads from the current offset. The caller owns the file
-// and can use a directory handle to constrain the path when opening it.
-func HashOpenFile(ctx context.Context, f *os.File, buf []byte) (string, int64, error) {
+// HashReader reads from the current offset, honoring any bound the caller
+// placed on the stream. The caller owns the underlying file.
+func HashReader(ctx context.Context, f io.Reader, buf []byte) (string, int64, error) {
 	sum := sha256.New()
 	var size int64
 	for {

@@ -187,7 +187,7 @@ func (f carriedFile) hash(ctx context.Context, root *os.Root, buf []byte) (strin
 	if err != nil {
 		return "", err
 	}
-	hash, size, err := hashdir.HashOpenFile(ctx, file, buf)
+	hash, size, err := hashdir.HashReader(ctx, file, buf)
 	if err = errors.Join(err, file.Close()); err != nil {
 		return "", err
 	}
