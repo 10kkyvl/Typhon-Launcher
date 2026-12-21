@@ -50,6 +50,7 @@ func jpegWithMarker(t *testing.T, src []byte, marker byte, payload []byte) []byt
 	size := len(payload) + 2
 	if size < 2 || size > 65535 {
 		t.Fatalf("JPEG segment size %d", size)
+		return nil
 	}
 	header := binary.BigEndian.AppendUint16([]byte{0xff, marker}, uint16(size))
 	return slices.Insert(src, 2, append(header, payload...)...)
@@ -57,10 +58,12 @@ func jpegWithMarker(t *testing.T, src []byte, marker byte, payload []byte) []byt
 
 func pngChunk(t *testing.T, kind string, payload []byte) []byte {
 	t.Helper()
-	if len(payload) > maxImageBytes {
-		t.Fatalf("PNG chunk size %d", len(payload))
+	size := len(payload)
+	if size > maxImageBytes {
+		t.Fatalf("PNG chunk size %d", size)
+		return nil
 	}
-	b := binary.BigEndian.AppendUint32(nil, uint32(len(payload)))
+	b := binary.BigEndian.AppendUint32(nil, uint32(size))
 	b = append(b, kind...)
 	b = append(b, payload...)
 	return binary.BigEndian.AppendUint32(b, crc32.ChecksumIEEE(b[4:]))
