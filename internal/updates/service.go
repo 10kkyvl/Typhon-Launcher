@@ -2,8 +2,6 @@ package updates
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -1336,11 +1334,7 @@ func previousDir(installDir string) (string, error) {
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("u%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("u")
 }
 
 func relativeExecutable(installDir, executable string) string {

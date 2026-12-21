@@ -2,8 +2,6 @@ package download
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -1409,11 +1407,7 @@ func (m *Manager) setSeeding(id string, seeding bool) {
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("d%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("d")
 }
 
 // StopAndWait stops an in-place writer before its caller restores a backup.

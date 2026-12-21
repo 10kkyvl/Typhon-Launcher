@@ -2,8 +2,6 @@ package history
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -199,9 +197,5 @@ func (s *Service) Clear() error {
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("h%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("h")
 }

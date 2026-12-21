@@ -3,8 +3,6 @@ package library
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1308,11 +1306,7 @@ func TitleFromExecutable(executable string) string {
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("g%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("g")
 }
 
 func dirSizeCtx(ctx context.Context, dir string) (int64, error) {

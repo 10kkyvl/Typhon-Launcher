@@ -2,8 +2,6 @@ package relocate
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -244,11 +242,7 @@ func (s *Service) context() (context.Context, error) {
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("m%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("m")
 }
 
 // --- journal bookkeeping -----------------------------------------------

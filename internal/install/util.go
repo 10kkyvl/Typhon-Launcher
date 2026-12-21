@@ -1,8 +1,6 @@
 package install
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"typhon/internal/download"
+	"typhon/internal/storage"
 	"typhon/internal/titles"
 )
 
@@ -185,9 +183,5 @@ func humanSize(bytes int64) string {
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("i%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("i")
 }
