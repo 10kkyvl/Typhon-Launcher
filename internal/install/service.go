@@ -162,18 +162,19 @@ type Service struct {
 	// «появились» во время установки.
 	readEntries func() (map[string]uninstallEntry, error)
 
-	items      []*Installation
-	loadErr    error
-	jobs       map[string]*job
-	brokers    map[string]*broker
-	removing   int // removals between their reservation and its release
-	onFinished func(Installation)
-	busy       func(gameID string) bool
-	title      func(origin download.Origin) string
-	release    func(releaseID string) (ReleaseIdentity, bool)
-	sameGame   func(a, b string) bool
-	repacker   func(releaseID string) string
-	usage      func(usagestats.Event)
+	items         []*Installation
+	loadErr       error
+	jobs          map[string]*job
+	imageAttempts map[string]bool
+	brokers       map[string]*broker
+	removing      int // removals between their reservation and its release
+	onFinished    func(Installation)
+	busy          func(gameID string) bool
+	title         func(origin download.Origin) string
+	release       func(releaseID string) (ReleaseIdentity, bool)
+	sameGame      func(a, b string) bool
+	repacker      func(releaseID string) string
+	usage         func(usagestats.Event)
 
 	historyRecorder func(history.Record) error
 
@@ -213,12 +214,13 @@ func newServiceAt(dir string, settingsService settingsSource) (*Service, error) 
 		return nil, errors.New("installations path unavailable")
 	}
 	s := &Service{
-		settings:  platform.OptionalService(settingsService),
-		store:     newStore(dir),
-		removals:  newRemovalStore(dir),
-		jobs:      map[string]*job{},
-		brokers:   map[string]*broker{},
-		freeSpace: platform.GetStorageInfo,
+		settings:      platform.OptionalService(settingsService),
+		store:         newStore(dir),
+		removals:      newRemovalStore(dir),
+		jobs:          map[string]*job{},
+		imageAttempts: make(map[string]bool),
+		brokers:       map[string]*broker{},
+		freeSpace:     platform.GetStorageInfo,
 
 		sameVolume: SameVolume,
 		checkDest:  destState,

@@ -116,6 +116,24 @@ func (s *Service) checkImageInstall(origin download.Origin, platform string) err
 	return s.checkImageRelease(origin)
 }
 
+// Startup recovery and the completion callback can both hold the same
+// unmarked download before either has recorded an install or refusal.
+func (s *Service) beginImageAttempt(id string) (func(), bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx == nil || s.closing || s.loadErr != nil || s.ctx.Err() != nil || s.imageAttempts[id] {
+		return nil, false
+	}
+	s.imageAttempts[id] = true
+	s.wg.Add(1)
+	return func() {
+		s.mu.Lock()
+		delete(s.imageAttempts, id)
+		s.mu.Unlock()
+		s.wg.Done()
+	}, true
+}
+
 // installImageDownload starts the install of a finished console image. An image
 // has no step that needs the player, so the auto-install setting does not apply
 // and nothing asks before the copy. With no one waiting for an answer, a refusal
@@ -124,11 +142,25 @@ func (s *Service) installImageDownload(d download.Download) {
 	if d.ImageAttempted {
 		return
 	}
+	finish, ok := s.beginImageAttempt(d.ID)
+	if !ok {
+		return
+	}
+	defer finish()
 	if s.hasInstall(d.ID) {
 		s.markImageAttempted(d.ID)
 		return
 	}
-	item, err := s.Start(d.ID, imageOptions(d.Origin))
+	// A delayed notification may outlive a refusal the player dismissed.
+	current, err := s.completedDownload(d.ID)
+	var item Installation
+	if err == nil {
+		if current.ImageAttempted || current.Origin.Platform == "" || current.Origin.Purpose != download.PurposeRelease {
+			return
+		}
+		d = current
+		item, err = s.startCompleted(d, imageOptions(d.Origin))
+	}
 	switch {
 	case err == nil:
 		slog.Info("image install started", "id", item.ID, "download", d.ID, "name", item.Name)

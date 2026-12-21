@@ -5,7 +5,9 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"typhon/internal/download"
 	"typhon/internal/emulators"
@@ -261,6 +263,72 @@ func TestImageWhoseFolderGotTakenIsAVisibleRefusal(t *testing.T) {
 	}
 	if !r.current("d1").ImageAttempted {
 		t.Fatal("the refusal would repeat at every start")
+	}
+}
+
+func TestImageRecoveryAndCompletionShareOneAttempt(t *testing.T) {
+	r := newRig(t)
+	// Pause the startup pass before it chooses a folder, while the
+	// completion callback gets a chance to record a refusal.
+	r.s.wg.Wait()
+	d := r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin())
+	choosing, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	r.s.SetReleaseIdentity(func(string) (ReleaseIdentity, bool) {
+		if !first.Swap(true) {
+			close(choosing)
+			<-resume
+		}
+		return ReleaseIdentity{}, false
+	}, nil)
+	calls := 0
+	r.s.checkDest = func(path string) (destStatus, error) {
+		calls++
+		if calls > 1 && filepath.Base(path) == "Console Game" {
+			return destNotEmpty, nil
+		}
+		return destMissing, nil
+	}
+	go func() {
+		defer close(done)
+		r.s.resumeImageInstalls(t.Context())
+	}()
+	select {
+	case <-choosing:
+	case <-done:
+		t.Fatal("recovery never considered the download")
+	case <-time.After(5 * time.Second):
+		close(resume)
+		t.Fatal("recovery stuck before the first folder check")
+	}
+	r.s.HandleDownloadCompleted(d)
+	close(resume)
+	<-done
+	items := r.s.List()
+	if len(items) != 1 || items[0].Status != StatusFailed || !strings.HasPrefix(items[0].Error, "typhon:install.dest_not_empty") {
+		t.Fatalf("got %d installs after %d checks, want one visible refusal", len(items), calls)
+	}
+	if !r.triedImage(d.ID) {
+		t.Fatal("attempt not saved")
+	}
+}
+
+func TestStaleImageCompletionCannotReviveDismissedRefusal(t *testing.T) {
+	r := newRig(t)
+	r.s.wg.Wait()
+	r.freeSpace(16, nil)
+	d := r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin())
+	r.s.resumeImageInstalls(t.Context())
+	items := r.s.List()
+	if len(items) != 1 || items[0].Status != StatusFailed || !r.triedImage(d.ID) {
+		t.Fatal("missing initial refusal")
+	}
+	if err := r.s.Dismiss(items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	r.s.HandleDownloadCompleted(d)
+	if len(r.s.List()) != 0 {
+		t.Error("stale completion recreated the dismissed record")
 	}
 }
 
