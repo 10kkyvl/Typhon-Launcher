@@ -568,8 +568,7 @@ func (s *Service) applyFullRelease(ctx context.Context, plan UpdatePlan) error {
 		return fmt.Errorf("%w: предыдущая версия сохранена в %s: %w", errCarryOver, previous, err)
 	}
 	if carried.skipped > 0 {
-		slog.Warn("user files not carried over", "game", plan.GameID, "bytes", carried.skipped, "limit", int64(carryOverLimit))
-		s.setStep(plan.GameID, StepCleanup, fmt.Sprintf("Не перенесено %d Б пользовательских файлов: превышен лимит", carried.skipped))
+		return fmt.Errorf("%w: не перенесено %d Б, превышен лимит %d Б, предыдущая версия сохранена в %s", errCarryOver, carried.skipped, carryOverLimit, previous)
 	}
 
 	s.setStep(plan.GameID, StepCleanup, "")

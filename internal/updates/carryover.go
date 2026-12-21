@@ -10,6 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"typhon/internal/hashdir"
+	"typhon/internal/platform"
 )
 
 const (
@@ -38,13 +41,24 @@ func carryOverExtras(ctx context.Context, previous, current string) (carryReport
 	return carryOverLimited(ctx, previous, current, carryOverLimit)
 }
 
-func carryOverLimited(ctx context.Context, previous, current string, limit int64) (carryReport, error) {
+func carryOverLimited(ctx context.Context, previous, current string, limit int64) (report carryReport, err error) {
 	if previous == "" || current == "" {
-		return carryReport{}, errEmptyInstallDir
+		return report, errEmptyInstallDir
 	}
-	var report carryReport
+	from, err := openCarryDir(previous)
+	if err != nil {
+		return report, err
+	}
+	defer func() { err = errors.Join(err, from.Close()) }()
+	to, err := openCarryDir(current)
+	if err != nil {
+		return report, err
+	}
+	defer func() { err = errors.Join(err, to.Close()) }()
+
 	buf := make([]byte, copyBufferSize)
-	err := filepath.WalkDir(previous, func(path string, d fs.DirEntry, err error) error {
+	var copies []carriedFile
+	err = fs.WalkDir(from.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -54,94 +68,146 @@ func carryOverLimited(ctx context.Context, previous, current string, limit int64
 		if d.IsDir() {
 			return nil
 		}
-		rel, err := filepath.Rel(previous, path)
+		rel, err := filepath.Localize(path)
 		if err != nil {
-			return fmt.Errorf("relative path %s: %w", path, err)
+			return err
 		}
-		target := filepath.Join(current, rel)
-		if _, err := os.Lstat(target); err == nil {
+		if _, err := to.Lstat(rel); err == nil {
 			return nil
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("stat %s: %w", target, err)
+			return fmt.Errorf("stat %s: %w", rel, err)
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			return carrySymlink(path, target)
+			return carrySymlink(from, to, rel)
 		}
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("%s: нерегулярный файл (%s)", rel, d.Type())
 		}
-		if engineExtensions[strings.ToLower(filepath.Ext(path))] {
+		if engineExtensions[strings.ToLower(filepath.Ext(rel))] {
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
-			return fmt.Errorf("stat %s: %w", path, err)
+			return fmt.Errorf("stat %s: %w", rel, err)
 		}
-		if report.carried+info.Size() > limit {
+		if info.Size() > limit-report.carried {
 			report.skipped += info.Size()
 			slog.Warn("carry over limit reached", "file", rel, "bytes", info.Size(), "limit", limit)
 			return nil
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := copyFile(path, target, buf); err != nil {
+		file := carriedFile{rel: rel, size: info.Size()}
+		if err := file.copy(ctx, from, to, buf); err != nil {
 			return fmt.Errorf("copy %s: %w", rel, err)
 		}
-		report.carried += info.Size()
+		copies = append(copies, file)
+		report.carried += file.size
 		return nil
 	})
 	if err != nil {
 		return report, fmt.Errorf("scan previous install %s: %w", previous, err)
 	}
+	// Reopen both trees after the copy pass. A same-size error in an
+	// earlier save must prevent the rollback copy from being retired.
+	for _, file := range copies {
+		if err := file.verify(ctx, from, to, buf); err != nil {
+			return report, fmt.Errorf("verify %s: %w", file.rel, err)
+		}
+	}
 	if report.carried > 0 {
 		slog.Info("user files carried over", "bytes", report.carried, "path", current)
 	}
-	return report, nil
+	return report, ctx.Err()
 }
 
-func carrySymlink(path, target string) error {
-	dest, err := os.Readlink(path)
+func openCarryDir(dir string) (*os.Root, error) {
+	info, err := os.Lstat(dir)
 	if err != nil {
-		return fmt.Errorf("readlink %s: %w", path, err)
+		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%s: %w", dir, errEmptyInstallDir)
+	}
+	return os.OpenRoot(dir)
+}
+
+func carrySymlink(from, to *os.Root, rel string) error {
+	dest, err := from.Readlink(rel)
+	if err != nil {
+		return fmt.Errorf("readlink %s: %w", rel, err)
+	}
+	if err := to.MkdirAll(filepath.Dir(rel), 0o755); err != nil {
 		return err
 	}
-	if err := os.Symlink(dest, target); err != nil {
-		return fmt.Errorf("symlink %s: %w", target, err)
+	if err := to.Symlink(dest, rel); err != nil {
+		return fmt.Errorf("symlink %s: %w", rel, err)
 	}
 	return nil
 }
 
-func copyFile(src, dst string, buf []byte) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := in.Close(); err != nil {
-			slog.Warn("close source file", "path", src, "error", err)
-		}
-	}()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err := io.CopyBuffer(out, in, buf); err != nil {
-		return errors.Join(err, out.Close(), removeFailedCopy(dst))
-	}
-	// .previous удаляется сразу после переноса, поэтому данные должны лежать
-	// на диске, а не в кеше записи.
-	if err := out.Sync(); err != nil {
-		return errors.Join(err, out.Close(), removeFailedCopy(dst))
-	}
-	return out.Close()
+type carriedFile struct {
+	rel  string
+	size int64
 }
 
-func removeFailedCopy(dst string) error {
-	if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove partial copy %s: %w", dst, err)
+func (f carriedFile) copy(ctx context.Context, from, to *os.Root, buf []byte) (err error) {
+	in, err := from.Open(f.rel)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, in.Close()) }()
+	if err := to.MkdirAll(filepath.Dir(f.rel), 0o755); err != nil {
+		return err
+	}
+	out, err := to.OpenFile(f.rel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	// Limit a growing source to the bytes charged against the budget.
+	err = platform.CopyStream(ctx, out, io.LimitReader(in, f.size), platform.NewCopyReporter(nil, f.size), buf)
+	if err == nil {
+		err = out.Sync()
+	}
+	if err = errors.Join(err, out.Close()); err != nil {
+		if removeErr := to.Remove(f.rel); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+			return errors.Join(err, fmt.Errorf("remove partial copy %s: %w", f.rel, removeErr))
+		}
+	}
+	return err
+}
+
+func (f carriedFile) hash(ctx context.Context, root *os.Root, buf []byte) (string, error) {
+	info, err := root.Lstat(f.rel)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() != f.size {
+		return "", platform.ErrCopyVerify
+	}
+	file, err := root.Open(f.rel)
+	if err != nil {
+		return "", err
+	}
+	hash, size, err := hashdir.HashOpenFile(ctx, file, buf)
+	if err = errors.Join(err, file.Close()); err != nil {
+		return "", err
+	}
+	if size != f.size {
+		return "", platform.ErrCopyVerify
+	}
+	return hash, nil
+}
+
+func (f carriedFile) verify(ctx context.Context, from, to *os.Root, buf []byte) error {
+	original, err := f.hash(ctx, from, buf)
+	if err != nil {
+		return err
+	}
+	copied, err := f.hash(ctx, to, buf)
+	if err != nil {
+		return err
+	}
+	if copied != original {
+		return platform.ErrCopyVerify
 	}
 	return nil
 }
