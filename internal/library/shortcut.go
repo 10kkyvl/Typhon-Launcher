@@ -168,6 +168,47 @@ func (s *Service) writeShortcutLocked(game *Game, profileID string) (string, sho
 	return path, link, nil
 }
 
+// The old shortcut must still work when another program owns the new
+// name. Publish the replacement first and save the profile and path once.
+func (s *Service) saveProfileUpdateLocked(game *Game, next Game, profile *LaunchProfile) error {
+	previous := profile.ShortcutPath
+	if previous == "" {
+		return s.replaceGameLocked(game, next)
+	}
+	if !s.shortcuts.Supported() {
+		return errShortcutUnsupported
+	}
+	path, link, err := s.writeShortcutLocked(&next, profile.ID)
+	if err != nil {
+		return err
+	}
+	moved := !strings.EqualFold(previous, path)
+	if moved {
+		if err := s.shortcuts.Remove(previous, link); err != nil {
+			return errors.Join(err, s.shortcuts.Remove(path, link))
+		}
+	}
+	profile.ShortcutPath = path
+	if err := s.replaceGameLocked(game, next); err != nil {
+		// The launch arguments identify the profile across a rename. On
+		// Windows the old icon and description also need to be restored.
+		old := findProfile(game, profile.ID)
+		restore := link
+		restore.Description = profileTitle(*game, profile.ID)
+		if filepath.IsLocal(filepath.FromSlash(old.Executable)) {
+			restore.Icon = filepath.Join(game.InstallDir, filepath.FromSlash(old.Executable))
+		}
+		if rollback := s.shortcuts.Create(previous, restore); rollback != nil {
+			return errors.Join(err, rollback)
+		}
+		if moved {
+			return errors.Join(err, s.shortcuts.Remove(path, link))
+		}
+		return err
+	}
+	return nil
+}
+
 func (s *Service) RemoveShortcut(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

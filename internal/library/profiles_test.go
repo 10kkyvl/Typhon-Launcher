@@ -420,6 +420,42 @@ func TestRemoveProfileRefusesWhenCleanupFails(t *testing.T) {
 	}
 }
 
+func TestFailedProfileRenameKeepsOriginalShortcut(t *testing.T) {
+	for _, failure := range []string{"occupied", "persist"} {
+		t.Run(failure, func(t *testing.T) {
+			s, fake, path := shortcutService(t)
+			g := addShortcutGame(t, s)
+			profile := addProfile(t, s, g, "Mods", "mod.exe")
+			if err := s.CreateProfileShortcut(g.ID, profile.ID); err != nil {
+				t.Fatal(err)
+			}
+			old := mustFind(t, s, g.ID).Profiles[0]
+			link := fake.created[old.ShortcutPath]
+			if failure == "occupied" {
+				fake.createErr = errors.New("occupied shortcut")
+			} else {
+				s.path = t.TempDir()
+				t.Cleanup(func() { s.path = path })
+			}
+			err := s.UpdateProfile(g.ID, profile.ID, ProfileInput{Name: "Retro", Executable: profile.Executable})
+			if err == nil {
+				t.Fatal("rename succeeded unexpectedly")
+			}
+
+			for _, source := range []*Service{s, mustServiceAt(t, path)} {
+				got := mustFind(t, source, g.ID).Profiles[0]
+				if got.Name != old.Name || got.ShortcutPath != old.ShortcutPath {
+					t.Errorf("renamed despite failure: %+v", got)
+				}
+			}
+			got, ok := fake.created[old.ShortcutPath]
+			if !ok || len(fake.created) != 1 || got.Args != link.Args || got.Icon != link.Icon {
+				t.Errorf("lost or changed original shortcut: %v", fake.created)
+			}
+		})
+	}
+}
+
 func TestUpdateProfileRefreshesShortcut(t *testing.T) {
 	s, fake, _ := shortcutService(t)
 	game := addShortcutGame(t, s)

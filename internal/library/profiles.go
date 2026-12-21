@@ -406,41 +406,20 @@ func (s *Service) UpdateProfile(id, profileID string, in ProfileInput) error {
 		s.mu.Unlock()
 		return errProfileNameTaken
 	}
-	oldLink := current.ShortcutPath
-	oldTitle := game.Title + " (" + current.Name + ")"
-	if oldLink != "" && draft.name != current.Name {
-		newName, nameErr := s.shortcuts.FileName(game.Title + " (" + draft.name + ")")
-		dir, dirErr := s.shortcuts.DesktopDir()
-		if err := errors.Join(nameErr, dirErr); err != nil {
-			s.mu.Unlock()
-			return err
-		}
-		if !strings.EqualFold(filepath.Join(dir, newName), oldLink) {
-			if err := s.removeGameShortcut(oldLink, id, profileID); err != nil {
-				s.mu.Unlock()
-				return fmt.Errorf("ярлык профиля «%s»: %w", oldTitle, err)
-			}
-		}
-	}
 	previous := *game
 	next := previous
 	next.Profiles = cloneProfiles(previous.Profiles)
 	p := findProfile(&next, profileID)
 	p.Name, p.Executable, p.Args, p.RunAsAdmin = draft.name, draft.rel, draft.args, draft.admin
-	if err := s.replaceGameLocked(game, next); err != nil {
+	if err := s.saveProfileUpdateLocked(game, next, p); err != nil {
 		s.mu.Unlock()
 		return err
 	}
 	s.emitUpdated()
 	ctx := s.ctx
 	s.mu.Unlock()
-
-	var errs []error
-	if oldLink != "" {
-		errs = append(errs, s.CreateProfileShortcut(id, profileID))
-	}
 	s.reconcileSteam(ctx, "profile-update")
-	return errors.Join(errs...)
+	return nil
 }
 
 // RemoveProfile takes the shortcut and the Steam entry away first and refuses
