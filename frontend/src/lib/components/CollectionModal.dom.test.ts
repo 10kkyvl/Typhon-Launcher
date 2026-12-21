@@ -189,7 +189,11 @@ describe('CollectionModal: while a save or a delete runs', () => {
     await keys.click(chip);
     expect(chip.getAttribute('aria-pressed')).toBe('false');
     const status = within(editor).getByRole('combobox', { name: msg('modals.collectionStatusLabel') });
-    expect(status).toHaveProperty('disabled', true);
+    expect(status).toHaveProperty('disabled', false);
+    expect(status.getAttribute('aria-disabled')).toBe('true');
+    expect(describedBy(status)).toContain(msg('modals.actionRunning'));
+    await keys.click(status);
+    expect(status.getAttribute('aria-expanded')).toBe('false');
 
     call.resolve(evenings);
     await vi.waitFor(() => expect(editor.isConnected).toBe(false));

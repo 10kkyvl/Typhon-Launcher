@@ -144,13 +144,34 @@ describe('GamePropertiesModal: the executable choice', () => {
 });
 
 describe('GamePropertiesModal: the launch arguments', () => {
+  it('keeps the arguments and save button reachable and explains a pending read', async () => {
+    const line = held<string>();
+    vi.mocked(getLaunchArgsLine).mockReturnValueOnce(line.promise);
+    mount();
+    const dialog = await openDialog();
+    const field = await within(dialog).findByRole('textbox', { name: msg('modals.propertiesArgsTitle') });
+    const save = within(dialog).getByRole('button', { name: msg('modals.propertiesArgsSave') });
+    expect(field).toHaveProperty('readOnly', true);
+    for (const control of [field, save]) {
+      expect(control).toHaveProperty('disabled', false);
+      expect(describedBy(control)).toContain(msg('common.loading'));
+    }
+    await user().type(field, '-other{Enter}');
+    await user().click(save);
+    expect(setLaunchArgsLine).not.toHaveBeenCalled();
+    line.resolve('-windowed');
+    await vi.waitFor(() => expect(field).toHaveProperty('value', '-windowed'));
+    expect(field).toHaveProperty('readOnly', false);
+    expect(describedBy(save)).toContain(msg('state.accountErrorNoChanges'));
+  });
+
   it('are a kit field described by their hint, and a refused save is said at the field, not in a toast', async () => {
     vi.mocked(setLaunchArgsLine).mockRejectedValueOnce(new Error('typhon:library.launch_args_too_long: long'));
     mount();
     const dialog = await openDialog();
     const keys = user();
     const field = await within(dialog).findByRole('textbox', { name: msg('modals.propertiesArgsTitle') });
-    await vi.waitFor(() => expect(field).toHaveProperty('disabled', false));
+    await vi.waitFor(() => expect(field).toHaveProperty('readOnly', false));
     expect(describedBy(field)).toContain(msg('modals.propertiesArgsHint'));
 
     await keys.type(field, '-windowed{Enter}');
@@ -291,7 +312,7 @@ describe('GamePropertiesModal: an answer that comes after the dialog was closed 
     const first = await openDialog();
     const keys = user();
     const field = await within(first).findByRole('textbox', { name: msg('modals.propertiesArgsTitle') });
-    await vi.waitFor(() => expect(field).toHaveProperty('disabled', false));
+    await vi.waitFor(() => expect(field).toHaveProperty('readOnly', false));
     await keys.type(field, '-windowed{Enter}');
     await keys.keyboard('{Escape}');
     vi.mocked(getLaunchArgsLine).mockResolvedValueOnce('-dx11');

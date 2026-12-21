@@ -51,18 +51,17 @@
         bind:value={argsLine}
         autocomplete="off"
         placeholder={msg('modals.propertiesArgsPlaceholder')}
-        hint={msg('modals.propertiesArgsHint')}
+        hint={argsLoading ? msg('common.loading') : msg('modals.propertiesArgsHint')}
         error={argsError}
-        disabled={argsLoading}
-        readonly={argsBusy}
-        onkeydown={(e) => e.key === 'Enter' && !composing(e) && argsDirty && onsave()}
+        readonly={argsLoading || argsBusy}
+        onkeydown={(e) => e.key === 'Enter' && !composing(e) && !argsLoading && !argsBusy && argsDirty && onsave()}
       />
     </div>
     <Button
       size="sm"
       variant="primary"
       disabled={argsLoading || (!argsDirty && !argsBusy)}
-      reason={!argsLoading && !argsDirty && !argsBusy ? msg('state.accountErrorNoChanges') : ''}
+      reason={argsLoading ? msg('common.loading') : !argsDirty && !argsBusy ? msg('state.accountErrorNoChanges') : ''}
       busy={argsBusy}
       onclick={onsave}
     >

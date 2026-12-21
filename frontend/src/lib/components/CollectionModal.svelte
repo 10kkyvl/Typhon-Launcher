@@ -227,9 +227,7 @@
 
     <div class="field">
       <span class="field-label" id="{uid}-status-label">{msg('modals.collectionStatusLabel')}</span>
-      <!-- Select has no held state with a reason: natively disabled while a save runs, it leaves the Tab
-           order until the save answers. -->
-      <Select options={statusOptions} bind:value={status} labelledby="{uid}-status-label" disabled={busy} />
+      <Select options={statusOptions} bind:value={status} labelledby="{uid}-status-label" disabled={busy} reason={heldReason} />
     </div>
 
     {#if noCriteria}
