@@ -77,11 +77,15 @@ type DegradedStatus struct {
 	SourceID string `json:"sourceId,omitempty"`
 }
 
+type settingsSource interface {
+	GetSettings() settings.Settings
+}
+
 type Service struct {
 	mu       sync.Mutex
 	store    *store
 	catalog  *catalog.Service
-	settings *settings.Service
+	settings settingsSource
 	client   *http.Client
 
 	sources  []*Source
@@ -110,7 +114,7 @@ type Service struct {
 	wg      sync.WaitGroup
 }
 
-func NewService(settingsService *settings.Service, cat *catalog.Service) (*Service, error) {
+func NewService(settingsService settingsSource, cat *catalog.Service) (*Service, error) {
 	dir, err := settings.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
@@ -127,14 +131,14 @@ func NewServiceAt(dir string, cat *catalog.Service) (*Service, error) {
 	return newServiceAt(dir, nil, cat)
 }
 
-func newServiceAt(dir string, settingsService *settings.Service, cat *catalog.Service) (*Service, error) {
+func newServiceAt(dir string, settingsService settingsSource, cat *catalog.Service) (*Service, error) {
 	if dir == "" {
 		return nil, errors.New("sources path unavailable")
 	}
 	s := &Service{
 		store:      newStore(dir),
 		catalog:    cat,
-		settings:   settingsService,
+		settings:   platform.OptionalService(settingsService),
 		releases:   map[string][]*Release{},
 		refreshing: map[string]bool{},
 		failures:   map[string]int{},

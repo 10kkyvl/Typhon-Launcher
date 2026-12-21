@@ -105,7 +105,7 @@ func TestProposeDestinationForUsesTheChosenRoot(t *testing.T) {
 func TestInstallRootsIncludeExtraFolders(t *testing.T) {
 	s, _, _ := newTestService(t)
 	extra := filepath.Join(t.TempDir(), "Games2")
-	if _, err := s.settings.AddLibraryFolder(context.Background(), extra); err != nil {
+	if _, err := testSettingsService(t, s).AddLibraryFolder(context.Background(), extra); err != nil {
 		t.Fatal(err)
 	}
 	roots := s.installRoots()

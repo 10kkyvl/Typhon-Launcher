@@ -395,11 +395,20 @@ func newTestSettings(t *testing.T) *settings.Service {
 	return svc
 }
 
+func testSettingsService(t *testing.T, s *Service) *settings.Service {
+	t.Helper()
+	set, ok := s.settings.(*settings.Service)
+	if !ok || set == nil {
+		t.Fatalf("test needs writable settings, got %T", s.settings)
+	}
+	return set
+}
+
 func setCleanupPolicy(t *testing.T, s *Service, policy string) {
 	t.Helper()
 	cfg := s.settings.GetSettings()
 	cfg.InstallCleanupPolicy = policy
-	if err := s.settings.SaveSettings(cfg); err != nil {
+	if err := testSettingsService(t, s).SaveSettings(cfg); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
 }

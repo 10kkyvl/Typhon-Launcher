@@ -110,6 +110,11 @@ func (r *runState) signalChanged() {
 	}
 }
 
+type settingsSource interface {
+	GetSettings() settings.Settings
+	Subscribe(func(settings.Settings)) func()
+}
+
 // Service is the LAN game-sharing service. It is only ever networked while
 // settings.Settings.LANSharing is true; it otherwise sits idle so that
 // constructing and binding it costs nothing for the vast majority of users
@@ -120,7 +125,7 @@ type Service struct {
 	// run while a stopping instance is still finishing its transfers.
 	enableMu sync.Mutex
 
-	settingsSvc *settings.Service
+	settingsSvc settingsSource
 	lib         *library.Service
 
 	dir   string
@@ -163,7 +168,7 @@ func (s *Service) applyLimits(cfg settings.Settings) {
 	}
 }
 
-func NewService(settingsSvc *settings.Service, lib *library.Service) (*Service, error) {
+func NewService(settingsSvc settingsSource, lib *library.Service) (*Service, error) {
 	dir, err := settings.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
@@ -173,7 +178,7 @@ func NewService(settingsSvc *settings.Service, lib *library.Service) (*Service, 
 
 // NewServiceAt is NewService with an explicit config directory, so tests can
 // point it at a t.TempDir() without a real settings.ConfigDir().
-func NewServiceAt(dir string, settingsSvc *settings.Service, lib *library.Service) (*Service, error) {
+func NewServiceAt(dir string, settingsSvc settingsSource, lib *library.Service) (*Service, error) {
 	store, err := newShareStore(dir)
 	if err != nil {
 		return nil, err
@@ -190,7 +195,7 @@ func NewServiceAt(dir string, settingsSvc *settings.Service, lib *library.Servic
 		hostname = "typhon"
 	}
 	s := &Service{
-		settingsSvc: settingsSvc,
+		settingsSvc: platform.OptionalService(settingsSvc),
 		lib:         lib,
 		dir:         dir,
 		store:       store,

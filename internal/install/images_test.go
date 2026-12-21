@@ -335,7 +335,7 @@ func newImageRig(t *testing.T) imageRig {
 	cfg := s.settings.GetSettings()
 	cfg.VerifyAfterInstall = true
 	cfg.InstallCleanupPolicy = settings.CleanupKeep
-	if err := s.settings.SaveSettings(cfg); err != nil {
+	if err := testSettingsService(t, s).SaveSettings(cfg); err != nil {
 		t.Fatal(err)
 	}
 	lib, err := library.NewServiceAt(filepath.Join(t.TempDir(), "library.json"))
@@ -484,7 +484,7 @@ func TestImageInstallLeavesTheRegularStepsOut(t *testing.T) {
 	s, downloads, registrar := newTestService(t)
 	cfg := s.settings.GetSettings()
 	cfg.DesktopShortcuts = true
-	if err := s.settings.SaveSettings(cfg); err != nil {
+	if err := testSettingsService(t, s).SaveSettings(cfg); err != nil {
 		t.Fatal(err)
 	}
 	fake := &fakeRunner{}

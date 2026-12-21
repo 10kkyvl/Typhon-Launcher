@@ -130,6 +130,11 @@ type job struct {
 	external  bool
 }
 
+type settingsSource interface {
+	GetSettings() settings.Settings
+	Update(func(*settings.Settings) error) (settings.Settings, error)
+}
+
 type Service struct {
 	mu sync.Mutex
 	// reservedPartials holds the .partial folders that are being deleted from
@@ -138,7 +143,7 @@ type Service struct {
 	movePaths        map[string]int
 	fileWork         map[*Installation]struct{}
 	downloadGuards   []func(download.Download) error
-	settings         *settings.Service
+	settings         settingsSource
 	downloads        downloadSource
 	library          registrar
 	store            *store
@@ -187,7 +192,7 @@ type Service struct {
 	wg      sync.WaitGroup
 }
 
-func NewService(settingsService *settings.Service, downloads downloadSource, lib *library.Service) (*Service, error) {
+func NewService(settingsService settingsSource, downloads downloadSource, lib *library.Service) (*Service, error) {
 	dir, err := settings.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
@@ -203,12 +208,12 @@ func NewService(settingsService *settings.Service, downloads downloadSource, lib
 	return s, nil
 }
 
-func newServiceAt(dir string, settingsService *settings.Service) (*Service, error) {
+func newServiceAt(dir string, settingsService settingsSource) (*Service, error) {
 	if dir == "" {
 		return nil, errors.New("installations path unavailable")
 	}
 	s := &Service{
-		settings:  settingsService,
+		settings:  platform.OptionalService(settingsService),
 		store:     newStore(dir),
 		removals:  newRemovalStore(dir),
 		jobs:      map[string]*job{},

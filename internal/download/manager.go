@@ -92,11 +92,16 @@ type jobState struct {
 	done   chan struct{}
 }
 
+type settingsSource interface {
+	GetSettings() settings.Settings
+	Subscribe(func(settings.Settings)) func()
+}
+
 type Manager struct {
 	teardowns map[string]chan struct{}
 
 	mu              sync.Mutex
-	settings        *settings.Service
+	settings        settingsSource
 	store           *store
 	metaDir         string
 	pieceCompletion tstorage.PieceCompletion
@@ -179,7 +184,7 @@ type Manager struct {
 	clientCancel context.CancelFunc
 }
 
-func NewManager(settingsService *settings.Service) (*Manager, error) {
+func NewManager(settingsService settingsSource) (*Manager, error) {
 	dir, err := settings.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
@@ -230,12 +235,12 @@ func (m *Manager) reopenPieceCompletion() error {
 	return nil
 }
 
-func newManagerAt(dir string, settingsService *settings.Service) (*Manager, error) {
+func newManagerAt(dir string, settingsService settingsSource) (*Manager, error) {
 	if dir == "" {
 		return nil, errors.New("downloads path unavailable")
 	}
 	m := &Manager{
-		settings: settingsService,
+		settings: platform.OptionalService(settingsService),
 		store:    newStore(dir),
 		engines:  map[string]engineTorrent{},
 		rates:    map[string]*rateState{},

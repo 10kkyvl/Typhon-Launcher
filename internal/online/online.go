@@ -78,10 +78,16 @@ type runningGame struct {
 	seq    int64
 }
 
+type settingsSource interface {
+	GetSettings() settings.Settings
+	Subscribe(func(settings.Settings)) func()
+	Update(func(*settings.Settings) error) (settings.Settings, error)
+}
+
 type Service struct {
 	client        *client
 	resolveIGDBID func(canonicalGameID string) string
-	settings      *settings.Service
+	settings      settingsSource
 
 	interval  time.Duration
 	newTicker func(time.Duration) (<-chan time.Time, func())
@@ -112,11 +118,11 @@ type Service struct {
 	kick chan struct{}
 }
 
-func NewService(baseURL string, token func() (string, error), resolveIGDBID func(canonicalGameID string) string, set *settings.Service) (*Service, error) {
+func NewService(baseURL string, token func() (string, error), resolveIGDBID func(canonicalGameID string) string, set settingsSource) (*Service, error) {
 	if resolveIGDBID == nil {
 		return nil, errors.New("online: resolveIGDBID callback is nil")
 	}
-	if set == nil {
+	if platform.OptionalService(set) == nil {
 		return nil, errors.New("online: settings service is nil")
 	}
 	cl, err := newClient(baseURL, token)

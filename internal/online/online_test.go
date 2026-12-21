@@ -229,6 +229,10 @@ func TestNewServiceValidates(t *testing.T) {
 	if _, err := NewService("https://api.example.com", staticToken("tok"), func(string) string { return "" }, nil); err == nil {
 		t.Fatal("expected an error for a nil settings service")
 	}
+	var missing *settings.Service
+	if _, err := NewService("https://api.example.com", staticToken("tok"), func(string) string { return "" }, missing); err == nil {
+		t.Fatal("expected an error for a typed nil settings service")
+	}
 	if _, err := NewService("https://api.example.com", nil, func(string) string { return "" }, set); err == nil {
 		t.Fatal("expected an error for a nil token resolver")
 	}
