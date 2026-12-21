@@ -190,10 +190,18 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 	}
 	// Variants are copies made again on demand: a sweep that fails costs disk
 	// until the next start, not the service.
-	if err := s.store.sweepVariants(ctx); err != nil {
-		slog.Warn("sweep media variants", "error", err)
-	}
-	s.loops.Add(1)
+	swept := make(chan struct{})
+	s.variants.mu.Lock()
+	s.variants.swept = swept
+	s.variants.mu.Unlock()
+	s.loops.Add(2)
+	go func() {
+		defer s.loops.Done()
+		defer close(swept)
+		if err := s.store.sweepVariants(own); err != nil && !isCancel(err) {
+			slog.Warn("sweep media variants", "error", err)
+		}
+	}()
 	go s.flushAttempts(own)
 	return nil
 }

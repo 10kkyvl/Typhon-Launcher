@@ -105,6 +105,9 @@ func (s *Service) serveVariant(w http.ResponseWriter, r *http.Request, full stri
 		return variantFallback
 	}
 	if variant == "" {
+		if s.variants.cannotScale(full, stamp) {
+			return variantFallback
+		}
 		larger, err := wider(f, width)
 		if err != nil {
 			s.variants.warnOnce(full, stamp, err)

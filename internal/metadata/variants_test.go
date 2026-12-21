@@ -581,6 +581,9 @@ func TestMediaVariantsAreCleaned(t *testing.T) {
 			t.Errorf("shutdown: %v", err)
 		}
 	})
+	if err := again.variants.waitSweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if got := variantFiles(t, dir); !slices.Equal(got, want) {
 		t.Fatalf("after the start the variants are %v, want only %v", got, want)
 	}

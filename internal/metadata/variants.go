@@ -48,7 +48,10 @@ const (
 	maxVariantWarned = 1024
 )
 
-var errVariantSource = errors.New("media variant source cannot be scaled")
+var (
+	errVariantSource  = errors.New("media variant source cannot be scaled")
+	errVariantTooTall = errors.New("output too tall for this width")
+)
 
 // variantWidth is the listed width a query asks for; anything else, a second
 // value or a query that does not parse included, keeps today's answer.
@@ -132,7 +135,10 @@ type variantCache struct {
 	gate    chan struct{}
 	mu      sync.Mutex
 	flights map[string]*variantFlight
-	warned  map[string]bool
+	swept   <-chan struct{}
+	// Presence suppresses duplicate warnings. True additionally means
+	// that the content itself cannot be decoded at any width.
+	warned map[string]bool
 }
 
 func newVariantCache(root string) *variantCache {
@@ -162,6 +168,23 @@ func (c *variantCache) lookup(base string) (string, error) {
 	return "", nil
 }
 
+// A startup sweep can see a writer's temporary file as an orphan. Only
+// writers have to wait for it. Kept copies and originals can be read now.
+func (c *variantCache) waitSweep(ctx context.Context) error {
+	c.mu.Lock()
+	done := c.swept
+	c.mu.Unlock()
+	if done == nil {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // variant gives the file of src's variant `width` wide, making it when it is
 // missing. src is the open original, read only by the request that makes the
 // variant; base comes from variantBase.
@@ -169,6 +192,9 @@ func (c *variantCache) variant(ctx context.Context, src io.ReadSeeker, base stri
 	for {
 		if full, err := c.lookup(base); err != nil || full != "" {
 			return full, err
+		}
+		if err := c.waitSweep(ctx); err != nil {
+			return "", err
 		}
 		c.mu.Lock()
 		if flight, ok := c.flights[base]; ok {
@@ -291,20 +317,29 @@ func (c *variantCache) dropStale(kept, rel string) {
 	}
 }
 
+func (c *variantCache) cannotScale(full, stamp string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.warned[full+"\x00"+stamp]
+}
+
 // warnOnce logs a picture that cannot be scaled once per content of it; the
 // page gets the original meanwhile.
 func (c *variantCache) warnOnce(full, stamp string, err error) {
 	key := full + "\x00" + stamp
+	// I/O failures and output limits can clear without the source changing.
+	var pathErr *fs.PathError
+	broken := errors.Is(err, errVariantSource) && !errors.Is(err, errVariantTooTall) && !errors.As(err, &pathErr)
 	c.mu.Lock()
-	if c.warned[key] {
-		c.mu.Unlock()
+	prev, logged := c.warned[key]
+	if !logged && len(c.warned) >= maxVariantWarned {
+		clear(c.warned)
+	}
+	c.warned[key] = prev || broken
+	c.mu.Unlock()
+	if logged {
 		return
 	}
-	if len(c.warned) >= maxVariantWarned {
-		c.warned = map[string]bool{}
-	}
-	c.warned[key] = true
-	c.mu.Unlock()
 	slog.Warn("media variant failed, serving the original", "path", full, "error", err)
 }
 
@@ -333,7 +368,7 @@ func wider(src io.ReadSeeker, width int) (bool, error) {
 		return false, nil
 	}
 	if width*variantHeight(cfg.Width, cfg.Height, width) > maxVariantOutput {
-		return false, fmt.Errorf("%w: output too tall at %d wide", errVariantSource, width)
+		return false, fmt.Errorf("%w: %w (%d)", errVariantSource, errVariantTooTall, width)
 	}
 	return true, nil
 }
@@ -438,6 +473,9 @@ func (s *assetStore) sweepVariants(ctx context.Context) error {
 	current := map[string]string{}
 	unjudged := map[string]bool{}
 	for p := range s.knownPaths() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		full, err := assetPath(s.root, p)
 		if err != nil {
 			slog.Warn("media asset path refused, its variants go", "path", p, "error", err)
@@ -487,11 +525,17 @@ func (s *assetStore) sweepVariants(ctx context.Context) error {
 	}
 	// One file that cannot go stays for the next start; the rest still go.
 	for _, p := range drop {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("remove media variant", "path", p, "error", err)
 		}
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		entries, err := os.ReadDir(dirs[i])
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
