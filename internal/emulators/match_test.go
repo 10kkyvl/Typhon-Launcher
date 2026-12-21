@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"typhon/internal/metadata"
 	"typhon/internal/uierr"
 )
 
@@ -30,7 +29,7 @@ func TestFindCoverOutcomes(t *testing.T) {
 		code     string
 	}{
 		{"found", PS2, "https://x/c.jpg", nil, "https://x/c.jpg", ""},
-		{"not found", PS2, "", metadata.ErrNoMatch, "", uierr.Code(ErrCoverNotFound)},
+		{"not found", PS2, "", ErrCoverNotFound, "", uierr.Code(ErrCoverNotFound)},
 		{"network", PS2, "", boom, "", uierr.Code(ErrCoverLookup)},
 		{"unknown platform", "gba", "", nil, "", uierr.Code(ErrUnknownPlatform)},
 	}

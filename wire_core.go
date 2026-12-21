@@ -132,6 +132,16 @@ func (d *launcherDeps) wireSettings() {
 	d.settingsService.Subscribe(func(settings.Settings) { d.accountService.SyncTerms() })
 }
 
+func consoleCoverSource(find emulators.CoverSource) emulators.CoverSource {
+	return func(ctx context.Context, title string, accept func([]string) bool) (string, error) {
+		cover, err := find(ctx, title, accept)
+		if errors.Is(err, metadata.ErrNoMatch) {
+			return "", emulators.ErrCoverNotFound
+		}
+		return cover, err
+	}
+}
+
 func (d *launcherDeps) wireCore(ctx context.Context) {
 	var err error
 	d.historyService, err = history.NewService()
@@ -242,8 +252,9 @@ func (d *launcherDeps) wireCore(ctx context.Context) {
 		fatal("start link service", err)
 	}
 	d.libraryService.EnableSteam()
+	consoleCovers := consoleCoverSource(d.metadataService.FindCover)
 	d.libraryService.SetCoverSearch(func(ctx context.Context, title, platform string) (string, error) {
-		return emulators.FindCover(ctx, d.metadataService.FindCover, title, platform)
+		return emulators.FindCover(ctx, consoleCovers, title, platform)
 	})
 	d.libraryService.SetSaveHints(func(ctx context.Context, canonicalID string) (library.SaveHintSet, error) {
 		// A save search must not hang on the network: a slower answer falls back to heuristics with the reason shown.
