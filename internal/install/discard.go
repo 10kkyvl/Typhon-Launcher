@@ -40,13 +40,9 @@ func (s *Service) rememberCreatedDestination(id, destination string) error {
 	if item == nil || item.OwnedDestination == destination {
 		return nil
 	}
-	prev := item.OwnedDestination
-	item.OwnedDestination = destination
-	if err := s.persistLocked(); err != nil {
-		item.OwnedDestination = prev
-		return wrapPersistError(err)
-	}
-	return nil
+	next := *item
+	next.OwnedDestination = destination
+	return s.replaceAndPersistLocked(item, next)
 }
 
 func (s *Service) usedByOtherLocked(item *Installation) *Installation {
@@ -320,11 +316,7 @@ func (s *Service) forgetCreatedDestination(id, destination string) error {
 	if item == nil || !samePath(item.OwnedDestination, destination) {
 		return nil
 	}
-	prev := item.OwnedDestination
-	item.OwnedDestination = ""
-	if err := s.persistLocked(); err != nil {
-		item.OwnedDestination = prev
-		return wrapPersistError(err)
-	}
-	return nil
+	next := *item
+	next.OwnedDestination = ""
+	return s.replaceAndPersistLocked(item, next)
 }

@@ -322,19 +322,13 @@ func (s *Service) markResumedOwnership(id string) error {
 		s.mu.Unlock()
 		return nil
 	}
-	prevOwned, prevUninstall, prevUnknown := item.Owned, item.Uninstall, item.UninstallUnknown
-	item.Owned = item.Destination != "" && samePath(item.OwnedDestination, item.Destination)
-	item.UninstallUnknown = true
-	item.Uninstall = library.Uninstall{}
-	if err := s.persistLocked(); err != nil {
-		item.Owned = prevOwned
-		item.Uninstall = prevUninstall
-		item.UninstallUnknown = prevUnknown
-		s.mu.Unlock()
-		return wrapPersistError(err)
-	}
+	next := *item
+	next.Owned = next.Destination != "" && samePath(next.OwnedDestination, next.Destination)
+	next.UninstallUnknown = true
+	next.Uninstall = library.Uninstall{}
+	err := s.replaceAndPersistLocked(item, next)
 	s.mu.Unlock()
-	return nil
+	return err
 }
 
 func (s *Service) sweepPartial(ctx context.Context, items []Installation) {

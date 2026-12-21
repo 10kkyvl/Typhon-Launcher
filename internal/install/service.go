@@ -462,6 +462,19 @@ func (s *Service) persistLocked() error {
 	return nil
 }
 
+// replaceAndPersistLocked commits a single installation change or
+// restores the previous record. Build next as a value copy, replacing
+// slices and pointers rather than mutating their contents in place.
+func (s *Service) replaceAndPersistLocked(item *Installation, next Installation) error {
+	previous := *item
+	*item = next
+	if err := s.persistLocked(); err != nil {
+		*item = previous
+		return wrapPersistError(err)
+	}
+	return nil
+}
+
 // markPersistFailureLocked переводит запись в StatusFailed с текстом ошибки
 // persist: используется там, где вызывающий код сам не возвращает ошибку
 // наверх (событийные обработчики без родного "return err" — сработавший
@@ -721,18 +734,18 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 		return Installation{}, wrapPersistError(err)
 	}
 	snap := snapshotOf(item)
-	if err := s.spawnLocked(item.ID); err != nil {
+	if err := s.spawnLocked(snap.ID); err != nil {
 		// Запись уже записана как Pending: её подхватит Retry или следующий
 		// ServiceStartup — то же состояние, что и после падения процесса
 		// между persistLocked и стартом job.
 		s.mu.Unlock()
-		slog.Error("spawn install job right after starting it", "id", item.ID, "error", err)
+		slog.Error("spawn install job right after starting it", "id", snap.ID, "error", err)
 		return Installation{}, err
 	}
 	s.mu.Unlock()
 
 	s.rememberInstallRoot(snap.Destination)
-	slog.Info("install started", "id", item.ID, "name", item.Name, "type", item.Type, "mode", item.Mode)
+	slog.Info("install started", "id", snap.ID, "name", snap.Name, "type", snap.Type, "mode", snap.Mode)
 	platform.Emit(EventStarted, snap)
 	s.recordUsage(usagestats.Event{
 		Type:      usagestats.TypeInstallStarted,
@@ -868,18 +881,15 @@ func (s *Service) ConfirmExecutable(id, executable string) error {
 		s.mu.Unlock()
 		return errUnavailable
 	}
-	prevStatus, prevExecutable, prevDestination := item.Status, item.Executable, item.Destination
-	item.Status = StatusVerifying
-	item.Executable = executable
-	if item.Destination == "" {
-		item.Destination = filepath.Dir(executable)
+	next := *item
+	next.Status = StatusVerifying
+	next.Executable = executable
+	if next.Destination == "" {
+		next.Destination = filepath.Dir(executable)
 	}
-	if err := s.persistLocked(); err != nil {
-		item.Status = prevStatus
-		item.Executable = prevExecutable
-		item.Destination = prevDestination
+	if err := s.replaceAndPersistLocked(item, next); err != nil {
 		s.mu.Unlock()
-		return wrapPersistError(err)
+		return err
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
@@ -1127,12 +1137,11 @@ func (s *Service) setStatus(id string, status Status) error {
 		s.mu.Unlock()
 		return nil
 	}
-	prev := item.Status
-	item.Status = status
-	if err := s.persistLocked(); err != nil {
-		item.Status = prev
+	next := *item
+	next.Status = status
+	if err := s.replaceAndPersistLocked(item, next); err != nil {
 		s.mu.Unlock()
-		return wrapPersistError(err)
+		return err
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
@@ -1177,18 +1186,15 @@ func (s *Service) waitForUser(id string, candidates []Candidate) error {
 		s.mu.Unlock()
 		return nil
 	}
-	prevStatus, prevCandidates, prevExecutable := item.Status, item.Candidates, item.Executable
-	item.Status = StatusWaitingForUser
-	item.Candidates = candidates
-	if len(candidates) > 0 && item.Executable == "" {
-		item.Executable = candidates[0].Path
+	next := *item
+	next.Status = StatusWaitingForUser
+	next.Candidates = candidates
+	if len(candidates) > 0 && next.Executable == "" {
+		next.Executable = candidates[0].Path
 	}
-	if err := s.persistLocked(); err != nil {
-		item.Status = prevStatus
-		item.Candidates = prevCandidates
-		item.Executable = prevExecutable
+	if err := s.replaceAndPersistLocked(item, next); err != nil {
 		s.mu.Unlock()
-		return wrapPersistError(err)
+		return err
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
@@ -1206,11 +1212,11 @@ func (s *Service) setInstallerVerifying(id string) error {
 		s.mu.Unlock()
 		return nil
 	}
-	item.Status = StatusVerifying
-	if err := s.persistLocked(); err != nil {
-		item.Status = StatusInstalling
+	next := *item
+	next.Status = StatusVerifying
+	if err := s.replaceAndPersistLocked(item, next); err != nil {
 		s.mu.Unlock()
-		return wrapPersistError(err)
+		return err
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()

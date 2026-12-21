@@ -389,15 +389,11 @@ func (s *Service) beginChainStep(id string, number int) error {
 		s.mu.Unlock()
 		return errUnavailable
 	}
-	prev := item.ChainStep
-	item.ChainStep = number
-	if err := s.persistLocked(); err != nil {
-		item.ChainStep = prev
-		s.mu.Unlock()
-		return wrapPersistError(err)
-	}
+	next := *item
+	next.ChainStep = number
+	err := s.replaceAndPersistLocked(item, next)
 	s.mu.Unlock()
-	return nil
+	return err
 }
 
 // runSilentChain прогоняет установщики набора по очереди: дополнение GOG ставится
@@ -794,13 +790,9 @@ func (s *Service) rememberInstallerDestination(id, destination string) error {
 	if item == nil || item.OwnedDestination == destination {
 		return nil
 	}
-	prev := item.OwnedDestination
-	item.OwnedDestination = destination
-	if err := s.persistLocked(); err != nil {
-		item.OwnedDestination = prev
-		return wrapPersistError(err)
-	}
-	return nil
+	next := *item
+	next.OwnedDestination = destination
+	return s.replaceAndPersistLocked(item, next)
 }
 
 // setRemoval выясняет, чем игру потом удалять: свежая запись в ветке Uninstall
@@ -828,17 +820,11 @@ func (s *Service) setRemoval(id, destination string, before fsSnapshot, beforeEn
 	if item == nil {
 		return nil
 	}
-	prevOwned, prevUninstall, prevUnknown := item.Owned, item.Uninstall, item.UninstallUnknown
-	item.Owned = owned || (destination != "" && samePath(item.OwnedDestination, destination))
-	item.Uninstall = uninstall
-	item.UninstallUnknown = unknown
-	if err := s.persistLocked(); err != nil {
-		item.Owned = prevOwned
-		item.Uninstall = prevUninstall
-		item.UninstallUnknown = prevUnknown
-		return wrapPersistError(err)
-	}
-	return nil
+	next := *item
+	next.Owned = owned || (destination != "" && samePath(next.OwnedDestination, destination))
+	next.Uninstall = uninstall
+	next.UninstallUnknown = unknown
+	return s.replaceAndPersistLocked(item, next)
 }
 
 func (s *Service) commitExtracted(ctx context.Context, partial, destination string) error {
@@ -977,20 +963,19 @@ func (s *Service) complete(ctx context.Context, id string) error {
 		s.mu.Unlock()
 		return errNotFound
 	}
-	prev := snapshotOf(stored)
+	next := *stored
 	now := time.Now()
-	stored.Status = StatusCompleted
-	stored.GameID = game.ID
-	stored.DetectedVersion = version
-	stored.VersionSource = source
-	stored.Progress = 1
-	stored.CurrentFile = ""
-	stored.Error = ""
-	stored.CompletedAt = &now
-	if err := s.persistLocked(); err != nil {
-		*stored = prev
+	next.Status = StatusCompleted
+	next.GameID = game.ID
+	next.DetectedVersion = version
+	next.VersionSource = source
+	next.Progress = 1
+	next.CurrentFile = ""
+	next.Error = ""
+	next.CompletedAt = &now
+	if err := s.replaceAndPersistLocked(stored, next); err != nil {
 		s.mu.Unlock()
-		return wrapPersistError(err)
+		return err
 	}
 	snap := snapshotOf(stored)
 	s.mu.Unlock()
@@ -1166,13 +1151,11 @@ func (s *Service) setExecutable(id, executable string, candidates []Candidate) e
 	if item == nil {
 		return nil
 	}
-	prevExecutable, prevCandidates := item.Executable, item.Candidates
-	item.Executable = executable
-	item.Candidates = candidates
-	if err := s.persistLocked(); err != nil {
-		item.Executable = prevExecutable
-		item.Candidates = prevCandidates
-		return wrapPersistError(err)
+	next := *item
+	next.Executable = executable
+	next.Candidates = candidates
+	if err := s.replaceAndPersistLocked(item, next); err != nil {
+		return err
 	}
 	slog.Info("install executable chosen", "id", id, "executable", executable, "candidates", len(candidates))
 	return nil
@@ -1249,13 +1232,9 @@ func (s *Service) forceDestination(id, destination string) error {
 	if s.moveBlocksLocked(&Installation{Destination: destination, Type: item.Type}) {
 		return library.ErrGameMoving
 	}
-	prev := item.Destination
-	item.Destination = destination
-	if err := s.persistLocked(); err != nil {
-		item.Destination = prev
-		return wrapPersistError(err)
-	}
-	return nil
+	next := *item
+	next.Destination = destination
+	return s.replaceAndPersistLocked(item, next)
 }
 
 func (s *Service) setDestination(id, destination string) error {
@@ -1268,12 +1247,9 @@ func (s *Service) setDestination(id, destination string) error {
 	if s.moveBlocksLocked(&Installation{Destination: destination, Type: item.Type}) {
 		return library.ErrGameMoving
 	}
-	item.Destination = destination
-	if err := s.persistLocked(); err != nil {
-		item.Destination = ""
-		return wrapPersistError(err)
-	}
-	return nil
+	next := *item
+	next.Destination = destination
+	return s.replaceAndPersistLocked(item, next)
 }
 
 const (

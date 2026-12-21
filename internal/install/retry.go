@@ -67,14 +67,12 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		// нет, Destination заполнен — файлы на месте, не хватает только
 		// регистрации. Запускать распаковку заново означало бы упасть на
 		// errDestExists поверх уже установленной игры.
-		prevStatus, prevError := item.Status, item.Error
-		item.Status = StatusVerifying
-		item.Error = ""
-		if err := s.persistLocked(); err != nil {
-			item.Status = prevStatus
-			item.Error = prevError
+		next := *item
+		next.Status = StatusVerifying
+		next.Error = ""
+		if err := s.replaceAndPersistLocked(item, next); err != nil {
 			s.mu.Unlock()
-			return wrapPersistError(err)
+			return err
 		}
 		snap := snapshotOf(item)
 		s.mu.Unlock()
@@ -193,54 +191,52 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		s.mu.Unlock()
 		return fmt.Errorf("не удалось убрать файлы предыдущего запуска установщика: %w", err)
 	}
-	prev := *item
-	item.Status = StatusPending
-	item.Error = ""
-	item.Progress = 0
-	item.BytesDone = 0
-	item.CurrentFile = ""
-	item.Executable = ""
-	item.Candidates = nil
-	item.CompletedAt = nil
-	item.SourcePath = plan.SourcePath
-	if controlled(item.Type) {
-		item.ContentRoot = plan.ContentRoot
-		item.ArchivePath = plan.ArchivePath
-		item.BytesTotal = progressTotal(item.Type, plan)
-		if item.Type == TypePortable || item.Type == TypeImage {
-			item.Mode = mode
+	next := *item
+	next.Status = StatusPending
+	next.Error = ""
+	next.Progress = 0
+	next.BytesDone = 0
+	next.CurrentFile = ""
+	next.Executable = ""
+	next.Candidates = nil
+	next.CompletedAt = nil
+	next.SourcePath = plan.SourcePath
+	if controlled(next.Type) {
+		next.ContentRoot = plan.ContentRoot
+		next.ArchivePath = plan.ArchivePath
+		next.BytesTotal = progressTotal(next.Type, plan)
+		if next.Type == TypePortable || next.Type == TypeImage {
+			next.Mode = mode
 		}
 	}
 	if placeImage {
-		item.Destination = destination
-		item.Owned = true
+		next.Destination = destination
+		next.Owned = true
 	}
-	if external(item.Type) {
-		item.InstallerPath = installer
-		item.ExtraInstallers = extras
-		item.WorkingDir = filepath.Dir(installer)
-		item.Engine = engine
-		item.Silent = silent
-		item.Interactive = interactive
-		item.BytesTotal = progressTotal(item.Type, plan)
+	if external(next.Type) {
+		next.InstallerPath = installer
+		next.ExtraInstallers = extras
+		next.WorkingDir = filepath.Dir(installer)
+		next.Engine = engine
+		next.Silent = silent
+		next.Interactive = interactive
+		next.BytesTotal = progressTotal(next.Type, plan)
 		switch {
-		case item.Silent:
-			item.Destination = destination
+		case next.Silent:
+			next.Destination = destination
 		case interactive:
 			// Мастер сам выбирает папку: каталог тихой попытки не годится.
-			item.Destination = ""
-			item.Unattended = false
+			next.Destination = ""
+			next.Unattended = false
 		}
 	}
-	if err := s.claimLocked(item, d.Destination); err != nil {
-		*item = prev
+	if err := s.claimLocked(&next, d.Destination); err != nil {
 		s.mu.Unlock()
 		return err
 	}
-	if err := s.persistLocked(); err != nil {
-		*item = prev
+	if err := s.replaceAndPersistLocked(item, next); err != nil {
 		s.mu.Unlock()
-		return wrapPersistError(err)
+		return err
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
