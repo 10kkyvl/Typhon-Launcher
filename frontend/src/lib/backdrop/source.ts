@@ -21,7 +21,7 @@ function artKey(id: string, games: readonly LibraryGame[]): { game?: LibraryGame
 export function backdropSources(id: string, games: readonly LibraryGame[], art: ArtMap): string[] {
   const { game, key } = artKey(id, games);
   const known = key ? art[key] : undefined;
-  return [...new Set([clean(known?.hero), clean(known?.cover), clean(game?.cover)].filter(Boolean))];
+  return [...new Set([pickHero(known), clean(known?.cover), clean(game?.cover)].filter(Boolean))];
 }
 
 /**

@@ -4,6 +4,7 @@ import type { GameArt } from '../services/metadata';
 import type { GameRef, ProfileSnapshot } from '../services/profile';
 import type { GameCard, GenreBreakdown, PlayedGame, PublicBlock, PublicLayout, PublicProfile } from '../services/social';
 import { msg } from '../i18n';
+import { pickHero } from '../game/view';
 import { isFinished } from '../game/status';
 import { blockIssue, defaultLayout, hiddenFromOthers } from './layout';
 import { completedThisYear, parseCompletedData } from './completed';
@@ -97,7 +98,7 @@ export function showcaseTitle(kind: string): string {
 }
 
 export function heroOf(game: GameRef, art: Record<string, GameArt>): string {
-  return (game.canonicalGameId && art[game.canonicalGameId]?.hero) || '';
+  return game.canonicalGameId ? pickHero(art[game.canonicalGameId]) : '';
 }
 
 function ownGame(ref: GameRef, key: string, ctx: OwnContext): BlockGame {

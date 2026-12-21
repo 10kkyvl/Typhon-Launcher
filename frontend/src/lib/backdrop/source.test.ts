@@ -34,6 +34,12 @@ describe('the art behind a game', () => {
     expect(backdropSources('lib-1', games, {})).toEqual(['/media/own.jpg']);
   });
 
+  it('does not prefer a tall poster over the cover for the backdrop', () => {
+    const games = [game('lib-1', { canonicalGameId: 'c1', cover: '/media/own.jpg' })];
+    const poster = { cover: '/media/cover.jpg', hero: '/media/tall.jpg', heroIsPoster: true };
+    expect(backdropSources('lib-1', games, { c1: poster })).toEqual(['/media/cover.jpg', '/media/own.jpg']);
+  });
+
   it('lists a picture once even when two sources name it', () => {
     const games = [game('lib-1', { canonicalGameId: 'c1', cover: '/media/same.jpg' })];
     expect(backdropSources('lib-1', games, { c1: art('/media/same.jpg', '/media/same.jpg') })).toEqual(['/media/same.jpg']);

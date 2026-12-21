@@ -9,6 +9,7 @@ import type { LibraryGame } from '../services/library';
 import type { GameCard, PublicBlock, PublicProfile } from '../services/social';
 import { defaultLayout } from './layout';
 import {
+  heroOf,
   ownAutoArt,
   publicLayout,
   resolveOwn,
@@ -196,6 +197,12 @@ describe('ownAutoArt', () => {
   it('uses the running game for playing, preferring its wide art', () => {
     expect(ownAutoArt('playing', { running, mostPlayed: undefined, blocks: [], art })).toBe('run-hero');
     expect(ownAutoArt('playing', { running: [], mostPlayed: undefined, blocks: [], art })).toBe('');
+  });
+
+  it('keeps the poster out of the wide slot and uses the cover for automatic art', () => {
+    const poster = { run: { cover: 'run-cover', hero: 'tall-poster', heroIsPoster: true } };
+    expect(heroOf(running[0], poster)).toBe('');
+    expect(ownAutoArt('playing', { running, mostPlayed: undefined, blocks: [], art: poster })).toBe('run-cover');
   });
 
   it('falls back to the cover when there is no wide art', () => {
