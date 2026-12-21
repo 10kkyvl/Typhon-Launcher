@@ -126,7 +126,7 @@ func TestClientCalls(t *testing.T) {
 				return c.Create(context.Background(), createRequest{
 					Topic: "install", Subject: "Won't install", Body: "details", GameIgdbID: &game,
 					LogBundleID: "ABCD1234", Client: &ClientInfo{AppVersion: "0.9.0", OS: "windows", Arch: "amd64"}, Lang: "en",
-				})
+				}, "session-token")
 			},
 			wantBody: `{"topic":"install","subject":"Won't install","body":"details","gameIgdbId":1942,"logBundleId":"ABCD1234",` +
 				`"client":{"appVersion":"0.9.0","os":"windows","arch":"amd64"},"lang":"en"}`,
@@ -147,7 +147,7 @@ func TestClientCalls(t *testing.T) {
 			method: http.MethodPost,
 			path:   "/v1/support/tickets",
 			call: func(c *Client) (any, error) {
-				return c.Create(context.Background(), createRequest{Topic: "other", Subject: "s", Body: "b"})
+				return c.Create(context.Background(), createRequest{Topic: "other", Subject: "s", Body: "b"}, "")
 			},
 			wantBody: `{"topic":"other","subject":"s","body":"b"}`,
 		},
@@ -222,7 +222,9 @@ func TestClientCalls(t *testing.T) {
 			method:   http.MethodPost,
 			path:     "/v1/support/tickets/1042/messages",
 			wantBody: `{"body":"thanks","logBundleId":"ABCD1234"}`,
-			call:     func(c *Client) (any, error) { return c.Reply(context.Background(), 1042, "thanks", "ABCD1234") },
+			call: func(c *Client) (any, error) {
+				return c.Reply(context.Background(), 1042, "thanks", "ABCD1234", "session-token")
+			},
 			check: func(t *testing.T, got any) {
 				if msg := as[Message](t, got); msg.ID != 7 {
 					t.Fatalf("message = %+v", msg)
@@ -236,7 +238,7 @@ func TestClientCalls(t *testing.T) {
 			method:   http.MethodPost,
 			path:     "/v1/support/tickets/1042/messages",
 			wantBody: `{"body":"thanks"}`,
-			call:     func(c *Client) (any, error) { return c.Reply(context.Background(), 1042, "thanks", "") },
+			call:     func(c *Client) (any, error) { return c.Reply(context.Background(), 1042, "thanks", "", "") },
 		},
 		{
 			name:       "resolve",
@@ -368,12 +370,12 @@ func TestClientErrorDecoding(t *testing.T) {
 func TestClientEveryCallDecodesErrors(t *testing.T) {
 	calls := map[string]func(c *Client) error{
 		"create": func(c *Client) error {
-			_, err := c.Create(context.Background(), createRequest{Topic: "other", Subject: "s", Body: "b"})
+			_, err := c.Create(context.Background(), createRequest{Topic: "other", Subject: "s", Body: "b"}, "")
 			return err
 		},
 		"list":    func(c *Client) error { _, err := c.List(context.Background(), ""); return err },
 		"get":     func(c *Client) error { _, err := c.Get(context.Background(), 1); return err },
-		"reply":   func(c *Client) error { _, err := c.Reply(context.Background(), 1, "b", ""); return err },
+		"reply":   func(c *Client) error { _, err := c.Reply(context.Background(), 1, "b", "", ""); return err },
 		"resolve": func(c *Client) error { _, err := c.Resolve(context.Background(), 1); return err },
 		"unread":  func(c *Client) error { _, err := c.Unread(context.Background()); return err },
 	}
@@ -460,7 +462,7 @@ func TestClientTicketNumberMustBePositive(t *testing.T) {
 	for _, number := range []int64{0, -1} {
 		calls := map[string]func() error{
 			"get":     func() error { _, err := c.Get(context.Background(), number); return err },
-			"reply":   func() error { _, err := c.Reply(context.Background(), number, "b", ""); return err },
+			"reply":   func() error { _, err := c.Reply(context.Background(), number, "b", "", ""); return err },
 			"resolve": func() error { _, err := c.Resolve(context.Background(), number); return err },
 		}
 		for name, call := range calls {

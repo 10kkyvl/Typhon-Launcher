@@ -262,3 +262,38 @@ func TestKeptBundleIsReusedByItsAccountOnlyAfterAccountsSwitch(t *testing.T) {
 		t.Fatalf("B's first send carries A's bundle: %q", got)
 	}
 }
+
+func TestPostUsesTheSameTokenThatConfirmedTheBundle(t *testing.T) {
+	for _, op := range []string{"create", "reply"} {
+		t.Run(op, func(t *testing.T) {
+			var reads atomic.Int32
+			r := newRig(t, rigOptions{token: func() (string, error) {
+				if reads.Add(1) > 2 {
+					return "token-B", nil
+				}
+				return "token-A", nil
+			}})
+			r.start(t)
+			if err := sendWithLogs(r, op); err != nil {
+				t.Fatal(err)
+			}
+			if authorization(r.api.only()) != "Bearer token-A" || reads.Load() != 2 {
+				t.Fatalf("post looked up another account after checking the session (%d token reads)", reads.Load())
+			}
+		})
+	}
+}
+
+func TestPostWithBundleRequiresTheOriginalSession(t *testing.T) {
+	r := newRig(t, rigOptions{token: staticToken("token-B")})
+	r.start(t)
+	for _, session := range []string{"", "token-A"} {
+		_, err := r.svc.client.Reply(t.Context(), 1042, "private", "BUNDLE01", session)
+		if apiCode(t, err).Code != account.CodeUnauthenticated {
+			t.Fatalf("unexpected refusal: %v", err)
+		}
+	}
+	if calls := r.api.requests(); len(calls) != 0 {
+		t.Fatal("posted a bundle without a matching session")
+	}
+}

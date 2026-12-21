@@ -182,12 +182,7 @@ func (s *Service) Create(input CreateInput) (Ticket, error) {
 		return Ticket{}, err
 	}
 	defer cancel()
-	if input.AttachLogs {
-		if err := s.sameSession(createTarget, session); err != nil {
-			return Ticket{}, err
-		}
-	}
-	ticket, err := s.client.Create(ctx, req)
+	ticket, err := s.client.Create(ctx, req, session)
 	if input.AttachLogs {
 		s.settleBundle(createTarget, session, err)
 	}
@@ -220,12 +215,7 @@ func (s *Service) Reply(number int64, body string, attachLogs bool) (Message, er
 		return Message{}, err
 	}
 	defer cancel()
-	if attachLogs {
-		if err := s.sameSession(target, session); err != nil {
-			return Message{}, err
-		}
-	}
-	msg, err := s.client.Reply(ctx, number, body, bundleID)
+	msg, err := s.client.Reply(ctx, number, body, bundleID, session)
 	if attachLogs {
 		s.settleBundle(target, session, err)
 	}
@@ -286,21 +276,6 @@ func unauthenticated() error {
 	return &account.Error{Code: account.CodeUnauthenticated, Status: http.StatusUnauthorized}
 }
 
-// sameSession refuses a send whose account changed while its logs were
-// uploading: posting it would put one account's text and logs into another
-// account's tickets. The refused send's bundle is dropped, not kept for a retry.
-func (s *Service) sameSession(target, pinned string) error {
-	current, err := s.sessionToken()
-	if err != nil {
-		return err
-	}
-	if current == pinned {
-		return nil
-	}
-	s.forgetBundle(target, pinned)
-	return unauthenticated()
-}
-
 func (s *Service) keptFor(target, token string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -332,7 +307,7 @@ func bundleSpent(err error) bool {
 		return false
 	}
 	switch apiErr.Code {
-	case CodeTicketBundleUnavailable, CodeTicketBundleLimit, CodeTicketNotFound:
+	case account.CodeUnauthenticated, CodeTicketBundleUnavailable, CodeTicketBundleLimit, CodeTicketNotFound:
 		return true
 	}
 	return false

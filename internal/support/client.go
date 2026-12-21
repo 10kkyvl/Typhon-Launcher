@@ -38,9 +38,16 @@ func ticketPath(number int64) (string, error) {
 	return ticketsPath + "/" + strconv.FormatInt(number, 10), nil
 }
 
-func (c *Client) Create(ctx context.Context, req createRequest) (Ticket, error) {
+func (c *Client) post(ctx context.Context, path, bundleID, session string, in, out any) error {
+	if bundleID != "" {
+		return c.api.JSONAs(ctx, session, http.MethodPost, path, in, out)
+	}
+	return c.api.JSON(ctx, http.MethodPost, path, in, out)
+}
+
+func (c *Client) Create(ctx context.Context, req createRequest, session string) (Ticket, error) {
 	var out ticketEnvelope
-	if err := c.api.JSON(ctx, http.MethodPost, ticketsPath, req, &out); err != nil {
+	if err := c.post(ctx, ticketsPath, req.LogBundleID, session, req, &out); err != nil {
 		return Ticket{}, err
 	}
 	return out.Ticket, nil
@@ -76,13 +83,13 @@ func (c *Client) Get(ctx context.Context, number int64) (Detail, error) {
 	return out, nil
 }
 
-func (c *Client) Reply(ctx context.Context, number int64, body, bundleID string) (Message, error) {
+func (c *Client) Reply(ctx context.Context, number int64, body, bundleID, session string) (Message, error) {
 	path, err := ticketPath(number)
 	if err != nil {
 		return Message{}, err
 	}
 	var out messageEnvelope
-	if err := c.api.JSON(ctx, http.MethodPost, path+"/messages", replyRequest{Body: body, LogBundleID: bundleID}, &out); err != nil {
+	if err := c.post(ctx, path+"/messages", bundleID, session, replyRequest{Body: body, LogBundleID: bundleID}, &out); err != nil {
 		return Message{}, err
 	}
 	return out.Message, nil
