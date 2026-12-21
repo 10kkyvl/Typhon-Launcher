@@ -272,7 +272,10 @@ func main() {
 		}
 	}()
 
-	if runHelperMode() {
+	if code, handled := runHelperMode(os.Args); handled {
+		if code != 0 {
+			os.Exit(code)
+		}
 		return
 	}
 
@@ -354,10 +357,12 @@ func main() {
 	d.playRequested = playRequested
 	d.configDir = configDir
 	d.startGuard = startGuard
-	d.wireCore()
+	ctx := context.Background()
+	d.wireSettings()
+	d.wireCore(ctx)
 	d.wireAccount()
 	d.wireTelemetry()
-	d.wireShell()
+	d.wireShell(ctx)
 }
 
 type launchHookAdder interface {

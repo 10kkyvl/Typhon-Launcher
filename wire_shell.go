@@ -30,7 +30,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-func (d *launcherDeps) wireShell() {
+func (d *launcherDeps) wireShell(ctx context.Context) {
 	current := d.settingsService.GetSettings()
 
 	overlayService, err := overlay.NewService(current.OverlayEnabled, current.OverlayHotkey)
@@ -301,7 +301,7 @@ func (d *launcherDeps) wireShell() {
 		})
 	}
 
-	chatDesktop := messaging.NewDesktop(context.Background(), wails, window)
+	chatDesktop := messaging.NewDesktop(ctx, wails, window)
 	d.messagingService.SetNotifier(chatDesktop.Notify, chatDesktop.Clear)
 	chatDesktop.SetSuppress(overlayService.Visible)
 	defer chatDesktop.Close()
@@ -319,7 +319,7 @@ func (d *launcherDeps) wireShell() {
 	if err != nil {
 		fatal("start autostart service", err)
 	}
-	recentCtx, stopRecent := context.WithCancel(context.Background())
+	recentCtx, stopRecent := context.WithCancel(ctx)
 	recent := &recentMenu{
 		fetch:    func() []tray.Game { return trayGames(d.libraryService.RecentGames(tray.MaxRecent)) },
 		language: d.appService.UILanguage,
@@ -402,7 +402,7 @@ func (d *launcherDeps) wireShell() {
 	} else {
 		remoteDeviceID = remoteIdentity.InstallationID
 	}
-	stopRemoteControl, err := startRemoteControl(context.Background(), remoteControlDeps{
+	stopRemoteControl, err := startRemoteControl(ctx, remoteControlDeps{
 		installationID: remoteDeviceID,
 		token:          d.accountService.SessionToken,
 		downloads:      d.downloadManager,
@@ -488,6 +488,11 @@ func (d *launcherDeps) wireShell() {
 		})
 	})
 
+	//nolint:contextcheck // Takeover must end with wails.Context() even while the process still runs shutdown hooks.
+	d.runWindow(wails, instanceID, handoffStarted)
+}
+
+func (d *launcherDeps) runWindow(wails *application.App, instanceID string, handoffStarted <-chan struct{}) {
 	if d.handoffMode {
 		handoffCtx, stopHandoff := context.WithCancel(wails.Context())
 		quitSuccessor := successorQuit(handoffCtx, application.InvokeAsync, wails.Quit)

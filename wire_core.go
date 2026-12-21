@@ -112,7 +112,7 @@ type launcherDeps struct {
 	supportService *support.Service
 }
 
-func (d *launcherDeps) wireCore() {
+func (d *launcherDeps) wireSettings() {
 	var err error
 	d.settingsService, err = settings.NewService()
 	if err != nil {
@@ -126,6 +126,10 @@ func (d *launcherDeps) wireCore() {
 	d.accountService.SetLanguage(d.appService.UILanguage)
 	d.accountService.SetAcceptedTerms(func() string { return d.settingsService.GetSettings().LegalAcceptedVersion })
 	d.settingsService.Subscribe(func(settings.Settings) { d.accountService.SyncTerms() })
+}
+
+func (d *launcherDeps) wireCore(ctx context.Context) {
+	var err error
 	d.historyService, err = history.NewService()
 	if err != nil {
 		fatal("start history service", err)
@@ -213,7 +217,7 @@ func (d *launcherDeps) wireCore() {
 	}
 	// Downloads and installs read their lists in ServiceStartup: the trim
 	// waits for every service to start (catalogTrim.Start, below).
-	d.catalogTrimmer = newCatalogTrim(context.Background(), d.catalogService, []catalogReferences{
+	d.catalogTrimmer = newCatalogTrim(ctx, d.catalogService, []catalogReferences{
 		{owner: "sources", list: readList(d.sourcesService.ReferencedGameIDs)},
 		{owner: "library", list: readList(d.libraryService.ReferencedCatalogIDs)},
 		{owner: "watch list", list: readList(d.watchlistService.ReferencedGameIDs)},
