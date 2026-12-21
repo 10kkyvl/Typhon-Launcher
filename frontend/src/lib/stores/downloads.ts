@@ -182,11 +182,13 @@ function mergeProgress(list: Download[], patch: DownloadProgress): Download[] {
 let heard = 0;
 
 /** Reads the list; answers whether a list is there. A failure before any list is kept as state. */
-async function readList(read: () => Promise<Download[]>): Promise<boolean> {
+async function readList(read: () => Promise<Download[]>, signal?: AbortSignal): Promise<boolean> {
   try {
-    downloads.set(await read());
+    const value = await read();
+    if (signal?.aborted) return false;
+    downloads.set(value);
   } catch (err) {
-    if (!get(downloadsLoaded)) downloadsLoadError.set(err);
+    if (!signal?.aborted && !get(downloadsLoaded)) downloadsLoadError.set(err);
     return false;
   }
   downloadsLoaded.set(true);
@@ -217,11 +219,11 @@ function isOrder(data: unknown): data is DownloadReordered {
 }
 
 /** Subscribes first, then reads the list; never rejects: a failed first read is `downloadsLoadError`. */
-export async function initDownloads(): Promise<void> {
-  const first = listenFirst();
+export async function initDownloads(signal?: AbortSignal): Promise<() => void> {
+  const first = listenFirst(signal);
   if (!inWails) {
-    await readList(listDownloads);
-    return;
+    await readList(listDownloads, signal);
+    return first.dispose;
   }
   const on: typeof first.on = (name, handler) =>
     first.on(name, (event) => {
@@ -273,7 +275,8 @@ export async function initDownloads(): Promise<void> {
     }
   });
 
-  await readList(() => first.load(listDownloads));
+  await readList(() => first.load(listDownloads), signal);
+  return first.dispose;
 }
 
 function failedToast(item: Download): void {

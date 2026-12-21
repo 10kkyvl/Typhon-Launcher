@@ -44,11 +44,13 @@ function received(records: Record[]) {
 let heard = 0;
 
 /** Reads the list; answers whether a list is there. A failure before any list is kept as state. */
-async function readList(read: () => Promise<Record[]>): Promise<boolean> {
+async function readList(read: () => Promise<Record[]>, signal?: AbortSignal): Promise<boolean> {
   try {
-    received(await read());
+    const value = await read();
+    if (signal?.aborted) return false;
+    received(value);
   } catch (err) {
-    if (!get(historyLoaded)) historyLoadError.set(err);
+    if (!signal?.aborted && !get(historyLoaded)) historyLoadError.set(err);
     return false;
   }
   return true;
@@ -56,9 +58,10 @@ async function readList(read: () => Promise<Record[]>): Promise<boolean> {
 
 // The journal's health is a note beside the list: a status that cannot be read leaves the one shown,
 // and the list stands without it.
-async function readStatus(read: () => Promise<Status>): Promise<void> {
+async function readStatus(read: () => Promise<Status>, signal?: AbortSignal): Promise<void> {
   try {
-    historyStatus.set(await read());
+    const status = await read();
+    if (!signal?.aborted) historyStatus.set(status);
   } catch (err) {
     console.error('history status', err);
   }
@@ -81,12 +84,12 @@ export async function reloadHistory(): Promise<boolean> {
 }
 
 /** Subscribes first, then reads the list; never rejects: a failed first read is `historyLoadError`. */
-export async function initHistory(): Promise<void> {
-  const first = listenFirst();
+export async function initHistory(signal?: AbortSignal): Promise<() => void> {
+  const first = listenFirst(signal);
   if (!inWails) {
-    await readList(listHistory);
-    await readStatus(getHistoryStatus);
-    return;
+    await readList(listHistory, signal);
+    if (!signal?.aborted) await readStatus(getHistoryStatus, signal);
+    return first.dispose;
   }
   const on: typeof first.on = (name, handler) =>
     first.on(name, (event) => {
@@ -106,8 +109,9 @@ export async function initHistory(): Promise<void> {
   on(AppEvents.HistoryDegraded, (event) => {
     historyStatus.set(event.data);
   });
-  await readList(() => first.load(listHistory));
-  await readStatus(() => first.load(getHistoryStatus));
+  await readList(() => first.load(listHistory), signal);
+  if (!signal?.aborted) await readStatus(() => first.load(getHistoryStatus), signal);
+  return first.dispose;
 }
 
 /** Asks Go to clear the journal; a refusal is the caller's to say (the confirmation shows it). */

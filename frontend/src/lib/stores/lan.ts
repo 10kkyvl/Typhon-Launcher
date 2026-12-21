@@ -110,11 +110,13 @@ function received([peersList, offersList, sharesList, statsResult]: Snapshot) {
 }
 
 /** Reads everything; answers whether a read is there. A failure before any read is kept as state. */
-async function readAll(read: () => Promise<Snapshot>): Promise<boolean> {
+async function readAll(read: () => Promise<Snapshot>, signal?: AbortSignal): Promise<boolean> {
   try {
-    received(await read());
+    const value = await read();
+    if (signal?.aborted) return false;
+    received(value);
   } catch (err) {
-    if (!get(lanLoaded)) lanLoadError.set(err);
+    if (!signal?.aborted && !get(lanLoaded)) lanLoadError.set(err);
     return false;
   }
   return true;
@@ -145,11 +147,11 @@ export function reloadLan(): Promise<boolean> {
  * Subscribes first, then reads; never rejects: a failed first read is `lanLoadError`. Nothing is read
  * in the background from here: the offers are read again only while a screen watches them.
  */
-export async function initLan(): Promise<void> {
-  const first = listenFirst();
+export async function initLan(signal?: AbortSignal): Promise<() => void> {
+  const first = listenFirst(signal);
   if (!inWails) {
-    await readAll(readSnapshot);
-    return;
+    await readAll(readSnapshot, signal);
+    return first.dispose;
   }
   const on: typeof first.on = (name, handler) =>
     first.on(name, (event) => {
@@ -184,7 +186,8 @@ export async function initLan(): Promise<void> {
     lanStats.set({ ...event.data, rejected: rejected && presentValues(rejected) });
   });
 
-  await readAll(() => first.load(readSnapshot));
+  await readAll(() => first.load(readSnapshot), signal);
+  return first.dispose;
 }
 
 /** How often the offers are read again while watched: Go sends no event when they change. */

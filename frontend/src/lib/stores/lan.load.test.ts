@@ -7,7 +7,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: (event: { data: unknown }) => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return () => {
+        if (handlers[name] === cb) delete handlers[name];
+      };
     }),
   },
 }));
@@ -55,6 +57,14 @@ afterEach(() => {
 });
 
 describe('lan store: the first read', () => {
+  it('releases all event listeners when the window closes', async () => {
+    const { store } = await fresh();
+    const dispose = await store.initLan();
+    expect(Object.keys(handlers).length).toBeGreaterThan(0);
+    dispose();
+    expect(Object.keys(handlers)).toHaveLength(0);
+  });
+
   it('until the first read answers, the store says it has not read anything', async () => {
     const { service, store } = await fresh();
     vi.mocked(service.getShares).mockReturnValueOnce(new Promise(() => {}));
@@ -71,7 +81,7 @@ describe('lan store: the first read', () => {
     const cause = new Error('typhon:lan.library_unavailable: lan: library service unavailable');
     vi.mocked(service.getShares).mockRejectedValueOnce(cause);
 
-    await expect(store.initLan()).resolves.toBeUndefined();
+    await expect(store.initLan()).resolves.toBeTypeOf('function');
 
     expect(get(store.lanLoaded)).toBe(false);
     expect(get(store.lanLoadError)).toBe(cause);

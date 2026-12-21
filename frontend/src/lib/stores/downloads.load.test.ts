@@ -8,7 +8,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: (event: { data: unknown }) => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return () => {
+        if (handlers[name] === cb) delete handlers[name];
+      };
     }),
   },
 }));
@@ -39,7 +41,7 @@ async function fresh() {
   for (const key of Object.keys(handlers)) delete handlers[key];
   const services = await import('../services/downloads');
   const store = await import('./downloads');
-  return { store, list: vi.mocked(services.listDownloads) };
+  return { store, list: vi.mocked(services.listDownloads).mockReset() };
 }
 
 beforeEach(() => {
@@ -48,6 +50,32 @@ beforeEach(() => {
 });
 
 describe('the downloads list’s first read', () => {
+  it('releases all event listeners when the window closes', async () => {
+    const { store, list } = await fresh();
+    list.mockResolvedValueOnce([]);
+    const dispose = await store.initDownloads();
+    expect(Object.keys(handlers).length).toBeGreaterThan(0);
+    dispose();
+    expect(Object.keys(handlers)).toHaveLength(0);
+  });
+
+  it('drops a stale snapshot and its listeners as soon as the window closes', async () => {
+    const { store, list } = await fresh();
+    const pending = deferred<Download[]>();
+    list.mockReturnValueOnce(pending.promise).mockResolvedValueOnce([makeDownload('new')]);
+    const window = new AbortController();
+    const old = store.initDownloads(window.signal);
+    expect(Object.keys(handlers).length).toBeGreaterThan(0);
+    window.abort();
+    expect(Object.keys(handlers)).toHaveLength(0);
+    const dispose = await store.initDownloads();
+    pending.resolve([makeDownload('stale')]);
+    (await old)();
+    expect(get(store.downloads).map((item) => item.id)).toEqual(['new']);
+    expect(Object.keys(handlers).length).toBeGreaterThan(0);
+    dispose();
+  });
+
   it('counts as loaded only once the first list has arrived', async () => {
     const { store, list } = await fresh();
     const first = deferred<Download[]>();
@@ -69,7 +97,7 @@ describe('the downloads list’s first read', () => {
     const failure = new Error('typhon:download.state_unread: bad json');
     list.mockRejectedValueOnce(failure);
 
-    await expect(store.initDownloads()).resolves.toBeUndefined();
+    await expect(store.initDownloads()).resolves.toBeTypeOf('function');
 
     expect(get(store.downloadsLoaded)).toBe(false);
     expect(get(store.downloadsLoadError)).toBe(failure);

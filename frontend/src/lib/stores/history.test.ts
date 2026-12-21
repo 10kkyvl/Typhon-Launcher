@@ -9,7 +9,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: (event: { data: unknown }) => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return () => {
+        if (handlers[name] === cb) delete handlers[name];
+      };
     }),
   },
 }));
@@ -38,8 +40,8 @@ async function load() {
   for (const key of Object.keys(handlers)) delete handlers[key];
   const store = await import('./history');
   const toasts = await import('./toasts');
-  await store.initHistory();
-  return { store, toast: vi.mocked(toasts.toast) };
+  const dispose = await store.initHistory();
+  return { store, dispose, toast: vi.mocked(toasts.toast) };
 }
 
 beforeEach(() => {
@@ -52,6 +54,13 @@ beforeEach(() => {
 });
 
 describe('history store', () => {
+  it('releases all event listeners when the window closes', async () => {
+    const { dispose } = await load();
+    expect(Object.keys(handlers).length).toBeGreaterThan(0);
+    dispose();
+    expect(Object.keys(handlers)).toHaveLength(0);
+  });
+
   it('shows the newest record first, whatever order the backend returns', async () => {
     seeded = [
       record('old', '2026-09-01T10:00:00Z'),

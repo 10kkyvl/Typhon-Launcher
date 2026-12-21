@@ -141,11 +141,13 @@ let heard = 0;
  * an action Go did, a failed read is the list's trouble, not the action's: Go sent the change as a
  * `source:updated`, and the list shows it from there.
  */
-async function readList(read: () => Promise<Source[]>): Promise<boolean> {
+async function readList(read: () => Promise<Source[]>, signal?: AbortSignal): Promise<boolean> {
   try {
-    received(await read());
+    const value = await read();
+    if (signal?.aborted) return false;
+    received(value);
   } catch (err) {
-    if (!get(sourcesLoaded)) sourcesLoadError.set(err);
+    if (!signal?.aborted && !get(sourcesLoaded)) sourcesLoadError.set(err);
     return false;
   }
   return true;
@@ -168,11 +170,11 @@ export function reloadSources(): Promise<boolean> {
  * Events before a list arrived still go into `sources` (a download row names its source from there);
  * the whole list replaces them when it comes.
  */
-export async function initSources(): Promise<void> {
-  const first = listenFirst();
+export async function initSources(signal?: AbortSignal): Promise<() => void> {
+  const first = listenFirst(signal);
   if (!inWails) {
-    await readList(listSources);
-    return;
+    await readList(listSources, signal);
+    return first.dispose;
   }
   const on: typeof first.on = (name, handler) =>
     first.on(name, (event) => {
@@ -209,7 +211,8 @@ export async function initSources(): Promise<void> {
     const { count } = event.data;
     if (count > 0) toast(msg('state.sourcesNewEntries', { count }));
   });
-  await readList(() => first.load(listSources));
+  await readList(() => first.load(listSources), signal);
+  return first.dispose;
 }
 
 export async function refresh(id: string) {
