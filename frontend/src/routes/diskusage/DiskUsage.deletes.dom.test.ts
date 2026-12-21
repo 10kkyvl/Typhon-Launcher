@@ -67,7 +67,7 @@ interface Case {
   text: string;
   confirm: MessageKey;
   service: (typeof SERVICES)[number];
-  argument: string;
+  argument: string | ReturnType<typeof group>;
   done: MessageKey;
 }
 
@@ -105,7 +105,7 @@ const CASES: Case[] = [
     text: groupAsked('screenshots', 'Hades', 12),
     confirm: 'diskusage.deleteAll',
     service: deleteScreenshots,
-    argument: 'g-hades',
+    argument: shown.screenshots[0],
     done: 'diskusage.screenshotsDeleted',
   },
   {
@@ -117,7 +117,7 @@ const CASES: Case[] = [
     text: groupAsked('snapshots', 'Celeste', 4),
     confirm: 'diskusage.snapshotsConfirmAction',
     service: deleteSnapshots,
-    argument: 'g-celeste',
+    argument: shown.snapshots[0],
     done: 'diskusage.snapshotsDeleted',
   },
 ];

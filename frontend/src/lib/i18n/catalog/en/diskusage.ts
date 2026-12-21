@@ -81,6 +81,7 @@ export const diskusage: Record<DiskusageKey, Message> = {
   'diskusage.leftoverConfirmTitle': 'Delete leftover',
   'diskusage.copyConfirmText': 'Typhon will check each file in “{path}”. The copy will be permanently deleted only if every file has identical contents in the installed game.',
   'diskusage.copyComparing': 'Checking and deleting the copy…',
+  'diskusage.reportChanged': 'The files changed. Nothing was deleted. Check the updated count and size before retrying.',
   'diskusage.copyUnverified': 'Could not safely delete the copy. Check for unique files or a folder still in use, then try again.',
   'diskusage.leftoverConfirmText': '{kind}: "{path}" will be deleted from disk and cannot be restored.',
   'diskusage.leftoverDeleted': 'Leftover deleted',

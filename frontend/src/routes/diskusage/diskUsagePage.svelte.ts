@@ -212,14 +212,12 @@ export function createDiskUsagePage() {
     );
   }
 
-  /**
-   * A group delete sends only the game's id and Go deletes what its latest scan counted, so the question
-   * is put in the words of the group's row as the latest report shows it, read again with each report;
-   * the row it was put from stands in once the group has gone.
-   */
-  function askGroup(kind: GroupKind, group: GroupUsage, words: (row: GroupUsage) => ConfirmPrompt, action: () => Promise<GroupDelete>, done: string) {
+  // Send the row that supplied the visible question. A newer scan on the Go side
+  // must refuse that selection until its own row has been shown and confirmed.
+  function askGroup(kind: GroupKind, group: GroupUsage, words: (row: GroupUsage) => ConfirmPrompt, action: (row: GroupUsage) => Promise<GroupDelete>, done: string) {
     const ref: GroupRef = { kind, gameId: group.gameId };
-    ask(() => words(rowOf(report, ref) ?? group), action, done, `${kind}:${group.gameId}`, ref);
+    const shown = () => rowOf(report, ref) ?? group;
+    ask(() => words(shown()), () => action(shown()), done, `${kind}:${group.gameId}`, ref);
   }
 
   function askScreenshots(group: GroupUsage) {
@@ -236,7 +234,7 @@ export function createDiskUsagePage() {
         confirm: msg('diskusage.deleteAll'),
         busy: msg('diskusage.deleting'),
       }),
-      () => deleteScreenshots(group.gameId),
+      deleteScreenshots,
       msg('diskusage.screenshotsDeleted'),
     );
   }
@@ -256,7 +254,7 @@ export function createDiskUsagePage() {
         confirm: msg('diskusage.snapshotsConfirmAction'),
         busy: msg('diskusage.deleting'),
       }),
-      () => deleteSnapshots(group.gameId),
+      deleteSnapshots,
       msg('diskusage.snapshotsDeleted'),
     );
   }

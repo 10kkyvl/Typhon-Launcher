@@ -79,6 +79,7 @@ type Leftover struct {
 // library card, or from the record the library keeps of a removed game; when
 // nothing knows the game, Title is empty and TitleUnknown says so.
 type GroupUsage struct {
+	Selection    string `json:"selection"`
 	GameID       string `json:"gameId"`
 	Title        string `json:"title"`
 	TitleUnknown bool   `json:"titleUnknown"`
@@ -135,6 +136,7 @@ type Report struct {
 
 var (
 	errNotStarted    = uierr.New("diskusage.not_started", "служба учёта места не запущена")
+	errReportChanged = uierr.New("diskusage.report_changed", "состав группы изменился, проверьте новый отчёт")
 	errNotScanned    = uierr.New("diskusage.not_scanned", "этого объекта нет в последнем отчёте, обновите его")
 	errNotDeletable  = uierr.New("diskusage.not_deletable", "этот объект удалять нельзя")
 	errUnsafePath    = uierr.New("diskusage.unsafe_path", "путь ведёт за пределы папок лаунчера или является ссылкой")

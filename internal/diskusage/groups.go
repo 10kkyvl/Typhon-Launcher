@@ -1,7 +1,9 @@
 package diskusage
 
 import (
+	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -63,6 +65,19 @@ func tally(items []groupItem) (count int, size int64, unknown bool) {
 	return len(items), size, unknown
 }
 
+// A replacement can have exactly the same size. Bind the confirmation to
+// the listed identifiers and their measurements, independent of list order.
+func selection(key groupKey, items []groupItem) string {
+	ordered := slices.Clone(items)
+	slices.SortFunc(ordered, func(a, b groupItem) int { return cmp.Compare(a.id, b.id) })
+	h := sha256.New()
+	fmt.Fprintf(h, "%d %q\n", key.kind, key.gameID)
+	for _, it := range ordered {
+		fmt.Fprintf(h, "%q %d %t\n", it.id, it.size, it.unknown)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
 func itemIDs(items []groupItem) []string {
 	out := make([]string, 0, len(items))
 	for _, it := range items {
@@ -93,20 +108,32 @@ func (sc *scanner) addGroup(key groupKey, items []groupItem, listErr error, fall
 		return
 	}
 	count, size, unknown := tally(items)
-	*groups = append(*groups, sc.group(key.gameID, count, size, unknown))
+	row := sc.group(key.gameID, count, size, unknown)
+	row.Selection = selection(key, items)
+	*groups = append(*groups, row)
 	sc.sets[key] = itemIDs(items)
 }
 
 // groupSet is the set of items the report shows for a group.
-func (s *Service) groupSet(key groupKey) ([]string, error) {
+func (s *Service) groupSet(key groupKey, expected GroupUsage) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.report == nil || !slices.ContainsFunc(s.groupsLocked(key.kind), func(g GroupUsage) bool { return g.GameID == key.gameID }) {
+	var rows []GroupUsage
+	if s.report != nil {
+		rows = s.groupsLocked(key.kind)
+	}
+	i := slices.IndexFunc(rows, func(g GroupUsage) bool { return g.GameID == key.gameID })
+	if i < 0 {
 		return nil, fmt.Errorf("%w: %s %s", errNotScanned, key.kind, key.gameID)
 	}
 	set, ok := s.sets[key]
 	if !ok {
 		return nil, fmt.Errorf("%w: the last scan could not list the %s of %s", errNotDeletable, key.kind, key.gameID)
+	}
+	row := rows[i]
+	if row.Selection == "" || row.Selection != expected.Selection || row.Count != expected.Count ||
+		row.SizeBytes != expected.SizeBytes || row.SizeUnknown != expected.SizeUnknown {
+		return nil, errReportChanged
 	}
 	return slices.Clone(set), nil
 }
@@ -131,7 +158,7 @@ const (
 // by then is not a failure. What is still on disk afterwards is listed again
 // and becomes the group in the report, so the report and its set keep
 // showing the same items.
-func (s *Service) deleteGroup(ctx context.Context, key groupKey, del func(id string) (gone bool, err error), list func(context.Context) ([]groupItem, error)) (GroupDelete, error) {
+func (s *Service) deleteGroup(ctx context.Context, key groupKey, expected GroupUsage, del func(id string) (gone bool, err error), list func(context.Context) ([]groupItem, error)) (GroupDelete, error) {
 	ctx, end, err := s.begin(ctx)
 	if err != nil {
 		return GroupDelete{}, err
@@ -143,7 +170,7 @@ func (s *Service) deleteGroup(ctx context.Context, key groupKey, del func(id str
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 
-	set, err := s.groupSet(key)
+	set, err := s.groupSet(key, expected)
 	if err != nil {
 		return GroupDelete{}, err
 	}
@@ -208,6 +235,10 @@ func (s *Service) deleteGroup(ctx context.Context, key groupKey, del func(id str
 // could not be listed, the group's size is unknown and it has no set until
 // the next scan.
 func (s *Service) settleGroup(key groupKey, left []groupItem, known bool) {
+	var next string
+	if known && len(left) > 0 {
+		next = selection(key, left)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.report == nil {
@@ -222,6 +253,7 @@ func (s *Service) settleGroup(key groupKey, left []groupItem, known bool) {
 		delete(s.sets, key)
 		for i := range *groups {
 			if (*groups)[i].GameID == key.gameID {
+				(*groups)[i].Selection = ""
 				(*groups)[i].SizeUnknown = true
 			}
 		}
@@ -233,6 +265,7 @@ func (s *Service) settleGroup(key groupKey, left []groupItem, known bool) {
 		count, size, unknown := tally(left)
 		for i := range *groups {
 			if (*groups)[i].GameID == key.gameID {
+				(*groups)[i].Selection = next
 				(*groups)[i].Count, (*groups)[i].SizeBytes, (*groups)[i].SizeUnknown = count, size, unknown
 			}
 		}

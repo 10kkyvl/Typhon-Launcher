@@ -49,7 +49,7 @@ export function leftover(path: string, kind: string, patch: Partial<Leftover> = 
 }
 
 export function group(gameId: string, title: string, count: number, patch: Partial<GroupUsage> = {}): GroupUsage {
-  return { gameId, title, titleUnknown: false, inLibrary: true, count, sizeBytes: GB, sizeUnknown: false, ...patch };
+  return { gameId, title, selection: 'listed', titleUnknown: false, inLibrary: true, count, sizeBytes: GB, sizeUnknown: false, ...patch };
 }
 
 export function report(patch: Partial<Report> = {}): Report {

@@ -162,12 +162,12 @@ func (s *Service) dropDownload(id string) {
 
 // DeleteScreenshots deletes the screenshots of a game the last scan counted,
 // one by one through the screenshot service, and says how many went.
-func (s *Service) DeleteScreenshots(ctx context.Context, gameID string) (GroupDelete, error) {
-	return s.deleteGroup(ctx, groupKey{groupShots, gameID}, s.deleteShot(gameID), s.listShots(gameID))
+func (s *Service) DeleteScreenshots(ctx context.Context, expected GroupUsage) (GroupDelete, error) {
+	return s.deleteGroup(ctx, groupKey{groupShots, expected.GameID}, expected, s.deleteShot(expected.GameID), s.listShots(expected.GameID))
 }
 
 // DeleteSnapshots deletes the local save copies of a game the last scan
 // counted and says how many went.
-func (s *Service) DeleteSnapshots(ctx context.Context, gameID string) (GroupDelete, error) {
-	return s.deleteGroup(ctx, groupKey{groupSnaps, gameID}, s.deleteSnap(gameID), s.listSnaps(gameID))
+func (s *Service) DeleteSnapshots(ctx context.Context, expected GroupUsage) (GroupDelete, error) {
+	return s.deleteGroup(ctx, groupKey{groupSnaps, expected.GameID}, expected, s.deleteSnap(expected.GameID), s.listSnaps(expected.GameID))
 }

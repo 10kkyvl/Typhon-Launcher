@@ -75,7 +75,7 @@ func TestDeleteAllDeletesOnlyWhatTheScanCounted(t *testing.T) {
 	r.shots.shots["g1"] = append(r.shots.shots["g1"], screenshots.Shot{Name: "d.png", Size: 4})
 	r.shots.mu.Unlock()
 
-	got, err := r.svc.DeleteSnapshots(context.Background(), "g1")
+	got, err := r.svc.DeleteSnapshots(context.Background(), r.svc.Cached().Snapshots[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestDeleteAllDeletesOnlyWhatTheScanCounted(t *testing.T) {
 		t.Fatalf("cached group = %+v, want what is on disk now", groups)
 	}
 
-	shots, err := r.svc.DeleteScreenshots(context.Background(), "g1")
+	shots, err := r.svc.DeleteScreenshots(context.Background(), r.svc.Cached().Screenshots[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,14 +111,14 @@ func TestDeleteAllCountsAnEntryGoneSinceTheScanAsNoError(t *testing.T) {
 	r.shots.failDel["a.png"] = fs.ErrNotExist
 	r.shots.mu.Unlock()
 
-	got, err := r.svc.DeleteSnapshots(context.Background(), "g1")
+	got, err := r.svc.DeleteSnapshots(context.Background(), r.svc.Cached().Snapshots[0])
 	if err != nil {
 		t.Fatalf("DeleteSnapshots = %v, want no error for a copy gone since the scan", err)
 	}
 	if want := (GroupDelete{Deleted: 2, Gone: 1}); got != want {
 		t.Fatalf("DeleteSnapshots = %+v, want %+v", got, want)
 	}
-	shots, err := r.svc.DeleteScreenshots(context.Background(), "g1")
+	shots, err := r.svc.DeleteScreenshots(context.Background(), r.svc.Cached().Screenshots[0])
 	if err != nil {
 		t.Fatalf("DeleteScreenshots = %v, want no error for a shot gone since the scan", err)
 	}
@@ -137,7 +137,7 @@ func TestDeleteAllSaysHowManyWentAndHowManyDidNot(t *testing.T) {
 	r.shots.failDel["c.png"] = errors.New("in use")
 	r.shots.mu.Unlock()
 
-	got, err := r.svc.DeleteSnapshots(context.Background(), "g1")
+	got, err := r.svc.DeleteSnapshots(context.Background(), r.svc.Cached().Snapshots[0])
 	if err != nil {
 		t.Fatalf("DeleteSnapshots = %v, want the counts, not an error", err)
 	}
@@ -147,7 +147,7 @@ func TestDeleteAllSaysHowManyWentAndHowManyDidNot(t *testing.T) {
 	if groups := r.svc.Cached().Snapshots; len(groups) != 1 || groups[0].Count != 1 || groups[0].SizeBytes != 200 {
 		t.Fatalf("cached group = %+v, want the copy that stayed", groups)
 	}
-	shots, err := r.svc.DeleteScreenshots(context.Background(), "g1")
+	shots, err := r.svc.DeleteScreenshots(context.Background(), r.svc.Cached().Screenshots[0])
 	if err != nil {
 		t.Fatalf("DeleteScreenshots = %v, want the counts, not an error", err)
 	}
@@ -163,7 +163,7 @@ func TestDeleteAllCountsACopyStillListedAsNotDeleted(t *testing.T) {
 	r.snaps.mu.Lock()
 	r.snaps.failDel["s1"] = uierr.New(snapshotNotFound, "резервная копия не найдена")
 	r.snaps.mu.Unlock()
-	got, err := r.svc.DeleteSnapshots(context.Background(), "g1")
+	got, err := r.svc.DeleteSnapshots(context.Background(), r.svc.Cached().Snapshots[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestDeleteAllThatCannotListWhatIsLeftCountsTheAnswers(t *testing.T) {
 	r.snaps.snaps["g1"] = r.snaps.snaps["g1"][1:]
 	r.snaps.listErr = errors.New("snapshots folder locked")
 	r.snaps.mu.Unlock()
-	got, err := r.svc.DeleteSnapshots(context.Background(), "g1")
+	got, err := r.svc.DeleteSnapshots(context.Background(), r.svc.Cached().Snapshots[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestDeleteAllThatCannotListWhatIsLeftCountsTheAnswers(t *testing.T) {
 	if groups := r.svc.Cached().Snapshots; len(groups) != 1 || !groups[0].SizeUnknown {
 		t.Fatalf("cached group = %+v, want its size unknown", groups)
 	}
-	if _, err := r.svc.DeleteSnapshots(context.Background(), "g1"); !errors.Is(err, errNotDeletable) {
+	if _, err := r.svc.DeleteSnapshots(context.Background(), r.svc.Cached().Snapshots[0]); !errors.Is(err, errNotDeletable) {
 		t.Fatalf("second DeleteSnapshots = %v, want errNotDeletable until a scan lists the group", err)
 	}
 }
@@ -201,7 +201,7 @@ func TestDeleteAllOfAGroupTheScanDidNotListIsRefused(t *testing.T) {
 	r.snaps.mu.Lock()
 	r.snaps.snaps["late"] = []savebackup.Snapshot{{ID: "x", SizeBytes: 1}}
 	r.snaps.mu.Unlock()
-	if _, err := r.svc.DeleteSnapshots(context.Background(), "late"); !errors.Is(err, errNotScanned) {
+	if _, err := r.svc.DeleteSnapshots(context.Background(), GroupUsage{GameID: "late"}); !errors.Is(err, errNotScanned) {
 		t.Fatalf("DeleteSnapshots = %v, want errNotScanned", err)
 	}
 	if len(r.snaps.snaps["late"]) != 1 {
@@ -224,10 +224,58 @@ func TestGroupTheScanCouldNotListIsShownAndNotDeletable(t *testing.T) {
 	r.shots.mu.Lock()
 	r.shots.listErr = nil
 	r.shots.mu.Unlock()
-	if _, err := r.svc.DeleteScreenshots(context.Background(), "g1"); !errors.Is(err, errNotDeletable) {
+	if _, err := r.svc.DeleteScreenshots(context.Background(), r.svc.Cached().Screenshots[0]); !errors.Is(err, errNotDeletable) {
 		t.Fatalf("DeleteScreenshots = %v, want errNotDeletable for a group with no listed set", err)
 	}
 	if len(r.shots.shots["g1"]) != 2 {
 		t.Fatal("deleted screenshots the scan never listed")
+	}
+}
+
+func TestGroupDeleteRejectsARescanBetweenConfirmationAndDelete(t *testing.T) {
+	r := snapshotsRig(t)
+	shown := r.svc.Cached()
+	r.shots.shots["g1"] = append(r.shots.shots["g1"], screenshots.Shot{Name: "new.png", Size: 4})
+	r.snaps.snaps["g1"][2].ID = "replacement"
+	if _, err := r.svc.Scan(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DeleteScreenshots(t.Context(), shown.Screenshots[0]); uierr.Code(err) != "diskusage.report_changed" {
+		t.Errorf("confirmation covered fewer shots: %v", err)
+	}
+	if _, err := r.svc.DeleteSnapshots(t.Context(), shown.Snapshots[0]); uierr.Code(err) != "diskusage.report_changed" {
+		t.Errorf("a different snapshot of the same size: %v", err)
+	}
+	if len(r.shots.shots["g1"]) != 4 || len(r.snaps.snaps["g1"]) != 3 {
+		t.Fatal("deleted files the user did not confirm")
+	}
+}
+
+func TestGroupDeleteChecksAllConfirmedMeasurementsAndAcceptsAReorderedList(t *testing.T) {
+	r := snapshotsRig(t)
+	shown := r.svc.Cached().Snapshots[0]
+	for _, field := range []string{"count", "size", "unknown", "selection"} {
+		row := shown
+		switch field {
+		case "count":
+			row.Count++
+		case "size":
+			row.SizeBytes--
+		case "unknown":
+			row.SizeUnknown = true
+		case "selection":
+			row.Selection = ""
+		}
+		if _, err := r.svc.DeleteSnapshots(t.Context(), row); !errors.Is(err, errReportChanged) {
+			t.Fatalf("accepted changed %s: %v", field, err)
+		}
+	}
+	items := r.snaps.snaps["g1"]
+	items[0], items[1] = items[1], items[0]
+	if _, err := r.svc.Scan(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.svc.DeleteSnapshots(t.Context(), shown); err != nil || got.Deleted != 3 {
+		t.Fatalf("unchanged selection: %+v %v", got, err)
 	}
 }

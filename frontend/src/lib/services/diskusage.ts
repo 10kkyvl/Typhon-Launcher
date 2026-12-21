@@ -61,6 +61,7 @@ export interface Leftover {
 
 /** A game's screenshots or save snapshots; `titleUnknown` when nothing knows the game's name. */
 export interface GroupUsage {
+  selection: string;
   gameId: string;
   title: string;
   titleUnknown: boolean;
@@ -166,12 +167,12 @@ export async function deleteDownloadData(id: string): Promise<void> {
   await DiskUsageService.DeleteDownloadData(id);
 }
 
-export async function deleteScreenshots(gameId: string): Promise<GroupDelete> {
+export async function deleteScreenshots(group: GroupUsage): Promise<GroupDelete> {
   if (!inWails) throw unavailable();
-  return groupDelete(await DiskUsageService.DeleteScreenshots(gameId));
+  return groupDelete(await DiskUsageService.DeleteScreenshots(group));
 }
 
-export async function deleteSnapshots(gameId: string): Promise<GroupDelete> {
+export async function deleteSnapshots(group: GroupUsage): Promise<GroupDelete> {
   if (!inWails) throw unavailable();
-  return groupDelete(await DiskUsageService.DeleteSnapshots(gameId));
+  return groupDelete(await DiskUsageService.DeleteSnapshots(group));
 }

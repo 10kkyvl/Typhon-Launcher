@@ -144,8 +144,27 @@ describe.each(KINDS.map((k) => [k.name, k] as const))('DiskUsage: the question o
 
     await user.click(within(dialog).getByRole('button', { name: msg(kind.confirm) }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(kind.service).mock.calls).toEqual([['g-h']]);
+    expect(vi.mocked(kind.service).mock.calls).toEqual([[group('g-h', 'Hades', 40, { sizeBytes: 7 * GB })]]);
     expect(vi.mocked(toast).mock.calls).toEqual([[msg(kind.done), 'success']]);
+  });
+
+  it('sends the group on screen and only retries a changed report after showing the new group', async () => {
+    const old = group('g-h', 'Hades', 2, { sizeBytes: 20, selection: 'first' });
+    const next = group('g-h', 'Hades', 3, { sizeBytes: 30, selection: 'next' });
+    vi.mocked(scanUsage).mockResolvedValueOnce(withGroups(kind, [old])).mockResolvedValue(withGroups(kind, [next]));
+    vi.mocked(kind.service)
+      .mockRejectedValueOnce(new Error('typhon:diskusage.report_changed: backend details'))
+      .mockResolvedValueOnce({ deleted: 3, gone: 0, failed: 0, code: '' });
+    const { user, dialog } = await openFor(kind, 'Hades');
+    await user.click(within(dialog).getByRole('button', { name: msg(kind.confirm) }));
+    await within(dialog).findByRole('alert');
+    expect(vi.mocked(kind.service).mock.calls).toEqual([[old]]);
+    expect(within(dialog).getByRole('alert').textContent?.trim()).toBe(msg('diskusage.reportChanged'));
+    expect(textOf(dialog)).toBe(asked(kind, 'Hades', 3, bytesSize(30)));
+    expect(toast).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: msg('common.retry') }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(kind.service).mock.calls).toEqual([[old], [next]]);
   });
 
   it('follows a change of the size alone, and of a size that is no longer fully measured', async () => {
@@ -211,7 +230,7 @@ describe.each(KINDS.map((k) => [k.name, k] as const))('DiskUsage: the question o
 
     await user.click(within(dialog).getByRole('button', { name: msg('common.retry') }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(kind.service).mock.calls).toEqual([['g-h']]);
+    expect(vi.mocked(kind.service).mock.calls).toEqual([[group('g-h', 'Hades', 12, { sizeBytes: 2 * GB })]]);
     expect(toast).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(within(rowOf(kind.section, 'Celeste')).getByRole('button', { name: msg('diskusage.deleteAll') }));
   });
@@ -231,7 +250,7 @@ describe.each(KINDS.map((k) => [k.name, k] as const))('DiskUsage: the question o
 
     await user.click(within(dialog).getByRole('button', { name: msg('common.retry') }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(kind.service).mock.calls).toEqual([['g-h'], ['g-h']]);
+    expect(vi.mocked(kind.service).mock.calls).toEqual([[group('g-h', 'Hades', 12, { sizeBytes: 2 * GB })], [group('g-h', 'Hades', 2)]]);
     expect(vi.mocked(toast).mock.calls).toEqual([[msg(kind.done), 'success']]);
   });
 });

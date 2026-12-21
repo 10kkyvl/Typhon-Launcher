@@ -5,6 +5,7 @@ import { installErrorText } from '../install/installErrors';
 export const REASONS: Record<string, MessageKey> = {
   'diskusage.not_started': 'errInstall.diskusageNotStarted',
   'diskusage.not_scanned': 'errInstall.diskusageNotScanned',
+  'diskusage.report_changed': 'diskusage.reportChanged',
   'diskusage.copy_unverified': 'diskusage.copyUnverified',
   'diskusage.not_deletable': 'errInstall.diskusageNotDeletable',
   'diskusage.unsafe_path': 'errInstall.diskusageUnsafePath',

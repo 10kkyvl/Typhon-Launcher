@@ -221,8 +221,8 @@ describe('countUnknown', () => {
       games: [game({ sizeUnknown: true }), game({})],
       downloads: [],
       leftovers: [],
-      screenshots: [{ gameId: 'a', title: 'a', titleUnknown: false, inLibrary: true, count: 1, ...one }],
-      snapshots: [{ gameId: 'b', title: 'b', titleUnknown: false, inLibrary: true, count: 1, ...known }],
+      screenshots: [{ gameId: 'a', title: 'a', titleUnknown: false, inLibrary: true, selection: 'listed', count: 1, ...one }],
+      snapshots: [{ gameId: 'b', title: 'b', titleUnknown: false, inLibrary: true, selection: 'listed', count: 1, ...known }],
     };
     expect(countUnknown(report)).toBe(2);
   });
