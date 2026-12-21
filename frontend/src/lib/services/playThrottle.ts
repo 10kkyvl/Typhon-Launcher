@@ -14,7 +14,7 @@ export interface PlayThrottle {
   mode: PlayDownloadMode;
   downloadLimit: number;
   uploadLimit: number;
-  schedule?: ScheduleState;
+  schedule?: ScheduleState | null;
 }
 
 export const idlePlayThrottle: PlayThrottle = { active: false, mode: 'off', downloadLimit: 0, uploadLimit: 0 };

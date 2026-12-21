@@ -115,8 +115,8 @@ export interface VerifyState {
   missingFiles: number;
   corruptedPieces: number;
   unreadableFiles: number;
-  issues?: ManifestIssue[];
-  extra?: string[];
+  issues?: ManifestIssue[] | null;
+  extra?: string[] | null;
   repairable: boolean;
   flat?: boolean;
   layout?: string;

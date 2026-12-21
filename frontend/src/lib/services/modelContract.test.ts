@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./backend', () => ({ inWails: false }));
@@ -36,17 +37,36 @@ interface Declared {
   fields: Map<string, Field>;
 }
 
+// These listeners have no service import to infer their model from.
+const EVENT_MODELS: Record<string, string> = {
+  'lib/stores/degraded.ts: DegradedStatus': 'download.DegradedStatus',
+  'lib/gamemode/gamemode.ts: GameModeErrorInfo': 'gamemode.ErrorInfo',
+  'lib/stores/sourceProgress.ts: ProgressEvent': 'sources.RefreshProgress',
+};
+
 function declaredInterfaces(): Declared[] {
   const found: Declared[] = [];
   for (const [file, text] of Object.entries(frontendSources)) {
-    if (!/bindings\/typhon\/internal\//.test(text)) continue;
-    for (const match of text.matchAll(/export interface (\w+)(?:\s+extends\s+([^{]+))?\s*\{([\s\S]*?)\n\}/g)) {
+    const imported = /bindings\/typhon\/internal\//.test(text);
+    if (!imported && !Object.keys(EVENT_MODELS).some((key) => key.startsWith(file + ': '))) continue;
+    const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+    for (const node of tree.statements) {
+      if (!ts.isInterfaceDeclaration(node) && !ts.isTypeAliasDeclaration(node)) continue;
+      const name = node.name.text;
+      const exported = node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
+      if (!exported && !EVENT_MODELS[file + ': ' + name]) continue;
+      const members = ts.isInterfaceDeclaration(node) ? node.members : ts.isTypeLiteralNode(node.type) ? node.type.members : null;
+      if (!members) continue;
       const fields = new Map<string, Field>();
-      for (const field of match[3].matchAll(/^ {2}(\w+)(\??):\s*([^;]+);/gm)) {
-        fields.set(field[1], { name: field[1], optional: field[2] === '?', type: field[3].trim() });
+      for (const member of members) {
+        if (!ts.isPropertySignature(member) || !member.type || !ts.isIdentifier(member.name)) continue;
+        const key = member.name.text;
+        fields.set(key, { name: key, optional: !!member.questionToken, type: member.type.getText(tree) });
       }
-      const parents = (match[2] ?? '').split(',').map((part) => part.trim().replace(/<.*$/, '')).filter(Boolean);
-      found.push({ file, name: match[1], parents, fields });
+      const parents = ts.isInterfaceDeclaration(node)
+        ? node.heritageClauses?.flatMap((clause) => clause.types.map((type) => type.expression.getText(tree))) ?? []
+        : [];
+      found.push({ file, name, parents, fields });
     }
   }
   return found;
@@ -88,6 +108,10 @@ interface Pair {
 
 // Interface types whose Go struct carries another name.
 const GO_NAMES: Record<string, string> = {
+  'download.PlayThrottle': 'download.PlayThrottleState',
+  'wrappers.WrapperProgress': 'wrappers.Progress',
+  'selfupdate.SelfUpdateProgress': 'selfupdate.Progress',
+  'selfupdate.ReleaseChange': 'selfupdate.Change',
   'metadata.MetadataView': 'metadata.View',
   'metadata.GameArt': 'metadata.Art',
   'relocate.MoveJob': 'relocate.Job',
@@ -97,6 +121,18 @@ const GO_NAMES: Record<string, string> = {
 // Interfaces a screen reads whole: a field Go sends and the interface lacks is one the screen cannot
 // show (the games sharing a folder, a move left without its card). Fields left out on purpose are the value.
 const FULL_MIRRORS: Record<string, string[]> = {
+  'lib/stores/degraded.ts: DegradedStatus (download)': [],
+  'lib/gamemode/gamemode.ts: GameModeErrorInfo (gamemode)': [],
+  'lib/stores/sourceProgress.ts: ProgressEvent (sources)': [],
+  'lib/services/playThrottle.ts: PlayThrottle (download)': [],
+  'lib/services/playThrottle.ts: ScheduleState (download)': [],
+  'lib/services/wrappers.ts: WrapperProgress (wrappers)': [],
+  'lib/services/logsUpload.ts: LogUploadStatus (diagnostics)': [],
+  'lib/services/selfupdate.ts: HandoffInfo (selfupdate)': [],
+  'lib/services/selfupdate.ts: SelfUpdateProgress (selfupdate)': [],
+  'lib/services/selfupdate.ts: ReleaseChange (selfupdate)': [],
+  'lib/services/selfupdate.ts: ReleaseNote (selfupdate)': [],
+  'lib/services/selfupdate.ts: ReleaseNotes (selfupdate)': [],
   'lib/services/install.ts: RemovalInfo (install)': [],
   'lib/services/relocate.ts: MoveJob (relocate)': [],
   'lib/services/overlay.ts: OverlayStatus (overlay)': [],
@@ -134,9 +170,11 @@ function pairs(): Pair[] {
   for (const declared of all) {
     const fields = ownAndInherited(declared, all);
     if (!fields) continue;
-    for (const pkg of new Set(importedPackages(declared.file))) {
+    const explicit = EVENT_MODELS[declared.file + ': ' + declared.name];
+    const packages = explicit ? [explicit.split('.')[0]] : importedPackages(declared.file);
+    for (const pkg of new Set(packages)) {
       const key = `${pkg}.${declared.name}`;
-      const model = models.get(GO_NAMES[key] ?? key);
+      const model = models.get(explicit ?? GO_NAMES[key] ?? key);
       if (model) out.push({ where: `${declared.file}: ${declared.name} (${pkg})`, declared: fields, model });
     }
   }
@@ -187,6 +225,30 @@ describe('hand-written backend types', () => {
       }
     }
     expect(clashes).toEqual([]);
+  });
+
+  it('requires a conversion when a complete mirror narrows a nullable field', () => {
+    const converted: string[] = [];
+    for (const { where, declared, model } of compared) {
+      if (!(where in FULL_MIRRORS)) continue;
+      for (const [name, field] of declared) {
+        if (/\bnull\b/.test(model.get(name)?.type ?? '') && !/\bnull\b/.test(field.type)) {
+          converted.push(where + '.' + name);
+        }
+      }
+    }
+    // Each of these collections is normalized by its service before reaching a screen.
+    expect(converted.sort()).toEqual([
+      'lib/services/diskusage.ts: Report (diskusage).downloads',
+      'lib/services/diskusage.ts: Report (diskusage).games',
+      'lib/services/diskusage.ts: Report (diskusage).leftovers',
+      'lib/services/diskusage.ts: Report (diskusage).screenshots',
+      'lib/services/diskusage.ts: Report (diskusage).snapshots',
+      'lib/services/diskusage.ts: Report (diskusage).warnings',
+      'lib/services/selfupdate.ts: ReleaseNote (selfupdate).changes',
+      'lib/services/selfupdate.ts: ReleaseNotes (selfupdate).history',
+      'lib/services/selfupdate.ts: ReleaseNotes (selfupdate).unseen',
+    ]);
   });
 
   it('mark optional every field Go may leave out', () => {
