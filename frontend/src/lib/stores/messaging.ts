@@ -490,6 +490,10 @@ export function openChatById(peerId: string): void {
 export function closeChat(): void {
   const peer = get(activePeer);
   if (peer) stopTyping(peer.id);
+  resetPanel();
+}
+
+function resetPanel() {
   activePeer.set(null);
   chatOpen.set(false);
   chatHistoryError.set('');
@@ -734,9 +738,7 @@ function setSession(nextKey: string): Promise<void> {
   return sessionQueue;
 }
 
-async function runSession(nextKey: string, serial: number): Promise<void> {
-  if (serial !== sessionSerial) return;
-  if (nextKey === authKey) return;
+function resetSession(nextKey: string) {
   authKey = nextKey;
   generation += 1;
   if (startRetryTimer) {
@@ -769,6 +771,12 @@ async function runSession(nextKey: string, serial: number): Promise<void> {
   chatSends.set({});
   chatSent.set(null);
   chatErrors.set({});
+}
+
+async function runSession(nextKey: string, serial: number): Promise<void> {
+  if (serial !== sessionSerial) return;
+  if (nextKey === authKey) return;
+  resetSession(nextKey);
   closeChat();
   if (!nextKey) {
     chatConnected.set(false);
