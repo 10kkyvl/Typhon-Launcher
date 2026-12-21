@@ -3,7 +3,7 @@ import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
-import { AccountError } from '../../lib/services/account';
+import { AccountError, type CurrentUser } from '../../lib/services/account';
 import { accountMessage } from '../../lib/services/accountMessages';
 import {
   block,
@@ -16,7 +16,9 @@ import {
 } from '../../lib/services/social';
 import { navigate, resetHistory, route } from '../../lib/stores/router';
 import { toasts } from '../../lib/stores/toasts';
-import { authState } from '../../lib/stores/user';
+import type { Settings } from '../../lib/services/settings';
+import { settings } from '../../lib/stores/settings';
+import { authState, currentUser } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
 import UserRouteHarness from '../../lib/testing/UserRouteHarness.svelte';
@@ -71,6 +73,7 @@ async function leaveForLibrary() {
 }
 
 beforeEach(() => {
+  settings.set({ accountSync: true } as Settings);
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   authState.set('authenticated');
   resetBindings();
@@ -79,9 +82,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  settings.set(null);
   expect(calls).toEqual([]);
   for (const mock of [fetchProfile, refresh, sendRequest, unfriend, block]) vi.mocked(mock).mockReset();
   document.body.replaceChildren();
+  currentUser.set(null);
   authState.set('bootstrapping');
   resetHistory();
   vi.unstubAllGlobals();
@@ -246,3 +251,19 @@ describe("a user's page in the shell: an answer that arrives after the player le
   });
 });
 
+
+it.each(['accepted', 'failed'])('discards an Add answered as %s after the account changed', async (outcome) => {
+  currentUser.set({ id: 'sender', username: 'sender', displayName: '', avatarUrl: '', email: 'sender@example.test' } as CurrentUser);
+  const answer = deferred<SendResult>();
+  vi.mocked(sendRequest).mockReturnValue(answer.promise);
+  const { user } = await openAnn(player());
+  await pressAdd(user);
+  await leaveForLibrary();
+  currentUser.set({ id: 'next', username: 'next', displayName: '', avatarUrl: '', email: 'next@example.test' } as CurrentUser);
+  if (outcome === 'accepted') answer.resolve({ accepted: true } as SendResult);
+  else answer.reject(new AccountError('server_error'));
+  await settle();
+  expect(sendRequest).toHaveBeenCalledTimes(1);
+  expect(said()).toEqual([]);
+  expect(refresh).not.toHaveBeenCalled();
+});

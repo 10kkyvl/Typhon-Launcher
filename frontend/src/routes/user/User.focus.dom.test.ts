@@ -16,6 +16,8 @@ import {
 } from '../../lib/services/social';
 import { resetHistory } from '../../lib/stores/router';
 import { toasts } from '../../lib/stores/toasts';
+import type { Settings } from '../../lib/services/settings';
+import { settings } from '../../lib/stores/settings';
 import { authState } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
@@ -54,6 +56,7 @@ async function press(user: ReturnType<typeof renderDom>['user'], name: string) {
 }
 
 beforeEach(() => {
+  settings.set({ accountSync: true } as Settings);
   authState.set('authenticated');
   resetBindings();
   toasts.set([]);
@@ -61,6 +64,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  settings.set(null);
   expect(calls).toEqual([]);
   for (const mock of [fetchProfile, refresh, sendRequest, accept, decline, unfriend]) vi.mocked(mock).mockReset();
   document.body.replaceChildren();

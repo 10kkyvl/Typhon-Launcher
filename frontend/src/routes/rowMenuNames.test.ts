@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@wailsio/runtime', async () => (await import('../lib/testing/dom')).wailsRuntime());
 vi.mock('../lib/services/backend', () => ({ inWails: false }));
+vi.mock('../lib/stores/settings', async () => {
+  const { writable } = await import('svelte/store');
+  return { settings: writable({ accountSync: true }) };
+});
 
 import Downloads from './downloads/Downloads.svelte';
 import Friends from './friends/Friends.svelte';

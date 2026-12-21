@@ -13,6 +13,8 @@ import {
 } from '../../lib/services/social';
 import { AccountError } from '../../lib/services/account';
 import { resetHistory, route } from '../../lib/stores/router';
+import type { Settings } from '../../lib/services/settings';
+import { settings } from '../../lib/stores/settings';
 import { authState } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
@@ -65,10 +67,12 @@ function nameOf(title: string): string {
 const times = (text: string, word: string) => text.split(word).length - 1;
 
 beforeEach(() => {
+  settings.set({ accountSync: true } as Settings);
   resetBindings();
 });
 
 afterEach(() => {
+  settings.set(null);
   expect(calls).toEqual([]);
   document.body.replaceChildren();
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { get } from 'svelte/store';
   import Page from '../../lib/components/Page.svelte';
   import { Ban, Lock, LogIn, UserRound, Users } from '@lucide/svelte';
   import ProfileCanvas from '../../lib/components/ProfileCanvas.svelte';
@@ -38,7 +39,7 @@
   import { toast } from '../../lib/stores/toasts';
   import { focusHandOff } from '../../lib/utils/focusHandOff';
   import { focusableIn } from '../../lib/layers/focus';
-  import { authState, isOffline, leaveGuest } from '../../lib/stores/user';
+  import { authState, isOffline, leaveGuest, userSession } from '../../lib/stores/user';
   import { msg } from '../../lib/i18n';
   import type { SocialKey } from '../../lib/i18n/catalog/ru/social';
   import HiddenBadge from '../profile/HiddenBadge.svelte';
@@ -116,6 +117,8 @@
   const left = (about: PublicProfile) => destroyed || about.username !== username;
 
   const isGuest = $derived($authState === 'guest');
+  const mayRead = $derived(($authState === 'authenticated' || $authState === 'offline') && !$needsSocialConsent);
+  let lastRead = 0;
   let consentOpen = $state(false);
   const name = $derived(data ? nameOf(data) : '');
   const stranger = $derived(!!data && data.relation !== 'friend' && data.relation !== 'self');
@@ -160,6 +163,9 @@
   // A retry keeps the failure on screen, its Retry busy, until the answer replaces it. A quiet read
   // keeps the page as it is and answers its failure, for the caller to say.
   async function load(target: string, quiet = false, retry = false): Promise<unknown> {
+    const started = get(userSession);
+    const read = ++lastRead;
+    const current = () => !destroyed && read === lastRead && started === get(userSession) && target === username;
     if (quiet) {
       refreshing = true;
     } else {
@@ -171,7 +177,7 @@
     }
     try {
       const loaded = await fetchProfile(target);
-      if (target !== username) return;
+      if (!current()) return;
       if (loaded.relation === 'self') {
         navigate('profile');
         return;
@@ -180,17 +186,17 @@
       failure = '';
       missing = false;
     } catch (err) {
-      if (target !== username) return;
+      if (!current()) return;
       if (quiet) return err;
       const notFound = err instanceof AccountError && err.code === 'user_not_found';
       const blocked = notFound ? await findInBlocks(target) : null;
-      if (target !== username) return;
+      if (!current()) return;
       data = null;
       missing = notFound;
       blockedByViewer = blocked;
       failure = accountErrorText(err, msg('social.userLoadFailed'));
     } finally {
-      if (target === username) {
+      if (current()) {
         loading = false;
         refreshing = false;
       }
@@ -213,6 +219,7 @@
     const about = blockedByViewer;
     const target = username ?? '';
     if (!about || unblocking === about.id || $isOffline) return;
+    const started = get(userSession);
     const gone = () => destroyed || target !== username;
     const label = about.displayName || about.username;
     const handOff = focusHandOff();
@@ -221,12 +228,14 @@
     try {
       await unblock(about.id);
     } catch (err) {
+      if (started !== get(userSession)) return;
       if (gone()) toast(withReason(msg('social.userUnblockFailedNamed', { name: label }), err), 'danger');
       else unblockFailure = accountErrorText(err, msg('social.unblockFailed'));
       return;
     } finally {
       if (unblocking === about.id) unblocking = '';
     }
+    if (started !== get(userSession)) return;
     if (gone()) {
       toast(msg('social.userUnblockedNamed', { name: label }), 'success');
       return;
@@ -301,32 +310,36 @@
   async function perform(action: Action): Promise<void> {
     const current = data;
     if (!current || busy) return;
+    const started = get(userSession);
     busy = action;
     try {
       let outcome: Outcome;
       try {
         outcome = await change(action, current);
       } catch (err) {
+        if (started !== get(userSession)) return;
         if (!left(current)) throw err;
         toast(lateFailure(action, current, err), 'danger');
         return;
       }
+      if (started !== get(userSession)) return;
       if (left(current)) {
         toast(msg(DONE[outcome][1], { name: nameOf(current) }), 'success');
         return;
       }
       toast(msg(DONE[outcome][0]), 'success');
-      if (action === 'block') {
-        // The blocked players are on the friends screen, and the friends list is what refresh reads.
-        await refresh().catch((err) => toast(accountErrorText(err, msg('social.friendsRefreshFailed')), 'danger'));
-        if (!left(current)) navigate('friends', { tab: 'blocked' });
-        return;
-      }
       const listFailed = await refresh().then(
         () => null,
         (err: unknown) => err ?? new Error('refresh'),
       );
+      if (started !== get(userSession)) return;
+      if (action === 'block') {
+        if (listFailed) toast(accountErrorText(listFailed, msg('social.friendsRefreshFailed')), 'danger');
+        if (!left(current)) navigate('friends', { tab: 'blocked' });
+        return;
+      }
       const profileFailed = left(current) ? undefined : await load(current.username, true);
+      if (started !== get(userSession)) return;
       // Both failing is said once, as the profile's: the page then shows the relation from before.
       if (profileFailed) toast(accountErrorText(profileFailed, msg('social.userRefreshFailed')), 'danger');
       else if (listFailed) toast(accountErrorText(listFailed, msg('social.friendsRefreshFailed')), 'danger');
@@ -350,8 +363,11 @@
 
   $effect(() => {
     const target = username ?? '';
-    // A guest has no account to ask with, and without consent to sync Go refuses every social call.
-    if (isGuest || $needsSocialConsent) {
+    // Losing the session also clears the consent prompt. It must not start another read.
+    if (!mayRead) {
+      lastRead += 1;
+      refreshing = false;
+      blockedByViewer = null;
       data = null;
       loading = false;
       missing = false;

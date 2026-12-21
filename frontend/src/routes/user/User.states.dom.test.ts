@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
-import { AccountError } from '../../lib/services/account';
+import { AccountError, type CurrentUser } from '../../lib/services/account';
 import type { Settings } from '../../lib/services/settings';
 import { accountErrorText, accountMessage } from '../../lib/services/accountMessages';
 import {
@@ -18,7 +18,7 @@ import { resetHistory } from '../../lib/stores/router';
 import { settings } from '../../lib/stores/settings';
 import { toasts } from '../../lib/stores/toasts';
 import { get } from 'svelte/store';
-import { authState } from '../../lib/stores/user';
+import { authState, currentUser } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
 import { description } from '../../lib/testing/hints';
@@ -32,6 +32,7 @@ vi.mock('../../lib/services/social', async (original) => (await import('./userTe
 vi.mock('../../lib/stores/messaging', async (original) => (await import('./userTesting')).messagingStore(await original()));
 
 beforeEach(() => {
+  settings.set({ accountSync: true } as Settings);
   authState.set('authenticated');
   resetBindings();
   toasts.set([]);
@@ -46,6 +47,7 @@ afterEach(() => {
   vi.mocked(openChat).mockReset();
   settings.set(null);
   document.body.replaceChildren();
+  currentUser.set(null);
   authState.set('bootstrapping');
   resetHistory();
 });
@@ -131,6 +133,24 @@ describe("a user's page: a player the viewer blocked", () => {
     await screen.findByText('@ann', { selector: '.username' });
 
     expect(vi.mocked(blocks)).not.toHaveBeenCalled();
+  });
+
+  it('does not name a blocked player in another session', async () => {
+    currentUser.set({ id: 'first' } as CurrentUser);
+    vi.mocked(fetchProfile).mockRejectedValueOnce(new AccountError('user_not_found'));
+    vi.mocked(blocks).mockResolvedValue([card()]);
+    const call = deferred<void>();
+    vi.mocked(unblock).mockReturnValueOnce(call.promise);
+    const view = renderDom(UserProfile, { username: 'ann' });
+    await screen.findByRole('heading', { level: 2, name: msg('social.userBlockedByYouTitle') });
+    await view.user.click(unblockButton());
+    expect(unblock).toHaveBeenCalledTimes(1);
+    view.unmount();
+    currentUser.set(null);
+    call.resolve();
+    await call.promise;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(toastLines()).toEqual([]);
   });
 
   it('Unblock is busy while it runs; then the profile loads, says so and takes the focus', async () => {
@@ -415,4 +435,34 @@ describe("a user's page: headings", () => {
     expect(headings.length).toBeGreaterThan(2);
     headings.forEach(([level], i) => expect(level - (headings[i - 1]?.[0] ?? 0), `${i}`).toBeLessThanOrEqual(1));
   });
+});
+
+it.each(['bootstrapping', 'unauthenticated', 'unavailable'] as const)(
+  'does not ask for a player while the session is %s',
+  async (state) => {
+    authState.set(state);
+    vi.mocked(fetchProfile).mockResolvedValue(player());
+    const view = renderDom(UserProfile, { username: 'ann' });
+    await view.rerender({ username: 'bob' });
+    expect(fetchProfile).not.toHaveBeenCalled();
+    expect(blocks).not.toHaveBeenCalled();
+  },
+);
+
+it('discards a lookup from before the viewer left and reopened the same profile', async () => {
+  const first = Promise.withResolvers<ReturnType<typeof player>>();
+  vi.mocked(fetchProfile)
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(player({ username: 'bob', id: 'u2' }))
+    .mockResolvedValueOnce(player({ relation: 'friend' }));
+  const view = renderDom(UserProfile, { username: 'ann' });
+  await view.rerender({ username: 'bob' });
+  await screen.findByText('@bob', { selector: '.username' });
+  await view.rerender({ username: 'ann' });
+  await screen.findByText('@ann', { selector: '.username' });
+  expect(vi.mocked(fetchProfile).mock.calls.map(([name]) => name)).toEqual(['ann', 'bob', 'ann']);
+  first.reject(new AccountError('user_not_found'));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(blocks).not.toHaveBeenCalled();
+  expect(screen.getByText('@ann', { selector: '.username' })).toBeTruthy();
 });
