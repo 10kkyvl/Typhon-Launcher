@@ -108,20 +108,15 @@ func (s *Service) serveVariant(w http.ResponseWriter, r *http.Request, full stri
 		if s.variants.cannotScale(full, stamp) {
 			return variantFallback
 		}
-		larger, err := wider(f, width)
-		if err != nil {
-			s.variants.warnOnce(full, stamp, err)
-			return variantFallback
-		}
-		if !larger {
-			return variantNotNeeded
-		}
 		variant, err = s.variants.variant(r.Context(), f, base, width)
 		if err != nil {
 			if !isCancel(err) {
 				s.variants.warnOnce(full, stamp, err)
 			}
 			return variantFallback
+		}
+		if variant == "" {
+			return variantNotNeeded
 		}
 	}
 	vf, err := os.Open(variant) //nolint:gosec // G703: variant is a file assetPath resolved under the media root

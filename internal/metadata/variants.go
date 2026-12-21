@@ -76,7 +76,8 @@ func listedWidth(raw string) (int, bool) {
 // variantStamp names the original's content: a replaced file (same path, new
 // bytes through WriteAtomic) has a new modification time.
 func variantStamp(info fs.FileInfo) string {
-	return strconv.FormatInt(info.Size(), 36) + "-" + strconv.FormatInt(info.ModTime().UnixNano(), 36)
+	// Invalidate copies made before orientation and color were preserved.
+	return "v2-" + strconv.FormatInt(info.Size(), 36) + "-" + strconv.FormatInt(info.ModTime().UnixNano(), 36)
 }
 
 // variantBase is the variant's path under the media root without its
@@ -250,6 +251,10 @@ func (c *variantCache) make(ctx context.Context, src io.ReadSeeker, base string,
 	}
 
 	started := time.Now()
+	display, larger, err := variantSize(src, width)
+	if err != nil || !larger {
+		return "", err
+	}
 	if _, err := src.Seek(0, io.SeekStart); err != nil {
 		return "", fmt.Errorf("rewind media original: %w", err)
 	}
@@ -257,11 +262,11 @@ func (c *variantCache) make(ctx context.Context, src io.ReadSeeker, base string,
 	if err != nil {
 		return "", fmt.Errorf("%w: decode: %w", errVariantSource, err)
 	}
-	scaled := scaleBox(decoded, width)
+	scaled := scaleBox(decoded, width, display.orientation)
 
 	var buf bytes.Buffer
 	ext := ".jpg"
-	if opaque, ok := decoded.(interface{ Opaque() bool }); ok && !opaque.Opaque() {
+	if opaque, ok := decoded.(interface{ Opaque() bool }); display.png || (ok && !opaque.Opaque()) {
 		ext = ".png"
 		err = png.Encode(&buf, scaled)
 	} else {
@@ -278,11 +283,12 @@ func (c *variantCache) make(ctx context.Context, src io.ReadSeeker, base string,
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil { //nolint:gosec // G703: full is a path assetPath resolved under the media root
 		return "", fmt.Errorf("create media variant folder: %w", err)
 	}
-	if err := storage.WriteAtomic(full, buf.Bytes()); err != nil {
+	data := display.withColor(buf.Bytes())
+	if err := storage.WriteAtomic(full, data); err != nil {
 		return "", fmt.Errorf("write media variant: %w", err)
 	}
 	c.dropStale(full, base+ext)
-	slog.Debug("media variant made", "path", full, "width", width, "bytes", buf.Len(), "took", time.Since(started))
+	slog.Debug("media variant made", "path", full, "width", width, "bytes", len(data), "took", time.Since(started))
 	return full, nil
 }
 

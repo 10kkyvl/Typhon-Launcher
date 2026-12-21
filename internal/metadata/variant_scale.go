@@ -9,17 +9,17 @@ import (
 	"math"
 )
 
-// wider reports whether the original is wider than width, from its header.
-func wider(src io.ReadSeeker, width int) (bool, error) {
+// Measure display width, which for a quarter turn is the original height.
+func variantSize(src io.ReadSeeker, width int) (variantDisplay, bool, error) {
 	if _, err := src.Seek(0, io.SeekStart); err != nil {
-		return false, fmt.Errorf("rewind media original: %w", err)
+		return variantDisplay{}, false, fmt.Errorf("rewind media original: %w", err)
 	}
 	cfg, format, err := image.DecodeConfig(src)
 	if err != nil {
-		return false, fmt.Errorf("%w: %w", errVariantSource, err)
+		return variantDisplay{}, false, fmt.Errorf("%w: %w", errVariantSource, err)
 	}
 	if format != "jpeg" && format != "png" {
-		return false, fmt.Errorf("%w: format %q", errVariantSource, format)
+		return variantDisplay{}, false, fmt.Errorf("%w: format %q", errVariantSource, format)
 	}
 	limit := maxVariantPixels
 	switch cfg.ColorModel {
@@ -28,15 +28,31 @@ func wider(src io.ReadSeeker, width int) (bool, error) {
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxVariantEdge || cfg.Height > maxVariantEdge ||
 		cfg.Width*cfg.Height > limit {
-		return false, fmt.Errorf("%w: %dx%d", errVariantSource, cfg.Width, cfg.Height)
+		return variantDisplay{}, false, fmt.Errorf("%w: %dx%d", errVariantSource, cfg.Width, cfg.Height)
+	}
+	// If neither axis needs shrinking, metadata cannot change the answer.
+	if cfg.Width <= width && cfg.Height <= width {
+		return variantDisplay{}, false, nil
+	}
+	display, err := readDisplay(src, format)
+	if err != nil {
+		return variantDisplay{}, false, err
+	}
+	// The encoder writes RGB. A CMYK or grayscale JPEG profile would
+	// describe the wrong channels on a new copy.
+	if format == "jpeg" && len(display.color) != 0 && (cfg.ColorModel == color.GrayModel || cfg.ColorModel == color.CMYKModel) {
+		return variantDisplay{}, false, nil
+	}
+	if display.orientation >= 5 {
+		cfg.Width, cfg.Height = cfg.Height, cfg.Width
 	}
 	if cfg.Width <= width {
-		return false, nil
+		return variantDisplay{}, false, nil
 	}
 	if width*variantHeight(cfg.Width, cfg.Height, width) > maxVariantOutput {
-		return false, fmt.Errorf("%w: %w (%d)", errVariantSource, errVariantTooTall, width)
+		return variantDisplay{}, false, fmt.Errorf("%w: %w (%d)", errVariantSource, errVariantTooTall, width)
 	}
-	return true, nil
+	return display, true, nil
 }
 
 func variantHeight(sw, sh, width int) int {
@@ -46,11 +62,16 @@ func variantHeight(sw, sh, width int) int {
 // scaleBox shrinks src to width, keeping its aspect ratio, by averaging the
 // source pixels each target pixel covers. The averages run on premultiplied
 // RGBA, so a transparent pixel brings no colour into its neighbours.
-func scaleBox(src image.Image, width int) *image.RGBA {
+func scaleBox(src image.Image, width, orientation int) *image.RGBA {
 	b := src.Bounds()
 	sw, sh := b.Dx(), b.Dy()
 	height := variantHeight(sw, sh, width)
-	out := image.NewRGBA(image.Rect(0, 0, width, height))
+	size := image.Pt(width, height)
+	if orientation >= 5 {
+		width, height = variantHeight(sh, sw, width), width
+		size = image.Pt(height, width)
+	}
+	out := image.NewRGBA(image.Rectangle{Max: size})
 
 	// Source rows belong to exactly one output row. Convert just one to
 	// premultiplied RGBA at a time, then add its horizontal means to this
@@ -76,13 +97,30 @@ func scaleBox(src image.Image, width int) *image.RGBA {
 			}
 		}
 		for x, sum := range sums {
-			o := y*out.Stride + x*4
+			o := orientedOffset(out, x, y, orientation)
 			for c := range sum {
 				out.Pix[o+c] = average(sum[c], y1-y0)
 			}
 		}
 	}
 	return out
+}
+
+// Write each reduced pixel at its final position. This avoids rotating
+// either the original or a second copy of the output buffer.
+func orientedOffset(out *image.RGBA, x, y, orientation int) int {
+	if orientation >= 5 {
+		x, y = y, x
+	}
+	switch orientation {
+	case 2, 3, 6, 7:
+		x = out.Rect.Max.X - x - 1
+	}
+	switch orientation {
+	case 3, 4, 7, 8:
+		y = out.Rect.Max.Y - y - 1
+	}
+	return y*out.Stride + x*4
 }
 
 // average is the rounded mean of n channel values; the scale only shrinks, so

@@ -34,7 +34,7 @@ func TestVariantBudgetFromHeader(t *testing.T) {
 			binary.BigEndian.PutUint32(data[16:], uint32(tc.w))
 			binary.BigEndian.PutUint32(data[20:], uint32(tc.h))
 			binary.BigEndian.PutUint32(data[29:], crc32.ChecksumIEEE(data[12:29]))
-			got, err := wider(bytes.NewReader(data), 960)
+			_, got, err := variantSize(bytes.NewReader(data), 960)
 			if got != tc.want || (tc.want && err != nil) || (!tc.want && !errors.Is(err, errVariantSource)) {
 				t.Fatalf("wider = %v, %v", got, err)
 			}
@@ -56,7 +56,7 @@ func TestVariantScalesPremultipliedRowsFromAnOffset(t *testing.T) {
 			src.SetNRGBA64(x, y, c)
 		}
 	}
-	got := scaleBox(src, 2)
+	got := scaleBox(src, 2, 1)
 	want := []byte{128, 0, 0, 128, 255, 0, 0, 255, 0, 0, 128, 128, 0, 0, 255, 255}
 	if !bytes.Equal(got.Pix, want) {
 		t.Fatalf("pixels = %v", got.Pix)
@@ -67,6 +67,6 @@ func BenchmarkVariantScale16Bit(b *testing.B) {
 	src := image.NewNRGBA64(image.Rect(0, 0, 2048, 2048))
 	b.ReportAllocs()
 	for b.Loop() {
-		scaleBox(src, 384)
+		scaleBox(src, 384, 1)
 	}
 }
