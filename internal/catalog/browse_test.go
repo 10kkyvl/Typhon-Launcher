@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -279,6 +280,23 @@ func TestGenreFacetsEmptyCatalog(t *testing.T) {
 		if facet.Count != 0 {
 			t.Fatalf("facet %q count = %d, want 0 on empty catalog", facet.Label, facet.Count)
 		}
+	}
+}
+
+func TestGetGamesKeepsRequestedRedirects(t *testing.T) {
+	s := newTestService(t)
+	games := seed(t, s, Game{Title: "Alpha"}, Game{Title: "Beta"})
+	a, b := games[0].ID, games[1].ID
+	s.redirects = map[string]string{"old-a": a, "older-a": "old-a", "old-b": b}
+
+	got := s.GetGames([]string{"old-b", a, "missing", "old-a", "older-a", b, "old-a"})
+	if len(got) != 2 || got[0].ID != b || got[1].ID != a ||
+		!slices.Equal(got[0].AliasIDs, []string{"old-b"}) ||
+		!slices.Equal(got[1].AliasIDs, []string{"old-a", "older-a"}) {
+		t.Fatalf("cannot match answers to requested ids: %+v", got)
+	}
+	if again := s.GetGames([]string{a}); len(again) != 1 || len(again[0].AliasIDs) != 0 {
+		t.Fatalf("aliases leaked into a different request: %+v", again)
 	}
 }
 

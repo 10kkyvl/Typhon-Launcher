@@ -251,20 +251,32 @@ func (s *Service) GetGames(ids []string) []Game {
 	defer s.mu.Unlock()
 	out := make([]Game, 0, len(ids))
 	seen := make(map[string]bool, len(ids))
+	positions := make(map[string]int, len(ids))
 	for _, id := range ids {
-		if id == "" {
+		if id == "" || seen[id] {
 			continue
 		}
+		seen[id] = true
 		canonical := s.resolveIDLocked(id)
-		if canonical == "" || seen[canonical] {
+		if canonical == "" {
 			continue
 		}
-		seen[canonical] = true
-		game, ok := s.idx.game(canonical)
-		if !ok {
-			continue
+		pos, found := positions[canonical]
+		if !found {
+			game, ok := s.idx.game(canonical)
+			if !ok {
+				continue
+			}
+			game.AliasIDs = nil
+			pos = len(out)
+			positions[canonical] = pos
+			out = append(out, game)
 		}
-		out = append(out, game)
+		// This batch skips unknown ids and collapses redirects. Preserve
+		// the requested aliases so readers can tell the two cases apart.
+		if id != canonical {
+			out[pos].AliasIDs = append(out[pos].AliasIDs, id)
+		}
 	}
 	return out
 }
