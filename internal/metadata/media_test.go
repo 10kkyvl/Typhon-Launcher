@@ -63,7 +63,7 @@ func TestFetchImageSuccess(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			img, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
+			img, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 			if err != nil {
 				t.Fatalf("fetchImage: %v", err)
 			}
@@ -98,7 +98,7 @@ func TestFetchImageNotImage(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
+			_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 			if !errors.Is(err, errImageFormat) {
 				t.Fatalf("err = %v, want errImageFormat", err)
 			}
@@ -112,7 +112,7 @@ func TestFetchImageEmptyBody(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
+	_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 	if !errors.Is(err, errImageFormat) {
 		t.Fatalf("err = %v, want errImageFormat", err)
 	}
@@ -127,7 +127,7 @@ func TestFetchImageStatus(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
+			_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 			if !errors.Is(err, errImageStatus) {
 				t.Fatalf("err = %v, want errImageStatus", err)
 			}
@@ -146,7 +146,7 @@ func TestFetchImageTooLarge(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
+		_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 		if !errors.Is(err, errImageTooLarge) {
 			t.Fatalf("err = %v, want errImageTooLarge", err)
 		}
@@ -161,7 +161,7 @@ func TestFetchImageTooLarge(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
+		_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 		if !errors.Is(err, errImageTooLarge) {
 			t.Fatalf("err = %v, want errImageTooLarge", err)
 		}
@@ -192,22 +192,27 @@ func TestFetchImageContextCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := fetchImage(ctx, fixtureImageClient(), srv.URL+"/img")
+	_, err := fetchImage(ctx, fixtureImageClient(t), srv.URL+"/img")
 	if err == nil {
 		t.Fatal("expected error for cancelled context")
 	}
 }
 
-func fixtureImageClient() *http.Client {
-	return imageClientAllowing(func(addr string) bool {
+func fixtureImageClient(t testing.TB) *http.Client {
+	t.Helper()
+	return imageClientAllowing(t, func(addr string) bool {
 		host, _, err := net.SplitHostPort(addr)
 		return err == nil && net.ParseIP(host).IsLoopback()
 	})
 }
 
-func imageClientAllowing(allowed func(string) bool) *http.Client {
+func imageClientAllowing(t testing.TB, allowed func(string) bool) *http.Client {
+	t.Helper()
 	client := newImageClient()
-	transport := client.Transport.(*http.Transport)
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("unexpected image transport %T", client.Transport)
+	}
 	dial := transport.DialContext
 	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if allowed(addr) {
@@ -229,7 +234,7 @@ func TestImageClientBlocksLocalTargetsAtEveryHop(t *testing.T) {
 	}))
 	defer origin.Close()
 
-	client := imageClientAllowing(func(addr string) bool { return addr == origin.Listener.Addr().String() })
+	client := imageClientAllowing(t, func(addr string) bool { return addr == origin.Listener.Addr().String() })
 	defer client.CloseIdleConnections()
 	for _, url := range []string{target.URL + "/direct", origin.URL} {
 		if _, err := fetchImage(t.Context(), client, url); !errors.Is(err, netguard.ErrBlocked) {
@@ -254,7 +259,7 @@ func TestFetchImageRedirectRejectsUnsafeScheme(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			_, err := fetchImage(context.Background(), fixtureImageClient(), srv.URL+"/img")
+			_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 			if !errors.Is(err, errImageURL) {
 				t.Fatalf("err = %v, want errImageURL", err)
 			}
@@ -276,7 +281,7 @@ func TestFetchImageRedirectFollowsLoopback(t *testing.T) {
 	}))
 	defer origin.Close()
 
-	img, err := fetchImage(context.Background(), fixtureImageClient(), origin.URL+"/img")
+	img, err := fetchImage(context.Background(), fixtureImageClient(t), origin.URL+"/img")
 	if err != nil {
 		t.Fatalf("fetchImage: %v", err)
 	}
