@@ -5,18 +5,19 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import { installErrorText } from '../install/installErrors';
-import { fetchMetadata, type Download, type TorrentInfo } from '../services/downloads';
+import { pauseDownload, resumeDownload, cancelDownload, forceStartDownload, removeDownload, fetchMetadata, type Download, type TorrentInfo } from '../services/downloads';
 import type { Installation, InstallStatus } from '../services/install';
 import type { LibraryGame } from '../services/library';
 import { getMetadataView, type MetadataView } from '../services/metadata';
 import { getSettings, proposeLibraryPath, setupLibrary, type Settings } from '../services/settings';
 import { getCatalogGame, getReleasesForGame, prepareReleaseDownload, type CatalogGame, type ReleaseGroup } from '../services/sources';
 import { appInfo, type AppInfo } from '../services/system';
-import { downloads } from '../stores/downloads';
+import { downloads, requestDownloadAction } from '../stores/downloads';
 import { installations } from '../stores/install';
 import { settings } from '../stores/settings';
 import { toasts } from '../stores/toasts';
 import { user } from '../testing/dom';
+import DownloadsPage from './components/DownloadsPage.svelte';
 import GamePage from './components/GamePage.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
@@ -35,6 +36,7 @@ vi.mock('../services/sources', async (importOriginal) => ({
 vi.mock('../services/downloads', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/downloads')>()),
   fetchMetadata: vi.fn(),
+  pauseDownload: vi.fn(), resumeDownload: vi.fn(), cancelDownload: vi.fn(), forceStartDownload: vi.fn(), removeDownload: vi.fn(),
   startDownloadFrom: vi.fn(),
   discardMetadata: vi.fn(async () => {}),
   cancelFetchMetadata: vi.fn(async () => {}),
@@ -324,5 +326,70 @@ describe('Big Picture game page: left while Play starts the game', () => {
     await Promise.resolve();
 
     expect(get(toasts)).toEqual([]);
+  });
+});
+
+describe('Big Picture and desktop share each pending download command', () => {
+  const button = (key: string) => document.querySelector<HTMLButtonElement>('[data-bp-focus="' + key + '"]')!;
+
+  it.each([
+    ['downloading', 'pause', pauseDownload, 'download:d1:toggle'],
+    ['paused', 'resume', resumeDownload, 'download:d1:toggle'],
+    ['failed', 'resume', resumeDownload, 'failed:d1:retry'],
+    ['downloading', 'cancel', cancelDownload, 'download:d1:cancel'],
+    ['queued', 'forceStart', forceStartDownload, 'queue:d1:start'],
+    ['completed', 'remove', removeDownload, 'download:d1:remove'],
+  ] as const)('shares %s / %s across the queue and game card, including failure feedback', async (status, action, run, focus) => {
+    const pending = Promise.withResolvers<void>();
+    vi.mocked(run).mockClear().mockReturnValue(pending.promise);
+    downloads.set([download(status)]);
+    render(DownloadsPage, { props: { onback: vi.fn(), ongame: vi.fn(), requestText: vi.fn(async () => null) } });
+    renderPage();
+    const keys = user();
+    const desktop = requestDownloadAction('d1', action, { toast: false });
+    await keys.click(button(focus));
+    if (action === 'cancel' || action === 'remove') await keys.click(button('confirm:accept'));
+    if (action === 'pause' || action === 'resume') await keys.click(button('game:download-toggle'));
+    if (action === 'cancel') {
+      await keys.click(button('game:download-cancel'));
+      await keys.click(button('game:dialog:cancel-download-confirm'));
+    }
+
+    pending.reject(new Error('offline'));
+    expect((await desktop).ok).toBe(false);
+    await vi.waitFor(() => expect(screen.queryAllByRole('alert').length).toBeGreaterThan(0));
+    expect(run).toHaveBeenCalledExactlyOnceWith('d1');
+    expect(get(toasts)).toHaveLength(0);
+  });
+
+  it('does not close a second confirmation when the first cancellation finishes', async () => {
+    const pending = Promise.withResolvers<void>();
+    vi.mocked(cancelDownload).mockReturnValueOnce(pending.promise);
+    downloads.set([download('downloading')]);
+    renderPage();
+    const keys = user();
+    await screen.findByRole('heading', { name: 'Hades', level: 1 });
+    await keys.click(button('game:download-cancel'));
+    await keys.click(button('game:dialog:cancel-download-confirm'));
+    await keys.click(button('game:dialog:cancel-download-close'));
+    await keys.click(button('game:download-cancel'));
+    const next = button('game:dialog:cancel-download-close');
+    pending.resolve();
+    await vi.waitFor(() => expect(button('game:dialog:cancel-download-confirm').matches(':disabled, [aria-busy=true]')).toBe(false));
+    expect(document.activeElement).toBe(next);
+  });
+
+  it.each(['metadata', 'verifying', 'completed'] as const)('does not offer a pause or resume rejected during %s', async (status) => {
+    downloads.set([download(status)]);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Hades', level: 1 });
+    expect(button('game:download-toggle')).toBeNull();
+  });
+
+  it('offers Pause for a queued item', async () => {
+    downloads.set([download('queued')]);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Hades', level: 1 });
+    expect(button('game:download-toggle').textContent).toBe(msg('bp.game.downloadPause'));
   });
 });

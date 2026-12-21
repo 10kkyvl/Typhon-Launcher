@@ -3,7 +3,7 @@
   import ProgressBar from '../../components/ProgressBar.svelte';
   import type { BigPictureCommand } from '../input';
   import type { RequestText } from '../contracts';
-  import { forceStartDownload, pauseDownload, resumeDownload } from '../../services/downloads';
+  import { downloadCommand } from '../downloadCommand';
   import { canRetryInstall, installErrorText } from '../../install/installErrors';
   import { installIndeterminate, installTotalUnknown } from '../../install/progress';
   import { active, completed, queue, statusLabels } from '../../stores/downloads';
@@ -92,11 +92,11 @@
               {/if}
               <div class="bp-actions card-actions">
                 {#if item.status === 'paused'}
-                  <button class="bp-button" data-bp-focus={`download:${item.id}:toggle`} disabled={page.actionPending(resumeKey)} onclick={() => page.perform(resumeKey, () => resumeDownload(item.id))}>
+                  <button class="bp-button" data-bp-focus={`download:${item.id}:toggle`} disabled={page.actionPending(resumeKey)} onclick={() => page.perform(resumeKey, () => downloadCommand(item.id, 'resume'))}>
                     <Play size={20} />{$t('bp.transfers.resume')}
                   </button>
                 {:else if item.status === 'downloading'}
-                  <button class="bp-button" data-bp-focus={`download:${item.id}:toggle`} disabled={page.actionPending(pauseKey)} onclick={() => page.perform(pauseKey, () => pauseDownload(item.id))}>
+                  <button class="bp-button" data-bp-focus={`download:${item.id}:toggle`} disabled={page.actionPending(pauseKey)} onclick={() => page.perform(pauseKey, () => downloadCommand(item.id, 'pause'))}>
                     <Pause size={20} />{$t('bp.transfers.pause')}
                   </button>
                 {/if}
@@ -136,7 +136,7 @@
                 {#if index < $queue.length - 1}
                   <button class="bp-button icon-button" data-bp-focus={`queue:${item.id}:down`} aria-label={$t('bp.transfers.moveDown')} disabled={page.actionPending(moveDownKey)} onclick={() => page.queueAction(item, 'down')}><ArrowDown size={21} />{$t('bp.transfers.moveDown')}</button>
                 {/if}
-                <button class="bp-button bp-primary" data-bp-focus={`queue:${item.id}:start`} disabled={page.actionPending(startKey)} onclick={() => page.perform(startKey, () => forceStartDownload(item.id))}>
+                <button class="bp-button bp-primary" data-bp-focus={`queue:${item.id}:start`} disabled={page.actionPending(startKey)} onclick={() => page.perform(startKey, () => downloadCommand(item.id, 'forceStart'))}>
                   <Play size={20} />{$t('bp.transfers.startNow')}
                 </button>
                 <button class="bp-button bp-danger" data-bp-focus={`queue:${item.id}:cancel`} disabled={page.actionPending(cancelKey)} onclick={() => page.requestCancelDownload(item)}>
@@ -235,7 +235,7 @@
               {#if page.actionError(resumeKey)}<div class="bp-error" role="alert"><span>{page.actionError(resumeKey)}</span><button data-bp-focus={`retry:${resumeKey}`} onclick={() => page.retryAction(resumeKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
               {#if page.actionError(cancelKey)}<div class="bp-error" role="alert"><span>{page.actionError(cancelKey)}</span><button data-bp-focus={`retry:${cancelKey}`} onclick={() => page.retryAction(cancelKey)}>{$t('bp.transfers.retryAction')}</button></div>{/if}
               <div class="bp-actions card-actions">
-                <button class="bp-button bp-primary" data-bp-focus={`failed:${item.id}:retry`} disabled={page.actionPending(resumeKey)} onclick={() => page.perform(resumeKey, () => resumeDownload(item.id))}>
+                <button class="bp-button bp-primary" data-bp-focus={`failed:${item.id}:retry`} disabled={page.actionPending(resumeKey)} onclick={() => page.perform(resumeKey, () => downloadCommand(item.id, 'resume'))}>
                   <RefreshCw size={20} />{$t('bp.transfers.retryDownload')}
                 </button>
                 <button class="bp-button bp-danger" data-bp-focus={`failed:${item.id}:cancel`} disabled={page.actionPending(cancelKey)} onclick={() => page.requestCancelDownload(item)}>

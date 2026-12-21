@@ -11,7 +11,8 @@ import { installActive, installStatusLabels, installations } from '../../stores/
 import { downloads } from '../../stores/downloads';
 import { libraryGames, runningGames } from '../../stores/library';
 import { addCatalogGame, launchesInFlight, setFavorite, setStatus, stopGame } from '../../services/library';
-import { cancelDownload, pauseDownload, resumeDownload, type Download as DownloadItem } from '../../services/downloads';
+import { downloadCommand } from '../downloadCommand';
+import type { Download as DownloadItem } from '../../services/downloads';
 import { openStoreLink, type StoreId } from '../../services/metadata';
 import { canPlay } from '../../library/launch';
 import type { BigPictureCommand } from '../input';
@@ -315,14 +316,18 @@ export function createGameScreen(host: {
 
   async function confirmCancelDownload() {
     if (!cancelDownloadId || cancelingDownload) return;
+    const current = dialogLifetime.capture();
     cancelingDownload = true;
     dialogError = '';
     try {
-      await cancelDownload(cancelDownloadId);
+      await downloadCommand(cancelDownloadId, 'cancel');
+      if (!current()) return;
       cancelDownloadId = '';
       await closeDialog();
     } catch (error) {
-      dialogError = installErrorText(error, bp('bp.game.cancelDownloadFailed'));
+      const failure = installErrorText(error, bp('bp.game.cancelDownloadFailed'));
+      if (current()) dialogError = failure;
+      else toast(failure, 'danger');
     } finally {
       cancelingDownload = false;
     }
@@ -333,8 +338,7 @@ export function createGameScreen(host: {
     const downloadId = currentDownload.id;
     changingDownloadState = true;
     try {
-      if (paused) await resumeDownload(downloadId);
-      else await pauseDownload(downloadId);
+      await downloadCommand(downloadId, paused ? 'resume' : 'pause');
       pageError = '';
     } catch (error) {
       pageError = installErrorText(error, bp('bp.game.errorFallback'));

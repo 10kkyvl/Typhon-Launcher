@@ -8,6 +8,7 @@
   import { hasRequirements } from '../../game/extras';
   import { GAME_STATUSES, statusLabel } from '../../game/status';
   import { t, type MessageKey, type Params } from '../../i18n';
+  import { goAccepts } from '../../downloads/actions';
   import { installActive, installStatusLabels } from '../../stores/install';
   import { settings } from '../../stores/settings';
   import { platformBadge } from '../../library/emulation';
@@ -117,9 +118,9 @@
           <div class="progress-track" role="progressbar" aria-valuenow={progressPercent(page.currentDownload.progress)} aria-valuemin="0" aria-valuemax="100"><span style:width={`${progressPercent(page.currentDownload.progress)}%`}></span></div>
           <div class="progress-foot"><span>{page.formattedSize(page.currentDownload.downloaded)} / {page.formattedSize(page.currentDownload.total)}</span><span>{progressPercent(page.currentDownload.progress)}%</span></div>
           <div class="state-actions">
-            {#if ['downloading', 'metadata', 'verifying'].includes(page.currentDownload.status)}
+            {#if goAccepts(page.currentDownload.status, 'pause')}
               <button class="large-button secondary" data-bp-focus="game:download-toggle" disabled={page.changingDownloadState} onclick={() => void page.setDownloadPaused(false)}>{bp('bp.game.downloadPause')}</button>
-            {:else if ['queued', 'paused', 'failed'].includes(page.currentDownload.status)}
+            {:else if goAccepts(page.currentDownload.status, 'resume')}
               <button class="large-button secondary" data-bp-focus="game:download-toggle" disabled={page.changingDownloadState} onclick={() => void page.setDownloadPaused(true)}>{page.currentDownload.status === 'failed' ? bp('bp.game.downloadRetry') : bp('bp.game.downloadResume')}</button>
             {/if}
             {#if ['queued', 'metadata', 'downloading', 'paused', 'verifying'].includes(page.currentDownload.status)}

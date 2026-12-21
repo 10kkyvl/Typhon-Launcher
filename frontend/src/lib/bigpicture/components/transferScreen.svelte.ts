@@ -2,11 +2,12 @@ import { onDestroy, onMount, tick } from 'svelte';
 import type { BigPictureCommand } from '../input';
 import type { RequestText } from '../contracts';
 import { focusControl } from '../navigation';
-import { cancelDownload, removeDownload, type Download as DownloadRecord } from '../../services/downloads';
+import { downloadCommand } from '../downloadCommand';
+import type { Download as DownloadRecord } from '../../services/downloads';
 import { cancelInstall, deleteDownloadData, dismissInstall, type Installation } from '../../services/install';
 import { openFolder } from '../../services/settings';
 import { installErrorText } from '../../install/installErrors';
-import { downloads, downloadsById, requestDownloadAction } from '../../stores/downloads';
+import { downloads, downloadsById } from '../../stores/downloads';
 import { installations, installationsByDownload } from '../../stores/install';
 import { libraryGames } from '../../stores/library';
 import { t } from '../../i18n';
@@ -204,11 +205,11 @@ export function createTransferScreen(props: {
     switch (current.kind) {
       case 'cancel-download':
         key = actionKey('download', current.downloadId, 'cancel');
-        action = () => cancelDownload(current.downloadId);
+        action = () => downloadCommand(current.downloadId, 'cancel');
         break;
       case 'remove-download':
         key = actionKey('download', current.downloadId, 'remove');
-        action = () => removeDownload(current.downloadId);
+        action = () => downloadCommand(current.downloadId, 'remove');
         break;
       case 'cancel-install':
         key = actionKey('install', current.installId, 'cancel');
@@ -280,10 +281,7 @@ export function createTransferScreen(props: {
   function queueAction(item: DownloadRecord, direction: 'up' | 'down') {
     const key = actionKey('download', item.id, `move-${direction}`);
     const action = direction === 'up' ? 'moveUp' : 'moveDown';
-    void perform(key, async () => {
-      const outcome = await requestDownloadAction(item.id, action, { toast: false });
-      if (!outcome.ok) throw outcome.error;
-    });
+    void perform(key, () => downloadCommand(item.id, action));
   }
 
   // As the desktop rows say it: a failed install with its reason, a cancelled or interrupted one as
