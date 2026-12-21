@@ -94,6 +94,7 @@ type Service struct {
 	// reservedStaging holds the staging folders that are being deleted from
 	// outside; a move may not copy into one of them.
 	reservedStaging map[string]int
+	copyRemovals    int
 }
 
 const stagingSuffix = ".staging"
@@ -165,7 +166,7 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 func (s *Service) WorkRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.running) > 0 || s.recovering
+	return len(s.running) > 0 || s.recovering || s.copyRemovals > 0
 }
 
 func (s *Service) ServiceShutdown() error {

@@ -348,6 +348,14 @@ func (s *Service) BeginRecovery(id, source string, copies ...string) (func(), er
 	return s.reserveMove(id, false, []string{source}, copies)
 }
 
+// BeginCopyRemoval holds both the live game and its spare copy against
+// writes and against new cards inside or around either directory.
+//
+//wails:ignore
+func (s *Service) BeginCopyRemoval(id, live, spare string) (func(), error) {
+	return s.reserveMove(id, false, []string{live, spare}, nil)
+}
+
 // reserveMove reserves a game for a move that acts on the around and inside
 // folders (see blockersLocked), and on the card's own folder when own is set:
 // it fails while the game runs, starts, moves, is updated or is being removed, while

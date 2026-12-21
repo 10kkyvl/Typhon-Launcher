@@ -49,6 +49,8 @@ type relocatePort interface {
 	Stagings() ([]relocate.Staging, error)
 	ReserveStaging(path string) (func(), error)
 	OrphanedCopies() ([]relocate.OrphanedCopy, error)
+	CopyRemovalAvailable(relocate.OrphanedCopy) bool
+	RemoveOrphanedCopy(context.Context, relocate.OrphanedCopy) error
 	List() []relocate.Job
 }
 
@@ -87,7 +89,7 @@ type entry struct {
 	root    string
 	check   func() (bool, string, string)
 	reserve func() (func(), error)
-	remove  func() error
+	remove  func(context.Context) error
 	// gameID and title name the game a move's copy is of.
 	gameID, title string
 }

@@ -3,12 +3,15 @@ package diskusage
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"typhon/internal/diskreason"
+	"typhon/internal/install"
 	"typhon/internal/library"
 	"typhon/internal/relocate"
+	"typhon/internal/storage"
 	"typhon/internal/uierr"
 )
 
@@ -30,7 +33,7 @@ func requireKept(t *testing.T, r *rig, path string) {
 	}
 }
 
-func TestCopiesAMoveLeftAreListedByKindAndNeverDeletable(t *testing.T) {
+func TestCopiesWithoutRemovalApprovalAreListedByKindAndKept(t *testing.T) {
 	r := newRig(t)
 	at := func(name string) string {
 		p := filepath.Join(t.TempDir(), name)
@@ -207,5 +210,72 @@ func TestLeftoverIsNotDeletedWhileALibraryHoldOverlapsIt(t *testing.T) {
 	}
 	if err := r.svc.DeleteLeftover(context.Background(), path); err != nil {
 		t.Fatalf("DeleteLeftover once the hold is gone = %v", err)
+	}
+}
+
+func TestDeleteMoveCopyRechecksUnderTheRealGameAndInstallHolds(t *testing.T) {
+	r := newRig(t)
+	dir := t.TempDir()
+	lib, err := library.NewServiceAt(filepath.Join(dir, "library.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := lib.ServiceShutdown(); err != nil {
+			t.Error(err)
+		}
+	})
+	old, live := filepath.Join(t.TempDir(), "Game"), filepath.Join(r.games, "Game")
+	for _, path := range []string{old, live} {
+		writeBytes(t, filepath.Join(path, "game.exe"), 20)
+	}
+	card, err := lib.AddGame(t.Context(), filepath.Join(live, "game.exe"), "Game")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := relocate.Job{ID: "j", GameID: card.ID, Scope: relocate.ScopeGame, Stage: relocate.StageFailed,
+		Orphaned: true, OrphanedAt: relocate.StageCleanup, Source: old, Target: live}
+	if err := storage.Save(filepath.Join(dir, "moves.json"), 1, []relocate.Job{job}); err != nil {
+		t.Fatal(err)
+	}
+	inst := &install.Service{}
+	moves, err := relocate.NewServiceAt(dir, nil, lib, nil, inst, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.svc.deps.Library = lib
+	r.svc.deps.Relocations = moves
+	report, err := r.svc.Scan(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := byPath(report)[old]; !l.Deletable || l.Kind != KindRelocateCopySource || l.GameID != card.ID {
+		t.Fatalf("duplicate: %+v", l)
+	}
+	save := filepath.Join(old, "late.sav")
+	writeBytes(t, save, 10)
+	if err := r.svc.DeleteLeftover(t.Context(), old); uierr.Code(err) != "diskusage.copy_unverified" {
+		t.Fatalf("user save missed: %v", err)
+	}
+	if !exists(save) || !exists(filepath.Join(old, "game.exe")) {
+		t.Fatal("partly removed before comparison finished")
+	}
+	writeBytes(t, filepath.Join(live, "late.sav"), 10)
+	release, err := lib.BeginUpdate(card.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.DeleteLeftover(t.Context(), old); err == nil {
+		t.Fatal("deleted during update")
+	}
+	release()
+	if err := r.svc.DeleteLeftover(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) || !exists(filepath.Join(live, "game.exe")) || !exists(filepath.Join(live, "late.sav")) {
+		t.Fatalf("wrong tree removed: %v", err)
+	}
+	if _, _, ok := r.svc.leftoverOf(old); ok {
+		t.Fatal("stale scan entry")
 	}
 }

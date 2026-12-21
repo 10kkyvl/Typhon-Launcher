@@ -112,12 +112,12 @@ func (s *Service) DeleteLeftover(ctx context.Context, path string) error {
 	if s.deps.Library.FolderHeld(found.Path) {
 		return fmt.Errorf("%w: a removal, move, update or new card works at %s", errNotDeletable, found.Path)
 	}
-	remove := func() error { return removeAll(found.Path) }
+	remove := func(context.Context) error { return removeAll(found.Path) }
 	if owner.remove != nil {
 		remove = owner.remove
 	}
 	s.stopWalk(errWalkStale)
-	if err := remove(); err != nil {
+	if err := remove(ctx); err != nil {
 		return fmt.Errorf("delete %s: %w", found.Path, err)
 	}
 	s.dropLeftover(found.Path)

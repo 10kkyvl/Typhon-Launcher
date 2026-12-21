@@ -196,15 +196,15 @@ export function createDiskUsagePage() {
   }
 
   function askLeftover(leftover: Leftover) {
+    const moveCopy = leftover.kind.startsWith('relocate_copy_');
     ask(
       () => ({
         title: msg('diskusage.leftoverConfirmTitle'),
-        text: msg('diskusage.leftoverConfirmText', {
-          kind: msg(leftoverKindKey(leftover.kind)),
-          path: leftover.path,
-        }),
+        text: moveCopy
+          ? msg('diskusage.copyConfirmText', { path: leftover.path })
+          : msg('diskusage.leftoverConfirmText', { kind: msg(leftoverKindKey(leftover.kind)), path: leftover.path }),
         confirm: msg('diskusage.leftoverDelete'),
-        busy: msg('diskusage.deleting'),
+        busy: moveCopy ? msg('diskusage.copyComparing') : msg('diskusage.deleting'),
       }),
       () => deleteLeftover(leftover.path),
       msg('diskusage.leftoverDeleted'),

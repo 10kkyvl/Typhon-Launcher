@@ -163,7 +163,7 @@ export const errInstall = {
   'errInstall.installPartialReserved': 'временную папку этой установки сейчас удаляют',
   'errInstall.relocateStagingRefused': 'эту временную папку переноса удалять нельзя',
   'errInstall.relocateStagingReserved': 'временную папку переноса сейчас удаляют',
-  'errInstall.downloadCleanupClaimed': 'в эту папку сейчас удаляют оставшиеся файлы',
+  'errInstall.downloadCleanupClaimed': 'Папка занята очисткой файлов. Дождитесь окончания и повторите загрузку.',
   'errInstall.diskusageNotStarted': 'Служба учёта места не запущена',
   'errInstall.diskusageNotScanned': 'Этого объекта нет в последнем отчёте, обновите его',
   'errInstall.diskusageNotDeletable': 'Этот объект удалять нельзя',

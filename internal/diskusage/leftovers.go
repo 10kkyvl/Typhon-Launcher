@@ -1,6 +1,7 @@
 package diskusage
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -179,7 +180,7 @@ func (sc *scanner) scanOrphans() error {
 				}
 				return release, nil
 			},
-			remove: func() error { return sc.s.deps.Downloads.RemoveCleanup(path) },
+			remove: func(context.Context) error { return sc.s.deps.Downloads.RemoveCleanup(path) },
 		}
 		if err := sc.addLeftover(path, KindDownloadOrphan, o); err != nil {
 			return err

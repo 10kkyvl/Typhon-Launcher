@@ -79,6 +79,9 @@ export const diskusage: Record<DiskusageKey, Message> = {
   'diskusage.kindUnknown': 'Leftover',
   'diskusage.leftoverDelete': 'Delete',
   'diskusage.leftoverConfirmTitle': 'Delete leftover',
+  'diskusage.copyConfirmText': 'Typhon will check each file in “{path}”. The copy will be permanently deleted only if every file has identical contents in the installed game.',
+  'diskusage.copyComparing': 'Checking and deleting the copy…',
+  'diskusage.copyUnverified': 'Could not safely delete the copy. Check for unique files or a folder still in use, then try again.',
   'diskusage.leftoverConfirmText': '{kind}: "{path}" will be deleted from disk and cannot be restored.',
   'diskusage.leftoverDeleted': 'Leftover deleted',
 
@@ -108,7 +111,7 @@ export const diskusage: Record<DiskusageKey, Message> = {
   'diskusage.delete_partial':'{deleted} deleted, {failed} could not be deleted',
   'diskusage.cannotDelete': 'Cannot be deleted from here',
   'diskusage.reason.games_unchecked': 'The download could not be checked against the game list',
-  'diskusage.reason.relocate_copy': 'A copy left by a game move; it cannot be deleted from here yet',
+  'diskusage.reason.relocate_copy': 'This copy could not be confirmed safe to delete',
   'diskusage.reason.relocate_unjournaled': "A move's temporary folder with no record of the move",
   'diskusage.reason.removal_pending': "The game's removal finishes at the next launch",
   'diskusage.reason.removal_unjournaled': "An unfinished removal's folder with no journal record: the launcher will not delete it",

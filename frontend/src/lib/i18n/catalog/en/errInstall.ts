@@ -166,7 +166,7 @@ export const errInstall: Record<ErrInstallKey, Message> = {
   'errInstall.installPartialReserved': 'The temporary folder of this install is being deleted right now',
   'errInstall.relocateStagingRefused': 'This move staging folder cannot be deleted',
   'errInstall.relocateStagingReserved': 'The move staging folder is being deleted right now',
-  'errInstall.downloadCleanupClaimed': 'Leftover files are being deleted from this folder right now',
+  'errInstall.downloadCleanupClaimed': 'Files in this folder are being cleaned up. Wait for cleanup to finish, then retry the download.',
   'errInstall.diskusageNotStarted': 'The disk usage service is not running',
   'errInstall.diskusageNotScanned': 'This item is not in the latest report, refresh it',
   'errInstall.diskusageNotDeletable': 'This item cannot be deleted',

@@ -262,6 +262,11 @@ func (f *fakeRelocations) OrphanedCopies() ([]relocate.OrphanedCopy, error) {
 	return append([]relocate.OrphanedCopy(nil), f.copies...), f.copiesErr
 }
 
+func (*fakeRelocations) CopyRemovalAvailable(relocate.OrphanedCopy) bool { return false }
+func (*fakeRelocations) RemoveOrphanedCopy(context.Context, relocate.OrphanedCopy) error {
+	return errNotDeletable
+}
+
 func (f *fakeRelocations) List() []relocate.Job {
 	f.mu.Lock()
 	defer f.mu.Unlock()

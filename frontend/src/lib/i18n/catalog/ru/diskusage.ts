@@ -85,6 +85,9 @@ export const diskusage = {
   'diskusage.kindUnknown': 'Остаток',
   'diskusage.leftoverDelete': 'Удалить',
   'diskusage.leftoverConfirmTitle': 'Удалить остаток',
+  'diskusage.copyConfirmText': 'Typhon проверит каждый файл в «{path}». Копия будет удалена без возможности восстановления, только если все её файлы есть в установленной игре и совпадают по содержимому.',
+  'diskusage.copyComparing': 'Проверяем и удаляем копию…',
+  'diskusage.copyUnverified': 'Не удалось безопасно удалить копию. Проверьте, нет ли в ней уникальных файлов и не занята ли папка, затем повторите попытку.',
   'diskusage.leftoverConfirmText': '{kind}: «{path}» будет удалено с диска без возможности восстановления.',
   'diskusage.leftoverDeleted': 'Остаток удалён',
 
@@ -122,7 +125,7 @@ export const diskusage = {
   'diskusage.delete_partial':'Удалено: {deleted}, не удалось удалить: {failed}',
   'diskusage.cannotDelete': 'Удалить отсюда нельзя',
   'diskusage.reason.games_unchecked': 'Не удалось сверить загрузку со списком игр',
-  'diskusage.reason.relocate_copy': 'Копия, оставленная переносом игры; удалить её отсюда пока нельзя',
+  'diskusage.reason.relocate_copy': 'Безопасность удаления этой копии подтвердить не удалось',
   'diskusage.reason.relocate_unjournaled': 'Временная папка переноса, о котором нет записи',
   'diskusage.reason.removal_pending': 'Удаление игры завершится при следующем запуске',
   'diskusage.reason.removal_unjournaled': 'Папка незавершённого удаления без записи в журнале: лаунчер её не удалит',

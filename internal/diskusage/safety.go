@@ -1,6 +1,7 @@
 package diskusage
 
 import (
+	"context"
 	"io/fs"
 	"path/filepath"
 	"regexp"
@@ -8,6 +9,7 @@ import (
 
 	"typhon/internal/diskreason"
 	"typhon/internal/relocate"
+	"typhon/internal/uierr"
 )
 
 // removalName is the name a removal gives a game folder before it deletes it:
@@ -25,12 +27,8 @@ var copyKinds = map[string]string{
 	relocate.CopySource:  KindRelocateCopySource,
 }
 
-// scanOrphanedCopies lists the copies of moves that are over. Only the move
-// service may delete one, and it offers no reservation for that, so none is
-// deletable here; the reason says what the copy may be. onlyCopy false means
-// the move service cannot tell, never that another copy exists, so a copy
-// whose game's card names no folder on disk (movedOn false) is treated as
-// possibly the only one.
+// Only a copy with a live installation may be offered. The move service
+// takes the reservations and compares the files again at deletion.
 func (sc *scanner) scanOrphanedCopies() error {
 	copies, err := sc.s.deps.Relocations.OrphanedCopies()
 	if err != nil {
@@ -50,7 +48,21 @@ func (sc *scanner) scanOrphanedCopies() error {
 			root:   filepath.Dir(c.Path),
 			gameID: c.GameID,
 			title:  c.Title,
-			check:  func() (bool, string, string) { return false, code, reason },
+			check: func() (bool, string, string) {
+				if !ok || code != reasonRelocateCopy || !sc.s.deps.Relocations.CopyRemovalAvailable(c) {
+					return false, code, reason
+				}
+				if sc.s.deps.Installs.PathInUse(c.Path) || sc.s.deps.Updates.PathInUse(c.Path) || sc.coveredByDownload(c.Path) {
+					return false, reasonFolderHeld, "папка занята"
+				}
+				return true, "", ""
+			},
+			remove: func(ctx context.Context) error {
+				if err := sc.s.deps.Relocations.RemoveOrphanedCopy(ctx, c); err != nil {
+					return uierr.Wrap("diskusage.copy_unverified", err)
+				}
+				return nil
+			},
 		}
 		if err := sc.addLeftover(c.Path, kind, o); err != nil {
 			return err
@@ -66,7 +78,7 @@ func copyVerdict(c relocate.OrphanedCopy) (code, reason string) {
 	case c.OnlyCopy || !c.MovedOn:
 		return diskreason.OnlyCopy, "это может быть единственная копия игры"
 	}
-	return reasonRelocateCopy, "копию, оставленную переносом, удаляет только перенос"
+	return reasonRelocateCopy, "нельзя подтвердить безопасность удаления копии"
 }
 
 // scanRemovals lists the folders removals renamed before deleting them. The

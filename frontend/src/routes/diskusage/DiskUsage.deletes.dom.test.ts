@@ -130,6 +130,27 @@ async function ask(c: Case) {
   return { ...view, dialog };
 }
 
+it('asks before comparing a move copy, explains a refusal and retries that copy only', async () => {
+  const path = 'D:\\Games\\Old';
+  vi.mocked(scanUsage).mockResolvedValue(report({
+    leftovers: [leftover(path, 'relocate_copy_source', { gameId: 'old', title: 'Old Game' })],
+  }));
+  vi.mocked(deleteLeftover).mockRejectedValueOnce(new Error('typhon:diskusage.copy_unverified: local path'));
+  const { user } = renderDom(DiskUsage);
+  await screen.findByText(path);
+  await user.click(within(rowOf('diskusage.leftoversTitle', path)).getByRole('button', { name: msg('diskusage.leftoverDelete') }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText(msg('diskusage.copyConfirmText', { path }))).toBeTruthy();
+  expect(deleteLeftover).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', { name: msg('diskusage.leftoverDelete') }));
+  await vi.waitFor(() => expect(within(dialog).getByRole('alert').textContent?.trim()).toBe(msg('diskusage.copyUnverified')));
+  expect(dialog.textContent).not.toContain('local path');
+  await user.click(within(dialog).getByRole('button', { name: msg('common.retry') }));
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(vi.mocked(deleteLeftover).mock.calls).toEqual([[path], [path]]);
+  expect(toast).toHaveBeenCalledWith(msg('diskusage.leftoverDeleted'), 'success');
+});
+
 describe.each(CASES.map((c) => [c.name, c] as const))('DiskUsage: deleting %s', (_name, c) => {
   it('asks in the row’s words and deletes nothing before the confirmation', async () => {
     const { dialog } = await ask(c);

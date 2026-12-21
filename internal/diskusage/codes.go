@@ -38,8 +38,7 @@ const (
 	// reasonGamesUnchecked: the installs could not compare a download with the
 	// game list (install.no_game_list).
 	reasonGamesUnchecked = "diskusage.reason.games_unchecked"
-	// reasonRelocateCopy: a copy a move left; only the move service may
-	// delete it, and it offers no way to yet.
+	// reasonRelocateCopy: the move owner cannot confirm a live duplicate.
 	reasonRelocateCopy = "diskusage.reason.relocate_copy"
 	// reasonRelocateUnjournaled: a staging folder no move journal names.
 	reasonRelocateUnjournaled = "diskusage.reason.relocate_unjournaled"
