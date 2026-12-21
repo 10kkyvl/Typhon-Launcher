@@ -283,7 +283,7 @@ const SITES: Record<string, Site[]> = {
   // The speed limit Go just refused, said in the popover the player is in.
   'routes/downloads/SpeedLimitControl.svelte': [['danger', true]],
   // The game page, in its parts. The downloads and the other versions failed to load (just happened).
-  'routes/game/GameSections.svelte': [['danger', true]],
+  'routes/game/ReleasesPanel.svelte': [['danger', true]],
   'routes/game/GameOtherVersions.svelte': [['danger', true]],
   // The catalog read failed under a page its own download holds (just happened).
   'routes/game/GameDetails.svelte': [['danger', true]],
