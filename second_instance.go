@@ -213,3 +213,18 @@ func handleSecondLaunch(args []string, player gamePlayer, window windowOpener, n
 	}
 	playFromShortcut(player, req, window.Open)
 }
+
+// A failed takeover and a click on Close can coincide. Wails Quit waits
+// for the main thread, which may already be exiting and waiting for the
+// takeover goroutine. Post once and recheck from inside the event loop.
+func successorQuit(ctx context.Context, post func(func()), quit func()) func() {
+	return sync.OnceFunc(func() {
+		if ctx.Err() == nil {
+			post(func() {
+				if ctx.Err() == nil {
+					quit()
+				}
+			})
+		}
+	})
+}

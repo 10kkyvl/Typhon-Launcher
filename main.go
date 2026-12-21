@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -1081,8 +1082,10 @@ func main() {
 		playlogService.ReloadBeforeGateOpens,
 		historyService.ReloadBeforeGateOpens,
 	)
-	selfupdateService.SetSuccessorQuit(wails.Quit)
+	var handoffStarted chan struct{}
 	if handoffMode {
+		handoffStarted = make(chan struct{})
+		started := sync.OnceFunc(func() { close(handoffStarted) })
 		// The native window appears inside wails.Run, so it is prepared from the
 		// first event that finds it there. If preparing fails the window is shown
 		// plainly: a visible start still lets the old launcher hand over, a
@@ -1094,6 +1097,7 @@ func main() {
 				slog.Warn("prepare the hand-off window, showing it plainly", "error", err)
 				window.Show()
 			}
+			started()
 		}
 		wails.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 			prepareHandoffWindow()
@@ -1325,7 +1329,9 @@ func main() {
 	})
 
 	if handoffMode {
-		handoffCtx, stopHandoff := context.WithCancel(context.Background())
+		handoffCtx, stopHandoff := context.WithCancel(wails.Context())
+		quitSuccessor := successorQuit(handoffCtx, application.InvokeAsync, wails.Quit)
+		selfupdateService.SetSuccessorQuit(quitSuccessor)
 		// However the successor is quit (tray, the window, the session ending),
 		// the wait for the old launcher ends before the services stop: left
 		// running, it could ask to quit a main loop that is already ending.
@@ -1345,6 +1351,13 @@ func main() {
 		}()
 		go func() {
 			defer close(handoffDone)
+			// If the old process died before our first frame, even an
+			// immediate takeover failure needs a live native event loop.
+			select {
+			case <-handoffCtx.Done():
+				return
+			case <-handoffStarted:
+			}
 			err := selfupdateService.CompleteHandoff(handoffCtx, func() error {
 				l, err := instance.Takeover(handoffCtx, instanceID, launches.Receive)
 				if err != nil {
@@ -1358,12 +1371,7 @@ func main() {
 				// on beside whatever holds it. The old launcher, if it is
 				// still alive, keeps its window.
 				slog.Error("complete the hand-off", "component", "app", "error", err)
-				// When the launcher is already quitting, the wait ended because
-				// of that quit: asking to quit again would wait on a main loop
-				// that has ended (Windows) and keep the process alive for ever.
-				if handoffCtx.Err() == nil {
-					wails.Quit()
-				}
+				quitSuccessor()
 			}
 		}()
 	}

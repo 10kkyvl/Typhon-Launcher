@@ -377,3 +377,41 @@ func TestQuitRefusesSecondLaunchesOnlyWhenNoUpdateOwnsIt(t *testing.T) {
 		})
 	}
 }
+
+func TestSuccessorQuitDoesNotWaitForAClosingEventLoop(t *testing.T) {
+	for _, shutdown := range []string{"before", "queued", "later"} {
+		t.Run(shutdown, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			queued := make(chan func(), 2)
+			var quits int
+			request := successorQuit(ctx, func(f func()) { queued <- f }, func() { quits++ })
+			if shutdown == "before" {
+				cancel()
+			}
+			var requests sync.WaitGroup
+			requests.Go(request)
+			requests.Go(request)
+			requests.Wait()
+			if quits != 0 {
+				t.Fatal("quit ran outside the event loop")
+			}
+			if shutdown == "before" {
+				if len(queued) != 0 {
+					t.Fatal("queued after shutdown")
+				}
+				return
+			}
+			if len(queued) != 1 {
+				t.Fatalf("queued %d exits", len(queued))
+			}
+			if shutdown == "queued" {
+				cancel()
+			}
+			(<-queued)()
+			if shutdown == "queued" && quits != 0 || shutdown == "later" && quits != 1 {
+				t.Fatalf("quit called %d times", quits)
+			}
+		})
+	}
+}
