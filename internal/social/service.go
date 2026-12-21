@@ -104,11 +104,6 @@ func validEmoji(emoji string) bool {
 	return ok
 }
 
-func realTicker(d time.Duration) (<-chan time.Time, func()) {
-	t := time.NewTicker(d)
-	return t.C, t.Stop
-}
-
 type SettingsPort interface {
 	AccountSync() bool
 	Subscribe(fn func(accountSync bool)) func()
@@ -158,7 +153,7 @@ func NewService(baseURL string, access account.SessionAccess, settingsPort Setti
 		settings:      settingsPort,
 		resolveIGDBID: resolveIGDBID,
 		interval:      defaultPollInterval,
-		newTicker:     realTicker,
+		newTicker:     account.PollTicker,
 		emitFn:        platform.Emit,
 		kick:          make(chan struct{}, 1),
 	}, nil
@@ -225,20 +220,8 @@ func (s *Service) enabled() bool {
 func (s *Service) loop(ctx context.Context) {
 	defer s.wg.Done()
 
-	ticks, stop := s.newTicker(s.interval)
-	defer stop()
-
-	s.poll(ctx)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticks:
-			s.poll(ctx)
-		case <-s.kick:
-			s.poll(ctx)
-		}
-	}
+	loop := account.PollLoop{Interval: s.interval, NewTicker: s.newTicker, Kick: s.kick, Immediate: true}
+	loop.Run(ctx, s.poll)
 }
 
 func (s *Service) poll(ctx context.Context) {
@@ -327,10 +310,7 @@ func (s *Service) isPaused() bool {
 }
 
 func (s *Service) poke() {
-	select {
-	case s.kick <- struct{}{}:
-	default:
-	}
+	account.WakePoll(s.kick)
 }
 
 func (s *Service) runContext() (context.Context, error) {

@@ -69,11 +69,6 @@ func awayAfterFrom(raw string, mocked bool) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-func realTicker(d time.Duration) (<-chan time.Time, func()) {
-	t := time.NewTicker(d)
-	return t.C, t.Stop
-}
-
 type runningGame struct {
 	gameID string
 	seq    int64
@@ -137,7 +132,7 @@ func NewService(baseURL string, access account.SessionAccess, resolveIGDBID func
 		settings:      set,
 		status:        set.GetSettings().PresenceStatus,
 		interval:      defaultInterval,
-		newTicker:     realTicker,
+		newTicker:     account.PollTicker,
 		now:           time.Now,
 		awayAfter:     awayAfterFrom(os.Getenv(awaySecondsEnv), devmock.Enabled),
 		idleSince:     idle.Since,
@@ -317,10 +312,7 @@ func (s *Service) enabled() bool {
 }
 
 func (s *Service) poke() {
-	select {
-	case s.kick <- struct{}{}:
-	default:
-	}
+	account.WakePoll(s.kick)
 }
 
 func (s *Service) Kick() {
@@ -334,20 +326,12 @@ func (s *Service) Kick() {
 func (s *Service) loop(ctx context.Context) {
 	defer s.wg.Done()
 
-	ticks, stop := s.newTicker(s.interval)
-	defer stop()
-
-	s.report(ctx, true)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticks:
-			s.report(ctx, false)
-		case <-s.kick:
-			s.report(ctx, false)
-		}
-	}
+	loop := account.PollLoop{Interval: s.interval, NewTicker: s.newTicker, Kick: s.kick, Immediate: true}
+	initial := true
+	loop.Run(ctx, func(ctx context.Context) {
+		s.report(ctx, initial)
+		initial = false
+	})
 }
 
 func (s *Service) report(ctx context.Context, forced bool) {
