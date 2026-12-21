@@ -38,6 +38,13 @@ describe('a reading cut into number, unit and text', () => {
     expect(shape('')).toEqual([]);
   });
 
+  it('separates hyphens in names and ranges from a negative reading', () => {
+    expect(shape('PS-5')).toEqual(['text:PS-', 'num:5']);
+    expect(shape('𐐀-2')).toEqual(['text:𐐀-', 'num:2']);
+    expect(shape('5-10%')).toEqual(['num:5', 'text:-', 'num:10', 'unit:%']);
+    expect(shape('(-2,4 МБ)')).toEqual(['text:(', 'num:-2,4', 'text: ', 'unit:МБ', 'text:)']);
+  });
+
   it('a minus on an axis mark is part of its number', () => {
     expect(shape('−30 сек')).toEqual(['num:−30', 'text: ', 'unit:сек']);
   });

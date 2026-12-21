@@ -6,7 +6,7 @@
 
   // Digits with the group and decimal separators a locale writes inside a number; a minus sign (−) and a
   // hyphen at the start of a word lead it.
-  const NUMBER = /(?:−|(?<![\p{L}\p{N}])-)?\d+(?:[.,  ]\d+)*/gu;
+  const NUMBER = /[−-]?\d+(?:[.,  ]\d+)*/gu;
   const GAP = /^[   ]?/;
 
   /**
@@ -24,11 +24,16 @@
     };
     let at = 0;
     for (const match of text.matchAll(NUMBER)) {
-      const start = match.index;
+      let start = match.index;
       if (start < at) continue;
+      // Check the preceding code point without a RegExp lookbehind on older WebKit.
+      if (match[0][0] === '-') {
+        const previous = Array.from(text.slice(Math.max(0, start - 2), start)).pop();
+        if (previous && /[\p{L}\p{N}]/u.test(previous)) start++;
+      }
       push('text', text.slice(at, start));
-      push('num', match[0]);
-      at = start + match[0].length;
+      at = match.index + match[0].length;
+      push('num', text.slice(start, at));
       const rest = text.slice(at);
       const gap = GAP.exec(rest)?.[0] ?? '';
       const unit = known.find((name) => {

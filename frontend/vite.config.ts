@@ -23,6 +23,8 @@ function keepDist(): Plugin {
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  // The Mac bundle supports Monterey, whose first WKWebView predates Vite's default target.
+  build: { target: ["chrome111", "edge111", "firefox114", "safari15", "ios16.4"] },
   server: {
     host: "127.0.0.1",
     port: Number(process.env.WAILS_VITE_PORT) || 9245,
