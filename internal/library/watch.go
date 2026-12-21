@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"strings"
 	"time"
@@ -188,6 +189,11 @@ type matchTarget struct {
 // that nobody is playing, and treating it as an empty list would open or
 // close sessions on bad information.
 func (s *Service) detectTick(ctx context.Context) {
+	// A game can launch during enumeration. Only a scan that started
+	// after its registration can confirm that the process has gone.
+	s.mu.Lock()
+	active := maps.Clone(s.running)
+	s.mu.Unlock()
 	list, complete, err := s.scan(ctx)
 	if err != nil {
 		slog.Warn("scan running processes", "error", err)
@@ -234,6 +240,9 @@ func (s *Service) detectTick(ctx context.Context) {
 			continue
 		}
 		if sess, ok := s.running[id]; ok {
+			if active[id] != sess {
+				continue
+			}
 			sess.lastSeen = now
 			if !proc.PathUnknown && proc.Path != "" {
 				sess.exePath = proc.Path
@@ -252,8 +261,8 @@ func (s *Service) detectTick(ctx context.Context) {
 		}
 		toOpen = append(toOpen, opened{id: id, proc: proc})
 	}
-	for id, sess := range s.running {
-		if _, ok := matches[id]; ok {
+	for id, sess := range active {
+		if _, ok := matches[id]; ok || s.running[id] != sess {
 			continue
 		}
 		// A session's own pid still being in the process table is evidence
@@ -317,7 +326,7 @@ func (s *Service) detectTick(ctx context.Context) {
 	for _, id := range toClose {
 		// Лаунчер сам запускал процесс: код выхода придёт из wait() через
 		// миллисекунды после его смерти, и закрытие без него потеряло бы вылет.
-		if sess := s.running[id]; sess.process != nil && sess.exit == nil && !sess.closeDeferred {
+		if sess := s.running[id]; sess.process != nil && sess.releaseScan == nil && sess.exit == nil && !sess.closeDeferred {
 			sess.closeDeferred = true
 			continue
 		}

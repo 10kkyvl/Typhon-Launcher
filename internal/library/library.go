@@ -314,6 +314,7 @@ type session struct {
 	stoppedByUser bool
 	exit          *exitInfo
 	closeDeferred bool
+	releaseScan   context.CancelFunc
 	emulator      emulatorRun
 }
 

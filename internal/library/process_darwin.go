@@ -221,7 +221,7 @@ func (s wineStarter) await(ctx context.Context, bottle wine.Bottle, executable s
 		for _, p := range found {
 			if p.Path == executable {
 				return &wineGameProcess{
-					bottle: bottle, id: p.PID, ctx: ctx,
+					bottle: bottle, id: p.PID, createdAt: p.CreatedAt, ctx: ctx,
 					poll: s.poll, stop: s.stop, stopShared: s.stopShared,
 					settle: s.settle,
 				}, nil
@@ -237,10 +237,10 @@ func (s wineStarter) await(ctx context.Context, bottle wine.Bottle, executable s
 	}
 }
 
-// wineGameProcess: настоящего дочернего процесса у лаунчера нет — cxstart
-// вернулся сразу после старта, а игра живёт внутри бутыля. Поэтому и
-// ожидание, и остановка идут через бутыль, а не через os/exec.
+// cxstart exits before the game. Only poll the bottle directly before
+// registration or when there is no shared process detector.
 type wineGameProcess struct {
+	createdAt  time.Time
 	bottle     wine.Bottle
 	id         int
 	ctx        context.Context
@@ -249,6 +249,8 @@ type wineGameProcess struct {
 	stopShared func(ctx context.Context, b wine.Bottle) error
 	settle     time.Duration
 }
+
+func (p *wineGameProcess) detectedStart() time.Time { return p.createdAt }
 
 func (p *wineGameProcess) pid() int { return p.id }
 

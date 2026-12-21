@@ -322,7 +322,8 @@ func (s *Service) commitSessionLocked(game Game, req launch, proc gameProcess, c
 	pid := uint32(proc.pid())
 	startedAt := s.now()
 	program := req.executable
-	s.running[id] = &session{process: proc, pid: pid, exePath: program, gamePID: pid, startedAt: startedAt, lastSeen: startedAt, emulator: req.emulator}
+	sess := &session{process: proc, pid: pid, exePath: program, gamePID: pid, startedAt: startedAt, lastSeen: startedAt, emulator: req.emulator}
+	s.running[id] = sess
 	slog.Info("game started", "id", id, "title", game.Title, "pid", proc.pid(),
 		"executable", program, "workDir", req.workDir)
 	s.queueStartedLocked(game)
@@ -335,6 +336,11 @@ func (s *Service) commitSessionLocked(game Game, req launch, proc gameProcess, c
 	})
 	platform.Emit(EventGameStarted, SessionEvent{GameID: id})
 
+	if detached, ok := proc.(detachedProcess); ok && s.watching {
+		sess.createdAt = detached.detectedStart()
+		sess.releaseScan = cancel
+		return
+	}
 	s.sessionWG.Add(1)
 	go func() {
 		defer s.sessionWG.Done()

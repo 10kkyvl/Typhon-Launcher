@@ -7,7 +7,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"typhon/internal/procs"
@@ -467,4 +469,93 @@ func TestDetectKeepsANativeProgramRunningWithTheRealProcessTable(t *testing.T) {
 			t.Fatalf("session closed on tick %d while its process is alive", i)
 		}
 	}
+}
+
+func TestWatchedWineSessionsShareTheProcessTable(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := mustServiceAt(t, filepath.Join(t.TempDir(), "library.json"))
+		s.watching = true
+		var polls, stops atomic.Int32
+		started := time.Now().Add(-5 * time.Second)
+		var contexts []context.Context
+		s.start = func(ctx context.Context, req launch) (gameProcess, error) {
+			contexts = append(contexts, ctx)
+			pid := 100 + len(contexts)
+			starter := wineStarter{
+				settle: gameSettleInterval, timeout: time.Second,
+				poll: func(context.Context, wine.Bottle) ([]wine.Process, error) {
+					polls.Add(1)
+					return []wine.Process{{PID: pid, Path: req.executable, CreatedAt: started}}, nil
+				},
+				stopShared: func(ctx context.Context, b wine.Bottle) error {
+					if !b.Shared {
+						return errors.New("wrong bottle")
+					}
+					stops.Add(1)
+					return ctx.Err()
+				},
+			}
+			return starter.await(ctx, sharedBottle(), req.executable)
+		}
+		var games []Game
+		for _, name := range []string{"First", "Second"} {
+			g, err := s.AddGame(t.Context(), tempGameExe(t), name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			games = append(games, g)
+		}
+		entered, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		s.scan = func(ctx context.Context) ([]procs.Process, bool, error) {
+			close(entered)
+			select {
+			case <-resume:
+				return nil, true, nil
+			case <-ctx.Done():
+				return nil, false, ctx.Err()
+			}
+		}
+		go func() {
+			s.detectTick(t.Context())
+			close(done)
+		}()
+		<-entered
+		for _, game := range games {
+			if err := s.PlayGame(game.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		close(resume)
+		<-done
+		if !s.IsRunning(games[0].ID) || !s.IsRunning(games[1].ID) {
+			t.Fatal("an old process table closed a new launch")
+		}
+		var scans int
+		list := []procs.Process{{PID: 101, PathUnknown: true, CreatedAt: started}, {PID: 102, PathUnknown: true, CreatedAt: started}}
+		s.scan = func(context.Context) ([]procs.Process, bool, error) { scans++; return list, true, nil }
+		for range 3 {
+			<-time.After(time.Second)
+			s.detectTick(t.Context())
+			synctest.Wait()
+		}
+		if polls.Load() != 2 || scans != 3 {
+			t.Errorf("bottle polls %d, global scans %d, want two initial lookups and three scans", polls.Load(), scans)
+		}
+		if !s.IsRunning(games[0].ID) || !s.IsRunning(games[1].ID) {
+			t.Fatal("unknown paths lost Wine games")
+		}
+		list[0].CreatedAt = time.Now()
+		s.detectTick(t.Context())
+		if s.IsRunning(games[0].ID) || contexts[0].Err() == nil {
+			t.Error("reused PID kept the first game alive")
+		}
+		if err := s.StopGame(games[1].ID); err != nil || stops.Load() != 1 {
+			t.Fatalf("stop other shared game = %v, stops %d", err, stops.Load())
+		}
+		list = nil
+		s.detectTick(t.Context())
+		if s.IsRunning(games[1].ID) || contexts[1].Err() == nil {
+			t.Error("complete scan did not end the second game")
+		}
+	})
 }

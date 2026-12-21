@@ -391,6 +391,9 @@ func (s *Service) finishSessionLocked(ctx context.Context, id string, startedAt 
 	var gamePID uint32
 	var run emulatorRun
 	if current, ok := s.running[id]; ok {
+		if current.releaseScan != nil {
+			current.releaseScan()
+		}
 		stoppedByUser = current.stoppedByUser
 		exit = current.exit
 		exePath = current.exePath
