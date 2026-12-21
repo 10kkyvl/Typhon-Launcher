@@ -38,10 +38,9 @@ func installCodesIn(t *testing.T, pattern *regexp.Regexp, paths ...string) []str
 	return out
 }
 
-// Коды ошибок — контракт между Go и интерфейсом: переименование с одной
-// стороны не ломает сборку, а тихо возвращает пользователю запасной текст.
-func TestErrorCodesMatchTheFrontendTable(t *testing.T) {
-	goFiles, err := filepath.Glob("*.go")
+func installPackageCodes(t *testing.T, dir string) []string {
+	t.Helper()
+	goFiles, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
 		t.Fatalf("не найдены файлы пакета: %v", err)
 	}
@@ -52,7 +51,19 @@ func TestErrorCodesMatchTheFrontendTable(t *testing.T) {
 		}
 		sources = append(sources, f)
 	}
-	goCodes := installCodesIn(t, installGoCodePattern, sources...)
+	return installCodesIn(t, installGoCodePattern, sources...)
+}
+
+// Коды ошибок — контракт между Go и интерфейсом: переименование с одной
+// стороны не ломает сборку, а тихо возвращает пользователю запасной текст.
+func TestErrorCodesMatchTheFrontendTable(t *testing.T) {
+	goCodes := installPackageCodes(t, ".")
+	// Операции переноса и проверки файлов сохраняют коды установщика.
+	for _, code := range installPackageCodes(t, filepath.Join("..", "platform")) {
+		if strings.HasPrefix(code, "install.") {
+			goCodes = append(goCodes, code)
+		}
+	}
 	if len(goCodes) < 40 {
 		t.Fatalf("в пакете найдено %d кодов, ожидалось не меньше 40", len(goCodes))
 	}
