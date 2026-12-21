@@ -51,6 +51,10 @@ func installTouches(item *Installation, path string) bool {
 	if path == "" || (external(item.Type) && item.Destination == "") {
 		return true
 	}
+	return hasInstallPath(item, path)
+}
+
+func hasInstallPath(item *Installation, path string) bool {
 	for _, p := range []string{item.Destination, item.SourcePath, item.ContentRoot, partialPath(item)} {
 		if sharesPath(path, p) {
 			return true

@@ -375,11 +375,44 @@ func (s *Service) checkScratch(item Installation, path string) error {
 		return library.ErrGameMoving
 	}
 	for _, other := range s.items {
-		if other.ID != item.ID && (active(other.Status) || s.jobs[other.ID] != nil || other.Status == StatusCompleted) && installTouches(other, path) {
+		if other.ID != item.ID && scratchInUse(other, s.jobs[other.ID] != nil, path) {
 			return errBusy
 		}
 	}
 	return nil
+}
+
+// A running external installer may still choose any destination. After
+// it exits, a pending EXE choice only holds the paths it references.
+func scratchInUse(item *Installation, running bool, path string) bool {
+	if running || transient(item.Status) {
+		if installTouches(item, path) {
+			return true
+		}
+	} else {
+		if item.Status != StatusWaitingForUser && item.Status != StatusCompleted {
+			return false
+		}
+		if hasInstallPath(item, path) {
+			return true
+		}
+	}
+	for _, p := range []string{item.InstallerPath, item.ArchivePath, item.Executable, item.OwnedDestination, item.WorkingDir} {
+		if sharesPath(p, path) {
+			return true
+		}
+	}
+	for _, p := range item.ExtraInstallers {
+		if sharesPath(p, path) {
+			return true
+		}
+	}
+	for _, candidate := range item.Candidates {
+		if sharesPath(candidate.Path, path) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) removeScratch(item Installation, path string) error {
