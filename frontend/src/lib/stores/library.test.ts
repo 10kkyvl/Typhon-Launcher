@@ -10,7 +10,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: (event: { data: unknown }) => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return vi.fn(() => {
+        if (handlers[name] === cb) delete handlers[name];
+      });
     }),
   },
 }));
@@ -139,6 +141,22 @@ describe('library store', () => {
     expect(get(store.libraryLoadError)).toBeNull();
     expect(get(store.libraryLoaded)).toBe(true);
     expect(get(store.libraryGames).map((item) => item.id)).toEqual(['a']);
+  });
+
+  it('unsubscribes before a late game list can start reading sessions', async () => {
+    vi.resetModules();
+    for (const key of Object.keys(handlers)) delete handlers[key];
+    const binding = await import('../../../bindings/typhon/internal/library');
+    const store = await import('./library');
+    games = [game()];
+    const owner = new AbortController();
+    const release = store.initLibrary(owner.signal);
+    expect(Object.keys(handlers)).toContain('library:updated');
+    owner.abort();
+    expect(Object.keys(handlers)).toHaveLength(0);
+    (await release)();
+    expect(get(store.libraryGames)).toEqual([]);
+    expect(binding.Service.GetRunningGames).not.toHaveBeenCalled();
   });
 
   it('lets a list from library:updated that arrives during the load win over the older answer', async () => {

@@ -37,6 +37,18 @@ beforeEach(() => {
 });
 
 describe('collections store', () => {
+  it('ignores the initial list if the window closes before it arrives', async () => {
+    service.getCollections.mockResolvedValue([collection('old')]);
+    const store = await fresh();
+    const owner = new AbortController();
+    const pending = store.initCollections(owner.signal);
+    owner.abort();
+    expect(offs[0]).toHaveBeenCalledOnce();
+    (await pending)();
+    expect(get(store.collections)).toEqual([]);
+    expect(offs[0]).toHaveBeenCalledOnce();
+  });
+
   it('loads the collections and says they are ready', async () => {
     service.getCollections.mockResolvedValue([collection('a')]);
     const store = await fresh();

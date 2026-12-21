@@ -118,59 +118,57 @@ function upsertVerify(state: VerifyState) {
   });
 }
 
-export async function initUpdates() {
-  const { on, load } = listenFirst();
-  if (!inWails) {
-    updates.set(await listUpdates());
-    return;
-  }
+export async function initUpdates(signal?: AbortSignal) {
+  const { on, loadInto, dispose } = listenFirst(signal);
+  if (inWails) {
+    on(AppEvents.UpdateUpdated, (event) => upsert(toUpdate(event.data)));
+    on(AppEvents.UpdateStarted, (event) => upsert(toUpdate(event.data)));
+    on(AppEvents.UpdateAvailable, (event) => {
+      const item = toUpdate(event.data);
+      upsert(item);
+      toast(
+        msg(
+          item.availability.kind === 'update' ? 'state.updatesUpdateAvailableTitled' : 'state.updatesReleaseAvailableTitled',
+          { title: item.title },
+        ),
+      );
+    });
+    on(AppEvents.UpdateCompleted, (event) => {
+      const item = toUpdate(event.data);
+      upsert(item);
+      toast(msg('state.updatesUpdatedToast', { title: item.title }), 'success');
+    });
+    on(AppEvents.UpdateFailed, (event) => {
+      const item = toUpdate(event.data);
+      upsert(item);
+      toast(msg('state.updatesFailedToast', { title: item.title, error: updateErrorText(item.error) }), 'danger');
+    });
+    on(AppEvents.UpdateRollback, (event) => {
+      const item = toUpdate(event.data);
+      upsert(item);
+      toast(msg('state.updatesRollbackToast', { title: item.title }));
+    });
 
-  on(AppEvents.UpdateUpdated, (event) => upsert(toUpdate(event.data)));
-  on(AppEvents.UpdateStarted, (event) => upsert(toUpdate(event.data)));
-  on(AppEvents.UpdateAvailable, (event) => {
-    const item = toUpdate(event.data);
-    upsert(item);
-    toast(
-      msg(
-        item.availability.kind === 'update' ? 'state.updatesUpdateAvailableTitled' : 'state.updatesReleaseAvailableTitled',
-        { title: item.title },
-      ),
-    );
-  });
-  on(AppEvents.UpdateCompleted, (event) => {
-    const item = toUpdate(event.data);
-    upsert(item);
-    toast(msg('state.updatesUpdatedToast', { title: item.title }), 'success');
-  });
-  on(AppEvents.UpdateFailed, (event) => {
-    const item = toUpdate(event.data);
-    upsert(item);
-    toast(msg('state.updatesFailedToast', { title: item.title, error: updateErrorText(item.error) }), 'danger');
-  });
-  on(AppEvents.UpdateRollback, (event) => {
-    const item = toUpdate(event.data);
-    upsert(item);
-    toast(msg('state.updatesRollbackToast', { title: item.title }));
-  });
-
-  for (const name of [AppEvents.VerifyStarted, AppEvents.VerifyUpdated, AppEvents.RepairStarted, AppEvents.RepairUpdated] as const) {
-    on(name, (event) => upsertVerify(toVerifyState(event.data)));
+    for (const name of [AppEvents.VerifyStarted, AppEvents.VerifyUpdated, AppEvents.RepairStarted, AppEvents.RepairUpdated] as const) {
+      on(name, (event) => upsertVerify(toVerifyState(event.data)));
+    }
+    on(AppEvents.VerifyCompleted, (event) => {
+      const state = toVerifyState(event.data);
+      upsertVerify(state);
+      if (state.stopped) toast(msg('state.updatesVerifyStopped'));
+    });
+    // A stopped repair carries the verdict from before it, that verdict's error included: stopped is
+    // read first.
+    on(AppEvents.RepairCompleted, (event) => {
+      const state = toVerifyState(event.data);
+      upsertVerify(state);
+      if (state.stopped) toast(msg('state.updatesRepairStopped'));
+      else if (state.error) toast(msg('state.updatesRepairIncomplete', { error: updateErrorText(state.error) }), 'danger');
+      else toast(msg('state.updatesRepairComplete'), 'success');
+    });
   }
-  on(AppEvents.VerifyCompleted, (event) => {
-    const state = toVerifyState(event.data);
-    upsertVerify(state);
-    if (state.stopped) toast(msg('state.updatesVerifyStopped'));
-  });
-  // A stopped repair carries the verdict from before it, that verdict's error included: stopped is
-  // read first.
-  on(AppEvents.RepairCompleted, (event) => {
-    const state = toVerifyState(event.data);
-    upsertVerify(state);
-    if (state.stopped) toast(msg('state.updatesRepairStopped'));
-    else if (state.error) toast(msg('state.updatesRepairIncomplete', { error: updateErrorText(state.error) }), 'danger');
-    else toast(msg('state.updatesRepairComplete'), 'success');
-  });
-  updates.set(await load(listUpdates));
+  await loadInto(listUpdates, updates.set);
+  return dispose;
 }
 
 async function run(action: () => Promise<void>) {

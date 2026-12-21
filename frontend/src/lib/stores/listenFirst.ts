@@ -35,20 +35,28 @@ export function subscriptions(signal?: AbortSignal) {
 export function listenFirst(signal?: AbortSignal) {
   const { track, dispose } = subscriptions(signal);
   let seen = 0;
+
+  async function load<T>(request: () => Promise<T>): Promise<T> {
+    const before = seen;
+    let value = await request();
+    if (!signal?.aborted && seen !== before) value = await request();
+    return value;
+  }
+
   return {
     track,
     dispose,
+    load,
+    async loadInto<T>(request: () => Promise<T>, apply: (value: T) => void) {
+      if (signal?.aborted) return;
+      const value = await load(request);
+      if (!signal?.aborted) apply(value);
+    },
     on<E extends Events.WailsEventName>(name: E, handler: Events.WailsEventCallback<E>) {
       return track(Events.On(name, (event) => {
         seen += 1;
         handler(event);
       }));
-    },
-    async load<T>(request: () => Promise<T>): Promise<T> {
-      const before = seen;
-      let value = await request();
-      if (!signal?.aborted && seen !== before) value = await request();
-      return value;
     },
   };
 }

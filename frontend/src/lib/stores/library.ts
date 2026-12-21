@@ -52,18 +52,21 @@ const direct: Loader = (request) => request();
 let listGeneration = 0;
 
 /** Reads the list once; answers whether a list is there. A failure before any list is kept as state. */
-export async function loadLibrary(load: Loader = direct): Promise<boolean> {
+export async function loadLibrary(load: Loader = direct, signal?: AbortSignal): Promise<boolean> {
   const started = listGeneration;
   try {
     const games = await load(getGames);
+    if (signal?.aborted) return false;
     if (started === listGeneration) received(games);
   } catch (err) {
+    if (signal?.aborted) return false;
     if (started !== listGeneration) return true;
     if (!get(libraryLoaded)) libraryLoadError.set(err);
     return false;
   }
   try {
-    runningGames.set(new Set(await load(getRunningGames)));
+    const running = await load(getRunningGames);
+    if (!signal?.aborted) runningGames.set(new Set(running));
   } catch {
     // Sessions also arrive as game:started events; without this answer only a game that was already
     // running when the launcher came up shows as idle until it stops.
@@ -104,35 +107,31 @@ function onSessionStopped(session: SessionEvent) {
 }
 
 /** Subscribes first, then loads; never rejects. The answer is the disposer of the subscriptions. */
-export async function initLibrary(): Promise<() => void> {
+export async function initLibrary(signal?: AbortSignal): Promise<() => void> {
   if (!inWails) {
-    await loadLibrary();
+    await loadLibrary(direct, signal);
     return () => {};
   }
-  const { on, load } = listenFirst();
-  const offs = [
-    onLibraryUpdated((games) => {
-      listGeneration += 1;
-      received(games);
-    }),
-    on(AppEvents.LibraryProfileFallback, (event) => {
-      const { profileName } = event.data;
-      toast(msg('games.profileFallback', { name: profileName }), 'danger');
-    }),
-    on(AppEvents.GameStarted, (event) => {
-      const { gameId } = event.data;
-      runningGames.update((set) => new Set(set).add(gameId));
-      sessionStarts.update((starts) => (starts.has(gameId) ? starts : new Map(starts).set(gameId, Date.now())));
-    }),
-    on(AppEvents.GameCrash, (event) => {
-      recordCrashDetail(event.data);
-    }),
-    on(AppEvents.GameStopped, (event) => onSessionStopped(event.data)),
-  ];
-  await loadLibrary(load);
-  return () => {
-    for (const off of offs) off();
-  };
+  const { on, load, track, dispose } = listenFirst(signal);
+  track(onLibraryUpdated((games) => {
+    listGeneration += 1;
+    received(games);
+  }));
+  on(AppEvents.LibraryProfileFallback, (event) => {
+    const { profileName } = event.data;
+    toast(msg('games.profileFallback', { name: profileName }), 'danger');
+  });
+  on(AppEvents.GameStarted, (event) => {
+    const { gameId } = event.data;
+    runningGames.update((set) => new Set(set).add(gameId));
+    sessionStarts.update((starts) => (starts.has(gameId) ? starts : new Map(starts).set(gameId, Date.now())));
+  });
+  on(AppEvents.GameCrash, (event) => {
+    recordCrashDetail(event.data);
+  });
+  on(AppEvents.GameStopped, (event) => onSessionStopped(event.data));
+  await loadLibrary(load, signal);
+  return dispose;
 }
 
 /** Catalog titles of downloads by the id they were asked under; null: the catalog does not know it. */

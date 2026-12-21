@@ -8,7 +8,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: (event: { data: unknown }) => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return () => {
+        if (handlers[name] === cb) delete handlers[name];
+      };
     }),
   },
 }));
@@ -89,6 +91,20 @@ const TYPES: InstallType[] = [
 beforeEach(() => {
   vi.clearAllMocks();
   seeded = [];
+});
+
+it('drops an in-flight install list and every listener when the window closes', async () => {
+  vi.resetModules();
+  for (const key of Object.keys(handlers)) delete handlers[key];
+  const store = await import('./install');
+  seeded = [installation()];
+  const owner = new AbortController();
+  const started = store.initInstalls(owner.signal);
+  expect(Object.keys(handlers)).toContain('install:started');
+  owner.abort();
+  expect(Object.keys(handlers)).toHaveLength(0);
+  (await started)();
+  expect(get(store.installations)).toEqual([]);
 });
 
 describe('install status', () => {

@@ -98,11 +98,11 @@
   onDestroy(afterHandoff(initUpdates));
   onDestroy(startStore(initSelfUpdate));
   onDestroy(afterHandoff(initMetadata));
-  initDiscovery();
+  onDestroy(startStore(initDiscovery));
   onDestroy(afterHandoff(initAuth));
   initMessaging();
   onDestroy(afterHandoff(initHistory));
-  initWatchlist();
+  onDestroy(startStore(initWatchlist));
   onDestroy(initScreenshots());
   onDestroy(initLaunchNavigation());
   onDestroy(afterHandoff(initLan));

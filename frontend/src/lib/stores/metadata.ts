@@ -39,19 +39,20 @@ let pumping = false;
 
 let artFailureShown = false;
 
-export async function initMetadata() {
-  const { on, load } = listenFirst();
+export async function initMetadata(signal?: AbortSignal) {
+  const { on, loadInto, dispose } = listenFirst(signal);
   const probe = async () => {
     try {
-      metadataAvailable.set(await load(isMetadataAvailable));
+      await loadInto(isMetadataAvailable, metadataAvailable.set);
     } catch (err) {
+      if (signal?.aborted) return;
       metadataAvailable.set(false);
       toast(metadataErrorText(err, msg('state.metadataCheckFailed')), 'danger');
     }
   };
   if (!inWails) {
     await probe();
-    return;
+    return dispose;
   }
 
   on(AppEvents.MetadataUpdated, (event) => {
@@ -74,6 +75,7 @@ export async function initMetadata() {
     if (pending.size > 0) pump();
   });
   await probe();
+  return dispose;
 }
 
 async function fetchArt(ids: string[]) {

@@ -34,21 +34,24 @@ function mergeAlerts(current: Alert[], fresh: Alert[]): Alert[] {
   return [...current, ...fresh.filter((alert) => !known.has(alert.id))];
 }
 
-export async function initWatchlist() {
-  const { on, load } = listenFirst();
+export async function initWatchlist(signal?: AbortSignal) {
+  const { on, loadInto, dispose } = listenFirst(signal);
   const snapshot = async () => {
     try {
-      watchlist.set(await load(listWatched));
-      watchAlerts.set(await load(listAlerts));
-      watchAlertsLoaded.set(true);
-      watchlistStatus.set(await load(getWatchlistStatus));
+      await loadInto(listWatched, watchlist.set);
+      await loadInto(listAlerts, (alerts) => {
+        watchAlerts.set(alerts);
+        watchAlertsLoaded.set(true);
+      });
+      await loadInto(getWatchlistStatus, watchlistStatus.set);
     } catch (err) {
+      if (signal?.aborted) return;
       toast(lateErrorText(err, msg('games.watchlistLoadFailed')), 'danger');
     }
   };
   if (!inWails) {
     await snapshot();
-    return;
+    return dispose;
   }
 
   on(AppEvents.WatchlistAlert, (event) => {
@@ -66,6 +69,7 @@ export async function initWatchlist() {
     if (status.degraded) toast(msg('games.watchDegraded', { message: status.message }), 'danger');
   });
   await snapshot();
+  return dispose;
 }
 
 /** Watches the game or stops watching it; `title` names it in a failure when the list does not know it yet. */

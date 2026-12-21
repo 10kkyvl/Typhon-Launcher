@@ -61,35 +61,33 @@ function upsertMove(job: Job): MoveJob | undefined {
   return move;
 }
 
-export async function initMoves() {
-  const { on, load } = listenFirst();
-  if (!inWails) {
-    moves.set(await listMoves());
-    return;
+export async function initMoves(signal?: AbortSignal) {
+  const { on, loadInto, dispose } = listenFirst(signal);
+  if (inWails) {
+    on(AppEvents.MoveStarted, (event) => upsertMove(event.data));
+    on(AppEvents.MoveProgress, (event) => upsertMove(event.data));
+    on(AppEvents.MoveCompleted, (event) => {
+      const job = upsertMove(event.data);
+      if (!job) return;
+      const title = moveTitle(job);
+      toast(
+        title
+          ? msg('state.relocateTransferredNamed', { title })
+          : msg('state.relocateTransferredLibrary'),
+        'success',
+      );
+    });
+    on(AppEvents.MoveFailed, (event) => {
+      const job = upsertMove(event.data);
+      if (!job) return;
+      const title = moveTitle(job);
+      const fallback = title
+        ? msg('state.relocateFailedNamed', { title })
+        : msg('state.relocateFailedLibrary');
+      toast(moveErrorText(job.error, fallback), 'danger');
+    });
+    on(AppEvents.MoveCancelled, (event) => upsertMove(event.data));
   }
-
-  on(AppEvents.MoveStarted, (event) => upsertMove(event.data));
-  on(AppEvents.MoveProgress, (event) => upsertMove(event.data));
-  on(AppEvents.MoveCompleted, (event) => {
-    const job = upsertMove(event.data);
-    if (!job) return;
-    const title = moveTitle(job);
-    toast(
-      title
-        ? msg('state.relocateTransferredNamed', { title })
-        : msg('state.relocateTransferredLibrary'),
-      'success',
-    );
-  });
-  on(AppEvents.MoveFailed, (event) => {
-    const job = upsertMove(event.data);
-    if (!job) return;
-    const title = moveTitle(job);
-    const fallback = title
-      ? msg('state.relocateFailedNamed', { title })
-      : msg('state.relocateFailedLibrary');
-    toast(moveErrorText(job.error, fallback), 'danger');
-  });
-  on(AppEvents.MoveCancelled, (event) => upsertMove(event.data));
-  moves.set(await load(listMoves));
+  await loadInto(listMoves, moves.set);
+  return dispose;
 }

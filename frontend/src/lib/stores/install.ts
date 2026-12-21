@@ -72,37 +72,35 @@ export function upsertInstallation(item: Installation) {
   });
 }
 
-export async function initInstalls() {
-  const { on, load } = listenFirst();
-  if (!inWails) {
-    installations.set(await listInstallations());
-    return;
+export async function initInstalls(signal?: AbortSignal) {
+  const { on, loadInto, dispose } = listenFirst(signal);
+  if (inWails) {
+    on(AppEvents.InstallStarted, (event) => {
+      if (hasEnumFields(event.data, 'status', 'type')) upsertInstallation(event.data);
+    });
+    on(AppEvents.InstallUpdated, (event) => {
+      if (hasEnumFields(event.data, 'status', 'type')) upsertInstallation(event.data);
+    });
+    on(AppEvents.InstallCompleted, (event) => {
+      const item = event.data;
+      if (!hasEnumFields(item, 'status', 'type')) return;
+      upsertInstallation(item);
+      toast(msg('state.installCompletedToast', { name: item.name }), 'success');
+    });
+    on(AppEvents.InstallFailed, (event) => {
+      const item = event.data;
+      if (!hasEnumFields(item, 'status', 'type')) return;
+      upsertInstallation(item);
+      toast(msg('state.installFailedToast', { name: item.name, error: installErrorText(item.error) }), 'danger');
+    });
+    on(AppEvents.InstallCancelled, (event) => {
+      if (hasEnumFields(event.data, 'status', 'type')) upsertInstallation(event.data);
+    });
+    on(AppEvents.InstallRemoved, (event) => {
+      const { id } = event.data;
+      installations.update((list) => list.filter((i) => i.id !== id));
+    });
   }
-
-  on(AppEvents.InstallStarted, (event) => {
-    if (hasEnumFields(event.data, 'status', 'type')) upsertInstallation(event.data);
-  });
-  on(AppEvents.InstallUpdated, (event) => {
-    if (hasEnumFields(event.data, 'status', 'type')) upsertInstallation(event.data);
-  });
-  on(AppEvents.InstallCompleted, (event) => {
-    const item = event.data;
-    if (!hasEnumFields(item, 'status', 'type')) return;
-    upsertInstallation(item);
-    toast(msg('state.installCompletedToast', { name: item.name }), 'success');
-  });
-  on(AppEvents.InstallFailed, (event) => {
-    const item = event.data;
-    if (!hasEnumFields(item, 'status', 'type')) return;
-    upsertInstallation(item);
-    toast(msg('state.installFailedToast', { name: item.name, error: installErrorText(item.error) }), 'danger');
-  });
-  on(AppEvents.InstallCancelled, (event) => {
-    if (hasEnumFields(event.data, 'status', 'type')) upsertInstallation(event.data);
-  });
-  on(AppEvents.InstallRemoved, (event) => {
-    const { id } = event.data;
-    installations.update((list) => list.filter((i) => i.id !== id));
-  });
-  installations.set(await load(listInstallations));
+  await loadInto(listInstallations, installations.set);
+  return dispose;
 }
