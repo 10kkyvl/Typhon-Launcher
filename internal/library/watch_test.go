@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -585,4 +586,62 @@ func TestDetectRaceWithPlayGameAndGetRunningGames(t *testing.T) {
 
 	close(stop)
 	wg.Wait()
+}
+
+func TestMatchProcessesByCleanComponentAndCaseFold(t *testing.T) {
+	targets := []matchTarget{
+		{id: "outer", installDir: "Apps"},
+		{id: "inner", installDir: "Apps/Bin/../KING/Σ"},
+		{id: "duplicate", installDir: "Apps/KING/σ"},
+		{id: "exact", executable: "Apps/king/σ/Sub/Play.exe"},
+		{id: "later", executable: "apps/king/σ/sub/Play.exe"},
+		{id: "local", installDir: "I"},
+	}
+	for _, c := range []struct{ path, want string }{
+		{"apps/king/ς/sub/tmp/../play.exe", "exact"},
+		{"apps/king/ς/sub/other.exe", "inner"},
+		{"apps/King/Σ/sub/other.exe", "inner"},
+		{"apps/King/Σ2/other.exe", "outer"},
+		{"apps2/King/Σ/other.exe", ""},
+		{"apps/king/ς/sub/UNINS042.exe", ""},
+		{"ı/other.exe", ""},
+		{"İ/other.exe", ""},
+	} {
+		t.Run(c.path, func(t *testing.T) {
+			process := procs.Process{PID: 2, Path: filepath.FromSlash(c.path)}
+			got := matchProcesses([]procs.Process{{PID: 1, Path: process.Path, PathUnknown: true}, process, {PID: 3, Path: process.Path}}, targets)
+			if c.want == "" {
+				if len(got) > 0 {
+					t.Errorf("unexpected matches: %v", got)
+				}
+			} else if len(got) != 1 || got[c.want].PID != 2 {
+				t.Errorf("matches = %v, want %s at pid 2", got, c.want)
+			}
+		})
+	}
+}
+
+func BenchmarkMatchProcesses(b *testing.B) {
+	for _, n := range []int{500, 2000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			games := make([]matchTarget, n)
+			for i := range games {
+				id := fmt.Sprintf("Game-%d", i)
+				dir := filepath.Join("Apps", id)
+				games[i] = matchTarget{id: id, installDir: dir, executable: filepath.Join(dir, "play.exe")}
+			}
+			processes := make([]procs.Process, 400)
+			for i := range processes {
+				processes[i] = procs.Process{PID: uint32(i + 1), Path: filepath.Join("Tools", fmt.Sprint(i), "run.exe")}
+			}
+			processes[0].Path = games[n-1].executable
+			processes[1].Path = filepath.Join(games[n-2].installDir, "bin", "child.exe")
+			b.ReportAllocs()
+			for b.Loop() {
+				if got := matchProcesses(processes, games); len(got) != 2 {
+					b.Fatalf("got %d games", len(got))
+				}
+			}
+		})
+	}
 }

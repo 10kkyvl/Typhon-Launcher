@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"typhon/internal/handoffgate"
 	"typhon/internal/platform"
@@ -351,7 +352,8 @@ func sameProcessIdentity(sess *session, proc procs.Process) bool {
 }
 
 func matchProcesses(list []procs.Process, targets []matchTarget) map[string]procs.Process {
-	matches := make(map[string]procs.Process, len(targets))
+	matches := make(map[string]procs.Process)
+	var index matchIndex
 	for _, p := range list {
 		// По имени файла сопоставлять нельзя (Game.exe есть у сотни игр);
 		// процесс с неизвестным путём просто не открывает сессию, но это
@@ -362,7 +364,10 @@ func matchProcesses(list []procs.Process, targets []matchTarget) map[string]proc
 		if isUninstallerPath(p.Path) {
 			continue
 		}
-		id := bestMatchTarget(p.Path, targets)
+		if index.executables == nil {
+			index = indexTargets(targets)
+		}
+		id := index.best(p.Path)
 		if id == "" {
 			continue
 		}
@@ -374,46 +379,67 @@ func matchProcesses(list []procs.Process, targets []matchTarget) map[string]proc
 	return matches
 }
 
-func bestMatchTarget(path string, targets []matchTarget) string {
-	for _, tg := range targets {
-		if tg.executable != "" && pathEqualFold(path, tg.executable) {
-			return tg.id
-		}
-	}
-	bestID := ""
-	bestLen := -1
-	for _, tg := range targets {
-		if tg.installDir == "" {
-			continue
-		}
-		if !pathWithinFold(path, tg.installDir) {
-			continue
-		}
-		if dirLen := len(filepath.Clean(tg.installDir)); dirLen > bestLen {
-			bestLen = dirLen
-			bestID = tg.id
-		}
-	}
-	return bestID
+type matchIndex struct {
+	executables map[string]string
+	directories map[string]string
 }
 
-func pathEqualFold(a, b string) bool {
-	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+func indexTargets(targets []matchTarget) matchIndex {
+	index := matchIndex{
+		executables: make(map[string]string, len(targets)),
+		directories: make(map[string]string, len(targets)),
+	}
+	// First game wins when two cards share a target.
+	add := func(m map[string]string, path, id string) {
+		if path != "" {
+			key := matchPathKey(path)
+			if _, present := m[key]; !present {
+				m[key] = id
+			}
+		}
+	}
+	for _, target := range targets {
+		add(index.executables, target.executable, target.id)
+		add(index.directories, target.installDir, target.id)
+	}
+	return index
 }
 
-// pathWithinFold reports whether path lies inside dir, comparing case
-// insensitively and by path component: C:\Games\Foo2 is not within
-// C:\Games\Foo.
-func pathWithinFold(path, dir string) bool {
-	path = filepath.Clean(path)
-	dir = filepath.Clean(dir)
-	if strings.EqualFold(path, dir) {
-		return true
+func (index matchIndex) best(path string) string {
+	key := matchPathKey(path)
+	if id, found := index.executables[key]; found {
+		return id
 	}
-	if len(path) <= len(dir) || !strings.EqualFold(path[:len(dir)], dir) {
-		return false
+	// Look up complete path components, from deepest directory to shallowest.
+	for {
+		if id, found := index.directories[key]; found {
+			return id
+		}
+		sep := strings.LastIndexByte(key, filepath.Separator)
+		if sep <= 0 {
+			return ""
+		}
+		key = key[:sep]
 	}
-	return path[len(dir)] == filepath.Separator
+}
+
+// Use the smallest rune in each EqualFold class. Lowercasing alone loses
+// final sigma and conflates dotted I. Fold before slicing at separators since
+// equal names can have different byte lengths (e.g. K and K).
+func matchPathKey(path string) string {
+	return strings.Map(func(r rune) rune {
+		if r <= unicode.MaxASCII {
+			if r >= 'a' && r <= 'z' {
+				return r - 'a' + 'A'
+			}
+			return r
+		}
+		key := r
+		for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+			key = min(key, next)
+		}
+		return key
+	}, filepath.Clean(path))
 }
 
 // isUninstallerPath excludes Inno Setup's unins*.exe and msiexec.exe: both
