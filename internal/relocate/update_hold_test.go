@@ -216,3 +216,33 @@ func TestRecoveryWaitsForUnregisteredInstall(t *testing.T) {
 		t.Fatalf("recovery ended at %q, hold=%v, err=%v", g.InstallDir, check.held, err)
 	}
 }
+
+func TestOnlyAResumableMoveBlocksTheNextUpdate(t *testing.T) {
+	for _, tc := range []struct {
+		stage, failed Stage
+		orphan, want  bool
+	}{
+		{StageFailed, StageRepoint, false, true},
+		{StageFailed, StageCleanup, false, true},
+		{StageFailed, StageCommit, false, true},
+		{StageFailed, StagePrepare, false, true},
+		{StageRepoint, "", false, true},
+		{StageFailed, StageCopy, false, false},
+		{StageFailed, StageRepoint, true, false},
+		{StageCancelled, "", false, false},
+		{StageDone, "", false, false},
+	} {
+		dir := t.TempDir()
+		job := Job{ID: "j", GameID: "a", Stage: tc.stage, FailedAt: tc.failed, Orphaned: tc.orphan}
+		if err := newStore(dir).saveJournal([]Job{job}); err != nil {
+			t.Fatal(err)
+		}
+		s, err := NewServiceAt(dir, nil, nil, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.RecoveryPending("a") != tc.want || s.RecoveryPending("b") {
+			t.Fatalf("move %+v, want pending=%v for a only", job, tc.want)
+		}
+	}
+}

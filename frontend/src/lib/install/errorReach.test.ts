@@ -26,6 +26,11 @@ describe('library codes reach the table of the screen that receives them', () =>
 
   // A game update and its rollback end by writing the version into the library card; the update card,
   // its notification and the history word the stored error through the update table.
+  it('distinguishes a running move from one waiting for the next start', () => {
+    expect(updateErrorText('typhon:updates.game_moving: typhon:updates.busy: details')).toBe(msg('ui.gameMovingBeforeUpdate'));
+    expect(updateErrorText('typhon:updates.move_pending: typhon:updates.busy: details')).toBe(msg('errUpdates.movePending'));
+  });
+
   it('update screens word library.state_unreadable', () => {
     const stored = 'typhon:library.state_unreadable: library not saved, its files could not be read';
     expect(updateErrorText(stored, 'fallback')).toBe(msg('library.state_unreadable'));

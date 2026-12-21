@@ -144,6 +144,7 @@ type Service struct {
 	now            func() time.Time
 	poll           func() (<-chan time.Time, func())
 	rollbackActive map[string]bool
+	movePending    func(string) bool
 	mu             sync.Mutex
 	settings       *settings.Service
 	library        librarySource
@@ -227,6 +228,13 @@ func newServiceAt(dir string, settingsService *settings.Service) (*Service, erro
 func realPoll() (<-chan time.Time, func()) {
 	ticker := time.NewTicker(pollInterval)
 	return ticker.C, ticker.Stop
+}
+
+//wails:ignore
+func (s *Service) SetMoveRecoveryCheck(pending func(string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.movePending = pending
 }
 
 func (s *Service) config() settings.Settings {

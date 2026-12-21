@@ -7,6 +7,8 @@ const REASONS: Record<string, MessageKey> = {
   'updates.no_install_dir': 'errUpdates.updatesNoInstallDir',
   'updates.no_plan': 'errUpdates.updatesNoPlan',
   'updates.game_running': 'errUpdates.updatesGameRunning',
+  'updates.game_moving': 'ui.gameMovingBeforeUpdate',
+  'updates.move_pending': 'errUpdates.movePending',
   'updates.busy': 'errUpdates.updatesBusy',
   'updates.no_rollback': 'errUpdates.updatesNoRollback',
   'updates.no_identity': 'errUpdates.updatesNoIdentity',

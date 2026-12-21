@@ -243,8 +243,20 @@ func (s *Service) holdGameFolder(gameID string) (func(), error) {
 	if errors.Is(err, library.ErrRelocateGameRunning) {
 		return nil, fmt.Errorf("%w: %w", errGameRunning, err)
 	}
+	if errors.Is(err, library.ErrGameRelocating) {
+		return nil, uierr.Wrap("updates.game_moving", fmt.Errorf("%w: %w", errBusy, err))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errBusy, err)
+	}
+	// Even between starts the journal can still own this folder. Read it
+	// under the game's hold so a move cannot fail between check and use.
+	s.mu.Lock()
+	pending := s.movePending
+	s.mu.Unlock()
+	if pending != nil && pending(gameID) {
+		release()
+		return nil, uierr.Wrap("updates.move_pending", errBusy)
 	}
 	return release, nil
 }

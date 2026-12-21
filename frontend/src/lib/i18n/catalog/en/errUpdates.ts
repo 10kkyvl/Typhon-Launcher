@@ -7,6 +7,7 @@ export const errUpdates: Record<ErrUpdatesKey, Message> = {
   'errUpdates.updatesNoInstallDir': 'The game has no install directory set',
   'errUpdates.updatesNoPlan': 'Prepare an update plan first',
   'errUpdates.updatesGameRunning': 'The game is running — close it before updating',
+  'errUpdates.movePending': 'A game move is unfinished. Restart Typhon to resume it, then try again.',
   'errUpdates.updatesBusy': 'An operation is already in progress',
   'errUpdates.updatesNoRollback': 'The previous version is not available',
   'errUpdates.updatesNoIdentity': 'Verification is not available for this installation',

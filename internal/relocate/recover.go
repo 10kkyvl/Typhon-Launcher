@@ -252,6 +252,21 @@ func (s *Service) failShared(job Job, cause error) {
 	}
 }
 
+// RecoveryPending keeps a new writer off a game whose previous move can
+// still repoint its card or finish deleting a folder on the next start.
+//
+//wails:ignore
+func (s *Service) RecoveryPending(gameID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, job := range s.jobs {
+		if job.GameID == gameID && !job.Orphaned && recoveryTouchesGame(job) {
+			return true
+		}
+	}
+	return false
+}
+
 func recoveryTouchesGame(job Job) bool {
 	switch job.GameID {
 	case "", itemDownloads, itemScreenshots, itemSettings:

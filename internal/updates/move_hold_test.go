@@ -22,8 +22,8 @@ func TestStartUpdateRefusesAGameBeingMoved(t *testing.T) {
 
 	err := h.service.StartUpdate("local-1")
 
-	if !errors.Is(err, errBusy) || !errors.Is(err, library.ErrGameRelocating) {
-		t.Fatalf("StartUpdate during a move = %v, want updates.busy with the move as its cause", err)
+	if !errors.Is(err, errBusy) || !errors.Is(err, library.ErrGameRelocating) || uierr.Code(err) != "updates.game_moving" {
+		t.Fatalf("StartUpdate during a move = %v, want updates.game_moving with the move as its cause", err)
 	}
 	if len(h.downloads.requests) != 0 {
 		t.Fatalf("downloads started: %+v", h.downloads.requests)
@@ -48,8 +48,8 @@ func TestRepairRefusesAGameBeingMoved(t *testing.T) {
 
 	err := h.service.RepairGame("local-1")
 
-	if !errors.Is(err, errBusy) || !errors.Is(err, library.ErrGameRelocating) {
-		t.Fatalf("RepairGame during a move = %v, want updates.busy with the move as its cause", err)
+	if !errors.Is(err, errBusy) || !errors.Is(err, library.ErrGameRelocating) || uierr.Code(err) != "updates.game_moving" {
+		t.Fatalf("RepairGame during a move = %v, want updates.game_moving with the move as its cause", err)
 	}
 	if h.service.Busy("local-1") || len(h.downloads.requests) != 0 {
 		t.Fatalf("repair started: busy = %v, downloads %+v", h.service.Busy("local-1"), h.downloads.requests)
@@ -222,5 +222,56 @@ func TestUpdateAndMoveExcludeEachOtherOnTheRealLibrary(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(current, "marker.txt")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDeferredMoveStopsWritersUntilRecovery(t *testing.T) {
+	for _, op := range []string{"update", "repair", "rollback"} {
+		t.Run(op, func(t *testing.T) {
+			h := newHarness(t)
+			id := "local-1"
+			var start func() error
+			switch op {
+			case "update":
+				h.plan(t)
+				start = func() error { return h.service.StartUpdate(id) }
+			case "repair":
+				h.withTorrent(damagedTorrentReport())
+				if err := h.service.VerifyGame(id); err != nil {
+					t.Fatal(err)
+				}
+				h.awaitJob(t, id)
+				start = func() error { return h.service.RepairGame(id) }
+			case "rollback":
+				h.plan(t)
+				if err := h.service.StartUpdate(id); err != nil {
+					t.Fatal(err)
+				}
+				h.waitState(t, StateIdle)
+				start = func() error { return h.service.Rollback(t.Context(), id) }
+			}
+			before := len(h.downloads.requests)
+			h.service.SetMoveRecoveryCheck(func(game string) bool {
+				if h.library.holdsLeft() != 1 || game != id {
+					t.Fatal("move journal must be checked with the game's folder held")
+				}
+				return true
+			})
+			if err := start(); uierr.Code(err) != "updates.move_pending" || !errors.Is(err, errBusy) {
+				t.Fatalf("deferred move allowed %s: %v", op, err)
+			}
+			if h.library.holdsLeft() != 0 || h.service.Busy(id) || len(h.downloads.requests) != before {
+				t.Fatal("held a game or started a download")
+			}
+			noJournal(t, h)
+			if op == "rollback" && !h.service.HasRollback(id) {
+				t.Fatal("discarded the previous version")
+			}
+			h.service.SetMoveRecoveryCheck(func(string) bool { return false })
+			if err := start(); err != nil {
+				t.Fatalf("after recovery: %v", err)
+			}
+			h.awaitJob(t, id)
+		})
 	}
 }

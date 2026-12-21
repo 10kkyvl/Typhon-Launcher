@@ -4,6 +4,7 @@ export const errUpdates = {
   'errUpdates.updatesNoInstallDir': 'каталог установки не задан',
   'errUpdates.updatesNoPlan': 'сначала подготовьте план обновления',
   'errUpdates.updatesGameRunning': 'игра запущена — закройте её перед обновлением',
+  'errUpdates.movePending': 'перенос игры не завершён. Перезапустите Typhon для продолжения переноса и попробуйте ещё раз',
   'errUpdates.updatesBusy': 'операция уже выполняется',
   'errUpdates.updatesNoRollback': 'предыдущая версия недоступна',
   'errUpdates.updatesNoIdentity': 'проверка недоступна для этой установки',
