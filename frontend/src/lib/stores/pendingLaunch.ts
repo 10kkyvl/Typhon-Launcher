@@ -13,6 +13,20 @@ import { askForEmulator } from './emulatorPrompt';
 import { libraryGamesById, libraryLoaded } from './library';
 import { toast } from './toasts';
 
+type LaunchSession = (id: string, start: () => Promise<boolean>) => Promise<boolean>;
+let session: LaunchSession | undefined;
+
+// A mounted shell can own the return from a game it resumes. The pending
+// request still chooses the exact binding, including an empty profile id.
+export function bindPendingLaunchSession(launch: LaunchSession) {
+  session = launch;
+  return () => { if (session === launch) session = undefined; };
+}
+
+function resume(id: string, start: () => Promise<boolean>) {
+  return session ? session(id, start) : start();
+}
+
 // The window can put a question to the player: past the sign-in, legal and
 // consent screens (App.svelte's linksReady) and with the library loaded, which
 // the conflict dialog looks the game up in.
@@ -54,8 +68,9 @@ async function resumeHeldLaunch(held: PendingLaunch): Promise<void> {
   if (!(await waitForWindow())) return;
   try {
     // An empty profile from a shortcut is the game's own executable, not the last profile used.
-    if (held.profileLaunch) await playGameProfile(held.gameId, held.profileId ?? '');
-    else await launchGame(held.gameId);
+    await resume(held.gameId, () => held.profileLaunch
+      ? playGameProfile(held.gameId, held.profileId ?? '')
+      : launchGame(held.gameId));
   } catch (err) {
     if (errorCode(err) === 'library.already_running') return;
     console.error('resume a held-back launch', err);
@@ -79,8 +94,10 @@ export async function takePendingLaunch(): Promise<void> {
       return;
     }
     if (!pending.platform) return;
-    if (!(await askForEmulator(pending.platform, pending.code))) return;
-    await launchGame(pending.gameId);
+    await resume(pending.gameId, async () => {
+      if (!(await askForEmulator(pending.platform, pending.code))) return false;
+      return launchGame(pending.gameId);
+    });
   } catch (err) {
     console.error('emulator needed', err);
     showLaunchError(err, gameId);

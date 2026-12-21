@@ -16,7 +16,7 @@ interface Launch {
 }
 
 interface SessionOptions {
-  launch: (id: string) => Promise<boolean>;
+  launch: (id: string, resume?: () => Promise<boolean>) => Promise<boolean>;
   onReturn: (id: string) => Promise<void>;
   onReturnError: (error: unknown) => void;
 }
@@ -55,7 +55,7 @@ export function createBigPictureSession(options: SessionOptions) {
   }
 
   return {
-    async launch(id: string): Promise<boolean> {
+    async launch(id: string, resume?: () => Promise<boolean>): Promise<boolean> {
       if (disposed) return false;
       const current = owned.get(id);
       if (current && !current.expired) {
@@ -65,7 +65,7 @@ export function createBigPictureSession(options: SessionOptions) {
       const launch = newLaunch();
       owned.set(id, launch);
       try {
-        const accepted = await options.launch(id);
+        const accepted = await options.launch(id, resume);
         if (!accepted || disposed) {
           drop(id, launch);
           return false;

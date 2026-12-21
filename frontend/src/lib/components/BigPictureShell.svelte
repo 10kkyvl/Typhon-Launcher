@@ -10,6 +10,7 @@
   import { createItemFocus, type ItemPlace } from '../bigpicture/itemFocus';
   import { entry, popPage, pushPage, type Page, type Section } from '../bigpicture/router';
   import type { BigPicturePageHandle, RequestText, TextRequest } from '../bigpicture/contracts';
+  import { bindPendingLaunchSession } from '../stores/pendingLaunch';
   import { launchGame } from '../services/library';
   import { conflictedGames, openCloudConflict } from '../stores/cloudsaves';
   import { libraryGamesById, runningGames } from '../stores/library';
@@ -162,7 +163,18 @@
   }
 
   const session = createBigPictureSession({
-    launch: launchGame,
+    async launch(id, resume) {
+      // Only the call that owns the launch may record or clear its return
+      // point. A second press joins the wait without moving that point.
+      launchPlaces.set(id, { key: active.key, focus: currentFocus() });
+      let accepted = false;
+      try {
+        accepted = await (resume ? resume() : launchGame(id));
+        return accepted;
+      } finally {
+        if (!accepted) launchPlaces.delete(id);
+      }
+    },
     async onReturn(id) {
       if (disposed) return;
       const place = launchPlaces.get(id); launchPlaces.delete(id);
@@ -175,11 +187,7 @@
     },
     onReturnError() { failure = $t('bp.returnError'); },
   });
-  async function play(id: string): Promise<boolean> {
-    launchPlaces.set(id, { key: active.key, focus: currentFocus() });
-    try { const launched = await session.launch(id); if (!launched) launchPlaces.delete(id); return launched; }
-    catch (error) { launchPlaces.delete(id); throw error; }
-  }
+  const play = session.launch;
   async function leave(account = false) {
     if (exiting) return;
     exiting = true; failure = '';
@@ -233,6 +241,7 @@
   // Big Picture has no live island: a save conflict is said in its toast corner.
   $effect(() => initConflictToasts());
   onMount(() => {
+    const unbindPending = bindPendingLaunchSession(play);
     const unsubscribe = runningGames.subscribe((ids) => session.observe(ids));
     const stopInput = startBigPictureInput({ onCommand: command, isEnabled: () => !applyingUpdate && !exiting, onDevice: (next) => device = next });
     const rememberFocus = (event: FocusEvent) => {
@@ -259,7 +268,7 @@
     });
     observer.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'inert'] });
     return () => {
-      disposed = true; observer.disconnect(); shell.removeEventListener('focusin', rememberFocus); unsubscribe(); stopInput(); session.dispose();
+      disposed = true; observer.disconnect(); shell.removeEventListener('focusin', rememberFocus); unsubscribe(); unbindPending(); stopInput(); session.dispose();
       resolveText?.(null); resolveText = undefined;
       for (const key of Object.keys(handles)) delete handles[Number(key)];
     };
