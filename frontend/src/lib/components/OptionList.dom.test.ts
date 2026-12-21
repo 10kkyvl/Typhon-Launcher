@@ -25,6 +25,21 @@ const before = () => screen.getByRole('button', { name: 'Before' });
 const after = () => screen.getByRole('button', { name: 'After' });
 
 describe('OptionList: roles and names', () => {
+  it('keeps a busy row focused and refuses its activation without blocking another row', async () => {
+    const through = vi.fn(() => true);
+    const options = [{ id: 'a', title: 'Working', busy: true }, { id: 'b', title: 'Ready' }];
+    const { user } = renderDom(OptionListHarness, { through, options });
+    const busy = radio('Working');
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    busy.focus();
+    await user.keyboard('{Enter} ');
+    expect(document.activeElement).toBe(busy);
+    expect(through).not.toHaveBeenCalled();
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(radio('Ready'));
+    expect(through).toHaveBeenCalledExactlyOnceWith('b');
+  });
+
   it('is a named radio group of rows named by their titles and described by the rest', () => {
     renderDom(OptionListHarness, { options: FOLDERS, start: 'a' });
     expect(screen.getByRole('radiogroup', { name: 'Folder' })).toBeTruthy();

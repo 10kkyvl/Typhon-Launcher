@@ -145,6 +145,22 @@ describe('CloudConflictModal', () => {
     expect(describedBy(theirs)).toContain(deviceLine);
   });
 
+  it('offers both copies as one tab stop, moving with arrows without resolving', async () => {
+    const dialog = showConflict();
+    const keys = user();
+    const choices = within(dialog).getByRole('toolbar', { name: msg('cloudsaves.conflictTitle') });
+    const mine = within(choices).getByRole('button', { name: msg('cloudsaves.conflictKeepMine') });
+    const remote = within(choices).getByRole('button', { name: msg('cloudsaves.conflictTakeRemote') });
+    await keys.tab();
+    expect(document.activeElement).toBe(mine);
+    await keys.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(remote);
+    expect([mine.tabIndex, remote.tabIndex]).toEqual([-1, 0]);
+    await keys.tab({ shift: true });
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: msg('cloudsaves.conflictLater') }));
+    expect(cloudResolveConflict).not.toHaveBeenCalled();
+  });
+
   it('keeps the focus on the pressed choice, busy, and says a failure in a danger notice', async () => {
     const resolving = deferred<void>();
     vi.mocked(cloudResolveConflict).mockReturnValueOnce(resolving.promise);

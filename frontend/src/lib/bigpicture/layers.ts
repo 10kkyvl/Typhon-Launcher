@@ -1,4 +1,5 @@
 import { cycleFocus, dismissTopLayer, enterLayer, topActiveLayer, topModalLayer, withinLayer } from '../layers';
+import { moveOptionAction } from '../components/optionList';
 import { focusableIn } from '../layers/focus';
 import type { BigPictureCommand } from './input';
 
@@ -27,6 +28,10 @@ export function layerTakesInput(): boolean {
 export function layerCommand(command: BigPictureCommand): boolean {
   const root = commandRoot();
   if (!root) return false;
+  if (command === 'left' || command === 'right') {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && withinLayer(root, active) && moveOptionAction(active, command === 'left' ? 'ArrowLeft' : 'ArrowRight')) return true;
+  }
   switch (command) {
     case 'back':
       dismissTopLayer();

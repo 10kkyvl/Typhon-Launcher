@@ -141,6 +141,23 @@ describe('a launch held back by a save conflict in Big Picture', () => {
     await vi.waitFor(() => expect(answer()).toBe('false'));
   });
 
+  it('gamepad: moves between the two copies without choosing and leaves the group vertically', async () => {
+    play.mockRejectedValue(new Error('typhon:cloud.conflict_unresolved: diverged'));
+    const { dialog } = await launchToConflict('gamepad');
+    const mine = within(dialog).getByRole('button', { name: msg('cloudsaves.conflictKeepMine') });
+    const remote = within(dialog).getByRole('button', { name: msg('cloudsaves.conflictTakeRemote') });
+    mine.focus();
+    await press(15);
+    expect(document.activeElement).toBe(remote);
+    await press(15);
+    expect(document.activeElement).toBe(mine);
+    await press(14);
+    expect(document.activeElement).toBe(remote);
+    await press(13);
+    expect([mine, remote]).not.toContain(document.activeElement);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
   it('gamepad: the D-pad reaches a choice and A applies it; the game then starts and the session goes on', async () => {
     play.mockRejectedValueOnce(new Error('typhon:cloud.conflict_unresolved: diverged')).mockResolvedValueOnce(undefined);
     resolve.mockResolvedValueOnce(undefined);

@@ -2,6 +2,7 @@
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
   import Notice from './Notice.svelte';
+  import OptionList from './OptionList.svelte';
   import Spinner from './Spinner.svelte';
   import { cloudErrorText, cloudUnreachable } from '../cloudsaves/messages';
   import { errorCode, msg } from '../i18n';
@@ -106,6 +107,7 @@
     failure = '';
     try {
       await cloudResolveConflict(current.gameId, keepLocal);
+      if (target !== current) return undefined;
       toast(msg(keepLocal ? 'cloudsaves.conflictKeptMine' : 'cloudsaves.conflictTookRemote'), 'success');
       finishCloudConflict(current);
       return 'done';
@@ -245,26 +247,18 @@
         </Button>
       {/if}
     {:else}
-      <Button
-        id={mineId}
-        disabled={(busy && kept !== 'mine') || !conflict}
-        reason={kept === 'mine' ? '' : choiceReason}
-        busy={kept === 'mine'}
-        aria-describedby={conflict ? localId : undefined}
-        onclick={() => choose(true)}
-      >
-        {msg('cloudsaves.conflictKeepMine')}
-      </Button>
-      <Button
-        variant="primary"
-        disabled={(busy && kept !== 'remote') || !conflict}
-        reason={kept === 'remote' ? '' : choiceReason}
-        busy={kept === 'remote'}
-        aria-describedby={conflict ? remoteId : undefined}
-        onclick={() => choose(false)}
-      >
-        {msg('cloudsaves.conflictTakeRemote')}
-      </Button>
+      <OptionList
+        actions
+        activation="manual"
+        label={msg('cloudsaves.conflictTitle')}
+        options={[
+          { id: mineId, title: msg('cloudsaves.conflictKeepMine'), describedby: conflict ? localId : undefined,
+            disabledReason: kept === 'mine' ? '' : choiceReason, busy: kept === 'mine' },
+          { id: remoteId + '-action', title: msg('cloudsaves.conflictTakeRemote'), describedby: conflict ? remoteId : undefined,
+            disabledReason: kept === 'remote' ? '' : choiceReason, busy: kept === 'remote', primary: true },
+        ]}
+        onchange={(id) => choose(id === mineId)}
+      />
     {/if}
   {/snippet}
 </Modal>

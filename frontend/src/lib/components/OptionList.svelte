@@ -2,7 +2,9 @@
   import type { Snippet } from 'svelte';
   import { focusQuietly } from '../layers/focus';
   import { nextIndex } from '../utils/roving';
-  import type { OptionItem } from './optionList';
+  import { moveOptionAction, type OptionItem } from './optionList';
+  import Button from './Button.svelte';
+  import Spinner from './Spinner.svelte';
 
   /**
    * One choice from a short list of rows (WAI-ARIA radio group): a save folder among those found, an
@@ -42,6 +44,7 @@
     onchange,
     disabled = false,
     activation = 'auto',
+    actions = false,
     row,
   }: Named & {
     options: T[];
@@ -53,17 +56,19 @@
     disabled?: boolean;
     /** `auto`: the arrows choose. `manual`: they only move; Space, Enter and a press choose. */
     activation?: 'auto' | 'manual';
+    /** An immediate action per button, with one Tab stop. Ids are unique in the document. */
+    actions?: boolean;
     row?: Snippet<[T]>;
   } = $props();
 
   const uid = $props.id();
   let root = $state<HTMLElement>();
 
-  const off = (index: number) => Boolean(options[index]?.disabledReason);
+  const off = (index: number) => Boolean(options[index]?.disabledReason || options[index]?.busy);
   const chosen = $derived(options.findIndex((option) => option.id === value));
   // The row focus is on, by id: in manual activation focus walks apart from the choice.
   let focusedId = $state<string | null>(null);
-  const focused = $derived(activation === 'manual' && focusedId !== null ? options.findIndex((option) => option.id === focusedId) : -1);
+  const focused = $derived((actions || activation === 'manual') && focusedId !== null ? options.findIndex((option) => option.id === focusedId) : -1);
   // The one Tab stop. With every row refused it is the first, so a keyboard still reaches the reasons.
   const stop = $derived.by(() => {
     if (focused >= 0) return focused;
@@ -71,7 +76,7 @@
     return Math.max(0, options.findIndex((_, index) => !off(index)));
   });
 
-  const radios = () => [...(root?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [])];
+  const controls = () => [...(root?.querySelectorAll<HTMLElement>(actions ? '[data-option-action]' : '[role="radio"]') ?? [])];
   const partId = (index: number, part: 'name' | 'note' | 'fact' | 'reason') => `${uid}-${index}-${part}`;
 
   function described(option: T, index: number): string | undefined {
@@ -81,14 +86,21 @@
 
   function choose(index: number) {
     const option = options[index];
-    if (disabled || !option || option.disabledReason || option.id === value) return;
+    if (disabled || !option || off(index) || (!actions && option.id === value)) return;
     if (onchange) onchange(option.id);
     else value = option.id;
   }
 
   function onkeydown(event: KeyboardEvent) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const all = radios();
+    if (actions) {
+      if (moveOptionAction(event.currentTarget as HTMLElement, event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    const all = controls();
     const next = nextIndex(all.indexOf(event.currentTarget as HTMLElement), options.length, event.key, { orientation: 'both', isDisabled: off });
     if (next === null) return;
     event.preventDefault();
@@ -113,12 +125,34 @@
     if (!held) return;
     held = false;
     if (root?.contains(document.activeElement)) return;
-    const target = radios()[stop];
+    const target = controls()[stop];
     if (target) focusQuietly(target);
   });
 </script>
 
-{#if options.length > 0}
+{#if options.length > 0 && actions}
+  <div class="actions" data-option-actions role="toolbar" aria-label={label} aria-labelledby={labelledby} aria-describedby={describedby} bind:this={root}>
+    {#each options as option, index (option.id)}
+      <Button
+        data-option-action
+        id={option.id}
+        once
+        variant={option.primary ? 'primary' : 'secondary'}
+        aria-describedby={option.describedby}
+        tabindex={index === stop ? 0 : -1}
+        disabled={disabled || !!option.disabledReason}
+        reason={option.disabledReason ?? ''}
+        busy={option.busy}
+        onclick={() => choose(index)}
+        {onkeydown}
+        onfocus={() => (focusedId = option.id)}
+        onfocusout={(event) => {
+          if (!root?.contains(event.relatedTarget as Node | null)) focusedId = null;
+        }}
+      >{option.title}</Button>
+    {/each}
+  </div>
+{:else if options.length > 0}
   <div
     class="option-list"
     role="radiogroup"
@@ -135,7 +169,8 @@
         class="option"
         role="radio"
         aria-checked={checked}
-        aria-disabled={disabled || option.disabledReason ? 'true' : undefined}
+        aria-disabled={disabled || off(index) ? 'true' : undefined}
+        aria-busy={option.busy || undefined}
         aria-labelledby={partId(index, 'name')}
         aria-describedby={described(option, index)}
         tabindex={index === stop ? 0 : -1}
@@ -149,7 +184,11 @@
           if (!root?.contains(event.relatedTarget as Node | null)) focusedId = null;
         }}
       >
-        <span class="mark" class:on={checked} aria-hidden="true"></span>
+        {#if option.busy}
+          <Spinner size="sm" tone="current" />
+        {:else}
+          <span class="mark" class:on={checked} aria-hidden="true"></span>
+        {/if}
         <span class="body">
           {#if row}
             <span class="content" id={partId(index, 'name')}>{@render row(option)}</span>
@@ -166,6 +205,13 @@
 {/if}
 
 <style>
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
   .option-list {
     display: flex;
     flex-direction: column;
