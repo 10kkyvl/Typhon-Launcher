@@ -56,7 +56,10 @@ func TestUnsavedUpdateEndDoesNotPublishStaleProgress(t *testing.T) {
 			emit = func(name string, data any) {
 				switch name {
 				case EventUpdated:
-					shown = data.(Update)
+					var ok bool
+					if shown, ok = data.(Update); !ok {
+						t.Errorf("update payload has type %T", data)
+					}
 				case EventCompleted:
 					t.Error("sent a success with an unsaved status")
 				}
