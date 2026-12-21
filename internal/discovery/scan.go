@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"typhon/internal/catalog"
+	"typhon/internal/exepicker"
 	"typhon/internal/install"
 	"typhon/internal/library"
 	"typhon/internal/platform"
@@ -264,7 +265,7 @@ func (s *Service) discover(ctx context.Context, c candidate) (step, error) {
 	if title == "" {
 		title = titleOf(c.name)
 	}
-	candidates, installed, err := install.LooksInstalled(ctx, c.path, title)
+	candidates, installed, err := exepicker.LooksInstalled(ctx, c.path, title)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return step{kind: stepSkipped, reason: "папка исчезла во время поиска"}, nil
@@ -275,7 +276,7 @@ func (s *Service) discover(ctx context.Context, c candidate) (step, error) {
 		return step{kind: stepSkipped, reason: "не похоже на установленную игру"}, nil
 	}
 	executable := ""
-	if install.HighConfidence(candidates) {
+	if exepicker.HighConfidence(candidates) {
 		executable = candidates[0].Path
 	}
 	size, err := install.DirSize(ctx, c.path)
@@ -330,11 +331,11 @@ func (s *Service) executableFor(ctx context.Context, c candidate, current string
 }
 
 func (s *Service) detect(ctx context.Context, dir, title string) (string, error) {
-	candidates, err := install.FindExecutables(ctx, dir, title)
+	candidates, err := exepicker.FindExecutables(ctx, dir, title)
 	if err != nil {
 		return "", err
 	}
-	if !install.HighConfidence(candidates) {
+	if !exepicker.HighConfidence(candidates) {
 		return "", nil
 	}
 	return candidates[0].Path, nil

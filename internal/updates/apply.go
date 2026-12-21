@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"typhon/internal/download"
+	"typhon/internal/exepicker"
 	"typhon/internal/history"
 	"typhon/internal/install"
 	"typhon/internal/library"
@@ -1447,7 +1448,7 @@ func resolveExecutable(ctx context.Context, installDir, relative, installed, sta
 			return "", fmt.Errorf("stat %s: %w", candidate, err)
 		}
 	}
-	candidates, err := install.FindExecutables(ctx, installDir, filepath.Base(installDir))
+	candidates, err := exepicker.FindExecutables(ctx, installDir, filepath.Base(installDir))
 	if err != nil {
 		return "", err
 	}

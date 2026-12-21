@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"typhon/internal/download"
+	"typhon/internal/exepicker"
 	"typhon/internal/library"
 )
 
@@ -35,10 +36,7 @@ const (
 	StatusInterrupted    Status = "interrupted"
 )
 
-type Candidate struct {
-	Path  string  `json:"path"`
-	Score float64 `json:"score"`
-}
+type Candidate = exepicker.Candidate
 
 type Plan struct {
 	Type                    Type        `json:"type"`
