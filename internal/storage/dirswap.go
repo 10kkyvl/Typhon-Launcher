@@ -36,27 +36,41 @@ func (s DirectorySwap) Inspect() (SwapState, error) {
 		if path == "" {
 			continue
 		}
-		if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Dir(path) == path {
-			return SwapState{}, fmt.Errorf("swap path %q: %w", path, fs.ErrInvalid)
-		}
-		for _, other := range names[:i] {
-			if other != "" && overlappingSwapPaths(path, other) {
-				return SwapState{}, fmt.Errorf("overlapping swap paths %q and %q: %w", path, other, fs.ErrInvalid)
-			}
-		}
-		info, err := os.Lstat(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
+		found, err := inspectDirectory(path, names[:i]...)
 		if err != nil {
 			return SwapState{}, err
 		}
-		if !info.IsDir() {
-			return SwapState{}, fmt.Errorf("swap directory %q: %w", path, fs.ErrInvalid)
-		}
-		*flags[i] = true
+		*flags[i] = found
 	}
 	return state, nil
+}
+
+// InspectAside checks an extra slot used for a displaced version against
+// the same path and directory rules as the three main slots.
+func (s DirectorySwap) InspectAside(path string) (bool, error) {
+	return inspectDirectory(path, s.Current, s.Staging, s.Previous)
+}
+
+func inspectDirectory(path string, reserved ...string) (bool, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Dir(path) == path {
+		return false, fmt.Errorf("swap path %q: %w", path, fs.ErrInvalid)
+	}
+	for _, other := range reserved {
+		if other != "" && overlappingSwapPaths(path, other) {
+			return false, fmt.Errorf("overlapping swap paths %q and %q: %w", path, other, fs.ErrInvalid)
+		}
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() {
+		return false, fmt.Errorf("swap directory %q: %w", path, fs.ErrInvalid)
+	}
+	return true, nil
 }
 
 func overlappingSwapPaths(a, b string) bool {
@@ -86,6 +100,11 @@ func (s SwapState) Install() error {
 func (s SwapState) Restore(displaced string) (promoted bool, err error) {
 	switch {
 	case s.Previous:
+		if s.Current {
+			if _, err := s.paths.InspectAside(displaced); err != nil {
+				return false, err
+			}
+		}
 		return false, s.replace(s.paths.Previous, displaced)
 	case !s.Current && s.Staging:
 		if err := s.Install(); err != nil {

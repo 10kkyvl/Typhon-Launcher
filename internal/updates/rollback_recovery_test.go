@@ -2,12 +2,14 @@ package updates
 
 import (
 	"context"
-	"github.com/wailsapp/wails/v3/pkg/application"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"typhon/internal/library"
 )
 
@@ -118,5 +120,152 @@ func TestRecoveryRetainsOlderRollback(t *testing.T) {
 				t.Fatal("lost current or older rollback")
 			}
 		})
+	}
+}
+
+func TestRecoveryRefusesFileInPlaceOfPreviousDirectory(t *testing.T) {
+	root := t.TempDir()
+	current := filepath.Join(root, "Game")
+	previous := current + previousSuffix
+	mkTree(t, current, "playable")
+	mkTree(t, current+replacedSuffix, "earlier")
+	if err := os.WriteFile(previous, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	j := SwapJournal{InstallDir: current, Previous: previous, Staging: current + ".new"}
+	if promoted, err := restoreSwapFiles(j); err == nil || promoted {
+		t.Error("an invalid previous version replaced the installation")
+	}
+	if readMarker(t, current) != "playable" || readMarker(t, current+replacedSuffix) != "earlier" {
+		t.Fatal("changed files before validating recovery inputs")
+	}
+}
+
+func TestSwapRecoveryDoesNotGuessWithAllThreeDirectories(t *testing.T) {
+	c := newCrashScenario(t)
+	mkTree(t, c.installDir, "live")
+	mkTree(t, c.previous, "old")
+	mkTree(t, c.staging, "new")
+	c.seedJournal(t)
+	c.startup(t)
+	if len(journalsOnDisk(t, c.svc)) != 1 {
+		t.Error("ambiguous journal was cleared")
+	}
+	if readMarker(t, c.installDir) != "live" || readMarker(t, c.previous) != "old" || readMarker(t, c.staging) != "new" {
+		t.Fatal("recovery changed ambiguous folders")
+	}
+}
+
+func TestSwapCannotInstallAnUnexpectedStagingFile(t *testing.T) {
+	c := newCrashScenario(t)
+	mkTree(t, c.installDir, "live")
+	mkTree(t, c.previous, "old")
+	if err := os.MkdirAll(filepath.Dir(c.staging), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.staging, []byte("file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.svc.swapDirectories("g1", c.installDir, c.staging, c.previous, "2"); err == nil {
+		t.Error("staging file installed")
+	}
+	if readMarker(t, c.installDir) != "live" || readMarker(t, c.previous) != "old" || len(journalsOnDisk(t, c.svc)) != 0 {
+		t.Fatal("failed preflight changed the game or its rollback")
+	}
+}
+
+func TestFinishRollbackCannotUseFileAsBackup(t *testing.T) {
+	c := newCrashScenario(t)
+	mkTree(t, c.installDir, "live")
+	if err := os.WriteFile(c.previous, []byte("file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	j := SwapJournal{
+		GameID: "g1", Kind: JournalRollback, InstallDir: c.installDir, Staging: c.previous, Previous: c.installDir + replacedSuffix,
+		Rollback: &Rollback{GameID: "g1", InstallDir: c.installDir, Path: c.previous, Version: "0.9"},
+	}
+	if err := c.svc.setJournal(j); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.svc.finishRollback(t.Context(), j); err == nil {
+		t.Error("rollback used an invalid backup")
+	}
+	if readMarker(t, c.installDir) != "live" || len(c.lib.applied) != 0 || len(journalsOnDisk(t, c.svc)) != 1 {
+		t.Fatal("rollback touched game files or metadata")
+	}
+	if err := os.Remove(c.previous); err != nil {
+		t.Fatal(err)
+	}
+	mkTree(t, c.previous, "old")
+	if err := c.svc.finishRollback(t.Context(), j); err != nil {
+		t.Fatal(err)
+	}
+	if readMarker(t, c.installDir) != "old" || len(journalsOnDisk(t, c.svc)) != 0 {
+		t.Fatal("rollback did not resume after restoring a valid backup")
+	}
+}
+
+func TestRecoveryProtectsOtherSwapSlots(t *testing.T) {
+	for _, slot := range []string{"retained", "replaced", "alias"} {
+		t.Run(slot, func(t *testing.T) {
+			c := newCrashScenario(t)
+			mkTree(t, c.installDir, "live")
+			target := c.installDir + replacedSuffix
+			j := SwapJournal{GameID: "g1", InstallDir: c.installDir, Staging: c.staging, Previous: c.previous}
+			if slot == "alias" {
+				j.Previous = target
+			} else {
+				if slot == "retained" {
+					target = c.previous + ".retained"
+					j.RetainedPrevious = target
+				}
+				if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mkTree(t, j.Previous, "old")
+			if _, err := restoreSwapFiles(j); err == nil {
+				t.Error("performed an unsafe restore")
+			}
+			if readMarker(t, c.installDir) != "live" || readMarker(t, j.Previous) != "old" {
+				t.Fatal("recovery touched game files")
+			}
+			if slot != "alias" {
+				if data, err := os.ReadFile(target); err != nil || string(data) != "keep" {
+					t.Fatal("removed conflicting file")
+				}
+			}
+		})
+	}
+}
+
+func TestCleanupJournalKeepsUnexpectedFile(t *testing.T) {
+	c := newCrashScenario(t)
+	mkTree(t, c.installDir, "live")
+	retained := c.previous + ".retained"
+	if err := os.WriteFile(retained, []byte("preserve"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	j := SwapJournal{GameID: "g1", Kind: JournalCleanup, InstallDir: c.installDir, Previous: c.previous, RetainedPrevious: retained}
+	if err := c.svc.store.saveJournals([]SwapJournal{j}); err != nil {
+		t.Fatal(err)
+	}
+	c.startup(t)
+	if got, err := os.ReadFile(retained); err != nil || string(got) != "preserve" || len(journalsOnDisk(t, c.svc)) != 1 {
+		t.Fatalf("unexpected cleanup of conflicting file = %q, %v", got, err)
+	}
+}
+
+func TestCleanupJournalCannotRemoveTheUsableBackup(t *testing.T) {
+	c := newCrashScenario(t)
+	mkTree(t, c.installDir, "live")
+	mkTree(t, c.previous, "old")
+	j := SwapJournal{GameID: "g1", Kind: JournalCleanup, InstallDir: c.installDir, Previous: c.previous, RetainedPrevious: c.previous}
+	if err := c.svc.store.saveJournals([]SwapJournal{j}); err != nil {
+		t.Fatal(err)
+	}
+	c.startup(t)
+	if readMarker(t, c.previous) != "old" || len(journalsOnDisk(t, c.svc)) != 1 {
+		t.Error("deleted the rollback instead of the retired version")
 	}
 }

@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	"typhon/internal/library"
-	"typhon/internal/storage"
 )
 
 // HasRollback is used by relocation: moving only the current directory would
@@ -27,31 +25,18 @@ func (s *Service) finishRollback(ctx context.Context, j SwapJournal) error {
 	if r == nil || j.InstallDir == "" || j.Staging == "" || j.Previous == "" {
 		return fmt.Errorf("%w: incomplete rollback journal", errSwapFailed)
 	}
-	backup, err := storage.Exists(j.Staging)
+	state, err := j.directories().Inspect()
 	if err != nil {
 		return err
 	}
-	installed, err := storage.Exists(j.InstallDir)
-	if err != nil {
-		return err
-	}
-	if backup {
-		if installed {
-			replaced, err := storage.Exists(j.Previous)
-			if err != nil {
-				return err
-			}
-			if replaced {
-				return fmt.Errorf("%w: ambiguous rollback directories", errSwapFailed)
-			}
-			if err := os.Rename(j.InstallDir, j.Previous); err != nil {
-				return err
-			}
+	if state.Staging {
+		if state.Current && state.Previous {
+			return fmt.Errorf("%w: ambiguous rollback directories", errSwapFailed)
 		}
-		if err := os.Rename(j.Staging, j.InstallDir); err != nil {
+		if err := state.Install(); err != nil {
 			return err
 		}
-	} else if !installed {
+	} else if !state.Current {
 		return fmt.Errorf("%w: rollback files missing", errSwapFailed)
 	}
 	if s.library == nil {

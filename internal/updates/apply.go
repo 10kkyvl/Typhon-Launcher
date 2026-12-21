@@ -1150,24 +1150,27 @@ func (s *Service) forgetPrevious(gameID string) bool {
 // swapDirectories journals before any rename and retains an older rollback
 // until the new installation and its rollback metadata are committed.
 func (s *Service) swapDirectories(gameID, current, staging, previous, version string) error {
+	swap := storage.DirectorySwap{Current: current, Staging: staging, Previous: previous}
+	initial, err := swap.Inspect()
+	if err != nil {
+		return err
+	}
 	j := SwapJournal{GameID: gameID, Kind: JournalSwap, InstallDir: current, Staging: staging, Previous: previous, Version: version, StartedAt: time.Now()}
-	if _, err := os.Stat(previous); err == nil {
+	if initial.Previous {
 		j.RetainedPrevious = previous + ".retained"
-		if retained, err := storage.Exists(j.RetainedPrevious); err != nil {
+		if retained, err := swap.InspectAside(j.RetainedPrevious); err != nil {
 			return err
 		} else if retained {
 			// Older builds cleared the journal before best-effort cleanup.
 			// Reclaim an orphan only after reserving it in a cleanup journal;
 			// any unfinished transaction prevents this reservation.
-			if err := s.setJournal(SwapJournal{GameID: gameID, Kind: JournalCleanup, RetainedPrevious: j.RetainedPrevious}); err != nil {
+			if err := s.setJournal(SwapJournal{GameID: gameID, Kind: JournalCleanup, InstallDir: current, Previous: previous, Staging: staging, RetainedPrevious: j.RetainedPrevious}); err != nil {
 				return err
 			}
 			if err := s.clearJournal(gameID); err != nil {
 				return err
 			}
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 	if err := s.setJournal(j); err != nil {
 		return err
@@ -1186,14 +1189,14 @@ func (s *Service) swapDirectories(gameID, current, staging, previous, version st
 			return undo(err)
 		}
 	}
-	if _, err := os.Stat(current); err == nil {
-		if err := os.Rename(current, previous); err != nil {
-			return undo(err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	ready, err := swap.Inspect()
+	if err != nil {
 		return undo(err)
 	}
-	if err := os.Rename(staging, current); err != nil {
+	if ready.Previous {
+		return fmt.Errorf("%w: previous directory occupied", errSwapFailed)
+	}
+	if err := ready.Install(); err != nil {
 		return undo(err)
 	}
 	return nil
@@ -1204,40 +1207,33 @@ func (s *Service) swapDirectories(gameID, current, staging, previous, version st
 // version renamed aside by this transaction.
 // The result reports whether staging was the only remaining installation.
 func restoreSwapFiles(j SwapJournal) (bool, error) {
-	promoted := false
-	shifted, err := storage.Exists(j.RetainedPrevious)
+	swap := j.directories()
+	state, err := swap.Inspect()
 	if err != nil {
 		return false, err
 	}
-	if j.RetainedPrevious == "" || shifted {
-		previous, err := storage.Exists(j.Previous)
+	if j.RetainedPrevious != "" {
+		if j.RetainedPrevious != j.Previous+".retained" {
+			return false, fmt.Errorf("%w: unexpected retained directory", errSwapFailed)
+		}
+		shifted, err := swap.InspectAside(j.RetainedPrevious)
 		if err != nil {
 			return false, err
 		}
-		if previous {
-			if err := restoreDirectories(j.InstallDir, j.Previous); err != nil {
-				return false, err
-			}
-		} else {
-			installed, err := storage.Exists(j.InstallDir)
-			if err != nil {
-				return false, err
-			}
-			staged := false
-			if !installed {
-				if staged, err = storage.Exists(j.Staging); err != nil {
-					return false, err
-				}
-			}
-			if staged {
-				if err := os.Rename(j.Staging, j.InstallDir); err != nil {
-					return false, err
-				}
-				promoted = true
-			}
+		if !shifted {
+			// The first rename has not happened, or recovery already
+			// restored the older backup. Leave previous in place.
+			return false, nil
 		}
 	}
-	if shifted {
+	if state.Current && state.Previous && state.Staging {
+		return false, fmt.Errorf("%w: ambiguous swap directories", errSwapFailed)
+	}
+	promoted, err := restoreVersion(swap, state)
+	if err != nil {
+		return false, err
+	}
+	if j.RetainedPrevious != "" {
 		if err := os.Rename(j.RetainedPrevious, j.Previous); err != nil {
 			return false, err
 		}
@@ -1245,28 +1241,54 @@ func restoreSwapFiles(j SwapJournal) (bool, error) {
 	return promoted, nil
 }
 
-func restoreDirectories(current, previous string) error {
-	if _, err := os.Stat(previous); err != nil {
-		return err
+func (j SwapJournal) directories() storage.DirectorySwap {
+	return storage.DirectorySwap{Current: j.InstallDir, Staging: j.Staging, Previous: j.Previous}
+}
+
+// Cleanup can resume after a restart. A slot must still belong to this
+// operation and must not have turned into a file or a link.
+func (j SwapJournal) checkCleanupTarget() error {
+	swap := j.directories()
+	target := j.RetainedPrevious
+	switch {
+	case j.InstallDir == "" && j.Previous == "" && strings.HasSuffix(target, previousSuffix+".retained"):
+		// Older orphan reclamation journals recorded only the retained name.
+	case j.InstallDir != "" && j.Previous == j.InstallDir+replacedSuffix && target == j.Previous:
+		// Rollback removes the displaced version, leaving staging consumed.
+		swap.Previous = ""
+	case j.InstallDir != "" && j.Previous == j.InstallDir+previousSuffix && target == j.Previous+".retained":
+	default:
+		return fmt.Errorf("%w: unexpected cleanup target", errSwapFailed)
 	}
-	installed, err := storage.Exists(current)
+	_, err := swap.InspectAside(target)
+	return err
+}
+
+func restoreDirectories(current, previous string) error {
+	swap := storage.DirectorySwap{Current: current, Previous: previous}
+	state, err := swap.Inspect()
 	if err != nil {
 		return err
 	}
-	broken := current + replacedSuffix
-	if installed {
-		if err := storage.RemoveTree(broken); err != nil {
-			return fmt.Errorf("clear replaced version before restore: %w", err)
-		}
-		if err := os.Rename(current, broken); err != nil {
-			return err
+	if !state.Previous {
+		return fmt.Errorf("restore %q: %w", previous, fs.ErrNotExist)
+	}
+	_, err = restoreVersion(swap, state)
+	return err
+}
+
+func restoreVersion(swap storage.DirectorySwap, state storage.SwapState) (bool, error) {
+	broken := swap.Current + replacedSuffix
+	if state.Previous {
+		if _, err := swap.InspectAside(broken); err != nil {
+			return false, err
 		}
 	}
-	if err := os.Rename(previous, current); err != nil {
-		return err
+	promoted, err := state.Restore(broken)
+	if err == nil && state.Previous {
+		discardTree(broken)
 	}
-	discardTree(broken)
-	return nil
+	return promoted, err
 }
 
 var journalMissingRenameText = uierr.New("updates.registration_pending", "файлы новой версии на месте, повторите обновление, чтобы зарегистрировать её").Error()
@@ -1344,13 +1366,14 @@ func (s *Service) recoverPatchJournal(ctx context.Context, j SwapJournal) {
 }
 
 func (s *Service) recoverInplaceJournal(ctx context.Context, j SwapJournal) {
-	previous, err := storage.Exists(j.Previous)
+	swap := j.directories()
+	state, err := swap.Inspect()
 	if err != nil {
 		s.failJournalRecovery(j, err)
 		return
 	}
-	if previous {
-		if err := restoreDirectories(j.InstallDir, j.Previous); err != nil {
+	if state.Previous {
+		if _, err := restoreVersion(swap, state); err != nil {
 			s.failJournalRecovery(j, err)
 			return
 		}

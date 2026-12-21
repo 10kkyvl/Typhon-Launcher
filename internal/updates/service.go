@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -486,7 +485,10 @@ func (s *Service) clearJournal(gameID string) error {
 	}
 	s.mu.Unlock()
 	if previous.RetainedPrevious != "" {
-		if err := os.RemoveAll(previous.RetainedPrevious); err != nil {
+		if err := previous.checkCleanupTarget(); err != nil {
+			return err
+		}
+		if err := storage.RemoveTree(previous.RetainedPrevious); err != nil {
 			slog.Warn("retained update backup cleanup deferred", "gameId", gameID, "error", err)
 			return nil
 		}
