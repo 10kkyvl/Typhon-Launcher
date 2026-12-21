@@ -221,7 +221,7 @@ type Service struct {
 	onOutcome     func(gameID string, played time.Duration, stoppedByUser bool)
 	onLaunchFail  func(gameID, code, reason string)
 	playRecord    func(gameID string, startedAt, endedAt time.Time)
-	watchers      []SessionWatcher
+	watchers      []SessionStopWatcher
 	launchHooks   []LaunchHook
 	usageRecord   func(ev usagestats.Event)
 	historyRecord func(r history.Record) error
@@ -281,11 +281,6 @@ type Service struct {
 	savedEmulated []byte
 }
 
-type SessionWatcher interface {
-	SessionStarted(game Game)
-	SessionStopped(gameID string)
-}
-
 // LaunchHook вызывается синхронно после подготовки окружения и до старта
 // процесса, без блокировки библиотеки. Ошибка хука запуск не отменяет:
 // библиотека пишет её в журнал и стартует игру; отмену запуска хук видит по ctx.
@@ -301,10 +296,6 @@ type LaunchBlockedError struct{ Err error }
 func (e *LaunchBlockedError) Error() string { return e.Err.Error() }
 
 func (e *LaunchBlockedError) Unwrap() error { return e.Err }
-
-type SessionChangeWatcher interface {
-	SessionChanged(game Game, startedAt time.Time)
-}
 
 type session struct {
 	process   gameProcess // nil у сессии, обнаруженной в системе, а не запущенной нами
@@ -834,16 +825,6 @@ func (s *Service) SetPlayRecorder(fn func(gameID string, startedAt, endedAt time
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.playRecord = fn
-}
-
-//wails:ignore
-func (s *Service) AddSessionWatcher(w SessionWatcher) {
-	if w == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.watchers = append(s.watchers, w)
 }
 
 //wails:ignore

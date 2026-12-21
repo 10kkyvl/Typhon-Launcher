@@ -301,9 +301,7 @@ func (s *Service) commitSessionLocked(game Game, req launch, proc gameProcess, c
 	s.running[id] = &session{process: proc, pid: pid, exePath: program, gamePID: pid, startedAt: startedAt, lastSeen: startedAt, emulator: req.emulator}
 	slog.Info("game started", "id", id, "title", game.Title, "pid", proc.pid(),
 		"executable", program, "workDir", req.workDir)
-	for _, w := range s.watchers {
-		w.SessionStarted(game)
-	}
+	notifyStarted(s.watchers, game)
 	s.recordUsage(usagestats.Event{
 		Type:      usagestats.TypeGameStarted,
 		Timestamp: time.Now(),

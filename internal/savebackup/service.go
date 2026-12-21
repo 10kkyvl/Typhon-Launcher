@@ -406,14 +406,6 @@ func (s *Service) Delete(gameID, snapshotID string) error {
 	return nil
 }
 
-// SessionStarted and SessionStopped make the service a library session
-// watcher. The library calls them under its own lock, so nothing here may call
-// back into it synchronously: the copy runs in a goroutine owned by the
-// service.
-//
-//wails:ignore
-func (s *Service) SessionStarted(library.Game) {}
-
 //wails:ignore
 func (s *Service) SessionStopped(gameID string) {
 	if !s.enabled || !s.config().SaveBackupAfterSession {

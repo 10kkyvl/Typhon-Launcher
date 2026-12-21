@@ -15,7 +15,6 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"typhon/internal/library"
 	"typhon/internal/storage"
 )
 
@@ -88,13 +87,6 @@ func (s *Service) ServiceShutdown() error {
 	s.wg.Wait()
 	return nil
 }
-
-// SessionStarted and SessionStopped make the service a library session
-// watcher. The library calls them under its own lock, so the scan runs in a
-// goroutine owned by the service and nothing here calls back into it.
-//
-//wails:ignore
-func (s *Service) SessionStarted(library.Game) {}
 
 //wails:ignore
 func (s *Service) SessionStopped(gameID string) {

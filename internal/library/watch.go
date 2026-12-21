@@ -299,7 +299,7 @@ func (s *Service) detectTick(ctx context.Context) {
 		}
 		startedGames = append(startedGames, *game)
 	}
-	var watchersSnap []SessionWatcher
+	var watchersSnap []SessionStopWatcher
 	if len(startedGames) > 0 {
 		watchersSnap = s.watchers
 	}
@@ -321,9 +321,7 @@ func (s *Service) detectTick(ctx context.Context) {
 	s.mu.Unlock()
 
 	for _, game := range startedGames {
-		for _, w := range watchersSnap {
-			w.SessionStarted(game)
-		}
+		notifyStarted(watchersSnap, game)
 		platform.Emit(EventGameStarted, SessionEvent{GameID: game.ID})
 		slog.Info("game session detected", "id", game.ID, "title", game.Title)
 	}

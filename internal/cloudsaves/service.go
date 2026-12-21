@@ -355,13 +355,6 @@ func (s *Service) takeDirty() map[string]struct{} {
 	return taken
 }
 
-// SessionStarted and SessionStopped make the service a library session
-// watcher. The library calls them under its own lock, so they only queue a
-// request and return.
-//
-//wails:ignore
-func (s *Service) SessionStarted(library.Game) {}
-
 //wails:ignore
 func (s *Service) SessionStopped(gameID string) {
 	if !s.config().CloudSaves {
