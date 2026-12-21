@@ -73,6 +73,15 @@ func (s *Service) recoverJob(ctx context.Context, job Job) bool {
 		s.recoverOrphan(job)
 		return false
 	}
+	if job.Scope == ScopeLibrary && (job.GameID == itemDownloads || job.GameID == itemSettings) &&
+		(job.Stage == StageRepoint || (job.Stage == StageFailed && job.FailedAt == StageRepoint)) {
+		releaseDownloads, err := s.reserveDownloads(true)
+		if err != nil {
+			slog.Warn("library recovery deferred", "job", job.ID, "error", err)
+			return false
+		}
+		defer releaseDownloads()
+	}
 	release, ok := s.reserveForRecovery(job)
 	if !ok {
 		return false

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"typhon/internal/hashdir"
 	"typhon/internal/platform"
@@ -39,6 +40,63 @@ func RepointRefused(err error) bool {
 		return true
 	}
 	return false
+}
+
+var errLibraryMoving = uierr.New("download.library_moving", "the library is moving")
+
+func (m *Manager) movingLocked() bool { return m.libraryMoving || m.repointing }
+
+// A download can open its destination well before the new record is listed.
+func (m *Manager) beginAdmission() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.movingLocked() {
+		return false
+	}
+	m.admitting++
+	return true
+}
+
+func (m *Manager) endAdmission() {
+	m.mu.Lock()
+	m.admitting--
+	m.mu.Unlock()
+}
+
+func (m *Manager) canRepointLocked(allowPaused bool) error {
+	if m.closing || m.loadErr != nil {
+		return errUnavailable
+	}
+	if m.repointing || m.admitting != 0 || len(m.jobs) != 0 || len(m.teardowns) != 0 || len(m.claims) != 0 {
+		return errDownloadsActive
+	}
+	for _, d := range m.items {
+		if d.deleting || !downloadSettled(d.Status) || (!allowPaused && d.Status == StatusPaused) {
+			return fmt.Errorf("%s: %w", d.Name, errDownloadsActive)
+		}
+	}
+	return nil
+}
+
+// ReserveLibraryMove keeps new writers out until the library root has been
+// saved. Recovery can rebase a paused record without starting its download.
+//
+//wails:ignore
+func (m *Manager) ReserveLibraryMove(recovering bool) (func(), error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.libraryMoving {
+		return nil, errDownloadsActive
+	}
+	if err := m.canRepointLocked(recovering); err != nil {
+		return nil, err
+	}
+	m.libraryMoving = true
+	return sync.OnceFunc(func() {
+		m.mu.Lock()
+		m.libraryMoving = false
+		m.mu.Unlock()
+	}), nil
 }
 
 // Repoint moves the whole downloads tree from oldRoot to newRoot and makes
@@ -76,12 +134,20 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 		m.mu.Unlock()
 		return errUnavailable
 	}
-	for _, d := range m.items {
-		if !downloadSettled(d.Status) || m.jobs[d.ID] != nil {
-			m.mu.Unlock()
-			return fmt.Errorf("%s: %w", d.Name, errDownloadsActive)
-		}
+	if err := m.canRepointLocked(true); err != nil {
+		m.mu.Unlock()
+		return err
 	}
+	m.repointing = true
+	restore := false
+	defer func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.repointing = false
+		if restore {
+			m.spawnTrackedLocked(m.restoreNow)
+		}
+	}()
 	dropIDs := make([]string, 0, len(m.engines))
 	for id := range m.engines {
 		dropIDs = append(dropIDs, id)
@@ -106,7 +172,7 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 	if moveErr != nil && !errors.Is(moveErr, errRepointOldRootStuck) {
 		// The files are still under oldRoot and the records still point there:
 		// bring the engines back so seeding does not stop until a restart.
-		m.spawnRestore()
+		restore = true
 		return moveErr
 	}
 
@@ -157,21 +223,13 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 				slog.Error("repoint: downloads moved but the state could not be saved and the move back failed",
 					"old", oldRoot, "new", newRoot, "error", backErr)
 			}
-			m.spawnRestore()
+			restore = true
 			return fmt.Errorf("persist downloads: %w", err)
 		}
 	}
 	m.mu.Unlock()
-	m.spawnRestore()
+	restore = true
 	return moveErr
-}
-
-// spawnRestore re-attaches the engines of every settled download through the
-// tracked restore pass; nothing starts once the manager is closing.
-func (m *Manager) spawnRestore() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.spawnTrackedLocked(m.restoreNow)
 }
 
 func downloadSettled(s Status) bool {

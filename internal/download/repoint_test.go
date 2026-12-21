@@ -2,6 +2,7 @@ package download
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -231,5 +232,80 @@ func TestMoveTreeClearsEmptyDestination(t *testing.T) {
 	}
 	if _, err := os.Stat(newRoot + ".repoint-staging"); err == nil {
 		t.Fatal("staging directory created: rename path was not taken")
+	}
+}
+
+func TestLibraryMoveSeesAnUnlistedDownload(t *testing.T) {
+	for _, mode := range []string{"manual", "task"} {
+		t.Run(mode, func(t *testing.T) {
+			m := mustManagerAt(t, t.TempDir())
+			dir := t.TempDir()
+			m.SetOriginCheck(func(Origin) error {
+				if release, err := m.ReserveLibraryMove(false); !errors.Is(err, errDownloadsActive) {
+					if release != nil {
+						release()
+					}
+					t.Fatalf("reserve with an unlisted download: %v", err)
+				}
+				if err := m.Repoint(t.Context(), dir, t.TempDir()); !RepointRefused(err) {
+					t.Fatalf("repoint with an unlisted download: %v", err)
+				}
+				return errUnavailable
+			})
+			var err error
+			if mode == "manual" {
+				_, err = m.StartDownload("x", dir, nil)
+			} else {
+				_, err = m.AddTask(t.Context(), AddRequest{Destination: dir})
+			}
+			if !errors.Is(err, errUnavailable) {
+				t.Fatalf("download: %v", err)
+			}
+			release, err := m.ReserveLibraryMove(false)
+			if err != nil {
+				t.Fatalf("reserve after a refused download: %v", err)
+			}
+			release()
+		})
+	}
+}
+
+func TestLibraryMoveGuardsBothEndsOfRepoint(t *testing.T) {
+	m := mustManagerAt(t, t.TempDir())
+	old, next := t.TempDir(), filepath.Join(t.TempDir(), "new")
+	m.addRepointItem("x", old, StatusPaused, nil)
+	if _, err := m.ReserveLibraryMove(false); !errors.Is(err, errDownloadsActive) {
+		t.Fatalf("paused task allowed a new move: %v", err)
+	}
+	release, err := m.ReserveLibraryMove(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err = m.ReserveLibraryMove(true); !errors.Is(err, errDownloadsActive) {
+		t.Fatalf("another reservation: %v", err)
+	}
+	for _, stage := range []string{"before", "after"} {
+		if stage == "after" {
+			if err := m.Repoint(t.Context(), old, next); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, op := range []func(string) error{m.Resume, m.ForceStart, m.DownloadNow, m.DeleteData, m.Cancel, m.Remove, m.StopAndWait} {
+			if err := op("x"); !errors.Is(err, errLibraryMoving) {
+				t.Fatalf("%s repoint: %v", stage, err)
+			}
+		}
+		if _, err := m.ReserveCleanup(old); !errors.Is(err, errLibraryMoving) {
+			t.Fatalf("%s: cleanup: %v", stage, err)
+		}
+	}
+	release()
+	if _, ok := m.beginRestoreJob(t.Context(), restoreJob{id: "x", dest: old, gen: m.gen}); ok {
+		m.endJob("x")
+		t.Fatal("an old restore pass reopened the previous folder")
+	}
+	if d, err := m.Get("x"); err != nil || d.Destination != next {
+		t.Fatalf("moved download: %+v, %v", d, err)
 	}
 }

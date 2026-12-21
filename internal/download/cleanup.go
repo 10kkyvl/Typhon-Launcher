@@ -312,6 +312,9 @@ func (m *Manager) cleanupVerdictLocked(path string) (ok bool, code, reason strin
 func (m *Manager) ReserveCleanup(path string) (func(), error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.movingLocked() {
+		return nil, errLibraryMoving
+	}
 	if ok, code, _ := m.cleanupVerdictLocked(path); !ok {
 		if code == diskreason.NoRecord {
 			return nil, errCleanupUnknown

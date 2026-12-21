@@ -15,6 +15,17 @@ describe('installer refusals', () => {
     expect(needsInteractiveInstall(undefined)).toBe(false);
   });
 
+  it('explains why a download cannot start during a library move', () => {
+    const err = 'typhon:download.library_moving: the library is moving';
+    expect(installErrorText(err)).toBe('дождитесь окончания переноса библиотеки и попробуйте ещё раз');
+    locale.set('en');
+    try {
+      expect(installErrorText(err)).toBe('Wait for the library to finish moving, then try again');
+    } finally {
+      locale.set('ru');
+    }
+  });
+
   it('maps both seeding stop failures to the same text', () => {
     const expected = 'не удалось остановить раздачу перед удалением';
     expect(installErrorText('typhon:install.remove_seeding: не удалось остановить раздачу: x')).toBe(expected);

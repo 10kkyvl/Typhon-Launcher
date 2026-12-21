@@ -171,6 +171,9 @@ type Manager struct {
 	cleanups        []Cleanup
 	cleanupErr      error
 	claims          []string
+	libraryMoving   bool
+	repointing      bool
+	admitting       int
 
 	// scheduleBlocked is true while the download schedule has no open window;
 	// scheduleMinute is the minute it was last judged at. clock replaces the
@@ -993,6 +996,10 @@ func (m *Manager) StartDownload(infoHash, destination string, selectedIndices []
 // this is not one of the four windows the audit named, but the same TOCTOU
 // applies to it and anacrolix/torrent's own dedup cannot be relied on either).
 func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndices []int, origin Origin) (Download, error) {
+	if !m.beginAdmission() {
+		return Download{}, errLibraryMoving
+	}
+	defer m.endAdmission()
 	if err := m.checkOrigin(origin); err != nil {
 		return Download{}, err
 	}
@@ -1227,6 +1234,9 @@ func (m *Manager) Pause(id string) error {
 func (m *Manager) Resume(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.movingLocked() {
+		return errLibraryMoving
+	}
 	d := m.findLocked(id)
 	if d == nil {
 		return errNotFound
@@ -1256,6 +1266,9 @@ func (m *Manager) Resume(id string) error {
 func (m *Manager) ForceStart(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.movingLocked() {
+		return errLibraryMoving
+	}
 	d := m.findLocked(id)
 	if d == nil {
 		return errNotFound
@@ -1520,6 +1533,10 @@ func (m *Manager) DeleteData(id string) error {
 	// registers itself afterwards sees the claim, one that registered before
 	// is seen by the guard.
 	m.mu.Lock()
+	if m.movingLocked() {
+		m.mu.Unlock()
+		return errLibraryMoving
+	}
 	d := m.findLocked(id)
 	if err := deleteChecks(d, id); err != nil {
 		m.mu.Unlock()
@@ -1675,6 +1692,10 @@ func removeFlatFiles(destination string, files []FileState) error {
 
 func (m *Manager) discard(id string, deleteData bool) error {
 	m.mu.Lock()
+	if m.movingLocked() {
+		m.mu.Unlock()
+		return errLibraryMoving
+	}
 	d := m.findLocked(id)
 	if d == nil {
 		m.mu.Unlock()
@@ -1783,13 +1804,14 @@ func (m *Manager) beginJob(ctx context.Context, id string) (context.Context, boo
 // registration are one step under mu, the same lock teardownClient takes to
 // bump the generation and collect the running jobs, so a job either is seen
 // and cancelled by the teardown or sees the new generation and never starts.
-func (m *Manager) beginRestoreJob(ctx context.Context, id string, gen uint64) (context.Context, bool) {
+func (m *Manager) beginRestoreJob(ctx context.Context, j restoreJob) (context.Context, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if gen != m.gen {
+	d := m.findLocked(j.id)
+	if j.gen != m.gen || m.repointing || d == nil || d.Destination != j.dest {
 		return nil, false
 	}
-	return m.beginJobLocked(ctx, id)
+	return m.beginJobLocked(ctx, j.id)
 }
 
 func (m *Manager) beginJobLocked(ctx context.Context, id string) (context.Context, bool) {
@@ -2496,7 +2518,7 @@ func (m *Manager) restoreOne(ctx context.Context, cl *client, j restoreJob) {
 	if ctx.Err() != nil {
 		return
 	}
-	jobCtx, started := m.beginRestoreJob(ctx, j.id, j.gen)
+	jobCtx, started := m.beginRestoreJob(ctx, j)
 	if !started {
 		return
 	}
@@ -2833,6 +2855,10 @@ func newID() string {
 //wails:ignore
 func (m *Manager) StopAndWait(id string) error {
 	m.mu.Lock()
+	if m.movingLocked() {
+		m.mu.Unlock()
+		return errLibraryMoving
+	}
 	if m.closing {
 		m.mu.Unlock()
 		return errUnavailable

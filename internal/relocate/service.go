@@ -1337,12 +1337,9 @@ func (s *Service) MoveLibrary(parent string) (Job, error) {
 			return Job{}, err
 		}
 	}
-	if s.dl != nil {
-		for _, d := range s.dl.List() {
-			if downloadUnfinished(d.Status) {
-				return Job{}, fmt.Errorf("%s: %w", d.Name, ErrDownloadBusy)
-			}
-		}
+	release, err := s.reserveDownloads(false)
+	if err != nil {
+		return Job{}, err
 	}
 
 	queue := make([]string, 0, len(games)+3)
@@ -1366,19 +1363,27 @@ func (s *Service) MoveLibrary(parent string) (Job, error) {
 		UpdatedAt: time.Now(),
 	}
 	if err := s.startJob(job, func(jobCtx context.Context) {
-		s.runLibraryJob(jobCtx, job.ID, cfg, oldRoot, root)
+		defer s.finishJob(job.ID)
+		defer release()
+		if s.processLibraryQueue(jobCtx, job.ID, cfg, oldRoot, root) {
+			s.completeJob(job.ID)
+		}
 	}); err != nil {
+		release()
 		return Job{}, err
 	}
 	return job.clone(), nil
 }
 
-func (s *Service) runLibraryJob(ctx context.Context, jobID string, cfg settings.Settings, oldRoot, root string) {
-	defer s.finishJob(jobID)
-	if !s.processLibraryQueue(ctx, jobID, cfg, oldRoot, root) {
-		return
+func (s *Service) reserveDownloads(recovering bool) (func(), error) {
+	if s.dl == nil {
+		return func() {}, nil
 	}
-	s.completeJob(jobID)
+	release, err := s.dl.ReserveLibraryMove(recovering)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrDownloadBusy, err)
+	}
+	return release, nil
 }
 
 // processLibraryQueue drains Queue one item at a time. It returns true only

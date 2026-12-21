@@ -65,6 +65,9 @@ func (m *Manager) sampleScheduleLocked(tick time.Time) {
 func (m *Manager) DownloadNow(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.movingLocked() {
+		return errLibraryMoving
+	}
 	d := m.findLocked(id)
 	if d == nil {
 		return errNotFound

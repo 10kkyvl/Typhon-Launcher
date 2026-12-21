@@ -154,6 +154,7 @@ export const errInstall = {
   'errInstall.downloadDataLeft': 'запись удалена, но файлы остались на диске',
   'errInstall.downloadCleanupUnknown': 'такой записи об оставшихся файлах нет',
   'errInstall.downloadCleanupInUse': 'эти файлы теперь принадлежат загрузке',
+  'errInstall.downloadLibraryMoving': 'дождитесь окончания переноса библиотеки и попробуйте ещё раз',
   'errInstall.downloadFolderTaken': 'эту папку использует другая загрузка: в неё нельзя загружать и из неё нельзя удалять, пока та загрузка в списке',
   'errInstall.downloadCleanupUnsafe': 'путь является ссылкой, удалять его нельзя',
   'errInstall.downloadDeleting': 'данные этой загрузки уже удаляются',

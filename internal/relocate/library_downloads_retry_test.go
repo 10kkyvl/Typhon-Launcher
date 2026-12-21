@@ -11,6 +11,7 @@ import (
 	"typhon/internal/download"
 	"typhon/internal/library"
 	"typhon/internal/settings"
+	"typhon/internal/uierr"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -499,5 +500,39 @@ func TestLibraryMoveSettingsRetryFinishesOverTheLibraryItLeft(t *testing.T) {
 				t.Fatalf("libraryPath = %q, want %q", got, root)
 			}
 		})
+	}
+}
+
+func TestLibraryMoveExcludesNewDownloadsUntilItFinishes(t *testing.T) {
+	set, lib := newTestSettings(t), newTestLibrary(t)
+	addGameAt(t, lib, set.GetSettings().GamesPath, "Game")
+	dl := &download.Manager{}
+	s := newTestService(t, set, lib, dl, nil, nil)
+	waitUntil(t, "startup recovery", func() bool { return !s.WorkRunning() })
+	var calls int
+	s.afterItem = func(job Job) {
+		calls++
+		dest := set.GetSettings().DownloadsPath
+		_, err := dl.StartDownload("pending", dest, nil)
+		if uierr.Code(err) != "download.library_moving" {
+			t.Errorf("StartDownload during move = %v", err)
+		}
+		_, err = dl.AddTask(t.Context(), download.AddRequest{Destination: dest})
+		if uierr.Code(err) != "download.library_moving" {
+			t.Errorf("AddTask during move = %v", err)
+		}
+		if err := s.Cancel(job.ID); err != nil {
+			t.Error(err)
+		}
+	}
+	job, err := s.MoveLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := s.wait(job.ID); done.Stage != StageCancelled || calls != 1 {
+		t.Fatalf("finished at %s, afterItem calls = %d", done.Stage, calls)
+	}
+	if _, err := dl.StartDownload("pending", t.TempDir(), nil); uierr.Code(err) == "download.library_moving" {
+		t.Fatal("cancellation kept downloads locked")
 	}
 }

@@ -157,6 +157,7 @@ export const errInstall: Record<ErrInstallKey, Message> = {
   'errInstall.downloadDataLeft': 'The entry was removed, but its files are still on disk',
   'errInstall.downloadCleanupUnknown': 'There is no such record of leftover files',
   'errInstall.downloadCleanupInUse': 'These files now belong to a download',
+  'errInstall.downloadLibraryMoving': 'Wait for the library to finish moving, then try again',
   'errInstall.downloadFolderTaken': 'Another download uses this folder: nothing can be downloaded into it or deleted from it while that download is listed',
   'errInstall.downloadCleanupUnsafe': 'The path is a link and cannot be deleted',
   'errInstall.downloadDeleting': 'The data of this download is already being deleted',
