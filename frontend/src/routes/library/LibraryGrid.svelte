@@ -8,6 +8,7 @@
   import { msg } from '../../lib/i18n';
   import { gameMenu } from '../../lib/stores/gameMenu';
   import { createRoving } from './roving';
+  import { deferredRows } from './visibleRows.svelte';
   import { itemMenuButton, noBrowserMenu } from './itemMenu';
 
   let {
@@ -48,6 +49,7 @@
   // The Tab order changes with the list's games and the current one, not with an update of a game
   // (a tick, new art); controls a game gains or loses are caught by the roving list itself.
   const ids = $derived(entries.map((entry) => entry.id).join('\n'));
+  const deferred = deferredRows(() => element, () => ids, () => entries.length);
   $effect(() => {
     void ids;
     void current;
@@ -84,10 +86,11 @@
   {@attach roving.attach}
   {@attach noBrowserMenu}
 >
-  {#each entries as entry (entry.id)}
+  {#each entries as entry, index (entry.id)}
     <li class="cell">
       <GameCard
         id={entry.id}
+        offscreen={deferred(index) && entry.id !== current && entry.id !== $gameMenu?.gameId}
         title={entry.title}
         cover={entryCover(entry, art)}
         coverFallback={entry.game?.cover}

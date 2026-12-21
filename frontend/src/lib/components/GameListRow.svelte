@@ -42,6 +42,7 @@
     titleTone = 'muted',
     ambient = false,
     lazy = false,
+    offscreen = false,
     onopen,
     onplay,
     onstop,
@@ -69,6 +70,8 @@
     ambient?: boolean;
     /** Far off screen the row is not laid out or painted (content-visibility): for a long list. */
     lazy?: boolean;
+    /** Keep the row size, title, details and marks while artwork and actions are out of view. */
+    offscreen?: boolean;
     onopen: (id: string) => void;
     onplay?: (id: string) => void;
     onstop?: (id: string) => void;
@@ -88,7 +91,9 @@
 </script>
 
 <li class="row" class:running class:lazy {@attach pressOpens} use:ambientHover={ambient ? id : null}>
-  <span class="thumb"><Artwork src={cover} fallback={coverFallback} alt="" label={title} seed={artSeed ?? id} ratio="3 / 4" radius="var(--radius-xs)" width={36} /></span>
+  <span class="thumb" style:aspect-ratio={offscreen ? '3 / 4' : undefined}>
+    {#if !offscreen}<Artwork src={cover} fallback={coverFallback} alt="" label={title} seed={artSeed ?? id} ratio="3 / 4" radius="var(--radius-xs)" width={36} />{/if}
+  </span>
   <div class="main">
     <span class="title" id="{uid}-title"><TextLink tone={titleTone} truncate onclick={() => onopen(id)}>{title}</TextLink></span>
     {#if details.length > 0}
@@ -106,30 +111,32 @@
     {#if running}<StatusBadge kind="success" label={msg('games.runningLabel')} />{/if}
   </div>
   {#if size}<span class="size">{size}</span>{/if}
-  <div class="actions">
-    {#if action}
-      <IconButton
-        label={running ? msg('ui.stop') : msg('ui.play')}
-        variant={running ? 'secondary' : 'primary'}
-        busy={launching}
-        aria-describedby="{uid}-title"
-        onclick={() => action(id)}
-      >
-        {#if running}<Square size="1.4rem" strokeWidth={2} fill="currentColor" />{:else}<Play size="1.6rem" strokeWidth={2} fill="currentColor" />{/if}
-      </IconButton>
-    {/if}
-    {#each actions ?? [] as action (action.id)}
-      <IconButton label={action.label} busy={action.busy} aria-describedby="{uid}-title" onclick={(event) => action.onclick?.(event)}>
-        <action.icon size="1.6rem" strokeWidth={1.8} />
-      </IconButton>
-    {/each}
-    {#if menu}
-      {@const { label, ...trigger } = menu}
-      <IconButton {...trigger} {label}>
-        <Ellipsis size="1.8rem" />
-      </IconButton>
-    {/if}
-  </div>
+  {#if !offscreen}
+    <div class="actions">
+      {#if action}
+        <IconButton
+          label={running ? msg('ui.stop') : msg('ui.play')}
+          variant={running ? 'secondary' : 'primary'}
+          busy={launching}
+          aria-describedby="{uid}-title"
+          onclick={() => action(id)}
+        >
+          {#if running}<Square size="1.4rem" strokeWidth={2} fill="currentColor" />{:else}<Play size="1.6rem" strokeWidth={2} fill="currentColor" />{/if}
+        </IconButton>
+      {/if}
+      {#each actions ?? [] as action (action.id)}
+        <IconButton label={action.label} busy={action.busy} aria-describedby="{uid}-title" onclick={(event) => action.onclick?.(event)}>
+          <action.icon size="1.6rem" strokeWidth={1.8} />
+        </IconButton>
+      {/each}
+      {#if menu}
+        {@const { label, ...trigger } = menu}
+        <IconButton {...trigger} {label}>
+          <Ellipsis size="1.8rem" />
+        </IconButton>
+      {/if}
+    </div>
+  {/if}
 </li>
 
 <style>

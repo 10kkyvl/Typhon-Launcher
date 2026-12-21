@@ -63,6 +63,7 @@
     onplay,
     ambient = false,
     titleFirst = false,
+    offscreen = false,
     libraryId,
     artWidth,
   }: {
@@ -94,6 +95,8 @@
      * still stands on screen: for a grid that enters a card on its title (the library's arrow keys).
      */
     titleFirst?: boolean;
+    /** A distant library item keeps its title, cover target and status marks. */
+    offscreen?: boolean;
     /** The library game the card draws, when `id` is not it (a catalog card); '' for none. Its save conflict is marked. */
     libraryId?: string;
     /** How wide the caller lays the card out, at most, in CSS px at interface scale 100 % (Artwork `width`). */
@@ -157,19 +160,21 @@
 
 <div class="card" class:title-first={titleFirst} role="presentation" {@attach gameContextMenu(id)} {@attach launchKey} {@attach wantTone} use:ambientHover={ambient ? id : null}>
   {#if titleFirst}{@render info()}{/if}
-  <div class="cover-wrap" class:playable class:running={playable && running} class:has-actions={Boolean(actions?.length)}>
+  <div class="cover-wrap" class:playable class:running={playable && running} class:has-actions={!offscreen && Boolean(actions?.length)}>
     <!-- A pointer target only: the title below opens the same page and carries the game's name, so the
          cover is out of the Tab order and of the accessibility tree. -->
-    <button class="cover" tabindex="-1" aria-hidden="true" onclick={() => navigate('game', { id })} aria-label={title}>
-      <Artwork src={cover} fallback={coverFallback} alt="" label={title} seed={artSeed ?? id} {ratio} radius="var(--radius-md)" width={artWidth} />
-      <span class="fade"></span>
+    <button class="cover" tabindex="-1" aria-hidden="true" onclick={() => navigate('game', { id })} aria-label={title} style:aspect-ratio={offscreen ? ratio : undefined}>
+      {#if !offscreen}
+        <Artwork src={cover} fallback={coverFallback} alt="" label={title} seed={artSeed ?? id} {ratio} radius="var(--radius-md)" width={artWidth} />
+        <span class="fade"></span>
+      {/if}
     </button>
     {#if platform}
       <span class="source"><ConsoleTag {platform} /></span>
     {:else if source}
       <span class="source"><SourceBadge {source} /></span>
     {/if}
-    {#if installed && onplay}
+    {#if !offscreen && installed && onplay}
       <button
         class="play"
         class:running
@@ -203,7 +208,7 @@
         {/if}
       </span>
     {/if}
-    {#if actions && actions.length > 0}
+    {#if !offscreen && actions && actions.length > 0}
       <div class="quick">
         {#each actions as action (action.id)}
           {@const unavailable = action.disabled === true}
