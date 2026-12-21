@@ -16,7 +16,7 @@
   import StatusBadge from './StatusBadge.svelte';
   import ConsoleTag from './ConsoleTag.svelte';
   import Spinner from './Spinner.svelte';
-  import { refuseWhile } from './refuse';
+  import { refuseRepeat, refuseWhile } from './refuse';
   import { ambientHover } from '../utils/ambientHover';
   import { gameScope } from '../stores/gameTone';
   import { conflictedGames } from '../stores/cloudsaves';
@@ -220,6 +220,7 @@
               aria-describedby="{uid}-title"
               aria-disabled={unavailable ? 'true' : undefined}
               aria-busy={action.busy || undefined}
+              {@attach refuseRepeat}
               {@attach refuseWhile(() => action.disabled === true || action.busy === true)}
               onclick={(event) => {
                 popped = action.active ? '' : action.id;

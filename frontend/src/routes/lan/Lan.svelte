@@ -306,6 +306,7 @@
                 </div>
                 <div class="actions">
                   <IconButton
+                    once
                     size="sm"
                     data-row-control="cancel"
                     label={msg('transfers.lanCancelFor', { title: transfer.title })}

@@ -435,6 +435,7 @@
           {/snippet}
           {#snippet actions()}
             <Button
+              once
               busy={unblocking !== '' && unblocking === blockedByViewer?.id}
               disabled={$isOffline}
               reason={$isOffline ? msg('social.userActionsNeedConnection') : ''}

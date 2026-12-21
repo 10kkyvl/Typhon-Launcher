@@ -39,7 +39,7 @@
       {msg('modals.propertiesSavesBrowse')}
     </Button>
     {#if game.savesDir}
-      <Button size="sm" variant="ghost" disabled={resetHeld !== ''} reason={resetHeld} busy={savesBusy === 'reset'} onclick={onreset}>
+      <Button once size="sm" variant="ghost" disabled={resetHeld !== ''} reason={resetHeld} busy={savesBusy === 'reset'} onclick={onreset}>
         {msg('modals.propertiesSavesReset')}
       </Button>
     {/if}

@@ -237,6 +237,7 @@
 
 {#snippet clear()}
   <Button
+    once
     size="sm"
     variant="ghost"
     disabled={clearable.length === 0}

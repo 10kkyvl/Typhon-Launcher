@@ -233,7 +233,7 @@
               </IconButton>
             {/if}
             {#if separator}
-              <IconButton size="sm" label={msg('settings.layoutRemoveSeparator')} onclick={() => removeRow(index)}>
+              <IconButton once size="sm" label={msg('settings.layoutRemoveSeparator')} onclick={() => removeRow(index)}>
                 <X size={14} />
               </IconButton>
             {:else}
@@ -255,7 +255,7 @@
 <div class="layout-editor" bind:this={editor}>
   <div class="head">
     <span class="row-label">{msg('settings.layoutTitle')}</span>
-    <Button size="sm" variant="secondary" disabled={layout === undefined} reason={layout === undefined ? msg('settings.layoutResetNothing') : ''} onclick={resetLayout}>
+    <Button once size="sm" variant="secondary" disabled={layout === undefined} reason={layout === undefined ? msg('settings.layoutResetNothing') : ''} onclick={resetLayout}>
       {msg('settings.layoutReset')}
     </Button>
   </div>

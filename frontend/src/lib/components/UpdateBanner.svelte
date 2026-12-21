@@ -109,7 +109,7 @@
         label={msg(status.delta ? 'ui.downloadingUpdatePatch' : 'ui.downloadingUpdate', { version: status.availableVersion ?? '' })}
       />
       <span class="muted">{msg('ui.bytesOfBytes', { done: bytesSize(downloadedBytes), total: bytesSize(totalBytes) })} · {Math.round(pct)}%</span>
-      <Button size="sm" onclick={requestCancelDownload}>
+      <Button once size="sm" onclick={requestCancelDownload}>
         <X size="1.5rem" strokeWidth={1.8} />
         {msg('ui.cancelVerb')}
       </Button>

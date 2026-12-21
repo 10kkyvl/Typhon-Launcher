@@ -50,7 +50,7 @@
   </div>
   <!-- Refused, never disabled, while the save runs: a pointer press on Save moves no focus in
        the macOS view, so either may still hold it. -->
-  <Button size="sm" variant="ghost" disabled={saving} reason={saving ? msg('social.saving') : ''} onclick={onreset}>
+  <Button once size="sm" variant="ghost" disabled={saving} reason={saving ? msg('social.saving') : ''} onclick={onreset}>
     <RotateCcw size="1.4rem" strokeWidth={1.8} />{msg('profile.resetLayout')}
   </Button>
   <Button variant="ghost" disabled={saving} reason={saving ? msg('social.saving') : ''} onclick={oncancel}>{msg('common.cancel')}</Button>

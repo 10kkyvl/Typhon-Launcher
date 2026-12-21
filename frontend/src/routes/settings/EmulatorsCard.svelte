@@ -236,7 +236,7 @@
               {msg('emul.choose')}
             </Button>
             {#if row.status !== 'not_set'}
-              <Button size="sm" variant="ghost" aria-label={msg('settings.emulatorsResetFor', { platform: row.name })} disabled={busy !== ''} reason={rowReason} onclick={() => reset(row)}>
+              <Button once size="sm" variant="ghost" aria-label={msg('settings.emulatorsResetFor', { platform: row.name })} disabled={busy !== ''} reason={rowReason} onclick={() => reset(row)}>
                 {msg('emul.reset')}
               </Button>
             {/if}

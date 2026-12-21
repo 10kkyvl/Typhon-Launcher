@@ -148,6 +148,7 @@
           </Button>
           {#if offers.includes('cancel')}
             <IconButton
+              once
               label={msg('downloads.queue.cancelFor', { title: item.name })}
               size="sm"
               busy={busyCancel.has(item.id)}

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).wailsRuntime());
@@ -248,6 +248,11 @@ describe('Downloads: the hand-off brings its target into view', () => {
     await waitFor(() => expect(document.activeElement).toBe(cancelX('Game Two')));
     expect(scrolled).toContain(rowOf(cancelX('Game Two')));
     expect(scrolled).not.toContain(cancelX('Game Two'));
+
+    const next = cancelX('Game Two');
+    await fireEvent.keyDown(next, { key: 'Enter', repeat: true });
+    await fireEvent.click(next, { detail: 0 });
+    expect(cancelDownload).toHaveBeenCalledExactlyOnceWith('d1');
   });
 
   async function confirmCancel(user: ReturnType<typeof renderDom>['user'], title: string) {

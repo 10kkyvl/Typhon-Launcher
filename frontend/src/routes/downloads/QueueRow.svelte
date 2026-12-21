@@ -183,7 +183,7 @@
       </DropdownMenu>
     {/if}
     {#if offers.includes('cancel')}
-      <IconButton label={msg('downloads.queue.cancelFor', { title })} size="sm" busy={busyCancel} data-cancel={download.id} onclick={oncancel}>
+      <IconButton once label={msg('downloads.queue.cancelFor', { title })} size="sm" busy={busyCancel} data-cancel={download.id} onclick={oncancel}>
         <X size="1.6rem" strokeWidth={1.8} />
       </IconButton>
     {/if}

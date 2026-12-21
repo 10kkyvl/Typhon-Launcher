@@ -373,7 +373,7 @@
           onclick={() => { via = 'crop'; cropSource = originalSource; cropOpen = true; }}
         >{msg('profile.editCrop')}</Button>
       {/if}
-      <Button size="sm" variant="ghost" disabled={disabled || working} reason={disabled || working ? why : ''} onclick={() => (pending = { prompt: removeCoverPrompt(), run: removeCover, returnFocus: uploadControl })}>{msg('profile.removeCover')}</Button>
+      <Button once size="sm" variant="ghost" disabled={disabled || working} reason={disabled || working ? why : ''} onclick={() => (pending = { prompt: removeCoverPrompt(), run: removeCover, returnFocus: uploadControl })}>{msg('profile.removeCover')}</Button>
     {/if}
     <div class="slider">
       <Slider
@@ -502,7 +502,7 @@
     {/if}
   </section>
 
-  <Button size="sm" variant="ghost" disabled={locked} reason={why} onclick={() => (pending = { prompt: resetProfileAppearancePrompt(), run: reset })}><RotateCcw size="1.4rem" />{msg('profile.reset')}</Button>
+  <Button once size="sm" variant="ghost" disabled={locked} reason={why} onclick={() => (pending = { prompt: resetProfileAppearancePrompt(), run: reset })}><RotateCcw size="1.4rem" />{msg('profile.reset')}</Button>
 </div>
 {#if cropOpen}
   <BannerCropModal bind:open={cropOpen} src={cropSource} onsave={applyCrop} returnFocus={cropOpener} />

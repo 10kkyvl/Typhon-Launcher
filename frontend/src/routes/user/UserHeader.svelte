@@ -114,14 +114,14 @@
               </Button>
             {:else if profile.relation === 'outgoing'}
               <StatusBadge kind="neutral" label={relationLabel('outgoing')} />
-              <Button variant="ghost" busy={busy === 'cancel'} disabled={waits('cancel')} reason={held} data-relation-control={anchor('cancel')} onclick={() => onaction('cancel')}>
+              <Button once variant="ghost" busy={busy === 'cancel'} disabled={waits('cancel')} reason={held} data-relation-control={anchor('cancel')} onclick={() => onaction('cancel')}>
                 {msg('social.cancelRequestButton')}
               </Button>
             {:else}
               <Button variant="primary" busy={busy === 'accept'} disabled={waits('accept')} reason={held} data-relation-control={anchor('accept')} onclick={() => onaction('accept')}>
                 {relationLabel('incoming')}
               </Button>
-              <Button busy={busy === 'decline'} disabled={waits('decline')} reason={held} onclick={() => onaction('decline')}>{msg('social.declineButton')}</Button>
+              <Button once busy={busy === 'decline'} disabled={waits('decline')} reason={held} onclick={() => onaction('decline')}>{msg('social.declineButton')}</Button>
             {/if}
             <DropdownMenu items={blockMenu} onselect={onaction}>
               {#snippet trigger({ props })}

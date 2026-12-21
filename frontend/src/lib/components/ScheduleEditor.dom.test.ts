@@ -24,6 +24,16 @@ function words() {
 const controls = (root: HTMLElement) => [...root.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')];
 
 describe('ScheduleEditor', () => {
+  it('does not remove the next window with a held Enter', async () => {
+    const onchange = vi.fn();
+    const { getAllByRole, user } = renderDom(ScheduleEditor, { windows: [...NIGHTS, { ...NIGHTS[0], days: [3] }], onchange });
+    const first = getAllByRole('button', { name: msg('settings.downloadsScheduleRemove') })[0];
+    first.focus();
+    await user.keyboard('{Enter>4/}');
+    expect(onchange).toHaveBeenCalledTimes(1);
+    expect(getAllByRole('button', { name: msg('settings.downloadsScheduleRemove') })).toHaveLength(1);
+  });
+
   it('adds a window and reports the whole schedule', async () => {
     const onchange = vi.fn();
     const { getByRole, user } = renderDom(ScheduleEditor, { windows: [], onchange });

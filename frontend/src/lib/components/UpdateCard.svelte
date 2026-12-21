@@ -242,7 +242,7 @@
       </Button>
     {/if}
     {#if update.canRollback}
-      <Button onclick={() => restorePrevious(update.gameId)}>
+      <Button once onclick={() => restorePrevious(update.gameId)}>
         <RotateCcw size="1.5rem" strokeWidth={1.8} />
         {msg('ui.restorePreviousVersion')}
       </Button>

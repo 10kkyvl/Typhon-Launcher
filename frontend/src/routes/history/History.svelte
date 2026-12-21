@@ -207,7 +207,7 @@
 <Page>
   <PageHeader title={msg('transfers.historyTitle')} subtitle={msg('transfers.historySubtitle')} meta={records.length > 0 ? count : undefined}>
     {#snippet actions()}
-      <Button variant="ghost" disabled={records.length === 0} reason={clearReason} data-history-clear onclick={() => (clearOpen = true)}>
+      <Button once variant="ghost" disabled={records.length === 0} reason={clearReason} data-history-clear onclick={() => (clearOpen = true)}>
         <Trash2 size="1.5rem" strokeWidth={1.8} />
         {msg('transfers.historyClearAction')}
       </Button>

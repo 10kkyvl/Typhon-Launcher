@@ -212,6 +212,7 @@
                   </IconButton>
                 {:else if item.kind === 'install' && item.attention}
                   <IconButton
+                    once
                     size="sm"
                     label={msg('modals.installCancelInstall')}
                     busy={busy.includes(item.key)}

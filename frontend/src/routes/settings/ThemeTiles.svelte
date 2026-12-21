@@ -145,6 +145,7 @@
       {#if !theme.builtIn}
         <span class="preset-delete">
           <IconButton
+            once
             size="sm"
             label={msg('settings.appearanceDeleteTile', { name: themeDisplayName(theme) })}
             disabled={deleting}

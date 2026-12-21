@@ -101,7 +101,7 @@
           </div>
           <div class="actions">
             {#if !snapshot.broken}
-              <Button size="sm" disabled={!restoring && (busy || running)} reason={busy ? msg('modals.actionRunning') : msg('saves.gameRunning')} busy={restoring} onclick={() => onrestore(snapshot)}>
+              <Button once size="sm" disabled={!restoring && (busy || running)} reason={busy ? msg('modals.actionRunning') : msg('saves.gameRunning')} busy={restoring} onclick={() => onrestore(snapshot)}>
                 {msg('saves.restore')}
               </Button>
             {/if}

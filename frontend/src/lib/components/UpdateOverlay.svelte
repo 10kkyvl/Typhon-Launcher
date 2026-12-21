@@ -37,7 +37,7 @@
     <div class="row">
       <Download size="1.8rem" strokeWidth={1.8} />
       <span class="title">{msg(status.delta ? 'ui.downloadingUpdatePatch' : 'ui.downloadingUpdate', { version })}</span>
-      <IconButton label={msg('ui.cancelDownload')} size="sm" onclick={requestCancelDownload}>
+      <IconButton once label={msg('ui.cancelDownload')} size="sm" onclick={requestCancelDownload}>
         <X size="1.6rem" strokeWidth={1.8} />
       </IconButton>
     </div>

@@ -36,6 +36,14 @@ function card(props: Record<string, unknown> = {}) {
 describe('GameCard dismissal', () => {
   const dismiss = { id: 'dismiss', label: 'Not interested', icon: ThumbsDown, onclick: vi.fn() };
 
+  it('a held key cannot dismiss the next recommendation', async () => {
+    const onclick = vi.fn();
+    const { part, user } = card({ actions: [{ ...dismiss, onclick }] });
+    part('.quick-btn').focus();
+    await user.keyboard('{Enter>4/}');
+    expect(onclick).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the hidden corner clear for a cover click and reveals the action without a spring', async () => {
     const { part, user } = card({ actions: [dismiss] });
     const button = part('.quick-btn');

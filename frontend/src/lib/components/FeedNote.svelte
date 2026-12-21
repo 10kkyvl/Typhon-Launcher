@@ -61,7 +61,7 @@
     <div class="actions">
       <span class="left" class:low={left <= 50}>{msg('social.noteLeft', { count: left })}</span>
       {#if note}
-        <Button size="sm" variant="ghost" disabled={saving} reason={msg('modals.actionRunning')} onclick={remove}>{msg('social.noteRemove')}</Button>
+        <Button once size="sm" variant="ghost" disabled={saving} reason={msg('modals.actionRunning')} onclick={remove}>{msg('social.noteRemove')}</Button>
       {/if}
       <Button size="sm" variant="ghost" onclick={cancel}>{msg('social.noteCancel')}</Button>
       <Button size="sm" variant="primary" disabled={saving || !dirty} reason={saving ? msg('modals.actionRunning') : msg('state.accountErrorNoChanges')} onclick={save}>{msg('social.noteSave')}</Button>

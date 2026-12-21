@@ -281,7 +281,7 @@
             <IconButton size="sm" label={msg('modals.profilesEdit')} data-edit-profile={p.id} disabled={busy || editor !== null} reason={editHeld} onclick={(event) => startEdit(p, event)}>
               <Pencil size="1.5rem" strokeWidth={1.8} />
             </IconButton>
-            <IconButton size="sm" label={msg('modals.profilesDelete')} disabled={busy} reason={msg('modals.actionRunning')} onclick={() => (deleting = p)}>
+            <IconButton once size="sm" label={msg('modals.profilesDelete')} disabled={busy} reason={msg('modals.actionRunning')} onclick={() => (deleting = p)}>
               <Trash2 size="1.5rem" strokeWidth={1.8} />
             </IconButton>
           {/if}
@@ -299,6 +299,7 @@
           {/if}
           {#if status && status.supported && status.installed}
             <Button
+              once
               size="sm"
               variant="ghost"
               disabled={busy && acting !== `steam:${p.id}`}

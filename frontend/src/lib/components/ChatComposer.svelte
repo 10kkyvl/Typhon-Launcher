@@ -112,7 +112,7 @@
           <strong>{item.name}</strong>
           <span>{bytesSize(item.bytes)}</span>
         </span>
-        <IconButton size="sm" label={msg('social.chatAttachRemove')} disabled={sending} reason={msg('modals.actionRunning')} onclick={() => removeAttachment(item.key)}><X size="1.4rem" /></IconButton>
+        <IconButton once size="sm" label={msg('social.chatAttachRemove')} disabled={sending} reason={msg('modals.actionRunning')} onclick={() => removeAttachment(item.key)}><X size="1.4rem" /></IconButton>
       </div>
     {/each}
   </div>

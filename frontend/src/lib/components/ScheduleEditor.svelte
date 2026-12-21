@@ -117,7 +117,7 @@
           {@render time(i, 'from', msg('settings.downloadsScheduleFrom'))}
           <span class="dash" aria-hidden="true">—</span>
           {@render time(i, 'to', msg('settings.downloadsScheduleTo'))}
-          <IconButton label={msg('settings.downloadsScheduleRemove')} size="sm" {disabled} {reason} onclick={() => remove(i)}>
+          <IconButton once label={msg('settings.downloadsScheduleRemove')} size="sm" {disabled} {reason} onclick={() => remove(i)}>
             <Trash2 size="1.5rem" strokeWidth={1.8} />
           </IconButton>
         </div>
