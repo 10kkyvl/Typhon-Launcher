@@ -635,6 +635,7 @@ func main() {
 		fatal("start relocate service", err)
 	}
 	updateService.SetMoveRecoveryCheck(relocateService.RecoveryPending)
+	libraryService.SetMoveCopyCheck(relocateService.IsMoveCopy)
 	redistService, err := redist.NewService(libraryService.FindNative)
 	if err != nil {
 		fatal("start redist service", err)

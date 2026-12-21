@@ -198,6 +198,7 @@ type Service struct {
 	removing        map[string]struct{}
 	updating        map[string]int
 	recoveryPending func(string) bool
+	moveCopy        func(string) bool
 	holds           []*folderHold
 	sameCanonical   func(string, string) bool
 	onUpdated       func([]Game)

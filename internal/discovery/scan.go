@@ -167,7 +167,9 @@ func listCandidates(root string, result *Result) ([]candidate, error) {
 		if !entry.IsDir() {
 			continue
 		}
-		if strings.HasSuffix(strings.ToLower(name), ".partial") || strings.EqualFold(name, install.ConsolesFolder) {
+		lower := strings.ToLower(name)
+		if strings.HasSuffix(lower, ".partial") || strings.HasSuffix(lower, ".staging") ||
+			install.IsRemovalFolder(name) || strings.EqualFold(name, install.ConsolesFolder) {
 			continue
 		}
 		out = append(out, candidate{path: path, name: name})

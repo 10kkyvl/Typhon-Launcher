@@ -258,6 +258,32 @@ func named(path string, games []library.Game) bool {
 	return false
 }
 
+// IsMoveCopy keeps a scan from adopting a marker in a spare or partly
+// removed copy. The game may already be registered at the other end.
+//
+//wails:ignore
+func (s *Service) IsMoveCopy(path string) bool {
+	for _, job := range s.List() {
+		if !gameItem(job.GameID) || !pathsConflict(path, "", job.Source, job.Target) {
+			continue
+		}
+		var games []library.Game
+		if s.lib != nil {
+			games = s.lib.GetGames()
+		}
+		if named(path, games) {
+			return false
+		}
+		if pathsConflict(path, "", job.Target, "") {
+			return true
+		}
+		if !job.Renamed && (job.OrphanedAt == StageCleanup || stageOf(job) == StageCleanup || cardNames(job.GameID, job.Target, games)) {
+			return true
+		}
+	}
+	return false
+}
+
 // OrphanedCopies lists, for the disk usage screen, the copies of moves that
 // are over: every folder a move its game's card is done with still holds, and
 // the target and old folder a move that ended for good holds (its staging

@@ -809,3 +809,31 @@ func TestFinishedMoveIsKeptWhileACopyItWroteIsOnDisk(t *testing.T) {
 		})
 	}
 }
+
+func TestScanCannotRebindACardToAPartlyDeletedMoveCopy(t *testing.T) {
+	f := newRecoveryFixture(t, StageFailed, StageCleanup)
+	f.lib.SetMoveCopyCheck(f.s.IsMoveCopy)
+	if _, err := f.lib.Relocate(f.game.ID, f.target); err != nil {
+		t.Fatal(err)
+	}
+	if f.s.IsMoveCopy(f.target) || !f.s.IsMoveCopy(f.src) || f.s.IsMoveCopy(t.TempDir()) {
+		t.Fatal("the leftover should be the only folder hidden from discovery")
+	}
+	if err := os.Remove(filepath.Join(f.target, "game.exe")); err != nil {
+		t.Fatal(err)
+	}
+	_, outcome, err := f.lib.ApplyDiscovered(library.Discovered{GameID: f.game.ID, Title: f.game.Title, InstallDir: f.src, Executable: filepath.Join(f.src, "game.exe")})
+	if err != nil || outcome != library.OutcomeIgnored {
+		t.Fatalf("old marker accepted: %s %v", outcome, err)
+	}
+	got, err := f.lib.Find(f.game.ID)
+	if err != nil || !samePathT(got.InstallDir, f.target) {
+		t.Fatalf("rebound game: %q %v", got.InstallDir, err)
+	}
+	if err := f.s.removeJob(f.job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f.s.IsMoveCopy(f.src) {
+		t.Fatal("a forgotten move still hides the folder")
+	}
+}

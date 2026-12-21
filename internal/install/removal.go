@@ -595,6 +595,12 @@ func freeRemovalPath(dir string, taken func(string) bool) (string, error) {
 // каталоге, поэтому подстроки в середине имени права на удаление не дают.
 var removalStagingName = regexp.MustCompile(`\.removing(-\d+)?$`)
 
+// IsRemovalFolder reserves the staging names for discovery. Deletion still
+// requires the exact name, trusted location and journal entry.
+func IsRemovalFolder(name string) bool {
+	return removalStagingName.MatchString(strings.ToLower(name))
+}
+
 // sweepRemovals доводит до конца удаления, прерванные выключением, — и файлы,
 // и запись библиотеки. Каждая запись проверяется так же, как путь перед
 // stageForRemoval: абсолютный, не корень, не symlink, настоящий каталог с

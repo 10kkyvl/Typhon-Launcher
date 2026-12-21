@@ -54,6 +54,13 @@ func markInstalled(game Game) {
 	}
 }
 
+//wails:ignore
+func (s *Service) SetMoveCopyCheck(check func(string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.moveCopy = check
+}
+
 func (s *Service) ApplyDiscovered(d Discovered) (Game, Outcome, error) {
 	installDir := strings.TrimSpace(d.InstallDir)
 	if installDir == "" {
@@ -68,6 +75,12 @@ func (s *Service) ApplyDiscovered(d Discovered) (Game, Outcome, error) {
 		return Game{}, "", err
 	}
 	defer release()
+	s.mu.Lock()
+	moveCopy := s.moveCopy
+	s.mu.Unlock()
+	if moveCopy != nil && moveCopy(installDir) {
+		return Game{}, OutcomeIgnored, nil
+	}
 	executable := strings.TrimSpace(d.Executable)
 	if executable != "" {
 		info, err := os.Stat(executable)
