@@ -49,7 +49,7 @@ const betaBadge = read('lib/components/BetaBadge.svelte');
 const chip = read('lib/components/Chip.svelte');
 
 const vars: Record<string, string> = {};
-for (const name of ['--space-1', '--space-2', '--space-3', '--space-6', '--space-8', '--island-gap']) vars[name] = declared(tokens, name);
+for (const name of ['--space-1', '--space-2', '--space-3', '--space-4', '--space-6', '--space-8', '--island-gap']) vars[name] = declared(tokens, name);
 for (const name of ['--titlebar-h', '--activity-zone-h']) vars[name] = declared(shell, name);
 const len = (expr: string) => rem(expr, vars);
 // The four sides of a `padding` shorthand, in rem.
@@ -279,7 +279,7 @@ describe('a dialog in a short window', () => {
   const bodyRule = body(modal, '.body');
 
   const local: Record<string, string> = { ...vars };
-  for (const name of ['--control-sm', '--control-md', '--font-lg', '--font-xs', '--space-4']) local[name] = declared(tokens, name);
+  for (const name of ['--control-sm', '--control-md', '--font-lg', '--font-xs']) local[name] = declared(tokens, name);
   for (const name of ['--dialog-edge']) local[name] = declared(overlay, name);
   const size = (expr: string) => rem(expr, local);
   const line = (value: string) => len(/^(\S+) solid/.exec(value)?.[1] ?? 'none');

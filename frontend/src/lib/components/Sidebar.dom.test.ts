@@ -103,9 +103,9 @@ describe('Sidebar plate in a DOM', () => {
 });
 
 describe('Sidebar in a short window: the active item clear of the nav’s fades', () => {
-  // Under the short-window step the nav's ends fade over 24px and its scroll-padding-block says so;
+  // Under the short-window step the nav's ends fade over 16px and its scroll-padding-block says so;
   // jsdom applies no container query, so the nav's computed style is given that padding here.
-  const FADE = 24;
+  const FADE = 16;
   let resized: (() => void)[] = [];
 
   beforeEach(() => {
@@ -129,6 +129,27 @@ describe('Sidebar in a short window: the active item clear of the nav’s fades'
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('signals more items even when the cutoff lands in a separator, only in directions that still scroll', async () => {
+    const { nav } = sidebar();
+    const hints = () => [...nav.parentElement!.querySelectorAll('.scroll-hint[aria-hidden="true"]')].map((el) => el.getAttribute('data-end'));
+    layout(nav, { scrollHeight: 460 });
+    for (const notify of resized) notify();
+    await tick();
+    expect(hints()).toEqual(['bottom']);
+    nav.scrollTop = 122;
+    nav.dispatchEvent(new Event('scroll'));
+    await tick();
+    expect(hints()).toEqual(['top', 'bottom']);
+    nav.scrollTop = 259.75;
+    nav.dispatchEvent(new Event('scroll'));
+    await tick();
+    expect(hints()).toEqual(['top']);
+    layout(nav, { clientHeight: 460, scrollTop: 0 });
+    for (const notify of resized) notify();
+    await tick();
+    expect(hints()).toEqual([]);
   });
 
   it('defers the focused item’s rail hint until resize delivery has finished', async () => {

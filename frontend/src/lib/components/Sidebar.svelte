@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Activity, ChartColumn, Database, Download, HardDrive, Gamepad2, History, LayoutGrid, LifeBuoy, MonitorDown, Settings, SwatchBook, Users, Wifi } from '@lucide/svelte';
+  import { Activity, ChartColumn, ChevronDown, ChevronUp, Database, Download, HardDrive, Gamepad2, History, LayoutGrid, LifeBuoy, MonitorDown, Settings, SwatchBook, Users, Wifi } from '@lucide/svelte';
   import { navigate, route, type RouteName } from '../stores/router';
   import { incomingCount } from '../stores/social';
   import { unreadReplies } from '../stores/support';
@@ -118,9 +118,21 @@
     });
   });
 
+  // The OS may hide the scrollbar and the crop can fall in a gap between groups.
+  // Keep these hints outside the scroller so they never change its measurements.
+  let moreAbove = $state(false);
+  let moreBelow = $state(false);
+
+  function updateHints() {
+    if (!nav) return;
+    moreAbove = nav.scrollTop > 1;
+    moreBelow = nav.scrollHeight - nav.clientHeight - nav.scrollTop > 1;
+  }
+
   // A shorter window shrinks the nav's view under the active item. Only a shorter one: a taller nav or a
   // change of width (rail and full) leaves a nav the player scrolled by hand where it is.
   $effect(() => {
+    void blocks;
     if (!nav || typeof ResizeObserver !== 'function') return;
     const view = nav;
     let seen = view.clientHeight;
@@ -128,8 +140,10 @@
       const height = view.clientHeight;
       if (height < seen) reveal(activeItem());
       seen = height;
+      updateHints();
     });
     ro.observe(view);
+    for (const group of view.children) ro.observe(group);
     return () => ro.disconnect();
   });
 </script>
@@ -168,7 +182,10 @@
     <BetaBadge />
   </div>
 
-  <nav data-part="sidebar-nav" bind:this={nav}>
+  {#if moreAbove}
+    <span class="scroll-hint" data-end="top" aria-hidden="true"><ChevronUp size="1.6rem" /></span>
+  {/if}
+  <nav data-part="sidebar-nav" bind:this={nav} onscroll={updateHints}>
     {#each blocks as block (block.kind === 'group' ? block.ids[0] : block.key)}
       {#if block.kind === 'group'}
         <div class="group">
@@ -181,6 +198,9 @@
       {/if}
     {/each}
   </nav>
+  {#if moreBelow}
+    <span class="scroll-hint" data-end="bottom" aria-hidden="true"><ChevronDown size="1.6rem" /></span>
+  {/if}
 
   <div class="bottom" data-part="sidebar-bottom">
     {#if SHOWCASE}
@@ -274,7 +294,22 @@
 
   nav::-webkit-scrollbar-thumb {
     border-width: 0.1rem;
-    background-color: var(--hover-strong);
+  }
+
+  .scroll-hint {
+    position: relative;
+    top: 0.4rem;
+    display: grid;
+    place-content: center;
+    flex: none;
+    height: 0;
+    color: var(--text-2);
+    pointer-events: none;
+  }
+
+  .scroll-hint[data-end="top"] {
+    /* The logo's 32px margin has 16px left above the nav's top fade. */
+    top: calc(-1 * var(--space-6));
   }
 
   .group {
@@ -475,7 +510,7 @@
      so at either end nothing is dimmed. */
   @container window (height < 75rem) {
     nav {
-      --nav-fade: var(--space-6);
+      --nav-fade: var(--space-4);
       margin-top: calc(-1 * var(--nav-fade));
       padding-top: var(--nav-fade);
       padding-bottom: var(--nav-fade);
