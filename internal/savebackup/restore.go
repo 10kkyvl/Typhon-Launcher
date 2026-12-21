@@ -132,12 +132,16 @@ func (s *Service) restore(ctx context.Context, gameID, snapshotID string, runnin
 		return uierr.Wrap(codeSavesUnavailable, fmt.Errorf("путь сохранений %q не абсолютный", dest))
 	}
 	staging, previous := dest+stagingSuffix, dest+previousSuffix
-	for _, leftover := range []string{staging, previous} {
-		if _, err := os.Lstat(leftover); err == nil {
-			return fmt.Errorf("%w: %s", errLeftovers, leftover)
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
+	swap := storage.DirectorySwap{Current: dest, Staging: staging, Previous: previous}
+	initial, err := swap.Inspect()
+	if err != nil {
+		return uierr.Wrap(codeSavesUnavailable, err)
+	}
+	if initial.Staging || initial.Previous {
+		return fmt.Errorf("%w: %s", errLeftovers, dest)
+	}
+	if initial.Current != exists {
+		return fmt.Errorf("%w: %s", errSavesNotDir, dest)
 	}
 
 	// The safety copy comes first: if anything after it fails, the player still
@@ -184,12 +188,15 @@ func (s *Service) restore(ctx context.Context, gameID, snapshotID string, runnin
 	if running(gameID) {
 		return errors.Join(errGameRunning, s.resolve(gameID, j))
 	}
-	if exists {
-		if err := os.Rename(dest, previous); err != nil {
-			return errors.Join(fmt.Errorf("перенос текущих сохранений: %w", err), s.resolve(gameID, j))
+	ready, err := swap.Inspect()
+	if err == nil {
+		if ready.Current != exists || ready.Previous {
+			err = errLeftovers
+		} else {
+			err = ready.Install()
 		}
 	}
-	if err := os.Rename(staging, dest); err != nil {
+	if err != nil {
 		return errors.Join(fmt.Errorf("установка восстановленных сохранений: %w", err), s.resolve(gameID, j))
 	}
 	cleanupErr := s.resolve(gameID, j)
@@ -263,17 +270,6 @@ func (s *Service) recoverJournal(gameID string) error {
 	return nil
 }
 
-func present(path string) (bool, error) {
-	_, err := os.Lstat(path)
-	if err == nil {
-		return true, nil
-	}
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	return false, err
-}
-
 // resolve brings the disk to a consistent state from whatever the swap left
 // and then removes the journal. The three states a crash can leave between the
 // steps are: current moved aside but the new copy not yet in place (undo),
@@ -281,52 +277,31 @@ func present(path string) (bool, error) {
 // (drop the staging copy). Any other combination is refused: guessing there
 // could delete the only copy of the saves.
 func (s *Service) resolve(gameID string, j journal) error {
-	if !filepath.IsAbs(j.Dest) || filepath.Clean(j.Dest) != j.Dest {
-		return fmt.Errorf("путь %q в журнале восстановления не является нормализованным абсолютным", j.Dest)
-	}
-	staging, previous := j.Dest+stagingSuffix, j.Dest+previousSuffix
-	dest, err := present(j.Dest)
+	swap := storage.DirectorySwap{Current: j.Dest, Staging: j.Dest + stagingSuffix, Previous: j.Dest + previousSuffix}
+	state, err := swap.Inspect()
 	if err != nil {
 		return err
 	}
-	stage, err := present(staging)
-	if err != nil {
-		return err
-	}
-	prev, err := present(previous)
-	if err != nil {
-		return err
-	}
-
-	var step error
 	switch {
-	case j.Copying && prev:
-		return fmt.Errorf("копирование в %s не завершено, но каталог предыдущих сохранений уже есть", staging)
-	case j.Copying:
-		step = os.RemoveAll(staging)
-	case prev && !dest:
-		step = os.Rename(previous, j.Dest)
-		if step == nil && stage {
-			step = os.RemoveAll(staging)
+	case state.Previous && (j.Copying || !j.HadPrevious):
+		return fmt.Errorf("unexpected previous saves folder %s", swap.Previous)
+	case j.Copying || (state.Current && !state.Previous):
+		if state.Staging {
+			err = storage.RemoveTree(swap.Staging)
 		}
-	case prev && dest && !stage:
-		step = os.RemoveAll(previous)
-	case !prev && dest && stage:
-		step = os.RemoveAll(staging)
-	case !prev && dest && !stage:
-	case !prev && !dest && stage && !j.HadPrevious:
-		step = os.Rename(staging, j.Dest)
-	case !prev && !dest && !stage && !j.HadPrevious:
+	case state.Previous && state.Current && !state.Staging:
+		err = storage.RemoveTree(swap.Previous)
+	case !state.Current && (state.Previous || !j.HadPrevious):
+		if _, err = state.Restore(""); err == nil && state.Previous && state.Staging {
+			err = storage.RemoveTree(swap.Staging)
+		}
 	default:
-		return fmt.Errorf("состояние папок %s не позволяет безопасно продолжить (сохранения: %t, копия: %t, предыдущие: %t)", j.Dest, dest, stage, prev)
+		return fmt.Errorf("состояние папок %s не позволяет безопасно продолжить (сохранения: %t, копия: %t, предыдущие: %t)", j.Dest, state.Current, state.Staging, state.Previous)
 	}
-	if step != nil {
-		return step
-	}
-	if err := os.Remove(s.journalPath(gameID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err != nil {
 		return err
 	}
-	return nil
+	return storage.RemoveIfExists(s.journalPath(gameID))
 }
 
 func (s *Service) sweepPartials(gameID string) error {
