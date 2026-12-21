@@ -8,7 +8,7 @@ import type { LibraryGame } from '../../services/library';
 import { getCatalogGame, getReleasesForGame, getReleasesForTitle, type CatalogGame, type ReleaseGroup } from '../../services/sources';
 import { getMetadataView, ensureMetadataFresh, type MetadataView } from '../../services/metadata';
 import { isEmulated, pageGame } from '../../library/emulation';
-import { LatestRequestGate } from '../latestRequest';
+import { LatestRequestGate } from '../../utils/latestRequest';
 import { metadataErrorText } from '../../metadata/metadataErrors';
 
 /** A page owns its library match, metadata stream and latest detail and release reads. */

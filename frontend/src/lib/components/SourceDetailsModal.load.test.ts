@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
 import raw from './SourceDetailsModal.svelte?raw';
 import releasesRaw from './SourceReleases.svelte?raw';
-import { LatestRequestGate } from '../bigpicture/latestRequest';
+import { LatestRequestGate } from '../utils/latestRequest';
 
 const source = raw.replace(/\r\n/g, '\n');
 // The releases block of the dialog: its own component, opened and reset with the dialog.

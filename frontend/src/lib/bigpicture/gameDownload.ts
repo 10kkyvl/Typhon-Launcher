@@ -2,7 +2,7 @@ import { releaseOrigin } from '../game/releases';
 import { errorCode } from '../i18n/errors';
 import { cancelFetchMetadata, discardMetadata, fetchMetadata, startDownloadFrom, type DownloadOrigin, type TorrentInfo } from '../services/downloads';
 import { prepareReleaseDownload, type ReleaseDownloadRequest } from '../services/sources';
-import { LatestRequestGate } from './latestRequest';
+import { LatestRequestGate } from '../utils/latestRequest';
 
 export type GameDownloadPhase = 'idle' | 'preparing' | 'fetching' | 'ready' | 'prepare-error' | 'fetch-error' | 'starting' | 'started';
 

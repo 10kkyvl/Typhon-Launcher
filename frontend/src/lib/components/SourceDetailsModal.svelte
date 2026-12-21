@@ -2,7 +2,7 @@
   import { sourceErrorText } from '../sources/sourceErrors';
   import { untrack } from 'svelte';
   import { getSourceDetails, sourceLocation, type ReleaseView, type SourceDetails } from '../services/sources';
-  import { LatestRequestGate } from '../bigpicture/latestRequest';
+  import { LatestRequestGate } from '../utils/latestRequest';
   import { removeSourcePrompt, type ConfirmPrompt } from '../confirm/prompts';
   import { refresh as refreshSource, remove as removeSource, removeHeldReason, sources, toggle as toggleSource } from '../stores/sources';
   import { relativeDate } from '../utils/format';

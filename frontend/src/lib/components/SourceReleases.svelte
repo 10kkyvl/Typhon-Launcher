@@ -3,7 +3,7 @@
   import { untrack } from 'svelte';
   import { ChevronLeft, ChevronRight } from '@lucide/svelte';
   import { getRelease, queryReleases, type ReleaseView } from '../services/sources';
-  import { LatestRequestGate } from '../bigpicture/latestRequest';
+  import { LatestRequestGate } from '../utils/latestRequest';
   import { toast } from '../stores/toasts';
   import { relativeDate, bytesSize } from '../utils/format';
   import { focusHandOff } from '../utils/focusHandOff';
