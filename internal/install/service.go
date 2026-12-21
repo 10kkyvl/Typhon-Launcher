@@ -1027,6 +1027,10 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 	if err != nil {
 		return Installation{}, err
 	}
+	return s.startCompleted(d, opts)
+}
+
+func (s *Service) startCompleted(d download.Download, opts StartOptions) (Installation, error) {
 	opts = withImageOrigin(opts, d.Origin)
 	if err := checkImageOptions(opts); err != nil {
 		return Installation{}, err
@@ -1034,7 +1038,7 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 
 	s.mu.Lock()
 	for _, item := range s.items {
-		if item.DownloadID == downloadID && active(item.Status) {
+		if item.DownloadID == d.ID && active(item.Status) {
 			s.mu.Unlock()
 			return Installation{}, errBusy
 		}
@@ -1135,7 +1139,7 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 		item.Destination = dest
 		item.Owned = controlled(plan.Type)
 		s.mu.Lock()
-		err = s.startBlockedLocked(item, downloadID)
+		err = s.startBlockedLocked(item, d.ID)
 		s.mu.Unlock()
 		if err != nil {
 			return Installation{}, err
@@ -1153,7 +1157,7 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 	}
 
 	s.mu.Lock()
-	if err := s.startBlockedLocked(item, downloadID); err != nil {
+	if err := s.startBlockedLocked(item, d.ID); err != nil {
 		s.mu.Unlock()
 		return Installation{}, err
 	}
