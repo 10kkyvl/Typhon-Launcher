@@ -30,6 +30,7 @@ settings.subscribe((value) => {
 // so the window ends at the last scale's minimum; a refused one is asked again on the next change of
 // the settings.
 let holdsFloor = false;
+let windowGeneration = 0;
 let floorScale: number | null = null;
 let floorRequests: Promise<void> = Promise.resolve();
 
@@ -43,14 +44,18 @@ let heldFloor: string | null = null;
 // With onlyIfChanged the request is dropped when the screen gives the minimum the window already holds.
 function queueWindowFloor(scale: number, onlyIfChanged = false) {
   floorScale = scale;
+  const owner = windowGeneration;
   floorRequests = floorRequests.then(async () => {
+    if (owner !== windowGeneration) return;
     const { width, height } = windowFloorAt(scale, await readWorkArea());
+    if (owner !== windowGeneration) return;
     const size = `${width}x${height}`;
     if (onlyIfChanged && size === heldFloor) return;
     heldFloor = size;
     try {
       await setWindowMinSize(width, height);
     } catch (err) {
+      if (owner !== windowGeneration) return;
       console.error('window minimum size', err);
       heldFloor = null;
       if (floorScale === scale) floorScale = null;
@@ -89,14 +94,14 @@ function checkScreen() {
 // live resize too, so a restore counts only after an entry.
 let fullSize = false;
 
-function watchFullSize() {
+function watchFullSize(owner: number, track: (stop: () => void) => void) {
   fullSize = false;
   const { Common, Mac, Windows } = Events.Types;
-  for (const name of [Common.WindowMaximise, Common.WindowFullscreen]) Events.On(name, () => { fullSize = true; });
-  for (const name of [Common.WindowUnMaximise, Common.WindowUnFullscreen, Common.WindowRestore]) Events.On(name, leaveFullSize);
-  for (const name of [Mac.WindowDidChangeScreen, Common.WindowDPIChanged, Windows.WindowDidMove]) Events.On(name, checkScreen);
+  for (const name of [Common.WindowMaximise, Common.WindowFullscreen]) track(Events.On(name, () => { fullSize = true; }));
+  for (const name of [Common.WindowUnMaximise, Common.WindowUnFullscreen, Common.WindowRestore]) track(Events.On(name, leaveFullSize));
+  for (const name of [Mac.WindowDidChangeScreen, Common.WindowDPIChanged, Windows.WindowDidMove]) track(Events.On(name, checkScreen));
   isWindowFullSize().then(
-    (full) => { if (full) fullSize = true; },
+    (full) => { if (full && owner === windowGeneration) fullSize = true; },
     (err) => console.error('window state', err),
   );
 }
@@ -108,18 +113,29 @@ function leaveFullSize() {
   if (scale !== undefined) queueWindowFloor(scale);
 }
 
-export async function initSettings(options: { windowFloor?: boolean } = {}) {
-  const { on, load } = listenFirst();
+export async function initSettings(options: { windowFloor?: boolean; signal?: AbortSignal } = {}) {
+  const { on, load, track, dispose } = listenFirst(options.signal);
+  const owner = ++windowGeneration;
   holdsFloor = options.windowFloor === true;
+  track(() => {
+    if (owner !== windowGeneration) return;
+    windowGeneration += 1;
+    holdsFloor = false;
+    floorScale = null;
+    heldFloor = null;
+    screenReadWaiting = false;
+  });
   if (inWails) {
     on(AppEvents.SettingsUpdated, (event) => {
       applyExternalSettings(normalizeSettings(event.data));
     });
-    if (holdsFloor) watchFullSize();
+    if (holdsFloor) watchFullSize(owner, track);
   }
   const loaded = await load(getSettings);
+  if (owner !== windowGeneration) return dispose;
   settings.set(loaded);
   if (loaded.accentColor) confirmAccent(loaded.accentColor);
+  return dispose;
 }
 
 // Saves run one at a time so that clicks on the same field reach Go in the

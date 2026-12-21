@@ -15,7 +15,14 @@ const listeners: { name: string; fn: (event: { data: unknown }) => void }[] = []
 vi.mock('@wailsio/runtime', async () => ({
   Events: {
     Types: (await import('../testing/windowEventTypes')).Types,
-    On: (name: string, fn: (event: { data: unknown }) => void) => { listeners.push({ name, fn }); },
+    On: (name: string, fn: (event: { data: unknown }) => void) => {
+      const listener = { name, fn };
+      listeners.push(listener);
+      return () => {
+        const index = listeners.indexOf(listener);
+        if (index !== -1) listeners.splice(index, 1);
+      };
+    },
   },
 }));
 vi.mock('../services/backend', () => ({ inWails: true }));
@@ -81,6 +88,24 @@ function emitUpdated(data: unknown) {
 function emitWindow(name: string) {
   for (const listener of listeners) if (listener.name === name) listener.fn({ data: null });
 }
+
+it('releases every native window listener on disposal and ignores an earlier pending load', async () => {
+  listeners.length = 0;
+  const old = deferred<Settings>();
+  vi.mocked(getSettings).mockReturnValueOnce(old.promise);
+  const owner = new AbortController();
+  const pending = initSettings({ windowFloor: true, signal: owner.signal });
+  expect(listeners).toHaveLength(9);
+  owner.abort();
+  expect(listeners).toHaveLength(0);
+  const dispose = await initSettings({ windowFloor: false });
+  expect(listeners).toHaveLength(1);
+  old.resolve({ ...stored, uiScale: 1.25 });
+  (await pending)();
+  expect(get(settings)?.uiScale).toBe(stored.uiScale);
+  dispose();
+  expect(listeners).toHaveLength(0);
+});
 
 describe('confirmed account sync', () => {
   it('does not grant consent from an optimistic patch or a settings event ahead of the reply', async () => {

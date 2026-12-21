@@ -1,7 +1,8 @@
 import { toast } from './lib/stores/toasts';
 import { msg } from './lib/i18n';
 import { initSettings } from './lib/stores/settings';
-import { mount } from 'svelte';
+import { mount, unmount } from 'svelte';
+import { subscriptions } from './lib/stores/listenFirst';
 import '@fontsource-variable/onest';
 import '@fontsource-variable/jetbrains-mono';
 // No unicode-range in these files: the face declared last is tried first, so latin stays last.
@@ -21,6 +22,19 @@ import { loadHandoff } from './lib/stores/handoff';
 import { updateShow } from './lib/stores/updateShow';
 
 const overlay = isOverlayWindow();
+const lifetime = new AbortController();
+const { signal } = lifetime;
+const { track } = subscriptions(signal);
+
+window.addEventListener('pagehide', (event) => {
+  if (!event.persisted) lifetime.abort();
+}, { signal });
+
+function ownRoot(root: ReturnType<typeof mount>) {
+  track(() => {
+    void unmount(root).catch((err) => console.error('unmount interface', err));
+  });
+}
 
 installDiagnostics();
 
@@ -36,39 +50,45 @@ function dropBootBackground(handedOver: boolean) {
     return;
   }
   let off = () => {};
-  off = updateShow.subscribe((show) => {
+  off = track(updateShow.subscribe((show) => {
     if (show) return;
     bootBackground()?.remove();
     queueMicrotask(() => off());
-  });
+  }));
 }
 
 async function start() {
   const handoffRead = overlay ? Promise.resolve(null) : loadHandoff();
   const platformReady = overlay ? Promise.resolve() : initPlatform();
   const handoff = await handoffRead;
+  if (signal.aborted) return;
   const boot = bootBackground();
   if (handoff && boot && /^#[0-9a-f]{6}$/i.test(handoff.background)) boot.textContent = `html, body { background: ${handoff.background}; }`;
   let settingsFailed = false;
   try {
-    await initSettings({ windowFloor: !overlay });
+    await initSettings({ windowFloor: !overlay, signal });
   } catch (err) {
+    if (signal.aborted) return;
     console.error('load settings', err);
     settingsFailed = true;
     if (!overlay) toast(msg('state.settingsNotLoaded'), 'danger');
   }
-  await initTheme();
-  if (!overlay) initViewChoices(bigPictureActive);
+  if (signal.aborted) return;
+  await initTheme(signal);
+  if (signal.aborted) return;
+  if (!overlay) track(initViewChoices(bigPictureActive));
   await platformReady;
+  if (signal.aborted) return;
   const target = document.getElementById('app')!;
   try {
     if (overlay) {
       const { default: Overlay } = await import('./overlay/Overlay.svelte');
-      mount(Overlay, { target, props: { settingsFailed } });
+      if (!signal.aborted) ownRoot(mount(Overlay, { target, props: { settingsFailed } }));
       return;
     }
     const { default: App } = await import('./App.svelte');
-    mount(App, { target });
+    if (signal.aborted) return;
+    ownRoot(mount(App, { target }));
     dropBootBackground(handoff !== null);
   } catch (err) {
     console.error('load interface', err);
@@ -80,12 +100,12 @@ if (overlay) document.documentElement.classList.add('overlay-window');
 void start();
 
 if (!overlay) {
-  mountThemeGuard();
+  track(mountThemeGuard());
 
   window.addEventListener('keydown', (event) => {
     if (event.ctrlKey && event.shiftKey && event.altKey && event.code === 'KeyT') {
       event.preventDefault();
       resetAppearance();
     }
-  });
+  }, { signal });
 }

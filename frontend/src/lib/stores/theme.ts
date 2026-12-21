@@ -4,6 +4,7 @@ import { get, writable } from 'svelte/store';
 import { Events } from '@wailsio/runtime';
 import { msg } from '../i18n';
 import { inWails } from '../services/backend';
+import { subscriptions } from './listenFirst';
 import {
   activeTheme as fetchActiveTheme,
   applyTheme as applyThemeRequest,
@@ -141,11 +142,12 @@ export async function forgetTheme(id: string) {
   }
 }
 
-export async function refreshThemes() {
+export async function refreshThemes(signal?: AbortSignal) {
   try {
-    themeList.set(await listThemes());
+    const loaded = await listThemes();
+    if (!signal?.aborted) themeList.set(loaded);
   } catch (err) {
-    toast(themeErrorText(err), 'danger');
+    if (!signal?.aborted) toast(themeErrorText(err), 'danger');
   }
 }
 
@@ -193,29 +195,40 @@ export async function resetAppearance() {
   }
 }
 
-export async function initTheme() {
-  media = window.matchMedia('(prefers-color-scheme: dark)');
-  systemPrefersDark.set(media.matches);
-  media.addEventListener('change', onSystemChange);
+export async function initTheme(signal?: AbortSignal) {
+  const { track, dispose } = subscriptions(signal);
+  const preference = window.matchMedia('(prefers-color-scheme: dark)');
+  media = preference;
+  systemPrefersDark.set(preference.matches);
+  preference.addEventListener('change', onSystemChange);
+  track(() => {
+    preference.removeEventListener('change', onSystemChange);
+    if (media !== preference) return;
+    media = null;
+    cancelConfirm();
+    clearTrial();
+  });
 
   // The backend may re-read a watched theme file a second after start, so the
   // events are subscribed before the first read: nothing in between is lost.
-  if (inWails) subscribeThemeEvents();
+  if (inWails) subscribeThemeEvents(track);
 
   try {
-    setActive(await fetchActiveTheme());
+    const active = await fetchActiveTheme();
+    if (signal?.aborted) return dispose;
+    setActive(active);
     confirmAccent();
   } catch (err) {
+    if (signal?.aborted) return dispose;
     toast(themeErrorText(err), 'danger');
   }
 
-  if (!inWails) return;
-
-  await refreshThemes();
+  if (inWails) await refreshThemes(signal);
+  return dispose;
 }
 
-function subscribeThemeEvents() {
-  Events.On(AppEvents.ThemeUpdated, (event) => {
+function subscribeThemeEvents(track: (stop: () => void) => void) {
+  track(Events.On(AppEvents.ThemeUpdated, (event) => {
     const theme = toTheme(event.data);
     themeList.update((list) => {
       const index = list.findIndex((t) => t.id === theme.id);
@@ -235,20 +248,20 @@ function subscribeThemeEvents() {
       setActive(theme);
       confirmAccent();
     }
-  });
+  }));
 
-  Events.On(AppEvents.ThemeSourceFailed, (event) => {
+  track(Events.On(AppEvents.ThemeSourceFailed, (event) => {
     const info = event.data;
     toast(msg('settings.appearanceSourceFailedToast', { name: info.name, reason: themeCodeText(info.code, info.message) }), 'danger');
-  });
+  }));
 
-  Events.On(AppEvents.ThemeList, (event) => {
+  track(Events.On(AppEvents.ThemeList, (event) => {
     const list = event.data ?? [];
     themeList.set(list.map(toTheme));
-  });
+  }));
 
-  Events.On(AppEvents.ThemeReverted, (event) => {
+  track(Events.On(AppEvents.ThemeReverted, (event) => {
     cancelConfirm();
     setActive(toTheme(event.data));
-  });
+  }));
 }

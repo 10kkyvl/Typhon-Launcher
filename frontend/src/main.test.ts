@@ -20,7 +20,7 @@ vi.mock('@wailsio/runtime', () => ({ Events: { On: vi.fn(() => () => {}) }, Wind
 vi.mock('./lib/services/backend', () => ({ inWails: true }));
 vi.mock('./lib/services/diagnostics', () => ({ installDiagnostics: vi.fn() }));
 vi.mock('./lib/services/overlay', () => ({ isOverlayWindow: () => overlay }));
-vi.mock('./lib/components/ThemeGuard', () => ({ mountThemeGuard: vi.fn() }));
+vi.mock('./lib/components/ThemeGuard', () => ({ mountThemeGuard: vi.fn(() => vi.fn()) }));
 vi.mock('./lib/stores/theme', () => ({ initTheme: vi.fn(async () => {}), resetAppearance: vi.fn() }));
 vi.mock('./lib/stores/settings', () => ({ initSettings: vi.fn(async () => {}) }));
 vi.mock('./lib/stores/ui', () => ({ initViewChoices: vi.fn(() => () => {}) }));
@@ -38,6 +38,7 @@ vi.mock('./App.svelte', () => ({ default: 'App' }));
 vi.mock('./overlay/Overlay.svelte', () => ({ default: 'Overlay' }));
 vi.mock('svelte', async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  unmount: vi.fn(async () => {}),
   mount: vi.fn(async () => {
     bootAtMount.push(boot.removed ? null : boot.textContent);
     const store = await import('./lib/stores/window');
@@ -68,6 +69,28 @@ beforeEach(() => {
   boot.textContent = 'html, body { background: #0e0f11; }';
   boot.removed = false;
   info = async () => ({ platform: 'windows' }) as AppInfo;
+});
+
+describe('window lifetime', () => {
+  it.each([false, true])('keeps the page while cached and releases it on final close (overlay: %s)', async (isOverlay) => {
+    overlay = isOverlay;
+    await start();
+    const { initSettings } = await import('./lib/stores/settings');
+    const { initTheme } = await import('./lib/stores/theme');
+    const { unmount } = await import('svelte');
+    const signal = vi.mocked(initSettings).mock.calls[0][0]?.signal;
+    const handler = vi.mocked(window.addEventListener).mock.calls
+      .find(([name]) => name === 'pagehide')?.[1] as (event: PageTransitionEvent) => void;
+    expect(handler).toBeTypeOf('function');
+    expect(initTheme).toHaveBeenCalledWith(signal);
+    handler({ persisted: true } as PageTransitionEvent);
+    expect(signal?.aborted).toBe(false);
+    expect(unmount).not.toHaveBeenCalled();
+    handler({ persisted: false } as PageTransitionEvent);
+    handler({ persisted: false } as PageTransitionEvent);
+    expect(signal?.aborted).toBe(true);
+    expect(unmount).toHaveBeenCalledOnce();
+  });
 });
 
 describe('the boot colour', () => {
@@ -124,7 +147,7 @@ describe('startup platform', () => {
     overlay = isOverlay;
     await start();
     const { initSettings } = await import('./lib/stores/settings');
-    expect(vi.mocked(initSettings)).toHaveBeenCalledWith({ windowFloor: holds });
+    expect(vi.mocked(initSettings)).toHaveBeenCalledWith({ windowFloor: holds, signal: expect.any(AbortSignal) });
   });
 });
 

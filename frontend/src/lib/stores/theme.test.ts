@@ -8,7 +8,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: (event: { data: unknown }) => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return vi.fn(() => {
+        if (handlers[name] === cb) delete handlers[name];
+      });
     }),
   },
 }));
@@ -46,7 +48,8 @@ function mediaList(matches: boolean) {
 async function load(prefersDark = true) {
   vi.resetModules();
   for (const key of Object.keys(handlers)) delete handlers[key];
-  vi.stubGlobal('window', { matchMedia: vi.fn(() => mediaList(prefersDark)) });
+  const media = mediaList(prefersDark);
+  vi.stubGlobal('window', { matchMedia: vi.fn(() => media) });
   api.activeTheme.mockResolvedValue(theme('dark'));
   api.listThemes.mockResolvedValue([theme('dark'), theme('light', { base: 'light' })]);
   api.applyTheme.mockResolvedValue(undefined);
@@ -56,11 +59,11 @@ async function load(prefersDark = true) {
   const dom = await import('../theme/apply');
   const toasts = await import('./toasts');
   const settings = await import('./settings');
-  await store.initTheme();
+  const dispose = await store.initTheme();
   vi.clearAllMocks();
   api.activeTheme.mockResolvedValue(theme('dark'));
   return {
-    store,
+    store, media, dispose,
     dom: vi.mocked(dom),
     toast: vi.mocked(toasts.toast),
     updateSettings: vi.mocked(settings.updateSettings),
@@ -75,6 +78,16 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('releases system and Wails listeners and cancels pending theme timers', async () => {
+  const { store, media, dispose } = await load();
+  store.tryTheme(theme('trial'));
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
+  dispose();
+  expect(Object.keys(handlers)).toHaveLength(0);
+  expect(media.removeEventListener).toHaveBeenCalledWith('change', expect.any(Function));
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 describe('theme:source-failed', () => {
