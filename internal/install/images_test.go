@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"typhon/internal/download"
 	"typhon/internal/emulators"
@@ -430,7 +431,11 @@ func TestImageInstall(t *testing.T) {
 			}
 			source := filepath.Join(root, name)
 			r.downloads.add("d1", name, root)
-			r.setOrigin("d1", download.Origin{ReleaseID: "r1", SourceID: "s1", GameID: "pc-game", Version: "1.0", Purpose: download.PurposeRelease})
+			uploaded := time.Unix(1750000000, 0).UTC()
+			r.setOrigin("d1", download.Origin{
+				ReleaseID: "r1", SourceID: "s1", GameID: "pc-game", Version: "1.0", Purpose: download.PurposeRelease,
+				DistributionID: "dist1", ReleaseUploadedAt: &uploaded,
+			})
 
 			item, err := r.s.Start("d1", StartOptions{Platform: c.platform, Title: "Title: One", Cover: "https://example.com/c.jpg", Mode: c.mode})
 			if err != nil {
@@ -454,6 +459,9 @@ func TestImageInstall(t *testing.T) {
 				game.InstallType != library.InstallTypeImage || game.ReleaseID != "r1" || game.SourceID != "s1" ||
 				game.SourceDownloadID != "d1" || game.Version != "1.0" || !samePath(game.InstallDir, want) {
 				t.Fatalf("card = %+v", game)
+			}
+			if game.DistributionID != "dist1" || game.ReleaseUploadedAt == nil || !game.ReleaseUploadedAt.Equal(uploaded) {
+				t.Fatalf("image release identity = %q / %v", game.DistributionID, game.ReleaseUploadedAt)
 			}
 			if game.CanonicalGameID != "" {
 				t.Fatalf("the card took the id of the PC game: %q", game.CanonicalGameID)

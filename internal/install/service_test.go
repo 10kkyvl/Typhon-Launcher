@@ -192,7 +192,7 @@ func (f *fakeRegistrar) RegisterEmulated(ctx context.Context, g library.Installe
 		Executable:       g.Image,
 		InstallDir:       g.InstallDir,
 		SourceDownloadID: g.SourceDownloadID,
-		Provenance:       library.Provenance{ReleaseID: g.ReleaseID, SourceID: g.SourceID},
+		Provenance:       g.Provenance,
 		InstallType:      library.InstallTypeImage,
 		Owned:            g.Owned,
 		Emulation:        &library.Emulation{Platform: g.Platform},

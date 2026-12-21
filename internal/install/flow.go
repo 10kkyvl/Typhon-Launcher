@@ -1031,6 +1031,15 @@ func (s *Service) complete(ctx context.Context, id string) error {
 	return nil
 }
 
+func (item Installation) provenance() library.Provenance {
+	return library.Provenance{
+		ReleaseID:         item.Origin.ReleaseID,
+		SourceID:          item.Origin.SourceID,
+		DistributionID:    item.Origin.DistributionID,
+		ReleaseUploadedAt: item.Origin.ReleaseUploadedAt,
+	}
+}
+
 func (s *Service) register(ctx context.Context, item Installation, version, source string) (library.Game, error) {
 	if s.library == nil {
 		return library.Game{}, errNoLibrary
@@ -1049,12 +1058,7 @@ func (s *Service) register(ctx context.Context, item Installation, version, sour
 		Version:          version,
 		VersionSource:    source,
 		SourceDownloadID: item.DownloadID,
-		Provenance: library.Provenance{
-			ReleaseID:         item.Origin.ReleaseID,
-			SourceID:          item.Origin.SourceID,
-			DistributionID:    item.Origin.DistributionID,
-			ReleaseUploadedAt: item.Origin.ReleaseUploadedAt,
-		},
+		Provenance:       item.provenance(),
 		CanonicalGameID:  item.Origin.GameID,
 		Repacker:         s.repackerOf(item.Origin.ReleaseID),
 		ReleaseVersion:   item.Origin.Version,
