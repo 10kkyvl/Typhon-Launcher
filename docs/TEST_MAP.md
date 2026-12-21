@@ -5,7 +5,8 @@ What is covered where, how (unit vs integration), and what is not. Snapshot: 202
 ## Conventions that matter
 
 - Tests build services with `NewServiceAt(dir…)` over `t.TempDir()`; never the user's `<ConfigDir>`.
-- Package-local `emit()` is a no-op without a Wails app, so services emit safely in tests; some packages expose a swappable `emit` var to record payloads (`download`, `sources`, `updates`).
+- `platform.Emit` skips delivery outside a Wails app. Tests in `download`, `sources`, `updates` and `selfupdate` can replace the package emitter with a recorder. `event_registration_test.go` links senders to registration. `lib/services/bindingsContract.test.ts` checks all generated names and store subscriptions, including loops.
+- `storage/status_test.go` covers repeated failure and recovery. Package tests check the JSON and the actual events. `lib/services/modelContract.test.ts` compares the degraded store with the shared coded payload in `storage`.
 - Seams for tests: `install.Service.prepareRuntime/releaseRuntime` (must be stubbed on macOS or real CrossOver bottles get created), `library.Service.prepare/start/scan/now/shortcuts/saveRoots` (`library.StubLaunch` and `SetCanonicalID` in `export_test.go` for external-package tests of the launch path), `install.Service.roots/freeSpace/runner`, `updates.Service` narrow interfaces (`librarySource`, `releaseSource`, `downloadSource`, `installer`), `download` `engineTorrent` fakes, `relocate.afterCopyBeforeVerify`.
 - Build tags: Windows-only tests are `*_windows_test.go` (no tag needed) or `//go:build windows`; macOS-native `darwin && !devmock`; devmock `devmock && !windows`; `smoke` (internet); `release` (`legal_release_test.go`). Full list: `rg -n '^//go:build' internal -g '*_test.go'`.
 - Env-gated live tests skip by default; `TYPHON_WINE_LIVE=1` (+ fixture vars), `TYPHON_KEYCHAIN_LIVE=1`, `TYPHON_PE_LIVE`, `TYPHON_LIVE_PICKER_*`, `TYPHON_METADATA_API`/`_TOKEN`, `TYPHON_STEAM_E2E_URL`.

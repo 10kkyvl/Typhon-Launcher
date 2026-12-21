@@ -4,7 +4,7 @@ Technical map for coding agents. Facts reflect the working tree on 2026-09-11 (b
 
 ## 1. Shape of the system
 
-One Go process (module `typhon`, Go 1.25, Wails v3.0.0-beta.17) hosts ~30 services and a WebView (Svelte 5, `frontend/`). Services are plain structs registered with `application.NewService`; Wails generates TS bindings for their exported methods (`frontend/bindings/`, gitignored, `wails3 task common:generate:bindings`). Go → UI communication is by events (`app.Event.Emit`, per-package `emit()` helper that no-ops when `application.Get()` is nil, i.e. in tests). UI → Go is by bound method calls.
+One Go process (module `typhon`, Go 1.26, Wails v3.0.0) hosts the launcher services and a WebView (Svelte 5, `frontend/`). Services are plain structs registered with `application.NewService`; Wails generates TS bindings for their exported methods (`frontend/bindings/`, gitignored, `wails3 task common:generate:bindings`). `main.go` registers events with the constants the owning packages emit. `platform.Emit` skips delivery when there is no app. `lib/events.ts` pairs the generated names with their Wails payload types. UI → Go is by bound method calls.
 
 The same binary also runs as helper processes, dispatched through `bootstrap_modes.go::runHelperMode` before ordinary service startup:
 
@@ -28,7 +28,7 @@ Build variants (see `INVARIANTS.md` I-16):
 frontend/src (Svelte 5) ── stores subscribe to events, services call bindings
         │ @wailsio/runtime (Events.On / bound methods)   media via GET /media/<rel> (metadata.Middleware)
 main.go → wire_*.go ── constructs services, wires callbacks (SetOn*, Set*Recorder, Subscribe, AddApplier)
-internal/* services ── one package per subsystem, mutex-guarded state, per-package emit()
+internal/* services ── one package per subsystem, mutex-guarded state, platform.Emit
 internal/storage (WriteAtomic/Load/Save envelope), internal/settings (ConfigDir, paths), internal/platform (OS shims)
 OS: filesystem, processes (procs/wine/devmock), Credential Manager/Keychain, LaunchAgent/registry, Discord IPC
 Network: api.typhon-launcher.com (/v1), feed URLs, BitTorrent (anacrolix/torrent), LAN multicast 239.255.71.84:42816
