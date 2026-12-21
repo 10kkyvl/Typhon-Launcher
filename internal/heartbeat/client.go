@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -14,10 +12,7 @@ import (
 	"typhon/internal/telemetrylog"
 )
 
-const (
-	requestTimeout   = 10 * time.Second
-	maxErrorBodySize = 8 << 10
-)
+const requestTimeout = 10 * time.Second
 
 type heartbeatPayload struct {
 	SessionID      string  `json:"session_id"`
@@ -98,23 +93,8 @@ func (c *client) post(ctx context.Context, path string, payload any) error {
 	req.Header.Set("Content-Type", "application/json")
 
 	telemetrylog.Record(telemetrylog.KindHeartbeat, path, body)
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
+	if err := account.ExpectSuccess(c.httpClient, req); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
-	}
-	defer func() {
-		if cerr := resp.Body.Close(); cerr != nil {
-			slog.Debug("close response body", "path", path, "error", cerr)
-		}
-	}()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		limited := io.LimitReader(resp.Body, maxErrorBodySize)
-		data, readErr := io.ReadAll(limited)
-		if readErr != nil {
-			return fmt.Errorf("%s: status %d, read error body: %w", path, resp.StatusCode, readErr)
-		}
-		return fmt.Errorf("%s: unexpected status %d: %s", path, resp.StatusCode, string(data))
 	}
 	return nil
 }

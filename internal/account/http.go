@@ -90,6 +90,15 @@ func (r JSONResponse) Do(client *http.Client, req *http.Request) error {
 	return r.Read(resp)
 }
 
+// ExpectSuccess keeps only the status and retry hint for a request
+// with no response payload. A proxy can return arbitrary error content.
+func ExpectSuccess(client *http.Client, req *http.Request) error {
+	reply := JSONResponse{DecodeError: func(status *StatusError, _ io.Reader) error {
+		return fmt.Errorf("unexpected status %d", status.Status)
+	}}
+	return reply.Do(client, req)
+}
+
 // Read decodes an open response. The caller retains ownership of the body.
 func (r JSONResponse) Read(resp *http.Response) error {
 	body := io.LimitReader(resp.Body, r.Limit)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/telemetrylog"
 )
 
@@ -85,7 +87,11 @@ func TestClientSendServerError(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusInternalServerError} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Retry-After", "114")
 				w.WriteHeader(status)
+				if _, err := io.WriteString(w, "private-server-detail"); err != nil {
+					t.Errorf("fixture response: %v", err)
+				}
 			}))
 			defer srv.Close()
 			cl, err := newClient(srv.URL)
@@ -95,6 +101,13 @@ func TestClientSendServerError(t *testing.T) {
 			err = cl.send(t.Context(), batchPayload{})
 			if err == nil || !strings.Contains(err.Error(), "status "+strconv.Itoa(status)) {
 				t.Fatalf("error = %v, want HTTP status %d", err, status)
+			}
+			if strings.Contains(err.Error(), "private-server-detail") {
+				t.Error("anonymous client exposed the response body")
+			}
+			var reply *account.StatusError
+			if !errors.As(err, &reply) || reply.Status != status || reply.RetryAfter != 114*time.Second {
+				t.Errorf("expected a typed status and Retry-After for %d", status)
 			}
 		})
 	}
