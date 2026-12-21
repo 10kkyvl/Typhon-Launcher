@@ -48,6 +48,10 @@ func (s *Service) play(id, profileID string, explicit bool) error {
 		s.mu.Unlock()
 		return err
 	}
+	if s.ctx == nil {
+		s.mu.Unlock()
+		return plan.beforeStartup(profileID, explicit)
+	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	if s.starting == nil {
 		s.starting = map[string]context.CancelFunc{}
@@ -101,9 +105,6 @@ func (s *Service) planLaunchLocked(id string) (launchPlan, error) {
 	if game.Uninstalled {
 		return launchPlan{}, uierr.New("library.not_installed", "игра не установлена")
 	}
-	if s.ctx == nil {
-		return launchPlan{}, errSessionCannotConfirm
-	}
 	return launchPlan{
 		game:    sessionGame(*game),
 		env:     emulatorEnv{s.emulator, s.emulatorHome, s.biosEnv, s.emulatorCopies, s.installPackage},
@@ -111,6 +112,25 @@ func (s *Service) planLaunchLocked(id string) (launchPlan, error) {
 		prepare: s.prepare,
 		start:   s.start,
 	}, nil
+}
+
+// During handoff a shortcut can arrive before startup. Report an invalid
+// target after the recovery check, without saving a profile or launching.
+func (p *launchPlan) beforeStartup(profileID string, explicit bool) error {
+	if p.game.External != nil && p.game.External.LaunchURI != "" {
+		return errSessionCannotConfirm
+	}
+	chosen, err := chooseProfile(&p.game, profileID, explicit)
+	if err != nil {
+		if explicit {
+			return err
+		}
+		chosen = chosenProfile{executable: p.game.Executable}
+	}
+	if _, err := launchDirectory(chosen); err != nil {
+		return err
+	}
+	return errSessionCannotConfirm
 }
 
 func (s *Service) runLaunch(ctx context.Context, p *launchPlan, profileID string, explicit bool) (gameProcess, error) {

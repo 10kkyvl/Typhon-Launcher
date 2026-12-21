@@ -27,6 +27,9 @@ func TestPlayGameBeforeServiceStartupFailsThenSucceedsAfter(t *testing.T) {
 	s.findLocked(game.ID).LaunchArgs = exitArgs
 	s.mu.Unlock()
 
+	if err := s.PlayGameProfile(game.ID, "missing"); !errors.Is(err, errProfileNotFound) {
+		t.Fatalf("missing profile before startup = %v, want errProfileNotFound", err)
+	}
 	if err := s.PlayGame(game.ID); !errors.Is(err, errSessionCannotConfirm) {
 		t.Fatalf("PlayGame before ServiceStartup = %v, want errSessionCannotConfirm", err)
 	}
