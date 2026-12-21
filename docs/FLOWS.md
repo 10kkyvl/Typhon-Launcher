@@ -68,7 +68,18 @@ download. Only `Origin.Purpose == PurposeRelease` can trigger automatic installa
 
 1. `Start`: for a console `Platform`, `checkImageInstall` (the stored origin against the release's game and console) before anything is recorded or moved; refuse second active install for the download (`install.busy`); `inspect.go::Inspect` (file → archive/msi/exe; `normalizeRoot`; msi → installer exe chain (`orderInstallers`, engine mix refused) → dominant archive ≥80 % → portable when `installedLayout`); UI `Type`/`InstallerPath` overrides validated (`ManualInstaller`); for own destinations: absolute, `destAvailable`, `Owned = controlled(Type)`, `checkSpace`; portable `Mode` (seeding forces `copy`); record `pending`, persist with rollback, `spawnLocked`, `install:started`.
 2. `flow.go::run` by type:
-   - portable: `preparing` → wipe `<dest>.partial` → `installing` → `platform/fsops.go::CopyDirVerified(ContentRoot → .partial)` (hash verify) → `commit` (rename, `MoveDir` fallback) → `finalize` → move-mode only: `RemoveAll(ContentRoot)` after library registration.
+   - Before publishing a controlled installation, `reclaimPartial` checks for an
+     existing `<dest>.partial` against earlier records. A folder with unknown
+     ownership or the only remaining copy of a moved game blocks admission.
+     Approved cleanup journals the `.removing` path before renaming the tree.
+     The job checks the temporary path is still free when it starts.
+   - Portable installs use one rename for a same-volume move when possible.
+     Otherwise `CopyDirVerified` copies to `.partial`, then `commit` and `finalize`
+     install and register the game. Move mode retires the source after registration.
+     After a legacy move consumed the source, `recoverMovePartial` compares every
+     file in the destination to the corresponding prefix in `.partial` by SHA-256.
+     It rechecks the two directory trees and journals removal of the redundant
+     copy. Unexpected paths or changed files leave both copies in place.
    - archive: `extracting` → `archive.go::ExtractArchive` (`EstimateExtracted` first; `safeJoin` per entry) into `.partial` → `commitExtracted` (drops single wrapper dir) → `finalize`.
    - installer: `takeSnapshot(installRoots)` + `readUninstallEntries` + shell baseline → silent (`runSilent`: `rememberInstallerDestination`, per-chain `runSpec` with state/inf/cancel paths and broker hand-off, `trackInstallSize` 2 s, `runSilentChain` forgives Inno "Installation process succeeded." crashes, `silentDestination` re-locates real output, `setRemoval` (Owned if dir did not exist before or matches `OwnedDestination`; uninstall entry via `pickUninstall`; registry read error ⇒ `UninstallUnknown`), `dropShortcuts`, `finalize`) or interactive (`setExternal`, exit 0/3010, snapshot diff → candidates → `pickInstallDir` → `waitForUser`). `Unattended` + interactive ⇒ `install.needs_user`.
 3. Runner per platform (`runner_windows.go` process + job object + `installguard.Start`, elevation via §6; `runner_darwin.go` CrossOver bottle + `installguard.exe` bridge; `runner_devmock.go` fake). `msiexec` always absolute (`exec.go::systemExecutable`).
@@ -82,7 +93,7 @@ State: `installations.json` (every transition, rollback on persist failure), `<L
 ## 6. Elevated worker and broker (Windows; devmock mimics)
 
 - Ahead of time: `download.SetOnStarted` → `broker_host.go::HandleDownloadStarted` (release purpose, `Origin.ElevateAhead`, elevation available, auto-install on, `auto.go::InstallerLikely`) → `startBroker`: `broker-<downloadID>/pin.json` (content root, library root, state dir), `alive` heartbeat 30 s, `startElevated(self --install-broker <dir>)` → one UAC prompt while the user is present. `RunBroker` polls 500 ms: `spec.json` validated against the pin, consumed before running (`runWorkerSpec`), `abort` ⇒ exit, heartbeat stale 2 min ⇒ abandoned, 12 h ⇒ expired. `DropBroker` on download gone/completed-without-install/`runInstaller` exit.
-- At install: `elevated.go::runElevated`: `clearWorkerCancel`, per-attempt `Run` token, `worker-<id>-spec.json`; hand-off to the broker (write `spec.json`, wait `Gone`) or `startElevated(self --install-worker <spec>)` (`ShellExecuteExW runas`, `ERROR_CANCELLED` ⇒ `install.elevation_declined`). Poll `worker-<id>-state.json` every 250 ms; accept only `Done && Run == run`; ctx cancel ⇒ write `worker-<id>-cancel`, wait 30 s, terminate, still `install.installer_not_confirmed_stopped`.
+- At install: `elevated.go::elevatedRunner.run`: `clearWorkerCancel`, per-attempt `Run` token, `worker-<id>-spec.json`; hand-off to the broker (write `spec.json`, wait `Gone`) or `startElevated(self --install-worker <spec>)` (`ShellExecuteExW runas`, `ERROR_CANCELLED` ⇒ `install.elevation_declined`). Poll `worker-<id>-state.json` every 250 ms; accept only `Done && Run == run`; ctx cancel ⇒ write `worker-<id>-cancel`, wait 30 s, terminate, still `install.installer_not_confirmed_stopped`.
 - Worker (`worker_run.go::runWorkerSpec`): state `discovering` (Inno `/SAVEINF` component discovery, `components.go` filtering per `InstallSkipShortcuts/Extras`) → `installing` → final `{Code, Done, Error, Cancelled}`; cancel watcher polls the marker.
 - Restart with a live worker: `service.go::ServiceStartup` → `transientWorkerStatus` → `spawnResumeWatcher` (2 s) → `finishResumed` (`markResumedOwnership`: Owned only if `OwnedDestination == Destination`, `UninstallUnknown=true`) → `finalize`.
 
@@ -249,7 +260,9 @@ then `install.RemoveGame` with `DeleteFiles`, `DeleteDownload` and `KeepInLibrar
    entries with inaccessible parents. Only the latest eligible entry for a game decides the
    card. `finishRemoval` re-reads it after reservation and requires the original path to be
    missing. A reinstall or a card pointing elsewhere survives. A newly readable journal can
-   trigger `sweepLateRemovals`. Shutdown waits for a running sweep.
+   trigger `sweepLateRemovals`. The sweep checks service cancellation between
+   entries and inside each directory. Shutdown joins the worker. The next
+   startup resumes unfinished cleanup from the recorded staging path.
 
 `uninstallSpec` selects the MSI, Inno or NSIS command. `runUninstaller` accepts exit codes
 0, 3010 and 1605. Code 1602 means cancellation. Other failures keep the record for retry.
