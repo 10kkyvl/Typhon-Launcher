@@ -1,6 +1,7 @@
 <script lang="ts">
   import { bpAction } from '../bigpicture/button';
   import { onMount, tick, untrack } from 'svelte';
+  import { on } from 'svelte/events';
   import { ArrowLeft, Download, Gamepad2, House, Library, Menu, Monitor, Search, Settings, TriangleAlert, User, Users, WifiOff } from '@lucide/svelte';
   import { startBigPictureInput, type BigPictureCommand, type BigPictureDevice } from '../bigpicture/input';
   import { watchPageToasts } from '../bigpicture/pageToasts';
@@ -264,7 +265,15 @@
     const rememberFocus = (event: FocusEvent) => {
       if (event.target instanceof HTMLElement && event.target.dataset.bpFocus) remember(event.target);
     };
+    // WKWebView can leave focus on the previous control after a pointer click.
+    // Page and dialog openers save currentFocus() synchronously in their handlers.
+    const focusPressed = (event: MouseEvent) => {
+      const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-bp-focus]') : null;
+      if (!button || button === document.activeElement || button.disabled || button.closest('[hidden], [inert]')) return;
+      button.focus({ preventScroll: true });
+    };
     shell.addEventListener('focusin', rememberFocus);
+    const stopPress = on(shell, 'click', focusPressed, { capture: true });
     void focusPage();
     // A completed request can remove/disable the focused button. Recover only
     // when focus is actually lost, never when live progress changes elsewhere.
@@ -285,7 +294,10 @@
     });
     observer.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'inert'] });
     return () => {
-      disposed = true; observer.disconnect(); shell.removeEventListener('focusin', rememberFocus); unsubscribe(); unbindPending(); stopInput(); session.dispose();
+      disposed = true; observer.disconnect();
+      stopPress();
+      shell.removeEventListener('focusin', rememberFocus);
+      unsubscribe(); unbindPending(); stopInput(); session.dispose();
       resolveText?.(null); resolveText = undefined;
       for (const key of Object.keys(handles)) delete handles[Number(key)];
     };

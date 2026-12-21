@@ -100,6 +100,20 @@ describe('a shared dialog over Big Picture', () => {
     expect(root.classList.contains('big-picture-window')).toBe(false);
   });
 
+  it('returns to the card opened by a click that did not focus its button', async () => {
+    render(BigPictureHarness, { target: app });
+    const play = await screen.findByRole('button', { name: 'Play' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(play));
+    const card = screen.getByRole('button', { name: 'Details' });
+
+    // The macOS WebView leaves focus on the old control when the player presses a card.
+    screen.getByText('Details').click();
+    await vi.waitFor(() => expect(play.closest('[hidden]')).not.toBeNull());
+    await user().keyboard('{Escape}');
+    await vi.waitFor(() => expect(card.closest('[hidden]')).toBeNull());
+    expect(document.activeElement === card).toBe(true);
+  });
+
   it('sits on a layer above the shell', () => {
     expect(z('layer')).toBeGreaterThan(z('bigpicture'));
     expect(modalSource).toMatch(/\.overlay \{[^}]*z-index: var\(--z-layer\)/);
