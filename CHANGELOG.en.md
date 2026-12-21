@@ -6,6 +6,33 @@ this file carries the same entries for the GitHub releases. It starts at
 0.4.0, the release that introduced the English interface — for anything older
 see `CHANGELOG.md`. Sections: "Added", "Changed", "Fixed", "Removed".
 
+**2.0 — in development**
+
+Jump back into a recent game from the library, manage saves on the game page, and follow your queue and download speed in Downloads.
+
+### Added
+- Pick a recent game by its cover at the top of your library and launch it directly. Browse the rest in a grid or list and adjust cover size and density
+- The Saves tab shows local backups and cloud status. When saves conflict, the game card and notifications flag the conflict. You can play once with local saves and decide which copy to keep later
+- Move a game to a specific position in the download queue and adjust the speed limit from Downloads. Each active download has a speed graph covering the last two minutes
+- Statistics lists individual play sessions for the selected period. A separate section shows your latest achievements
+- Filter History by moves or open a game from its history entry
+- Blush joins the Dark, Light and High contrast themes. The theme editor checks text contrast over light and dark game artwork
+
+### Changed
+- Click the Typhon logo to collapse the sidebar to icons. The bottom of the sidebar shows which game is downloading, installing, moving or running
+- The library and game page use game artwork for the backdrop and play button colour. Typhon converts custom themes from 1.x to the new format when it reads them
+- Turn on Typhon cloud saves separately for each Steam game. Enabling cloud saves globally leaves these games alone until you opt in
+- Stop a file check or repair from its progress card
+- When a launcher update has to wait, the update window explains why
+- Big Picture shows the selected library path before creating the folder
+- Friends who are playing appear first in the friends list
+
+### Fixed
+- If a drive disconnects during removal, the game stays in your library
+- After an interrupted save restore, Typhon checks the saves before starting the game even when automatic backups are off
+- A save transfer for one game no longer holds up the launch of another
+- If you choose a new folder while the library is moving, Typhon keeps your selection when the move finishes
+
 ## 1.4.1 — 2026-11-09
 A catalog game's page opens much faster, most of all the first time you open a game.
 
