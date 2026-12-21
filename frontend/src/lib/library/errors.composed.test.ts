@@ -14,7 +14,7 @@ const sources = import.meta.glob<string>(['../../**/*.svelte', '../../**/*.ts', 
 });
 // `composed` is a common word (a text field has composed input too): its callers are known by importing it
 // from this module, by name or as a namespace, whatever the quotes or the way the path is written.
-const NAMED = /\b(?:actionErrorText|lateErrorText|lateGameErrorText|lateMarkError|markError|propertiesErrorText|screenshotErrorText|networkActionErrorText)\b/;
+const NAMED = /\b(?:actionErrorText|lateErrorText|lateGameErrorText|lateMarkError|markError|propertiesErrorText|screenshotErrorText|saveBackupErrorText|networkActionErrorText)\b/;
 const IMPORT = /import\s*(?:\{([^}]*)\}|\*\s*as\s+\w+)\s*from\s*['"]([^'"]+)['"]/g;
 function composes(path: string, source: string): boolean {
   if (NAMED.test(source)) return true;
@@ -24,7 +24,7 @@ function composes(path: string, source: string): boolean {
   });
 }
 // The modules that define or pass on the helpers (services/library re-exports markError).
-const DEFINED = ['./errors.ts', '../game/propertiesErrors.ts', '../game/markMessages.ts', '../services/library.ts', '../network/networkText.ts'];
+const DEFINED = ['./errors.ts', '../game/propertiesErrors.ts', '../game/markMessages.ts', '../services/library.ts', '../network/networkText.ts', '../savebackup/messages.ts'];
 const callers = Object.entries(sources).filter(([path, source]) => composes(path, source) && !DEFINED.includes(path));
 // `errorText` is the properties dialog's name for propertiesErrorText, `refusal` the collection editor's
 // way to actionErrorText, screenshotErrorText the screenshots block's, markError and lateMarkError the
@@ -32,7 +32,7 @@ const callers = Object.entries(sources).filter(([path, source]) => composes(path
 // `bp` is Big Picture's typed way to its catalog; lateGameErrorText takes the keys themselves, the one that
 // names the game and the plain one.
 const keysIn = (source: string, call: RegExp) => [...source.matchAll(call)].flatMap((found) => [...found[1].matchAll(/'([\w.]+)'/g)].map((key) => key[1]));
-const ACTION_CALLS = [/\b(?:actionErrorText|errorText|refusal|markError|screenshotErrorText|networkActionErrorText)\(\s*[\w.$]+\s*,\s*(?:msg|\$t|bp)\(([^)]*)\)/g, /\bcomposed\(\s*(?:msg|\$t|bp)\(([^)]*)\)/g];
+const ACTION_CALLS = [/\b(?:actionErrorText|errorText|refusal|markError|screenshotErrorText|saveBackupErrorText|networkActionErrorText)\(\s*[\w.$]+\s*,\s*(?:msg|\$t|bp)\(([^)]*)\)/g, /\bcomposed\(\s*(?:msg|\$t|bp)\(([^)]*)\)/g];
 const LATE_CALLS = [/\b(?:lateErrorText|lateMarkError)\(\s*[\w.$]+\s*,\s*(?:msg|\$t|bp)\(([^)]*)\)/g, /\blateGameErrorText\(\s*[\w.$]+\s*,[^,]+,(\s*'[\w.]+'\s*,\s*'[\w.]+'\s*)\)/g];
 const keysPassedTo = (calls: RegExp[]) => [...new Set(callers.flatMap(([, source]) => calls.flatMap((call) => keysIn(source, call))))].sort();
 const actions = keysPassedTo(ACTION_CALLS);
@@ -68,6 +68,7 @@ const ANSWERS: Record<string, RegExp> = {
   '../components/SourcesNoticeModal.svelte': /^settings\./,
   '../../routes/settings/LibraryFoldersRow.svelte': /^settings\./,
   '../../routes/settings/GeneralTab.svelte': /^(settings|overlay)\./,
+  '../components/GameSaves.svelte': /^library\./,
   '../components/AchievementsCard.svelte': /^achievements\./,
   '../../routes/stats/StatsUnlocks.svelte': /^achievements\./,
   '../../routes/stats/StatsSessions.svelte': /^playlog\./,
@@ -128,6 +129,7 @@ describe('actionErrorText over every clause code and every action its callers pa
       '../components/EmulatorBusyModal.svelte',
       '../components/EmulatorNeededModal.svelte',
       '../components/GameProfiles.svelte',
+      '../components/GameSaves.svelte',
       '../components/GameQuickMenu.svelte',
       '../components/GamePropertiesModal.svelte',
       '../components/GameStatusModal.svelte',
@@ -186,6 +188,8 @@ describe('actionErrorText over every clause code and every action its callers pa
         'modals.compatDisableFailed',
         'modals.propertiesExeSaveFailed',
         'games.blocks.statusDateFailedReason',
+        'saves.listFailed',
+        'saves.folderFailed',
         'screenshots.loadError',
         'screenshots.actionError',
         'screenshots.openFolderError',

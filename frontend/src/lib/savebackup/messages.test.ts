@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { locale, msg } from '../i18n';
 import type { BackupEvent } from '../services/savebackup';
 import {
   backupNotice,
@@ -9,6 +10,8 @@ import {
   snapshotWhen,
 } from './messages';
 
+afterEach(() => locale.set('ru'));
+
 describe('saveBackupErrorText', () => {
   it('maps a savebackup code to its message', () => {
     expect(saveBackupErrorText(new Error('typhon:savebackup.game_running: игра запущена'))).toBe(
@@ -16,10 +19,13 @@ describe('saveBackupErrorText', () => {
     );
   });
 
-  it('maps a library code raised while locating saves', () => {
-    expect(saveBackupErrorText(new Error('typhon:library.saves_path_unavailable: нет доступа'), 'x')).toBe(
-      'папка сохранений недоступна',
-    );
+  it.each([
+    ['ru', 'Не удалось найти папку сохранений: папка сохранений недоступна'],
+    ['en', 'Could not find the save folder. The save folder is unavailable'],
+  ] as const)('names the failed lookup before the library reason in %s', (language, text) => {
+    locale.set(language);
+    const err = new Error('typhon:library.saves_path_unavailable: private/path');
+    expect(saveBackupErrorText(err, msg('saves.folderFailed'))).toBe(text);
   });
 
   it('uses the fallback for an unknown code', () => {
@@ -102,6 +108,11 @@ describe('backupNotice', () => {
     const notice = backupNotice(event({ status: 'failed', code: 'x.unknown' }), 'Hades');
     expect(notice?.text).toContain('запущена без копии');
     expect(notice?.text).not.toContain('x.unknown');
+  });
+
+  it('keeps the action once and starts a new sentence for an automatic backup', () => {
+    const notice = backupNotice(event({ kind: 'session', status: 'failed', code: 'library.saves_path_unavailable' }), 'Hades');
+    expect(notice?.text).toBe('Не удалось создать копию сохранений «Hades». Папка сохранений недоступна');
   });
 
   it('keeps the session wording for a failed session backup', () => {

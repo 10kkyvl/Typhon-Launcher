@@ -1,4 +1,5 @@
 import { errorCode, hasMessage, msg, type MessageKey } from '../i18n';
+import { actionErrorText, sentence } from '../library/errors';
 import type { BackupEvent, Snapshot, SnapshotKind } from '../services/savebackup';
 import { dateTime, playtime } from '../utils/format';
 
@@ -13,11 +14,15 @@ const KIND_KEYS: Record<SnapshotKind, MessageKey> = {
 
 export function saveBackupCodeText(code: string, fallback: string): string {
   const known = code.startsWith('savebackup.') || code.startsWith('library.');
-  return known && hasMessage(code) ? msg(code) : fallback;
+  return known && hasMessage(code) ? sentence(msg(code)) : fallback;
 }
 
 export function saveBackupErrorText(err: unknown, fallback: string = msg('saves.backupActionFailed')): string {
-  return saveBackupCodeText(errorCode(err), fallback);
+  const code = errorCode(err);
+  // Automatic notices already name the action. A library clause shown
+  // on its own in the saves panel needs the failed operation too.
+  if (code.startsWith('library.')) return actionErrorText(err, fallback);
+  return saveBackupCodeText(code, fallback);
 }
 
 export function snapshotKindLabel(kind: Snapshot['kind']): string {

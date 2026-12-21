@@ -96,7 +96,7 @@ const TABLE = "a key read from the domain's own table, the reason said in its ow
 const INLINE: Record<string, { count: number; why: string }> = {
   '../savebackup/messages.ts': {
     count: 1,
-    why: "saveBackupCodeText: savebackup codes are whole sentences, and backupNotice puts any reason after its action; open: a library clause it passes is said alone in GameSaves' list, folder and backup errors (not reached in fix-10)",
+    why: "backupNotice names the game and action before the reason. In the saves panel saveBackupErrorText gives library clauses to actionErrorText.",
   },
   '../redist/messages.ts': { count: 2, why: "the redist result row names the component; crashReasonText reads the crash table's key" },
   '../cloudsaves/messages.ts': { count: 1, why: 'cloudCodeText: only cloud codes, whole sentences that name the sync they are about' },
