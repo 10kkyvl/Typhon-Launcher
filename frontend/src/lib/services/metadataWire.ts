@@ -9,9 +9,7 @@ export function toMetadataView(view: View): MetadataView {
     game: toCatalogGame(view.game),
     match: view.match || 'idle',
     storeLinks: view.storeLinks && presentValues(view.storeLinks),
-    screenshots: (view.screenshots ?? []).flatMap((asset) => {
-      const { type } = asset;
-      return type ? [{ ...asset, type }] : [];
-    }),
+    // View.screenshots already contains only screenshots, even if the wire type is empty.
+    screenshots: (view.screenshots ?? []).map((asset) => ({ ...asset, type: 'screenshot' })),
   };
 }
