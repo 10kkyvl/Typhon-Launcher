@@ -11,7 +11,7 @@ const SRC = new URL('../../', import.meta.url);
 const tree = (dir: string) => fs.readdirSync(new URL(dir, SRC), { recursive: true }).map((p) => `${dir}${p.replaceAll('\\', '/')}`);
 
 const globalCss = fs.readFileSync(new URL('styles/global.css', SRC), 'utf8');
-const root = 'html:is(.overlay-window, :has([data-big-picture]))';
+const root = 'html:is(.overlay-window, .big-picture-window)';
 const rule = (selector: string) => globalCss.split(selector + ' {')[1]?.split('}')[0] ?? '';
 const entries = [...rule(root + ' body').matchAll(/(--[\w-]+):\s*([^;]+);/g)];
 const pinnedSizes = Object.fromEntries(entries.map(([, name, value]) => [name, value]));

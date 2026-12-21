@@ -71,7 +71,7 @@ describe('a selector an engine may not know', () => {
 });
 
 // The look Big Picture and the overlay window were drawn with (redesign-2.0's global.css).
-const PINNED_SCOPES = ['.big-picture', 'html:has(.big-picture)', 'html.overlay-window'];
+const PINNED_SCOPES = ['.big-picture', 'html.big-picture-window', 'html.overlay-window'];
 
 describe('the scrollbar', () => {
   it('is drawn from the theme in the main window', () => {
@@ -197,13 +197,13 @@ describe('selecting text', () => {
   it('stays off everywhere in Big Picture, the dialogs it opens included, and in the overlay window, as before', () => {
     expect(list).toContain('.big-picture');
     expect(list).toContain('html.overlay-window body');
-    expect(rules('html:has(.big-picture) body').join('')).toMatch(/user-select: none;/);
+    expect(rules('html.big-picture-window body').join('')).toMatch(/user-select: none;/);
   });
 
   // An error inside a <label> (the label is furniture) must still be copied: a message says what it is
   // with its role, and the role makes it selectable, in the main window only.
   it('is possible in a message wherever it sits, by its role, except in Big Picture and the overlay window', () => {
-    const rule = rules("html:not(.overlay-window):not(:has(.big-picture)) :is([role='alert'], [role='status'])").join('');
+    const rule = rules("html:not(.overlay-window):not(.big-picture-window) :is([role='alert'], [role='status'])").join('');
     expect(rule).toMatch(/user-select: text;/);
   });
 
@@ -231,7 +231,7 @@ describe('selecting text', () => {
       .sort();
     expect(found).toEqual(KEPT);
 
-    const GLOBAL = ['styles/global.css: input, textarea', "styles/global.css: html:not(.overlay-window):not(:has(.big-picture)) :is([role='alert'], [role='status'])"];
+    const GLOBAL = ['styles/global.css: input, textarea', "styles/global.css: html:not(.overlay-window):not(.big-picture-window) :is([role='alert'], [role='status'])"];
     const sheets = Object.entries(stylesheets)
       .filter(([path]) => path.endsWith('.css'))
       .flatMap(([path, text]) =>

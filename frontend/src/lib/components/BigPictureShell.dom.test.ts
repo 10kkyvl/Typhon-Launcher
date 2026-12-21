@@ -91,6 +91,15 @@ async function launchToPrompt(how: 'keyboard' | 'gamepad') {
 }
 
 describe('a shared dialog over Big Picture', () => {
+  it('marks the whole document for portalled dialogs only while the shell is mounted', () => {
+    const root = document.documentElement;
+    expect(root.classList.contains('big-picture-window')).toBe(false);
+    const view = render(BigPictureHarness, { target: app });
+    expect(root.classList.contains('big-picture-window')).toBe(true);
+    view.unmount();
+    expect(root.classList.contains('big-picture-window')).toBe(false);
+  });
+
   it('sits on a layer above the shell', () => {
     expect(z('layer')).toBeGreaterThan(z('bigpicture'));
     expect(modalSource).toMatch(/\.overlay \{[^}]*z-index: var\(--z-layer\)/);

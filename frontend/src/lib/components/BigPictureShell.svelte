@@ -253,6 +253,11 @@
   // Big Picture has no live island: a save conflict is said in its toast corner.
   $effect(() => initConflictToasts());
   onMount(() => {
+    // Dialogs are portalled to body. Older WebKit cannot select html from its descendants.
+    document.documentElement.classList.add('big-picture-window');
+    return () => document.documentElement.classList.remove('big-picture-window');
+  });
+  onMount(() => {
     const unbindPending = bindPendingLaunchSession(play);
     const unsubscribe = runningGames.subscribe((ids) => session.observe(ids));
     const stopInput = startBigPictureInput({ onCommand: command, isEnabled: () => !applyingUpdate && !exiting, onDevice: (next) => device = next });
