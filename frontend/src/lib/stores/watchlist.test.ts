@@ -63,6 +63,26 @@ beforeEach(() => {
 });
 
 describe('watchlist store', () => {
+  it('does not lose an alert during a second request after a list event', async () => {
+    vi.resetModules();
+    const service = await import('../services/watchlist');
+    vi.mocked(service.listWatched).mockImplementationOnce(async () => {
+      entries = [entry('g1')];
+      handlers['watchlist:updated']({ data: entries });
+      return [];
+    });
+    vi.mocked(service.listAlerts).mockImplementationOnce(async () => {
+      alerts = [alert('a1', 'g1')];
+      handlers['watchlist:alert']({ data: alerts });
+      return [];
+    });
+
+    const store = await import('./watchlist');
+    await store.initWatchlist();
+    expect(get(store.watchlist)).toEqual(entries);
+    expect(get(store.watchAlerts)).toEqual(alerts);
+  });
+
   it('loads entries and exposes watched ids', async () => {
     entries = [entry('g1'), entry('g2')];
     const { store } = await load();
