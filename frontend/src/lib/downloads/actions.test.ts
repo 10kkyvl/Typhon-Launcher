@@ -20,7 +20,10 @@ function goGuards(): Record<DownloadAction, DownloadStatus[]> {
   const model = goSources['internal/download/model.go'];
   const names = new Map([...model.matchAll(/(Status\w+)\s+Status = "(\w+)"/g)].map((match) => [match[1], match[2] as DownloadStatus]));
   const every = [...names.values()];
-  const go = goSources['internal/download/manager.go'] + goSources['internal/download/schedule.go'];
+  const go = Object.entries(goSources)
+    .filter(([path]) => /^internal\/download\/[^/]+\.go$/.test(path))
+    .map(([, text]) => text)
+    .join('\n');
   const body = (signature: string) => {
     const found = new RegExp(String.raw`func \(m \*Manager\) ${signature}[^\n]*\{\n([\s\S]*?)\n\}`).exec(go)?.[1];
     expect(found, signature).toBeTypeOf('string');
