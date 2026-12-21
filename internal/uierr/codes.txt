@@ -381,6 +381,7 @@ library.runtime_failed
 library.saves_not_a_directory
 library.saves_path_unavailable
 library.shortcut_bad_id
+library.shortcut_occupied
 library.shortcut_unsupported
 library.state_unreadable
 library.tag_invalid

@@ -25,19 +25,43 @@ type shortcutBackend interface {
 	DesktopDir() (string, error)
 	FileName(title string) (string, error)
 	Create(path string, link shortcut.Link) error
-	Remove(path string) error
-	SetAppID(path, launcher, appID string) error
+	Remove(path string, link shortcut.Link) error
+	SetAppID(path string, link shortcut.Link) error
 }
 
 type systemShortcuts struct{}
 
-func (systemShortcuts) Supported() bool                        { return shortcut.Supported() }
-func (systemShortcuts) DesktopDir() (string, error)            { return shortcut.DesktopDir() }
-func (systemShortcuts) FileName(title string) (string, error)  { return shortcut.FileName(title) }
-func (systemShortcuts) Create(p string, l shortcut.Link) error { return shortcut.Create(p, l) }
-func (systemShortcuts) Remove(p string) error                  { return shortcut.Remove(p) }
-func (systemShortcuts) SetAppID(p, launcher, appID string) error {
-	return shortcut.SetLinkAppID(p, launcher, appID, shortcut.IsPlayArgs)
+func (systemShortcuts) Supported() bool                       { return shortcut.Supported() }
+func (systemShortcuts) DesktopDir() (string, error)           { return shortcut.DesktopDir() }
+func (systemShortcuts) FileName(title string) (string, error) { return shortcut.FileName(title) }
+func (systemShortcuts) Create(p string, l shortcut.Link) error {
+	return shortcutError(shortcut.Create(p, l))
+}
+func (systemShortcuts) Remove(p string, l shortcut.Link) error {
+	return shortcutError(shortcut.Remove(p, l))
+}
+
+func (systemShortcuts) SetAppID(p string, l shortcut.Link) error {
+	return shortcut.SetLinkAppID(p, l.Target, l.AppUserModelID, func(args string) bool { return args == l.Args })
+}
+
+func shortcutError(err error) error {
+	if errors.Is(err, shortcut.ErrOccupied) {
+		return uierr.Wrap("library.shortcut_occupied", err)
+	}
+	return err
+}
+
+func (s *Service) removeGameShortcut(path, id, profileID string) error {
+	launcher, err := s.launcherPath()
+	if err != nil {
+		return fmt.Errorf("путь к лаунчеру: %w", err)
+	}
+	link, err := gameShortcutLink(Game{ID: id}, profileID, "", launcher)
+	if err != nil {
+		return err
+	}
+	return s.shortcuts.Remove(path, link)
 }
 
 func (s *Service) CreateShortcut(id string) error {
@@ -117,7 +141,7 @@ func (s *Service) CreateProfileShortcut(id, profileID string) error {
 	if err := s.persist(); err != nil {
 		*game = snapshot
 		if previous == "" || !strings.EqualFold(previous, path) {
-			if rollback := s.shortcuts.Remove(path); rollback != nil {
+			if rollback := s.shortcuts.Remove(path, link); rollback != nil {
 				return errors.Join(err, rollback)
 			}
 		}
@@ -126,7 +150,7 @@ func (s *Service) CreateProfileShortcut(id, profileID string) error {
 	if previous != "" && !strings.EqualFold(previous, path) {
 		// Переименование игры сдвигает имя файла ярлыка; старый файл уже не
 		// нужен, но его пропажа не повод отменять успешно созданный новый.
-		if err := s.shortcuts.Remove(previous); err != nil {
+		if err := s.shortcuts.Remove(previous, link); err != nil {
 			slog.Warn("remove stale shortcut", "id", id, "path", previous, "error", err)
 		}
 	}
@@ -147,7 +171,7 @@ func (s *Service) RemoveShortcut(id string) error {
 		return nil
 	}
 	previous := game.ShortcutPath
-	if err := s.shortcuts.Remove(previous); err != nil {
+	if err := s.removeGameShortcut(previous, id, ""); err != nil {
 		return err
 	}
 	game.ShortcutPath = ""
@@ -276,12 +300,12 @@ func (s *Service) refreshShortcuts(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(errs, err)...)
 		}
-		appID, _, _, err := shortcutIdentity(Game{ID: ref.gameID}, ref.profileID)
+		link, err := gameShortcutLink(Game{ID: ref.gameID}, ref.profileID, "", launcher)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		if err := s.setShortcutAppID(ref, launcher, appID); err != nil {
+		if err := s.setShortcutAppID(ref, link); err != nil {
 			errs = append(errs, fmt.Errorf("ярлык игры %q: %w", ref.gameID, err))
 		}
 	}
@@ -294,7 +318,7 @@ type shortcutRef struct {
 	path      string
 }
 
-func (s *Service) setShortcutAppID(ref shortcutRef, launcher, appID string) error {
+func (s *Service) setShortcutAppID(ref shortcutRef, link shortcut.Link) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current := s.findLocked(ref.gameID)
@@ -312,7 +336,7 @@ func (s *Service) setShortcutAppID(ref shortcutRef, launcher, appID string) erro
 	if !strings.EqualFold(path, ref.path) {
 		return nil
 	}
-	return s.shortcuts.SetAppID(path, launcher, appID)
+	return s.shortcuts.SetAppID(path, link)
 }
 
 // dropShortcutLocked убирает ярлык вместе с установкой. Заблокированный файл
@@ -326,7 +350,7 @@ func (s *Service) dropShortcutLocked(game *Game) {
 			if p.ShortcutPath == "" {
 				continue
 			}
-			if err := s.shortcuts.Remove(p.ShortcutPath); err != nil {
+			if err := s.removeGameShortcut(p.ShortcutPath, game.ID, p.ID); err != nil {
 				slog.Warn("remove profile shortcut", "id", game.ID, "profile", p.ID, "path", p.ShortcutPath, "error", err)
 				continue
 			}
@@ -336,7 +360,7 @@ func (s *Service) dropShortcutLocked(game *Game) {
 	if game.ShortcutPath == "" {
 		return
 	}
-	if err := s.shortcuts.Remove(game.ShortcutPath); err != nil {
+	if err := s.removeGameShortcut(game.ShortcutPath, game.ID, ""); err != nil {
 		slog.Warn("remove shortcut", "id", game.ID, "path", game.ShortcutPath, "error", err)
 		return
 	}

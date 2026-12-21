@@ -46,12 +46,37 @@ func Create(path string, link Link) error {
 		return fmt.Errorf("shortcut: %s не является каталогом", dir)
 	}
 
+	if err := checkDestination(path, link); err != nil {
+		return err
+	}
 	encoded, err := json.MarshalIndent(link, "", "  ")
 	if err != nil {
 		return fmt.Errorf("shortcut: сериализация %s: %w", path, err)
 	}
 	if err := storage.WriteAtomicInExistingDir(path, encoded); err != nil {
 		return fmt.Errorf("shortcut: запись %s: %w", path, err)
+	}
+	return nil
+}
+
+func matchFile(path string, link Link) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Size() > 1<<20 {
+		return ErrOccupied
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var existing Link
+	if err := json.Unmarshal(data, &existing); err != nil {
+		return errors.Join(ErrOccupied, err)
+	}
+	if existing.Target != link.Target || existing.Args != link.Args {
+		return ErrOccupied
 	}
 	return nil
 }

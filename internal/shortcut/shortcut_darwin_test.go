@@ -260,10 +260,62 @@ func TestRemoveThenStatBundle(t *testing.T) {
 	if err := Create(path, Link{Target: "/usr/bin/true"}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if err := Remove(path); err != nil {
+	if err := Remove(path, Link{Target: "/usr/bin/true"}); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("bundle still present after Remove: %v", err)
+	}
+}
+
+func TestKeepUnrelatedBundle(t *testing.T) {
+	link := Link{Target: "/Applications/Typhon.app/Contents/MacOS/Typhon", Args: "--play one"}
+	for _, edit := range []string{"different plist", "different executable", "additional file", "linked contents"} {
+		for _, op := range []string{"create", "remove"} {
+			t.Run(edit+"/"+op, func(t *testing.T) {
+				dir := t.TempDir()
+				path := filepath.Join(dir, "Game.app")
+				if err := Create(path, link); err != nil {
+					t.Fatal(err)
+				}
+				contents := filepath.Join(path, "Contents")
+				var keep string
+				switch edit {
+				case "different plist":
+					keep = filepath.Join(contents, "Info.plist")
+				case "different executable":
+					keep = filepath.Join(contents, "MacOS", "Game")
+				case "additional file":
+					keep = filepath.Join(contents, "personal")
+				case "linked contents":
+					other := filepath.Join(dir, "original")
+					if err := os.Rename(contents, other); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(other, contents); err != nil {
+						t.Fatal(err)
+					}
+					keep = filepath.Join(other, "Info.plist")
+				}
+				if err := os.WriteFile(keep, []byte("personal"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				var err error
+				if op == "create" {
+					err = Create(path, link)
+				} else {
+					err = Remove(path, link)
+				}
+				if err == nil {
+					t.Error("accepted an unrelated bundle")
+				}
+				if got, err := os.ReadFile(keep); err != nil || string(got) != "personal" {
+					t.Errorf("unrelated content changed (%d bytes, err %v)", len(got), err)
+				}
+				if _, err := os.Lstat(contents); err != nil {
+					t.Error(err)
+				}
+			})
+		}
 	}
 }

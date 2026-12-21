@@ -140,15 +140,13 @@ var reservedNames = map[string]bool{
 	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
 }
 
-// Remove удаляет ярлык. Отсутствие пути уже является нужным конечным
-// состоянием, поэтому fs.ErrNotExist ошибкой не считается.
-//
-// Lstat, а не Stat: ярлык на диске может быть как файлом (.lnk на Windows),
-// так и каталогом-бандлом (.app на macOS). Если это каталог — удаляем
-// рекурсивно; если обычный файл или симлинк — удаляем сам путь, не переходя
-// по симлинку, иначе RemoveAll на символической ссылке снёс бы содержимое
-// каталога, на который она указывает, а не саму ссылку.
-func Remove(path string) error {
+// ErrOccupied means the desktop path no longer belongs to this game and
+// launch profile. The saved path alone is never proof of ownership.
+var ErrOccupied = errors.New("shortcut: путь занят другим файлом или приложением")
+
+// Remove is idempotent for missing shortcuts. A replacement must survive even
+// when removal is triggered indirectly by uninstalling the game.
+func Remove(path string, expected Link) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -156,13 +154,7 @@ func Remove(path string) error {
 	if err != nil {
 		return fmt.Errorf("shortcut: удаление %s: %w", path, err)
 	}
-	if info.IsDir() {
-		if err := os.RemoveAll(path); err != nil {
-			return fmt.Errorf("shortcut: удаление %s: %w", path, err)
-		}
-		return nil
-	}
-	if err := os.Remove(path); err != nil {
+	if err := removeExisting(path, expected, info); err != nil {
 		return fmt.Errorf("shortcut: удаление %s: %w", path, err)
 	}
 	return nil

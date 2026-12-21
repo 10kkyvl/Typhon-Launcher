@@ -11,7 +11,7 @@ import (
 
 func TestCreateWritesJSON(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "Game.json")
+	path := filepath.Join(dir, "Game.lnk")
 	link := Link{
 		Target:      "/Applications/Game.app",
 		Args:        "--fullscreen",
@@ -37,14 +37,14 @@ func TestCreateWritesJSON(t *testing.T) {
 
 func TestCreateEmptyTarget(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "Game.json")
+	path := filepath.Join(dir, "Game.lnk")
 	if err := Create(path, Link{}); err == nil {
 		t.Fatal("Create() err = nil, want error for empty target")
 	}
 }
 
 func TestCreateMissingDir(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "missing", "Game.json")
+	path := filepath.Join(t.TempDir(), "missing", "Game.lnk")
 	if err := Create(path, Link{Target: "/bin/true"}); err == nil {
 		t.Fatal("Create() err = nil, want error for missing dir")
 	}
@@ -52,11 +52,11 @@ func TestCreateMissingDir(t *testing.T) {
 
 func TestRemoveExisting(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "Game.json")
+	path := filepath.Join(dir, "Game.lnk")
 	if err := Create(path, Link{Target: "/bin/true"}); err != nil {
 		t.Fatalf("Create() err = %v", err)
 	}
-	if err := Remove(path); err != nil {
+	if err := Remove(path, Link{Target: "/bin/true"}); err != nil {
 		t.Fatalf("Remove() err = %v", err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

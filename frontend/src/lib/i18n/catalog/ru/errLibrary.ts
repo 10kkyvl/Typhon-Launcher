@@ -42,6 +42,7 @@ export const errLibrary = {
   'library.elevation_declined': 'игре нужны права администратора: запрос Windows отклонён',
   'library.shortcut_unsupported': 'ярлыки поддерживаются только в Windows',
   'library.no_shortcut_executable': 'у игры не задан исполняемый файл',
+  'library.shortcut_occupied': 'На рабочем столе уже есть другой файл с таким именем. Переместите или переименуйте его и повторите попытку.',
   'library.shortcut_bad_id': 'идентификатор игры непригоден для командной строки',
   'library.profile_not_found': 'профиль запуска не найден',
   'library.profile_name_invalid': 'название профиля должно быть от 1 до 40 символов без управляющих',

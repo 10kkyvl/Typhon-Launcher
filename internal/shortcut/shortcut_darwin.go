@@ -5,10 +5,14 @@ package shortcut
 import (
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"golang.org/x/sys/unix"
 
 	"typhon/internal/storage"
 )
@@ -31,13 +35,7 @@ func DesktopDir() (string, error) {
 	return dir, nil
 }
 
-// Create собирает настоящий бандл .app по пути path: Contents/Info.plist и
-// исполняемый shell-скрипт в Contents/MacOS, который запускает Link.Target.
-// Оба файла пишутся детерминированно по одному и тому же path (имя
-// исполняемого файла — базовое имя бандла), поэтому повторный вызов с тем же
-// path просто перезаписывает оба файла и не оставляет мусора от старой
-// версии — отдельного шага удаления перед записью не требуется.
-func Create(path string, link Link) error {
+func Create(path string, link Link) (err error) {
 	if path == "" {
 		return errors.New("shortcut: путь ярлыка пуст")
 	}
@@ -53,11 +51,45 @@ func Create(path string, link Link) error {
 		return fmt.Errorf("shortcut: %s не является каталогом", dir)
 	}
 
-	name := strings.TrimSuffix(filepath.Base(path), ".app")
-	if name == "" {
+	name, ok := bundleName(path)
+	if !ok {
 		return fmt.Errorf("shortcut: %s не является именем .app", path)
 	}
+	if existing, statErr := os.Lstat(path); statErr == nil {
+		return checkBundle(path, link, existing, false)
+	} else if !errors.Is(statErr, fs.ErrNotExist) {
+		return statErr
+	}
 
+	// Publish a complete bundle without replacing anything that appeared
+	// on the desktop during the write.
+	stage, err := os.MkdirTemp(dir, ".typhon-shortcut-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.RemoveAll(stage))
+		}
+	}()
+	if err := writeBundle(stage, name, link); err != nil {
+		return err
+	}
+	if err := unix.RenamexNp(stage, path, unix.RENAME_EXCL); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return ErrOccupied
+		}
+		return fmt.Errorf("shortcut: публикация %s: %w", path, err)
+	}
+	return nil
+}
+
+func bundleName(path string) (string, bool) {
+	name, ok := strings.CutSuffix(filepath.Base(path), shortcutExt)
+	return name, ok && name != "" && name != "." && name != ".."
+}
+
+func writeBundle(path, name string, link Link) error {
 	macOSDir := filepath.Join(path, "Contents", "MacOS")
 	if err := os.MkdirAll(macOSDir, 0o755); err != nil {
 		return fmt.Errorf("shortcut: создание %s: %w", macOSDir, err)
@@ -83,6 +115,107 @@ func Create(path string, link Link) error {
 	//nolint:gosec // G302: это исполняемый файл бандла .app, ему нужен бит запуска; 0600 (как хочет gosec) сделал бы бандл незапускаемым
 	if err := os.Chmod(execPath, 0o755); err != nil {
 		return fmt.Errorf("shortcut: chmod исполняемого файла бандла: %w", err)
+	}
+	return nil
+}
+
+func removeExisting(path string, link Link, info fs.FileInfo) error {
+	return checkBundle(path, link, info, true)
+}
+
+// Older bundles have no marker. Recognise the original two generated files
+// byte for byte, including the launcher and the --play / --profile arguments.
+// Keep the directory handle throughout and never recursively unlink a desktop path.
+func checkBundle(path string, link Link, info fs.FileInfo, remove bool) (err error) {
+	name, ok := bundleName(path)
+	if !ok || !info.IsDir() {
+		return ErrOccupied
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if errors.Is(err, fs.ErrNotExist) {
+			err = errors.Join(ErrOccupied, err)
+		}
+		err = errors.Join(err, root.Close())
+	}()
+	opened, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(opened, info) {
+		return ErrOccupied
+	}
+	const plist = "Contents/Info.plist"
+	script := "Contents/MacOS/" + name
+	for _, d := range []struct {
+		path  string
+		count int
+	}{{".", 1}, {"Contents", 2}, {"Contents/MacOS", 1}} {
+		if err := checkBundleDir(root, d.path, d.count); err != nil {
+			return err
+		}
+	}
+	for file, want := range map[string]string{plist: bundleInfoPlist(name), script: bundleLauncherScript(link)} {
+		stat, err := root.Lstat(file)
+		if err != nil {
+			return err
+		}
+		if !stat.Mode().IsRegular() || stat.Size() != int64(len(want)) {
+			return ErrOccupied
+		}
+		data, err := root.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		if string(data) != want {
+			return ErrOccupied
+		}
+		if !remove && file == script && stat.Mode()&0o100 == 0 {
+			return ErrOccupied
+		}
+	}
+	if !remove {
+		return nil
+	}
+	for _, rel := range []string{script, plist, "Contents/MacOS", "Contents"} {
+		if err := root.Remove(rel); err != nil {
+			return err
+		}
+	}
+	current, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(opened, current) {
+		return ErrOccupied
+	}
+	return os.Remove(path)
+}
+
+func checkBundleDir(root *os.Root, dir string, want int) error {
+	info, err := root.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return ErrOccupied
+	}
+	f, err := root.Open(dir)
+	if err != nil {
+		return err
+	}
+	names, err := f.Readdirnames(want + 1)
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	if len(names) != want {
+		return ErrOccupied
 	}
 	return nil
 }

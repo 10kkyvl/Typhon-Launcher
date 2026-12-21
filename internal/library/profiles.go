@@ -416,7 +416,7 @@ func (s *Service) UpdateProfile(id, profileID string, in ProfileInput) error {
 			return err
 		}
 		if !strings.EqualFold(filepath.Join(dir, newName), oldLink) {
-			if err := s.shortcuts.Remove(oldLink); err != nil {
+			if err := s.removeGameShortcut(oldLink, id, profileID); err != nil {
 				s.mu.Unlock()
 				return fmt.Errorf("ярлык профиля «%s»: %w", oldTitle, err)
 			}
@@ -469,7 +469,7 @@ func (s *Service) RemoveProfile(id, profileID string) error {
 		return fmt.Errorf("запись в Steam: %w", err)
 	}
 	if link != "" {
-		if err := s.shortcuts.Remove(link); err != nil {
+		if err := s.removeGameShortcut(link, id, profileID); err != nil {
 			return fmt.Errorf("ярлык профиля: %w", err)
 		}
 	}

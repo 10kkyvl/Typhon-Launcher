@@ -145,12 +145,58 @@ func validateLinkAppID(exe, id string) error {
 	return ValidateAppID(id)
 }
 
-func setLinkAppID(path, exe, id string, match func(args string) bool) error {
-	if _, err := os.Stat(path); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
+// Match both the executable and the exact argument list. Two profiles of
+// one game can produce the same file name after sanitising or truncation.
+func matchFile(path string, link Link) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := coInitialize(); err != nil {
 		return err
+	}
+	defer windows.CoUninitialize()
+
+	sl, err := createShellLink()
+	if err != nil {
+		return err
+	}
+	defer sl.release()
+	pf, err := sl.queryPersistFile()
+	if err != nil {
+		return err
+	}
+	defer pf.release()
+	if err := pf.load(path); err != nil {
+		return errors.Join(ErrOccupied, err)
+	}
+
+	target, err := sl.getPath()
+	if err != nil {
+		return err
+	}
+	same, err := sameFile(target, link.Target)
+	if err != nil {
+		return err
+	}
+	args, err := sl.getArguments()
+	if err != nil {
+		return err
+	}
+	if !same || args != link.Args {
+		return ErrOccupied
+	}
+	return nil
+}
+
+func setLinkAppID(path, exe, id string, match func(args string) bool) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || !strings.EqualFold(filepath.Ext(path), shortcutExt) {
+		return nil
 	}
 	sl, err := createShellLink()
 	if err != nil {

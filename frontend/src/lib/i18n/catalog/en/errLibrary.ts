@@ -45,6 +45,7 @@ export const errLibrary: Record<ErrLibraryKey, Message> = {
   'library.elevation_declined': 'The game needs administrator rights: the Windows prompt was declined',
   'library.shortcut_unsupported': 'Shortcuts are only supported on Windows',
   'library.no_shortcut_executable': 'The game has no executable set',
+  'library.shortcut_occupied': 'Another item on the desktop has this name. Move or rename it and try again.',
   'library.shortcut_bad_id': 'This game id is unsafe for a command line',
   'library.profile_not_found': 'Launch profile not found',
   'library.profile_name_invalid': 'The profile name must be 1 to 40 characters without control characters',
