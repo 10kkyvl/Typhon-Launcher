@@ -29,6 +29,7 @@ const REASONS: Record<string, MessageKey> = {
   'updates.registration_pending': 'errUpdates.updatesRegistrationPending',
   'updates.swap_failed': 'errUpdates.updatesSwapFailed',
   'updates.carry_over_failed': 'errUpdates.updatesCarryOverFailed',
+  'updates.carry_over_limit': 'errUpdates.updatesCarryOverLimit',
   'updates.prefetch_unavailable': 'errUpdates.updatesPrefetchUnavailable',
   'updates.no_free_space_for_backup': 'errUpdates.updatesNoFreeSpaceForBackup',
   'updates.download_stalled': 'errUpdates.updatesDownloadStalled',

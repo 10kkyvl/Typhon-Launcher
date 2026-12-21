@@ -568,7 +568,7 @@ func (s *Service) applyFullRelease(ctx context.Context, plan UpdatePlan) error {
 		return fmt.Errorf("%w: предыдущая версия сохранена в %s: %w", errCarryOver, previous, err)
 	}
 	if carried.skipped > 0 {
-		return fmt.Errorf("%w: не перенесено %d Б, превышен лимит %d Б, предыдущая версия сохранена в %s", errCarryOver, carried.skipped, carryOverLimit, previous)
+		return uierr.Wrap("updates.carry_over_limit", fmt.Errorf("%w: не перенесено %d Б, превышен лимит %d Б, предыдущая версия сохранена в %s", errCarryOver, carried.skipped, carryOverLimit, previous))
 	}
 
 	s.setStep(plan.GameID, StepCleanup, "")

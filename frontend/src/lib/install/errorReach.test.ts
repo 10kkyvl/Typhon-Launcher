@@ -101,6 +101,13 @@ describe('download codes reach the update table', () => {
     expect(text).not.toMatch(/typhon:|private/);
   });
 
+  it('explains the carry-over limit and recovery without exposing the save path', () => {
+    const text = updateErrorText('typhon:updates.carry_over_limit: typhon:updates.carry_over_failed: /tmp/private');
+    expect(text).toMatch(/4 (GiB|ГиБ)/);
+    expect(text).toMatch(/restart|перезапустите/i);
+    expect(text).not.toMatch(/typhon:|private/);
+  });
+
   it('leaves a code of another table to the fallback', () => {
     expect(updateErrorText('typhon:install.busy: busy', 'fallback')).toBe('fallback');
   });

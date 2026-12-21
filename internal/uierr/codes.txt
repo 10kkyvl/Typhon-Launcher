@@ -642,6 +642,7 @@ theme.unknown_token
 theme.unsupported_version
 updates.busy
 updates.carry_over_failed
+updates.carry_over_limit
 updates.download_deleting
 updates.download_failed
 updates.download_in_use

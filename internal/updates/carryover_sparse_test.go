@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"typhon/internal/settings"
+	"typhon/internal/uierr"
 )
 
 // Unix temporary volumes support a sparse fixture without allocating
@@ -22,8 +23,8 @@ func TestFullReleaseKeepsSavesBeyondCarryOverBudget(t *testing.T) {
 	if err := os.Truncate(filepath.Join(h.installDir, name), carryOverLimit+1); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service.applyFullRelease(t.Context(), plan); !errors.Is(err, errCarryOver) {
-		t.Errorf("update returned %v despite skipped data", err)
+	if err := h.service.applyFullRelease(t.Context(), plan); !errors.Is(err, errCarryOver) || uierr.Code(err) != "updates.carry_over_limit" {
+		t.Errorf("no specific carry-over limit code in %v", err)
 	}
 	assertCarryRecovery(t, h)
 	if stat, err := os.Stat(filepath.Join(h.installDir, name)); err != nil || stat.Size() != carryOverLimit+1 {
