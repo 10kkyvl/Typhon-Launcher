@@ -49,7 +49,22 @@ Invariants: I-11 (one lock for check+act on infohash), I-6 (goroutines tracked, 
 
 ## 5. Installation
 
-Entry A (auto): `download.SetOnCompleted` → `install/service.go::HandleDownloadCompleted` (only `Origin.Purpose == PurposeRelease`; `auto.go::autoInstallFor` per-download override else `Settings.AutoInstall`; `InspectDownload`; requires `Plan.CanAutoInstall && ownDestination(Type, Silent)` and enough free space) → `Start`. A console release (`Origin.Platform != ""`) goes to `image_auto.go::installImageDownload` → `Start` instead, once (`Download.ImageAttempted`); a refusal is kept by `recordImageRefusal` as a failed image record and is not repeated at the next start (`resumeImageInstalls` runs only for finished downloads not yet attempted). Entry B (manual): UI `InspectDownload(downloadID)` → `Start(downloadID, StartOptions{Destination, Mode, Type, InstallerPath})`. Entry C (update): `updates/apply.go::installInto` → `Start(..., Unattended, SkipRegister)`.
+`download.SetOnCompleted` calls `install/service.go::HandleDownloadCompleted` for a finished
+download. Only `Origin.Purpose == PurposeRelease` can trigger automatic installation.
+
+- For a PC release, `auto.go::autoInstallFor` checks the per-download override or
+  `Settings.AutoInstall`. `InspectDownload` must report `Plan.CanAutoInstall`,
+  `ownDestination(Type, Silent)` must allow the target and there must be enough
+  free space before the callback calls `Start`.
+- For a console release (`Origin.Platform != ""`), `image_auto.go::installImageDownload`
+  calls `startCompleted`. `beginImageAttempt` coalesces the completion callback with
+  `resumeImageInstalls` at startup. `recordImageRefusal` keeps a visible failed record
+  for manual retry. The current download's `ImageAttempted` marker prevents a late
+  event from recreating a dismissed refusal.
+- For manual installation, the UI calls `InspectDownload(downloadID)` and then
+  `Start(downloadID, StartOptions{Destination, Mode, Type, InstallerPath})`.
+- For an update, `updates/apply.go::installInto` calls `Start` with `Unattended`
+  and `SkipRegister`.
 
 1. `Start`: for a console `Platform`, `checkImageInstall` (the stored origin against the release's game and console) before anything is recorded or moved; refuse second active install for the download (`install.busy`); `inspect.go::Inspect` (file → archive/msi/exe; `normalizeRoot`; msi → installer exe chain (`orderInstallers`, engine mix refused) → dominant archive ≥80 % → portable when `installedLayout`); UI `Type`/`InstallerPath` overrides validated (`ManualInstaller`); for own destinations: absolute, `destAvailable`, `Owned = controlled(Type)`, `checkSpace`; portable `Mode` (seeding forces `copy`); record `pending`, persist with rollback, `spawnLocked`, `install:started`.
 2. `flow.go::run` by type:

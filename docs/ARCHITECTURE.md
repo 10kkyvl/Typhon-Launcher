@@ -106,7 +106,7 @@ A failed required constructor, `titles.Ready` or `settings.ConfigDir` leads to `
 | catalog ↔ compat | `catalog.SetCompatLookup(compatStats.Game)` — called under catalog mutex, must not call back into catalog |
 | catalog ↔ metadata provider | `provider.(catalog.RemoteCatalog)` → `catalog.SetRemoteCatalog` (uncommitted) |
 | settings → autostart/tray | `settings.AddApplier` (runs before persist, error aborts save); `settings.Subscribe` for presence/usagestats/diagnostics/online (after persist) |
-| account token → accountsync, social, online, typhonapi, titlesdict | `accountService.SessionToken` passed as `func() (string, error)`; `account.BaseURL()` everywhere |
+| account → authenticated API clients | `accountService.SessionAccess()` supplies the token lookup and the rejection callback. On a bearer 401 from the API, `account/rejection.go` compares the sent token with the stored credential before clearing it. `wire_core.go` signals both windows after clearing the current session. |
 | adapters | `sync_adapters.go`: `syncSettings`, `socialSettings`, `syncLibrary`, `syncCatalog`, `syncMetadata` |
 
 ## 5. Events (Go → UI)
@@ -131,6 +131,7 @@ Registered in `main.go::init` (typed) — families and their frontend consumers 
 | history/playlog | `history:{recorded,updated,degraded}`, `playlog:{recorded,degraded}` | `history.ts`, `degraded.ts` |
 | theme | `theme:{updated,list,reverted}` | `theme.ts` |
 | selfupdate | `launcher:update_status`, `launcher:update_progress`, `launcher:release_notes` | `selfupdate.ts` |
+| account | `account:sessionRejected` (`account.SessionRejected` carries no data) | `lib/stores/user.ts`, `overlay/data.ts` recheck the window’s account state |
 | social/online | `social:friends`, `social:requests` (consts `social.EventFriends/EventRequests`), `presence:status` | `social.ts`, `presence.ts` |
 | diagnostics | `diagnostics:logs_status` (`diagnostics.LogUploadStatusEvent`, `LogUploadStatus`; `diagnostics/logsupload.go::emitLogUploadStatus`) | `services/logsUpload.ts` |
 | gamemode | `gamemode:error` (`gamemode.ErrorEvent`, `ErrorInfo`) | `stores/gamemode.ts` |
@@ -164,14 +165,23 @@ Full table of files with owners: `DEBUGGING.md` §State on disk. Format details 
 | `metadata` | art batch workers, attempts flush | on demand, budget-paced | `ServiceShutdown` |
 | `selfupdate` | `periodicCheck` | 15 min (`checkInterval`); after a failed check backoff from 30 s (`checkRetryBase`) doubling up to the interval | `ServiceShutdown` |
 | `accountsync` | `schedule` | 5 min, nudge 3 s after library change, min gap 30 s | `ServiceShutdown` |
+| `achievementsync` | deliver account-bound unlocks | on startup and report, then every 10 min | `ServiceShutdown` |
 | `social` | poll friends/requests | 60 s | `ServiceShutdown` |
 | `online`, `heartbeat` | presence report | 30 s; away after 10 min idle (`TYPHON_DEVMOCK_AWAY_SECONDS` in devmock) | `ServiceShutdown` sends disconnect (2 s budget) |
-| `usagestats`, `diagnostics` | flush queues | 25 s / 20 s, 3 s timeout | `ServiceShutdown` flushes |
+| `usagestats`, `diagnostics` | flush queues | 25 s / 20 s, 3 s timeout | `ServiceShutdown` tries a final flush. Usage reports respect outstanding retry deadlines. |
 | `compat.Sharer` | report / stats | first after 2 min then 10 min; stats 6 h | `ServiceShutdown` |
 | `lan` | announce / receive loops, transfer watchers | announce 10 s, peer TTL 35 s | disable on setting off, `ServiceShutdown` |
 | `titlesdict` | remote dictionary refresh | 24 h | `ServiceShutdown` |
 | `discord` | IPC connection | on enable | `ServiceShutdown` |
 | main (`catalog_trim.go`) | one trim of the catalog | once per start, after `ApplicationStarted` and `handoffgate.Settled` | `wails.OnShutdown` hook: `waitBounded("catalog trim", shutdownWaitLimit, Stop)` |
+
+`account.PollLoop` runs the background work for `social`, `online`, `heartbeat`,
+`usagestats`, `accountsync` and `achievementsync`. These periods have positive jitter
+up to 10% or 5 seconds, whichever is smaller. Startup work and explicit wakeups
+keep their own timing. After HTTP 429 or 5xx, `PollBackoff` delays background
+requests for twice the period, doubling on repeated failures up to ten minutes.
+A longer `Retry-After` extends the wait up to 24 hours. Pending usage events
+and achievement reports can still be discarded when consent is withdrawn.
 
 Rules: every goroutine is in an owner `wg` and observes `ctx`; `context.Background()` only in `main` and tests (forbidigo); blocking functions take `ctx` first.
 
