@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Artwork from '../../lib/components/Artwork.svelte';
   import { FolderOpen, Trash2 } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { get } from 'svelte/store';
@@ -178,7 +179,7 @@
       {#each shots as shot, index (shot.name)}
         <div class="tile">
           <button type="button" class="thumb" onclick={() => open(index)} aria-label={msg('games.blocks.screenshotOpen', { index: index + 1, count: shots.length, name: caption(shot) })}>
-            <img src={shot.url} alt="" loading="lazy" draggable="false" />
+            <Artwork src={shot.url} alt="" width="auto" ratio="16 / 9" />
           </button>
           <span class="when">{caption(shot)}</span>
           <span class="remove">
@@ -255,13 +256,6 @@
 
   .thumb:hover {
     opacity: 0.92;
-  }
-
-  .thumb img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
   }
 
   .when {

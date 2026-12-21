@@ -2,7 +2,7 @@
   import GeneratedArt from '../art/GeneratedArt.svelte';
   import type { ArtShape } from '../art/scene';
   import { revealImage } from '../utils/revealImage';
-  import { artAt, displayDensity } from '../library/artWidth';
+  import { artAt, canSizeArt, displayDensity, screenDensity } from '../library/artWidth';
 
   /**
    * A cover or a wide picture. `alt` is its text alternative, for a picture that alone names what
@@ -18,7 +18,8 @@
    *
    * `width`: how wide the caller draws it, in CSS px at interface scale 100 %, from its own layout
    * tokens (an upper bound where the box stretches). A stored picture is then asked no wider than the
-   * screen needs (lib/library/artWidth.ts); without it the full picture loads, as where it is drawn large.
+   * screen needs (lib/library/artWidth.ts). Choose 'auto' for a box whose width varies with the
+   * layout. Without a width the full picture loads, as where it is drawn large.
    */
   let {
     src,
@@ -37,7 +38,7 @@
     seed?: string;
     ratio?: string;
     radius?: string;
-    width?: number;
+    width?: number | 'auto';
   } = $props();
 
   const delays = [1000, 3000, 8000, 20000];
@@ -53,9 +54,25 @@
     failed = {};
   });
 
+  let drawn = $state(0);
+  const measure = $derived(
+    width === 'auto' && (canSizeArt(src) || canSizeArt(fallback)) && typeof ResizeObserver === 'function',
+  );
+
+  function observeWidth(node: HTMLElement) {
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) drawn = entry.contentRect.width;
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
+
   const shown = $derived.by(() => {
-    const density = width ? displayDensity() : 1;
-    return [src, fallback].map((url) => artAt(url, width, density)).find((url) => url && !(url in failed)) ?? '';
+    // A request for the original on the first frame defeats the preview.
+    if (measure && drawn === 0) return '';
+    const size = width === 'auto' ? drawn : width;
+    const density = measure ? screenDensity() : size ? displayDensity() : 1;
+    return [src, fallback].map((url) => artAt(url, size, density)).find((url) => url && !(url in failed)) ?? '';
   });
 
   // Keep a working fallback. Once both choices fail, retry only remote pictures and
@@ -87,7 +104,7 @@
   );
 </script>
 
-<div class="artwork" style:aspect-ratio={ratio} style:border-radius={radius}>
+<div class="artwork" {@attach measure ? observeWidth : undefined} style:aspect-ratio={ratio} style:border-radius={radius}>
   {#if shown}
     {#key shown}
       <img

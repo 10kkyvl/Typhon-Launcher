@@ -170,7 +170,7 @@
       </div>
     {:else if shown}
       <div class="card" aria-live="polite">
-        <div class="cover"><Artwork src={art(shown)} alt="" label={shown.title} ratio="3 / 4" radius="12px" /></div>
+        <div class="cover"><Artwork src={art(shown)} alt="" label={shown.title} ratio="3 / 4" width={242} radius="12px" /></div>
         <div class="info">
           <h3>{shown.title}</h3>
           <p>{phase === 'spinning' ? $t('games.randomSpinning') : shown.uninstalled ? $t('games.randomNotInstalled') : shown.lastPlayed ? `${$t('bp.lastPlayed')}: ${relativeDate(shown.lastPlayed)}` : $t('games.randomNeverPlayed')}</p>

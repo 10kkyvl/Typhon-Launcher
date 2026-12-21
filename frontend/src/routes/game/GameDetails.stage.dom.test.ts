@@ -75,7 +75,10 @@ function art(map: Record<string, GameArt>) {
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class {
-    observe() {}
+    constructor(private readonly resized: (entries: { contentRect: { width: number } }[]) => void) {}
+    observe(node: HTMLElement) {
+      if (node.classList.contains('artwork')) this.resized([{ contentRect: { width: 320 } }]);
+    }
     unobserve() {}
     disconnect() {}
   });
@@ -307,7 +310,7 @@ describe('GameDetails on the stage: the screenshots', () => {
     await vi.waitFor(() => expect(screen.getByRole('img', { name: 'Hades' })).toBeTruthy());
     expect(words(h1)).toBeNull();
 
-    expect(await gallery(user)).toEqual([first, '/media/c1-shot-2.jpg']);
+    expect(await gallery(user)).toEqual([first + '?w=384', '/media/c1-shot-2.jpg?w=384']);
   });
 
   it('leaves the hero picture out of the gallery while it stands on the stage', async () => {
@@ -317,7 +320,7 @@ describe('GameDetails on the stage: the screenshots', () => {
     const h1 = await title();
     await vi.waitFor(() => expect(words(h1)).not.toBeNull());
 
-    expect(await gallery(user)).toEqual(['/media/c1-shot-2.jpg']);
+    expect(await gallery(user)).toEqual(['/media/c1-shot-2.jpg?w=384']);
   });
 
   it('leaves out the picture the stage shows when the metadata view names none', async () => {
@@ -327,7 +330,7 @@ describe('GameDetails on the stage: the screenshots', () => {
     const h1 = await title();
     await vi.waitFor(() => expect(words(h1)).not.toBeNull());
 
-    expect(await gallery(user)).toEqual(['/media/c1-shot-2.jpg']);
+    expect(await gallery(user)).toEqual(['/media/c1-shot-2.jpg?w=384']);
   });
 });
 

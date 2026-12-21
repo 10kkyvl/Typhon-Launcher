@@ -60,7 +60,7 @@
   <div class="library-grid">
     {#each games as game (game.id)}
       <button class="library-card" data-bp-focus={`library-game:${game.id}`} onclick={() => ongame(game.id)}>
-        <Artwork src={(game.canonicalGameId ? $gameArt[game.canonicalGameId]?.cover : '') || game.cover} alt="" label={game.title} ratio="3 / 4" radius="12px" />
+        <Artwork src={(game.canonicalGameId ? $gameArt[game.canonicalGameId]?.cover : '') || game.cover} alt="" label={game.title} ratio="3 / 4" width={320} radius="12px" />
         <strong>{game.title}</strong>
         <SaveConflictBadge gameId={game.id} wrap />
         <span>{#if game.favorite}<Star size="16" fill="currentColor" />{/if}{game.uninstalled ? $t('bp.notInstalled') : $runningGames.has(game.id) ? $t('bp.running') : $t('bp.installed')}</span>

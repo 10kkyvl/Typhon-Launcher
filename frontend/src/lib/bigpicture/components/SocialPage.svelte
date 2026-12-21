@@ -518,7 +518,7 @@ import { friendsPage as sharedFriendsPage, needsSocialConsent } from '../../stor
             <div class="game-grid">
               {#each viewedProfile.recentlyPlayed as game (game.igdbId)}
                 <button class="game-card bp-card" data-bp-focus={`social-recent-${game.igdbId}`} disabled={openingGame} onclick={() => void openGame(game.igdbId, game.title)} aria-label={game.title}>
-                  <span class="cover"><Artwork src={game.coverUrl} alt="" label={game.title} ratio="3 / 4" radius="inherit" /></span>
+                  <span class="cover"><Artwork src={game.coverUrl} alt="" label={game.title} ratio="3 / 4" width="auto" radius="inherit" /></span>
                   <span class="game-name">{game.title}</span><span class="game-meta">{playtime(game.playtimeSeconds ?? 0)}</span>
                 </button>
               {/each}
@@ -531,7 +531,7 @@ import { friendsPage as sharedFriendsPage, needsSocialConsent } from '../../stor
             <div class="game-grid">
               {#each viewedProfile.favorites as game (game.igdbId)}
                 <button class="game-card bp-card" data-bp-focus={`social-favorite-${game.igdbId}`} disabled={openingGame} onclick={() => void openGame(game.igdbId, game.title)} aria-label={game.title}>
-                  <span class="cover"><Artwork src={game.coverUrl} alt="" label={game.title} ratio="3 / 4" radius="inherit" /></span>
+                  <span class="cover"><Artwork src={game.coverUrl} alt="" label={game.title} ratio="3 / 4" width="auto" radius="inherit" /></span>
                   <span class="game-name">{game.title}</span>
                 </button>
               {/each}
@@ -544,7 +544,7 @@ import { friendsPage as sharedFriendsPage, needsSocialConsent } from '../../stor
             <div class="game-grid">
               {#each profileGames as game (game.igdbId)}
                 <button class="game-card bp-card" data-bp-focus={`social-all-${game.igdbId}`} disabled={openingGame} onclick={() => void openGame(game.igdbId, game.title)} aria-label={game.title}>
-                  <span class="cover"><Artwork src={game.coverUrl} alt="" label={game.title} ratio="3 / 4" radius="inherit" /></span>
+                  <span class="cover"><Artwork src={game.coverUrl} alt="" label={game.title} ratio="3 / 4" width="auto" radius="inherit" /></span>
                   <span class="game-name">{game.title}</span><span class="game-meta">{playtime(game.playtimeSeconds ?? 0)}</span>
                 </button>
               {/each}

@@ -1,3 +1,4 @@
+import { checkArtDensity } from '../library/artWidth';
 import { normalizeSettings } from '../services/settingsWire';
 import * as AppEvents from '../../../bindings/events';
 import { applyPersonalAccent } from '../theme/apply';
@@ -72,6 +73,7 @@ async function readWorkArea() {
 let screenReadWaiting = false;
 
 function checkScreen() {
+  checkArtDensity();
   const scale = get(settings)?.uiScale;
   if (scale === undefined || screenReadWaiting) return;
   screenReadWaiting = true;

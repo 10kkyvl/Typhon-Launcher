@@ -38,6 +38,15 @@ describe('artAt: the stored picture at the width a screen draws it', () => {
     }
   });
 
+  it('sizes private gallery thumbnails without rewriting signed or invalid screenshot URLs', () => {
+    const url = '/screenshots/g1/shot%20%231.png';
+    expect(artAt(url, 310, 1)).toBe(url + '?w=384');
+    expect(artAt(url, 310, 2)).toBe(url + '?w=640');
+    for (const value of [url + '?other', url + '#fragment', '/screenshots/g1/a.txt', '/screenshots/g1/sub/a.png']) {
+      expect(artAt(value, 310, 1)).toBe(value);
+    }
+  });
+
   it("touches only the launcher's own stored pictures", () => {
     for (const url of [
       '',

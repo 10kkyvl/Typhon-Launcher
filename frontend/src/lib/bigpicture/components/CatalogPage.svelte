@@ -216,7 +216,7 @@
     <div class="catalog-grid" aria-label={bp('bp.catalog.title')} aria-busy={loading}>
       {#each items as game (game.id)}
         <button class="catalog-card" data-bp-focus={`catalog:game:${focusId(game.id)}`} onclick={() => ongame(game.id)}>
-          <span class="cover"><Artwork src={game.coverUrl ?? ''} alt={game.title} label={game.title} ratio="3 / 4" radius="1.32rem" /></span>
+          <span class="cover"><Artwork src={game.coverUrl ?? ''} alt={game.title} label={game.title} ratio="3 / 4" width="auto" radius="1.32rem" /></span>
           <span class="game-copy">
             <strong>{game.title}</strong>
             <SaveConflictBadge gameId={libraryByGame.get(game.id) ?? ''} wrap />

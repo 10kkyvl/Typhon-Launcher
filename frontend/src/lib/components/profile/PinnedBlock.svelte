@@ -19,7 +19,7 @@
 
 <div class="pinned">
   <button class="hero" class:third type="button" onclick={game.open}>
-    <Artwork src={game.hero || game.cover} alt="" label={game.title} ratio="16 / 9" />
+    <Artwork width="auto" src={game.hero || game.cover} alt="" label={game.title} ratio="16 / 9" />
     <span class="info">
       <span class="eyebrow">{msg('profile.pinnedEyebrow')}</span>
       <span class="title">{game.title}</span>

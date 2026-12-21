@@ -634,7 +634,7 @@
       </section>
     {:else}
       <section class="hero" style:background-image={`linear-gradient(90deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 85%, transparent) 55%, color-mix(in srgb, var(--bg) 40%, transparent) 100%), linear-gradient(0deg, var(--bg), transparent 70%), url("${hero}")`}>
-        <div class="hero-cover"><Artwork src={cover} alt={title} label={title} ratio="3 / 4" radius="1.54rem" /></div>
+        <div class="hero-cover"><Artwork src={cover} alt={title} label={title} ratio="3 / 4" width={286} radius="1.54rem" /></div>
         <div class="hero-info">
           <span class="eyebrow">{bp('bp.game.eyebrow')}</span>
           <h1>{title}</h1>
@@ -735,7 +735,7 @@
             {#if displayShots.length}
               <div class="screenshots">
                 {#each displayShots as shot, index (shot.id)}
-                  <button class="shot" data-bp-focus={`game:screenshot:${encodeURIComponent(shot.id)}`} aria-label={bp('bp.game.screenshotOpen', { number: index + 1 })} onclick={() => openScreenshot(index)}><img src={shot.url || shot.path} alt="" loading="lazy" /></button>
+                  <button class="shot" data-bp-focus={`game:screenshot:${encodeURIComponent(shot.id)}`} aria-label={bp('bp.game.screenshotOpen', { number: index + 1 })} onclick={() => openScreenshot(index)}><Artwork src={shot.url || shot.path} alt="" width="auto" ratio="16 / 9" /></button>
                 {/each}
               </div>
             {:else}<p class="muted">{bp('bp.game.noScreenshots')}</p>{/if}
@@ -963,7 +963,6 @@
   .muted { color: var(--text-3); font-size: 1.595rem; line-height: 1.5; }
   .screenshots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem; margin-top: 1.54rem; }
   .shot { display: block; overflow: hidden; width: 100%; padding: 0; aspect-ratio: 16 / 9; border: 0; border-radius: 1.1rem; background: var(--surface-3); cursor: pointer; }
-  .shot img { width: 100%; height: 100%; object-fit: cover; }
   .bp-dialog.screenshot-dialog { width: min(162.8rem, 100%); height: min(92vh, 110rem); max-height: 92vh; overflow: hidden; }
   .screenshot-viewer { display: grid; min-height: 0; flex: 1; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1.65rem; }
   .screenshot-viewer figure { display: flex; min-width: 0; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 1.1rem; margin: 0; }

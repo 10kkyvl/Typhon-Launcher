@@ -86,7 +86,7 @@
               <button class="game" data-bp-focus={key} data-bp-row={shelf.id} data-game-id={game.id} data-bp-default={shelf === shelves[0] && game === shelf.games[0] ? '' : undefined}
                 aria-label={game.title} onfocus={() => { selectedId = game.id; lastCard = key; failure = ''; }} onclick={() => ongame(game.id)}>
                 <div class="cover">
-                  <Artwork src={(game.canonicalGameId ? $gameArt[game.canonicalGameId]?.cover : '') || game.cover} alt="" label={game.title} ratio="3 / 4" radius="12px" />
+                  <Artwork src={(game.canonicalGameId ? $gameArt[game.canonicalGameId]?.cover : '') || game.cover} alt="" label={game.title} ratio="3 / 4" width={320} radius="12px" />
                   {#if $runningGames.has(game.id)}<span class="running-badge"><span class="dot"></span>{$t('bp.running')}</span>{/if}
                 </div>
                 <span class="game-title">

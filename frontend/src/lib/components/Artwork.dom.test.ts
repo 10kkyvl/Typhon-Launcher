@@ -1,5 +1,6 @@
 import { fireEvent, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { checkArtDensity } from '../library/artWidth';
 import { renderDom } from '../testing/dom';
 import Artwork from './Artwork.svelte';
 
@@ -157,6 +158,35 @@ describe('Artwork at the width it is drawn', () => {
     if (scale) document.documentElement.style.setProperty('--ui-scale', String(scale));
   };
 
+  it('waits for the drawn width on flexible cards and counts the interface scale just once', async () => {
+    screenAt(2, 1.25);
+    let resize!: (w: number) => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: (entries: { contentRect: { width: number } }[]) => void) {}
+      observe() { resize = (width) => this.callback([{ contentRect: { width } }]); }
+      disconnect = disconnect;
+    });
+    try {
+      const src = '/media/games/g1/hero.jpg';
+      const { container, unmount } = renderDom(Artwork, { src, width: 'auto' });
+      const url = () => picture(container)?.getAttribute('src');
+      expect(url()).toBeUndefined();
+      resize(300);
+      await vi.waitFor(() => expect(url()).toBe(src + '?w=640'));
+      resize(192.2);
+      await vi.waitFor(() => expect(url()).toBe(src + '?w=640'));
+      resize(192);
+      await vi.waitFor(() => expect(url()).toBe(src + '?w=384'));
+      resize(500);
+      await vi.waitFor(() => expect(url()).toBe(src));
+      unmount();
+      expect(disconnect).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('updates mounted pictures on each density and interface scale change, sharing the listener', async () => {
     const events: EventTarget[] = [];
     const matchMedia = vi.fn(() => {
@@ -188,8 +218,11 @@ describe('Artwork at the width it is drawn', () => {
       expect(matchMedia).toHaveBeenCalledTimes(2);
       other.unmount();
       screenAt(1);
-      events[1].dispatchEvent(new Event('change'));
+      // A WebView can cross displays without a resize or media query event.
+      checkArtDensity();
+      checkArtDensity();
       await vi.waitFor(() => expect(url()).toBe(src + '?w=256'));
+      expect(matchMedia).toHaveBeenCalledTimes(3);
       first.unmount();
       await vi.waitFor(() => expect(events[2].removeEventListener).toHaveBeenCalledTimes(1));
     } finally {
