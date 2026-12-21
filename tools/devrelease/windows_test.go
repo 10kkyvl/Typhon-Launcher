@@ -352,7 +352,7 @@ func TestWindowsResourceWithoutWails3BuildsWithoutAndSaysSo(t *testing.T) {
 
 // fakeWails3 puts a wails3 on PATH that writes the -out file it is given,
 // the way `wails3 generate syso` does.
-func fakeWails3(t *testing.T) {
+func fakeWails3(t *testing.T) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake wails3 is a shell script")
@@ -363,6 +363,81 @@ func fakeWails3(t *testing.T) {
 		t.Fatalf("write fake wails3: %v", err)
 	}
 	t.Setenv("PATH", bin)
+	return bin
+}
+
+func TestBuildOnlyKeepsTheSeedAndOnlyTheOriginalResource(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		existing, fail bool
+	}{
+		{"generated", false, false},
+		{"existing", true, false},
+		{"failed", false, true},
+		{"failed with existing", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := repoLikeDir(t)
+			for _, path := range []string{"build", "bin", filepath.Join("frontend", "dist")} {
+				if err := os.MkdirAll(path, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join("frontend", "dist", "index.html"), []byte("qa"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			bin := fakeWails3(t)
+			if tc.existing {
+				if err := os.WriteFile(sysoName, []byte("original"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Record the invocation even on failure: a setup error before go build
+			// would otherwise look like the expected failing build.
+			build := `#!/bin/sh
+set -eu
+test "$GOOS/$GOARCH/$CGO_ENABLED" = windows/amd64/0
+test -s wails_windows_amd64.syso
+printf "%s" "$*" > invocation
+if [ "$FAIL_BUILD" = 1 ]; then exit 1; fi
+while [ "$1" != -o ]; do shift; done
+printf seed > "$2"
+`
+			if err := os.WriteFile(filepath.Join(bin, "go"), []byte(build), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("FAIL_BUILD", map[bool]string{true: "1", false: "0"}[tc.fail])
+			err := run(t.Context(), []string{"-windows", "-build-only", "-version", "1.2.3"}, io.Discard, io.Discard)
+			if (err != nil) != tc.fail {
+				t.Fatalf("build-only: %v, want failure %t", err, tc.fail)
+			}
+			args, err := os.ReadFile("invocation")
+			if err != nil || !strings.Contains(string(args), "-tags qa") || !strings.Contains(string(args), "Version=1.2.3") {
+				t.Fatalf("go args = %s, %v", args, err)
+			}
+			if !tc.fail {
+				if got, err := os.ReadFile(filepath.Join(dir, "bin", "typhon.exe")); err != nil || string(got) != "seed" {
+					t.Fatalf("built seed = %s, %v", got, err)
+				}
+			}
+			got, err := os.ReadFile(sysoName)
+			if tc.existing && (err != nil || string(got) != "original") || !tc.existing && !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("resource after build = %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestBuildOnlyRejectsReleaseOptions(t *testing.T) {
+	for _, args := range [][]string{
+		{"-version", "1.2.3", "-build-only"},
+		{"-version", "1.2.3", "-build-only", "-windows", "-artifact", "launcher.zip"},
+		{"-version", "1.2.3", "-build-only", "-windows", "-count", "2"},
+	} {
+		if _, err := parseFlags(args, io.Discard); err == nil {
+			t.Errorf("accepted incompatible options %q", args)
+		}
+	}
 }
 
 func TestWindowsResourceGeneratedForTheBuildsAndRemovedAfter(t *testing.T) {
@@ -424,6 +499,64 @@ func TestWindowsBuildsRemoveTheGeneratedResourceAfterwards(t *testing.T) {
 				t.Fatalf("stat %s after the builds = %v, want it removed", sysoName, err)
 			}
 		})
+	}
+}
+
+func TestWindowsResourceRemovesAPartialOutput(t *testing.T) {
+	dir := repoLikeDir(t)
+	if err := os.Mkdir(filepath.Join(dir, "build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := fakeWails3(t)
+	if err := os.WriteFile(filepath.Join(bin, "wails3"), []byte("#!/bin/sh\nprintf partial > ../"+sysoName+"\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := windowsResource(t.Context(), io.Discard, io.Discard); err == nil {
+		t.Fatal("expected generation to fail")
+	}
+	if _, err := os.Stat(sysoName); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("resource after generation failed: %v", err)
+	}
+}
+
+func TestWindowsResourceCleanupKeepsAReplacement(t *testing.T) {
+	dir := repoLikeDir(t)
+	if err := os.Mkdir(filepath.Join(dir, "build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeWails3(t)
+	cleanup, err := windowsResource(t.Context(), io.Discard, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(sysoName, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sysoName, []byte("second"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(sysoName); err != nil || string(got) != "second" {
+		t.Fatalf("replacement after cleanup = %q, %v", got, err)
+	}
+}
+
+func TestWindowsResourceDoesNotFollowADanglingLink(t *testing.T) {
+	dir := repoLikeDir(t)
+	if err := os.Mkdir(filepath.Join(dir, "build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeWails3(t)
+	if err := os.Symlink("target", sysoName); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := windowsResource(t.Context(), io.Discard, io.Discard); err == nil {
+		t.Error("accepted a dangling symlink")
+	}
+	if _, err := os.Stat("target"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("resource generator touched the link target: %v", err)
 	}
 }
 

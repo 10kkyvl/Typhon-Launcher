@@ -54,15 +54,16 @@ var (
 var hostOS = runtime.GOOS
 
 type config struct {
-	version  string
-	artifact string
-	port     int
-	seed     string
-	state    string
-	count    int
-	notes    string
-	seconds  int
-	windows  bool
+	version   string
+	artifact  string
+	port      int
+	seed      string
+	state     string
+	count     int
+	notes     string
+	seconds   int
+	windows   bool
+	buildOnly bool
 }
 
 func parseFlags(args []string, stderr io.Writer) (config, error) {
@@ -78,11 +79,23 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.IntVar(&cfg.seconds, "seconds", 20, "about how long one whole artifact download takes, so progress, cancel and resume can be watched (0: full speed)")
 	fs.StringVar(&cfg.state, "state", "", "directory that keeps the signing key between runs and receives update.env for a wrapper to source (and update.ps1 with -windows)")
 	fs.BoolVar(&cfg.windows, "windows", false, "serve a windows/amd64 chain of qa typhon.exe builds as portable zips, for a qa launcher in portable mode (required on a Windows host)")
+	fs.BoolVar(&cfg.buildOnly, "build-only", false, "with -windows and -version, build bin/typhon.exe and exit without starting a release source")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
 	if cfg.version == "" {
 		return config{}, errMissingVersion
+	}
+	if cfg.buildOnly {
+		valid := cfg.windows && fs.NArg() == 0
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name != "build-only" && f.Name != "windows" && f.Name != "version" {
+				valid = false
+			}
+		})
+		if !valid {
+			return config{}, errors.New("devrelease: use -build-only with only -windows and -version")
+		}
 	}
 	if cfg.seconds < 0 {
 		return config{}, errBadSeconds
@@ -164,6 +177,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	if hostOS == "windows" && !cfg.windows {
 		return errDevmockOnWindows
+	}
+
+	if cfg.buildOnly {
+		return buildWindowsSeed(ctx, cfg.version, stdout, stderr)
 	}
 
 	versions, err := versionChain(cfg.version, cfg.count)

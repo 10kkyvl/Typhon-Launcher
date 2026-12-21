@@ -57,20 +57,8 @@ npm --prefix frontend run build
 if ($LASTEXITCODE -ne 0) { Stop-QA "Building the frontend failed; see the output above." }
 
 Write-Host "Building bin\typhon.exe $version with the qa tag..."
-Push-Location (Join-Path $root 'build')
-wails3 generate syso -arch amd64 -icon windows/icon.ico -manifest windows/wails.exe.manifest -info windows/info.json -out ../wails_windows_amd64.syso
-$sysoExit = $LASTEXITCODE
-Pop-Location
-if ($sysoExit -ne 0) { Stop-QA "Generating the Windows resource failed; see the output above." }
-$buildEnv = 'GOOS', 'GOARCH', 'CGO_ENABLED'
-$before = @{}
-foreach ($name in $buildEnv) { $before[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
-$env:GOOS = 'windows'; $env:GOARCH = 'amd64'; $env:CGO_ENABLED = '0'
-go build -tags qa -trimpath -buildvcs=false -ldflags "-w -s -H windowsgui -X typhon/internal/app.Version=$version" -o bin\typhon.exe .
-$buildExit = $LASTEXITCODE
-foreach ($name in $buildEnv) { [Environment]::SetEnvironmentVariable($name, $before[$name], 'Process') }
-Remove-Item (Join-Path $root 'wails_windows_amd64.syso')
-if ($buildExit -ne 0) { Stop-QA "Building the qa launcher failed; see the output above (a running bin\typhon.exe cannot be replaced)." }
+go run ./tools/devrelease -windows -build-only -version $version
+if ($LASTEXITCODE -ne 0) { Stop-QA "Building the qa launcher failed; see the output above (a running bin\typhon.exe cannot be replaced)." }
 
 $base = Join-Path $env:LOCALAPPDATA 'TyphonQAUpdates'
 $state = Join-Path $base 'devrelease'

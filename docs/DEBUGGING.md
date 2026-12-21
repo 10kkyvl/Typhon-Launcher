@@ -187,13 +187,18 @@ powershell -ExecutionPolicy Bypass -File scripts\qa-updates.ps1
 ```
 
 The script rebuilds the frontend (a `frontend\dist` left by another branch would otherwise be embedded),
-builds `bin\typhon.exe` at `VERSION`, starts `go run ./tools/devrelease -windows -version
+builds `bin\typhon.exe` at `VERSION` with `go run ./tools/devrelease -windows -build-only -version
+<version>` and starts `go run ./tools/devrelease -windows -version
 <next patch> -count 10 -seconds 5 -state %LOCALAPPDATA%\TyphonQAUpdates\devrelease` in a second window,
 waits for `http://127.0.0.1:8099/control`, dot-sources `update.ps1`, points `TYPHON_PORTABLE_DIR` at a
 fresh `%LOCALAPPDATA%\TyphonQAUpdates\portable-<time>` folder and starts the launcher. It never runs
 `npm ci`. Each run rebuilds `bin\typhon.exe`, which the chain replaces in place, and leaves its
 `portable-<time>` folder behind. If devrelease stops before it serves, the second window keeps its
 output and the script stops with a sentence instead of waiting.
+
+Both the initial build and the update chain reuse an existing `wails_windows_amd64.syso`. When they
+generate the resource, they remove it after the build, including on failure. The build environment
+(`GOOS`, `GOARCH`, `CGO_ENABLED`) applies only to the Go compiler process.
 
 ## 5. State on disk
 

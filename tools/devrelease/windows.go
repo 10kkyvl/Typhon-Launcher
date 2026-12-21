@@ -57,6 +57,17 @@ func goBuildWindows(stdout, stderr io.Writer) buildFunc {
 	}
 }
 
+// The launcher that starts the update chain needs the same resources and
+// flags as the versions it downloads. Keep only the executable afterwards.
+func buildWindowsSeed(ctx context.Context, version string, stdout, stderr io.Writer) error {
+	drop, err := windowsResource(ctx, stdout, stderr)
+	if err != nil {
+		return err
+	}
+	err = goBuildWindows(stdout, stderr)(ctx, version, filepath.Join("bin", "typhon.exe"))
+	return errors.Join(err, drop())
+}
+
 func checkFrontendBuilt() error {
 	info, err := os.Stat(filepath.Join("frontend", "dist", "index.html"))
 	switch {
@@ -76,8 +87,10 @@ func checkFrontendBuilt() error {
 // created; without wails3 the builds go without and the output says so.
 func windowsResource(ctx context.Context, stdout, stderr io.Writer) (func() error, error) {
 	keep := func() error { return nil }
-	_, err := os.Stat(sysoName)
+	existing, err := os.Lstat(sysoName)
 	switch {
+	case err == nil && !existing.Mode().IsRegular():
+		return nil, fmt.Errorf("expected a regular file at %s", sysoName)
 	case err == nil:
 		return keep, say(stdout, "devrelease: the Windows builds use the existing "+sysoName)
 	case !errors.Is(err, fs.ErrNotExist):
@@ -96,7 +109,24 @@ func windowsResource(ctx context.Context, stdout, stderr io.Writer) (func() erro
 	cmd.Dir = "build"
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
+	// Wails truncates the file in place. Reserve the name before asking
+	// it to write, and leave a replacement from another build alone.
+	resource, err := os.OpenFile(sysoName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("reserve %s: %w", sysoName, err)
+	}
+	created, statErr := resource.Stat()
+	if err := errors.Join(statErr, resource.Close()); err != nil {
+		return nil, fmt.Errorf("check reserved %s: %w", sysoName, err)
+	}
 	drop := func() error {
+		current, err := os.Lstat(sysoName)
+		if errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(created, current) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("check %s before cleanup: %w", sysoName, err)
+		}
 		if err := os.Remove(sysoName); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("remove %s: %w", sysoName, err)
 		}
