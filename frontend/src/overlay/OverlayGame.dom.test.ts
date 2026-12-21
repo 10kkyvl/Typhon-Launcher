@@ -1,7 +1,9 @@
 import { render, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { locale, msg } from '../lib/i18n';
 import { getGames, getRunningGames, stopGame, type LibraryGame } from '../lib/services/library';
+import { hideOverlay } from '../lib/services/overlay';
 import { user } from '../lib/testing/dom';
 import { description, tabbable } from '../lib/testing/hints';
 import OverlayGame from './OverlayGame.svelte';
@@ -25,6 +27,7 @@ afterEach(() => {
   vi.mocked(getGames).mockReset();
   vi.mocked(getRunningGames).mockReset();
   vi.mocked(stopGame).mockReset();
+  vi.mocked(hideOverlay).mockClear();
   document.body.replaceChildren();
   locale.set('ru');
 });
@@ -82,5 +85,85 @@ describe('the overlay: while the game closes', () => {
     expect(confirm.textContent?.trim()).toBe(msg('overlay.closingGame'));
     expect([confirm.disabled, confirm.getAttribute('aria-busy'), document.activeElement === confirm]).toEqual([false, 'true', true]);
     expect(stopGame).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the overlay: which game is being closed', () => {
+  beforeEach(() => {
+    vi.mocked(getRunningGames).mockResolvedValue(['g1', 'g2']);
+    vi.mocked(getGames).mockResolvedValue([
+      { id: 'g1', title: 'Hades' },
+      { id: 'g2', title: 'Celeste' },
+    ] as LibraryGame[]);
+  });
+
+  it('hands keyboard focus to Cancel and back to the same game', async () => {
+    render(OverlayGame, { props: { active: true } });
+    const keys = user();
+    const second = (await screen.findAllByRole('button', { name: msg('overlay.closeGame') }))[1];
+    second.focus();
+    await keys.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: msg('common.cancel') }));
+    await keys.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getAllByRole('button', { name: msg('overlay.closeGame') })[1]);
+    expect(stopGame).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pending close and its refusal with that game and clears it for the next one', async () => {
+    const pending = Promise.withResolvers<void>();
+    vi.mocked(stopGame).mockReturnValueOnce(pending.promise);
+    render(OverlayGame, { props: { active: true } });
+    const keys = user();
+    const [first, other] = await screen.findAllByRole('button', { name: msg('overlay.closeGame') });
+    const [row, next] = screen.getAllByRole('region', { name: msg('overlay.gameLabel') });
+    await keys.click(first);
+    await keys.click(screen.getByRole('button', { name: msg('overlay.closeGameConfirm') }));
+    other.focus();
+    await keys.keyboard('{Enter}');
+    await keys.click(other);
+    expect(other.getAttribute('aria-disabled')).toBe('true');
+    expect(description(other)).toBe(msg('modals.actionRunning'));
+    pending.reject(new Error('typhon:library.process_gone'));
+    expect((await within(row).findByRole('alert')).textContent).toContain(msg('overlay.closeGameFailed'));
+    expect(within(next).queryByRole('alert')).toBeNull();
+    await keys.click(other);
+    expect(within(next).getByRole('button', { name: msg('overlay.closeGameConfirm') })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(stopGame).toHaveBeenCalledExactlyOnceWith('g1');
+  });
+
+  it('keeps the pending confirmation on return so its error still has a home', async () => {
+    const pending = Promise.withResolvers<void>();
+    vi.mocked(stopGame).mockReturnValueOnce(pending.promise);
+    const view = render(OverlayGame, { props: { active: true } });
+    const keys = user();
+    await keys.click((await screen.findAllByRole('button', { name: msg('overlay.closeGame') }))[0]);
+    await keys.click(screen.getByRole('button', { name: msg('overlay.closeGameConfirm') }));
+    await view.rerender({ active: false });
+    await view.rerender({ active: true });
+    pending.reject(new Error('typhon:library.process_gone'));
+    expect((await screen.findByRole('alert')).textContent).toContain(msg('overlay.closeGameFailed'));
+    expect(hideOverlay).not.toHaveBeenCalled();
+  });
+
+  it('does not hide a reopened overlay or restore a stopped game from a late read', async () => {
+    const pending = Promise.withResolvers<void>();
+    const old = Promise.withResolvers<string[]>();
+    vi.mocked(stopGame).mockReturnValueOnce(pending.promise);
+    const view = render(OverlayGame, { props: { active: true } });
+    const keys = user();
+    await keys.click((await screen.findAllByRole('button', { name: msg('overlay.closeGame') }))[0]);
+    await keys.click(screen.getByRole('button', { name: msg('overlay.closeGameConfirm') }));
+    vi.mocked(getRunningGames).mockReturnValueOnce(old.promise).mockResolvedValue(['g2']);
+    await view.rerender({ active: false });
+    await view.rerender({ active: true });
+    pending.resolve();
+    await vi.waitFor(() => expect(screen.queryByText('Hades')).toBeNull());
+    old.resolve(['g1', 'g2']);
+    await old.promise;
+    await tick();
+    expect(screen.queryByText('Hades')).toBeNull();
+    expect(screen.getByText('Celeste')).toBeTruthy();
+    expect(hideOverlay).not.toHaveBeenCalled();
   });
 });
