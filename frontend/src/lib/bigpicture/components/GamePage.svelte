@@ -1,5 +1,7 @@
 <script lang="ts">
   import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronLeft, ChevronRight, Download, Heart, Play, RotateCw, Square, X } from '@lucide/svelte';
+  import { bpAction } from '../button';
+  import Tooltip from '../../components/Tooltip.svelte';
   import Artwork from '../../components/Artwork.svelte';
   import StoreLinks from '../../components/StoreLinks.svelte';
   import ProgressBar from '../../components/ProgressBar.svelte';
@@ -262,7 +264,7 @@
           {:else if prompt.torrent}
             <div class="torrent-summary"><strong>{prompt.torrent.name}</strong><span>{page.formattedSize(prompt.torrent.totalBytes)}</span></div>
             {#if prompt.restartNeeded}<p class="muted" role="status">{$t('modals.addDownloadRestartNeeded')}</p>{/if}
-            {#if !$settings?.libraryPath}<LibrarySetup focusPrefix="game:dialog:" {requestText} next={() => page.dialogRoot?.querySelector<HTMLButtonElement>('[data-bp-focus="game:dialog:start"]:not(:disabled)')} />{/if}
+            {#if !$settings?.libraryPath}<LibrarySetup focusPrefix="game:dialog:" {requestText} next={() => page.dialogRoot?.querySelector<HTMLButtonElement>('[data-bp-focus="game:dialog:start"]:not([aria-disabled="true"])')} />{/if}
             {#if prompt.consoleDownload.platform}
               <p class="muted">{bp('bp.game.consoleNote')}</p>
               {#if prompt.dialogError}<div class="dialog-error" role="alert">{prompt.dialogError}</div>{/if}
@@ -287,7 +289,15 @@
             {#if prompt.dialogError}<div class="dialog-error" role="alert">{prompt.dialogError}</div>{/if}
             {#if prompt.selectedCount === 0}<p class="dialog-error" role="status">{bp('bp.game.noFilesSelected')}</p>{/if}
             {/if}
-            <div class="dialog-actions"><button class="large-button secondary" data-bp-focus="game:dialog:cancel" data-bp-default onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button><button class="large-button primary" data-bp-focus="game:dialog:start" disabled={!prompt.canStartDownload} onclick={() => void prompt.startDownload()}>{prompt.startingDownload ? bp('bp.game.downloadStarting') : bp('bp.game.downloadStart')}</button></div>
+            {@const reason = prompt.startReason ? bp(prompt.startReason) : ''}
+            <div class="dialog-actions">
+              <button class="large-button secondary" data-bp-focus="game:dialog:cancel" data-bp-default onclick={() => void page.closeDialog()}>{bp('bp.game.cancel')}</button>
+              <Tooltip text={reason}>
+                <button class="large-button primary" data-bp-focus="game:dialog:start" {...bpAction(prompt.startingDownload, prompt.startDownload, reason)}>
+                  {prompt.startingDownload ? bp('bp.game.downloadStarting') : bp('bp.game.downloadStart')}
+                </button>
+              </Tooltip>
+            </div>
           {/if}
         {:else if page.dialog === 'screenshot'}
           {@const shot = page.displayShots.length ? page.displayShots[page.screenshotIndex % page.displayShots.length] : undefined}
@@ -339,11 +349,11 @@
   .page-head { display: flex; align-items: center; gap: 2.2rem; margin-bottom: 2.2rem; }
   .head-tabs { display: flex; align-items: center; gap: .88rem; }
   .large-button { min-height: 6.16rem; display: inline-flex; align-items: center; justify-content: center; gap: .99rem; padding: 0 1.98rem; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--surface-2); color: var(--text); font-size: 1.705rem; font-weight: 700; line-height: 1.2; text-align: center; cursor: pointer; transition: transform 120ms ease, border-color 120ms ease, background 120ms ease; }
-  .large-button:hover:not(:disabled), .tab:hover, .status-option:hover { border-color: color-mix(in srgb, var(--text) 35%, transparent); }
+  .large-button:hover:not(:disabled, [aria-disabled='true']), .tab:hover, .status-option:hover { border-color: color-mix(in srgb, var(--text) 35%, transparent); }
   .large-button.primary { background: var(--accent); color: var(--accent-on, white); }
   .large-button.secondary { border-color: var(--border); background: color-mix(in srgb, var(--surface-2) 86%, transparent); }
   .large-button.danger { background: color-mix(in srgb, var(--danger) 84%, black); color: white; }
-  .large-button:disabled { opacity: .5; cursor: default; }
+  .large-button:disabled, .large-button[aria-disabled='true']:not(:focus) { opacity: .5; cursor: default; }
   .large-button[aria-busy='true'] { cursor: progress; }
   :global([data-bp-focus]:focus-visible) { outline: 3px solid var(--accent-ring); outline-offset: 4px; }
   .back-button { min-height: 5.28rem; padding: 0 1.54rem; font-size: 1.485rem; }

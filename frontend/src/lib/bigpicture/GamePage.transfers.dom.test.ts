@@ -5,7 +5,8 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import { installErrorText } from '../install/installErrors';
-import { pauseDownload, resumeDownload, cancelDownload, forceStartDownload, removeDownload, fetchMetadata, type Download, type TorrentInfo } from '../services/downloads';
+import { focusControl } from './navigation';
+import { startDownloadFrom, pauseDownload, resumeDownload, cancelDownload, forceStartDownload, removeDownload, fetchMetadata, type Download, type TorrentInfo } from '../services/downloads';
 import type { Installation, InstallStatus } from '../services/install';
 import type { LibraryGame } from '../services/library';
 import { getMetadataView, type MetadataView } from '../services/metadata';
@@ -119,6 +120,7 @@ afterEach(() => {
   vi.mocked(getReleasesForGame).mockReset();
   vi.mocked(prepareReleaseDownload).mockReset();
   vi.mocked(fetchMetadata).mockReset();
+  vi.mocked(startDownloadFrom).mockReset();
   vi.mocked(setupLibrary).mockReset();
   vi.restoreAllMocks();
 });
@@ -281,7 +283,14 @@ describe('Big Picture game page: a console image without a library folder', () =
     await vi.waitFor(() => expect(dialog.textContent).toContain(msg('modals.librarySetupIntro')));
     expect(screen.getByRole('button', { name: msg('modals.librarySetupTypePath') })).toBeTruthy();
     expect(screen.getByRole('button', { name: msg('modals.librarySetupBrowse') })).toBeTruthy();
-    expect(screen.getByRole('button', { name: msg('bp.game.downloadStart') }).hasAttribute('disabled')).toBe(true);
+    const start = screen.getByRole('button', { name: msg('bp.game.downloadStart') });
+    expect(start.hasAttribute('disabled')).toBe(false);
+    expect(start.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(start.getAttribute('aria-describedby')!)?.textContent).toBe(msg('bp.game.librarySetupRequired'));
+    focusControl(start);
+    expect(document.activeElement).toBe(start);
+    await user().keyboard('{Enter}');
+    expect(startDownloadFrom).not.toHaveBeenCalled();
   });
 
   it('says a library that could not be created, and keeps the choice open', async () => {

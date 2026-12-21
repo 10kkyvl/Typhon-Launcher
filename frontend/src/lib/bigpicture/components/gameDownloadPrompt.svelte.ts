@@ -45,8 +45,12 @@ export function createGameDownloadPrompt(host: {
   const selectedCount = $derived(selectedFiles.filter(Boolean).length);
   const selectedBytes = $derived((torrent?.files ?? []).reduce((total, file, index) => total + (selectedFiles[index] ? file.size : 0), 0));
   const canElevate = $derived(offerElevateAhead({ elevationSupported: Boolean(platform && elevationSupported(platform)), autoInstall, paths: selectedPaths }));
-  const canStartDownload = $derived(selectedCount > 0 && Boolean(destination.trim()) && Boolean(config.current?.libraryPath) && !startingDownload);
-
+  const startReason = $derived(
+    !config.current?.libraryPath ? 'bp.game.librarySetupRequired'
+    : !destination.trim() ? 'bp.game.downloadDestinationTitle'
+    : selectedCount === 0 ? 'bp.game.noFilesSelected'
+    : '',
+  );
 
   onDestroy(() => { void downloadFlow.cancel(); });
 
@@ -152,7 +156,7 @@ export function createGameDownloadPrompt(host: {
   }
 
   async function startDownload() {
-    if (!torrent || !canStartDownload) return;
+    if (!torrent || startReason || startingDownload) return;
     const indices = selectedFiles.map((selected, index) => selected ? index : -1).filter((index) => index >= 0);
     startingDownload = true;
     restartNeeded = false;
@@ -200,7 +204,7 @@ export function createGameDownloadPrompt(host: {
     get selectedCount() { return selectedCount; },
     get selectedBytes() { return selectedBytes; },
     get canElevate() { return canElevate; },
-    get canStartDownload() { return canStartDownload; },
+    get startReason() { return startReason; },
     get dialogError() { return dialogError; },
     begin, reset, retry, changeDestination, browseDestination, toggleAllFiles, startDownload,
   };

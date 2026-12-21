@@ -142,6 +142,45 @@ async function openFiles() {
 }
 
 describe('Big Picture game page: a start Go answers with nothing waiting', () => {
+  it('keeps Start focused during a slow command, refuses repeats and lets the player retry', async () => {
+    vi.mocked(fetchMetadata).mockResolvedValueOnce(first);
+    const pending = Promise.withResolvers<Download>();
+    vi.mocked(startDownloadFrom).mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ id: 'd1' } as Download);
+    const { keys, start } = await openFiles();
+
+    start.focus();
+    await keys.keyboard('{Enter}');
+    expect(start.hasAttribute('disabled')).toBe(false);
+    expect(start.getAttribute('aria-busy')).toBe('true');
+    expect(start.textContent).toContain(msg('bp.game.downloadStarting'));
+    expect(document.activeElement).toBe(start);
+    await keys.keyboard('{Enter}');
+    start.click();
+    expect(startDownloadFrom).toHaveBeenCalledTimes(1);
+
+    pending.reject(new Error('could not start'));
+    expect((await screen.findByRole('alert')).textContent).toContain(msg('bp.game.downloadStartFailed'));
+    expect(start.hasAttribute('aria-busy')).toBe(false);
+    expect(document.activeElement).toBe(start);
+    await keys.keyboard('{Enter}');
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(startDownloadFrom).toHaveBeenCalledTimes(2);
+  });
+
+  it('explains an empty selection and releases Start when a file is selected', async () => {
+    vi.mocked(fetchMetadata).mockResolvedValueOnce(first);
+    const { keys, start } = await openFiles();
+    const file = screen.getByRole('checkbox', { name: /game\.bin/ });
+    await keys.click(file);
+    expect(start.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(start.getAttribute('aria-describedby')!)?.textContent).toBe(msg('bp.game.noFilesSelected'));
+    await keys.click(start);
+    expect(startDownloadFrom).not.toHaveBeenCalled();
+    await keys.click(file);
+    expect(start.hasAttribute('aria-disabled')).toBe(false);
+    expect(start.hasAttribute('aria-describedby')).toBe(false);
+  });
+
   it('fetches the release once more, keeps the files chosen, asks for Start again and starts with it', async () => {
     vi.mocked(fetchMetadata).mockResolvedValueOnce(first).mockResolvedValueOnce(again);
     vi.mocked(startDownloadFrom).mockRejectedValueOnce(nothingWaiting()).mockResolvedValueOnce({ id: 'd1' } as Download);

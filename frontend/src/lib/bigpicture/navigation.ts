@@ -105,7 +105,8 @@ function isHidden(element: FocusableElement): boolean {
 }
 
 function isDisabled(element: FocusableElement): boolean {
-  return element.disabled === true || isTrueAttribute(element, 'disabled') || isTrueAttribute(element, 'aria-disabled');
+  return element.disabled === true || isTrueAttribute(element, 'disabled')
+    || (isTrueAttribute(element, 'aria-disabled') && !isTrueAttribute(element, 'data-bp-held'));
 }
 
 // Buttons, and a link with an address marked for Big Picture (a store page): no other link.
