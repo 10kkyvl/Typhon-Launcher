@@ -52,7 +52,7 @@ import { getAppInfo, getWineStatus, type AppInfo } from '../../lib/services/syst
 import { navigate } from '../../lib/stores/router';
 import { settings } from '../../lib/stores/settings';
 import { toasts } from '../../lib/stores/toasts';
-import { authState } from '../../lib/stores/user';
+import { authState, handleSessionLost } from '../../lib/stores/user';
 import { user } from '../../lib/testing/dom';
 import { description, tabbable } from '../../lib/testing/hints';
 import Settings from './Settings.svelte';
@@ -726,6 +726,98 @@ describe('the general tab: buttons at work', () => {
     run.resolve();
     await waitFor(() => expect(sync.hasAttribute('aria-busy')).toBe(false));
     expect(document.activeElement).toBe(sync);
+  });
+
+  async function forgetDialog() {
+    await user().click(button('settings.generalSyncForgetLabel'));
+    const dialog = await screen.findByRole('dialog');
+    return within(dialog).getAllByRole('button').at(-1)!;
+  }
+
+  it('only confirms that sync is off when the settings event is still missing', async () => {
+    open();
+    const before = get(settings)!;
+    const confirm = await forgetDialog();
+    vi.mocked(getSettings).mockResolvedValueOnce({ ...before, accountSync: false, libraryPath: '/old-path' });
+    await user().click(confirm);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(get(settings)).toEqual({ ...before, accountSync: false });
+  });
+
+  it('ignores a delayed settings read that belongs to the previous session', async () => {
+    const read = later();
+    open();
+    const before = get(settings)!;
+    const confirm = await forgetDialog();
+    vi.mocked(getSettings).mockClear().mockImplementationOnce(async () => {
+      await read.promise;
+      return { ...before, accountSync: false };
+    });
+    await user().click(confirm);
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    handleSessionLost();
+    authState.set('authenticated');
+    read.resolve();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(get(settings)).toEqual(before);
+  });
+
+  it('keeps changes received while it reads settings after forgetting', async () => {
+    const read = later();
+    open();
+    const before = get(settings)!;
+    const confirm = await forgetDialog();
+    vi.mocked(getSettings).mockClear().mockImplementationOnce(async () => {
+      await read.promise;
+      return { ...before, accountSync: false };
+    });
+    await user().click(confirm);
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    const newer = { ...before, accountSync: false, libraryPath: '/new-library', uiScale: 1.25 };
+    settings.set(newer);
+    read.resolve();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(get(settings)).toEqual(newer);
+  });
+
+  it('withdraws confirmation to forget when the session ends, even before another sign-in', async () => {
+    open();
+    const confirm = await forgetDialog();
+    handleSessionLost();
+    confirm.click();
+    authState.set('authenticated');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(forgetRemote).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late answer to Forget after signing back in and leaves the next confirmation open', async () => {
+    const deletion = later();
+    vi.mocked(forgetRemote).mockReturnValueOnce(deletion.promise);
+    open();
+    await user().click(await forgetDialog());
+    await waitFor(() => expect(forgetRemote).toHaveBeenCalledOnce());
+    handleSessionLost();
+    authState.set('authenticated');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const next = await forgetDialog();
+    deletion.resolve();
+    await deletion.promise;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(next.isConnected).toBe(true);
+    expect(toastTexts()).toEqual([]);
+  });
+
+  it('does not report a previous session’s sync to the next one', async () => {
+    const run = later();
+    vi.mocked(syncNow).mockReturnValueOnce(run.promise);
+    open();
+    await user().click(button('settings.generalSyncNowLabel'));
+    await waitFor(() => expect(syncNow).toHaveBeenCalledOnce());
+    handleSessionLost();
+    authState.set('authenticated');
+    run.resolve();
+    await waitFor(() => expect(button('settings.generalSyncNowLabel').hasAttribute('aria-busy')).toBe(false));
+    expect(toastTexts()).toEqual([]);
   });
 
   it('keeps Forget busy while it deletes, and returns focus to it when the dialog closes', async () => {

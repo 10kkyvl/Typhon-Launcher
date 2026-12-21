@@ -1,5 +1,5 @@
 import { onMount } from 'svelte';
-import { fromStore } from 'svelte/store';
+import { fromStore, get } from 'svelte/store';
 import { Clipboard } from '@wailsio/runtime';
 import { cloudErrorText } from '../../lib/cloudsaves/messages';
 import { codeText, msg } from '../../lib/i18n';
@@ -80,11 +80,11 @@ export function createSettingsPage() {
   let logsSendResult = $state<SendLogsResult | null>(null);
   let logsSendFailure = $state('');
 
-  let syncingNow = $state(false);
+  let syncingFor = $state<number>();
   let importing = $state(false);
   let importDetails = $state<string[]>([]);
-  let forgettingRemote = $state(false);
-  let pending = $state<{ prompt: ConfirmPrompt; run: () => void | Promise<void> } | null>(null);
+  let forgettingFor = $state<number>();
+  let pending = $state<{ owner?: number; prompt: ConfirmPrompt; run: () => void | Promise<void> } | null>(null);
 
   onMount(() => {
     void refreshCloudStatus();
@@ -188,15 +188,16 @@ export function createSettingsPage() {
   }
 
   async function runSyncNow() {
-    if (syncingNow) return;
-    syncingNow = true;
+    const owner = session.current;
+    if (syncingFor === owner) return;
+    syncingFor = owner;
     try {
       await syncNow();
-      toast(msg('settings.generalSyncDoneToast'), 'success');
+      if (session.current === owner) toast(msg('settings.generalSyncDoneToast'), 'success');
     } catch (err) {
-      toast(accountSyncReason(err, msg('settings.generalSyncFailedToast')), 'danger');
+      if (session.current === owner) toast(accountSyncReason(err, msg('settings.generalSyncFailedToast')), 'danger');
     } finally {
-      syncingNow = false;
+      if (syncingFor === owner) syncingFor = undefined;
     }
   }
 
@@ -216,30 +217,36 @@ export function createSettingsPage() {
   }
 
   function askForgetRemote() {
-    if (forgettingRemote) return;
-    pending = { prompt: forgetSyncPrompt(), run: runForgetRemote };
+    const owner = session.current;
+    if (forgettingFor === owner) return;
+    pending = { owner, prompt: forgetSyncPrompt(), run: () => runForgetRemote(owner) };
   }
 
-  async function runForgetRemote() {
-    if (forgettingRemote) return;
-    forgettingRemote = true;
+  async function runForgetRemote(owner: number) {
+    if (owner !== session.current || forgettingFor === owner) return;
+    forgettingFor = owner;
     try {
       try {
         await forgetRemote();
       } catch (err) {
-        toast(accountSyncReason(err, msg('settings.generalSyncForgetFailedToast')), 'danger');
+        if (owner === session.current) toast(accountSyncReason(err, msg('settings.generalSyncForgetFailedToast')), 'danger');
         return;
       }
+      if (owner !== session.current) return;
       toast(msg('settings.generalSyncForgetSuccessToast'), 'success');
-      // Go sent the settings the forget changed as `settings:updated`, which the store applies; a read
-      // that fails here leaves them to that event and is no failure of the forget.
+      // Go publishes settings:updated. The fallback read can only confirm
+      // sync was disabled, and must not overwrite edits or a newer event.
+      const before = get(settings);
       try {
-        settings.set(await getSettings());
+        const next = await getSettings();
+        if (owner === session.current && before?.accountSync && next.accountSync === false && get(settings) === before) {
+          settings.set({ ...before, accountSync: false });
+        }
       } catch (err) {
         console.error('read settings after forgetting the synced data', err);
       }
     } finally {
-      forgettingRemote = false;
+      if (forgettingFor === owner) forgettingFor = undefined;
     }
   }
 
@@ -404,11 +411,11 @@ export function createSettingsPage() {
     get logsProgress() { return logsProgress; },
     get logsSendResult() { return logsSendResult; },
     get logsSendFailure() { return logsSendFailure; },
-    get syncingNow() { return syncingNow; },
+    get syncingNow() { return syncingFor === session.current; },
     get importing() { return importing; },
     get importDetails() { return importDetails; },
-    get forgettingRemote() { return forgettingRemote; },
-    get pending() { return pending; },
+    get forgettingRemote() { return forgettingFor === session.current; },
+    get pending() { return pending?.owner === undefined || pending.owner === session.current ? pending : null; },
     get cloudConsentOpen() { return cloudConsentOpen && openedFor === session.current; },
     set cloudConsentOpen(open: boolean) { cloudConsentOpen = open; },
     get cloudDisableOpen() { return cloudDisableOpen && openedFor === session.current; },
