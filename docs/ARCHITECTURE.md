@@ -93,7 +93,7 @@ A failed required constructor, `titles.Ready` or `settings.ConfigDir` leads to `
 | install finished → updates | `install.SetOnFinished(updates.HandleInstallFinished)`; `install.SetBusyCheck(updates.Busy)` |
 | sources changed → updates | `sources.SetOnChanged(updates.HandleSourcesRefreshed)` |
 | game session ended → updates | `library.SetOnSessionEnded(updates.HandleSessionEnded)` |
-| session start/stop → presence, online, heartbeat | `library.AddSessionWatcher(...)` (`SessionWatcher` interface, called under library lock — keep implementations non-blocking) |
+| session start/stop → presence, online, heartbeat | `library.AddSessionWatcher` requires `SessionStopWatcher`. Start and presence changes are optional. The library drains callbacks outside its lock in commit order. |
 | session outcome → compat, playlog | `SetOutcomeRecorder`, `SetLaunchFailureRecorder`, `SetPlayRecorder` |
 | pre-launch checks → game start | `addLaunchHooks(library, cloudSavesService, saveBackupService)` → `library.AddLaunchHook`: cloud saves check first, save backup second; the library stops at the first `LaunchBlockedError` (`main.go::addLaunchHooks`; `launch_hooks_test.go`) |
 | launch outside the window → page | `outsidePlayer := promptingPlayer{player: libraryService, prompts: pendingLaunches}` is the player of the tray (`playFromTray`), of `--play` at a cold start and of the second instance (`playFromShortcut`, `handleSecondLaunch`); a launch held back by an emulator prompt, cloud hold or pending save recovery stays in `PendingLaunchService` and is emitted as `launch:pending`; the page takes it with `TakePending` (`pending_launch.go`, FLOWS §8 2d). The page binds `libraryService`, not `outsidePlayer` (`pending_launch_test.go::TestTripwireMainBindsTheLibraryNotTheOutsidePlayer`) |
@@ -156,7 +156,7 @@ Full table of files with owners: `DEBUGGING.md` §State on disk. Format details 
 
 | Owner | Loop | Cadence / trigger | Stop |
 |---|---|---|---|
-| `library` (`watch.go`) | process detection tick | 1 s (`defaultWatchInterval`), only if `procs.Supported()` | `ServiceShutdown` cancels ctx, waits `wg`; game `cmd.Wait` goroutines (`sessionWG`) are deliberately not waited — games outlive the launcher |
+| `library` (`watch.go`) | process detection tick | immediate, then 1 s during launches or play and 3 s while idle if `procs.Supported()` | `ServiceShutdown` cancels ctx, waits `wg`; game `cmd.Wait` goroutines (`sessionWG`) are deliberately not waited — games outlive the launcher |
 | `download` | engine tick, per-torrent watchers | 250 ms progress | `ServiceShutdown` (see CODEMAP) |
 | `install` | per-job goroutine; worker poll | per job | `Cancel`/`ServiceShutdown` |
 | `updates` | per-update job; re-check on sources change / session end | event-driven | `ServiceShutdown` |
