@@ -123,7 +123,7 @@ export const settings = {
   'settings.generalLibraryMoveDialogFailed': 'Не удалось открыть диалог выбора папки',
   'settings.generalLibraryMoveStartFailed': 'Не удалось начать перенос библиотеки',
   'settings.generalLibraryMoveCancelFailed': 'Не удалось отменить перенос',
-  'settings.generalLibraryMoveCancelHint': 'Отмена сработает между играми: текущая игра докопируется до конца.',
+  'settings.generalLibraryMoveCancelHint': 'Отмена может прервать копирование. Уже перенесённые игры останутся на новом месте.',
   'settings.generalLibraryMoveCancellingEllipsis': 'Отменяем…',
   'settings.generalLibraryMoveCancelButton': 'Отменить',
   'settings.downloadsRateLimitLabel': 'Ограничение скорости загрузки',

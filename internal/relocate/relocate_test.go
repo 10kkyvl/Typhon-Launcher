@@ -278,6 +278,54 @@ func TestMoveGameVerifyFailureKeepsSource(t *testing.T) {
 	}
 }
 
+func TestCancelLibraryMoveBeforeVerification(t *testing.T) {
+	forceCopyPath(t)
+	set := newTestSettings(t)
+	lib := newTestLibrary(t)
+	s := newTestService(t, set, lib, nil, nil, nil)
+	cfg := set.GetSettings()
+	game := addGameAt(t, lib, cfg.GamesPath, "Example")
+
+	// Cancel with the copy on disk, while its hashes still need checking.
+	prev := afterCopyBeforeVerify
+	afterCopyBeforeVerify = func(staging string) {
+		jobs := s.List()
+		if len(jobs) != 1 || jobs[0].Staging != staging {
+			t.Errorf("expected one active copy into %s, got %+v", staging, jobs)
+			return
+		}
+		if err := s.Cancel(jobs[0].ID); err != nil {
+			t.Errorf("cancel: %v", err)
+		}
+	}
+	t.Cleanup(func() { afterCopyBeforeVerify = prev })
+
+	job, err := s.MoveLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	final := s.wait(job.ID)
+	if final.Stage != StageCancelled {
+		t.Fatalf("stage = %s, want cancelled", final.Stage)
+	}
+	current, err := lib.Find(game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.InstallDir != game.InstallDir || current.Executable != game.Executable {
+		t.Errorf("expected game at %s, got %s", game.Executable, current.Executable)
+	}
+	if data, readErr := os.ReadFile(game.Executable); readErr != nil || string(data) != "stub" {
+		t.Errorf("original executable changed: %q, %v", data, readErr)
+	}
+	if final.Target == "" || exists(final.Target) || exists(final.Target+stagingSuffix) {
+		t.Errorf("unexpected destination or leftover copy: %q", final.Target)
+	}
+	if got := set.GetSettings().LibraryPath; got != cfg.LibraryPath {
+		t.Errorf("library root = %s, want %s", got, cfg.LibraryPath)
+	}
+}
+
 func TestCancelBetweenGames(t *testing.T) {
 	set := newTestSettings(t)
 	lib := newTestLibrary(t)

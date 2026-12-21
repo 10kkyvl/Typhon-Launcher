@@ -124,7 +124,7 @@ export const settings: Record<SettingsKey, Message> = {
   'settings.generalLibraryMoveDialogFailed': 'Failed to open the folder picker',
   'settings.generalLibraryMoveStartFailed': 'Failed to start moving the library',
   'settings.generalLibraryMoveCancelFailed': 'Failed to cancel the move',
-  'settings.generalLibraryMoveCancelHint': 'Canceling takes effect between games: the current game finishes copying first.',
+  'settings.generalLibraryMoveCancelHint': 'Canceling can interrupt a copy in progress. Games already moved stay in their new location.',
   'settings.generalLibraryMoveCancellingEllipsis': 'Canceling…',
   'settings.generalLibraryMoveCancelButton': 'Cancel',
   'settings.downloadsRateLimitLabel': 'Download speed limit',
