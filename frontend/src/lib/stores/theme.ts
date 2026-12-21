@@ -142,10 +142,13 @@ export async function forgetTheme(id: string) {
   }
 }
 
+let listRevision = 0;
+
 export async function refreshThemes(signal?: AbortSignal) {
+  const before = listRevision;
   try {
     const loaded = await listThemes();
-    if (!signal?.aborted) themeList.set(loaded);
+    if (!signal?.aborted && before === listRevision) themeList.set(loaded);
   } catch (err) {
     if (!signal?.aborted) toast(themeErrorText(err), 'danger');
   }
@@ -214,10 +217,13 @@ export async function initTheme(signal?: AbortSignal) {
   if (inWails) subscribeThemeEvents(track);
 
   try {
+    const before = get(activeTheme);
     const active = await fetchActiveTheme();
     if (signal?.aborted) return dispose;
-    setActive(active);
-    confirmAccent();
+    if (before === get(activeTheme)) {
+      setActive(active);
+      confirmAccent();
+    }
   } catch (err) {
     if (signal?.aborted) return dispose;
     toast(themeErrorText(err), 'danger');
@@ -256,6 +262,7 @@ function subscribeThemeEvents(track: (stop: () => void) => void) {
   }));
 
   track(Events.On(AppEvents.ThemeList, (event) => {
+    listRevision += 1;
     const list = event.data ?? [];
     themeList.set(list.map(toTheme));
   }));

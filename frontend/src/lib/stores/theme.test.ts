@@ -80,6 +80,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('keeps a revert and the latest list delivered while startup requests are pending', async () => {
+  vi.resetModules();
+  vi.stubGlobal('window', { matchMedia: vi.fn(() => mediaList(false)) });
+  api.activeTheme.mockImplementationOnce(async () => {
+    handlers['theme:reverted']({ data: raw('light', { base: 'light' }) });
+    return theme('old');
+  });
+  api.listThemes.mockImplementationOnce(async () => {
+    handlers['theme:list']({ data: [raw('new')] });
+    return [theme('stale')];
+  });
+  const store = await import('./theme');
+  const dispose = await store.initTheme();
+  expect(get(store.activeTheme)?.id).toBe('light');
+  expect(get(store.themeList).map(({ id }) => id)).toEqual(['new']);
+  dispose();
+});
+
 it('releases system and Wails listeners and cancels pending theme timers', async () => {
   const { store, media, dispose } = await load();
   store.tryTheme(theme('trial'));
