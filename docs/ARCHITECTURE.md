@@ -55,10 +55,10 @@ Dependency direction (enforced by import graph, no cycles): `storage`/`uierr`/`v
 | `sources` | feed sources (URL/file), scheduled refresh, release diff/merge, matching to catalog, ignore/confirm | catalog, settings, storage, titles, version | `Source`, `Release`, `ReleaseBatch`, `SourceError`, `DownloadRequest` | `sources.json`, `releases/<sourceID>.json` |
 | `sources/feed` | feed JSON parser + limits, SSRF-guarded fetch (`guard.go`), file feeds | — | `Feed`, `Entry`, `Result` | — |
 | `catalog` | local game catalog, title index, matching (`resolve`), overrides, browse via remote (`RemoteCatalog`), compat badges | storage, titles | `Game`, `Match`, `Query`, `GameQuery`, `RemoteCatalog` | `catalog.json`, `match_overrides.json`, `catalog-redirects.json`, `catalog-pages/<sha256>.json` |
-| `metadata` | covers/screenshots/artworks/text and optional Steam backgrounds and logos via backend provider (one hero choice `Service.hero` for `View`, `Art`, `ArtFiles`), request budget/backoff, asset cache, media HTTP middleware, language | catalog, storage, account (typhonapi) | `Provider`, `BatchProvider`, `View`, `Art`, `MediaAsset` | `media_assets.json`, `metadata_attempts.json`, `media/` (`media/sized/`: resized copies, rebuildable) |
+| `metadata` | covers/screenshots/artworks/text and optional Steam backgrounds and logos via backend provider (one hero choice `Service.hero` for `View`, `Art`, `ArtFiles`), request budget/backoff, asset cache, media HTTP middleware, language | catalog, storage, account, netguard, titles | `Provider`, `BatchProvider`, `View`, `Art`, `MediaAsset` | `media_assets.json`, `metadata_attempts.json`, `steam_info.json`, `save_paths.json`, `media/` (`media/sized/`: resized copies, rebuildable) |
 | `metadata/typhonapi` | HTTP client for `/v1/metadata/*` (also implements `catalog.RemoteCatalog`) | account, app | `Client` | — |
 | `search` | unified search over library, catalog, releases | library, catalog, sources, titles | `Result`, `GameHit`, `ReleaseHit` | — |
-| `titles`, `titlesdict` | title normalization/parsing dictionary (embedded `titles-dict.json`, remote refresh 24 h) | storage, account | `Dict`, `Parsed` | `titles-dict.json`, `titles-dict-remote.json` |
+| `titles`, `titlesdict` | catalog and provider scoring profiles, title normalization and parsing dictionary (embedded `titles-dict.json`, remote refresh 24 h) | storage, account | `Dict`, `Parsed` | `titles-dict.json`, `titles-dict-remote.json` |
 | `discovery` | scan `GamesPath` for installed games not in library, adopt markers, detect exe, provision catalog/metadata | library, catalog, metadata, install, titles, platform, settings | `Result`, `Progress` | — |
 | `procs` | process listing per OS (Win32 / `ps` + wine translation / devmock registry) | wine (darwin), devmock | `Process` | — |
 | `wine` | CrossOver runtime: detect, bottle per game, shared Steam bottle, run/start/boot, processes/kill, registry, path translation | storage | `Runtime`, `Manager`, `Bottle`, `Cmd`, `Process` | `~/Library/Application Support/CrossOver/Bottles/<name>/typhon-bottle.json` |
@@ -104,7 +104,7 @@ A failed required constructor, `titles.Ready` or `settings.ConfigDir` leads to `
 | titles for installs | `install.SetTitleResolver`, `install.SetRepackerResolver`, `library.SyncTitles` (catalog title else release title) |
 | release identity → install | `install.SetReleaseIdentity(find, sameGame)`: `find` closes over `sources.FindRelease` (source, console, matched game), `sameGame` is `catalog.SameGame`; until it is set the release check lets every request through |
 | catalog ↔ compat | `catalog.SetCompatLookup(compatStats.Game)` — called under catalog mutex, must not call back into catalog |
-| catalog ↔ metadata provider | `provider.(catalog.RemoteCatalog)` → `catalog.SetRemoteCatalog` (uncommitted) |
+| catalog ↔ metadata provider | `provider.(catalog.RemoteCatalog)` → `catalog.SetRemoteCatalog` |
 | settings → autostart/tray | `settings.AddApplier` (runs before persist, error aborts save); `settings.Subscribe` for presence/usagestats/diagnostics/online (after persist) |
 | account → authenticated API clients | `accountService.SessionAccess()` supplies the token lookup and the rejection callback. On a bearer 401 from the API, `account/rejection.go` compares the sent token with the stored credential before clearing it. `wire_core.go` signals both windows after clearing the current session. |
 | adapters | `sync_adapters.go`: `syncSettings`, `socialSettings`, `syncLibrary`, `syncCatalog`, `syncMetadata` |
@@ -162,7 +162,7 @@ Full table of files with owners: `DEBUGGING.md` §State on disk. Format details 
 | `updates` | per-update job; re-check on sources change / session end | event-driven | `ServiceShutdown` |
 | `relocate` | per-job copy goroutine | per job | `Cancel`/`ServiceShutdown` |
 | `sources` | `scheduleLoop` | tick 1 min, refresh per `SourceRefreshInterval` (manual/1h/6h/12h/24h), backoff up to 1 h after failures | `ServiceShutdown` |
-| `metadata` | art batch workers, attempts flush | on demand, budget-paced | `ServiceShutdown` |
+| `metadata` | art batch workers, attempts flush, post-trim cache cleanup | on demand with a budget, cleanup once per startup | `ServiceShutdown` |
 | `selfupdate` | `periodicCheck` | 15 min (`checkInterval`); after a failed check backoff from 30 s (`checkRetryBase`) doubling up to the interval | `ServiceShutdown` |
 | `accountsync` | `schedule` | 5 min, nudge 3 s after library change, min gap 30 s | `ServiceShutdown` |
 | `achievementsync` | deliver account-bound unlocks | on startup and report, then every 10 min | `ServiceShutdown` |
