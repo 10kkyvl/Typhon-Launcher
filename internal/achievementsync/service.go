@@ -126,7 +126,7 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 	}
 	s.wg.Add(1)
 	go s.run(runCtx)
-	s.wake()
+	account.WakePoll(s.kick)
 	return nil
 }
 
@@ -144,28 +144,20 @@ func (s *Service) ServiceShutdown() error {
 	return nil
 }
 
-func (s *Service) wake() {
-	select {
-	case s.kick <- struct{}{}:
-	default:
-	}
-}
-
 func (s *Service) run(ctx context.Context) {
 	defer s.wg.Done()
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		case <-s.kick:
+	loop := account.PollLoop{Interval: s.interval, Kick: s.kick}
+	var backoff account.PollBackoff
+	loop.Run(ctx, func(ctx context.Context) {
+		ready := backoff.Ready(time.Now())
+		err := s.flush(ctx, ready)
+		if ready {
+			backoff.Record(time.Now(), s.interval, err)
 		}
-		if err := s.Flush(ctx); err != nil && ctx.Err() == nil {
+		if err != nil && ctx.Err() == nil {
 			slog.Warn("achievements report not delivered, will retry", "error", err)
 		}
-	}
+	})
 }
 
 // Report queues fresh unlocks of a library game. A game that cannot be
@@ -235,7 +227,7 @@ func (s *Service) Report(gameID, appID string, unlocks []achievements.Unlock) er
 	if err != nil {
 		return err
 	}
-	s.wake()
+	account.WakePoll(s.kick)
 	return nil
 }
 
@@ -251,6 +243,10 @@ func validKey(key string) bool {
 //
 //wails:ignore
 func (s *Service) Flush(ctx context.Context) error {
+	return s.flush(ctx, true)
+}
+
+func (s *Service) flush(ctx context.Context, ready bool) error {
 	s.flushMu.Lock()
 	defer s.flushMu.Unlock()
 	if !s.consent() {
@@ -262,6 +258,11 @@ func (s *Service) Flush(ctx context.Context) error {
 	}
 	if tok == "" {
 		return s.discard()
+	}
+	// Throttling only delays delivery. Sign-out and opt-out above must
+	// still discard pending unlocks during a long Retry-After.
+	if !ready {
+		return nil
 	}
 	owner, err := s.owner(tok)
 	if err != nil {

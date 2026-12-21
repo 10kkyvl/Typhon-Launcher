@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"typhon/internal/account"
@@ -763,4 +764,60 @@ func TestReportSkipsUnlocksWithoutATime(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.dir, storeFile)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("outbox written: %v", err)
 	}
+}
+
+type limitedReports struct {
+	count atomic.Int32
+}
+
+func (s *limitedReports) RoundTrip(r *http.Request) (*http.Response, error) {
+	if err := r.Body.Close(); err != nil {
+		return nil, err
+	}
+	s.count.Add(1)
+	return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"180"}}, Body: http.NoBody, Request: r}, nil
+}
+
+func TestReportBackoffStillClearsOutboxOnOptOut(t *testing.T) {
+	r := newRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		server := &limitedReports{}
+		svc := r.svc
+		var allowed atomic.Bool
+		allowed.Store(true)
+		svc.consent = allowed.Load
+		queued := func() int {
+			svc.mu.Lock()
+			defer svc.mu.Unlock()
+			return len(svc.box.items)
+		}
+		svc.interval = 10 * time.Second
+		svc.client.httpClient.Transport = server
+		svc.kick = make(chan struct{}, 1)
+		if err := svc.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := svc.ServiceShutdown(); err != nil {
+				t.Error(err)
+			}
+		}()
+		for _, key := range []string{"A", "B"} {
+			if err := svc.Report("g1", "620", []achievements.Unlock{unlock(key, t0)}); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		<-time.After(120 * time.Second)
+		synctest.Wait()
+		if server.count.Load() != 1 || queued() != 2 {
+			t.Errorf("report attempts = %d, queued = %d, want 1 and 2", server.count.Load(), queued())
+		}
+		allowed.Store(false)
+		<-time.After(12 * time.Second)
+		synctest.Wait()
+		if server.count.Load() != 1 || queued() != 0 {
+			t.Errorf("after opt-out attempts = %d, queued = %d, want 1 and 0", server.count.Load(), queued())
+		}
+	})
 }
