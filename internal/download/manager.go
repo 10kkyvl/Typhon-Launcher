@@ -411,33 +411,8 @@ func (m *Manager) loadLocked() error {
 		slog.Error("read download cleanup list, deletions of download data are refused", "error", cleanupErr)
 	}
 	for _, r := range records {
-		d := &Download{
-			ID:          r.ID,
-			Name:        r.Name,
-			Type:        r.Type,
-			Source:      r.Source,
-			InfoHash:    r.InfoHash,
-			Destination: r.Destination,
-			Status:      r.Status,
-			Downloaded:  r.Downloaded,
-			Total:       r.Total,
-			ETASeconds:  -1,
-			Seeding:     r.Seeding,
-			Flat:        r.Flat,
-			InPlace:     r.InPlace,
-			root:        r.Root,
-			Origin:      r.Origin,
-			AddedAt:     r.AddedAt,
-			CompletedAt: r.CompletedAt,
-			Error:       r.Error,
-
-			IgnoreSchedule: r.IgnoreSchedule,
-			ImageAttempted: r.ImageAttempted,
-		}
-		if d.Type == "" {
-			d.Type = TypeTorrent
-		}
-		m.loadFilesLocked(d, r.Selected)
+		d := fromRecord(r)
+		m.loadFilesLocked(d)
 		if occupiesSlot(d.Status) {
 			d.Status = StatusQueued
 		}
@@ -452,8 +427,7 @@ func (m *Manager) loadLocked() error {
 // selection, the list stays empty and the selection is held as recorded: the
 // file list and the total are filled in from the torrent by settleRestored
 // once its metadata is known, and nothing is widened in the meantime.
-func (m *Manager) loadFilesLocked(d *Download, selected []int) {
-	d.heldSelection = slices.Clone(selected)
+func (m *Manager) loadFilesLocked(d *Download) {
 	mi, err := m.store.loadMetainfo(d.InfoHash)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -469,7 +443,7 @@ func (m *Manager) loadFilesLocked(d *Download, selected []int) {
 	if d.root == "" {
 		d.root = info.BestName()
 	}
-	files, err := applySelection(&info, selected)
+	files, err := applySelection(&info, d.heldSelection)
 	if err != nil {
 		slog.Warn("apply stored selection", "download_id", d.ID, "error", err)
 		return
@@ -519,29 +493,7 @@ func (m *Manager) persistLocked() error {
 	}
 	records := make([]record, 0, len(m.items))
 	for _, d := range m.items {
-		records = append(records, record{
-			ID:          d.ID,
-			Name:        d.Name,
-			Type:        d.Type,
-			Source:      d.Source,
-			InfoHash:    d.InfoHash,
-			Destination: d.Destination,
-			Status:      d.Status,
-			Selected:    selectionRecord(d),
-			Downloaded:  d.Downloaded,
-			Total:       d.Total,
-			Seeding:     d.Seeding,
-			Flat:        d.Flat,
-			InPlace:     d.InPlace,
-			Root:        d.root,
-			Origin:      d.Origin,
-			AddedAt:     d.AddedAt,
-			CompletedAt: d.CompletedAt,
-			Error:       d.Error,
-
-			IgnoreSchedule: d.IgnoreSchedule,
-			ImageAttempted: d.ImageAttempted,
-		})
+		records = append(records, toRecord(d))
 	}
 	if err := m.store.save(records); err != nil {
 		m.degraded.MarkAs(err, uierr.Code(errSaveFailed))

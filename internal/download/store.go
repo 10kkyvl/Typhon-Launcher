@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +42,65 @@ type record struct {
 
 	IgnoreSchedule bool `json:"ignoreSchedule,omitempty"`
 	ImageAttempted bool `json:"imageAttempted,omitempty"`
+}
+
+// Keep both directions of the disk format together. A selection must
+// survive restart even when the cached torrent cannot be opened.
+func fromRecord(r record) *Download {
+	d := &Download{
+		heldSelection: slices.Clone(r.Selected),
+		ID:            r.ID,
+		Name:          r.Name,
+		Type:          r.Type,
+		Source:        r.Source,
+		InfoHash:      r.InfoHash,
+		Destination:   r.Destination,
+		Status:        r.Status,
+		Downloaded:    r.Downloaded,
+		Total:         r.Total,
+		ETASeconds:    -1,
+		Seeding:       r.Seeding,
+		Flat:          r.Flat,
+		InPlace:       r.InPlace,
+		root:          r.Root,
+		Origin:        r.Origin,
+		AddedAt:       r.AddedAt,
+		CompletedAt:   r.CompletedAt,
+		Error:         r.Error,
+
+		IgnoreSchedule: r.IgnoreSchedule,
+		ImageAttempted: r.ImageAttempted,
+	}
+	if d.Type == "" {
+		d.Type = TypeTorrent
+	}
+	return d
+}
+
+func toRecord(d *Download) record {
+	return record{
+		ID:          d.ID,
+		Name:        d.Name,
+		Type:        d.Type,
+		Source:      d.Source,
+		InfoHash:    d.InfoHash,
+		Destination: d.Destination,
+		Status:      d.Status,
+		Selected:    selectionRecord(d),
+		Downloaded:  d.Downloaded,
+		Total:       d.Total,
+		Seeding:     d.Seeding,
+		Flat:        d.Flat,
+		InPlace:     d.InPlace,
+		Root:        d.root,
+		Origin:      d.Origin,
+		AddedAt:     d.AddedAt,
+		CompletedAt: d.CompletedAt,
+		Error:       d.Error,
+
+		IgnoreSchedule: d.IgnoreSchedule,
+		ImageAttempted: d.ImageAttempted,
+	}
 }
 
 type store struct {
