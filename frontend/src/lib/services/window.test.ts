@@ -109,18 +109,28 @@ describe('the window’s work area', () => {
   it.each([
     ['macOS at 2x, both rects in device px', { Width: 2940, Height: 1760 }, { Width: 2940, Height: 1760 }, 2, { width: 1470, height: 880 }],
     ['Windows at 150 %, WorkArea already in DIP', { Width: 1280, Height: 672 }, { Width: 1920, Height: 1008 }, 1.5, { width: 1280, height: 672 }],
+    ['macOS with no physical area', { Width: 1200, Height: 700 }, null, 2, { width: 1200, height: 700 }],
     ['any screen at 1x', { Width: 1366, Height: 728 }, { Width: 1366, Height: 728 }, 1, { width: 1366, height: 728 }],
     ['a screen that reports no factor', { Width: 1366, Height: 728 }, { Width: 1366, Height: 728 }, 0, { width: 1366, height: 728 }],
     ['a screen that omits the factor', { Width: 1366, Height: 728 }, { Width: 1366, Height: 728 }, undefined, { width: 1366, height: 728 }],
   ])('is in CSS px for %s', async (_shape, workArea, physical, scaleFactor, expected) => {
     GetScreen.mockResolvedValueOnce({
       WorkArea: { X: 0, Y: 0, ...workArea },
-      PhysicalWorkArea: { X: 0, Y: 0, ...physical },
+      PhysicalWorkArea: physical && { X: 0, Y: 0, ...physical },
       ScaleFactor: scaleFactor,
     });
     const { windowWorkArea } = await service(true);
     await expect(windowWorkArea()).resolves.toEqual(expected);
   });
+
+  it.each([null, {}, { WorkArea: null }, { WorkArea: { Width: 0, Height: 640 } }])(
+    'ignores a screen without a usable area (%j), including Wails server mode',
+    async (screen) => {
+      GetScreen.mockResolvedValueOnce(screen);
+      const { windowWorkArea } = await service(true);
+      await expect(windowWorkArea()).resolves.toBeUndefined();
+    },
+  );
 
   it('is unknown in a browser preview', async () => {
     const { windowWorkArea } = await service(false);

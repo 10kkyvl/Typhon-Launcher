@@ -53,9 +53,12 @@ export async function isWindowFullSize(): Promise<boolean> {
 export async function windowWorkArea(): Promise<WorkArea | undefined> {
   if (!inWails) return undefined;
   const screen = await Window.GetScreen();
+  // The server runtime has Wails bindings but no native screen. Use the uncapped floor until one is known.
+  if (!screen?.WorkArea) return undefined;
   const { WorkArea: area, PhysicalWorkArea: physical, ScaleFactor: factor } = screen;
+  if (![area.Width, area.Height].every((size) => Number.isFinite(size) && size > 0)) return undefined;
   const inDevicePx =
-    factor > 1 && physical !== undefined && area.Width === physical.Width && area.Height === physical.Height;
+    Number.isFinite(factor) && factor > 1 && physical != null && area.Width === physical.Width && area.Height === physical.Height;
   const divisor = inDevicePx ? factor : 1;
   return { width: area.Width / divisor, height: area.Height / divisor };
 }
