@@ -180,7 +180,7 @@ func TestFrontendReadsOnlyFieldsTheGoStructsSerialize(t *testing.T) {
 
 func TestFrontendListensToEventsTheServiceEmits(t *testing.T) {
 	emitted := map[string]bool{}
-	for _, name := range goConsts(t, "service.go", withPrefix("event")) {
+	for _, name := range goConsts(t, "service.go", withPrefix("Event")) {
 		emitted[name] = true
 	}
 	if len(emitted) < 6 {
