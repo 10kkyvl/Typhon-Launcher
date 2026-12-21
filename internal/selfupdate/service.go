@@ -169,7 +169,8 @@ func (s *Service) SetBetaAccess(access BetaAccess) {
 	s.mu.Unlock()
 }
 
-func emit(name string, data any) {
+// Observable in tests without constructing a native application.
+var emit = func(name string, data any) {
 	if a := application.Get(); a != nil {
 		a.Event.Emit(name, data)
 	}

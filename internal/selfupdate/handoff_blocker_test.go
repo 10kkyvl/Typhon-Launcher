@@ -188,6 +188,16 @@ func TestInstallStableIsRefusedBeforeItDownloadsWhileWorkRuns(t *testing.T) {
 	before := s.GetStatus()
 	s.SetHandoffBlocker(func() bool { return true })
 
+	var notifications atomic.Int32
+	original := emit
+	emit = func(name string, data any) {
+		if name == eventStatus {
+			notifications.Add(1)
+		}
+		original(name, data)
+	}
+	t.Cleanup(func() { emit = original })
+
 	for _, attempt := range []string{"first", "second"} {
 		status, err := s.InstallStable(context.Background(), "en")
 		if uierr.Code(err) != "selfupdate.work_running" {
@@ -196,6 +206,9 @@ func TestInstallStableIsRefusedBeforeItDownloadsWhileWorkRuns(t *testing.T) {
 		if status != before {
 			t.Fatalf("%s refusal returned %+v, want the status unchanged %+v", attempt, status, before)
 		}
+	}
+	if got := notifications.Load(); got != 0 {
+		t.Fatalf("a refusal before staging published %d status changes", got)
 	}
 	st.mu.Lock()
 	hits := st.hits
@@ -292,5 +305,19 @@ func TestInstallStableRefusedAfterItsDownloadLeavesNoErrorInTheStatus(t *testing
 	}
 	if len(started.specs) != 0 {
 		t.Errorf("a refused install started %d workers", len(started.specs))
+	}
+
+	if got := s.GetStatus(); got != status {
+		t.Fatalf("reported status differs from the service: %+v, %+v", status, got)
+	}
+	if _, err := s.DownloadUpdate(t.Context()); err == nil {
+		t.Fatal("the refused downgrade was available as an ordinary update")
+	}
+	s.SetHandoffBlocker(func() bool { return false })
+	if _, err := s.InstallStable(t.Context(), "en"); err != nil {
+		t.Fatalf("could not retry after the work finished: %v", err)
+	}
+	if len(started.specs) != 1 {
+		t.Fatalf("started %d workers after retry, want one", len(started.specs))
 	}
 }

@@ -89,6 +89,7 @@ func TestTheReReadBeforeTheGateTriesAgainAfterAFailedRead(t *testing.T) {
 func TestTheReReadBeforeTheGateGivesUpAfterThreeReads(t *testing.T) {
 	succ, _ := heldSuccessor(t)
 	reads := heldLibraryFile(t, 1000, nil)
+	logs := captureSessionLogs(t)
 
 	err := succ.ReloadBeforeGateOpens(t.Context())
 	if !errors.Is(err, fs.ErrPermission) {
@@ -96,6 +97,9 @@ func TestTheReReadBeforeTheGateGivesUpAfterThreeReads(t *testing.T) {
 	}
 	openGate(t)
 
+	if strings.Contains(logs.String(), "attempts=") {
+		t.Fatalf("reported a successful re-read after giving up: %s", logs.String())
+	}
 	if got := reads.Load(); got != 3 {
 		t.Fatalf("the library was read %d times, want 3", got)
 	}
@@ -173,5 +177,19 @@ func TestTheReReadBeforeTheGateStopsWhenItsContextEnds(t *testing.T) {
 	_, err = succ.SetFavorite("b", true)
 	if code := uierr.Code(err); code != "library.state_unreadable" {
 		t.Fatalf("SetFavorite() = %v (code %q), want library.state_unreadable", err, code)
+	}
+}
+
+// Once held services start, a move or installation may already be saving.
+// Only the serialized read before the gate may retry a transient failure.
+func TestHeldLibraryStartupDoesNotRetryOverAnActiveWriter(t *testing.T) {
+	succ, _ := heldSuccessor(t)
+	reads := heldLibraryFile(t, 1, nil)
+	openGate(t)
+	if got := reads.Load(); got != 1 {
+		t.Fatalf("held startup read %d times, want a single fallback read", got)
+	}
+	if _, err := succ.SetFavorite("b", true); uierr.Code(err) != "library.state_unreadable" {
+		t.Fatalf("save after failed fallback read: %v", err)
 	}
 }
