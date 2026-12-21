@@ -590,7 +590,9 @@ func (s *Service) applyFullRelease(ctx context.Context, plan UpdatePlan) error {
 	if err != nil {
 		return err
 	}
-	discardTree(staging)
+	if err := storage.RemoveTree(staging); err != nil {
+		return fmt.Errorf("clear update staging: %w", err)
+	}
 	defer discardTree(staging)
 
 	s.setStep(plan.GameID, StepDownload, "Загрузка релиза")
@@ -762,7 +764,9 @@ func (s *Service) copyInstallAside(ctx context.Context, gameID, installDir, suff
 	if err := s.releaseBackupSlot(gameID, previous); err != nil {
 		return "", err
 	}
-	discardTree(previous)
+	if err := storage.RemoveTree(previous); err != nil {
+		return "", fmt.Errorf("clear previous version before backup: %w", err)
+	}
 	if err := install.CopyDirVerified(ctx, installDir, previous, nil); err != nil {
 		discardTree(previous)
 		return "", err
@@ -912,14 +916,20 @@ func (s *Service) runPatchChain(ctx context.Context, plan UpdatePlan, game libra
 			return applied > 0, err
 		}
 
-		discardTree(staging)
+		if err := storage.RemoveTree(staging); err != nil {
+			return applied > 0, fmt.Errorf("clear patch staging: %w", err)
+		}
 		s.setStep(plan.GameID, StepExtract, "Распаковка патча "+patch.ToVersion)
 		if _, err := s.installInto(ctx, task.ID, staging); err != nil {
 			return applied > 0, err
 		}
 
 		s.setStep(plan.GameID, StepApplyPatch, "Применение патча "+patch.ToVersion)
-		discardTree(backup)
+		// A journal would make recovery treat leftover files as the backup
+		// of this patch and merge them into the live installation.
+		if err := storage.RemoveTree(backup); err != nil {
+			return applied > 0, fmt.Errorf("clear patch backup: %w", err)
+		}
 		if err := s.setJournal(SwapJournal{
 			GameID:     plan.GameID,
 			Kind:       JournalPatch,
@@ -1320,7 +1330,9 @@ func restoreDirectories(current, previous string) error {
 	}
 	broken := current + replacedSuffix
 	if installed {
-		discardTree(broken)
+		if err := storage.RemoveTree(broken); err != nil {
+			return fmt.Errorf("clear replaced version before restore: %w", err)
+		}
 		if err := os.Rename(current, broken); err != nil {
 			return err
 		}

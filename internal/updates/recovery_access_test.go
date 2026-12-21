@@ -115,3 +115,45 @@ func TestRollbackReportsInaccessibleCopyWithoutStartingTheSwap(t *testing.T) {
 		t.Fatal("started rollback despite failed lookup")
 	}
 }
+
+func TestFullReleaseDoesNotDownloadIntoBlockedStaging(t *testing.T) {
+	skipOnWindowsPermissions(t)
+	h := newHarness(t)
+	plan := h.plan(t)
+	staging, err := stagingDir(h.installDir, plan.GameID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mkTree(t, staging, "stale")
+	open := closeDirAs(t, staging, 0o500)
+	err = h.service.applyFullRelease(t.Context(), plan)
+	open()
+	if len(h.downloads.requests) != 0 {
+		t.Errorf("started a download before clearing the previous staging directory")
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("expected the cleanup error, got %v", err)
+	}
+	if readMarker(t, staging) != "stale" || readGameFile(t, h.installDir) != "old executable" {
+		t.Fatal("changed staging or the live game on a cleanup failure")
+	}
+}
+
+func TestPatchDoesNotOverwriteAnUnremovableBackup(t *testing.T) {
+	skipOnWindowsPermissions(t)
+	s, _, dir := newPatchScenario(t, "")
+	backup := dir + patchBackupSuffix
+	mkTree(t, backup, "held")
+	open := closeDirAs(t, backup, 0o500)
+	err := s.applyPatchChain(t.Context(), patchChainPlan())
+	open()
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("expected the cleanup error, got %v", err)
+	}
+	if readMarker(t, backup) != "held" || readGameFile(t, dir) != "v1.0" {
+		t.Fatal("changed the existing backup or installation")
+	}
+	if len(journalsOnDisk(t, s)) != 0 {
+		t.Fatal("created a journal naming an unusable backup")
+	}
+}
