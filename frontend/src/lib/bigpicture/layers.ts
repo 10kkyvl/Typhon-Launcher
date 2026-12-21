@@ -22,7 +22,7 @@ export function layerTakesInput(): boolean {
  * While a shared dialog (an emulator or BIOS prompt, a confirmation) is open over Big Picture, the
  * shell's commands act on it instead of on the inert shell behind: back closes the top layer as Escape
  * would, confirm presses the focused control, the directions move between the dialog's controls; the
- * shelf and menu commands do nothing. False when no such layer is open and the shell handles the
+ * shoulder buttons page a long dialog. False when no such layer is open and the shell handles the
  * command itself.
  */
 export function layerCommand(command: BigPictureCommand): boolean {
@@ -44,12 +44,25 @@ export function layerCommand(command: BigPictureCommand): boolean {
     }
     case 'up':
     case 'left':
-      cycleFocus(root, true);
-      break;
     case 'down':
-    case 'right':
-      cycleFocus(root, false);
+    case 'right': {
+      cycleFocus(root, command === 'up' || command === 'left');
+      // Layer focus normally avoids moving the window. A dialog body can scroll independently.
+      const active = document.activeElement;
+      if (active?.closest('[data-dialog-body]') && root.contains(active)) {
+        active.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
       break;
+    }
+    case 'previous':
+    case 'next': {
+      const body = root.querySelector<HTMLElement>('[data-dialog-body]');
+      // Paging from a fixed button must never scroll a focused choice out of view.
+      if (body && !body.contains(document.activeElement) && body.scrollHeight > body.clientHeight && topActiveLayer() === root) {
+        body.scrollTop += body.clientHeight * (command === 'next' ? 0.8 : -0.8);
+      }
+      break;
+    }
   }
   return true;
 }

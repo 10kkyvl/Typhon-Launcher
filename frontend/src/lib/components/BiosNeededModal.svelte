@@ -23,6 +23,11 @@
   let opening = $state(false);
 
   const info = $derived(prompt ? platforms.find((item) => item.id === prompt.platform) : undefined);
+  // Keep Retry focused while making the answer visible in a short, scrolled dialog.
+  function revealAnswer(node: HTMLElement) {
+    node.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
   // Open folder needs the folder: held, and reachable by the D-pad in Big Picture, until it is read.
   const openHeld = $derived(folder ? '' : folderFailed ? msg('emulators.bios_dir_unknown') : msg('common.loading'));
 
@@ -93,9 +98,9 @@
     </p>
     {#if folder}<p class="folder">{folder}</p>{/if}
     <!-- Gone while a check runs, put back by its answer: each check that finds none is said again. -->
-    {#if prompt.stillMissing && !checking}<div class="reason"><Notice tone="danger" compact>{msg('emul.biosStillMissing')}</Notice></div>{/if}
+    {#if prompt.stillMissing && !checking}<div class="reason" {@attach revealAnswer}><Notice tone="danger" compact>{msg('emul.biosStillMissing')}</Notice></div>{/if}
     <p class="hint">{msg('emul.biosHint')}</p>
-    {#if failure}<div class="failure"><Notice tone="danger" compact>{failure}</Notice></div>{/if}
+    {#if failure}<div class="failure" {@attach revealAnswer}><Notice tone="danger" compact>{failure}</Notice></div>{/if}
   {/if}
   {#snippet footer()}
     <Button onclick={() => prompt?.settle(false)}>{msg('common.cancel')}</Button>

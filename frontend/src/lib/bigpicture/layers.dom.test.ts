@@ -27,6 +27,23 @@ describe('Big Picture commands and non-modal layers', () => {
     expect(tip.hasAttribute('tabindex')).toBe(false);
   });
 
+  it('reveals the focused choice in a scrolled dialog and pages long text without leaving it', () => {
+    const dialog = layerOf('<button>Close</button><div data-dialog-body><button>Pick</button></div>', true);
+    const body = dialog.querySelector<HTMLElement>('[data-dialog-body]')!;
+    const pick = body.querySelector('button')!;
+    Object.defineProperties(body, { scrollHeight: { value: 600 }, clientHeight: { value: 100 } });
+    pick.scrollIntoView = vi.fn();
+    layerCommand('next');
+    expect(body.scrollTop).toBeGreaterThan(0);
+    layerCommand('previous');
+    expect(body.scrollTop).toBe(0);
+    layerCommand('down');
+    expect(document.activeElement).toBe(pick);
+    layerCommand('next');
+    expect(body.scrollTop).toBe(0);
+    expect(pick.scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'nearest' }));
+  });
+
   it('with a dialog under a tooltip, the directions move between the dialog buttons, never to the tooltip', () => {
     const dialog = layerOf('<button id="a">A</button><button id="b">B</button>', true);
     layerOf('<span>Hint</span>', false);

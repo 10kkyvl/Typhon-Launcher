@@ -216,9 +216,16 @@ describe('BiosNeededModal: Check again', () => {
     return { launched, dialog };
   }
 
-  it('keeps the dialog, busy, with the focus on the button, and tries the launch once per press; a BIOS still missing is said in place', async () => {
+  it('keeps the dialog, busy, with the focus on the button, and tries the launch once per press; a BIOS still missing is said in place', async (context) => {
     const checked = held<void>();
     const { launched, dialog } = await launch();
+    const shown: Element[] = [];
+    const previous = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function () { shown.push(this); };
+    context.onTestFinished(() => {
+      if (previous) Element.prototype.scrollIntoView = previous;
+      else delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
     play.mockReturnValueOnce(checked.promise);
     const keys = user();
     const retry = button(dialog, 'emul.biosRetry');
@@ -236,6 +243,7 @@ describe('BiosNeededModal: Check again', () => {
 
     expect((await within(dialog).findByRole('alert')).textContent?.trim()).toBe(msg('emul.biosStillMissing'));
     expect(screen.getByRole('dialog', { name: msg('emul.biosTitle') })).toBe(dialog);
+    expect(shown.some((element) => element.contains(within(dialog).getByRole('alert')))).toBe(true);
     expect(retry.getAttribute('aria-busy')).toBeNull();
     expect(document.activeElement).toBe(retry);
     expect(play).toHaveBeenCalledTimes(2);

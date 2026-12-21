@@ -86,7 +86,7 @@
           </IconButton>
         </span>
       </div>
-      <div class="body">
+      <div class="body" data-dialog-body>
         {@render children?.()}
       </div>
       {#if footer}
