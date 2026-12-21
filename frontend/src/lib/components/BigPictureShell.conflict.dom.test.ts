@@ -8,7 +8,7 @@ import type { LibraryGame } from '../services/library';
 import { closeCloudConflict, cloudStatus } from '../stores/cloudsaves';
 import { libraryGames, runningGames } from '../stores/library';
 import { liveIsland, liveIslandMessages } from '../stores/liveIsland';
-import { toasts } from '../stores/toasts';
+import { dismissToast, toasts } from '../stores/toasts';
 import { user } from '../testing/dom';
 import BigPictureHarness from '../testing/BigPictureHarness.svelte';
 import IslandShellHarness from '../testing/IslandShellHarness.svelte';
@@ -79,6 +79,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, 'getGamepads');
 });
+
+// jsdom gives even a visible button an empty rectangle. The menu places
+// the conflict rows across both columns, directly above Resume.
+function layOutChoices(menu: HTMLElement) {
+  for (const [index, button] of within(menu).getAllByRole('button').entries()) {
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, index * 80, 400, 60));
+  }
+}
 
 async function press(button: number) {
   pad.buttons[button] = { pressed: true, value: 1 };
@@ -200,6 +208,63 @@ describe('a launch held back by a save conflict in Big Picture', () => {
     expect(play).toHaveBeenCalledTimes(2);
     expect(get(toasts)).toEqual([]);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps the toast action in the gamepad menu after the notice expires, without starting the game', async () => {
+    const listed = conflicted();
+    libraryGames.set([{ id: 'game-2', title: 'Celeste' } as LibraryGame, { id: 'game-1', title: 'Hades' } as LibraryGame]);
+    cloudStatus.set({ ...listed, games: [
+      { ...listed.games[0], gameId: 'game-2' }, { ...listed.games[0], gameId: 'not-in-library' },
+    ] });
+    render(BigPictureHarness, { target: app });
+    await vi.waitFor(() => expect(get(toasts)).toHaveLength(1));
+    dismissToast(get(toasts)[0].id);
+    await tick();
+    await press(9);
+    const menu = await screen.findByRole('dialog', { name: msg('bp.menu') });
+    layOutChoices(menu);
+    const entry = within(menu).getByRole('button', { name: /Celeste/ });
+    expect(entry.textContent).toContain(msg('ui.liveIslandChooseVersion'));
+    expect(menu.textContent).not.toContain('Hades');
+    expect(menu.querySelectorAll('[data-bp-focus^="menu-conflict:"]')).toHaveLength(1);
+    await press(12);
+    expect(document.activeElement).toBe(entry);
+    await press(0);
+    const dialog = await screen.findByRole('dialog', { name: msg('cloudsaves.conflictTitle') });
+    expect(dialog.textContent).toContain('Celeste');
+    await press(1);
+    await vi.waitFor(() => expect(document.activeElement === entry).toBe(true));
+    expect(play).not.toHaveBeenCalled();
+    expect(resolve).not.toHaveBeenCalled();
+    cloudStatus.set({ ...listed, games: [] });
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('data-bp-focus')).toBe('menu-resume'));
+    expect(within(menu).queryByRole('button', { name: /Celeste/ })).toBeNull();
+  });
+
+  it('offers several conflicts with the keyboard and drops the one the player resolved', async () => {
+    const listed = conflicted();
+    libraryGames.set([{ id: 'game-1', title: 'Hades' } as LibraryGame, { id: 'game-2', title: 'Celeste' } as LibraryGame]);
+    cloudStatus.set({ ...listed, games: [
+      { ...listed.games[0], conflict: { ...listed.games[0].conflict!, localDigest: 'menu-a' } },
+      { ...listed.games[0], gameId: 'game-2', conflict: { ...listed.games[0].conflict!, localDigest: 'menu-b' } },
+    ] });
+    render(BigPictureHarness, { target: app });
+    const keys = user();
+    await keys.keyboard('{F10}');
+    const menu = await screen.findByRole('dialog', { name: msg('bp.menu') });
+    layOutChoices(menu);
+    expect(within(menu).getByRole('button', { name: /Hades/ })).toBeTruthy();
+    expect(within(menu).getByRole('button', { name: /Celeste/ })).toBeTruthy();
+    await keys.keyboard('{ArrowUp}{Enter}');
+    const dialog = await screen.findByRole('dialog', { name: msg('cloudsaves.conflictTitle') });
+    expect(dialog.textContent).toContain('Celeste');
+    status.mockResolvedValue(listed);
+    await keys.click(within(dialog).getByRole('button', { name: msg('cloudsaves.conflictKeepMine') }));
+    await vi.waitFor(() => expect(resolve).toHaveBeenCalledWith('game-2', true));
+    await vi.waitFor(() => expect(within(menu).queryByRole('button', { name: /Celeste/ })).toBeNull());
+    expect(within(menu).getByRole('button', { name: /Hades/ })).toBeTruthy();
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('data-bp-focus')).toBe('menu-resume'));
+    expect(play).not.toHaveBeenCalled();
   });
 
   it('a conflict found with no launch waiting is said once in the toast corner; its action opens the dialog', async () => {

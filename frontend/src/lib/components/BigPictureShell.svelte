@@ -1,7 +1,7 @@
 <script lang="ts">
   import { bpAction } from '../bigpicture/button';
   import { onMount, tick, untrack } from 'svelte';
-  import { ArrowLeft, Download, Gamepad2, House, Library, Menu, Monitor, Search, Settings, User, Users, WifiOff } from '@lucide/svelte';
+  import { ArrowLeft, Download, Gamepad2, House, Library, Menu, Monitor, Search, Settings, TriangleAlert, User, Users, WifiOff } from '@lucide/svelte';
   import { startBigPictureInput, type BigPictureCommand, type BigPictureDevice } from '../bigpicture/input';
   import { focusControl, moveFocus } from '../bigpicture/navigation';
   import { layerCommand, layerTakesInput } from '../bigpicture/layers';
@@ -11,7 +11,8 @@
   import { entry, popPage, pushPage, type Page, type Section } from '../bigpicture/router';
   import type { BigPicturePageHandle, RequestText, TextRequest } from '../bigpicture/contracts';
   import { launchGame } from '../services/library';
-  import { runningGames } from '../stores/library';
+  import { conflictedGames, openCloudConflict } from '../stores/cloudsaves';
+  import { libraryGamesById, runningGames } from '../stores/library';
   import { downloads } from '../stores/downloads';
   import { authState, isOffline, leaveGuest } from '../stores/user';
   import { selfUpdateApplying } from '../stores/selfupdate';
@@ -53,6 +54,9 @@
   const active = $derived(pages[pages.length - 1]);
   const palette = $derived(bigPictureStyle({ shown: $displayedAccent, theme: $activeTheme, personal: $settings?.accentColor ?? '' }));
   const applyingUpdate = $derived($selfUpdateApplying);
+  // A warning toast can expire before the player reaches it. Keep its
+  // action in the controller menu while these copies are still unsettled.
+  const conflicts = $derived([...$conflictedGames].flatMap((id) => $libraryGamesById.get(id) ?? []));
   const currentDownloads = $derived($downloads.filter((item) => item.status !== 'completed'));
   function activeHandle() { return handles[active.key] as BigPicturePageHandle | undefined; }
   const sections = $derived.by(() => {
@@ -274,7 +278,10 @@
       </nav>
       <div class="header-actions">
         {#if $isOffline}<span title={$t('bp.offline')}><WifiOff size="22" /></span>{/if}
-        <button class="utility" data-bp-focus="menu" data-bp-row="header" onclick={() => showMenu()} aria-label={$t('bp.menu')}><Menu size="26" /></button>
+        <button class="utility" data-bp-focus="menu" data-bp-row="header" onclick={() => showMenu()} aria-label={$t('bp.menu')} aria-describedby={conflicts.length ? 'bp-conflict-count' : undefined}>
+          <Menu size="26" />
+          {#if conflicts.length}<span id="bp-conflict-count" class="conflict-count" title={$t('ui.liveIslandSaveConflict')}><span class="sr-only">{$t('ui.liveIslandSaveConflict')} </span>{conflicts.length}</span>{/if}
+        </button>
       </div>
     </header>
     <main>
@@ -316,6 +323,13 @@
       <div class="bp-dialog menu-dialog" role="dialog" aria-modal="true" aria-labelledby="bp-menu-title" tabindex="-1" data-bp-scope inert={!!textRequest || applyingUpdate}>
         <h2 id="bp-menu-title">{$t('bp.menu')}</h2>
         <div class="menu-items">
+          {#each conflicts as game (game.id)}
+            <button class="bp-button menu-conflict" data-bp-focus={`menu-conflict:${encodeURIComponent(game.id)}`} onclick={() => openCloudConflict(game.id)}>
+              <TriangleAlert aria-hidden="true" />
+              <span>{$t('ui.liveIslandSaveConflict')} · {game.title}</span>
+              <strong>{$t('ui.liveIslandChooseVersion')}</strong>
+            </button>
+          {/each}
           <button class="bp-button" data-bp-focus="menu-resume" data-bp-default onclick={() => showMenu(false)}><ArrowLeft />{$t('bp.resume')}</button>
           {#each sections as item}<button class="bp-button" data-bp-focus={`menu-${item.name}`} onclick={() => section(item.name)}><item.icon />{item.title}</button>{/each}
           <button class="bp-button" data-bp-focus="menu-exit" {...bpAction(exiting, () => leave())}><Monitor />{$t('bp.exit')}</button>
@@ -336,7 +350,11 @@
   header { padding: 18px 3vw 12px; display: flex; gap: 20px; justify-content: space-between; align-items: center; flex: none; border-bottom: 1px solid var(--border); }
   .brand { display: flex; align-items: center; gap: 12px; font-size: 16px; white-space: nowrap; letter-spacing: .04em; }.brand img { width: 34px; height: 34px; }
   nav, .header-actions { display: flex; align-items: center; gap: 12px; }nav button { padding: 10px 14px; display: flex; align-items: center; gap: 9px; font-size: .83em; }.active { background: var(--hover-strong); }nav b { font-size: .75em; padding: 1px 6px; background: var(--accent); color: var(--accent-on); border-radius: 4px; }
-  .utility { display: grid; place-items: center; min-width: 46px; min-height: 46px; }
+  .conflict-count { position: absolute; inset: -4px -4px auto auto; padding: 2px 6px; font-size: .75em; background: var(--accent); color: var(--accent-on); border-radius: 6px; }
+  .menu-conflict { grid-column: 1 / -1; overflow-wrap: anywhere; flex-wrap: wrap; }
+  .menu-conflict span { flex: 1 1 12em; min-width: 0; }
+  .menu-conflict strong { font-weight: 500; }
+  .utility { position: relative; display: grid; place-items: center; min-width: 46px; min-height: 46px; }
   main { flex: 1; min-height: 0; position: relative; }.page-slot { height: 100%; overflow-y: auto; overflow-anchor: none; scrollbar-width: thin; scroll-padding: 22px; scroll-behavior: smooth; }.page-slot[hidden] { display: none; }
   footer { position: absolute; bottom: 0; inset-inline: 0; height: 68px; padding: 0 3vw; display: flex; justify-content: space-between; gap: 24px; align-items: center; background: color-mix(in srgb, var(--bg) 96%, transparent); border-top: 1px solid var(--border); font-size: clamp(13px, .86vw, 20px); }
   .hints, .hints > span, .input-device { display: flex; align-items: center; gap: 9px; }.hints { gap: 20px; color: var(--text-2); }kbd { display: inline-flex; justify-content: center; align-items: center; min-width: 26px; padding: 3px 6px; font: inherit; font-weight: 600; border: 1px solid var(--border-strong); border-radius: 6px; color: var(--text); }.input-device { color: var(--text-3); font-size: .9em; max-width: 250px; }.input-device :global(svg) { flex: none; }
