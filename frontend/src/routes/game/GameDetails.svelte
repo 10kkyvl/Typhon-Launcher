@@ -464,7 +464,7 @@
   <!-- The header's Play takes the game's colour; the wrapper draws no box. -->
   <div class="tone" {@attach gameScope(ambientId)}>
     <GamePageHero
-      {info} {title} {coverSrc} look={heroLook} bind:titleHeading {localGame} {installed} {wasInstalled}
+      {info} {title} {coverSrc} logo={metaView?.logo} look={heroLook} bind:titleHeading {localGame} {installed} {wasInstalled}
       {running} {notOnPcKind} {updateAvailable} {busy} {popOnce} {externalName} {emulated} {emulatedPlatform} {imageMissing}
     >
       {#snippet actions()}

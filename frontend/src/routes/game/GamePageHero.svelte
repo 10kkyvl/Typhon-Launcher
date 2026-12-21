@@ -3,6 +3,7 @@
   import { ChevronRight } from '@lucide/svelte';
   import Artwork from '../../lib/components/Artwork.svelte';
   import ConsoleTag from '../../lib/components/ConsoleTag.svelte';
+  import GameLogo from '../../lib/components/GameLogo.svelte';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
   import TextLink from '../../lib/components/TextLink.svelte';
   import { completionLine, statusBadgeKind, statusLabel } from '../../lib/game/status';
@@ -23,6 +24,7 @@
     info,
     title,
     coverSrc,
+    logo,
     look,
     titleHeading = $bindable(),
     localGame,
@@ -42,6 +44,7 @@
     info: CatalogGame | null;
     title: string;
     coverSrc: string;
+    logo?: string;
     look: 'stage' | 'cover' | 'pending';
     titleHeading: HTMLElement | undefined;
     localGame: LibraryGame | undefined;
@@ -148,7 +151,9 @@
         </div>
 
         {#if title}
-          <h1 class="title" tabindex="-1" bind:this={titleHeading}>{title}</h1>
+          <h1 class="title" tabindex="-1" bind:this={titleHeading}>
+            <GameLogo {title} src={staged ? logo : undefined} page />
+          </h1>
         {:else}
           <div class="skeleton title-skeleton"></div>
         {/if}

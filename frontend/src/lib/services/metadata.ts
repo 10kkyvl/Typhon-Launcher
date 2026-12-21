@@ -30,6 +30,7 @@ export interface MetadataCandidate {
 export interface GameArt {
   cover: string;
   hero: string;
+  logo?: string;
   /** The hero is the tall cover standing in for a missing wide picture. */
   heroIsPoster: boolean;
 }
@@ -71,6 +72,7 @@ export interface MetadataView {
   game: CatalogGame;
   cover: string;
   hero: string;
+  logo?: string;
   heroIsPoster: boolean;
   screenshots: MediaAsset[];
   resolved: boolean;

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/svelte';
+import { fireEvent, screen } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
@@ -151,6 +151,23 @@ describe('GameDetails on the stage: the claim', () => {
 });
 
 describe('GameDetails on the stage: the header', () => {
+  it('uses a local wordmark only on the stage and keeps the heading accessible', async () => {
+    const pictures = { cover: '', hero: '/media/c1-hero.jpg', logo: '/media/games/c1/0123456789abcdef.png', heroIsPoster: false };
+    art({ c1: pictures });
+    vi.mocked(getMetadataView).mockResolvedValue(view(pictures));
+    renderDom(GameDetails, { id: 'g1' });
+    const h1 = await title();
+    const logo = h1.querySelector('img');
+    expect(logo?.getAttribute('src')).toBe(pictures.logo);
+    await fireEvent.load(logo!);
+    expect(await title()).toBe(h1);
+    expect(h1.querySelector('.sr-only')?.textContent).toBe('Hades');
+    await fireEvent.error(logo!);
+    expect(h1.querySelector('img')).toBeNull();
+    expect(h1.querySelector('.sr-only')).toBeNull();
+    expect(h1.getAttribute('tabindex')).toBe('-1');
+  });
+
   it('with wide art has no picture and no cover of its own: its words stand on the stage', async () => {
     art({ c1: { cover: '/media/c1-cover.jpg', hero: '/media/c1-hero.jpg', heroIsPoster: false } });
     vi.mocked(getMetadataView).mockResolvedValue(view({ hero: '/media/c1-hero.jpg' }));

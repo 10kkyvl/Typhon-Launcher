@@ -518,6 +518,18 @@ describe('Library: cheap updates', () => {
   });
 });
 
+it('uses the catalog logo on the active library slide and clears it with the game art', async () => {
+  const logo = '/media/games/c-hades/abcdeffedcba9876.png';
+  gameArt.set({ 'c-hades': { cover: '', hero: '/media/hades.jpg', heroIsPoster: false, logo } });
+  renderDom(Library);
+  const carousel = within(screen.getByRole('region', { name: msg('library.carousel.label') }));
+  const link = () => carousel.getByRole('button', { name: 'Hades' });
+  expect(link().querySelector('img')?.getAttribute('src')).toBe(logo);
+  gameArt.set({});
+  await tick();
+  expect(link().querySelector('img')).toBeNull();
+});
+
 describe('Library: errors of Play', () => {
   // The toast can land after the page was left: it names the game it could not launch.
   const playHades = () => msg('games.errorPlayFailedFor', { title: 'Hades' });

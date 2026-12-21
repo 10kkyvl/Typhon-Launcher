@@ -63,13 +63,15 @@ export async function initMetadata(signal?: AbortSignal) {
     updateLibraryGenres(game);
     gameInfo.update((map) => ({ ...map, [id]: game }));
     gameArt.update((map) => {
-      if (!view.cover && !view.hero) {
+      if (!view.cover && !view.hero && !view.logo) {
         if (!(id in map)) return map;
         const next = { ...map };
         delete next[id];
         return next;
       }
-      return { ...map, [id]: { cover: view.cover, hero: view.hero, heroIsPoster: view.heroIsPoster } };
+      const art: GameArt = { cover: view.cover, hero: view.hero, heroIsPoster: view.heroIsPoster };
+      if (view.logo) art.logo = view.logo;
+      return { ...map, [id]: art };
     });
     markAnswered([id]);
     if (pending.size > 0) pump();
@@ -82,9 +84,14 @@ async function fetchArt(ids: string[]) {
   const known = get(gameArt);
   const missing = [...new Set(ids)].filter((id) => id && !(id in known));
   if (missing.length === 0) return;
+  // Each metadata event replaces that game's info, even when it clears the
+  // art. An older GetArt must not restore a previous match over the event.
+  const before = get(gameInfo);
   const art = await getGameArt(missing);
   artFailureShown = false;
-  if (Object.keys(art).length > 0) gameArt.update((map) => ({ ...map, ...art }));
+  const current = get(gameInfo);
+  const fresh = Object.entries(art).filter(([id]) => before[id] === current[id]);
+  if (fresh.length > 0) gameArt.update((map) => ({ ...map, ...Object.fromEntries(fresh) }));
   markAnswered(missing);
 }
 

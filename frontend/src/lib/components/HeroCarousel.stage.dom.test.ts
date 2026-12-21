@@ -27,6 +27,39 @@ const slideBlocks = () => [...region().querySelectorAll<HTMLElement>('[data-pict
 const blockOf = (title: string) => slideBlocks().find((block) => block.textContent?.includes(title)) as HTMLElement;
 
 describe('HeroCarousel: the stage', () => {
+  it('keeps a clickable, named title during load, after success, on replacement and on error', async () => {
+    const logo = '/media/games/a/0123456789abcdef.png';
+    const { user, props, rerender } = setup({ slides: [slide('a', { art: { logo } })] });
+    const named = () => screen.getByRole('button', { name: 'Game a' });
+    const img = () => named().querySelector('img') as HTMLImageElement;
+    const initial = img();
+    expect(initial?.getAttribute('src')).toBe(logo);
+    expect(initial.alt).toBe('');
+    expect(named().querySelector('.sr-only')).toBeNull();
+    await fireEvent.load(initial);
+    expect(named().querySelector('.sr-only')?.textContent).toBe('Game a');
+    await user.click(initial);
+    expect(props.onopen).toHaveBeenCalledWith('a');
+
+    const replacement = '/media/games/a/fffedcba98765432.png';
+    await rerender({ ...props, slides: [slide('a', { art: { logo: replacement } })] });
+    expect(img()?.getAttribute('src')).toBe(replacement);
+    await fireEvent.load(initial);
+    expect(named().querySelector('.sr-only')).toBeNull();
+    await fireEvent.error(img());
+    expect(named().querySelector('img')).toBeNull();
+    expect(named().textContent).toContain('Game a');
+  });
+
+  it('keeps the text title off the stage and never loads a remote or escaped logo', () => {
+    setup({ slides: [
+      slide('a', { art: { logo: '/media/games/a/0123456789abcdef.png' }, staged: false }),
+      slide('b', { art: { logo: 'https://example.org/logo.png' } }),
+      slide('c', { art: { logo: '/media/games/../private.png' } }),
+    ] });
+    for (const block of slideBlocks()) expect(block.querySelector('.title img')).toBeNull();
+  });
+
   it('puts the game of the slide on screen on the stage by its id, moves it with the slide, and lets go once removed', async () => {
     vi.useFakeTimers();
     const { unmount } = setup();

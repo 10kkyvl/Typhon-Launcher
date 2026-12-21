@@ -34,6 +34,7 @@ function hasContent(view: MetadataView): boolean {
       clean(view.game.summary) ||
       clean(view.cover) ||
       clean(view.hero) ||
+      clean(view.logo) ||
       (view.screenshots?.length ?? 0) > 0,
   );
 }

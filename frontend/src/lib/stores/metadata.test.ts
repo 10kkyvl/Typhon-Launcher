@@ -136,6 +136,28 @@ describe('metadata:updated into the art store', () => {
     isMetadataAvailable.mockResolvedValue(true);
   });
 
+  it('keeps live logos and clears removed art even if an older GetArt result arrives later', async () => {
+    const dispose = await initMetadata();
+    const call = vi.mocked(Events.On).mock.calls.find(([name]) => name === 'metadata:updated');
+    const updated = call![1] as (event: { data: unknown }) => void;
+    const current = { cover: '', hero: '/media/w.png', logo: '/media/games/live/0123456789abcdef.png', heroIsPoster: false };
+    const stale = { cover: '/old.png', hero: '/old.png', heroIsPoster: true };
+    let finish!: (value: unknown) => void;
+    getGameArt.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const loading = loadArt(['live', 'gone', 'other']);
+    updated({ data: { game: { id: 'live' }, ...current } });
+    updated({ data: { game: { id: 'gone' }, cover: '', hero: '', heroIsPoster: false } });
+    expect(get(gameArt).live).toEqual(current);
+    finish({ live: stale, gone: stale, other: stale });
+    await loading;
+    expect(get(gameArt).live).toEqual(current);
+    expect(get(gameArt).gone).toBeUndefined();
+    expect(get(gameArt).other).toEqual(stale);
+    updated({ data: { game: { id: 'live' }, ...stale } });
+    expect(get(gameArt).live.logo).toBeUndefined();
+    dispose();
+  });
+
   it('keeps the poster flag of the hero next to its picture', async () => {
     await initMetadata();
     const call = vi.mocked(Events.On).mock.calls.find(([name]) => name === 'metadata:updated');

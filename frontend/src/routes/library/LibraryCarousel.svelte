@@ -38,7 +38,7 @@
   function slideArt(entry: LibraryEntry): HeroArt {
     const own = entry.catalogId ? art[entry.catalogId] : undefined;
     const fallback = entry.game?.cover || undefined;
-    return { cover: own?.cover || (own?.heroIsPoster ? own.hero : '') || fallback, fallback };
+    return { cover: own?.cover || (own?.heroIsPoster ? own.hero : '') || fallback, fallback, logo: own?.logo };
   }
 
   // The games known to have no wide art: only their slides show the cover. An answer not known yet is

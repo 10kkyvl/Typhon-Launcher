@@ -7,6 +7,8 @@
     cover?: string;
     /** The game's own cover, tried when `cover` fails to load. */
     fallback?: string;
+    /** Local wordmark for the title on the stage. */
+    logo?: string;
   }
 
   export interface HeroSlide {
@@ -39,6 +41,7 @@
   import { nextIndex } from '../utils/roving';
   import Artwork from './Artwork.svelte';
   import Button from './Button.svelte';
+  import GameLogo from './GameLogo.svelte';
   import TextLink from './TextLink.svelte';
   import { runSlide, watchInView } from './slideTimer';
 
@@ -57,7 +60,7 @@
    * `stage`: the game on screen claims the stage (stores/stage.ts) by its id, whether or not it has
    * wide art there. `ambient`: it is the page's resting picture for the window backdrop
    * (restAmbient): it tints the window unless a screen claims a game or a card is rested on. Both
-   * are the caller's choice, off by default. The prototype's logo has no source in the launcher.
+   * are the caller's choice, off by default.
    */
   let {
     slides: incoming,
@@ -229,7 +232,11 @@
               </div>
             {/if}
             <div class="stand" class:stage-copy={slide.staged}>
-              {#snippet titleLink()}<TextLink tone="plain" onclick={() => onopen(slide.id)}>{slide.title}</TextLink>{/snippet}
+              {#snippet titleLink()}
+                <TextLink tone="plain" onclick={() => onopen(slide.id)}>
+                  <GameLogo title={slide.title} src={slide.staged ? slide.art.logo : undefined} />
+                </TextLink>
+              {/snippet}
               {#if level === false}
                 <p class="title">{@render titleLink()}</p>
               {:else if level === 4}
