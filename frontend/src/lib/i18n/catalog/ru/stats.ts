@@ -36,6 +36,7 @@ export const stats = {
   'stats.unlocksTitle': 'Новые достижения',
   'stats.unlocksLoading': 'Загружаем достижения',
   'stats.unlocksEmpty': 'Пока ни одного достижения. Новые появятся здесь.',
+  'stats.unlocksUnreadable': 'Не удалось прочитать файл достижений.',
   'stats.unlocksError': 'Не удалось загрузить достижения',
   'stats.unlockUnnamed': 'Название пока не загружено',
 } as const;

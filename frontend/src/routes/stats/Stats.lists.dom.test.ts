@@ -19,7 +19,6 @@ vi.mock('../../lib/stores/router', async (importOriginal) => ({
 }));
 
 import { msg } from '../../lib/i18n';
-import { actionErrorText } from '../../lib/library/errors';
 import { recentUnlocks, type RecentUnlock } from '../../lib/services/achievements';
 import type { LibraryGame } from '../../lib/services/library';
 import {
@@ -439,14 +438,18 @@ describe('Stats: the new achievements', () => {
     expect(within(region).queryByRole('alert')).toBeNull();
   });
 
-  it('an unreadable achievements file is said by its own words, through the shared error wording', async () => {
+  it('explains an unreadable file while listing achievements and lets the user try again', async () => {
     const err = new Error('typhon:achievements.store_broken: unexpected end of JSON input');
-    vi.mocked(recentUnlocks).mockRejectedValue(err);
-    renderDom(Stats);
-
-    const alert = await within(unlocksRegion()).findByRole('alert');
-    expect(alert.textContent?.replace(/\s+/g, ' ').trim()).toBe(actionErrorText(err, msg('stats.unlocksError')));
-    expect(alert.textContent).toContain(msg('achievements.store_broken'));
+    vi.mocked(recentUnlocks).mockRejectedValueOnce(err).mockResolvedValueOnce([]);
+    const { user } = renderDom(Stats);
+    const region = unlocksRegion();
+    const alert = await within(region).findByRole('alert');
+    expect(alert.textContent?.trim()).toBe(msg('stats.unlocksUnreadable'));
+    expect(alert.textContent).not.toContain(msg('achievements.store_broken'));
+    expect(alert.textContent).not.toContain('JSON');
+    await user.click(within(region).getByRole('button', { name: msg('stats.retry') }));
+    expect(await within(region).findByText(msg('stats.unlocksEmpty'))).toBeTruthy();
+    expect(within(region).queryByRole('alert')).toBeNull();
   });
 
   it('a retry that fails again keeps the notice and says the failure again', async () => {

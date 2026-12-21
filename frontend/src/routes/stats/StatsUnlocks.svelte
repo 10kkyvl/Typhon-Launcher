@@ -12,7 +12,7 @@
   import { libraryGames } from '../../lib/stores/library';
   import { relativeDate } from '../../lib/utils/format';
   import { actionErrorText } from '../../lib/library/errors';
-  import { msg } from '../../lib/i18n';
+  import { errorCode, msg } from '../../lib/i18n';
 
   let { compact = false }: { compact?: boolean } = $props();
   const limit = $derived(compact ? 3 : 8);
@@ -40,7 +40,9 @@
       failure = '';
     } catch (err) {
       if (id !== requestId) return;
-      failure = actionErrorText(err, msg('stats.unlocksError'));
+      failure = errorCode(err) === 'achievements.store_broken'
+        ? msg('stats.unlocksUnreadable')
+        : actionErrorText(err, msg('stats.unlocksError'));
     } finally {
       if (id === requestId) loading = false;
     }

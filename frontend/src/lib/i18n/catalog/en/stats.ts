@@ -39,6 +39,7 @@ export const stats: Record<StatsKey, Message> = {
   'stats.unlocksTitle': 'New achievements',
   'stats.unlocksLoading': 'Loading achievements',
   'stats.unlocksEmpty': 'No achievements unlocked yet. New ones will appear here.',
+  'stats.unlocksUnreadable': 'Could not read the achievements file.',
   'stats.unlocksError': 'Could not load achievements',
   'stats.unlockUnnamed': 'Name not loaded yet',
 };
