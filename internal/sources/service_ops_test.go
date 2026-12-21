@@ -229,3 +229,49 @@ func TestReleaseLookupsFollowTheCatalogAndHideIgnored(t *testing.T) {
 		t.Fatal("FindRelease must still see an ignored release")
 	}
 }
+
+func TestRemoveSourceRefusesTheWholeRefresh(t *testing.T) {
+	s, _, _ := testService(t)
+	server := newFeedServer(t, feedBody(t, "Feed", feedEntry{Title: "Game A", URIs: []string{magnetOf("a")}}))
+	original := emit
+	t.Cleanup(func() { emit = original })
+	var calls int
+	emit = func(name string, payload any) {
+		if name != eventUpdated {
+			return
+		}
+		item := payload.(Source)
+		if item.Name == "" {
+			return
+		}
+		calls++
+		// The first notification can reach the UI before any network I/O.
+		// The final notification can arrive before the refresh has returned.
+		if err := s.RemoveSource(item.ID); !errors.Is(err, errSourceBusy) {
+			t.Errorf("remove during notification %d (%s): %v, want busy", calls, item.Status, err)
+		}
+	}
+	src := addSource(t, s, server.url())
+	if _, err := s.RefreshSource(src.ID); err != nil {
+		t.Fatal(err)
+	}
+	if calls < 4 {
+		t.Fatalf("got only %d source notifications", calls)
+	}
+	if err := s.RemoveSource(src.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAddSourceBeforeStartupLeavesNoUpdatingSource(t *testing.T) {
+	s, err := NewServiceAt(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AddSource("https://example.org/feed"); !errors.Is(err, errServiceNotStarted) {
+		t.Fatal(err)
+	}
+	if got := s.ListSources(); len(got) != 0 {
+		t.Fatalf("saved before startup: %v", got)
+	}
+}

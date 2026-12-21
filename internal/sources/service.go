@@ -506,6 +506,10 @@ func (s *Service) AddSourceFile(rawPath string) (Source, error) {
 
 func (s *Service) addSource(kind Type, location string) (Source, error) {
 	s.mu.Lock()
+	if s.ctx == nil || s.closing {
+		s.mu.Unlock()
+		return Source{}, errServiceNotStarted
+	}
 	for _, src := range s.sources {
 		if sameLocation(src, kind, location) {
 			s.mu.Unlock()
@@ -535,14 +539,15 @@ func (s *Service) addSource(kind Type, location string) (Source, error) {
 		s.mu.Unlock()
 		return Source{}, fmt.Errorf("save sources: %w", err)
 	}
+	// Publish only after claiming the first refresh. An event listener may
+	// immediately try to remove or refresh the source from another window.
 	id := src.ID
 	snapshot := *src
-	s.mu.Unlock()
-
+	ctx, cancel := context.WithTimeout(s.ctx, refreshTimeout)
+	defer cancel()
+	_, err := s.refreshLocked(ctx, src, false, time.Now())
 	slog.Info("source added", "source_id", id, "type", string(kind))
-	emit(eventUpdated, snapshot)
-
-	if _, err := s.RefreshSource(id); err != nil {
+	if err != nil {
 		failed := uierr.Wrap(codeAddedRefreshFailed, err)
 		if current, getErr := s.GetSource(id); getErr == nil {
 			return current, failed
@@ -557,6 +562,10 @@ func (s *Service) RemoveSource(id string) error {
 	for i, src := range s.sources {
 		if src.ID != id {
 			continue
+		}
+		if s.refreshing[id] {
+			s.mu.Unlock()
+			return errSourceBusy
 		}
 		name := src.Name
 		remaining := make([]*Source, 0, len(s.sources)-1)
@@ -705,10 +714,14 @@ func (s *Service) refreshLocked(ctx context.Context, src *Source, scheduled bool
 	snapshot := *src
 	s.mu.Unlock()
 
-	emit(eventUpdated, snapshot)
 	defer func() {
 		s.mu.Lock()
 		delete(s.refreshing, id)
+		s.mu.Unlock()
+	}()
+	emit(eventUpdated, snapshot)
+	defer func() {
+		s.mu.Lock()
 		current := s.findLocked(id)
 		if current == nil || current.Status != StatusUpdating {
 			s.mu.Unlock()
