@@ -24,6 +24,7 @@ import (
 	"typhon/internal/redact"
 	"typhon/internal/settings"
 	"typhon/internal/sources/feed"
+	"typhon/internal/storage"
 	"typhon/internal/titles"
 	"typhon/internal/uierr"
 
@@ -72,14 +73,8 @@ const codeAddedRefreshFailed = "sources.added_refresh_failed"
 // download.DegradedStatus: Code is the first uierr code of the failure, empty
 // when it has none.
 type DegradedStatus struct {
-	Degraded bool   `json:"degraded"`
-	Message  string `json:"message"`
-	Code     string `json:"code"`
+	storage.DegradedStatus
 	SourceID string `json:"sourceId,omitempty"`
-}
-
-func degradedBy(err error) DegradedStatus {
-	return DegradedStatus{Degraded: true, Message: err.Error(), Code: uierr.Code(err)}
 }
 
 type Service struct {
@@ -238,21 +233,16 @@ func (s *Service) markDegradedLocked(err error) {
 }
 
 func (s *Service) markSourceDegradedLocked(id string, err error) {
-	s.status = degradedBy(err)
+	s.status.Mark(err)
 	s.status.SourceID = id
 	emit(EventDegraded, s.status)
 }
 
-// clearDegradedLocked resets a previously recorded persist failure once a
-// save succeeds again. It only emits when the status actually changes, so a
-// healthy service does not fire source:degraded on every successful save.
-// The caller must hold s.mu.
 func (s *Service) clearDegradedLocked() {
-	if !s.status.Degraded {
-		return
+	if s.status.Clear() {
+		s.status.SourceID = ""
+		emit(EventDegraded, s.status)
 	}
-	s.status = DegradedStatus{}
-	emit(EventDegraded, s.status)
 }
 
 // cachedFeed держит фид, который только что разобрали для превью, чтобы

@@ -45,10 +45,7 @@ type Session struct {
 	EndedAt   time.Time `json:"endedAt"`
 }
 
-type DegradedStatus struct {
-	Degraded bool   `json:"degraded"`
-	Message  string `json:"message"`
-}
+type DegradedStatus = storage.FailureStatus
 
 type Service struct {
 	mu       sync.Mutex
@@ -120,7 +117,8 @@ func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
 	sessions, days, err := readLog(path, now)
 
 	if err != nil {
-		status := DegradedStatus{Degraded: true, Message: err.Error()}
+		var status DegradedStatus
+		status.Mark(err)
 		s.mu.Lock()
 		s.loadErr = err
 		s.status = status
@@ -257,12 +255,12 @@ func (s *Service) Record(gameID string, startedAt, endedAt time.Time) {
 	if err := s.persistLocked(); err != nil {
 		s.sessions = previous
 		s.days = previousDays
-		s.status = DegradedStatus{Degraded: true, Message: err.Error()}
+		s.status.Mark(err)
 		slog.Error("persist playlog", "path", s.path, "error", err)
 		platform.Emit(EventDegraded, s.status)
 		return
 	}
-	s.status = DegradedStatus{}
+	s.status.Clear()
 	platform.Emit(EventRecorded, session)
 }
 

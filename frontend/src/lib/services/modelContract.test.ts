@@ -39,7 +39,7 @@ interface Declared {
 
 // These listeners have no service import to infer their model from.
 const EVENT_MODELS: Record<string, string> = {
-  'lib/stores/degraded.ts: DegradedStatus': 'download.DegradedStatus',
+  'lib/stores/degraded.ts: DegradedStatus': 'storage.DegradedStatus',
   'lib/gamemode/gamemode.ts: GameModeErrorInfo': 'gamemode.ErrorInfo',
   'lib/stores/sourceProgress.ts: ProgressEvent': 'sources.RefreshProgress',
 };
@@ -121,7 +121,7 @@ const GO_NAMES: Record<string, string> = {
 // Interfaces a screen reads whole: a field Go sends and the interface lacks is one the screen cannot
 // show (the games sharing a folder, a move left without its card). Fields left out on purpose are the value.
 const FULL_MIRRORS: Record<string, string[]> = {
-  'lib/stores/degraded.ts: DegradedStatus (download)': [],
+  'lib/stores/degraded.ts: DegradedStatus (storage)': [],
   'lib/gamemode/gamemode.ts: GameModeErrorInfo (gamemode)': [],
   'lib/stores/sourceProgress.ts: ProgressEvent (sources)': [],
   'lib/services/playThrottle.ts: PlayThrottle (download)': [],

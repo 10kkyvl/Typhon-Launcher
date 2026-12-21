@@ -23,6 +23,7 @@ import (
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/settings"
+	"typhon/internal/storage"
 	"typhon/internal/uierr"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -42,15 +43,7 @@ const (
 // DegradedStatus is the move:degraded event payload, the shape of
 // download.DegradedStatus: Code is the first uierr code of the failure, empty
 // when it has none.
-type DegradedStatus struct {
-	Degraded bool   `json:"degraded"`
-	Message  string `json:"message"`
-	Code     string `json:"code"`
-}
-
-func degradedBy(err error) DegradedStatus {
-	return DegradedStatus{Degraded: true, Message: err.Error(), Code: uierr.Code(err)}
-}
+type DegradedStatus = storage.DegradedStatus
 
 // busyChecker matches internal/install.Service.Busy and
 // internal/updates.Service.Busy.
@@ -397,13 +390,13 @@ func (s *Service) startGameItem(jobID string, mutate func(*Job)) error {
 	ended := s.supersedeLocked(snap.GameID, jobID, snap.Source)
 	if err := s.persistJournalLocked(); err != nil {
 		s.jobs = previous
-		s.status = degradedBy(err)
+		s.status.Mark(err)
 		status := s.status
 		s.mu.Unlock()
 		platform.Emit(EventDegraded, status)
 		return fmt.Errorf("persist move transition: %w", err)
 	}
-	s.status = DegradedStatus{}
+	s.status.Clear()
 	s.mu.Unlock()
 	for _, old := range ended {
 		platform.Emit(EventFailed, old)
@@ -524,14 +517,14 @@ func (s *Service) removeJob(id string) error {
 	}
 	if err := s.persistJournalLocked(); err != nil {
 		s.jobs = previous
-		s.status = degradedBy(err)
+		s.status.Mark(err)
 		status := s.status
 		s.mu.Unlock()
 		slog.Error("persist moves journal after cleanup", "job", id, "error", err)
 		platform.Emit(EventDegraded, status)
 		return fmt.Errorf("persist moves journal after cleanup: %w", err)
 	}
-	s.status = DegradedStatus{}
+	s.status.Clear()
 	delete(s.lastTx, id)
 	s.mu.Unlock()
 	return nil
@@ -573,13 +566,13 @@ func (s *Service) guardedTransition(id string, stage Stage, guard func() error, 
 	snap := job.clone()
 	if err := s.persistJournalLocked(); err != nil {
 		*job = previous
-		s.status = degradedBy(err)
+		s.status.Mark(err)
 		status := s.status
 		s.mu.Unlock()
 		platform.Emit(EventDegraded, status)
 		return Job{}, fmt.Errorf("persist move transition: %w", err)
 	}
-	s.status = DegradedStatus{}
+	s.status.Clear()
 	s.mu.Unlock()
 	platform.Emit(eventForStage(stage), snap)
 	return snap, nil

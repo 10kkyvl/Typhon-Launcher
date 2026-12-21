@@ -64,10 +64,7 @@ type Alert struct {
 	At           time.Time `json:"at"`
 }
 
-type Status struct {
-	Degraded bool   `json:"degraded"`
-	Message  string `json:"message"`
-}
+type Status = storage.FailureStatus
 
 type state struct {
 	Entries []Entry `json:"entries"`
@@ -148,7 +145,7 @@ func (s *Service) entriesLocked() []Entry {
 }
 
 func (s *Service) degradeLocked(err error) {
-	s.status = Status{Degraded: true, Message: err.Error()}
+	s.status.Mark(err)
 	platform.Emit(EventDegraded, s.status)
 }
 
@@ -160,7 +157,7 @@ func (s *Service) commitLocked(previous state) error {
 		s.degradeLocked(err)
 		return fmt.Errorf("save watchlist: %w", err)
 	}
-	s.status = Status{}
+	s.status.Clear()
 	return nil
 }
 

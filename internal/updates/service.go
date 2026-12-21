@@ -22,6 +22,7 @@ import (
 	"typhon/internal/savebackup"
 	"typhon/internal/settings"
 	"typhon/internal/sources"
+	"typhon/internal/storage"
 	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
 
@@ -84,15 +85,7 @@ var errHeldBack = errors.New("updates service is not started")
 // DegradedStatus is the update:degraded event payload, the shape of
 // download.DegradedStatus: Code is the first uierr code of the failure, empty
 // when it has none.
-type DegradedStatus struct {
-	Degraded bool   `json:"degraded"`
-	Message  string `json:"message"`
-	Code     string `json:"code"`
-}
-
-func degradedBy(err error) DegradedStatus {
-	return DegradedStatus{Degraded: true, Message: err.Error(), Code: uierr.Code(err)}
-}
+type DegradedStatus = storage.DegradedStatus
 
 type librarySource interface {
 	SetUpdateRecoveryCheck(func(string) bool)
@@ -252,20 +245,14 @@ var emit = platform.Emit
 // markDegradedLocked records a persist failure and notifies the frontend.
 // The caller must hold s.mu.
 func (s *Service) markDegradedLocked(err error) {
-	s.status = degradedBy(err)
+	s.status.Mark(err)
 	emit(EventDegraded, s.status)
 }
 
-// clearDegradedLocked resets a previously recorded persist failure once a
-// save succeeds again. It only emits when the status actually changes, so a
-// healthy service does not fire update:degraded on every successful save.
-// The caller must hold s.mu.
 func (s *Service) clearDegradedLocked() {
-	if !s.status.Degraded {
-		return
+	if s.status.Clear() {
+		emit(EventDegraded, s.status)
 	}
-	s.status = DegradedStatus{}
-	emit(EventDegraded, s.status)
 }
 
 // ServiceStartup runs the startup at once, or after the old launcher has

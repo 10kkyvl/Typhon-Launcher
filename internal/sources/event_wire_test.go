@@ -22,7 +22,9 @@ func TestDegradedEventWireFormat(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			body, err := json.Marshal(degradedBy(c.err))
+			var status DegradedStatus
+			status.Mark(c.err)
+			body, err := json.Marshal(status)
 			if err != nil {
 				t.Fatal(err)
 			}

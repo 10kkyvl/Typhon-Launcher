@@ -17,6 +17,7 @@ import (
 	"typhon/internal/account"
 	"typhon/internal/handoffgate"
 	"typhon/internal/platform"
+	"typhon/internal/storage"
 
 	// classicio must be initialized before anacrolix storage reads
 	// TORRENT_STORAGE_DEFAULT_FILE_IO: mmap file IO never releases mappings,
@@ -28,7 +29,7 @@ import (
 	"typhon/internal/usagestats"
 
 	"github.com/anacrolix/torrent/metainfo"
-	"github.com/anacrolix/torrent/storage"
+	tstorage "github.com/anacrolix/torrent/storage"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -50,11 +51,7 @@ const (
 // services' degraded events: the frontend learns about a refused or failed
 // write of the list only through it. Code is the uierr code the window words
 // the notice by; Message is the technical cause.
-type DegradedStatus struct {
-	Degraded bool   `json:"degraded"`
-	Message  string `json:"message"`
-	Code     string `json:"code"`
-}
+type DegradedStatus = storage.DegradedStatus
 
 // stallAfter is a var so tests can shrink the grace period instead of
 // sleeping for it.
@@ -104,7 +101,7 @@ type Manager struct {
 	settings        *settings.Service
 	store           *store
 	metaDir         string
-	pieceCompletion storage.PieceCompletion
+	pieceCompletion tstorage.PieceCompletion
 
 	// loadErr is the reason the stored list could not be read. While it is set
 	// the in-memory list is not the user's list, so nothing may be written over
@@ -516,7 +513,7 @@ func (m *Manager) persistLocked() error {
 		return errNoClient
 	}
 	if m.loadErr != nil {
-		m.degraded = DegradedStatus{Degraded: true, Message: m.loadErr.Error(), Code: uierr.Code(errStateUnread)}
+		m.degraded.MarkAs(m.loadErr, uierr.Code(errStateUnread))
 		emit(EventDegraded, m.degraded)
 		return fmt.Errorf("%w: %w", errStateUnread, m.loadErr)
 	}
@@ -547,12 +544,11 @@ func (m *Manager) persistLocked() error {
 		})
 	}
 	if err := m.store.save(records); err != nil {
-		m.degraded = DegradedStatus{Degraded: true, Message: err.Error(), Code: uierr.Code(errSaveFailed)}
+		m.degraded.MarkAs(err, uierr.Code(errSaveFailed))
 		emit(EventDegraded, m.degraded)
 		return fmt.Errorf("%w: persist downloads: %w", errSaveFailed, err)
 	}
-	if m.degraded.Degraded {
-		m.degraded = DegradedStatus{}
+	if m.degraded.Clear() {
 		emit(EventDegraded, m.degraded)
 	}
 	return nil

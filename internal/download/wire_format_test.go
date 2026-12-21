@@ -2,6 +2,7 @@ package download
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -268,7 +269,9 @@ func TestEventNamesMatchWhatTheFrontendListensTo(t *testing.T) {
 
 // The frontend's degraded store reads these keys (stores/degraded.ts).
 func TestDegradedEventWireFormat(t *testing.T) {
-	body, err := json.Marshal(DegradedStatus{Degraded: true, Message: "disk full", Code: "download.save_failed"})
+	var status DegradedStatus
+	status.MarkAs(errors.New("disk full"), "download.save_failed")
+	body, err := json.Marshal(status)
 	if err != nil {
 		t.Fatal(err)
 	}

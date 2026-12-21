@@ -78,7 +78,8 @@ func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
 	s.mu.Unlock()
 	records, err := load(path)
 	if err != nil {
-		status := Status{Degraded: true, Message: err.Error()}
+		var status Status
+		status.Mark(err)
 		s.mu.Lock()
 		s.loadErr = err
 		s.status = status
@@ -143,11 +144,11 @@ func (s *Service) Record(r Record) error {
 	s.records = trimRecords(append(s.records, r), time.Now())
 	if err := s.persistLocked(); err != nil {
 		s.records = previous
-		s.status = Status{Degraded: true, Message: err.Error()}
+		s.status.Mark(err)
 		platform.Emit(EventDegraded, s.status)
 		return fmt.Errorf("save history: %w", err)
 	}
-	s.status = Status{}
+	s.status.Clear()
 	platform.Emit(EventRecorded, r)
 	if len(s.records) != len(previous)+1 {
 		platform.Emit(EventUpdated, append([]Record(nil), s.records...))
@@ -188,11 +189,11 @@ func (s *Service) Clear() error {
 	s.records = nil
 	if err := s.persistLocked(); err != nil {
 		s.records = previous
-		s.status = Status{Degraded: true, Message: err.Error()}
+		s.status.Mark(err)
 		platform.Emit(EventDegraded, s.status)
 		return uierr.Wrap("history.clear_failed", fmt.Errorf("clear history: %w", err))
 	}
-	s.status = Status{}
+	s.status.Clear()
 	platform.Emit(EventUpdated, []Record{})
 	return nil
 }
