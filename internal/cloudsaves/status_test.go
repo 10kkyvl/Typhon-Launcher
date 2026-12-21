@@ -456,3 +456,45 @@ func TestGameEventNamesTheAccountThatSynced(t *testing.T) {
 		t.Fatalf("event should be bound to %s, got %+v", ownerID, events)
 	}
 }
+
+func TestManualListingRestoresAccountBeforeConflict(t *testing.T) {
+	for _, pending := range []bool{true, false} {
+		t.Run(fmt.Sprintf("pending=%v", pending), func(t *testing.T) {
+			h := newHarness(t)
+			writeTree(t, h.saves(), baseFiles)
+			h.pass()
+			writeTree(t, h.saves(), changedBase)
+			h.seedRemote(otherDevice, "other-device")
+			if pending {
+				h.setAccountErr(errors.New("not bound yet"))
+			} else {
+				h.client.listErr = &account.Error{Code: account.CodeNetwork}
+			}
+			h.pass()
+			h.setAccountErr(nil)
+			h.open()
+			h.client.listErr = &account.Error{Code: account.CodeNetwork}
+			if err := h.svc.SyncNow(gameLocal); err == nil {
+				t.Fatal("expected listing to fail")
+			}
+			if st := h.svc.Status(); st.Pending != pending || (!pending && st.Error != codeNetwork) {
+				t.Fatalf("failed request cleared the account status: %+v", st)
+			}
+			h.drain()
+			h.client.listErr = nil
+			if err := h.svc.SyncNow(gameLocal); err != nil {
+				t.Fatal(err)
+			}
+			st := h.svc.Status()
+			if st.Pending || st.Error != "" {
+				t.Fatalf("account still offline after a successful listing: %+v", st)
+			}
+			wantListedConflict(t, st, h.recorded(gameCloud).Conflict)
+			got := h.drain()
+			if len(got) != 2 || got[0].GameID != "" || got[0].Status != StateSynced ||
+				got[1].GameID != gameLocal || got[1].Status != StateConflict {
+				t.Fatalf("want account recovery then game conflict, got %+v", got)
+			}
+		})
+	}
+}

@@ -596,6 +596,9 @@ func (s *Service) listSaves(ctx context.Context, r *run) error {
 	s.mu.Lock()
 	s.usage = list
 	s.mu.Unlock()
+	// A manual listing confirms the account just as a background pass does.
+	// A conflict found next needs the choice dialog online immediately.
+	s.record("", outcome{state: StateSynced})
 	return nil
 }
 
@@ -767,7 +770,6 @@ func (s *Service) pass(ctx context.Context, only map[string]struct{}) (retry boo
 		}
 		return false
 	}
-	s.record("", outcome{state: StateSynced})
 	s.launchedDuringPass = make(map[string]bool)
 	defer func() { s.launchedDuringPass = nil }()
 	s.seedConflicts()
