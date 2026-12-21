@@ -168,6 +168,32 @@ describe('a saves action outlives the view that started it', () => {
     await waitFor(() => expect(createButton().hasAttribute('aria-busy')).toBe(false));
   });
 
+  it.each(['synced', 'conflict', 'unavailable'] as const)('waits for the manual sync result: %s', async (result) => {
+    const keys = user();
+    render(GameSaves, { target: app, props: { gameId: 'g1' } });
+    await screen.findByText(msg('saves.empty'));
+    const status = get(cloudStatus)!;
+    const finish = deferred<void>();
+    vi.mocked(cloudSyncNow).mockImplementationOnce(async () => {
+      vi.mocked(loadCloudStatus).mockImplementationOnce(async () => {
+        await finish.promise;
+        if (result === 'unavailable') throw new Error('offline');
+        return { ...status, games: [{ ...status.games[0], state: result }] };
+      });
+    });
+    const successes = () => [...get(toasts), ...queuedToasts()].filter((t) => t.message === msg('cloudsaves.syncDone'));
+    await keys.click(screen.getByRole('button', { name: msg('cloudsaves.syncNow') }));
+    try {
+      expect(successes()).toHaveLength(0);
+      expect(screen.getByRole('button', { name: msg('cloudsaves.syncing') }).getAttribute('aria-busy')).toBe('true');
+    } finally {
+      finish.resolve();
+    }
+    await screen.findByRole('button', { name: msg('cloudsaves.syncNow') });
+    if (result === 'conflict') expect(screen.getByRole('button', { name: msg('cloudsaves.resolve') })).toBeTruthy();
+    expect(successes()).toHaveLength(result === 'synced' ? 1 : 0);
+  });
+
   it('says in a toast, with the game, a cloud action that fails after the view moved to another game', async () => {
     libraryGames.set([{ id: 'g1', title: 'Hades', canonicalGameId: 'igdb:1' } as LibraryGame, { id: 'g2', title: 'Celeste', canonicalGameId: 'igdb:2' } as LibraryGame]);
     let fail!: (err: unknown) => void;

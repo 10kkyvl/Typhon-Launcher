@@ -30,7 +30,7 @@
   import { settings } from '../stores/settings';
   import { closeSaveBackups, runSavesWork, saveBackupsEnabled, savesInFlight, type SavesInFlight, type SavesWork } from '../stores/savebackup';
   import { toast } from '../stores/toasts';
-  import { authState } from '../stores/user';
+  import { authState, currentUser } from '../stores/user';
   import { focusableIn } from '../layers/focus';
   import { focusHandOff } from '../utils/focusHandOff';
 
@@ -273,16 +273,27 @@
     if (cloudBusy) return;
     const { gameId, title } = target;
     const mine = turn;
+    const owner = $currentUser?.id;
     cloudFailure = '';
     try {
-      await runSavesWork(gameId, 'cloud', { kind: work, by: me }, () => action(gameId));
+      await runSavesWork(gameId, 'cloud', { kind: work, by: me }, async () => {
+        // SyncNow can finish by recording a conflict. Keep the button busy until
+        // the refreshed status confirms which outcome belongs to this game.
+        let refreshed: boolean;
+        try {
+          await action(gameId);
+        } finally {
+          refreshed = await refreshCloudStatus();
+          await done();
+        }
+        if (work === 'sync' && refreshed && alive && mine === turn && owner === $currentUser?.id && cloudGame?.state === 'synced') {
+          toast(msg('cloudsaves.syncDone'), 'success');
+        }
+      });
     } catch (err) {
       const text = cloudErrorText(err);
       if (alive && mine === turn) cloudFailure = text;
       else toast(msg('cloudsaves.failedFor', { title, reason: text }), 'danger');
-    } finally {
-      await refreshCloudStatus();
-      await done();
     }
   }
 
@@ -344,11 +355,7 @@
     else await remove(current.snapshot);
   }
 
-  const cloudSync = () =>
-    cloudAction('sync', async (gameId) => {
-      await cloudSyncNow(gameId);
-      toast(msg('cloudsaves.syncDone'), 'success');
-    });
+  const cloudSync = () => cloudAction('sync', cloudSyncNow);
 
   const cloudPull = () => {
     const { gameId } = target;
