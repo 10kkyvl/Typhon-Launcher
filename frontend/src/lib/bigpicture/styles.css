@@ -13,7 +13,7 @@
 .big-picture button:focus { outline-color: var(--text); box-shadow: 0 0 0 7px var(--accent-ring); }
 .big-picture button:hover { background-color: var(--hover-strong); }
 .big-picture button[data-bp-held] { cursor: default; }
-.big-picture button[data-bp-held]:not(:focus) { opacity: .55; }
+.big-picture .bp-button[data-bp-held]:not(:focus) { opacity: .55; }
 .big-picture button[aria-busy='true'] { cursor: progress; }
 .big-picture .bp-page { padding: 28px 4vw 42px; min-height: 100%; }
 .big-picture .bp-page-header { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; margin-bottom: 28px; }

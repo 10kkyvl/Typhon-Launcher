@@ -159,6 +159,25 @@ describe('labels on the Big Picture accent fill', () => {
   const onFill = rules.filter((r) => /(?:^|;)\s*background(?:-color)?\s*:\s*var\(--accent(?:-hover)?\)\s*(?:;|$)/.test(r.body));
   const label = (r: Rule) => /(?:^|;)\s*color\s*:\s*([^;]+)/.exec(r.body)?.[1].trim();
 
+  it('keeps game errors and destructive confirmations readable on their actual mixed fills', () => {
+    const rule = (selector: string) => rules.find((r) => r.selector === selector)!;
+    const alert = rule('.page-error, .dialog-error');
+    const confirm = rule('.large-button.danger');
+    expect(label(alert)).toBe('var(--danger)');
+    expect(label(confirm)).toBe('white');
+    for (const theme of presets) {
+      const palette = insideBigPicture(theme, '');
+      const danger = rgb(palette['--danger'], [0, 0, 0]);
+      for (const r of [alert, confirm]) {
+        const fill = /background:\s*color-mix\(in srgb, var\(--danger\) (\d+)%, (black|var\(--surface\))\)/.exec(r.body)!;
+        const weight = Number(fill[1]) / 100;
+        const under = fill[2] === 'black' ? [0, 0, 0] : rgb(palette['--surface'], [0, 0, 0]);
+        const mixed = toHex(danger.map((v, i) => v * weight + under[i] * (1 - weight)));
+        expect(contrast(r === alert ? toHex(danger) : '#ffffff', mixed), r.where).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it('finds the fills to check', () => {
     expect(onFill.length).toBeGreaterThan(4);
   });
