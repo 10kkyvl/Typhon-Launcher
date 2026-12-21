@@ -53,7 +53,7 @@ export interface DownloadProgress {
   stalledSince?: string | null;
 }
 
-/** The events Go's download Manager sends (the event* constants of internal/download/manager.go). */
+/** The events Go's download Manager sends (the Event* constants of internal/download/manager.go). */
 export const downloadEvents = {
   added: AppEvents.DownloadAdded,
   updated: AppEvents.DownloadUpdated,

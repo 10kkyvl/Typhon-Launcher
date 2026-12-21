@@ -78,12 +78,13 @@ describe('download events', () => {
   it('are named as Go names them, and each has a listener', async () => {
     const { store } = await load();
     const go = goSources['internal/download/manager.go'];
-    const declared = new Map([...go.matchAll(/^\tevent(\w+)\s*=\s*"(download:[a-z]+)"/gm)].map((match) => [match[1].toLowerCase(), match[2]]));
+    const declared = Object.fromEntries(
+      [...go.matchAll(/^\s*Event(\w+)\s*=\s*"(download:[^"]+)"/gm)].map((match) => [match[1].toLowerCase(), match[2]]),
+    );
 
-    expect(declared.size).toBeGreaterThan(5);
-    for (const [kind, name] of Object.entries(store.downloadEvents)) {
-      expect(declared.get(kind), kind).toBe(name);
-    }
+    // The storage warning belongs to the shared degraded store. Every other
+    // event in manager.go must reach this store, including queue reordering.
+    expect(declared).toEqual({ ...store.downloadEvents, degraded: 'download:degraded' });
     for (const name of Object.values(store.downloadEvents)) expect(handlers[name], name).toBeTypeOf('function');
   });
 
