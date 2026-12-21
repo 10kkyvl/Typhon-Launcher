@@ -75,7 +75,9 @@ type Client struct {
 	transferHTTP *http.Client
 }
 
-func newTransport() *http.Transport {
+// NewTransport returns an independent transport for a Typhon API client.
+// Callers may adjust timeouts before the first request.
+func NewTransport() *http.Transport {
 	return &http.Transport{
 		DialContext: (&net.Dialer{
 			Timeout: 10 * time.Second,
@@ -110,16 +112,16 @@ func NewClient(baseURL string, token func() (string, error)) (*Client, error) {
 		token:   token,
 		httpClient: &http.Client{
 			Timeout:       30 * time.Second,
-			Transport:     newTransport(),
+			Transport:     NewTransport(),
 			CheckRedirect: CheckRedirect,
 		},
 		uploadHTTP: &http.Client{
 			Timeout:       120 * time.Second,
-			Transport:     newTransport(),
+			Transport:     NewTransport(),
 			CheckRedirect: CheckRedirect,
 		},
 		transferHTTP: &http.Client{
-			Transport:     newTransport(),
+			Transport:     NewTransport(),
 			CheckRedirect: CheckRedirect,
 		},
 	}, nil

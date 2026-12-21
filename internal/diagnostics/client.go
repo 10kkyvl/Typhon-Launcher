@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"runtime"
 	"time"
@@ -29,17 +28,6 @@ type client struct {
 	httpClient *http.Client
 }
 
-func newTransport() *http.Transport {
-	return &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout: 10 * time.Second,
-		}).DialContext,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: requestTimeout,
-		ExpectContinueTimeout: 5 * time.Second,
-	}
-}
-
 func newClient(baseURL string) (*client, error) {
 	return newClientWithTimeout(baseURL, requestTimeout)
 }
@@ -53,7 +41,7 @@ func newClientWithTimeout(baseURL string, timeout time.Duration) (*client, error
 	if err != nil {
 		return nil, fmt.Errorf("validate diagnostics base url: %w", err)
 	}
-	transport := newTransport()
+	transport := account.NewTransport()
 	transport.ResponseHeaderTimeout = timeout
 	return &client{
 		baseURL: base,

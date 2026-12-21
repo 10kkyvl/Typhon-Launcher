@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"time"
 
@@ -63,17 +62,6 @@ type client struct {
 	httpClient *http.Client
 }
 
-func newTransport() *http.Transport {
-	return &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout: 10 * time.Second,
-		}).DialContext,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 20 * time.Second,
-		ExpectContinueTimeout: 5 * time.Second,
-	}
-}
-
 func newClient(baseURL string) (*client, error) {
 	base, err := account.ValidateBaseURL(baseURL)
 	if err != nil {
@@ -83,7 +71,7 @@ func newClient(baseURL string) (*client, error) {
 		baseURL: base,
 		httpClient: &http.Client{
 			Timeout:       requestTimeout,
-			Transport:     newTransport(),
+			Transport:     account.NewTransport(),
 			CheckRedirect: account.CheckRedirect,
 		},
 	}, nil

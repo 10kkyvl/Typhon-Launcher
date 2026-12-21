@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -158,13 +157,8 @@ func newHTTPClient(baseURL string, token func() (string, error)) (*httpClient, e
 		baseURL: base,
 		token:   token,
 		client: &http.Client{
-			Timeout: syncRequestTimeout,
-			Transport: &http.Transport{
-				DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-				TLSHandshakeTimeout:   10 * time.Second,
-				ResponseHeaderTimeout: 20 * time.Second,
-				ExpectContinueTimeout: 5 * time.Second,
-			},
+			Timeout:       syncRequestTimeout,
+			Transport:     account.NewTransport(),
 			CheckRedirect: account.CheckRedirect,
 		},
 	}, nil
