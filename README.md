@@ -152,10 +152,11 @@ and npm caches. Windows execution stays in GitHub CI; a cross-build cannot repla
 Windows tests. For lint alone, use `wails3 task lint:local`.
 
 For a full remote check, select **Actions → CI → Run workflow → full_checks**.
-This additionally runs macOS builds/race tests and lint on Linux, macOS and
-Windows. `lint_base` selects the comparison revision for new Linux findings
-(default `origin/main`). Linux lint needs Linux with GTK/WebKit headers; a Mac
-cannot measure that baseline. Release builds still package both platforms.
+This also compiles the default and `devmock` launchers on Linux and macOS,
+runs macOS race tests, and lints on Linux, macOS and Windows.
+`lint_base` selects the comparison revision for new Linux findings (default
+`origin/main`). Linux lint and builds need Linux with GTK/WebKit headers.
+Release builds still package Windows and macOS.
 
 New and changed code must be clean. `.github/lint-baseline.txt` stores the
 per-platform limits, which may only go down. The linter remains pinned to
