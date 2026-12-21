@@ -70,6 +70,24 @@ function sayingAgain(notice: Element): () => string {
 }
 
 describe('LegalDocumentModal', () => {
+  it('shows a link after a long run of unmatched brackets without stalling', async () => {
+    const raw = '['.repeat(200_000);
+    vi.mocked(getLegalDocument).mockResolvedValueOnce(doc(raw + '[open](https://example.org/a(b))'));
+    const { dialog } = show();
+    const link = await within(dialog).findByRole('link', { name: 'open' });
+    expect(link.getAttribute('href')).toBe('https://example.org/a(b)');
+    expect(link.parentElement?.textContent).toBe(raw + 'open');
+  });
+
+  it('keeps incomplete outer pairs as text and links valid inner pairs independently', async () => {
+    const line = '[bad](https://a( space) [b[old]](https://b/(ok)))';
+    vi.mocked(getLegalDocument).mockResolvedValueOnce(doc(line));
+    const { dialog } = show();
+    const link = await within(dialog).findByRole('link', { name: 'b[old]' });
+    expect(link.parentElement?.textContent).toBe('[bad](https://a( space) b[old])');
+    expect(link.getAttribute('href')).toBe('https://b/(ok)');
+  });
+
   it('says it is loading with a labelled spinner, and a failed load in a danger notice', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const loaded = deferred<LegalDocument>();

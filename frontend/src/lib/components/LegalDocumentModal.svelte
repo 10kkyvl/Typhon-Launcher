@@ -28,14 +28,26 @@
   // Only a web address is a link: the documents are the app's own, but a link is never a script.
   const WEB = /^https?:\/\//i;
 
-  // Where the pair opened at `from` closes, the pairs nested in it counted; -1 when it never does.
-  function closing(text: string, from: number, open: string, close: string): number {
-    let depth = 0;
-    for (let i = from; i < text.length; i++) {
-      if (text[i] === open) depth++;
-      else if (text[i] === close && --depth === 0) return i;
+  // Index both kinds of pair once per line. Retrying every unmatched "[" or checking
+  // overlapping invalid addresses by scanning to the end makes damaged documents stall.
+  function linkEnds(text: string): Int32Array {
+    const ends = new Int32Array(text.length);
+    const brackets: number[] = [];
+    const parens: number[] = [];
+    let lastSpace = -1;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (c === '[') brackets.push(i);
+      else if (c === ']') {
+        const start = brackets.pop();
+        if (start !== undefined) ends[start] = i;
+      } else if (c === '(') parens.push(i);
+      else if (c === ')') {
+        const start = parens.pop();
+        if (start !== undefined && start > lastSpace) ends[start] = i;
+      } else if (/\s/.test(c)) lastSpace = i;
     }
-    return -1;
+    return ends;
   }
 
   type Found<T> = { tokens: T[]; end: number } | null;
@@ -53,33 +65,32 @@
 
   // `[words](address)`: the words with their bold and code, the address with balanced parentheses
   // and no space. Anything else is not a link, and its characters stay as text.
-  function linkAt(text: string, at: number): Found<Inline> {
+  function linkAt(text: string, at: number, ends: Int32Array): Found<Inline> {
     if (text[at] !== '[') return null;
-    const wordsEnd = closing(text, at, '[', ']');
+    const wordsEnd = ends[at];
     if (wordsEnd <= at + 1 || text[wordsEnd + 1] !== '(') return null;
-    const hrefEnd = closing(text, wordsEnd + 1, '(', ')');
+    const hrefEnd = ends[wordsEnd + 1];
+    if (hrefEnd <= wordsEnd + 2) return null;
     const href = text.slice(wordsEnd + 2, hrefEnd);
-    if (hrefEnd < 0 || href === '' || /\s/.test(href)) return null;
     const words = parseLeaves(text.slice(at + 1, wordsEnd));
     return { tokens: WEB.test(href) ? [{ kind: 'link', href, words }] : words, end: hrefEnd + 1 };
   }
 
   function scan<T extends Inline>(text: string, special: (at: number) => Found<T>): T[] {
     const tokens: T[] = [];
-    let plain = '';
+    let start = 0;
     let i = 0;
     while (i < text.length) {
       const found = special(i);
       if (!found) {
-        plain += text[i++];
+        i++;
         continue;
       }
-      if (plain) tokens.push({ kind: 'text', value: plain } as T);
-      plain = '';
-      tokens.push(...found.tokens);
-      i = found.end;
+      if (start < i) tokens.push({ kind: 'text', value: text.slice(start, i) } as T);
+      for (const token of found.tokens) tokens.push(token);
+      start = i = found.end;
     }
-    if (plain) tokens.push({ kind: 'text', value: plain } as T);
+    if (start < i) tokens.push({ kind: 'text', value: text.slice(start) } as T);
     return tokens;
   }
 
@@ -88,7 +99,9 @@
   }
 
   function parseInline(text: string): Inline[] {
-    return scan<Inline>(text, (at) => leafAt(text, at) ?? linkAt(text, at));
+    if (!text.includes('](')) return parseLeaves(text);
+    const ends = linkEnds(text);
+    return scan<Inline>(text, (at) => leafAt(text, at) ?? linkAt(text, at, ends));
   }
 
   const HEADING_RE = /^(#{1,3})\s+(.*)$/;
