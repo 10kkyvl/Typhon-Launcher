@@ -16,6 +16,7 @@ import (
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/settings"
+	"typhon/internal/storage"
 )
 
 // recoverAll resumes or undoes every job left in moves.json from a previous
@@ -411,7 +412,15 @@ func present(path string) bool {
 // own copy, hashing the old folder against a new one that holds anything
 // before it removes the old one, and never writing over the new one.
 func (s *Service) repointSafe(ctx context.Context, job Job) bool {
-	if job.GameID == itemSettings || job.Renamed || !exists(job.Source) {
+	if job.GameID == itemSettings || job.Renamed {
+		return true
+	}
+	sourceExists, err := storage.Exists(job.Source)
+	if err != nil {
+		s.verifyInterrupted(ctx, job, err)
+		return false
+	}
+	if !sourceExists {
 		return true
 	}
 	if job.GameID == itemDownloads && s.dl != nil {
@@ -455,7 +464,8 @@ func (s *Service) repointSafe(ctx context.Context, job Job) bool {
 // discardStaleTarget removes a Target that is provably a pure copy of the old
 // Source. It returns false only when a shutdown interrupted the check.
 func (s *Service) discardStaleTarget(ctx context.Context, job Job, manifest hashdir.Manifest) bool {
-	if !exists(job.Target) || s.registeredAtTarget(job) {
+	target, known := inspectMovePath(job, job.Target)
+	if !known || !target || s.registeredAtTarget(job) {
 		return true
 	}
 	result, err := checkManifest(ctx, job.Target, manifest)
@@ -500,12 +510,15 @@ func (s *Service) failRecovery(jobID string, err error, retry bool) {
 	}
 }
 
-func exists(path string) bool {
-	if path == "" {
-		return false
+// Until a move can be inspected, leave its exact stage in the journal.
+// A later startup can retry without guessing which rename took place.
+func inspectMovePath(job Job, path string) (exists, known bool) {
+	found, err := storage.Exists(path)
+	if err != nil {
+		slog.Warn("move recovery deferred", "job", job.ID, "path", path, "error", err)
+		return false, false
 	}
-	_, err := os.Stat(path)
-	return err == nil
+	return found, true
 }
 
 func (s *Service) mustSnapshot(id string) Job {
@@ -526,7 +539,15 @@ func (s *Service) recoverPrepare(ctx context.Context, job Job) {
 		s.markRecoveryFailed(job.ID, errors.New("перенос прерван до начала копирования"))
 		return
 	}
-	if !exists(job.Source) && exists(job.Target) {
+	source, known := inspectMovePath(job, job.Source)
+	if !known {
+		return
+	}
+	target, known := inspectMovePath(job, job.Target)
+	if !known {
+		return
+	}
+	if !source && target {
 		if _, err := s.transition(job.ID, StageRepoint, func(j *Job) {
 			j.Renamed = true
 			j.CopiedBytes = j.TotalBytes
@@ -545,7 +566,11 @@ func (s *Service) recoverPrepare(ctx context.Context, job Job) {
 // bytes of the game, so nothing is deleted, the job ends for good and the
 // folder stays listed (stagingVerdict: possibly the only copy).
 func (s *Service) recoverCopyOrVerify(job Job) {
-	if job.Staging != "" && !exists(job.Source) && present(job.Staging) {
+	source, known := inspectMovePath(job, job.Source)
+	if !known {
+		return
+	}
+	if job.Staging != "" && !source && present(job.Staging) {
 		s.markRecoveryFailed(job.ID, fmt.Errorf("%w: %s is gone, %s kept", ErrAmbiguousRecovery, job.Source, job.Staging))
 		return
 	}
@@ -599,8 +624,14 @@ func (s *Service) holdStaging(job Job) (func(), error) {
 }
 
 func (s *Service) recoverCommit(ctx context.Context, job Job) {
-	targetExists := exists(job.Target)
-	stagingExists := job.Staging != "" && exists(job.Staging)
+	targetExists, known := inspectMovePath(job, job.Target)
+	if !known {
+		return
+	}
+	stagingExists, known := inspectMovePath(job, job.Staging)
+	if !known {
+		return
+	}
 	switch {
 	case targetExists && !stagingExists:
 		if _, err := s.transition(job.ID, StageRepoint, func(j *Job) {
@@ -800,13 +831,22 @@ func (s *Service) leaveRefused(job Job, err error) {
 // locked) deletes nothing and fails the attempt as a failed delete does, for
 // the next start to try again.
 func (s *Service) recoverCleanup(ctx context.Context, job Job) {
-	if job.Renamed || !exists(job.Source) {
-		if err := s.st.removeManifest(job.ID); err != nil {
-			slog.Warn("remove move manifest on recovery", "job", job.ID, "error", err)
+	if !job.Renamed {
+		found, err := storage.Exists(job.Source)
+		if err != nil {
+			s.verifyInterrupted(ctx, job, err)
+			return
 		}
-		s.continueAfterItem(job)
-		return
+		if found {
+			s.verifyAndRemoveSource(ctx, job)
+			return
+		}
 	}
+	s.discardManifest(job.ID)
+	s.continueAfterItem(job)
+}
+
+func (s *Service) verifyAndRemoveSource(ctx context.Context, job Job) {
 	manifest, err := s.st.loadManifest(job.ID)
 	if err != nil {
 		s.markRecoveryFailed(job.ID, fmt.Errorf("не удалось прочитать манифест для проверки: %w", err))
