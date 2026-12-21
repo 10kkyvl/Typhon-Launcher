@@ -23,6 +23,7 @@
   } from '../../lib/services/emulators';
   import { toast } from '../../lib/stores/toasts';
 
+  let { onMac = false }: { onMac?: boolean } = $props();
 
   let rows = $state<PlatformStatus[]>([]);
   let loading = $state(true);
@@ -242,6 +243,9 @@
             {/if}
           {/snippet}
           {#snippet below()}
+            {#if onMac && row.id === 'ps3' && row.status === 'ready'}
+              <p class="hint">{msg('emul.rpcs3Exit')}</p>
+            {/if}
             {#if row.warnings.includes('discord_exit_hang')}
               <Notice tone="warning" compact announce={false}>{msg('emul.discordExitHang')}</Notice>
             {/if}

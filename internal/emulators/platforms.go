@@ -78,8 +78,8 @@ type Platform struct {
 }
 
 // In RPCS3's game-only window Escape leaves fullscreen and Stop has no
-// default shortcut. On macOS leave the close control within reach unless
-// the player explicitly requests fullscreen in the launch arguments.
+// default shortcut. Let macOS players choose a window in RPCS3. An explicit
+// --fullscreen or RPCS3's own settings can still request fullscreen.
 func rpcs3Args(goos string) []string {
 	if goos == "darwin" {
 		return []string{"--no-gui", ImageArg}

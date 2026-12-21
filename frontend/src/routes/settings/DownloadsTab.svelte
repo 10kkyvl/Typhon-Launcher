@@ -355,7 +355,7 @@
         </SettingsRow>
     </Card>
 
-    <EmulatorsCard />
+    <EmulatorsCard onMac={page.appInfo?.platform === 'darwin'} />
   </div>
 </div>
 

@@ -38,6 +38,7 @@ import { listPlatforms } from '../../lib/services/emulators';
 import { listLegalDocuments } from '../../lib/services/legal';
 import { checkForUpdate } from '../../lib/services/selfupdate';
 import { updateReason } from '../../lib/services/selfupdateMessages';
+import { getAppInfo } from '../../lib/services/system';
 import { defaultPlayDownloadLimit, defaultPlayUploadLimit } from '../../lib/services/playThrottle';
 import { saveSettingsPatch, type Settings as SettingsData } from '../../lib/services/settings';
 import { cloudStatus } from '../../lib/stores/cloudsaves';
@@ -161,6 +162,28 @@ const SELECTS: Array<[label: MessageKey, sub: MessageKey, option: MessageKey | s
   ['settings.downloadsKeepPreviousLabel', 'settings.downloadsKeepPreviousSub', 'settings.downloadsKeepPrevious24h', { keepPreviousVersion: '24h' }],
   ['settings.downloadsAfterInstallLabel', 'settings.downloadsAfterInstallSub', 'settings.downloadsCleanupKeep', { installCleanupPolicy: 'keep' }],
 ];
+
+describe('the downloads tab: exiting RPCS3', () => {
+  it.each([
+    ['darwin', 'ready', true],
+    ['darwin', 'missing', false],
+    ['windows', 'ready', false],
+  ] as const)('shows the shortcut help for %s with RPCS3 %s: %s', async (platform, status, visible) => {
+    vi.mocked(getAppInfo).mockResolvedValueOnce({
+      version: '2.0.0', platform, arch: 'arm64', devMock: false, portable: false, dataDir: '',
+    });
+    vi.mocked(listPlatforms).mockResolvedValueOnce([{
+      id: 'ps3', name: 'PlayStation 3', emulator: 'RPCS3', homepage: '', extensions: [], imageNames: [],
+      path: '/apps/rpcs3', status, reason: '', warnings: [],
+    }]);
+
+    open();
+    await screen.findByText('PlayStation 3 · RPCS3');
+    const help = msg('emul.rpcs3Exit');
+    if (visible) expect(await screen.findByText(help)).toBeTruthy();
+    else expect(screen.queryByText(help)).toBeNull();
+  });
+});
 
 describe('the downloads tab: switches', () => {
   it.each(SWITCHES)('%s is a switch named by its label, described by its text, writing its setting', async (label, sub, key) => {
