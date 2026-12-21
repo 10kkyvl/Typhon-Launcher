@@ -668,7 +668,7 @@ func sameGame(game catalog.Game, meta GameMetadata) bool {
 	if id := strings.TrimSpace(game.ExternalIDs.IGDB); id != "" && id == strings.TrimSpace(meta.ProviderID) {
 		return true
 	}
-	return titles.Similarity(game.Title, meta.Title) >= autoThreshold
+	return titles.ProviderProfile().CanPick(titles.Similarity(game.Title, meta.Title), -1)
 }
 
 func (s *Service) resolve(ctx context.Context, resolver BatchProvider, titles []string) ([]Resolved, error) {

@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"errors"
+	"math"
 	"testing"
 )
 
@@ -142,5 +143,36 @@ func TestConfidenceStaysInRange(t *testing.T) {
 		if got < 0 || got > 1 {
 			t.Fatalf("confidence(%q) = %v, out of range", c.Title, got)
 		}
+	}
+}
+
+func TestProviderMatchProfile(t *testing.T) {
+	const base = 5.0 / 6.0
+	for _, tc := range []struct {
+		year int
+		want float64
+	}{
+		{-1, base}, {0, base}, {1998, base - .25}, {1999, base},
+		{2000, base + .05}, {2001, base}, {2002, base - .25},
+	} {
+		got := confidence("red leaf", 2000, Candidate{Title: "Red Leaf Bay", ReleaseYear: tc.year})
+		if math.Abs(got-tc.want) > 1e-12 {
+			t.Errorf("year %d: got %.12f, want %.12f", tc.year, got, tc.want)
+		}
+	}
+	input := []Candidate{
+		{ProviderID: "z", Title: "Red Leaf", ReleaseYear: 2001},
+		{ProviderID: "a", Title: "Red Leaf", ReleaseYear: 2000},
+		{ProviderID: "b", Title: "RED LEAF", ReleaseYear: 2000},
+	}
+	got := rank("Red Leaf", 2000, input)
+	if len(got) != 3 || got[0].ProviderID != "b" || got[1].ProviderID != "z" || got[2].ProviderID != "a" {
+		t.Fatalf("unstable confidence ties: %+v", got)
+	}
+	if input[0].ProviderID != "z" || input[0].Confidence != 0 {
+		t.Fatalf("mutated provider input: %+v", input)
+	}
+	if _, err := pick("Red Leaf", 2000, input); !errors.Is(err, ErrAmbiguous) {
+		t.Fatalf("close release years should require review: %v", err)
 	}
 }

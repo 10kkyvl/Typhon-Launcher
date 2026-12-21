@@ -1,10 +1,6 @@
 package catalog
 
-import (
-	"sort"
-
-	"typhon/internal/titles"
-)
+import "typhon/internal/titles"
 
 func (idx *index) resolve(q Query, overrides map[string]string) Match {
 	if !q.ExternalIDs.empty() {
@@ -76,34 +72,26 @@ func (idx *index) resolve(q Query, overrides map[string]string) Match {
 	for _, c := range best {
 		candidates = append(candidates, c)
 	}
-	sort.Slice(candidates, func(a, b int) bool {
-		if candidates[a].Score != candidates[b].Score {
-			return candidates[a].Score > candidates[b].Score
-		}
-		return candidates[a].Title < candidates[b].Title
+	titles.RankByConfidence(candidates, func(c *Candidate) (float64, string) {
+		return c.Score, c.Title
 	})
 	if len(candidates) > MaxCandidates {
 		candidates = candidates[:MaxCandidates]
 	}
 
 	top := candidates[0]
-	// Ambiguity is judged only against rivals that matched the same way as
-	// top. scoreExactTitle (0.98) and scoreFuzzyCap (0.95) are only
-	// AmbiguityDelta (0.04) apart, so a sequel whose title hits the catalog
-	// literally (exact_title) would otherwise always look "ambiguous" next
-	// to its prequel, which is a near-guaranteed decent fuzzy neighbor. A
-	// literal title/alias hit does not lose to an approximate one; it can
-	// only be contested by another literal hit that scored just as well
-	// (e.g. two catalog entries sharing the exact same title).
+	// A fuzzy sibling can score 0.95, within the ambiguity margin of
+	// an exact title at 0.98. Only a rival matched the same way can
+	// force a literal hit to review.
 	rival := -1.0
 	for _, c := range candidates[1:] {
-		if c.Method == top.Method && c.Score > rival {
+		if c.Method == top.Method {
 			rival = c.Score
+			break
 		}
 	}
-	ambiguous := rival >= 0 && top.Score-rival < AmbiguityDelta
 	switch {
-	case top.Score >= AutoThreshold && !ambiguous && top.Method != MethodFuzzy:
+	case top.Method != MethodFuzzy && titles.CatalogProfile().CanPick(top.Score, rival):
 		return Match{Status: StatusMatched, GameID: top.GameID, Confidence: top.Score, Method: top.Method, Candidates: candidates}
 	case top.Score >= ReviewThreshold:
 		return Match{Status: StatusReview, Confidence: top.Score, Method: top.Method, Candidates: candidates}
@@ -124,23 +112,11 @@ func single(game Game, score float64, method Method) Match {
 }
 
 func adjust(score float64, q Query, game Game) float64 {
-	if q.Year > 0 && game.ReleaseYear != nil {
-		if *game.ReleaseYear == q.Year {
-			score += yearBonus
-		} else {
-			score -= yearPenalty
-		}
-	}
+	var bonus float64
 	if q.Developer != "" && game.Developer != "" && titles.Normalize(q.Developer) == titles.Normalize(game.Developer) {
-		score += developerBonus
+		bonus = developerBonus
 	}
-	if score > 1 {
-		score = 1
-	}
-	if score < 0 {
-		score = 0
-	}
-	return score
+	return titles.CatalogProfile().Adjust(score, q.Year, game.ReleaseYear, bonus)
 }
 
 // The visited-page cache cannot establish that an official title is unique.
