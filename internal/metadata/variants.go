@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"image/png"
@@ -37,9 +38,12 @@ const (
 	variantsDirName = "sized"
 	// Decoding a 12 MB original takes tens of megabytes; this many at once.
 	variantSlots = 2
-	// A picture with more pixels than this is served as it is: its decode
-	// alone would hold a few hundred megabytes.
+	// Check before decoding. A 16-bit RGBA PNG alone can occupy eight
+	// bytes per pixel. Bound the conversion row and the encoded result's
+	// dimensions too, even when the source is extremely tall or wide.
 	maxVariantPixels = 4096 * 4096
+	maxVariantEdge   = 16384
+	maxVariantOutput = 2048 * 2048
 	variantQuality   = 85
 	maxVariantWarned = 1024
 )
@@ -316,10 +320,26 @@ func wider(src io.ReadSeeker, width int) (bool, error) {
 	if format != "jpeg" && format != "png" {
 		return false, fmt.Errorf("%w: format %q", errVariantSource, format)
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > maxVariantPixels {
+	limit := maxVariantPixels
+	switch cfg.ColorModel {
+	case color.RGBA64Model, color.NRGBA64Model:
+		limit /= 2
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxVariantEdge || cfg.Height > maxVariantEdge ||
+		cfg.Width*cfg.Height > limit {
 		return false, fmt.Errorf("%w: %dx%d", errVariantSource, cfg.Width, cfg.Height)
 	}
-	return cfg.Width > width, nil
+	if cfg.Width <= width {
+		return false, nil
+	}
+	if width*variantHeight(cfg.Width, cfg.Height, width) > maxVariantOutput {
+		return false, fmt.Errorf("%w: output too tall at %d wide", errVariantSource, width)
+	}
+	return true, nil
+}
+
+func variantHeight(sw, sh, width int) int {
+	return max(1, (sh*width+sw/2)/sw)
 }
 
 // scaleBox shrinks src to width, keeping its aspect ratio, by averaging the
@@ -328,43 +348,33 @@ func wider(src io.ReadSeeker, width int) (bool, error) {
 func scaleBox(src image.Image, width int) *image.RGBA {
 	b := src.Bounds()
 	sw, sh := b.Dx(), b.Dy()
-	height := max(1, (sh*width+sw/2)/sw)
+	height := variantHeight(sw, sh, width)
+	out := image.NewRGBA(image.Rect(0, 0, width, height))
 
-	rgba, ok := src.(*image.RGBA)
-	if !ok || rgba.Rect.Min != (image.Point{}) {
-		rgba = image.NewRGBA(image.Rect(0, 0, sw, sh))
-		draw.Draw(rgba, rgba.Rect, src, b.Min, draw.Src)
-	}
-
-	// Rows first: every source row shrunk to width.
-	rows := make([]uint8, width*sh*4)
-	for y := range sh {
-		line := rgba.Pix[y*rgba.Stride : y*rgba.Stride+sw*4]
-		for x := range width {
-			x0, x1 := x*sw/width, (x+1)*sw/width
-			var sum [4]int
-			for sx := x0; sx < x1; sx++ {
-				for c := range sum {
-					sum[c] += int(line[sx*4+c])
+	// Source rows belong to exactly one output row. Convert just one to
+	// premultiplied RGBA at a time, then add its horizontal means to this
+	// row's sums. No full-size RGBA copy or width-by-sh scratch image.
+	row := image.NewRGBA(image.Rect(0, 0, sw, 1))
+	sums := make([][4]int, width)
+	for y := range height {
+		clear(sums)
+		y0, y1 := y*sh/height, (y+1)*sh/height
+		for sy := y0; sy < y1; sy++ {
+			draw.Draw(row, row.Rect, src, b.Min.Add(image.Pt(0, sy)), draw.Src)
+			for x := range width {
+				x0, x1 := x*sw/width, (x+1)*sw/width
+				var sum [4]int
+				for sx := x0; sx < x1; sx++ {
+					for c := range sum {
+						sum[c] += int(row.Pix[sx*4+c])
+					}
 				}
-			}
-			o := (y*width + x) * 4
-			for c := range sum {
-				rows[o+c] = average(sum[c], x1-x0)
+				for c := range sum {
+					sums[x][c] += int(average(sum[c], x1-x0))
+				}
 			}
 		}
-	}
-
-	out := image.NewRGBA(image.Rect(0, 0, width, height))
-	for y := range height {
-		y0, y1 := y*sh/height, (y+1)*sh/height
-		for x := range width {
-			var sum [4]int
-			for sy := y0; sy < y1; sy++ {
-				for c := range sum {
-					sum[c] += int(rows[(sy*width+x)*4+c])
-				}
-			}
+		for x, sum := range sums {
 			o := y*out.Stride + x*4
 			for c := range sum {
 				out.Pix[o+c] = average(sum[c], y1-y0)
