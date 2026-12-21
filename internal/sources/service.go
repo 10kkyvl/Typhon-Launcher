@@ -556,8 +556,7 @@ func (s *Service) addSource(kind Type, location string) (Source, error) {
 	snapshot := *src
 	ctx, cancel := context.WithTimeout(s.ctx, refreshTimeout)
 	defer cancel()
-	_, err = s.refreshLocked(ctx, src, false, time.Now())
-	slog.Info("source added", "source_id", id, "type", string(kind))
+	_, err = s.refreshLocked(ctx, src, refreshRequest{added: true, started: time.Now()})
 	if err != nil {
 		// Wails discards the result on error. Keep the saved ID in the
 		// error so a concurrent add or a failed list cannot confuse callers.
@@ -711,12 +710,18 @@ func (s *Service) refresh(ctx context.Context, id string, scheduled bool) (Summa
 		s.mu.Unlock()
 		return Summary{}, errSourceDisabled
 	}
-	return s.refreshLocked(ctx, src, scheduled, started)
+	return s.refreshLocked(ctx, src, refreshRequest{scheduled: scheduled, started: started})
+}
+
+type refreshRequest struct {
+	added, scheduled bool
+	started          time.Time
 }
 
 // refreshLocked takes ownership of s.mu and releases it as soon as the
 // refresh has claimed the source. No I/O or callback holds this lock.
-func (s *Service) refreshLocked(ctx context.Context, src *Source, scheduled bool, started time.Time) (Summary, error) {
+func (s *Service) refreshLocked(ctx context.Context, src *Source, request refreshRequest) (Summary, error) {
+	scheduled, started := request.scheduled, request.started
 	id := src.ID
 	s.refreshing[id] = true
 	src.Status = StatusUpdating
@@ -736,6 +741,9 @@ func (s *Service) refreshLocked(ctx context.Context, src *Source, scheduled bool
 		delete(s.refreshing, id)
 		s.mu.Unlock()
 	}()
+	if request.added {
+		slog.Info("source added", "source_id", id, "type", string(kind))
+	}
 	emit(eventUpdated, snapshot)
 	defer func() {
 		s.mu.Lock()
