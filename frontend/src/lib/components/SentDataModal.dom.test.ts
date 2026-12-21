@@ -67,6 +67,7 @@ describe('SentDataModal', () => {
     vi.mocked(listSentData).mockReturnValueOnce(loaded.promise);
     const { unmount, dialog } = show();
     expect(within(dialog).getByRole('status').textContent?.trim()).toBe(msg('modals.sentDataLoading'));
+    expect(document.activeElement).toBe(dialog);
 
     loaded.reject(new Error('disk'));
     const alert = await within(dialog).findByRole('alert');
@@ -118,6 +119,21 @@ describe('SentDataModal', () => {
     const endpointRule = /\.endpoint\s*\{([^}]*)\}/.exec(source)?.[1] ?? '';
     expect(endpointRule).not.toMatch(/nowrap|ellipsis|overflow:\s*hidden/);
     expect(source).not.toMatch(/user-select:\s*none/);
+  });
+
+  it('returns to the named dialog after an empty retry without activating Close', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(listSentData).mockRejectedValueOnce(new Error('disk')).mockResolvedValueOnce([]);
+    const { dialog } = show();
+    const keys = user();
+    const retry = await within(dialog).findByRole('button', { name: msg('common.retry') });
+    retry.focus();
+    await keys.keyboard('{Enter}');
+    await vi.waitFor(() => expect(document.activeElement).toBe(dialog));
+    await keys.keyboard('{Enter}');
+    expect(dialog.isConnected).toBe(true);
+    await keys.tab();
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: msg('common.close') }));
   });
 
   it('loads again from the failure notice’s Retry, and gives the focus to the first entry', async () => {

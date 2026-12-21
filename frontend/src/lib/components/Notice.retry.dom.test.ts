@@ -499,19 +499,18 @@ describe('Notice with a retry: inside a dialog', () => {
     return { ...view, user: keys() };
   }
 
-  // The dialog's layer root, which takes focus when the dialog opens with nothing to focus: not its
-  // first control (the Close button), which a keyboard user would then press by accident.
-  const layerRoot = () => screen.getByRole('dialog', { name: 'Pick a game' }).parentElement as HTMLElement;
+  // Focus the named dialog. Giving focus to Close could make another Enter dismiss it.
+  const panel = () => screen.getByRole('dialog', { name: 'Pick a game' });
 
   it('on success with no target puts focus on the dialog itself, never on the page under it', async () => {
     const { user } = setup(vi.fn(async () => true));
-    expect(layerRoot().getAttribute('tabindex')).toBe('-1');
+    expect(panel().getAttribute('tabindex')).toBe('-1');
     retryButton().focus();
 
     await user.keyboard('{Enter}');
 
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect(document.activeElement).toBe(layerRoot());
+    expect(document.activeElement).toBe(panel());
   });
 
   it('passes over a target on the inert page under the dialog', async () => {
@@ -524,7 +523,7 @@ describe('Notice with a retry: inside a dialog', () => {
 
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(document.activeElement).not.toBe(page);
-    expect(document.activeElement).toBe(layerRoot());
+    expect(document.activeElement).toBe(panel());
   });
 
   it('focuses nothing when the dialog has closed by the time the answer comes', async () => {

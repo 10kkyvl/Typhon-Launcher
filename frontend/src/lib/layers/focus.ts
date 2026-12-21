@@ -67,7 +67,7 @@ export function nextFocusTarget<T>(list: readonly T[], current: T | null, backwa
 /**
  * The element a layer focuses when it opens: the caller's choice (an element or a selector inside the
  * layer), else a `[data-autofocus]` element or the first tabbable inside one, else the first tabbable
- * outside `[data-skip-autofocus]` (a dialog's close button), else the layer itself.
+ * outside `[data-skip-autofocus]` (a dialog's close button), else its named panel or the layer itself.
  */
 export function initialFocus(root: HTMLElement, choice?: HTMLElement | string | null): HTMLElement {
   if (choice instanceof HTMLElement && root.contains(choice)) return choice;
@@ -76,7 +76,11 @@ export function initialFocus(root: HTMLElement, choice?: HTMLElement | string | 
   // The marked element may be a `display: contents` wrapper around a control: it has no box of its own.
   const target = marked && (tabbable(marked) ? marked : focusableIn(marked)[0]);
   if (target) return target;
-  return focusableIn(root).find((el) => !el.closest('[data-skip-autofocus]')) ?? root;
+  // During loading and in empty states the panel may contain only Close. Keep
+  // focus inside its accessible name without making an accidental Enter close it.
+  return focusableIn(root).find((el) => !el.closest('[data-skip-autofocus]'))
+    ?? root.querySelector<HTMLElement>(':scope > [role="dialog"][tabindex="-1"]')
+    ?? root;
 }
 
 export function focusQuietly(el: Element): void {

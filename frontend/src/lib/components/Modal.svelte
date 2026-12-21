@@ -67,6 +67,7 @@
       style:width
       role="dialog"
       data-part="dialog"
+      tabindex="-1"
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={describedby}

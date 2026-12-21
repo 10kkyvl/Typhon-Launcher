@@ -174,7 +174,7 @@
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;
     const region = within?.();
-    // A dialog takes focus on its layer root, as it does when it opens with nothing to focus.
+    // The named panel is focusable even when the retry left no controls in its body.
     const fallback = home.matches('[role="dialog"]') ? home.closest<HTMLElement>('[tabindex]') : home.querySelector<HTMLElement>('h1');
     const reachable = (el: HTMLElement | null | undefined) => (el?.isConnected && !el.closest('[inert]') ? el : undefined);
     const target = reachable(focus?.()) ?? reachable(region ? focusableIn(region)[0] : undefined) ?? reachable(fallback) ?? reachable(focusableIn(home)[0]);
