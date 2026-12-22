@@ -7,7 +7,7 @@ import { DENSITY_PAGE, DENSITY_SPACE, SETTINGS_OWNED_TOKENS } from './validate';
 const STYLE_ELEMENT_ID = 'typhon-theme';
 // The built-in presets' own values (internal/theme/presets.go) for what is drawn before a theme
 // loads or where a theme leaves the token out; apply.test.ts holds them equal to the presets.
-export const fallbackAccent = '#0B7285';
+export const fallbackAccent = '#465BA1';
 export const fallbackBackground = { dark: '#0e0f11', light: '#eef1f4' } as const;
 export const displayedAccent = writable<string>(fallbackAccent);
 

@@ -8,6 +8,14 @@ import (
 	"testing"
 )
 
+func TestDefaultThemesUseIconBlue(t *testing.T) {
+	for _, preset := range []Theme{presetDark, presetLight} {
+		if got := preset.Tokens["--accent"]; got != "#465ba1" {
+			t.Errorf("%s accent = %q, want the icon blue", preset.ID, got)
+		}
+	}
+}
+
 func TestPresetControlsMatchSidebarCorners(t *testing.T) {
 	for _, preset := range presets {
 		if got, want := preset.Tokens["--radius-control"], preset.Tokens["--radius-md"]; got != want {

@@ -30,12 +30,12 @@ const darkStatus: Readonly<Record<string, string>> = {
 };
 
 const darkAccent: Readonly<Record<string, string>> = {
-  '--accent': '#0b7285',
-  '--accent-hover': '#0d7a8f',
-  '--accent-subtle': 'rgba(44, 207, 232, 0.16)',
-  '--accent-text': '#8be9f7',
-  '--accent-ring': 'rgba(44, 207, 232, 0.75)',
-  '--accent-bright': '#2ccfe8',
+  '--accent': '#465ba1',
+  '--accent-hover': '#526abb',
+  '--accent-subtle': 'rgba(121, 157, 249, 0.16)',
+  '--accent-text': '#b7cbff',
+  '--accent-ring': 'rgba(121, 157, 249, 0.75)',
+  '--accent-bright': '#799df9',
   '--accent-on': '#ffffff',
 };
 

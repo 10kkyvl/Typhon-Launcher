@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Check } from '@lucide/svelte';
   import { onDestroy, untrack } from 'svelte';
   import { get } from 'svelte/store';
   import { msg, type MessageKey } from '../../lib/i18n';
@@ -96,7 +97,12 @@
         onclick={() => choose(i)}
         {onkeydown}
       >
-        {#if choice.color}<span></span>{:else}{choice.label}{/if}
+        {#if choice.color}
+          <span></span>
+        {:else}
+          {#if choice.chosen}<Check size="1.6rem" aria-hidden="true" />{/if}
+          {choice.label}
+        {/if}
       </button>
     {/each}
   </div>
@@ -133,8 +139,11 @@
   .hint { color: var(--text-2); font-size: var(--font-xs); margin-bottom: var(--space-3); }
   .choices, .editor { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .choices button { min-height: 3.6rem; padding: .5rem 1rem; border: 2px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface-2); color: var(--text); }
-  /* The chosen mark is a shadow ring outside the border, not an outline: the shared focus ring still shows over it. */
-  .choices button.chosen { border-color: var(--accent-text); box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 3px var(--accent-text); }
+  .choices button:not(.swatch) { display: inline-flex; align-items: center; gap: .4rem; }
+  /* Reserve the check's width so the other colours stay under the pointer. */
+  .choices button:not(.swatch, .chosen) { padding-inline: 2rem; }
+  .choices button.chosen { background: var(--surface-4); }
+  .choices .swatch.chosen { border-color: var(--text); }
   .choices button[aria-disabled='true'] { opacity: .5; cursor: default; }
   .choices .swatch { padding: .4rem; }
   .swatch span { display: block; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--swatch); }

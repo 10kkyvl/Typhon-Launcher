@@ -74,6 +74,17 @@ afterEach(() => {
 });
 
 describe('AccentPicker: the swatches', () => {
+  it('marks the theme colour with a check even when the picker has no focus', async () => {
+    const { user } = renderDom(AccentPicker, {});
+    const theme = screen.getByRole('radio', { name: msg('settings.accentTheme') });
+    expect(theme.querySelector('svg')).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: msg('settings.accentPreset1') }));
+    await waitFor(() => expect(theme.querySelector('svg')).toBeNull());
+    await user.click(theme);
+    await waitFor(() => expect(theme.querySelector('svg')).toBeTruthy());
+    expect(vi.mocked(saveSettingsPatch)).toHaveBeenLastCalledWith({ accentColor: '' });
+  });
+
   it('are one radio group: Tab reaches the chosen swatch, an arrow chooses the next', async () => {
     const { user } = renderDom(AccentPicker, {});
     const group = screen.getByRole('radiogroup', { name: msg('settings.accentTitle') });
