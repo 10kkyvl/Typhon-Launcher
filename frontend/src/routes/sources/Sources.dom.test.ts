@@ -243,7 +243,7 @@ describe('Sources: its stylesheets', () => {
     for (const part of [filter, list]) expect(part.closest('.compact')).not.toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).closest('.compact')).toBeNull();
     expect(screen.getByText(msg('transfers.sourcesNotice')).closest('.compact')).toBeNull();
-    expect(ruleBody(sheets.Sources, '.compact').zoom).toBe('calc(2 / 3)');
+    expect(ruleBody(sheets.Sources, '.compact').zoom).toBe('0.8');
   });
 
   it('R7: space parts with the spacing scale only', () => {

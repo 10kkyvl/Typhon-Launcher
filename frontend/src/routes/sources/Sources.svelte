@@ -248,7 +248,7 @@
   }
 
   .compact {
-    zoom: calc(2 / 3);
+    zoom: 0.8;
     --control-sm: var(--control-md);
     --toggle-target: var(--control-md);
   }
