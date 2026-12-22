@@ -6,6 +6,7 @@ import { friends, type FriendsPage } from '../../lib/services/social';
 import { settings } from '../../lib/stores/settings';
 import { friendsPage } from '../../lib/stores/social';
 import { authState } from '../../lib/stores/user';
+import { ruleBody, styleOf } from '../../lib/testing/css';
 import { calls, resetBindings } from '../../lib/testing/fakeBinding';
 import Friends from './Friends.svelte';
 import { NoResize, friend, request } from './friendsTesting';
@@ -94,6 +95,17 @@ describe('Friends: headings', () => {
 });
 
 describe('Friends: spacing', () => {
+  it('enlarges only friend list rows, including their actions', async () => {
+    await mount();
+    const list = screen.getByText('Ana').closest('.list');
+    expect(list).not.toBeNull();
+    expect(list?.querySelector('[data-row-control="chat"]')).toBeTruthy();
+    expect(screen.getByText('Inna').closest('.list')).toBeNull();
+    const css = styleOf(SCREEN['./FriendsList.svelte'], 'FriendsList');
+    expect(ruleBody(css, '.list').zoom).toBe('1.2');
+    expect(ruleBody(css, '.grid').zoom).toBeUndefined();
+  });
+
   // The avatar's own width, which a compact row's second line steps past: a size, not a spacing.
   const SIZES = ['margin-left: calc(3.2rem * (1 + var(--reserve-l, 0) + var(--reserve-r, 0)) + var(--space-3));'];
 
