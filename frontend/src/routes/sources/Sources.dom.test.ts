@@ -234,6 +234,18 @@ describe('Sources: what its text links hold', () => {
 describe('Sources: its stylesheets', () => {
   const sheets = { Sources: styleOf(page, 'Sources'), SourceRow: styleOf(row, 'SourceRow') };
 
+  it('scales the status filters and source list together without shrinking the heading or notice', () => {
+    sources.set([source({})]);
+    render(Sources, { target: app, props: {} });
+
+    const filter = screen.getByRole('radiogroup');
+    const list = screen.getByRole('list', { name: msg('transfers.sourcesTitle') });
+    for (const part of [filter, list]) expect(part.closest('.compact')).not.toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).closest('.compact')).toBeNull();
+    expect(screen.getByText(msg('transfers.sourcesNotice')).closest('.compact')).toBeNull();
+    expect(ruleBody(sheets.Sources, '.compact').zoom).toBe('0.8');
+  });
+
   it('R7: space parts with the spacing scale only', () => {
     const off = Object.entries(sheets).flatMap(([name, css]) =>
       [...css.matchAll(/(?:^|[;{\s])((?:gap|row-gap|column-gap|padding|margin)(?:-[a-z]+)?)\s*:\s*([^;}]+)/g)]
