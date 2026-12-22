@@ -6,7 +6,7 @@ this file carries the same entries for the GitHub releases. It starts at
 0.4.0, the release that introduced the English interface — for anything older
 see `CHANGELOG.md`. Sections: "Added", "Changed", "Fixed", "Removed".
 
-**2.0 — in development**
+## 2.0.0 — 2026-12-22
 
 Jump back into a recent game from the library, manage saves on the game page, and follow your queue and download speed in Downloads.
 
@@ -25,7 +25,7 @@ Jump back into a recent game from the library, manage saves on the game page, an
 - Stop a file check or repair from its progress card
 - When a launcher update has to wait, the update window explains why
 - Big Picture shows the selected library path before creating the folder
-- Friends who are playing appear first in the friends list
+- Friends who are playing appear first in the friends list. Names and avatars are larger
 
 ### Fixed
 - If a drive disconnects during removal, the game stays in your library

@@ -16,7 +16,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-var Version = "1.4.1"
+var Version = "2.0.0"
 
 // NativeWindowControls keeps the main window frame and the page caption in sync.
 func NativeWindowControls() bool {

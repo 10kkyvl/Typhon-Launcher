@@ -11,7 +11,7 @@ info:
   description: "Typhon game launcher"
   copyright: "(c) 2026 Typhon"
   comments: ""
-  version: "1.4.1"
+  version: "2.0.0"
 
 # iOS build configuration (uncomment to customise iOS project generation)
 # Note: Keys under `ios` OVERRIDE values under `info` when set.
