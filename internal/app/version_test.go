@@ -64,9 +64,11 @@ func readYAMLNestedValue(path, section, key string) (string, error) {
 
 type windowsInfoJSON struct {
 	Fixed struct {
-		FileVersion string `json:"file_version"`
+		FileVersion    string `json:"file_version"`
+		ProductVersion string `json:"product_version"`
 	} `json:"fixed"`
 	Info map[string]struct {
+		FileVersion    string `json:"FileVersion"`
 		ProductVersion string `json:"ProductVersion"`
 	} `json:"info"`
 }
@@ -90,6 +92,12 @@ func readInfoJSONVersions(path string) (fileVersion, productVersion string, err 
 	}
 	if entry.ProductVersion == "" {
 		return "", "", fmt.Errorf("%s: info.0409.ProductVersion is empty", path)
+	}
+	if v.Fixed.ProductVersion != v.Fixed.FileVersion {
+		return "", "", fmt.Errorf("%s: fixed.product_version = %q, want %q", path, v.Fixed.ProductVersion, v.Fixed.FileVersion)
+	}
+	if entry.FileVersion != entry.ProductVersion {
+		return "", "", fmt.Errorf("%s: info.0409.FileVersion = %q, want %q", path, entry.FileVersion, entry.ProductVersion)
 	}
 	return v.Fixed.FileVersion, entry.ProductVersion, nil
 }
@@ -250,13 +258,13 @@ func TestReadInfoJSONVersions(t *testing.T) {
 	}{
 		{
 			name:        "three part versions",
-			content:     `{"fixed":{"file_version":"0.1.0"},"info":{"0409":{"ProductVersion":"0.1.0"}}}`,
+			content:     `{"fixed":{"file_version":"0.1.0","product_version":"0.1.0"},"info":{"0409":{"FileVersion":"0.1.0","ProductVersion":"0.1.0"}}}`,
 			wantFile:    "0.1.0",
 			wantProduct: "0.1.0",
 		},
 		{
 			name:        "four part file_version",
-			content:     `{"fixed":{"file_version":"0.1.0.0"},"info":{"0409":{"ProductVersion":"0.1.0.0"}}}`,
+			content:     `{"fixed":{"file_version":"0.1.0.0","product_version":"0.1.0.0"},"info":{"0409":{"FileVersion":"0.1.0.0","ProductVersion":"0.1.0.0"}}}`,
 			wantFile:    "0.1.0.0",
 			wantProduct: "0.1.0.0",
 		},
