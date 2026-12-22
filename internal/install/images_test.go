@@ -354,6 +354,8 @@ func newImageRig(t *testing.T) imageRig {
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	// A manual start must not race the initial scan of an empty library.
+	s.wg.Wait()
 	t.Cleanup(func() {
 		if err := s.ServiceShutdown(); err != nil {
 			t.Errorf("shutdown: %v", err)

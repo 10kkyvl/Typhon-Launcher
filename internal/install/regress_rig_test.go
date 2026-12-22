@@ -72,6 +72,9 @@ func newRig(t *testing.T) *rig {
 	shortcutRootsFn = func() ([]string, error) { return []string{user, shared}, nil }
 	t.Cleanup(func() { shortcutRootsFn = previous })
 	r.boot()
+	// Let the empty startup scan finish before tests add downloads.
+	// A restart still runs recovery asynchronously.
+	r.s.wg.Wait()
 	t.Cleanup(r.shutdown)
 	return r
 }
