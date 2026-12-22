@@ -272,6 +272,17 @@ func TestConcurrentStaleHitsStartOneRefresh(t *testing.T) {
 			t.Fatalf("caller %d stale=%v key=%q", i, pages[i].Stale, pages[i].Key)
 		}
 	}
+	// Returning a stale page schedules a refresh. All readers may finish
+	// before that goroutine reaches Browse. Wait for both the initial call
+	// and the refresh to enter the fake remote before checking the count.
+	deadline := time.After(10 * time.Second)
+	for range 2 {
+		select {
+		case <-f.remote.started:
+		case <-deadline:
+			t.Fatalf("timed out waiting for refresh, remote calls = %d", f.remote.count())
+		}
+	}
 	if got := f.remote.count(); got != 2 {
 		t.Fatalf("remote calls while refresh in flight = %d, want 2 (one sync, one refresh)", got)
 	}
