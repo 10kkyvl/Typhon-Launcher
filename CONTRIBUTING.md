@@ -19,8 +19,8 @@ first so the approach can be agreed on before you spend time on it.
 
 ## Branches and commits
 
-`main` is the stable branch, `dev` is where work lands. Branch off `dev` and open the pull
-request against `dev`.
+For the 2.0 line, branch from `2.0` and open the pull request against `2.0`. For other
+changes, branch from and target `dev`. The stable branch is `main`.
 
 Everything that goes to git and GitHub is written in English: commit messages, branch
 names, pull requests, review comments, issues. Russian stays in the interface and in
@@ -76,7 +76,7 @@ go build . ./internal/...
 GOOS=windows go build . ./internal/...
 go test ./internal/...
 CGO_ENABLED=1 go test -race ./internal/...
-golangci-lint run --new-from-rev=origin/dev ./...
+golangci-lint run --new-from-rev=origin/2.0 ./...
 ```
 
 and, from `frontend/`, `npm run check`, `npm test` and `npm run build`. `-race` needs cgo

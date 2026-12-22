@@ -1,12 +1,10 @@
-# Typhon
+# Typhon 2.0
 
 *Читать [по-русски](README.ru.md).*
 
-**Your games. One launcher.**
+Typhon brings games from different drives into one library. In 2.0 you can launch a recent game from its cover, choose which save to keep and move your next download to the front of the queue.
 
-Think of a game, open your library, pick up where you left off. Typhon brings your installed games together with covers and descriptions, helps you download new ones and keeps available updates in view. Spend less time digging through folders and more time playing.
-
-[![Latest release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.typhon-launcher.com%2Flauncher%2Fmanifest%3Ffull%3D1&query=%24.manifest.version&prefix=v&label=release&color=7c6aef&cacheSeconds=300)](https://typhon-launcher.com/download/)
+[![Latest release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.typhon-launcher.com%2Flauncher%2Fmanifest%3Ffull%3D1&query=%24.manifest.version&prefix=v&label=release&color=465ba1&cacheSeconds=300)](https://typhon-launcher.com/download/)
 
 **[Download Typhon](https://typhon-launcher.com/en/download/)** · [Explore the website](https://typhon-launcher.com/en/) · [What’s new](CHANGELOG.en.md)
 
@@ -14,16 +12,18 @@ For Windows and Apple Silicon Macs. No account needed to use your library.
 
 ![Your Typhon library: continue playing, recent sessions and a collection with covers](.github/screenshots/en/library.webp)
 
-## Why try it?
+## What changed in 2.0
 
-- **See your whole collection.** Find games on your drives and launch them from one library. See what is installed, how much space it takes and what you played recently.
-- **From download to play.** Built-in BitTorrent downloads with a queue and a speed limit. Typhon checks the files and helps you install the game when the download finishes.
-- **Keep track of updates.** When a source you added offers a newer game version, Typhon shows it alongside your installed copy.
-- **Find your next game.** Covers, descriptions, genres and screenshots remind you why a game caught your eye in the first place.
-- **Take your library with you.** Move it to another drive or transfer an installed game to another computer on your local network.
-- **Bring your friends along.** An optional account adds a profile, friends, online status, an activity feed and library and settings sync between computers. Account sync does not transfer game files.
+- **Library.** Switch between a grid and a list, adjust cover size and spacing, or click the Typhon logo to collapse the sidebar.
+- **Saves.** Check local backups and cloud status on the game page. If the copies conflict, play once with local saves and decide later. Enable Typhon cloud saves for each Steam game individually.
+- **Downloads.** Reorder the queue, set a speed limit and track the last two minutes on a live graph. Typhon verifies the files and helps you install the game.
+- **Statistics.** Choose a date range to see individual sessions and playtime. Recent achievements have their own section.
 
-The interface is available in English and Russian, with themes ([how they work](THEMING.en.md)), playtime tracking and Discord Rich Presence.
+## While you play
+
+Use a controller in **Big Picture** to browse the catalog, manage downloads and launch games. On Windows, press <kbd>Alt</kbd> + <kbd>&#96;</kbd> to open chat, the browser or music controls over your game. <kbd>Ctrl</kbd> + <kbd>F12</kbd> adds a screenshot to the game gallery.
+
+[Themes](THEMING.en.md) · [Full changelog](CHANGELOG.en.md)
 
 | Your collection | A closer look |
 |---|---|
@@ -42,7 +42,7 @@ Typhon ships without games or a ready-made list of sources. You choose and add s
 
 | System | What you need |
 |---|---|
-| Windows | Windows 10 1809 or newer, x64, Microsoft Edge WebView2 Runtime. The download is an `.exe` installer. |
+| Windows | Windows 10 1809 or newer, x64, Microsoft Edge WebView2 Runtime. Use the `.exe` installer or the [portable ZIP](https://github.com/10kkyvl/Typhon-Launcher/releases/latest). |
 | macOS | macOS 13 or newer, Apple Silicon (M1 and later). Installing and running Windows games requires CrossOver, a separate paid application; compatibility varies by game. |
 
 There are no Intel Mac or Linux builds yet. The macOS app has no Apple Developer signature; see the [download page](https://typhon-launcher.com/en/download/) for first-launch instructions.
@@ -72,9 +72,9 @@ Everything below is for working on the launcher, not for using it.
 
 | | |
 |---|---|
-| Go | 1.25.0 |
+| Go | 1.26.10 |
 | Node | 22 |
-| Wails CLI | `v3.0.0-beta.17` — `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.17` |
+| Wails CLI | `v3.0.0` — `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0` |
 
 Go + [Wails 3](https://v3.wails.io) on the backend, Svelte 5 on the front, checkout version in [`VERSION`](VERSION).
 
@@ -135,10 +135,7 @@ the launcher.
 
 ## Tests and checks
 
-Fast GitHub CI runs on `dev` pushes and pull request merge results: Windows
-builds/tests and forbidden-tag checks, plus frontend bindings, type checks,
-unit tests and a production build. Promoting a verified `dev` commit to `main`
-does not run the same suite again. Direct `main` pushes need a manual CI run.
+For the `2.0` branch, open **Actions → CI → Run workflow**, select `2.0`, enable `full_checks` and `check_local`, and verify the run SHA. Pushes to `dev` and pull requests trigger fast checks automatically unless every changed path is excluded.
 
 Before pushing, run on macOS:
 
@@ -151,12 +148,7 @@ both race-test modes, the frontend and the actual macOS bundle. It uses local Go
 and npm caches. Windows execution stays in GitHub CI; a cross-build cannot replace
 Windows tests. For lint alone, use `wails3 task lint:local`.
 
-For a full remote check, select **Actions → CI → Run workflow → full_checks**.
-This also compiles the default and `devmock` launchers on Linux and macOS,
-runs macOS race tests, and lints on Linux, macOS and Windows.
-`lint_base` selects the comparison revision for new Linux findings (default
-`origin/main`). Linux lint and builds need Linux with GTK/WebKit headers.
-Release builds still package Windows and macOS.
+With `check_local` enabled, the macOS job runs both race suites and the separate race matrix is skipped. `lint_base` selects the comparison revision for Linux lint and defaults to `origin/main`.
 
 New and changed code must be clean. `.github/lint-baseline.txt` stores the
 per-platform limits, which may only go down. The linter remains pinned to
@@ -166,7 +158,7 @@ Frontend checks can also run independently from `frontend/`:
 generate missing bindings first with `wails3 task common:generate:bindings`.
 
 ```sh
-npm ci
+npm ci --ignore-scripts
 npm run check
 npm test
 npm run build
@@ -202,8 +194,7 @@ each package fails if a code exists on one side and not the other.
 
 ## Contributing
 
-`main` is the stable branch, `dev` is where work lands; features branch off `dev` and
-reach `main` through a merge.
+Branch from and target `2.0` for work on this line. Use `dev` for other changes. The stable branch is `main`.
 
 - **Everything that goes to git and GitHub is written in English** — commit messages,
   branch names, pull request titles and bodies, review comments, issues, tags, release
