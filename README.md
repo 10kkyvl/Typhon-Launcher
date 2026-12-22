@@ -72,7 +72,7 @@ Everything below is for working on the launcher, not for using it.
 
 | | |
 |---|---|
-| Go | 1.26.10 |
+| Go | 1.26.12 |
 | Node | 22 |
 | Wails CLI | `v3.0.0` — `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0` |
 
