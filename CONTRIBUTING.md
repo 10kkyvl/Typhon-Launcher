@@ -54,12 +54,16 @@ mostly about not losing it.
 - No comments except a short "why" for a non-obvious workaround or OS-specific behaviour.
   No `TODO`, commented-out code or new dependencies without discussion.
 
-User-visible strings go through the locale layer (`frontend/src/lib/i18n`) in both
-languages. An error that reaches the interface gets a `uierr` code and an entry in both
-catalogs.
+Use the locale layer (`frontend/src/lib/i18n`) for user-visible strings. Each error
+that reaches the interface needs a `uierr` code and an entry in every catalog.
 
-`CHANGELOG.md` is Russian on purpose: its text goes into the signed update manifest and
-is shown in the launcher under "What's new". `CHANGELOG.en.md` mirrors it.
+For every stable release, write the same player-facing changes in `CHANGELOG.md` (Russian),
+`CHANGELOG.en.md` and `CHANGELOG.pt-BR.md`. Match the version, date, summary, sections
+and bullet order. Use Adicionado, Alterado, Corrigido and Removido for Brazilian Portuguese.
+Run `go generate ./cmd/signrelease` from the repository root, commit the generated catalog
+and run `go test ./cmd/signrelease`. This gives offline upgrades a translation even if a
+previous launcher cached only Russian. The signed manifest carries all languages for the
+new entry. GitHub release bodies include the Russian and English entries.
 
 ## Tests and checks
 

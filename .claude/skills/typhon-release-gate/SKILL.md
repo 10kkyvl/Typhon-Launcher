@@ -15,8 +15,10 @@ target separately for a 2.0 release.
 1. **Version**: `VERSION`, `internal/app/app.go`, `build/config.yml`, `build/windows/info.json`,
    `build/darwin/Info.plist` and `Info.dev.plist` — `go test ./internal/app -run TestVersionSourcesMatch`;
    macOS bundle metadata if a Mac artifact ships.
-2. **Changelog**: `go test ./cmd/signrelease`; ru/en match in meaning; no dev-only items
-   (`typhon-changelog-keeper` when the notes are prepared, per `dispatch.md`).
+2. **Changelog**: Match the summary, date and ordered changes in every launcher locale (ru, en,
+   pt-BR). Omit dev-only items. Run `go generate ./cmd/signrelease` and `go test ./cmd/signrelease`.
+   Verify the generated catalog is committed. Check that GitHub displays Russian and English,
+   and that the launcher displays only its current language. See `typhon-changelog-keeper` in `dispatch.md`.
 3. **Legal**: `legal.Version` and the "edition" lines agree; new outgoing data is described; site copies
    updated; the `CurrentTelemetryConsent` decision is made (`typhon-legal-keeper`).
 4. **Dependencies and pipeline**: `typhon-deps-keeper` without reds; `release.yml`/`Taskfile` not

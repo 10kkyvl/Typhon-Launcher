@@ -206,8 +206,9 @@ Branch from and target `2.0` for work on this line. Use `dev` for other changes.
   lint baseline, or a test marked `t.Skip` to get past it, is not finished either.
 - User-visible strings go through the locale layer in all three languages, never hardcoded.
   An error that reaches the interface gets a `uierr` code and an entry in each catalog.
-- `CHANGELOG.md` is Russian on purpose: its text goes into the signed update manifest and
-  is shown in the launcher under "What's new". The top entry must match `VERSION`.
+- Write each stable release entry in `CHANGELOG.md`, `CHANGELOG.en.md` and `CHANGELOG.pt-BR.md`.
+  Match `VERSION` and run `go generate ./cmd/signrelease`. The launcher displays the selected
+  language, and GitHub publishes the Russian and English entries.
 - The invariants the code is held to — atomic writes, errors that never become default
   values, crash-safe data moves — are written out in [`CONTRIBUTING.md`](CONTRIBUTING.md).
   It is worth reading before a first change. Vulnerabilities go through
