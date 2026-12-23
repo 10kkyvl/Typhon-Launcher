@@ -1,6 +1,10 @@
 import { get } from 'svelte/store';
 import { locale } from '../i18n/locale';
-import { Service as SelfUpdateService, type ReleaseNotes as WireReleaseNotes } from '../../../bindings/typhon/internal/selfupdate';
+import {
+  Service as SelfUpdateService,
+  type ReleaseNotes as WireReleaseNotes,
+  type ReleaseTranslation,
+} from '../../../bindings/typhon/internal/selfupdate';
 import { desktopCall, requireDesktop } from './bridge';
 
 export type UpdateChannel = 'beta' | 'stable';
@@ -41,7 +45,7 @@ export interface ReleaseNote {
   publishedAt: string;
   summary?: string;
   changes: ReleaseChange[];
-  translations?: NonNullable<WireReleaseNotes['history']>[number]['translations'];
+  translations?: Partial<Record<string, ReleaseTranslation>> | null;
 }
 
 export interface ReleaseNotes {
