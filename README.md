@@ -170,7 +170,7 @@ npm run build
 main.go            wiring: every service is constructed and bound here
 internal/          the launcher itself, one package per subsystem
 frontend/          Svelte 5 + Vite; src/routes is one directory per screen
-frontend/src/lib/i18n    the locale layer and the ru/en message catalogs
+frontend/src/lib/i18n    the locale layer and the ru/en/pt-BR message catalogs
 build/             per-OS Taskfiles, icons, packaging config
 tools/             devrelease, lintbaseline, third-party notices generator
 cmd/signrelease    signs an update manifest with the release key
@@ -204,8 +204,8 @@ Branch from and target `2.0` for work on this line. Use `dev` for other changes.
 - The checklist above is the gate. A change is not finished because it looks right — run
   the commands and show what they printed. New code with a `-race` failure, a raised
   lint baseline, or a test marked `t.Skip` to get past it, is not finished either.
-- User-visible strings go through the locale layer in both languages, never hardcoded.
-  An error that reaches the interface gets a `uierr` code and an entry in both catalogs.
+- User-visible strings go through the locale layer in all three languages, never hardcoded.
+  An error that reaches the interface gets a `uierr` code and an entry in each catalog.
 - `CHANGELOG.md` is Russian on purpose: its text goes into the signed update manifest and
   is shown in the launcher under "What's new". The top entry must match `VERSION`.
 - The invariants the code is held to — atomic writes, errors that never become default

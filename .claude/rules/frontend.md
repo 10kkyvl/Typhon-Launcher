@@ -15,7 +15,7 @@ paths:
   `event.data as X`. A new event: Go constant → `RegisterEvent` → TS constant and type → subscription.
 - Errors from Go arrive as `typhon:<code>`; the text comes from the domain i18n table. Parsing
   Russian prose from Go is forbidden; if a new code is needed, add it in Go and in the table together.
-- All UI strings go through i18n (`ru` is primary, `en` mirrors it; `catalogGuard` keeps parity).
+- All UI strings go through i18n with `ru` as the source of keys. Mirror them in `en` and `pt-BR`.
   Confirmations use `ConfirmModal`, not `window.confirm`.
 - One game lives in three stores (`downloads`, `installations`, `libraryGames`); join them through
   shared selectors in `lib/`, not a hand-written `.find` in a component. Desktop and Big Picture share
@@ -70,7 +70,7 @@ Add a line when a mistake repeats; drop one a guard now enforces.
   holds, so a refused or failed change does not stay on screen as a guess.
 - A hint on a control goes through `Tooltip`, never a native `title`. State is exposed
   (`aria-pressed`, `aria-expanded`), not only coloured.
-- New i18n strings (`lib/i18n/catalog/{ru,en}`) land in a commit before the one that uses them; fold
+- New i18n strings (`lib/i18n/catalog/{ru,en,pt-BR}`) land in a commit before the one that uses them; fold
   fixes of unpublished commits into them.
 - A hand-added listener that changes state uses `on` from `svelte/events`, not `addEventListener`:
   Chromium sends `focusout` synchronously while Svelte removes a focused node, and a raw handler
