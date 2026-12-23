@@ -6,11 +6,12 @@ this file carries the same entries for the GitHub releases. It starts at
 0.4.0, the release that introduced the English interface — for anything older
 see `CHANGELOG.md`. Sections: "Added", "Changed", "Fixed", "Removed".
 
-## 2.0.0 — 2026-12-22
+## 2.0.0 — 2026-12-23
 
 Jump back into a recent game from the library, manage saves on the game page, and follow your queue and download speed in Downloads.
 
 ### Added
+- Choose Brazilian Portuguese in the launcher or Big Picture settings. The on-screen keyboard includes ç and accented letters
 - Pick a recent game by its cover at the top of your library and launch it directly. Browse the rest in a grid or list and adjust cover size and density
 - The Saves tab shows local backups and cloud status. When saves conflict, the game card and notifications flag the conflict. You can play once with local saves and decide which copy to keep later
 - Move a game to a specific position in the download queue and adjust the speed limit from Downloads. Each active download has a speed graph covering the last two minutes
