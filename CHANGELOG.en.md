@@ -8,7 +8,7 @@ see `CHANGELOG.md`. Sections: "Added", "Changed", "Fixed", "Removed".
 
 ## 2.0.0 — 2026-12-23
 
-Jump back into a recent game from the library, manage saves on the game page, and follow your queue and download speed in Downloads.
+Typhon 2.0 brings a complete redesign. Click a cover in the new library to jump back into a recent game, manage saves on the game page, and track your queue and download speed in Downloads.
 
 ### Added
 - Choose Brazilian Portuguese in the launcher or Big Picture settings. The on-screen keyboard includes ç and accented letters
