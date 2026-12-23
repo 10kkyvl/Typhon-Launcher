@@ -63,6 +63,7 @@ func (s *Service) UILanguage() string {
 }
 
 // ServerLanguage picks a supported language for account emails and support requests.
+//
 //wails:ignore
 func (s *Service) ServerLanguage() string {
 	if s.UILanguage() == settings.LanguageRU {
