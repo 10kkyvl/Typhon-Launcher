@@ -2,9 +2,9 @@ import { fireEvent, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
-import { msg } from '../i18n';
+import { locale, msg } from '../i18n';
 import { installStable, SelfUpdateError } from '../services/selfupdate';
-import { requestDismiss, requestDownload, retryFailed, selfUpdateDownloading, selfUpdateStatus, stableBusy } from '../stores/selfupdate';
+import { releaseNotes, requestDismiss, requestDownload, retryFailed, selfUpdateDownloading, selfUpdateStatus, stableBusy } from '../stores/selfupdate';
 import { toasts } from '../stores/toasts';
 import { renderDom } from '../testing/dom';
 import { description, tabbable } from '../testing/hints';
@@ -39,6 +39,26 @@ const AVAILABLE = { state: 'available', currentVersion: '1.4.0', availableVersio
 const READY = { state: 'ready', currentVersion: '1.4.0', availableVersion: '1.5.0' } as const;
 
 describe('UpdateBanner', () => {
+  it('shows the selected translation only for a matching release summary', async () => {
+    const initial = get(locale);
+    const oldNotes = get(releaseNotes);
+    try {
+      releaseNotes.set({ currentVersion: '1.4.0', unseen: [], history: [{
+        version: '1.5.0', summary: 'Обзор', publishedAt: '2026-10-21', changes: [{ kind: 'added', text: 'Игра' }],
+        translations: { en: { summary: 'New games', changes: ['Game'] } },
+      }] });
+      locale.set('en');
+      selfUpdateStatus.set({ ...AVAILABLE, notes: 'Обзор' });
+      renderDom(UpdateBanner);
+      expect(screen.getByText('New games')).toBeTruthy();
+      selfUpdateStatus.set({ ...AVAILABLE, notes: 'A custom announcement' });
+      await tick();
+      expect(screen.getByText('A custom announcement')).toBeTruthy();
+    } finally {
+      locale.set(initial);
+      releaseNotes.set(oldNotes);
+    }
+  });
   it('keeps a failed check and its focused Retry on screen while the retry runs', async () => {
     let finish = () => {};
     vi.mocked(retryFailed).mockReturnValue(new Promise<void>((done) => (finish = done)));

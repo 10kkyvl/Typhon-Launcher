@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { ReleaseChangeKind, ReleaseNote } from '../services/selfupdate';
   import { longDate } from '../utils/format';
-  import { msg, type MessageKey } from '../i18n';
+  import { locale, t, type MessageKey } from '../i18n';
+  import { localizedNote } from '../i18n/releaseNotes';
 
   let { notes, currentVersion = '' }: { notes: ReleaseNote[]; currentVersion?: string } = $props();
 
@@ -11,10 +12,6 @@
     fixed: 'ui.changeFixed',
     removed: 'ui.changeRemoved',
   } as const satisfies Record<ReleaseChangeKind, MessageKey>;
-
-  function kindLabel(kind: ReleaseChangeKind) {
-    return msg(kindKeys[kind]);
-  }
 
   const kindOrder: ReleaseChangeKind[] = ['added', 'changed', 'fixed', 'removed'];
 
@@ -32,12 +29,13 @@
 </script>
 
 <div class="notes">
-  {#each notes as note (note.version)}
+  {#each notes as original (original.version)}
+    {@const note = localizedNote(original, $locale)}
     <article class="note">
       <header>
-        <h4>{msg('ui.versionLabel', { version: note.version })}</h4>
+        <h4>{$t('ui.versionLabel', { version: note.version })}</h4>
         {#if note.version === currentVersion}
-          <span class="current">{msg('ui.versionInstalledMark')}</span>
+          <span class="current">{$t('ui.versionInstalledMark')}</span>
         {/if}
         {#if publishedLabel(note.publishedAt)}
           <span class="date">{publishedLabel(note.publishedAt)}</span>
@@ -48,7 +46,7 @@
       {/if}
       {#each groups(note) as group (group.kind)}
         <section class="group">
-          <span class="kind kind-{group.kind}">{kindLabel(group.kind)}</span>
+          <span class="kind kind-{group.kind}">{$t(kindKeys[group.kind])}</span>
           <ul>
             {#each group.items as change, i (change.text + i)}
               <li>{change.text}</li>

@@ -11,6 +11,7 @@
     handoffUndoFailed,
     requestCancelDownload,
     requestDismiss,
+    releaseNotesHistory,
     requestDownload,
     retryFailed,
     selfUpdateDownloading,
@@ -21,13 +22,15 @@
   import { statusReason } from '../services/selfupdateMessages';
   import { bytesSize } from '../utils/format';
   import { focusableIn, focusQuietly } from '../layers/focus';
-  import { msg } from '../i18n';
+  import { locale, msg, t } from '../i18n';
+  import { localizedBanner } from '../i18n/releaseNotes';
 
   let confirmOpen = $state(false);
   let retrying = $state(false);
   let root = $state<HTMLElement>();
 
   const status = $derived($selfUpdateStatus);
+  const summary = $derived(localizedBanner(status.availableVersion, status.notes, $releaseNotesHistory, $locale));
   const view = $derived($selfUpdateView);
   const downloading = $derived($selfUpdateDownloading);
   const progress = $derived($selfUpdateProgress);
@@ -140,8 +143,8 @@
   </div>
 {:else if view === 'available'}
   <div class="message">
-    <Notice announce={moved} title={status.notes ? msg('ui.versionAvailable', { version: status.availableVersion ?? '' }) : undefined}>
-      {status.notes || msg('ui.versionAvailable', { version: status.availableVersion ?? '' })}
+    <Notice announce={moved} title={summary ? $t('ui.versionAvailable', { version: status.availableVersion ?? '' }) : undefined}>
+      {summary || $t('ui.versionAvailable', { version: status.availableVersion ?? '' })}
       {#snippet action()}
         <Button variant="primary" size="sm" onclick={requestDownload}>
           <Download size="1.5rem" strokeWidth={1.8} />

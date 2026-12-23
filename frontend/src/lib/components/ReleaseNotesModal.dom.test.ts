@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { msg } from '../i18n';
+import { locale, msg } from '../i18n';
 import { acknowledgeReleaseNotes, applyRollback, noRollback, SelfUpdateError } from '../services/selfupdate';
 import { releaseNotes, rollbackInfo } from '../stores/selfupdate';
 import { toasts } from '../stores/toasts';
@@ -39,6 +39,38 @@ afterEach(() => {
 });
 
 describe('the notes themselves', () => {
+  it('switches the signed release summary and changes without losing focus or marking the release read', async () => {
+    const note = {
+      ...NOTE, summary: 'Обзор', changes: [{kind: 'fixed' as const, text: 'Исправление'}],
+      translations: {
+        en: { summary: 'Overview', changes: ['A fix'] },
+        'pt-BR': { summary: 'Resumo', changes: ['Correção'] },
+      },
+    };
+    const initial = get(locale);
+    try {
+      locale.set('en');
+      releaseNotes.set({ currentVersion: note.version, unseen: [note], history: [note] });
+      renderDom(ReleaseNotesModal);
+      const region = screen.getByRole('document');
+      expect(region.textContent).toContain('Overview');
+      expect(region.textContent).toContain('A fix');
+      locale.set('pt-BR');
+      await tick();
+      expect(region.textContent).toContain('Resumo');
+      expect(region.textContent).toContain('Correção');
+      expect(region.textContent).not.toContain('A fix');
+      expect(screen.getByRole('dialog', { name: title() })).toBeTruthy();
+      expect(document.activeElement).toBe(region);
+      locale.set('ru');
+      await tick();
+      expect(region.textContent).toContain('Исправление');
+      expect(acknowledgeReleaseNotes).not.toHaveBeenCalled();
+    } finally {
+      locale.set(initial);
+    }
+  });
+
   it('are a named region in the Tab order that takes the focus on opening, so the keys scroll them; the rollback never does', () => {
     releaseNotes.set({ currentVersion: '1.5.0', unseen: [NOTE, OLDER], history: [NOTE, OLDER] });
     rollbackInfo.set({ available: true, version: '1.4.1', reason: '', reasonCode: '' });
