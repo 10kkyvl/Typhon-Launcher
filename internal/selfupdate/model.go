@@ -304,11 +304,18 @@ type Change struct {
 	Text string     `json:"text"`
 }
 
+// The Russian source supplies the change kinds and their order for every translation.
+type ReleaseTranslation struct {
+	Summary string   `json:"summary,omitempty"`
+	Changes []string `json:"changes"`
+}
+
 type ReleaseNote struct {
-	Version     string    `json:"version"`
-	PublishedAt time.Time `json:"publishedAt"`
-	Summary     string    `json:"summary,omitempty"`
-	Changes     []Change  `json:"changes"`
+	Version      string                        `json:"version"`
+	PublishedAt  time.Time                     `json:"publishedAt"`
+	Summary      string                        `json:"summary,omitempty"`
+	Changes      []Change                      `json:"changes"`
+	Translations map[string]ReleaseTranslation `json:"translations,omitempty"`
 }
 
 type ReleaseNotes struct {
@@ -344,6 +351,21 @@ func (n ReleaseNote) Validate() error {
 	for _, c := range n.Changes {
 		if err := c.Validate(); err != nil {
 			return fmt.Errorf("%s: %w", n.Version, err)
+		}
+	}
+	for lang, tr := range n.Translations {
+		if len(tr.Changes) != len(n.Changes) || (tr.Summary == "") != (n.Summary == "") {
+			return fmt.Errorf("%w: incomplete %s translation for %s", ErrInvalidReleaseNote, lang, n.Version)
+		}
+		if tr.Summary != "" {
+			if err := validateNoteText(tr.Summary, MaxSummaryLen); err != nil {
+				return fmt.Errorf("%s %s: %w", n.Version, lang, err)
+			}
+		}
+		for _, text := range tr.Changes {
+			if err := validateNoteText(text, MaxChangeLen); err != nil {
+				return fmt.Errorf("%s %s: %w", n.Version, lang, err)
+			}
 		}
 	}
 	return nil

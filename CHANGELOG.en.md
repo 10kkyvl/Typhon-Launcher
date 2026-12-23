@@ -1,10 +1,8 @@
 # Changelog
 
-The English mirror of `CHANGELOG.md`. The Russian file is the one that feeds
-the signed update manifest and the "What's new" screen inside the launcher;
-this file carries the same entries for the GitHub releases. It starts at
-0.4.0, the release that introduced the English interface — for anything older
-see `CHANGELOG.md`. Sections: "Added", "Changed", "Fixed", "Removed".
+The English entries appear on GitHub and in the launcher. Keep them aligned
+with `CHANGELOG.md` and `CHANGELOG.pt-BR.md`. Run `go generate ./cmd/signrelease`
+after editing. For versions before 0.4.0 see `CHANGELOG.md`.
 
 ## 2.0.0 — 2026-12-23
 

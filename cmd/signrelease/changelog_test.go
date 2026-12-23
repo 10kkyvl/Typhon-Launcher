@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,8 +10,92 @@ import (
 	"testing"
 
 	"typhon/internal/selfupdate"
+	"typhon/internal/storage"
 	"typhon/internal/version"
 )
+
+func TestBundledReleaseNotesMatchChangelogs(t *testing.T) {
+	root := filepath.Join("..", "..")
+	want, err := launcherCatalog(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(catalogPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n")), want) {
+		t.Fatal("release translations changed: run go generate ./cmd/signrelease")
+	}
+}
+
+func TestTranslationGenerationRefusesMismatchedNotes(t *testing.T) {
+	dir := t.TempDir()
+	source, err := parseChangelog([]byte(sampleChangelog))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := withTranslations(dir, source); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing translation: %v", err)
+	}
+	write := func(lang, body string) {
+		t.Helper()
+		if err := storage.WriteAtomicInExistingDir(filepath.Join(dir, "CHANGELOG."+lang+".md"), []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("en", sampleChangelog)
+	for _, bad := range []string{
+		strings.Replace(sampleChangelog, "0.2.4", "0.2.5", 1),
+		strings.Replace(sampleChangelog, "2026-08-28", "2026-08-27", 1),
+		strings.Replace(sampleChangelog, "### Добавлено", "### Fixed", 1),
+		strings.Replace(sampleChangelog, "### Добавлено", "### Added\n- Extra", 1),
+	} {
+		write("pt-BR", bad)
+		if err := withTranslations(dir, source); err == nil {
+			t.Error("accepted misaligned translation")
+		}
+	}
+	write("pt-BR", sampleChangelog)
+	if err := withTranslations(dir, source); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLauncherTranslationsInRelease(t *testing.T) {
+	root := filepath.Join("..", "..")
+	data, err := os.ReadFile(filepath.Join(root, "VERSION"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := strings.TrimSpace(string(data))
+	if version.IsPrerelease(version.Parse(v)) {
+		t.Skip("beta builds use custom notes")
+	}
+	notes, err := loadReleaseNotes(config{version: v, changelog: filepath.Join(root, "CHANGELOG.md"), maxReleases: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(notes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire []struct {
+		Translations map[string]struct {
+			Summary string
+			Changes []string
+		}
+	}
+	if err := json.Unmarshal(b, &wire); err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range []string{"en", "pt-BR"} {
+		tr, ok := wire[0].Translations[language]
+		if !ok || tr.Summary == "" || len(tr.Changes) != len(notes[0].Changes) {
+			t.Errorf("missing or incomplete %s translation", language)
+		}
+	}
+}
 
 const sampleChangelog = `# Changelog
 

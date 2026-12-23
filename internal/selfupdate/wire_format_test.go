@@ -78,6 +78,7 @@ func TestJSONShapesMatchTheFrontendInterfaces(t *testing.T) {
 	stamp := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
 	change := Change{Kind: ChangeFixed, Text: "fixed"}
 	note := ReleaseNote{Version: "1.2.3", PublishedAt: stamp, Summary: "s", Changes: []Change{change}}
+	note.Translations = map[string]ReleaseTranslation{"en": {Summary: "summary", Changes: []string{"fixed"}}}
 
 	tests := []struct {
 		name  string

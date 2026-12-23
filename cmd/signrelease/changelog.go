@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -31,6 +33,10 @@ var changeKinds = map[string]selfupdate.ChangeKind{
 	"fixed":      selfupdate.ChangeFixed,
 	"удалено":    selfupdate.ChangeRemoved,
 	"removed":    selfupdate.ChangeRemoved,
+	"adicionado": selfupdate.ChangeAdded,
+	"alterado":   selfupdate.ChangeChanged,
+	"corrigido":  selfupdate.ChangeFixed,
+	"removido":   selfupdate.ChangeRemoved,
 }
 
 var headingSeparators = []string{" — ", " – ", " - "}
@@ -158,4 +164,43 @@ func releaseNotesFor(data []byte, version string, maxReleases int) ([]selfupdate
 		notes = notes[:maxReleases]
 	}
 	return notes, nil
+}
+
+func withTranslations(dir string, source []selfupdate.ReleaseNote) error {
+	for _, lang := range []string{"en", "pt-BR"} {
+		name := filepath.Join(dir, "CHANGELOG."+lang+".md")
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", name, err)
+		}
+		translated, err := parseChangelog(data)
+		if err != nil {
+			return fmt.Errorf("parse %s: %w", name, err)
+		}
+		for i := range source {
+			n := &source[i]
+			if i >= len(translated) || translated[i].Version != n.Version || !translated[i].PublishedAt.Equal(n.PublishedAt) {
+				return fmt.Errorf("%s: expected entry for %s with matching date", name, n.Version)
+			}
+			tr := translated[i]
+			if err := tr.Validate(); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			if len(tr.Changes) != len(n.Changes) || (tr.Summary == "") != (n.Summary == "") {
+				return fmt.Errorf("%s: incomplete entry for %s", name, n.Version)
+			}
+			text := selfupdate.ReleaseTranslation{Summary: tr.Summary}
+			for j, change := range tr.Changes {
+				if change.Kind != n.Changes[j].Kind {
+					return fmt.Errorf("%s: %s change %d has a different kind", name, n.Version, j+1)
+				}
+				text.Changes = append(text.Changes, change.Text)
+			}
+			if n.Translations == nil {
+				n.Translations = make(map[string]selfupdate.ReleaseTranslation)
+			}
+			n.Translations[lang] = text
+		}
+	}
+	return nil
 }

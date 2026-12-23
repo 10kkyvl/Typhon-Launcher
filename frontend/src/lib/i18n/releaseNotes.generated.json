@@ -1,0 +1,1090 @@
+[
+  {
+    "version": "2.0.0",
+    "publishedAt": "2026-12-23T00:00:00Z",
+    "summary": "В Typhon 2.0 мы полностью переработали интерфейс. В новой библиотеке можно запустить недавнюю игру нажатием на обложку. На странице игры собраны сохранения, а в загрузках видны очередь и график скорости.",
+    "changes": [
+      {
+        "kind": "added",
+        "text": "В настройках лаунчера и Big Picture можно выбрать бразильский португальский. Экранная клавиатура поддерживает ç и буквы с диакритическими знаками"
+      },
+      {
+        "kind": "added",
+        "text": "На главном экране библиотеки можно выбрать недавнюю игру по обложке и сразу её запустить. Для остальных игр доступны сетка и список. Размер обложек и плотность можно менять"
+      },
+      {
+        "kind": "added",
+        "text": "На вкладке «Сохранения» можно посмотреть локальные копии и состояние облака. Если сохранения разошлись, предупреждение появится на карточке игры и в уведомлениях. Можно один раз запустить игру с локальной копией, отложив выбор между ней и облаком"
+      },
+      {
+        "kind": "added",
+        "text": "В «Загрузках» можно переместить игру на нужное место в очереди и изменить ограничение скорости. Для активной загрузки виден график за последние две минуты"
+      },
+      {
+        "kind": "added",
+        "text": "В статистике можно просмотреть игровые сеансы за выбранный период. Отдельный блок показывает последние достижения"
+      },
+      {
+        "kind": "added",
+        "text": "В истории можно отобрать переносы и перейти из записи на страницу игры"
+      },
+      {
+        "kind": "added",
+        "text": "К тёмной, светлой и контрастной темам добавился «Румянец». В редакторе можно проверить читаемость текста поверх светлых и тёмных изображений игры"
+      },
+      {
+        "kind": "changed",
+        "text": "Нажмите на логотип Typhon, чтобы свернуть боковую панель до значков. Внизу панели видно, какая игра скачивается, устанавливается, переносится или запущена"
+      },
+      {
+        "kind": "changed",
+        "text": "В библиотеке и на странице игры фон и цвет кнопки запуска зависят от оформления игры. При переходе с 1.x лаунчер переводит пользовательские темы в новый формат при чтении"
+      },
+      {
+        "kind": "changed",
+        "text": "Для игр из Steam облачные сохранения Typhon включаются отдельно для каждой игры. Общий переключатель облака сам по себе их синхронизацию не запускает"
+      },
+      {
+        "kind": "changed",
+        "text": "Проверку и восстановление файлов игры можно остановить из карточки операции"
+      },
+      {
+        "kind": "changed",
+        "text": "Окно обновления лаунчера показывает, что мешает применить новую версию"
+      },
+      {
+        "kind": "changed",
+        "text": "Перед созданием библиотеки в Big Picture виден путь к выбранной папке"
+      },
+      {
+        "kind": "changed",
+        "text": "В списке друзей первыми показаны те, кто сейчас играет. Имена и аватары стали крупнее"
+      },
+      {
+        "kind": "fixed",
+        "text": "Если диск отключился во время удаления игры, запись об игре остаётся в библиотеке"
+      },
+      {
+        "kind": "fixed",
+        "text": "После прерванного восстановления сохранений лаунчер проверяет их перед запуском игры, даже если автоматические копии отключены"
+      },
+      {
+        "kind": "fixed",
+        "text": "Передача сохранений одной игры больше не мешает запуску другой"
+      },
+      {
+        "kind": "fixed",
+        "text": "Если во время переноса библиотеки выбрать другую папку, по окончании переноса лаунчер сохранит новый выбор"
+      }
+    ],
+    "translations": {
+      "en": {
+        "summary": "Typhon 2.0 brings a complete redesign. Click a cover in the new library to jump back into a recent game, manage saves on the game page, and track your queue and download speed in Downloads.",
+        "changes": [
+          "Choose Brazilian Portuguese in the launcher or Big Picture settings. The on-screen keyboard includes ç and accented letters",
+          "Pick a recent game by its cover at the top of your library and launch it directly. Browse the rest in a grid or list and adjust cover size and density",
+          "The Saves tab shows local backups and cloud status. When saves conflict, the game card and notifications flag the conflict. You can play once with local saves and decide which copy to keep later",
+          "Move a game to a specific position in the download queue and adjust the speed limit from Downloads. Each active download has a speed graph covering the last two minutes",
+          "Statistics lists individual play sessions for the selected period. A separate section shows your latest achievements",
+          "Filter History by moves or open a game from its history entry",
+          "Blush joins the Dark, Light and High contrast themes. The theme editor checks text contrast over light and dark game artwork",
+          "Click the Typhon logo to collapse the sidebar to icons. The bottom of the sidebar shows which game is downloading, installing, moving or running",
+          "The library and game page use game artwork for the backdrop and play button colour. Typhon converts custom themes from 1.x to the new format when it reads them",
+          "Turn on Typhon cloud saves separately for each Steam game. Enabling cloud saves globally leaves these games alone until you opt in",
+          "Stop a file check or repair from its progress card",
+          "When a launcher update has to wait, the update window explains why",
+          "Big Picture shows the selected library path before creating the folder",
+          "Friends who are playing appear first in the friends list. Names and avatars are larger",
+          "If a drive disconnects during removal, the game stays in your library",
+          "After an interrupted save restore, Typhon checks the saves before starting the game even when automatic backups are off",
+          "A save transfer for one game no longer holds up the launch of another",
+          "If you choose a new folder while the library is moving, Typhon keeps your selection when the move finishes"
+        ]
+      },
+      "pt-BR": {
+        "summary": "O Typhon 2.0 traz uma interface totalmente renovada. Clique na capa de um jogo recente para voltar a jogar, gerencie os dados salvos na página do jogo e acompanhe a fila e a velocidade dos downloads.",
+        "changes": [
+          "Escolha Português (Brasil) nas configurações do launcher ou do Big Picture. O teclado na tela inclui ç e letras com acentos",
+          "Clique nas capas no topo da biblioteca para abrir jogos recentes. Veja os demais em grade ou lista e ajuste o tamanho e o espaçamento das capas",
+          "A aba Dados salvos mostra os backups locais e o estado da nuvem. Em caso de conflito, você recebe um aviso no cartão do jogo e nas notificações. Dá para jogar uma vez com a cópia local e decidir depois qual manter",
+          "Em Downloads, você pode mudar a posição de um jogo na fila e ajustar o limite de velocidade. Cada download ativo tem um gráfico dos últimos dois minutos",
+          "Em Estatísticas, confira as sessões de jogo de um período e veja suas conquistas mais recentes",
+          "Filtre as movimentações no Histórico ou abra a página de um jogo pelo registro",
+          "O novo tema Blush se junta aos temas claro, escuro e de alto contraste. No editor, verifique o contraste do texto sobre imagens claras e escuras dos jogos",
+          "Clique no logotipo do Typhon para reduzir a barra lateral a ícones. Na parte inferior, veja qual jogo está em execução, sendo baixado, instalado ou movido",
+          "Na biblioteca e na página do jogo, a arte do jogo define o fundo e a cor do botão Jogar. O Typhon converte automaticamente os temas personalizados da versão 1.x ao carregá-los",
+          "Ative os dados salvos na nuvem do Typhon para cada jogo do Steam separadamente. A configuração geral não ativa a sincronização desses jogos",
+          "Interrompa a verificação ou o reparo de arquivos pelo cartão de progresso",
+          "Quando uma atualização precisa aguardar, a janela de atualização explica o motivo",
+          "O Big Picture mostra o caminho escolhido para a biblioteca antes de criar a pasta",
+          "Os amigos que estão jogando aparecem primeiro. Os nomes e avatares ficaram maiores",
+          "Se a unidade for desconectada durante a remoção, o jogo continuará na biblioteca",
+          "Após uma restauração interrompida, o Typhon verifica os dados salvos antes de abrir o jogo, mesmo com os backups automáticos desativados",
+          "A transferência de dados salvos de um jogo não atrasa mais a abertura de outro",
+          "Se você escolher outra pasta enquanto a biblioteca estiver sendo movida, o Typhon manterá sua escolha ao concluir a operação"
+        ]
+      }
+    }
+  },
+  {
+    "version": "1.4.1",
+    "publishedAt": "2026-11-09T00:00:00Z",
+    "summary": "Страница игры из каталога открывается заметно быстрее, особенно когда вы открываете игру впервые.",
+    "changes": [
+      {
+        "kind": "changed",
+        "text": "Описание, обложка и скриншоты игры, которую вы открываете впервые, появляются почти сразу, а не через 2–3 секунды. Разработчик, издатель и сведения из Steam, если их ещё не было, подтянутся при следующем открытии страницы"
+      },
+      {
+        "kind": "changed",
+        "text": "Обложка и скриншоты игры скачиваются одновременно, а не по одной"
+      },
+      {
+        "kind": "fixed",
+        "text": "Если включена отправка отчётов об ошибках, лаунчер больше не отправляет как ошибку ответы сервера «слишком много запросов» и временную недоступность сервера во время обновления"
+      }
+    ],
+    "translations": {
+      "en": {
+        "summary": "A catalog game's page opens much faster, most of all the first time you open a game.",
+        "changes": [
+          "The description, cover and screenshots of a game you open for the first time show up almost at once instead of after 2–3 seconds. The developer, publisher and Steam details, when they were not there yet, are filled in the next time you open the page",
+          "A game's cover and screenshots download together instead of one by one",
+          "With error reports turned on, the launcher no longer sends the server's \"too many requests\" replies or its short unavailability during an update as errors"
+        ]
+      },
+      "pt-BR": {
+        "summary": "As páginas dos jogos do catálogo abrem mais rápido, principalmente no primeiro acesso.",
+        "changes": [
+          "Na primeira visita, a descrição, a capa e as capturas aparecem quase imediatamente. Dados do desenvolvedor, da distribuidora e do Steam que ainda não estiverem disponíveis serão carregados na próxima visita",
+          "A capa e as capturas de tela são baixadas ao mesmo tempo",
+          "Os relatórios de erros não incluem mais respostas de excesso de solicitações nem indisponibilidade temporária do servidor durante atualizações"
+        ]
+      }
+    }
+  },
+  {
+    "version": "1.4.0",
+    "publishedAt": "2026-11-09T00:00:00Z",
+    "summary": "Игры для PlayStation от PS1 до PS4, PSP и PS Vita запускаются через эмуляторы, консольные раздачи качаются прямо из каталога. С привязанным Discord бот Typhon показывает загрузки, управляет ими, начинает новые и пишет, когда игра скачалась. На Mac игры добавляются в Steam.",
+    "changes": [
+      {
+        "kind": "added",
+        "text": "Игры для PS1, PS2, PSP, PS3, PS Vita и PS4 запускаются через эмуляторы, которые вы ставите сами: DuckStation, PCSX2, PPSSPP, RPCS3, Vita3K и shadPS4. Пути задаются в «Настройки → Загрузки → Эмуляторы» или кнопкой «Найти установленные». BIOS и прошивки лаунчер не скачивает и не поставляет"
+      },
+      {
+        "kind": "added",
+        "text": "«Добавить образ консоли» добавляет в библиотеку образ или распакованную игру. Название подставляется из самой игры, консоль PS3 определяется по папке. Пакет .pkg для PS3 можно добавить как есть: RPCS3 установит его при первом запуске"
+      },
+      {
+        "kind": "added",
+        "text": "На странице игры консольные раздачи показываются отдельно от раздач для ПК. Скачанный образ устанавливается сам, а на странице игры появляется «Играть»"
+      },
+      {
+        "kind": "added",
+        "text": "Если для PS1 или PS2 в папке эмулятора нет BIOS, лаунчер не запускает игру впустую, а называет папку, открывает её и запускает игру снова, когда BIOS на месте. Если эмулятор закрылся сразу после запуска, лаунчер подсказывает, где искать причину"
+      },
+      {
+        "kind": "added",
+        "text": "Перед запуском игры для PS3 лаунчер предлагает закрыть уже открытый RPCS3: второй экземпляр эмулятор не запускает"
+      },
+      {
+        "kind": "added",
+        "text": "Если эмулятор не указан, а игру запустили из трея, ярлыка или Steam, лаунчер открывает окно и предлагает выбрать эмулятор"
+      },
+      {
+        "kind": "added",
+        "text": "Из игры для PSP можно выйти через меню паузы PPSSPP"
+      },
+      {
+        "kind": "added",
+        "text": "В оверлее появилась кнопка «Закрыть игру»: она останавливает игру, в том числе эмулятор во весь экран, после подтверждения, потому что несохранённый прогресс будет потерян"
+      },
+      {
+        "kind": "added",
+        "text": "Привязка Discord в «Настройки → Общие → Discord»: лаунчер выдаёт код, который вводится в боте Typhon командой /profile. Аккаунт Typhon хранит ваш Discord ID и имя, пока вы не отвяжете Discord"
+      },
+      {
+        "kind": "added",
+        "text": "«Разрешить управление из Discord»: команда /launcher на сервере Typhon показывает загрузки и запущенную игру на этом компьютере, ставит загрузку на паузу, продолжает, запускает из очереди или отменяет. Выключено по умолчанию"
+      },
+      {
+        "kind": "added",
+        "text": "Пока идут загрузки, панель /launcher обновляется сама. Запускать игры и удалять файлы бот не может"
+      },
+      {
+        "kind": "added",
+        "text": "«Разрешить запускать загрузки из Discord»: в /launcher кнопка «Get a game» ищет игру в ваших источниках и начинает загрузку в папку по умолчанию. Не больше 10 незавершённых загрузок. Работает, только пока включено управление из Discord, выключено по умолчанию"
+      },
+      {
+        "kind": "added",
+        "text": "«Уведомлять в Discord»: бот напишет в личные сообщения, когда загрузка завершилась или прервалась с ошибкой, и сообщит, удалось ли начать загрузку из Discord. Для этого лаунчер отправляет на сервер Typhon название игры. Выключено по умолчанию"
+      },
+      {
+        "kind": "added",
+        "text": "Пункт «Сообщество в Discord» в «О программе» и «Поддержке»"
+      },
+      {
+        "kind": "added",
+        "text": "На Mac работает «Добавить в Steam»: игра запускается из Steam так же, как кнопкой «Играть». Пока Steam открыт, добавить игру нельзя, иначе Steam перезапишет список при выходе"
+      },
+      {
+        "kind": "added",
+        "text": "Ссылки typhon:// открывают страницу игры или поиск по каталогу. Ссылка никогда не устанавливает и не запускает игру. Чтобы найти игру по ссылке, лаунчер отправляет серверу метаданных только название со страницы, без её адреса"
+      },
+      {
+        "kind": "fixed",
+        "text": "Загрузка могла на минуту терять скорость от отдельного пира. Это же иногда останавливало передачу игр по локальной сети, а если отправитель ненадолго пропадал, получатель ждал вечно без ошибки"
+      },
+      {
+        "kind": "fixed",
+        "text": "Игра, полученная по локальной сети, оставалась только для чтения и могла не сохранять настройки и сохранения рядом с exe. То же было с играми, перенесёнными после загрузки на тот же диск"
+      },
+      {
+        "kind": "fixed",
+        "text": "Проверка файлов показывала «Найдены повреждения» у целой игры, если лаунчер сам обновил свой служебный файл в её папке. Число повреждений теперь считается в файлах"
+      },
+      {
+        "kind": "fixed",
+        "text": "В поиске каталога пропадала основная игра, если у неё есть другое издание: её раздачи переезжали на карточку издания"
+      },
+      {
+        "kind": "fixed",
+        "text": "В меню значка в трее одно нажатие правой кнопкой могло открыть меню повторно после выбора пункта"
+      },
+      {
+        "kind": "fixed",
+        "text": "На Windows с выключенным списком недавних файлов из меню значка на панели задач пропадали пункты «Библиотека» и «Загрузки»"
+      },
+      {
+        "kind": "fixed",
+        "text": "На Mac подсказка поиска показывает ⌘K вместо Ctrl K"
+      },
+      {
+        "kind": "fixed",
+        "text": "На узком окне кнопки в заголовке страницы «Установленные» уходили за край"
+      }
+    ],
+    "translations": {
+      "en": {
+        "summary": "PlayStation games from PS1 to PS4, PSP and PS Vita run through emulators, and console releases download straight from the catalog. With Discord linked, the Typhon bot shows and controls your downloads, starts new ones and messages you when a game is ready. On a Mac games go to Steam too.",
+        "changes": [
+          "PS1, PS2, PSP, PS3, PS Vita and PS4 games run through emulators you install yourself: DuckStation, PCSX2, PPSSPP, RPCS3, Vita3K and shadPS4. Set them in Settings → Downloads → Emulators or with \"Find installed\". The launcher never downloads or ships a BIOS or firmware",
+          "\"Add console image\" adds an image or an unpacked game to the library. The title is filled in from the game itself, and a PS3 folder gets its console by its layout. A PS3 .pkg can be added as is: RPCS3 installs it at the first launch",
+          "The game page lists console releases apart from PC ones. A downloaded image installs by itself and the page then shows Play",
+          "When a PS1 or PS2 emulator folder has no BIOS, the launcher does not start the game for nothing: it names and opens the folder and retries once the BIOS is there. When an emulator closes right after the start, the launcher points to where the cause is",
+          "Before a PS3 game starts, the launcher offers to close an RPCS3 that is already open, since the emulator refuses a second copy",
+          "When a game started from the tray, a shortcut or Steam has no emulator set, the launcher opens its window and asks for one",
+          "PSP games can be left through the PPSSPP pause menu",
+          "The overlay has a Close game button: after a confirmation, since unsaved progress is lost, it stops the game, a fullscreen emulator included",
+          "Link Discord in Settings → General → Discord: the launcher gives a code you enter in the Typhon bot with /profile. Your Typhon account keeps your Discord ID and name until you unlink it",
+          "\"Allow control from Discord\": the /launcher command on the Typhon server shows this computer's downloads and running game and pauses, resumes, starts from the queue or cancels a download. Off by default",
+          "The /launcher panel refreshes itself while downloads run. The bot cannot launch games or delete files",
+          "\"Allow starting downloads from Discord\": the Get a game button in /launcher searches your sources and starts a download into the default folder. At most 10 unfinished downloads. Works only while control from Discord is on, off by default",
+          "\"Notify me in Discord\": the bot sends you a direct message when a download finishes or stops with an error, and says whether a download started from Discord could begin. For this the launcher sends the game's title to the Typhon server. Off by default",
+          "A \"Discord community\" entry in About and Support",
+          "\"Add to Steam\" works on a Mac: Steam starts the game the same way the Play button does. A game cannot be added while Steam is open, since Steam would overwrite the list on exit",
+          "typhon:// links open a game page or a catalog search. A link never installs or starts a game. To find a game from a link, the launcher sends the metadata service only the title from the page, never its address",
+          "A download could lose a peer's speed for a minute. The same thing sometimes stalled LAN transfers, and a receiver waited forever with no error when the sender was briefly unreachable",
+          "A game received over the LAN stayed read-only and could fail to keep settings and saves next to its executable. The same happened to games moved to the same drive after downloading",
+          "A file check reported damage on an intact game after the launcher rewrote its own service file in the game folder. Damage is now counted in files",
+          "The catalog search lost a base game that has another edition, and its releases moved to the edition's card",
+          "One right click on the tray icon could open its menu again after a choice",
+          "On Windows with recent items turned off, the taskbar menu lost its Library and Downloads entries",
+          "On a Mac the search hint shows ⌘K instead of Ctrl K",
+          "In a narrow window the header buttons of the Installed page went past the edge"
+        ]
+      },
+      "pt-BR": {
+        "summary": "Jogue títulos de PS1 a PS4, PSP e PS Vita com emuladores e baixe versões de console pelo catálogo. Vincule o Discord para controlar downloads e receber avisos pelo bot. No Mac, adicione jogos ao Steam.",
+        "changes": [
+          "Configure DuckStation, PCSX2, PPSSPP, RPCS3, Vita3K e shadPS4 em Configurações → Downloads → Emuladores ou use a busca por emuladores instalados. O Typhon não inclui nem baixa BIOS ou firmware",
+          "Adicione à biblioteca imagens de console ou jogos extraídos. O Typhon identifica o título e reconhece pastas de PS3 pela estrutura. O RPCS3 instala arquivos .pkg na primeira execução",
+          "A página do jogo separa versões de console e PC. A imagem baixada é instalada automaticamente e o botão Jogar aparece",
+          "Se faltar a BIOS do PS1 ou PS2, o Typhon abre a pasta correta e tenta novamente quando a BIOS estiver lá. Se o emulador fechar logo após iniciar, o launcher indica onde investigar",
+          "Se o RPCS3 já estiver aberto, o Typhon oferece fechá-lo antes de iniciar um jogo de PS3, pois o emulador não aceita duas instâncias",
+          "Se faltar um emulador ao abrir um jogo pela bandeja, por um atalho ou pelo Steam, o launcher pede que você configure um",
+          "Saia de jogos de PSP pelo menu de pausa do PPSSPP",
+          "O botão Fechar jogo na sobreposição encerra o jogo ou o emulador em tela cheia após confirmação. O progresso não salvo será perdido",
+          "Em Configurações → Geral → Discord, obtenha o código e use /profile no bot do Typhon. A conta mantém seu ID e nome do Discord até a desvinculação",
+          "Ative o controle pelo Discord para usar /launcher no servidor do Typhon. Veja o jogo em execução e os downloads deste computador, pause, retome, inicie pela fila ou cancele um download. Desativado por padrão",
+          "O painel /launcher se atualiza durante os downloads. O bot não pode iniciar jogos nem excluir arquivos",
+          "Com a permissão de iniciar downloads pelo Discord, o botão de busca em /launcher pesquisa suas fontes e baixa na pasta padrão. Limite de 10 downloads pendentes. Requer o controle pelo Discord e vem desativado",
+          "Ative os avisos para receber mensagens sobre downloads concluídos, com erro ou iniciados pelo Discord. O launcher envia o título do jogo ao servidor do Typhon para isso. Desativado por padrão",
+          "Adicionamos um link para a comunidade do Discord em Sobre e Suporte",
+          "No Mac, adicione jogos ao Steam para iniciá-los como faria pelo botão Jogar. Feche o Steam antes de adicionar jogos para que ele não sobrescreva a lista ao sair",
+          "Links typhon:// abrem uma página de jogo ou uma pesquisa no catálogo. Eles nunca instalam nem iniciam jogos. A busca envia ao serviço de metadados apenas o título do jogo, sem o endereço da página",
+          "Corrigimos quedas de velocidade e interrupções em transferências na rede local, inclusive a espera indefinida quando o remetente ficava temporariamente inacessível",
+          "Jogos recebidos pela rede local ou movidos na mesma unidade não ficam mais em modo somente leitura, o que impedia salvar dados e configurações junto ao executável",
+          "A verificação não acusa mais danos quando o launcher altera seu próprio arquivo de serviço. A contagem indica quantos arquivos foram afetados",
+          "A busca no catálogo não oculta mais o jogo base nem transfere suas versões para a página de outra edição",
+          "Um clique com o botão direito no ícone da bandeja não reabre mais o menu após uma seleção",
+          "No Windows, Biblioteca e Downloads continuam no menu da barra de tarefas quando os itens recentes estão desativados",
+          "No Mac, a dica de pesquisa mostra ⌘K",
+          "Os botões de Jogos instalados permanecem dentro da janela mesmo quando ela está estreita"
+        ]
+      }
+    }
+  },
+  {
+    "version": "1.3.1",
+    "publishedAt": "2026-10-27T00:00:00Z",
+    "summary": "Большой источник можно добавлять в фоне и пользоваться лаунчером, пока он разбирается. Плюс исправления страницы игры, списков друзей и уведомлений об ошибках источников.",
+    "changes": [
+      {
+        "kind": "added",
+        "text": "Окно «Добавить источник» можно свернуть, пока источник добавляется: добавление продолжится в фоне, а лаунчер пришлёт уведомление, когда закончит или если что-то пойдёт не так. Большой источник может добавляться минуту и дольше"
+      },
+      {
+        "kind": "fixed",
+        "text": "Страница некоторых игр, например Grand Theft Auto III, открывалась без обложки и переставала откликаться на нажатия, если в Steam системные требования игры повторялись для другой системы. То же было в Big Picture"
+      },
+      {
+        "kind": "fixed",
+        "text": "В «Все игры» длинный список в фильтре по платформам уходил за нижний край окна, и до части пунктов было не добраться. Список прокручивается внутри окна"
+      },
+      {
+        "kind": "fixed",
+        "text": "На странице «Место на диске» у игр, которые ни разу не запускались, больше нет пометки «Давно не запускалась»: рядом и так написано «Не запускалась»"
+      },
+      {
+        "kind": "fixed",
+        "text": "Если у друга рамка аватара выступает в сторону, его аватар и имя больше не съезжают относительно остальных: в списке и сетке друзей, заявках, «Друзья в игре», на странице игры, в чате и в оверлее все аватары стоят ровно"
+      },
+      {
+        "kind": "fixed",
+        "text": "Ошибка источника при ручном обновлении показывалась двумя уведомлениями, а в тексте был служебный код. Приходит одно уведомление с понятной причиной"
+      },
+      {
+        "kind": "fixed",
+        "text": "Источник, обновление которого прервалось — лаунчер закрылся или не смог сохранить данные на диск, — после перезапуска больше не висит в статусе «Обновление»"
+      }
+    ],
+    "translations": {
+      "en": {
+        "summary": "A large source can be added in the background while you keep using the launcher. Plus fixes for game pages, friends lists and source error notifications.",
+        "changes": [
+          "The \"Add source\" window can be minimized while a source is being added: it keeps going in the background, and the launcher notifies you when it finishes or if something goes wrong. A large source can take a minute or more",
+          "Some game pages, such as Grand Theft Auto III, opened without a cover and stopped responding to clicks when Steam listed the system requirements twice for another system. Big Picture had the same problem",
+          "In \"All games\" the long platform filter list ran past the bottom of the window, leaving some entries out of reach. The list now scrolls inside the window",
+          "On the \"Disk usage\" page, games that were never launched no longer carry the \"Not played for a long time\" tag: the row already says \"Never played\"",
+          "When a friend has an avatar frame that sticks out to the side, their avatar and name no longer shift against the others: in the friends list and grid, requests, \"Friends in game\", on game pages, in chat and in the overlay every avatar lines up",
+          "A source error after a manual refresh showed up as two notifications with an internal code in the text. You get a single notification with a readable reason",
+          "A source whose update was cut short — the launcher closed or could not save its data to disk — no longer stays stuck as \"Updating\" after a restart"
+        ]
+      },
+      "pt-BR": {
+        "summary": "Adicione fontes grandes em segundo plano e continue usando o launcher. Corrigimos problemas nas páginas de jogos, nas listas de amigos e nos avisos de erro das fontes.",
+        "changes": [
+          "Minimize a janela de adição de fontes. O launcher avisa quando a operação termina ou falha. Fontes grandes podem levar um minuto ou mais",
+          "Jogos como Grand Theft Auto III voltaram a exibir capas e responder aos cliques quando o Steam repete requisitos de outro sistema. A correção vale também para o Big Picture",
+          "Em Todos os jogos, role a lista de plataformas sem ultrapassar a janela",
+          "Em Uso do disco, jogos nunca iniciados não recebem mais o aviso de que faz tempo que você não joga",
+          "Molduras largas não deslocam mais os avatares e nomes na lista de amigos, nas solicitações, nas páginas de jogos, no chat ou na sobreposição",
+          "Falhas ao atualizar uma fonte manualmente exibem uma única notificação com uma explicação clara",
+          "Uma fonte cuja atualização foi interrompida não fica mais presa em Atualizando após reiniciar o launcher"
+        ]
+      }
+    }
+  },
+  {
+    "version": "1.3.0",
+    "publishedAt": "2026-10-26T00:00:00Z",
+    "summary": "В ленте друзей видно больше: достижения, отзывы, планы и наигранное за неделю. Старые игры можно запустить в режиме совместимости, если игра упала — лаунчер объясняет почему, а темы теперь меняют и раскладку окна.",
+    "changes": [
+      {
+        "kind": "added",
+        "text": "В ленте друзей новые события: наиграно больше часа за неделю, получены достижения, написан отзыв, игра добавлена «В планы». В «Приватности профиля» блок «Что попадает в ленту» выключает любой вид событий — у других он скрывается, в том числе то, что уже было"
+      },
+      {
+        "kind": "added",
+        "text": "Чтобы друзья видели ваши новые достижения, лаунчер отправляет на сервер, какие достижения открыты и когда, — только при входе в аккаунт и включённой синхронизации между устройствами. Без неё достижения остаются на компьютере"
+      },
+      {
+        "kind": "added",
+        "text": "Режим совместимости для старых игр на Windows: в «Свойствах» игры видно, какой старый графический интерфейс она использует, и можно включить dgVoodoo2 или DXVK. Обёртка скачивается с официальной страницы, а заменённые файлы игры возвращаются, когда режим выключен"
+      },
+      {
+        "kind": "added",
+        "text": "Если игра упала, лаунчер на Windows по журналу системы называет причину и подсказывает, что делать: поставить Visual C++ или DirectX, включить режим совместимости или добавить папку в исключения антивируса, если файл игры пропал. «Собрать отчёт» сохраняет подробности"
+      },
+      {
+        "kind": "added",
+        "text": "Копия сохранений перед каждым запуском игры: если игра испортила сохранение, на её странице есть «Откатить сохранение», и у каждой копии видно, сколько вы играли после неё. Включено сразу, выключается в настройках на вкладке «Загрузки»"
+      },
+      {
+        "kind": "added",
+        "text": "Статус «Пройдено на 100%» и дата прохождения: лаунчер спрашивает дату, когда игра отмечена пройденной, и показывает её на странице игры. Библиотеку можно отфильтровать по статусу и отсортировать по статусу или дате прохождения"
+      },
+      {
+        "kind": "added",
+        "text": "После первого запуска игры лаунчер предлагает отметить её как «Играю», а когда получены все достижения — как «Пройдено на 100%»"
+      },
+      {
+        "kind": "added",
+        "text": "В профиле блок «Пройдено в этом году» с играми, пройденными за год; его видят те, кому видна ваша библиотека"
+      },
+      {
+        "kind": "added",
+        "text": "Кнопка «Во что поиграть?» в библиотеке и в Big Picture выбирает случайную игру из установленных, всей библиотеки, «В планах» или коллекции. Можно оставить только игры, которые вы не запускали 30 дней, или один жанр"
+      },
+      {
+        "kind": "added",
+        "text": "В меню трея пять последних игр: игра запускается с последним профилем, не открывая окно, а запущенную можно остановить оттуда же. На Windows те же игры есть в меню значка на панели задач и в «Пуске»"
+      },
+      {
+        "kind": "added",
+        "text": "На странице игры без своих раздач появились «Другие версии»: оригинал, ремейк, ремастер или издание той же игры со своими раздачами. Игры, которые не выходили на ПК, помечены «Не выходила на ПК»"
+      },
+      {
+        "kind": "added",
+        "text": "Там же «Похожие раздачи» — раздачи, которые могут относиться к этой игре. Кнопка «Привязать к этой игре» связывает раздачу с игрой на этом компьютере"
+      },
+      {
+        "kind": "added",
+        "text": "Персональные рамки аватара: рамка, выданная вашему аккаунту, видна везде, где есть аватар, — в профиле, у друзей, в ленте, чате, отзывах и Big Picture. Выбирается в оформлении профиля"
+      },
+      {
+        "kind": "added",
+        "text": "Обновления лаунчера скачивают только изменившуюся часть программы, а не весь установщик. Это заработает со следующего обновления после 1.3.0"
+      },
+      {
+        "kind": "added",
+        "text": "Если новая версия лаунчера работает хуже, в «Настройки → О программе» есть «Вернуться на версию …». Прежняя версия сохраняется при обновлении, поэтому кнопка появится после следующего обновления"
+      },
+      {
+        "kind": "added",
+        "text": "Скилл для ИИ-агентов вроде Claude Code: сохраните его из настроек оформления или из «Поддержки», попросите агента сделать тему в любом стиле и импортируйте получившийся файл"
+      },
+      {
+        "kind": "added",
+        "text": "В «Поддержке» есть ссылка на страницу статуса сервисов Typhon"
+      },
+      {
+        "kind": "added",
+        "text": "Тема может менять раскладку окна: поставить боковую панель справа, переставить и скрыть её пункты, поставить поиск по центру, переставить кнопки в шапке и блоки на странице игры. В редакторе темы для этого есть раздел «Раскладка»; «Настройки» скрыть нельзя"
+      },
+      {
+        "kind": "added",
+        "text": "Тему можно вставить текстом: «Вставить текст» в «Настройки → Оформление» принимает то, что выдал ИИ-агент, и сохраняет тему под своим названием. Свою тему теперь можно удалить прямо с её плитки"
+      },
+      {
+        "kind": "added",
+        "text": "Импортированный файл темы отслеживается: если поправить его в редакторе, изменения появятся в лаунчере сразу, без перезапуска"
+      },
+      {
+        "kind": "added",
+        "text": "В редакторе темы блок «Читаемость» показывает контраст текста, кнопок и ссылок с фоном по порогам WCAG и предупреждает о плохо читаемых парах, но сохранить тему не мешает"
+      },
+      {
+        "kind": "added",
+        "text": "«Примерить на окне» показывает черновик темы на всём лаунчере, вместе со своим CSS и раскладкой. Если не нажать «Оставить на время правки», окно само вернётся через 15 секунд"
+      },
+      {
+        "kind": "changed",
+        "text": "Градиент профиля закрывает весь профиль, а не узкую полосу под обложкой. Акцент профиля можно взять «Как в теме лаунчера» — тогда он меняется вместе с темой"
+      },
+      {
+        "kind": "changed",
+        "text": "Аватар в рамке ставится по центру отверстия рамки, а не по центру картинки, и оставляет вокруг себя место под рамку, поэтому она больше не налезает на ник, статус и соседние элементы"
+      },
+      {
+        "kind": "changed",
+        "text": "Свой CSS темы больше не может загружать картинки и шрифты из интернета, в том числе обходными записями: чужая тема могла так сообщить постороннему серверу ваш адрес. Тема, сохранённая раньше с таким CSS, открывается без него, а редактор объясняет почему"
+      },
+      {
+        "kind": "changed",
+        "text": "Раздачи находят свою игру чаще: лаунчер понимает русские написания названий и раздачи вида «Portal 1», а издание из каталога показывает раздачи основной игры"
+      },
+      {
+        "kind": "changed",
+        "text": "Документы обновлены до редакции от 25 октября 2026 года: политика описывает новые события ленты, отправку достижений, дату прохождения и персональные рамки. Лаунчер попросит принять их ещё раз"
+      },
+      {
+        "kind": "fixed",
+        "text": "Клик в меню трея больше не запускает другую игру и не закрывает лаунчер вместо выбранного пункта. Трей, включённый в настройках при открытом лаунчере, сразу открывает меню по правому клику, без перезапуска"
+      },
+      {
+        "kind": "fixed",
+        "text": "Ярлык игры при открытом лаунчере сразу передаёт ему запуск — раньше вторая копия почти целиком запускалась сама, и каждый клик стоил нескольких секунд"
+      },
+      {
+        "kind": "fixed",
+        "text": "Облачные сохранения и копии сохранений больше не принимают кеш игры за сохранения: у World of Tanks вместо них архивировались сотни мегабайт кеша. Если найденная папка не подошла, лаунчер говорит почему и просит указать её вручную"
+      },
+      {
+        "kind": "fixed",
+        "text": "Пример Spacewar из Steamworks больше не попадает в библиотеку при импорте из Steam"
+      },
+      {
+        "kind": "fixed",
+        "text": "Системные требования установленной игры больше не говорят «не хватает места», если диск заполнился уже после установки"
+      },
+      {
+        "kind": "fixed",
+        "text": "В Big Picture при светлой теме больше нет белого текста на белых панелях"
+      },
+      {
+        "kind": "fixed",
+        "text": "Щелчок в окне картинки, открытой из чата, больше не закрывает лаунчер"
+      },
+      {
+        "kind": "fixed",
+        "text": "Проверка обновлений игры больше не прячет только что вышедший релиз, когда две проверки идут одновременно"
+      },
+      {
+        "kind": "fixed",
+        "text": "Кнопка «Сбросить оформление» больше не всплывает после каждого запуска со своей темой — только после смены темы"
+      },
+      {
+        "kind": "fixed",
+        "text": "«Экспорт» в редакторе темы больше не сохраняет в файл прежнюю версию: пока есть несохранённые правки, он недоступен. После правки встроенной темы лаунчер переключается на созданную копию, а не остаётся на встроенной"
+      }
+    ],
+    "translations": {
+      "en": {
+        "summary": "The friends feed shows more: achievements, reviews, plans and the week's play time. Old games can run in a compatibility mode, a crashed game comes with the reason, and themes can now change the window's layout too.",
+        "changes": [
+          "New events in the friends feed: more than an hour played this week, achievements unlocked, a review written, a game added to \"Backlog\". The \"What goes into the feed\" block in \"Profile privacy\" turns any kind off — others stop seeing it, including what was already there",
+          "So friends can see your new achievements, the launcher sends the server which achievements you unlocked and when — only while you are signed in and sync between devices is on. Without it achievements stay on the computer",
+          "Compatibility mode for old games on Windows: a game's \"Properties\" show which old graphics API it uses and turn on dgVoodoo2 or DXVK. The wrapper comes from its official page, and the game files it replaced come back when the mode is off",
+          "When a game crashes on Windows, the launcher reads the system log, names the cause and says what to do: install Visual C++ or DirectX, turn on the compatibility mode, or add the folder to the antivirus exclusions if a game file went missing. \"Collect report\" saves the details",
+          "A copy of the saves before every game launch: if a game breaks a save, its page has \"Roll back saves\", and each copy shows how long you played after it. On from the start, turned off in Settings on the \"Downloads\" tab",
+          "A \"Completed 100%\" status and a completion date: the launcher asks for the date when a game is marked completed and shows it on the game page. The library filters by status and sorts by status or completion date",
+          "After a game's first launch the launcher offers to mark it \"Playing\", and once every achievement is unlocked, \"Completed 100%\"",
+          "A \"Completed this year\" block in the profile lists the games finished this year; whoever can see your library can see it",
+          "A \"What to play?\" button in the library and in Big Picture picks a random game from installed games, the whole library, the backlog or a collection. You can keep only games you have not launched for 30 days, or one genre",
+          "The tray menu lists the five most recent games: a game starts with its last profile without opening the window, and the running one can be stopped from there. On Windows the same games are in the taskbar icon's menu and in Start",
+          "A game page with no downloads of its own now has \"Other versions\": the original, a remake, a remaster or an edition of the same game with their downloads. Games that never came out on PC are marked \"Never released on PC\"",
+          "The same page has \"Similar releases\" — releases that may belong to this game. \"Link to this game\" ties a release to the game on this computer",
+          "Personal avatar frames: a frame granted to your account shows wherever your avatar does — profile, friends, feed, chat, reviews and Big Picture. Pick it in the profile style panel",
+          "Launcher updates download only the part of the program that changed, not the whole installer. This starts with the next update after 1.3.0",
+          "If a new launcher version works worse, \"Settings → About\" has \"Go back to version …\". The previous version is saved during an update, so the button appears after the next one",
+          "A skill for AI agents such as Claude Code: save it from the appearance settings or from \"Support\", ask the agent for a theme in any style and import the file it makes",
+          "\"Support\" links to the Typhon service status page",
+          "A theme can change the window's layout: put the sidebar on the right, reorder and hide its items, centre the search, reorder the top bar buttons and the blocks of the game page. The theme editor has a \"Layout\" section for it; \"Settings\" can never be hidden",
+          "A theme can be pasted as text: \"Paste text\" in Settings → Appearance takes what an AI agent printed and saves the theme under its own name. A custom theme can now be deleted right from its tile",
+          "An imported theme file is followed: edit it in your editor and the change shows up in the launcher at once, without a restart",
+          "The theme editor's \"Readability\" block shows the contrast of text, buttons and links against the background by WCAG thresholds and warns about pairs that are hard to read, without stopping you from saving",
+          "\"Try on the window\" shows the draft theme on the whole launcher, with its CSS and layout. Unless you press \"Keep while editing\", the window goes back by itself after 15 seconds",
+          "The profile gradient covers the whole profile instead of a thin strip under the cover. The profile accent can follow \"Launcher theme\" and then changes with the theme",
+          "An avatar in a frame is centred on the frame's hole, not on the picture, and leaves room around itself for the frame, so the frame no longer covers the name, the status or anything next to it",
+          "A theme's custom CSS can no longer load images or fonts from the internet, including through workaround spellings: a stranger's theme could use that to tell an outside server your address. A theme saved earlier with such CSS opens without it, and the editor says why",
+          "Releases find their game more often: the launcher understands Russian spellings of titles and names like \"Portal 1\", and a catalog edition shows the downloads of its main game",
+          "The documents are updated to the 25 October 2026 edition: the policy covers the new feed events, sending achievements, the completion date and personal frames. The launcher asks you to accept them again",
+          "A click in the tray menu no longer starts another game or quits the launcher instead of the item you picked. A tray switched on in the settings while the launcher runs opens its menu on a right click straight away, without a restart",
+          "A game shortcut clicked while the launcher is open hands the launch over at once — before, a second copy went through most of its startup, and each click cost a few seconds",
+          "Cloud saves and save copies no longer take a game's cache for its saves: for World of Tanks hundreds of megabytes of cache were archived instead. When a found folder is refused, the launcher says why and asks you to pick the folder yourself",
+          "The Steamworks Spacewar sample no longer lands in the library on a Steam import",
+          "System requirements of an installed game no longer say \"not enough space\" when the disk filled up after the install",
+          "Big Picture under the light theme no longer shows white text on white panels",
+          "A click in an image opened from the chat no longer closes the launcher",
+          "Checking a game for updates no longer hides a release that just came out when two checks run at once",
+          "The \"Reset appearance\" button no longer pops up after every start with a custom theme — only after the theme changes",
+          "\"Export\" in the theme editor no longer writes the previous version to the file: it is unavailable while there are unsaved edits. After editing a built-in theme the launcher switches to the copy it made instead of staying on the built-in one"
+        ]
+      },
+      "pt-BR": {
+        "summary": "O feed de amigos mostra conquistas, análises, planos e tempo de jogo semanal. Jogos antigos ganharam opções de compatibilidade no Windows.",
+        "changes": [
+          "Na privacidade do perfil, escolha se os amigos veem quando você joga mais de uma hora na semana, desbloqueia conquistas, publica análises ou adiciona jogos à lista de pendências. Ao desativar uma categoria, os eventos anteriores também ficam ocultos",
+          "Para mostrar conquistas aos amigos, o Typhon envia ao servidor quais você desbloqueou e quando. Isso só acontece com a conta conectada e a sincronização entre dispositivos ativada. Caso contrário, os dados ficam neste computador",
+          "Nas propriedades de jogos antigos no Windows, veja a API gráfica e ative dgVoodoo2 ou DXVK. Os componentes vêm das páginas oficiais. Ao desativar a compatibilidade, os arquivos originais são restaurados",
+          "Após uma falha no Windows, o Typhon consulta o registro do sistema e sugere como resolver o problema, por exemplo, instalar o Visual C++ ou DirectX ou ativar a compatibilidade. Você pode salvar os detalhes em um relatório",
+          "Antes de iniciar o jogo, o Typhon faz um backup dos dados salvos. Na página do jogo, veja quanto jogou desde cada cópia e restaure a que quiser. Desative os backups em Configurações → Downloads",
+          "Marque um jogo como concluído em 100% e registre a data da conclusão. Na biblioteca, filtre por status e ordene por status ou data de conclusão",
+          "Após a primeira sessão, o Typhon sugere marcar o jogo como Em andamento. Ao desbloquear todas as conquistas, sugere Concluído em 100%",
+          "O perfil mostra os jogos concluídos neste ano a quem pode ver sua biblioteca",
+          "Use a seleção aleatória na biblioteca ou no Big Picture para escolher entre os jogos instalados, a biblioteca inteira, a lista de pendências ou uma coleção. Filtre por gênero ou por jogos que não abriu nos últimos 30 dias",
+          "Inicie um dos cinco jogos recentes com o último perfil usado ou encerre a sessão pelo menu da bandeja. No Windows, esses jogos também aparecem no menu da barra de tarefas e no Iniciar",
+          "Páginas sem downloads próprios mostram outras versões do jogo, incluindo remakes, remasterizações e outras edições. Jogos que não saíram para PC recebem uma indicação",
+          "Vincule ao jogo uma versão semelhante encontrada pelo launcher. Esse vínculo fica neste computador",
+          "As molduras de avatar concedidas à sua conta aparecem no perfil, na lista de amigos, no feed e nos demais locais onde seu avatar é exibido",
+          "A partir da primeira atualização após a 1.3.0, o launcher pode baixar apenas as partes alteradas do programa",
+          "Em Configurações → Sobre, volte à versão anterior. A opção aparece após a primeira atualização que guardar uma cópia da versão substituída",
+          "Em Aparência ou Suporte, salve um guia para agentes de IA como o Claude Code e peça ajuda para criar um tema",
+          "A seção Suporte inclui um link para a página de status dos serviços do Typhon",
+          "Os temas podem mover a barra lateral para a direita, reordenar ou ocultar itens e centralizar a pesquisa",
+          "Cole o texto de um tema gerado por um agente de IA em Configurações → Aparência para salvá-lo",
+          "O launcher acompanha o arquivo do tema importado e exibe as alterações assim que você as salva no editor",
+          "O editor de temas avalia o contraste de textos, botões e links em relação ao fundo com base nas diretrizes WCAG",
+          "Teste um tema em toda a janela, incluindo o CSS e a disposição dos elementos. Se você não confirmar, o tema anterior será restaurado",
+          "O gradiente ocupa todo o perfil e a cor de destaque pode acompanhar o tema",
+          "O avatar fica centralizado na abertura da moldura e deixa espaço para a decoração",
+          "O CSS de temas personalizados não pode carregar imagens ou fontes da internet, mesmo com grafias alternativas",
+          "O Typhon reconhece mais variações de títulos, inclusive grafias em russo, ao associar versões aos jogos",
+          "Os documentos de 25 de outubro de 2026 abrangem os novos eventos do feed, o envio de conquistas, a data de conclusão e as molduras pessoais. É necessário aceitá-los novamente",
+          "As opções do menu da bandeja não iniciam mais outro jogo nem fecham o launcher por engano",
+          "Atalhos de jogos encaminham a solicitação diretamente ao launcher aberto, sem aguardar a inicialização de outra instância",
+          "O Typhon não confunde mais pastas de cache com dados salvos ao criar backups ou sincronizar com a nuvem",
+          "A importação do Steam ignora o exemplo Spacewar do Steamworks",
+          "Os requisitos de um jogo instalado não apontam falta de espaço só porque o disco encheu depois da instalação",
+          "No tema claro, o Big Picture não exibe mais texto branco sobre painéis brancos",
+          "Clicar em uma imagem aberta pelo chat não fecha mais o launcher",
+          "Duas verificações simultâneas de atualização não ocultam mais uma versão recém-publicada",
+          "A opção de restaurar a aparência só aparece após uma alteração no tema, em vez de aparecer sempre que o launcher é aberto",
+          "A exportação de temas fica indisponível enquanto há alterações pendentes, evitando a gravação da versão anterior"
+        ]
+      }
+    }
+  },
+  {
+    "version": "1.2.0",
+    "publishedAt": "2026-10-21T00:00:00Z",
+    "summary": "Загрузки идут по расписанию, лаунчер работает с флешки, у игры на странице появились достижения, системные требования и заметки, а компьютер на время игры переключается в игровой режим.",
+    "changes": [
+      {
+        "kind": "added",
+        "text": "Расписание загрузок: в настройках загрузок задаются окна «дни недели + с какого часа по какой». Вне окон загрузки и раздача стоят, а на странице «Загрузки» баннер показывает, когда откроется ближайшее окно"
+      },
+      {
+        "kind": "added",
+        "text": "У отдельной загрузки есть «Скачать сейчас»: она идёт вне расписания, пока не завершится, и помечена «Вне расписания»"
+      },
+      {
+        "kind": "added",
+        "text": "Во время игры загрузки можно ставить на паузу или ограничивать: режим выбирается в настройках загрузок, срабатывает с первой запущенной игрой и снимается, когда закрыта последняя. Загрузки, остановленные вручную, он не трогает"
+      },
+      {
+        "kind": "added",
+        "text": "Портативный режим: пустой файл `portable.txt` рядом с `typhon.exe` переводит все данные в папку `data` рядом с программой; такую копию можно носить на флешке и запускать одновременно с установленной. В релизе есть архив `typhon-windows-portable.zip`, из него копия и обновляется"
+      },
+      {
+        "kind": "added",
+        "text": "Достижения: у игры с известным идентификатором Steam на странице есть карточка «Достижения» с названиями и значками. Какие из них открыты, лаунчер читает из файлов прогресса рядом с игрой или в профиле после каждой игровой сессии"
+      },
+      {
+        "kind": "added",
+        "text": "О новых достижениях сообщает всплывающее сообщение; что именно открыто, на сервер не отправляется"
+      },
+      {
+        "kind": "added",
+        "text": "Системные требования на странице игры и в окне установки: «Потянет», «На минималках» или «Не потянет» по сравнению требований из Steam с вашим процессором, видеокартой, памятью, DirectX и местом на диске"
+      },
+      {
+        "kind": "added",
+        "text": "Оценка требований идёт по названиям моделей и может ошибаться; сведения о железе остаются на компьютере"
+      },
+      {
+        "kind": "added",
+        "text": "Игровой режим в настройках: на время игры включается схема питания «Высокая производительность», лаунчер прячется в трей, а приоритет игры поднимается выше обычного. После выхода из игры всё возвращается, даже если лаунчер за это время упал"
+      },
+      {
+        "kind": "added",
+        "text": "Профили запуска в «Свойствах» игры: до восьми профилей со своим исполняемым файлом, аргументами и правами. Кнопка «Играть» запускает последний выбранный, у каждого профиля свой ярлык и своя запись в Steam"
+      },
+      {
+        "kind": "added",
+        "text": "Заметки к игре на её странице: коды, где остановились, что поставить. До 4000 символов, сохраняются сами, остаются на компьютере и не уходят на сервер"
+      },
+      {
+        "kind": "added",
+        "text": "Экран «Место на диске» в боковой панели: сколько занимают игры, загрузки без установки, остатки, снимки экрана и копии сохранений, и что из этого можно освободить одной кнопкой. Игры, в которые не играли 90 дней, отмечены отдельно"
+      },
+      {
+        "kind": "added",
+        "text": "На странице игры появились сведения из Steam: дополнения со ссылками на их страницы, поддержка геймпада, оценка Metacritic и число рекомендаций, а в блоке «Справка» — ссылки на PCGamingWiki и HowLongToBeat"
+      },
+      {
+        "kind": "added",
+        "text": "В профиле друга карточка «Играете оба»: общие игры с временем каждого, отметка «Оба играли недавно» и кнопка «Позвать в игру», которая готовит сообщение в чат"
+      },
+      {
+        "kind": "added",
+        "text": "На странице «Загрузки» у загрузки игры из каталога есть кнопка «Страница игры», чтобы посмотреть описание и требования, не ища игру заново"
+      },
+      {
+        "kind": "added",
+        "text": "Несколько папок с играми: в настройках, в карточке «Библиотека», можно добавить папки на других дисках. Окно установки предлагает папку библиотеки на выбор, а «Найти игры» и «Место на диске» смотрят во все папки"
+      },
+      {
+        "kind": "added",
+        "text": "Свои цвета в оформлении профиля: под плитками тем есть «Свой цвет» фона, у темы «Своя» второй цвет, угол и «Цвета как есть» без затемнения, а у ника и рамки аватара свой цвет вместо акцента. Панель оформления листается отдельно от страницы"
+      },
+      {
+        "kind": "added",
+        "text": "Редактор темы в настройках называет цвета по-человечески («Карточки и окна», «Рамки», «Текст»), подсказывает, где они используются, и показывает над полями превью на всю ширину: меню, поиск, карточки, кнопки при наведении, поле в фокусе, уведомление, диалог и прогресс загрузки"
+      },
+      {
+        "kind": "added",
+        "text": "Обновление источников показывает полосу с этапом и счётчиком («Разбор записей N из M», «Сопоставление N из M») вместо круга, а кнопка «Обновить все» — общий процент"
+      },
+      {
+        "kind": "added",
+        "text": "К сообщению в чате можно прикрепить до четырёх картинок, каждая до 8 МБ: кнопкой скрепки или вставкой из буфера обмена. Они показываются превью и открываются в полный размер, хранятся на сервере вместе с сообщением и удаляются с ним через 7 дней"
+      },
+      {
+        "kind": "changed",
+        "text": "Окно установки считает место по папке, которую вы ввели или выбрали, и пересчитывает его при каждом изменении. Если выбранная папка не пуста, оно само подставляет подпапку с именем игры, а остатки прошлой неудавшейся распаковки заменяет, а не отказывает «папка не пуста»"
+      },
+      {
+        "kind": "changed",
+        "text": "Портативная сборка на тот же диск переносится одним переименованием: без копии, без удвоения места и за секунды. Перенос стал режимом по умолчанию, когда раздача выключена; на другой диск игра по-прежнему копируется с проверкой"
+      },
+      {
+        "kind": "changed",
+        "text": "Колокольчик больше не показывает «Загрузка — N%» на каждую идущую загрузку: о завершении и ошибках сообщают всплывающие сообщения"
+      },
+      {
+        "kind": "changed",
+        "text": "Скрытые игры скрываются и у друзей: отметка «скрыта» уходит в аккаунт вместе с остальным"
+      },
+      {
+        "kind": "changed",
+        "text": "Из Steam в библиотеку больше не попадают инструменты и приложения вроде Proton, Steamworks и Wallpaper Engine — только игры, демо, беты и моды"
+      },
+      {
+        "kind": "changed",
+        "text": "Удаление игры или данных загрузки само останавливает раздачу этих файлов, а не отправляет выключать её в настройках. Ошибка про занятую папку называет, что закрыть: саму игру и окна Проводника с этой папкой"
+      },
+      {
+        "kind": "changed",
+        "text": "Документы обновлены до редакции от 21 октября 2026 года: политика описывает портативный режим и достижения. Лаунчер попросит принять их ещё раз"
+      },
+      {
+        "kind": "changed",
+        "text": "Каталог подгружает следующую страницу сам, когда вы долистали до конца; кнопка «Показать ещё» остаётся только после ошибки загрузки"
+      },
+      {
+        "kind": "changed",
+        "text": "Обновление источников стало в разы быстрее: ответ сервера про найденную игру хранится неделю, а не сутки, а файлы раздач переписываются только когда что-то изменилось. Раньше каждый цикл заново спрашивал сервер про половину раздач"
+      },
+      {
+        "kind": "changed",
+        "text": "Поиск в каталоге ставит игру с точно таким названием первой, затем названия, начинающиеся с запроса, и только потом остальные по популярности"
+      },
+      {
+        "kind": "changed",
+        "text": "Кнопка «Сбросить оформление» больше не висит в углу постоянно: она появляется на несколько секунд после смены темы, а сброс в любой момент остаётся на Ctrl+Shift+Alt+T. Редактор темы открывается сразу для текущей темы, а не только после клика по плитке"
+      },
+      {
+        "kind": "changed",
+        "text": "Когда сервер Typhon не отвечает, полоса в шапке объясняет, что профиль показан из кэша, ведёт на страницу статуса сервисов, где видно, что случилось и когда починят, и закрывается крестиком до следующего обрыва"
+      },
+      {
+        "kind": "fixed",
+        "text": "Загрузка больше не пишет в журнал тысячи предупреждений «short write» и не теряет готовые куски, когда два соседних заканчиваются одновременно, — раньше это давало ошибку «error promoting part file» на Windows. Отменённая загрузка больше не оставляет после себя файл `.part`"
+      },
+      {
+        "kind": "fixed",
+        "text": "Отмена выбора файла или папки в диалогах больше не показывается как ошибка"
+      },
+      {
+        "kind": "fixed",
+        "text": "Требования к процессору, заданные только частотой, и к видеокарте вида «GTX 700 series» теперь сравниваются, а не остаются «не удалось сравнить»"
+      },
+      {
+        "kind": "fixed",
+        "text": "На экране места на диске больше нет записей удалённых игр с неизвестным размером"
+      },
+      {
+        "kind": "fixed",
+        "text": "Реакции в чате рисуются своими значками: на Windows 10 одна из них показывалась пустым квадратом. Кнопка чата больше не сдвигается, когда приходит сообщение, а уведомление о новом сообщении на рабочем столе перерисовано"
+      },
+      {
+        "kind": "fixed",
+        "text": "Лаунчер находит WinRAR и 7-Zip, установленные в любое место и уже после его запуска: поиск идёт и по записям установки, а в журнал пишется, где искал. Ошибка просит повторить попытку, если архиватор только что поставили"
+      },
+      {
+        "kind": "fixed",
+        "text": "Раздача с папкой игры и маленьким архивом манифестов рядом больше не принимается за архив: тип определяется по доле архива в данных"
+      },
+      {
+        "kind": "fixed",
+        "text": "Отменённая установка из архива убирает за собой папку, которую сама создала; папки, существовавшие до установки, не трогаются"
+      }
+    ],
+    "translations": {
+      "en": {
+        "summary": "Downloads follow a schedule, the launcher runs from a USB stick, a game's page shows achievements, system requirements and notes, and the computer switches to a game mode while you play.",
+        "changes": [
+          "Download schedule: the download settings take windows of weekdays and hours. Outside every window downloads and seeding stand still, and a banner on the Downloads page says when the next window opens",
+          "A single download can be sent \"Download now\": it runs outside the schedule until it finishes and is marked \"Outside schedule\"",
+          "Downloads can pause or slow down while a game runs: the mode is picked in the download settings, kicks in with the first running game and lifts when the last one closes. Downloads you paused yourself are left alone",
+          "Portable mode: an empty `portable.txt` next to `typhon.exe` moves everything into a `data` folder beside the program; such a copy lives on a USB stick and runs alongside an installed one. Releases ship a `typhon-windows-portable.zip`, and the copy updates itself from it",
+          "Achievements: a game with a known Steam id gets an \"Achievements\" card on its page with names and icons. Which ones are unlocked is read from progress files next to the game or in the profile after each play session",
+          "New achievements pop up as a toast; which ones you have unlocked is never sent to the server",
+          "System requirements on the game page and in the install dialog: \"Runs well\", \"Minimum\" or \"Won't run\" from comparing the Steam requirements with your CPU, graphics card, memory, DirectX and disk space",
+          "The requirements estimate goes by model names and may be wrong; hardware details stay on the computer",
+          "Game mode in the settings: while a game runs the \"High performance\" power plan is on, the launcher hides to the tray and the game's priority rises above normal. Everything is put back when the game exits, even if the launcher crashed meanwhile",
+          "Launch profiles in a game's Properties: up to eight profiles, each with its own executable, arguments and permissions. The Play button starts the last chosen one, and every profile gets its own shortcut and Steam entry",
+          "Notes on a game's page: codes, where you stopped, what to install. Up to 4000 characters, saved as you type, kept on the computer and never sent to the server",
+          "A \"Disk usage\" screen in the sidebar: how much games, downloads without an install, leftovers, screenshots and save snapshots take, and what can be freed with one button. Games not played for 90 days are marked",
+          "The game page shows Steam details: DLC with links to their pages, controller support, the Metacritic score and the recommendation count, and a \"Reference\" block links to PCGamingWiki and HowLongToBeat",
+          "A friend's profile has a \"You both play\" card: shared games with each player's time, a \"Both played recently\" mark and an \"Invite to play\" button that drafts a chat message",
+          "On the Downloads page a download that came from the catalog has a \"Game page\" button, so the description and requirements are one click away",
+          "Several game folders: the Library card in the settings takes folders on other disks. The install dialog offers the library folders to choose from, and Find games and Disk usage look in all of them",
+          "Your own colours in the profile appearance: a custom background colour sits under the theme tiles, the Custom theme adds a second colour and \"colours as is\" without darkening, and the name and the avatar frame take their own colour instead of the accent. The appearance panel scrolls on its own",
+          "The theme editor in the settings names colours in plain words (\"Cards and windows\", \"Borders\", \"Text\"), says where each one is used and shows a full-width preview above the fields: menu, search, cards, hovered buttons, a focused field, a toast, a dialog and a download progress bar",
+          "A source refresh shows a bar with the stage and a counter (\"Parsing entries N of M\", \"Matching N of M\") instead of a spinner, and Refresh all shows the overall percentage",
+          "A chat message can carry up to four images, each up to 8 MB, by the paperclip button or by pasting from the clipboard. They show as previews, open full size, are stored on the server with the message and deleted with it after 7 days",
+          "The install dialog measures space for the folder you typed or picked and recalculates on every change. When the chosen folder is not empty it puts the game into a subfolder named after it, and it replaces the leftovers of an earlier failed extraction instead of refusing with \"folder is not empty\"",
+          "A portable build moves to the same disk with a single rename: no copy, no doubled space, done in seconds. Move is now the default when seeding is off; to another disk the game is still copied with verification",
+          "The bell no longer lists \"Downloading N%\" for every running download: completion and failures arrive as toasts",
+          "Hidden games are hidden from friends too: the \"hidden\" mark travels to the account with the rest",
+          "Steam tools and applications such as Proton, Steamworks and Wallpaper Engine no longer land in the library — only games, demos, betas and mods",
+          "Removing a game or download data stops seeding those files on its own instead of sending you to the settings to turn it off. The \"folder in use\" error names what to close: the game itself and Explorer windows showing that folder",
+          "The documents move to the 21 October 2026 edition: the policy describes portable mode and achievements. The launcher asks you to accept them again",
+          "The catalog loads the next page by itself when you reach the end; the Show more button stays only after a failed load",
+          "Source refreshes are several times faster: the server's answer about a found game is kept for a week instead of a day, and release files are rewritten only when something changed. Each cycle used to ask the server about half of the releases again",
+          "A catalog search puts the game with exactly that title first, then titles that start with the query, and only then the rest by popularity",
+          "The Reset appearance button no longer sits in the corner for good: it shows for a few seconds after a theme change, and Ctrl+Shift+Alt+T still resets at any time. The theme editor opens for the current theme right away instead of only after clicking a tile",
+          "When the Typhon server does not answer, the bar at the top explains that the profile comes from cache, links to the service status page that shows what happened and when it is fixed, and closes with a cross until the next outage",
+          "Downloads no longer fill the log with thousands of \"short write\" warnings and no longer lose finished pieces when two neighbouring ones finish at once, which used to surface as \"error promoting part file\" on Windows. A cancelled download no longer leaves a `.part` file behind",
+          "Cancelling a file or folder dialog is no longer shown as an error",
+          "CPU requirements given only as a clock speed and graphics requirements like \"GTX 700 series\" are now compared instead of staying \"could not compare\"",
+          "The disk usage screen no longer lists removed games with an unknown size",
+          "Chat reactions are drawn with their own icons: on Windows 10 one of them showed as an empty box. The chat button no longer shifts when a message arrives, and the desktop popup for a new message is redrawn",
+          "The launcher finds WinRAR and 7-Zip installed anywhere, even after it started: the lookup also reads the installation records, and the log says where it looked. The error asks to try again when the archiver was just installed",
+          "A download with a game folder and a small manifests archive next to it is no longer taken for an archive: the type follows the archive's share of the data",
+          "A cancelled archive install removes the folder it created itself; folders that existed before the install are left alone"
+        ]
+      },
+      "pt-BR": {
+        "summary": "Agende downloads, use o Typhon em um pen drive e confira conquistas e requisitos do sistema na página de cada jogo.",
+        "changes": [
+          "Defina os dias e horários dos downloads. Fora desses períodos, os downloads e o compartilhamento ficam pausados. A página Downloads mostra o próximo horário",
+          "Use Baixar agora para permitir que um download específico continue fora do horário até terminar",
+          "Pause ou reduza a velocidade dos downloads ao jogar. A regra vale desde a abertura do primeiro jogo até o fechamento do último e respeita as pausas manuais",
+          "Crie um arquivo portable.txt vazio ao lado de typhon.exe para manter os dados na pasta data junto ao programa. A versão portátil funciona em um pen drive, recebe atualizações e pode ser usada junto com a instalada",
+          "Jogos com um ID do Steam conhecido mostram conquistas com nomes e ícones na página do jogo",
+          "Uma notificação avisa sobre cada conquista desbloqueada. Nesta versão, os desbloqueios ficam apenas no computador",
+          "Na página do jogo e na instalação, compare o computador com os requisitos mínimos e recomendados",
+          "A estimativa usa os nomes dos modelos e pode falhar. Os dados do equipamento ficam no computador",
+          "O modo de jogo pode ativar o plano de alto desempenho, ocultar o launcher na bandeja e ajustar a prioridade durante uma partida",
+          "Crie até oito perfis de inicialização nas propriedades do jogo, cada um com seu executável, argumentos e permissões",
+          "Guarde códigos e lembretes na página do jogo. As anotações de até 4.000 caracteres são salvas automaticamente neste computador",
+          "Veja em Uso do disco quanto espaço ocupam jogos, downloads, arquivos residuais, capturas de tela e backups",
+          "Na página do jogo, confira dados do Steam sobre DLCs, controles e a pontuação no Metacritic",
+          "O perfil de um amigo mostra os jogos em comum, o tempo de jogo de cada um e quais vocês dois jogaram recentemente",
+          "Abra a página do jogo a partir de um download do catálogo para consultar a descrição e os requisitos",
+          "Adicione pastas de jogos em outras unidades nas configurações da biblioteca e escolha uma delas ao instalar",
+          "Personalize as cores de fundo e de destaque do perfil",
+          "O editor de temas usa nomes mais claros para as cores e informa onde cada uma aparece",
+          "A atualização de fontes mostra a etapa atual e o número de itens processados",
+          "Envie até quatro imagens por mensagem no chat, com até 8 MB cada. Use o clipe ou cole as imagens da área de transferência",
+          "A instalação calcula o espaço disponível na pasta escolhida e atualiza o valor sempre que você muda o destino",
+          "Na mesma unidade, a versão portátil pode mover arquivos sem criar uma segunda cópia nem exigir o dobro do espaço",
+          "O sino deixou de listar a porcentagem de cada download. Você recebe avisos quando um download termina ou falha",
+          "Jogos ocultos também ficam invisíveis para os amigos. Essa preferência é sincronizada com a conta",
+          "A importação do Steam exclui ferramentas e aplicativos como Proton, Steamworks e Wallpaper Engine",
+          "Remover um jogo ou seus arquivos de download encerra automaticamente o compartilhamento desses arquivos",
+          "Os documentos de 21 de outubro de 2026 incluem o modo portátil e as conquistas. É necessário aceitar a nova edição",
+          "O catálogo carrega mais jogos quando você chega ao fim da página. Depois de uma falha, use o botão para tentar novamente",
+          "A atualização de fontes ficou mais rápida. Os resultados de jogos identificados pelo servidor ficam em cache por uma semana",
+          "A pesquisa do catálogo prioriza títulos exatos e depois os que começam com o texto pesquisado",
+          "O botão de restaurar a aparência aparece por alguns segundos após uma mudança de tema",
+          "Quando o servidor não responde, o aviso informa que o perfil veio do cache e oferece acesso ao status do serviço",
+          "Corrigimos a perda de partes já baixadas e o excesso de avisos de gravação incompleta no registro",
+          "Cancelar a seleção de um arquivo ou pasta não gera mais um erro",
+          "A comparação de requisitos reconhece frequências de processador e famílias de placas de vídeo, como GTX 700",
+          "A tela de uso do disco não lista mais jogos removidos com tamanho desconhecido",
+          "As reações do chat usam ícones próprios, inclusive no Windows 10",
+          "O launcher encontra o WinRAR e o 7-Zip em outras pastas, mesmo se forem instalados depois que o Typhon for aberto",
+          "Um pequeno arquivo de manifestos ao lado da pasta do jogo não faz mais o launcher tratar todo o download como um arquivo compactado",
+          "Cancelar a extração remove apenas a pasta criada pela instalação e preserva as que já existiam"
+        ]
+      }
+    }
+  },
+  {
+    "version": "1.1.0",
+    "publishedAt": "2026-10-19T00:00:00Z",
+    "summary": "Игры из Steam, GOG и Epic собираются в одной библиотеке с остальными, сохранения синхронизируются через аккаунт, а у каждой игры появились свойства, теги, снимки экрана и статистика.",
+    "changes": [
+      {
+        "kind": "added",
+        "text": "Облачные сохранения: включаются в настройках переключателем «Облачные сохранения», нужен вход в аккаунт и согласие на отправку. В аккаунте хранится одна копия сохранений каждой игры из каталога, поэтому на втором компьютере или на Mac игра продолжается с того же места"
+      },
+      {
+        "kind": "added",
+        "text": "Облачная копия сверяется при запуске, раз в пять минут и после игры. Если сохранения изменились и на компьютере, и в облаке, лаунчер ничего не перезаписывает сам и спрашивает, какую копию оставить, а прежние файлы перед заменой откладывает локальным снимком"
+      },
+      {
+        "kind": "added",
+        "text": "Кнопка «Найти игры Steam, GOG и Epic» в настройках добавляет в библиотеку игры, установленные через другие лаунчеры: файлы не копируются и не меняются, игры Steam и Epic запускаются через свой лаунчер, а время игры считается как обычно (только Windows)"
+      },
+      {
+        "kind": "added",
+        "text": "Найденные так игры не расходятся с другими лаунчерами: новые установки добавляются сами, а игра, удалённая там, становится неустановленной — время игры и привязка к каталогу у неё остаются"
+      },
+      {
+        "kind": "added",
+        "text": "На карточке игры в библиотеке стоит значок, откуда она: Typhon, Steam, Epic или GOG, а если игры пришли из разных мест, появляется фильтр по ним"
+      },
+      {
+        "kind": "added",
+        "text": "В быстром меню игры появился пункт «Добавить в Steam»: игра попадает в Steam как сторонняя и запускается оттуда с оверлеем Steam и Steam Input. Пока Steam запущен, лаунчер его файлы не трогает и просит закрыть Steam (только Windows)"
+      },
+      {
+        "kind": "added",
+        "text": "«Свойства» игры на её странице и в быстром меню: параметры запуска, другой исполняемый файл, запуск от имени администратора, своя папка сохранений и переключатель «Показывать в Discord» для этой игры"
+      },
+      {
+        "kind": "added",
+        "text": "Играм можно ставить теги, до 20 на игру, и скрывать их. Скрытая игра пропадает из библиотеки, «Продолжить играть», профиля, Discord и онлайн-статуса, но остаётся под фильтром «Скрытые»"
+      },
+      {
+        "kind": "added",
+        "text": "Коллекции — сохранённые подборки по тегам, жанрам и статусу: каждая показывается своим разделом в библиотеке и полкой в Big Picture"
+      },
+      {
+        "kind": "added",
+        "text": "Снимок экрана в игре по Ctrl+F12, клавишу можно сменить в настройках рядом с клавишей оверлея. Снимки лежат в папке библиотеки, в Screenshots, по играм, а на странице игры есть их галерея"
+      },
+      {
+        "kind": "added",
+        "text": "Раздел «Статистика» показывает, сколько вы играли за неделю, месяц или год: по дням, по играм и самую длинную сессию"
+      },
+      {
+        "kind": "added",
+        "text": "На странице игры из каталога есть кнопка «Следить»: когда в источниках появится раздача этой игры, придёт уведомление в колокольчике"
+      },
+      {
+        "kind": "added",
+        "text": "Если игра закрылась сразу после запуска с ошибкой, лаунчер говорит, в чём вероятная причина, и предлагает проверить файлы или поставить «Библиотеки среды» — Visual C++, DirectX и .NET из папки игры. Для недостающих библиотек он открывает официальную страницу Microsoft"
+      },
+      {
+        "kind": "changed",
+        "text": "При переносе игры выбирается папка, в которую она ляжет, а не сама папка игры: игра переезжает в «выбранная папка\\имя папки игры», и итоговый путь видно до начала переноса. Раньше выбрать можно было только пустую папку"
+      },
+      {
+        "kind": "changed",
+        "text": "Каталог открывается сразу: первая страница показывается из того, что лаунчер получил за последние полчаса, и тихо обновляется. Листать каталог и открывать карточки игр стало быстрее у тех, у кого в нём накопились десятки тысяч игр — лишние записи лаунчер убирает при запуске"
+      },
+      {
+        "kind": "changed",
+        "text": "Документы обновлены до редакции от 16 октября 2026 года: политика конфиденциальности описывает отслеживаемые игры, статистику по дням, снимки экрана, ярлыки в Steam и облачные сохранения. Лаунчер попросит принять их ещё раз"
+      },
+      {
+        "kind": "fixed",
+        "text": "Перенос игры больше не может зависнуть или оставить игру без рабочей копии: если перенос прервал сбой или выключение компьютера, при следующем запуске лаунчер доводит его до конца или возвращает как было"
+      },
+      {
+        "kind": "fixed",
+        "text": "Старую папку игры лаунчер удаляет только после проверки копии, а если вы продолжали играть из старой папки, она остаётся на месте. Пока игра переносится, запустить её нельзя"
+      },
+      {
+        "kind": "fixed",
+        "text": "Если лаунчер запустили с ярлыка игры, его окно на панели задач больше не берёт значок этой игры, а закреплённый значок Typhon собирает окно под собой"
+      },
+      {
+        "kind": "fixed",
+        "text": "Ошибки в быстром меню игры показываются понятным текстом, а не кодом вроде «typhon:library.not_installed»"
+      }
+    ],
+    "translations": {
+      "en": {
+        "summary": "Games from Steam, GOG and Epic now sit in one library with the rest, saves sync through your account, and every game gets its own properties, tags, screenshots and statistics.",
+        "changes": [
+          "Cloud saves: turn on \"Cloud saves\" in the settings; it needs a signed-in account and your consent to upload. Your account keeps one copy of each catalog game's saves, so on a second PC or a Mac the game picks up where you left off",
+          "The cloud copy is checked at startup, every five minutes and after you play. If the saves changed both on the computer and in the cloud, the launcher overwrites nothing on its own and asks which copy to keep, and puts the previous files aside as a local snapshot before replacing them",
+          "The \"Find Steam, GOG and Epic games\" button in the settings adds games installed through other launchers to the library: no files are copied or changed, Steam and Epic games start through their own launcher, and playtime is counted as usual (Windows only)",
+          "Games found this way stay in step with the other launchers: new installs are added on their own, and a game removed there becomes not installed — it keeps its playtime and catalog link",
+          "Each game card in the library shows where the game comes from: Typhon, Steam, Epic or GOG, and once games come from more than one place, a filter by source appears",
+          "The game's quick menu has \"Add to Steam\": the game shows up in Steam as a non-Steam game and starts from there with the Steam overlay and Steam Input. While Steam is running, the launcher leaves its files alone and asks you to close Steam (Windows only)",
+          "\"Properties\" on the game page and in the quick menu: launch options, a different executable, run as administrator, your own saves folder and a \"Show in Discord\" switch for that game",
+          "Games can carry tags, up to 20 each, and can be hidden. A hidden game leaves the library, \"Continue playing\", your profile, Discord and the online status, but stays under the \"Hidden\" filter",
+          "Collections are saved selections by tags, genres and status: each one shows up as its own section in the library and as a shelf in Big Picture",
+          "Take an in-game screenshot with Ctrl+F12; the key can be changed in the settings next to the overlay key. Screenshots go to the library folder, under Screenshots, per game, and the game page has a gallery of them",
+          "The \"Statistics\" section shows how much you played over the last week, month or year: by day, by game, and your longest session",
+          "A catalog game's page has a \"Watch\" button: once a release of that game appears in your sources, you get a notification in the bell",
+          "If a game closes right after launch with an error, the launcher names the likely cause and offers to verify the files or install \"Runtime libraries\" — Visual C++, DirectX and .NET from the game folder. For libraries that are missing it opens the official Microsoft page",
+          "When moving a game, you pick the folder it goes into rather than the game folder itself: the game moves to \"chosen folder\\game folder name\", and the final path is shown before the move starts. Before, only an empty folder could be picked",
+          "The catalog opens at once: the first page is drawn from what the launcher received in the last half hour and is quietly refreshed. Paging through it and opening game cards is faster when the catalog had grown to tens of thousands of games — the launcher drops stale entries at startup",
+          "The documents move to the 16 October 2026 edition: the privacy policy covers watched games, per-day statistics, screenshots, Steam shortcuts and cloud saves. The launcher will ask you to accept them again",
+          "Moving a game can no longer hang or leave the game without a working copy: if a crash or a shutdown interrupted the move, the launcher finishes it or puts everything back on the next start",
+          "The launcher deletes the game's old folder only after checking the copy, and if you kept playing from the old folder, it stays where it is. A game cannot be started while it is being moved",
+          "When the launcher is started from a game shortcut, its taskbar window no longer takes that game's icon, and the pinned Typhon icon groups the window under it",
+          "Errors in the game's quick menu show readable text instead of a code like \"typhon:library.not_installed\""
+        ]
+      },
+      "pt-BR": {
+        "summary": "Reúna jogos do Steam, GOG e Epic na biblioteca, sincronize dados salvos pela conta e personalize as opções de cada jogo.",
+        "changes": [
+          "Ative os dados salvos na nuvem nas configurações. É necessário entrar na conta e autorizar o envio",
+          "A cópia na nuvem é verificada ao abrir o launcher, a cada cinco minutos e ao encerrar o jogo. Se as duas cópias mudarem, escolha qual manter",
+          "Encontre jogos instalados pelo Steam, GOG e Epic nas configurações e adicione-os à biblioteca sem copiar nem alterar os arquivos",
+          "A biblioteca acompanha novas instalações e remoções nos outros launchers",
+          "Os cartões mostram se o jogo veio do Typhon, Steam, Epic ou GOG. Filtre a biblioteca por origem",
+          "Adicione um jogo externo ao Steam pelo menu rápido e inicie-o por lá",
+          "Nas propriedades do jogo, ajuste as opções de inicialização, o executável e a execução como administrador",
+          "Adicione até 20 etiquetas por jogo e oculte jogos da biblioteca, do perfil e da seção para continuar jogando",
+          "Crie coleções com filtros de etiquetas, gêneros e status e veja cada uma em sua própria seção na biblioteca",
+          "Pressione Ctrl+F12 durante o jogo para fazer uma captura de tela. Mude o atalho nas configurações da sobreposição",
+          "Consulte o tempo de jogo por dia e por título, além das sessões mais longas, na última semana, mês ou ano",
+          "Acompanhe um jogo no catálogo para receber uma notificação quando uma versão aparecer nas suas fontes",
+          "Se um jogo fechar com erro logo ao abrir, o Typhon indica a causa provável e sugere verificar os arquivos ou instalar os componentes necessários",
+          "Ao mover um jogo, escolha a pasta de destino. O launcher cria a subpasta do jogo dentro dela",
+          "O catálogo exibe imediatamente a primeira página recebida nos últimos 30 minutos e a atualiza em segundo plano",
+          "A edição de 16 de outubro de 2026 dos documentos inclui jogos acompanhados, estatísticas diárias e capturas de tela",
+          "Se a movimentação de um jogo for interrompida, o launcher recupera uma cópia utilizável na próxima inicialização",
+          "A pasta antiga só é excluída após a verificação da cópia. Se você continuar jogando na pasta antiga, o Typhon preserva os dados",
+          "Abrir um atalho de jogo não muda mais o ícone do Typhon na barra de tarefas",
+          "O menu rápido do jogo mostra mensagens de erro legíveis em vez de códigos internos"
+        ]
+      }
+    }
+  },
+  {
+    "version": "1.0.2",
+    "publishedAt": "2026-10-13T00:00:00Z",
+    "summary": "Экран входа говорит, что именно пошло не так, а удаление аккаунта не выбрасывает из него, если запрос не дошёл до сервера.",
+    "changes": [
+      {
+        "kind": "changed",
+        "text": "На экране входа и регистрации пустое поле больше не отправляется на сервер: лаунчер подсвечивает, что нужно заполнить, и не тратит на это лимит попыток"
+      },
+      {
+        "kind": "changed",
+        "text": "Пока идёт вход или регистрация, переключиться между ними нельзя — раньше ответ на запрос мог прийти уже на другой экран, и ошибка про занятый адрес оказывалась не у того поля"
+      },
+      {
+        "kind": "fixed",
+        "text": "Если аккаунт заблокирован, экран входа так и говорит и отсылает в раздел «Поддержка» — раньше показывалась общая ошибка сервера, и люди пробовали войти снова и снова"
+      },
+      {
+        "kind": "fixed",
+        "text": "При регистрации с адресом, на который почта не доставляется, подсказка стоит у поля с адресом, а не в общей ошибке"
+      },
+      {
+        "kind": "fixed",
+        "text": "Удаление аккаунта в настройках профиля больше не выбрасывает на экран входа, когда запрос не дошёл до сервера — например, его отклонила защита на подступах или нужна новая версия лаунчера: аккаунт и вход остаются на месте"
+      },
+      {
+        "kind": "fixed",
+        "text": "Если сохранённый вход не удалось прочитать из системного хранилища, лаунчер сообщает об этом своими словами, а не как об ошибке сервера"
+      },
+      {
+        "kind": "fixed",
+        "text": "Пустой ответ сервера о профиле больше не принимается за успешный вход"
+      }
+    ],
+    "translations": {
+      "en": {
+        "summary": "The sign-in screen says what exactly went wrong, and deleting your account no longer throws you out of it when the request never reached the server.",
+        "changes": [
+          "On the sign-in and registration screens an empty field is no longer sent to the server: the launcher highlights what needs filling in and does not spend your attempt budget on it",
+          "While a sign-in or registration is in progress you cannot switch between the two — before, the reply could land on the other screen and an error about a taken address ended up under the wrong field",
+          "If the account is suspended, the sign-in screen says so and points to the Support section — before, it showed a generic server error and people kept trying to sign in",
+          "When registering with an address that cannot receive mail, the hint sits next to the address field instead of the general error",
+          "Deleting the account in the profile settings no longer drops you to the sign-in screen when the request never reached the server — for example, when the edge protection rejected it or a newer launcher is required: the account and the sign-in stay in place",
+          "If the saved sign-in cannot be read from the system credential store, the launcher says so in its own words instead of reporting a server error",
+          "An empty server reply about the profile is no longer taken for a successful sign-in"
+        ]
+      },
+      "pt-BR": {
+        "summary": "A tela de login explica as falhas. Se o pedido de exclusão da conta não chegar ao servidor, sua sessão permanece aberta.",
+        "changes": [
+          "Os formulários de login e cadastro destacam os campos obrigatórios vazios sem enviar a solicitação",
+          "Durante o login ou cadastro, a troca de formulário fica bloqueada para que a resposta apareça na tela correta",
+          "A tela de login informa quando a conta está suspensa e indica a seção Suporte",
+          "Ao tentar cadastrar um endereço que não recebe mensagens, o aviso aparece junto ao campo de e-mail",
+          "Se o pedido de exclusão não chegar ao servidor, o Typhon mantém a sessão aberta",
+          "Se não for possível ler as credenciais salvas no sistema, o launcher mostra uma explicação clara",
+          "Uma resposta vazia do servidor sobre o perfil não é mais aceita como login bem-sucedido"
+        ]
+      }
+    }
+  }
+]

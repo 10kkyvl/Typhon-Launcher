@@ -41,6 +41,7 @@ export interface ReleaseNote {
   publishedAt: string;
   summary?: string;
   changes: ReleaseChange[];
+  translations?: NonNullable<WireReleaseNotes['history']>[number]['translations'];
 }
 
 export interface ReleaseNotes {

@@ -379,7 +379,16 @@ func loadReleaseNotes(cfg config) ([]selfupdate.ReleaseNote, error) {
 	if err != nil {
 		return nil, fmt.Errorf("signrelease: read changelog %q: %w", cfg.changelog, err)
 	}
-	return releaseNotesFor(data, cfg.version, cfg.maxReleases)
+	notes, err := releaseNotesFor(data, cfg.version, cfg.maxReleases)
+	if err != nil {
+		return nil, err
+	}
+	// Only the new entry needs to travel in all languages. Installed builds
+	// carry the translated history locally, keeping the manifest below 64 KiB.
+	if err := withTranslations(filepath.Dir(cfg.changelog), notes[:1]); err != nil {
+		return nil, err
+	}
+	return notes, nil
 }
 
 func decodePrivateKey(encoded string) (ed25519.PrivateKey, error) {
@@ -410,6 +419,9 @@ func signManifest(m selfupdate.Manifest, priv ed25519.PrivateKey) ([]byte, error
 }
 
 func run(ctx context.Context, args []string, stderr io.Writer, getenv func(string) string) ([]byte, error) {
+	if len(args) == 1 && args[0] == "-generate-launcher-catalog" {
+		return nil, generateCatalog(filepath.Join("..", ".."))
+	}
 	cfg, err := parseFlags(args, stderr)
 	if err != nil {
 		return nil, err
