@@ -1,4 +1,4 @@
-export type Locale = 'ru' | 'en';
+export type Locale = 'ru' | 'en' | 'pt-BR';
 
 export type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>>;
 

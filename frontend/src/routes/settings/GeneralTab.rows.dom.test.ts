@@ -245,6 +245,7 @@ describe('the general tab: every select', () => {
     ['settings.overlayHotkeyLabel', 'settings.overlayHotkeySub', 'Shift+F1', { overlayHotkey: 'Shift+F1' }],
     ['settings.screenshotHotkeyLabel', 'settings.screenshotHotkeySub', 'Ctrl+F12', { screenshotHotkey: 'Ctrl+F12' }],
     ['settings.generalUiScaleLabel', 'settings.generalUiScaleSub', '125%', { uiScale: 1.25 }],
+    ['settings.language', 'settings.languageSub', 'Português (Brasil)', { language: 'pt-BR' }],
     ['settings.language', 'settings.languageSub', 'English', { language: 'en' }],
   ];
   for (const [label, hint, option, patch] of SELECTS) {

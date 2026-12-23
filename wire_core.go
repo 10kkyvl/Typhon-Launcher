@@ -124,7 +124,7 @@ func (d *launcherDeps) wireSettings() {
 	if err != nil {
 		fatal("start account service", err)
 	}
-	d.accountService.SetLanguage(d.appService.UILanguage)
+	d.accountService.SetLanguage(d.appService.ServerLanguage)
 	d.accountService.OnSessionRejected(func() {
 		platform.Emit(account.EventSessionRejected, account.SessionRejected{})
 	})

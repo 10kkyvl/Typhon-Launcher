@@ -275,6 +275,7 @@
               { id: 'system', label: msg('settings.languageSystem') },
               { id: 'ru', label: 'Русский' },
               { id: 'en', label: 'English' },
+              { id: 'pt-BR', label: msg('bp.settings.languagePortuguese') },
             ]}
             onchange={(id) => set({ language: id })}
           />

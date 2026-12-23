@@ -76,8 +76,13 @@ func defaultSystemLanguage() string {
 		slog.Warn("selfupdate: system UI language", "error", err)
 		return "en"
 	}
-	if len(langs) > 0 && strings.HasPrefix(strings.ToLower(langs[0]), "ru") {
-		return "ru"
+	if len(langs) > 0 {
+		switch strings.ToLower(strings.SplitN(langs[0], "-", 2)[0]) {
+		case "ru":
+			return "ru"
+		case "pt":
+			return "pt-BR"
+		}
 	}
 	return "en"
 }

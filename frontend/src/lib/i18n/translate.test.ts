@@ -18,7 +18,7 @@ const en = {
   'downloads.total': '{count} files',
 } satisfies Record<string, Message>;
 
-const catalogs = { ru, en };
+const catalogs = { ru, en, 'pt-BR': {} };
 
 const t = (locale: 'ru' | 'en', key: keyof typeof ru, params?: Record<string, string | number>) =>
   translate(catalogs, locale, key, params);
@@ -54,12 +54,12 @@ describe('translate', () => {
   });
 
   it('falls back to another plural form when the exact one is absent', () => {
-    const sparse = { ru: { 'x.y': { other: '{count} шт' } }, en: { 'x.y': { other: '{count} pcs' } } };
+    const sparse = { 'pt-BR': {}, ru: { 'x.y': { other: '{count} шт' } }, en: { 'x.y': { other: '{count} pcs' } } };
     expect(translate(sparse, 'ru', 'x.y', { count: 3 })).toBe('3 шт');
   });
 
   it('falls back to russian when the english message is missing', () => {
-    const partial = { ru, en: { ...en, 'library.title': undefined } as unknown as typeof en };
+    const partial = { 'pt-BR': {}, ru, en: { ...en, 'library.title': undefined } as unknown as typeof en };
     expect(translate(partial, 'en', 'library.title')).toBe('Библиотека');
   });
 

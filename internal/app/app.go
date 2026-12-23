@@ -36,7 +36,7 @@ type AppInfo struct {
 
 type Service struct {
 	settings   *settings.Service
-	russian    atomic.Bool
+	language   atomic.Pointer[string]
 	systemInfo func() (platform.SystemInfo, error)
 }
 
@@ -48,15 +48,27 @@ func NewService(settingsService *settings.Service) *Service {
 
 // SetUILanguage receives the resolved webview locale; "system" is resolved there.
 func (s *Service) SetUILanguage(language string) {
-	s.russian.Store(language == "ru")
+	if language != settings.LanguageRU && language != settings.LanguagePTBR {
+		language = settings.LanguageEN
+	}
+	s.language.Store(&language)
 }
 
 //wails:ignore
 func (s *Service) UILanguage() string {
-	if s.russian.Load() {
-		return "ru"
+	if lang := s.language.Load(); lang != nil {
+		return *lang
 	}
-	return "en"
+	return settings.LanguageEN
+}
+
+// ServerLanguage picks a supported language for account emails and support requests.
+//wails:ignore
+func (s *Service) ServerLanguage() string {
+	if s.UILanguage() == settings.LanguageRU {
+		return settings.LanguageRU
+	}
+	return settings.LanguageEN
 }
 
 func CurrentInfo() AppInfo {

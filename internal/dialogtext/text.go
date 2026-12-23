@@ -21,6 +21,26 @@ type Labels struct {
 }
 
 func For(language string) Labels {
+	if language == "pt-BR" {
+		return Labels{
+			OpenTyphon: "Abrir o Typhon", Quit: "Sair",
+			RecentGames: "Jogos recentes", Playing: "jogando", StopGame: "Parar",
+			LibraryTask: "Biblioteca", DownloadsTask: "Downloads",
+			AllFiles: "Todos os arquivos", Executables: "Arquivos executáveis (*.exe)",
+			TorrentTitle: "Selecione um arquivo torrent", Torrents: "Arquivos torrent (*.torrent)",
+			FeedTitle: "Selecione um arquivo de fonte", Feeds: "Arquivo de fonte (*.json)",
+			TargetFolder: "Selecione a pasta de destino",
+			ThemeTitle:   "Selecione um arquivo de tema", Themes: "Arquivo de tema (*.typhontheme, *.json)",
+			ExportTheme: "Salvar tema", Theme: "Arquivo de tema (*.typhontheme)",
+			SkillFolder: "Selecione a pasta de habilidades da IA",
+			AvatarTitle: "Escolha um avatar", AvatarImages: "Imagens (*.png, *.jpg, *.jpeg, *.webp, *.gif)",
+			CoverTitle: "Escolha uma capa para o perfil", CoverImages: "Imagens (*.png, *.jpg, *.jpeg, *.webp)",
+			ChatImageTitle: "Escolha uma imagem para o chat", ChatImages: "Imagens (*.png, *.jpg, *.jpeg, *.webp, *.gif)",
+			RollbackTitle:  "Typhon",
+			RollbackAsk:    "O Typhon não iniciou em duas tentativas seguidas.\n\nVoltar para a versão %s? Os dados alterados após a atualização voltarão ao estado anterior.",
+			RollbackFailed: "Não foi possível restaurar a versão anterior: %v",
+		}
+	}
 	if language == "ru" {
 		return Labels{
 			OpenTyphon: "Открыть Typhon", Quit: "Выход",

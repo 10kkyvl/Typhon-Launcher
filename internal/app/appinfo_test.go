@@ -64,3 +64,20 @@ func TestCurrentInfoChannel(t *testing.T) {
 		})
 	}
 }
+
+func TestBrazilianPortugueseNativeLanguage(t *testing.T) {
+	s := &Service{}
+	for _, lang := range []string{"pt-BR", "ru", "en"} {
+		s.SetUILanguage(lang)
+		wantServer := lang
+		if lang == "pt-BR" {
+			wantServer = "en"
+		}
+		if got := s.ServerLanguage(); got != wantServer {
+			t.Fatalf("server language = %q, want %q", got, wantServer)
+		}
+		if got := s.UILanguage(); got != lang {
+			t.Fatalf("native language = %q, want %q", got, lang)
+		}
+	}
+}
