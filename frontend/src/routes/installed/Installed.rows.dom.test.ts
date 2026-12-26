@@ -94,6 +94,25 @@ afterEach(() => {
 });
 
 describe('Installed list: a row in each state', () => {
+  it('mounts a short buffer on entry and fills the scrolling buffer after the first move', async () => {
+    libraryGames.set(Array.from({ length: 96 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0'))));
+    renderDom(Installed);
+    // jsdom has no layout. The list starts with its 92 px estimate and the window height.
+    const visible = Math.ceil(window.innerHeight / 92);
+    const mounted = () => document.querySelectorAll('[data-game-row]').length;
+    expect(mounted()).toBeGreaterThan(visible);
+    expect(mounted()).toBeLessThanOrEqual(Math.ceil(visible * 1.5));
+    const page = document.documentElement;
+    try {
+      page.scrollTop = 92;
+      window.dispatchEvent(new Event('scroll'));
+      await vi.waitFor(() => expect(mounted()).toBeGreaterThanOrEqual(visible * 2));
+      expect(document.querySelector('[data-game-row="1"] .artwork')).not.toBeNull();
+    } finally {
+      page.scrollTop = 0;
+    }
+  });
+
   it.each(['list', 'grid'] as const)('mounts artwork near the viewport without losing the focused %s control', async (view) => {
     installedView.set(view);
     const games = Array.from({ length: 96 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0')));

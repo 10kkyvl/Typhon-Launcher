@@ -28,6 +28,8 @@ export interface RecycledListOptions {
   place?: SharedPlace;
   /** Rows brought in while the list is dragged fast are drawn as placeholders (`RowSlot.placeholder`). */
   placeholders?: boolean;
+  /** Keep a shorter offscreen buffer at the top of the page. */
+  compactStart?: boolean;
   /** Release unused slots near the ends instead of retaining their decoded covers. */
   releaseSpare?: boolean;
   /** A roving list manages its own keyboard order. Keep its single Tab stop mounted. */
@@ -199,7 +201,11 @@ export function createRecycledList(options: RecycledListOptions) {
 
   const layout = (): RowLayout => ({ count: options.count(), columns, heights, estimate, gap });
   const self = {};
-  const overscan = (rows: RowLayout) => Math.max(viewHeight, 1.5 * rows.estimate);
+  // Many visits never leave the top. Prepare an extra row there and use the full buffer
+  // as soon as the page moves, including when restoring a saved position.
+  const overscan = (rows: RowLayout, top: number) => options.compactStart && top === 0
+    ? Math.max(viewHeight / 3, rows.estimate + rows.gap)
+    : Math.max(viewHeight, 1.5 * rows.estimate);
 
   let current = $state.raw<RowSlot[]>([]);
   // Items that left the list are dropped in the render that sees them go, before the window binds
@@ -371,7 +377,7 @@ export function createRecycledList(options: RecycledListOptions) {
       } else schedule();
     }
     const rows = layout();
-    const view = { top: top - offset, height: viewHeight, overscan: overscan(rows) };
+    const view = { top: top - offset, height: viewHeight, overscan: overscan(rows, top) };
     const tops = rowTops(rows);
     const full = rowRange(rows, view, tops);
     const seen = rowRange(rows, { ...view, overscan: 0 }, tops);

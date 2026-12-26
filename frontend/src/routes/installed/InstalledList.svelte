@@ -186,6 +186,7 @@
     keyOf: (index) => games[index]?.id,
     indexOf: (id) => games.findIndex((game) => game.id === id),
     estimate: 92, columns: 1,
+    compactStart: true,
     memory: 'installed-list',
     hold: () => $gameMenu?.source ?? results?.querySelector('[aria-haspopup="menu"][aria-expanded="true"]'),
   });
