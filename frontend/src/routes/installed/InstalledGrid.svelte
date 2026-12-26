@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Ellipsis, Play, Square } from '@lucide/svelte';
-  import { deferredRows } from '../../lib/utils/visibleRows.svelte';
+  import { createRecycledList } from '../../lib/utils/recycledList.svelte';
   import Artwork from '../../lib/components/Artwork.svelte';
   import { GRID_CARD_MAX } from '../../lib/library/artWidth';
   import ConsoleTag from '../../lib/components/ConsoleTag.svelte';
@@ -41,25 +41,32 @@
   const moreMenu = (id: string) => gameMenuButton(id, moreId(id), $gameMenu, (button) => button?.closest<HTMLElement>('[data-game-row]') ?? button);
 
   let results = $state<HTMLElement>();
-  const ids = $derived(games.map((game) => game.id).join('\n'));
-  const deferred = deferredRows(() => results, () => ids, () => games.length);
+  const windowed = $derived(games.length > 64);
+  const view = createRecycledList({
+    count: () => games.length,
+    keyOf: (index) => games[index]?.id,
+    indexOf: (id) => games.findIndex((game) => game.id === id),
+    estimate: 290,
+    memory: 'installed-grid',
+    hold: () => $gameMenu?.source,
+  });
+
+  export function reveal(index: number) {
+    return windowed ? view.reveal(index) : undefined;
+  }
 </script>
 
-<div class="grid" bind:this={results}>
-  {#each games as game, index (game.id)}
-    {@const far = deferred(index)}
+<div class="grid" bind:this={results} class:windowed {@attach windowed ? view.attach : undefined}
+  style:height={windowed ? `${view.total}px` : undefined} style:--columns={view.columns}>
+  {#snippet item(game: LibraryGame, index: number)}
     {@const running = $runningGames.has(game.id)}
     {@const update = $updatesByGame.get(game.id)?.availability}
     {@const updateText = updateLabel(update)}
-    <div class="card" role="presentation" data-game-row={game.id} {@attach gameContextMenu(game.id)}>
+    <div class="card" role="presentation" data-index={index} data-game-row={game.id} {@attach gameContextMenu(game.id)}>
       <div class="card-media">
         <div class="card-cover">
           <GameLink id={game.id} name={updateText ? `${game.title} — ${updateText}` : game.title}>
-            {#if far}
-              <span class="cover-space"></span>
-            {:else}
-              <Artwork src={coverFor(game, $gameArt)} alt="" label={game.title} ratio="3 / 4" radius="var(--radius-md)" width={GRID_CARD_MAX} />
-            {/if}
+            <Artwork src={coverFor(game, $gameArt)} alt="" label={game.title} ratio="3 / 4" radius="var(--radius-md)" width={GRID_CARD_MAX} />
             {#if updateText}
               <span class="card-badge">
                 <StatusBadge kind={update?.kind === 'update' ? 'warning' : 'neutral'} label={updateText} />
@@ -101,10 +108,52 @@
         </span>
       </div>
     </div>
-  {/each}
+  {/snippet}
+  {#if windowed}
+    <div data-probe></div>
+    {#each view.rows as row (row.slot)}
+      <div class="slot" data-slot={row.slot} style:top="{row.top}px">
+        <div class="cells">
+          {#each row.items as index}
+            {@render item(games[index], index)}
+          {/each}
+        </div>
+      </div>
+    {/each}
+  {:else}
+    {#each games as game, index (game.id)}
+      {@render item(game, index)}
+    {/each}
+  {/if}
 </div>
 
 <style>
+  .windowed {
+    position: relative;
+    overflow-anchor: none;
+  }
+
+  .slot {
+    position: absolute;
+    inset-inline: 0;
+  }
+
+  [data-probe] {
+    position: absolute;
+    width: var(--card-min);
+    height: 0;
+  }
+
+  .cells {
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    column-gap: inherit;
+  }
+
+  .slot {
+    column-gap: inherit;
+  }
+
   /* The steps below change --card-step; the cover size (stores/ui.ts) scales it. */
   .grid {
     --card-step: 16rem;
@@ -132,11 +181,6 @@
     width: 100%;
     border-radius: var(--radius-md);
     overflow: hidden;
-  }
-
-  .cover-space {
-    display: block;
-    aspect-ratio: 3 / 4;
   }
 
   .card-badge {
