@@ -22,6 +22,7 @@ export const modals: Record<ModalsKey, Message> = {
   'modals.legalLoadFailed': 'Failed to load the document. Please try again.',
   'modals.legalUnavailableOutsideApp': 'Legal documents are unavailable outside the app.',
   'modals.legalLoading': 'Loading document…',
+  'modals.legalEnglish': 'Document in English',
   'modals.legalEmpty': 'The document has no text',
 
   // SourcesNoticeModal.svelte

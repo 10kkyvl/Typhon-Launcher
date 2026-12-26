@@ -17,6 +17,7 @@ export const modals: Record<ModalsKey, Message> = {
   'modals.legalLoadFailed': 'Não foi possível carregar o documento. Tente novamente.',
   'modals.legalUnavailableOutsideApp': 'Documentos legais não estão disponíveis fora do aplicativo.',
   'modals.legalLoading': 'Carregando o documento…',
+  'modals.legalEnglish': 'Documento em inglês',
   'modals.legalEmpty': 'O documento não tem texto',
   'modals.sourcesNoticeReviewTitle': 'Aviso sobre fontes',
   'modals.sourcesNoticeGateTitle': 'Antes de adicionar uma fonte',

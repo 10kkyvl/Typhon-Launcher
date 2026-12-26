@@ -19,6 +19,7 @@ export const modals = {
   'modals.legalLoadFailed': 'Не удалось загрузить документ. Попробуйте ещё раз.',
   'modals.legalUnavailableOutsideApp': 'Правовые документы недоступны вне приложения.',
   'modals.legalLoading': 'Загрузка документа…',
+  'modals.legalEnglish': 'Документ на английском языке',
   'modals.legalEmpty': 'В документе нет текста',
 
   // SourcesNoticeModal.svelte
