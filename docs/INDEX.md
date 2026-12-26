@@ -34,7 +34,7 @@ All document names in this table are relative to `docs/`; Go package paths witho
 | Self-update | `FLOWS.md` §13; `internal/selfupdate/{service,client,download,apply_*,worker*}.go`; `tools/devrelease` |
 | Account / sync / social / telemetry | `ARCHITECTURE.md` §8–9; `internal/{account,accountsync,social,online,heartbeat,usagestats,diagnostics}`; consent rules in `internal/settings/settings.go` |
 | New package, service, store, component, or "which pattern goes here" | `PATTERNS.md`; the row's canonical example |
-| Frontend behaviour | `ARCHITECTURE.md` §10; the store in `frontend/src/lib/stores/`, the service in `lib/services/`, the route in `src/routes/`; i18n catalogs `lib/i18n/catalog/{ru,en,pt-BR}` |
+| Frontend behaviour | `ARCHITECTURE.md` §10; the store in `frontend/src/lib/stores/`, the service in `lib/services/`, the route in `src/routes/`; i18n catalogs `lib/i18n/catalog/{ru,en,pt-BR,es,de}` |
 | Tests, CI, lint | `TEST_MAP.md`; `.github/workflows/ci.yml`; `.golangci.yml`; `.github/lint-baseline.txt` |
 | Debugging a report | `DEBUGGING.md` §7 first |
 

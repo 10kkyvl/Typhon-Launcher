@@ -167,7 +167,7 @@ npm run build
 main.go            сборка: здесь конструируется и связывается каждый сервис
 internal/          сам лаунчер, по пакету на подсистему
 frontend/          Svelte 5 + Vite; src/routes — по каталогу на экран
-frontend/src/lib/i18n    слой локализации и каталоги сообщений ru/en/pt-BR
+frontend/src/lib/i18n    слой локализации и каталоги сообщений ru/en/pt-BR/es/de
 build/             Taskfile под каждую ОС, иконки, конфиг упаковки
 tools/             devrelease, lintbaseline, генератор уведомлений о зависимостях
 cmd/signrelease    подписывает манифест обновления релизным ключом

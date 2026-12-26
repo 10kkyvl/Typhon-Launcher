@@ -170,7 +170,7 @@ npm run build
 main.go            wiring: every service is constructed and bound here
 internal/          the launcher itself, one package per subsystem
 frontend/          Svelte 5 + Vite; src/routes is one directory per screen
-frontend/src/lib/i18n    the locale layer and the ru/en/pt-BR message catalogs
+frontend/src/lib/i18n    the locale layer and the ru/en/pt-BR/es/de message catalogs
 build/             per-OS Taskfiles, icons, packaging config
 tools/             devrelease, lintbaseline, third-party notices generator
 cmd/signrelease    signs an update manifest with the release key
