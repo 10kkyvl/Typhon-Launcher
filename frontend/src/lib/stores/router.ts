@@ -29,20 +29,22 @@ export interface Route {
 
 let nextKey = 0;
 
+const memory = new Map<number, Record<string, unknown> | undefined>();
+
 function entry(name: RouteName, params: Record<string, string>): Route {
-  return { name, params, key: ++nextKey };
+  const key = ++nextKey;
+  memory.set(key, undefined);
+  return { name, params, key };
 }
 
-const memory = new Map<number, Map<string, unknown>>();
+// Keep the stack private. Subscribers get a snapshot, even if another subscriber navigates again.
+const stack = [entry('library', {})];
+const position = (index: number) => ({ current: stack[index], index, length: stack.length });
+const history = writable(position(0));
 
-const history = writable<{ stack: Route[]; index: number }>({
-  stack: [entry('library', {})],
-  index: 0,
-});
-
-export const route = derived(history, ($h) => $h.stack[$h.index]);
+export const route = derived(history, ($h) => $h.current);
 export const canGoBack = derived(history, ($h) => $h.index > 0);
-export const canGoForward = derived(history, ($h) => $h.index < $h.stack.length - 1);
+export const canGoForward = derived(history, ($h) => $h.index < $h.length - 1);
 
 export interface LeaveGuard {
   dirty: () => boolean;
@@ -93,39 +95,34 @@ export function stayHere() {
   pendingLeave.set(null);
 }
 
-function prune(stack: Route[]) {
-  const alive = new Set(stack.map((item) => item.key));
-  for (const key of [...memory.keys()]) {
-    if (!alive.has(key)) memory.delete(key);
-  }
-}
-
 export function navigate(name: RouteName, params: Record<string, string> = {}) {
   const h = get(history);
-  const current = h.stack[h.index];
+  const current = h.current;
   if (current.name === name && JSON.stringify(current.params) === JSON.stringify(params)) return;
   if (heldByGuard(() => navigate(name, params))) return;
-  const stack = h.stack.slice(0, h.index + 1);
+  // Only a new branch after Back can discard entries. An ordinary visit just appends.
+  while (stack.length > h.index + 1) memory.delete(stack.pop()!.key);
   stack.push(entry(name, params));
-  prune(stack);
-  history.set({ stack, index: stack.length - 1 });
+  history.set(position(stack.length - 1));
 }
 
 export function goBack() {
   if (get(history).index > 0 && heldByGuard(goBack)) return;
-  history.update((h) => (h.index > 0 ? { ...h, index: h.index - 1 } : h));
+  history.update((h) => (h.index > 0 ? position(h.index - 1) : h));
 }
 
 export function goForward() {
   const h = get(history);
-  if (h.index < h.stack.length - 1 && heldByGuard(goForward)) return;
-  history.update((h) => (h.index < h.stack.length - 1 ? { ...h, index: h.index + 1 } : h));
+  if (h.index < h.length - 1 && heldByGuard(goForward)) return;
+  history.update((h) => (h.index < h.length - 1 ? position(h.index + 1) : h));
 }
 
 export function resetHistory() {
   pendingLeave.set(null);
   memory.clear();
-  history.set({ stack: [entry('library', {})], index: 0 });
+  stack.length = 0;
+  stack.push(entry('library', {}));
+  history.set(position(0));
 }
 
 export function currentRouteKey(): number {
@@ -133,14 +130,14 @@ export function currentRouteKey(): number {
 }
 
 export function stashRoute(key: number, slot: string, value: unknown) {
-  let slots = memory.get(key);
-  if (!slots) {
-    slots = new Map<string, unknown>();
-    memory.set(key, slots);
-  }
-  slots.set(slot, value);
+  // A page may unmount after reset or after its forward branch has already gone.
+  const slots = memory.get(key);
+  // Most visits have zero or one slot. Allocate on the first write and update scroll in place.
+  if (slots && Object.hasOwn(slots, slot)) slots[slot] = value;
+  else if (memory.has(key)) memory.set(key, { ...slots, [slot]: value });
 }
 
 export function recallRoute<T>(key: number, slot: string): T | undefined {
-  return memory.get(key)?.get(slot) as T | undefined;
+  const slots = memory.get(key);
+  return slots && Object.hasOwn(slots, slot) ? slots[slot] as T : undefined;
 }
