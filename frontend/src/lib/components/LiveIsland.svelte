@@ -2,6 +2,7 @@
   import { CircleAlert, CircleCheck, Gamepad2, Info, TriangleAlert, type LucideIcon } from '@lucide/svelte';
   import { tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { on } from 'svelte/events';
   import { get } from 'svelte/store';
   import { msg } from '../i18n';
   import { modalOpen, openLayer, topModalLayer } from '../layers';
@@ -90,6 +91,7 @@
   const w = new SpringValue(0, (v) => (width = v), 'bouncy');
   const h = new SpringValue(0, (v) => (height = v), 'bouncy');
   let measured = false;
+  let restored = $state(false);
 
   $effect(() => {
     const release = claimLiveIsland();
@@ -138,6 +140,7 @@
       const before = primary?.id;
       if (next) primary = next;
       if (before === next?.id) return;
+      if (next) restored = document.hidden;
       const held = shell?.contains(document.activeElement) ?? false;
       const from = origin;
       origin = undefined;
@@ -161,11 +164,19 @@
   function retarget() {
     const next = target();
     if (!next) return;
-    const instant = !measured;
+    const instant = !measured || document.hidden;
     measured = true;
     w.set(next.w, { instant });
     h.set(next.h, { instant });
   }
+
+  // A game can hide the window between the launch hint and its first frame.
+  // Finish the resize while hidden so it cannot replay over the restored page.
+  $effect(() => on(document, 'visibilitychange', () => {
+    if (!document.hidden) return;
+    restored = true;
+    retarget();
+  }));
 
   $effect(() => {
     void expanded;
@@ -287,6 +298,7 @@
     bind:this={shell}
     class="live-island {tone}"
     class:expanded
+    class:restored
     class:visible={shown}
     data-part="live-island"
     data-phase={phase}
@@ -381,6 +393,12 @@
       opacity var(--dur-panel) var(--ease),
       transform var(--dur-panel) var(--ease),
       visibility 0s linear var(--dur-panel);
+  }
+
+  /* Rasterising the outer blur on the first frame back can stall WebView2.
+     Keep the rim on that pill, including its fade out. Cards still cast the full shadow. */
+  .live-island.restored:not(.expanded) {
+    box-shadow: inset 0 1px 0 var(--hover);
   }
 
   .live-island.visible {
