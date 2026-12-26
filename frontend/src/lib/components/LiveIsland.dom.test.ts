@@ -46,6 +46,43 @@ describe('LiveIsland: what it shows', () => {
     expect(get(liveIslandOn)).toBe(true);
   });
 
+  it('settles a pending resize on hide and accepts new sizes while hidden without waiting for frames', async () => {
+    const { island, pill } = setup();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      const width = vi.spyOn(pill(), 'offsetWidth', 'get').mockReturnValue(120);
+      vi.spyOn(pill(), 'offsetHeight', 'get').mockReturnValue(30);
+      liveIsland.show({ id: 'hint', text: 'Play' });
+      await tick();
+      await tick();
+      expect(island().style.width).toBe('120px');
+
+      width.mockReturnValue(310);
+      liveIsland.update('hint', { text: 'Mark this game as playing?' });
+      await tick();
+      await tick();
+      // The visible window still uses the spring. The game hides it before the next frame.
+      expect(island().style.width).toBe('120px');
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await tick();
+      expect(island().style.width).toBe('310px');
+
+      width.mockReturnValue(210);
+      liveIsland.update('hint', { text: 'Another message' });
+      await tick();
+      await tick();
+      expect(island().style.width).toBe('210px');
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await tick();
+      expect(island().style.width).toBe('210px');
+      expect(pill().textContent).toContain('Another message');
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+
   it('shows one message at a time in a compact pill, the next when it goes', async () => {
     const { island, pill } = setup();
     liveIsland.show({ id: 'a', text: 'Saved' });
