@@ -28,7 +28,7 @@ export function usable(control: HTMLElement | null): boolean {
  * while its control still says it is expanded, so keyboard focus is read again once it no longer does.
  * Returns a cleanup function.
  */
-export function hintTrigger(node: HTMLElement, { intent, control }: HintSource): () => void {
+export function hintTrigger(node: HTMLElement, { intent, control }: HintSource, first?: PointerEvent | FocusEvent): () => void {
   const inControl = (target: EventTarget | null): boolean => target instanceof Node && Boolean(control()?.contains(target));
 
   const onPointerover = (event: PointerEvent) => {
@@ -67,6 +67,11 @@ export function hintTrigger(node: HTMLElement, { intent, control }: HintSource):
     on(node, 'focusout', onFocusout),
     on(node, 'pointerdown', onPointerdown),
   ];
+  // A lazy host installed these listeners during the event's bubbling phase.
+  // The first event has already passed the host, so feed it once here.
+  if (first?.type === 'pointerover') onPointerover(first as PointerEvent);
+  if (first?.type === 'pointerdown') onPointerdown(first as PointerEvent);
+  if (first?.type === 'focusin') onFocusin(first);
   return () => {
     collapsed.disconnect();
     for (const stop of off) stop();

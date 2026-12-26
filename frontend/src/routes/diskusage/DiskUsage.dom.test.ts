@@ -33,6 +33,27 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+describe('DiskUsage: large game reports', () => {
+  it('keeps every action reachable without watching every idle button for popup changes', async () => {
+    const games = Array.from({ length: 80 }, (_, i) => ({ ...report.games[0], id: String(i), title: 'Game ' + i }));
+    const large = { ...report, games };
+    vi.mocked(cachedUsage).mockResolvedValue(large);
+    vi.mocked(scanUsage).mockResolvedValue(large);
+    const watch = vi.spyOn(MutationObserver.prototype, 'observe');
+    try {
+      renderDom(DiskUsage);
+      await screen.findByText('Game 79');
+      expect(document.querySelectorAll('[data-row-control="remove"]')).toHaveLength(games.length);
+      const watchingActions = watch.mock.calls.filter(([node, options]) =>
+        options?.attributeFilter?.includes('aria-expanded') && node instanceof Element && node.querySelector('[data-row-control]'),
+      );
+      expect(watchingActions).toHaveLength(0);
+    } finally {
+      watch.mockRestore();
+    }
+  });
+});
+
 describe('DiskUsage: the first scan', () => {
   it('shows the base spinner named by what is running while there is no report yet', async () => {
     vi.mocked(cachedUsage).mockResolvedValue(null);
