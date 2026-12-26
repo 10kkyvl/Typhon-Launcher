@@ -364,6 +364,17 @@ func (d *launcherDeps) wireShell(ctx context.Context) {
 	})
 	// The first of our shutdown hooks: a launch accepted after this would be dropped.
 	wails.OnShutdown(func() { refuseLaunchesOnQuit(d.selfupdateService, instance.Quitting) })
+
+	memory := new(backgroundMemory)
+	d.libraryService.AddSessionWatcher(memory)
+	for _, event := range []events.WindowEventType{
+		events.Common.WindowMinimise, events.Common.WindowUnMinimise,
+		events.Common.WindowHide, events.Common.WindowShow,
+	} {
+		window.RegisterHook(event, func(*application.WindowEvent) { memory.windowEvent(event) })
+	}
+	wails.OnShutdown(memory.close)
+
 	// A refresh that reaches InvokeSync after the UI loop has stopped would wait
 	// on it forever, so the menu is cut off from refreshes as shutdown begins.
 	wails.OnShutdown(func() {
