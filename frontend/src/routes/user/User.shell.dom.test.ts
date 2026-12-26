@@ -269,7 +269,8 @@ it.each(['accepted', 'failed'])('discards an Add answered as %s after the accoun
 });
 
 it('uses the visited profile badges independently of the viewer', async () => {
-  await openAnn(player({ badges: ['tester'] }));
+  await openAnn(player({ badges: ['plus', 'tester'] }));
+  expect(screen.queryByRole('img', { name: 'Typhon Plus' })).toBeTruthy();
   expect(screen.queryByRole('img', { name: 'Tester' })).toBeTruthy();
   expect(screen.queryByRole('img', { name: 'Admin' })).toBeNull();
 });
