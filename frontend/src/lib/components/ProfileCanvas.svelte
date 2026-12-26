@@ -1,11 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import RedPrint from './RedPrint.svelte';
+  import ProfileEffect from './ProfileEffect.svelte';
   import type { ProfileAppearance } from '../services/account';
   import { appearanceAccentStyle, appearanceOf, AUTO_THEME, pageBackground, themeOf } from '../profile/appearance';
   import { LIGHT_INK } from '../profile/appearanceColor';
   import { artStatus, loadArtPalette, type ArtPalette } from '../profile/artPalette';
-  let { appearance, autoArt, quiet = false, children }: { appearance?: ProfileAppearance; autoArt?: string; quiet?: boolean; children: Snippet } = $props();
+  let { appearance, autoArt, owner, quiet = false, children }: {
+    appearance?: ProfileAppearance; autoArt?: string; owner?: string; quiet?: boolean; children: Snippet;
+  } = $props();
   const a = $derived(appearanceOf(appearance));
   let art = $state<ArtPalette | null>(null);
   const theme = $derived(themeOf(a, art));
@@ -35,7 +37,9 @@
   style:--border={ink.border} style:--border-strong={ink.borderStrong}
 >
   {@render children()}
-  {#if !quiet}<RedPrint />{/if}
+  {#if !quiet && owner}
+    {#key owner}<ProfileEffect {owner} />{/key}
+  {/if}
 </div>
 
 <style>

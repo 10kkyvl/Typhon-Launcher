@@ -1,0 +1,10 @@
+{
+  "red": {
+    "file": "red.webp",
+    "durationMs": 5000,
+    "delayMs": 500,
+    "fps": 15,
+    "scaleFrom": 0.78,
+    "scaleTo": 1.04
+  }
+}

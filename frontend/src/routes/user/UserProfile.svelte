@@ -491,7 +491,7 @@
     </Notice>
   {:else if data}
     <div class="profile" class:refreshing bind:this={profileBox}>
-      <ProfileCanvas appearance={data.appearance} {autoArt}>
+      <ProfileCanvas appearance={data.appearance} {autoArt} owner={data.username}>
       <ProfileCover appearance={data.appearance} {autoArt} />
       <UserHeader profile={data} {busy} offline={$isOffline} onaction={act} onmessage={() => data && openChat(chatPeerOf(data))} />
       {#if closed}

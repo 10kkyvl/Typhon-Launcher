@@ -409,7 +409,7 @@
 
   <div class="workspace" class:editing bind:this={workspace}>
     <div class="profile">
-      <ProfileCanvas {appearance} {autoArt}>
+      <ProfileCanvas {appearance} {autoArt} owner={isGuest ? undefined : $currentUser?.username}>
         {#if editing}
           <ProfileEditBar
             {saving}
