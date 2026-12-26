@@ -42,13 +42,23 @@ describe('DiskUsage: large game reports', () => {
     const watch = vi.spyOn(MutationObserver.prototype, 'observe');
     try {
       renderDom(DiskUsage);
-      await screen.findByText('Game 79');
-      expect(document.querySelectorAll('[data-row-control="remove"]')).toHaveLength(games.length);
+      await screen.findByText('Game 0');
+      const reached = new Set<string>();
+      for (let top = 0; top < 80 * 78; top += 600) {
+        document.documentElement.scrollTop = top;
+        window.dispatchEvent(new Event('scroll'));
+        await new Promise(requestAnimationFrame);
+        for (const el of document.querySelectorAll('[data-row-control="remove"]')) {
+          reached.add(el.closest('[data-usage-row]')!.getAttribute('data-usage-row')!);
+        }
+      }
+      expect(reached).toEqual(new Set(games.map((game) => 'games:' + game.id)));
       const watchingActions = watch.mock.calls.filter(([node, options]) =>
         options?.attributeFilter?.includes('aria-expanded') && node instanceof Element && node.querySelector('[data-row-control]'),
       );
       expect(watchingActions).toHaveLength(0);
     } finally {
+      document.documentElement.scrollTop = 0;
       watch.mockRestore();
     }
   });

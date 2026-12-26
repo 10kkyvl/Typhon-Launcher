@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { RowSlot } from '../../lib/utils/recycledList.svelte';
   import type { Snippet } from 'svelte';
   import { TriangleAlert } from '@lucide/svelte';
   import GameLink from '../../lib/components/GameLink.svelte';
@@ -9,6 +10,8 @@
   // its actions.
   let {
     key,
+    position: slot,
+    count,
     title,
     gameId,
     game,
@@ -23,6 +26,8 @@
   }: {
     /** The row's id within the page, for the focus rule: `<section>:<item>`. */
     key: string;
+    position?: RowSlot;
+    count?: number;
     title: string;
     /** The library game the title names: the title then leads to its page. */
     gameId?: string | null;
@@ -51,7 +56,9 @@
 </script>
 
 <!-- Spaces between the parts are written out: a part that is absent leaves no space behind. -->
-<li class="row" data-usage-row={key}
+<li class="row" data-usage-row={key} data-slot={slot?.slot} data-index={slot?.row}
+  aria-posinset={slot ? slot.row + 1 : undefined} aria-setsize={slot ? count : undefined}
+  style:top={slot ? `${slot.top}px` : undefined}
   ><div class="main"
     ><span class="title"><GameLink id={gameId} name={title} /></span>{#if game}{' '}<span class="game"
         >{around[0]}<GameLink id={game.id} name={game.name} />{around[1] ?? ''}</span
@@ -65,6 +72,11 @@
 >
 
 <style>
+  .row[data-slot] {
+    position: absolute;
+    inset-inline: 0;
+  }
+
   .row {
     display: flex;
     align-items: center;

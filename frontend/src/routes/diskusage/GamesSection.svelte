@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createRecycledList, type RowSlot } from '../../lib/utils/recycledList.svelte';
   import { ChevronDown } from '@lucide/svelte';
   import Button from '../../lib/components/Button.svelte';
   import Chip from '../../lib/components/Chip.svelte';
@@ -36,9 +37,22 @@
     onsort: (sort: GameSort) => void;
     onremove: (game: GameUsage) => void;
   } = $props();
+
+  const rows = createRecycledList({
+    count: () => games.length,
+    keyOf: (index) => games[index]?.id,
+    indexOf: (id) => games.findIndex((game) => game.id === id),
+    estimate: 78,
+    columns: 1,
+    memory: 'disk-games',
+  });
+  const windowed = $derived(games.length > 64);
+  // The removal dialog finds the next control in document order.
+  const ordered = $derived(rows.rows.toSorted((a, b) => a.row - b.row));
 </script>
 
 <UsageSection
+  view={windowed ? rows : undefined}
   id={usageSectionIds.games}
   title={msg('diskusage.gamesTitle')}
   count={games.length}
@@ -58,7 +72,7 @@
       {/snippet}
     </DropdownMenu>
   {/snippet}
-  {#each games as game (game.id)}
+  {#snippet item(game: GameUsage, slot?: RowSlot)}
     {@const hold = holdingMove($activeMoves, game.id)}
     {@const gates = gameGates(game, {
       moving: hold ? hold.scope : null,
@@ -66,6 +80,8 @@
     })}
     <UsageRow
       key="games:{game.id}"
+      position={slot}
+      count={games.length}
       title={game.title}
       gameId={$libraryGamesById.has(game.id) ? game.id : null}
       path={game.installDir}
@@ -100,5 +116,14 @@
         {/if}
       {/snippet}
     </UsageRow>
-  {/each}
+  {/snippet}
+  {#if windowed}
+    {#each ordered as slot (slot.slot)}
+      {@render item(games[slot.row], slot)}
+    {/each}
+  {:else}
+    {#each games as game (game.id)}
+      {@render item(game)}
+    {/each}
+  {/if}
 </UsageSection>

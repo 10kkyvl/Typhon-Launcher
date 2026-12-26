@@ -451,7 +451,8 @@ export function createRecycledList(options: RecycledListOptions) {
     const blank = new Set(current.filter((slot) => slot.placeholder).map((slot) => slot.slot));
     for (const child of container.children) {
       if (!(child instanceof HTMLElement) || child.dataset.slot === undefined) continue;
-      const body = child.firstElementChild;
+      // A single native list item can be both slot and cell, without a wrapper inside its ul.
+      const body = child.dataset.index === undefined ? child.firstElementChild : child;
       if (!body) continue;
       const slot = Number(child.dataset.slot);
       if (blank.has(slot)) {
