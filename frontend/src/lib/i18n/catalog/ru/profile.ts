@@ -1,6 +1,4 @@
 export const profile = {
-  'profile.badge.plus': 'Typhon Plus',
-  'profile.badge.ultra': 'Typhon Ultra',
   'profile.badge.spark': 'Typhon Spark',
   'profile.badge.storm': 'Typhon Storm',
   'profile.badge.developer': 'Разработчик',

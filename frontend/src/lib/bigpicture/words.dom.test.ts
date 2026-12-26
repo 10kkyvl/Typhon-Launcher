@@ -92,10 +92,10 @@ it('shows the account badges in Big Picture without changing the heading', () =>
   authState.set('authenticated');
   currentUser.set({
     id: 'u1', username: 'ann', displayName: 'Ann', email: '', avatarUrl: '', bio: '',
-    profile: DEFAULT_PROFILE, createdAt: '', badges: ['developer', 'ultra'],
+    profile: DEFAULT_PROFILE, createdAt: '', badges: ['developer', 'storm'],
   });
   render(ProfilePage, { target: app, props: { onback: vi.fn(), ongame: vi.fn(), onaccount: vi.fn(), requestText: vi.fn(async () => null) } });
   expect(screen.getByRole('heading', { name: 'Ann' })).toBeTruthy();
   expect(screen.queryByRole('img', { name: 'Разработчик' })).toBeTruthy();
-  expect(screen.queryByRole('img', { name: 'Typhon Ultra' })).toBeTruthy();
+  expect(screen.queryByRole('img', { name: 'Typhon Storm' })).toBeTruthy();
 });

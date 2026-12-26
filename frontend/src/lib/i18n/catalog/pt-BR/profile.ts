@@ -2,8 +2,6 @@ import type { Message } from '../../types';
 import type { ProfileKey } from '../ru/profile';
 
 export const profile: Record<ProfileKey, Message> = {
-  'profile.badge.plus': 'Typhon Plus',
-  'profile.badge.ultra': 'Typhon Ultra',
   'profile.badge.spark': 'Typhon Spark',
   'profile.badge.storm': 'Typhon Storm',
   'profile.badge.developer': 'Desenvolvedor',

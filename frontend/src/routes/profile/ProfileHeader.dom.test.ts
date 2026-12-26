@@ -122,10 +122,10 @@ describe("the guest's sign in and create account", () => {
 });
 
 it('shows only granted roles in order, describes them on focus and clears them on account change', async () => {
-  currentUser.set({ ...me, tester: true, badges: ['admin', 'founder', 'admin', 'unknown', 'developer', 'ultra', 'plus', 'ultra'] });
+  currentUser.set({ ...me, tester: true, badges: ['admin', 'founder', 'admin', 'unknown', 'developer', 'storm', 'spark', 'storm'] });
   const { user } = renderDom(Profile);
-  const icons = screen.queryAllByRole('img', { name: /^(Founder|Developer|Admin|Tester|Typhon Plus|Typhon Ultra)$/ });
-  expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['Developer', 'Admin', 'Typhon Ultra']);
+  const icons = screen.queryAllByRole('img', { name: /^(Founder|Developer|Admin|Tester|Typhon Spark|Typhon Storm)$/ });
+  expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['Developer', 'Admin', 'Typhon Storm']);
   expect(screen.getByRole('heading', { name: 'Ann' })).toBeTruthy();
   await user.tab();
   expect(document.activeElement).toBe(icons[0]);
@@ -134,21 +134,21 @@ it('shows only granted roles in order, describes them on focus and clears them o
   expect(document.querySelector('[data-part="tooltip"]')).toBeNull();
   currentUser.set({ ...me, id: 'other', displayName: 'Other', tester: true });
   await screen.findByRole('heading', { name: 'Other' });
-  expect(screen.queryByRole('img', { name: /^(Founder|Developer|Admin|Tester|Typhon Plus|Typhon Ultra)$/ })).toBeNull();
+  expect(screen.queryByRole('img', { name: /^(Founder|Developer|Admin|Tester|Typhon Spark|Typhon Storm)$/ })).toBeNull();
 });
 
 it('updates the single plan icon on a downgrade and hides a retired grant', async () => {
-  currentUser.set({ ...me, badges: ['ultra'] });
+  currentUser.set({ ...me, badges: ['storm'] });
   const { user } = renderDom(Profile);
-  expect(screen.queryByRole('img', { name: 'Typhon Ultra' })).toBeTruthy();
-  currentUser.set({ ...me, badges: ['plus'] });
-  const plus = await screen.findByRole('img', { name: 'Typhon Plus' });
-  expect(screen.queryByRole('img', { name: 'Typhon Ultra' })).toBeNull();
+  expect(screen.queryByRole('img', { name: 'Typhon Storm' })).toBeTruthy();
+  currentUser.set({ ...me, badges: ['spark'] });
+  const spark = await screen.findByRole('img', { name: 'Typhon Spark' });
+  expect(screen.queryByRole('img', { name: 'Typhon Storm' })).toBeNull();
   await user.tab();
-  expect(document.activeElement).toBe(plus);
-  expect(document.querySelector('[data-part="tooltip"]')?.textContent?.trim()).toBe('Typhon Plus');
+  expect(document.activeElement).toBe(spark);
+  expect(document.querySelector('[data-part="tooltip"]')?.textContent?.trim()).toBe('Typhon Spark');
   currentUser.set({ ...me, badges: ['founder'] });
-  await vi.waitFor(() => expect(plus.isConnected).toBe(false));
+  await vi.waitFor(() => expect(spark.isConnected).toBe(false));
   expect(document.querySelector('[data-part="tooltip"]')).toBeNull();
   expect(document.querySelector('.badges')).toBeNull();
 });
