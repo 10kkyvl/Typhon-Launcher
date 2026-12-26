@@ -208,7 +208,7 @@ func bootLanguage(configDir string) string {
 		return systemLanguage()
 	}
 	switch lang := svc.GetSettings().Language; lang {
-	case settings.LanguageRU, settings.LanguageEN, settings.LanguagePTBR:
+	case settings.LanguageRU, settings.LanguageEN, settings.LanguagePTBR, settings.LanguageES, settings.LanguageDE:
 		return lang
 	}
 	return systemLanguage()

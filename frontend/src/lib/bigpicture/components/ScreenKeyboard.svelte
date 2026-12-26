@@ -7,7 +7,8 @@
 
   let { request, ondone }: { request: TextRequest; ondone: (value: string | null) => void } = $props();
   let value = $state(untrack(() => request.initialValue ?? ''));
-  const nextLayout = { en: 'ru', ru: 'pt-BR', 'pt-BR': 'en' } as const;
+  const nextLayout = { en: 'ru', ru: 'pt-BR', 'pt-BR': 'es', es: 'de', de: 'en' } as const;
+  const layoutName = { en: 'EN', ru: 'РУ', 'pt-BR': 'PT', es: 'ES', de: 'DE' } as const;
   let language = $state<keyof typeof keyboardRows>($locale);
   let upper = $state(false);
   let root: HTMLElement;
@@ -57,7 +58,7 @@
       {/each}
     </div>
     <div class="bp-actions tools">
-      <button class="bp-button" data-bp-focus="key-language" onclick={() => language = nextLayout[language]}>EN / РУ / PT</button>
+      <button class="bp-button" data-bp-focus="key-language" onclick={() => language = nextLayout[language]}>{layoutName[language]} → {layoutName[nextLayout[language]]}</button>
       <button class="bp-button" data-bp-focus="key-shift" aria-pressed={upper} onclick={() => upper = !upper}>⇧ {$t('bp.uppercase')}</button>
       <button class="bp-button space" data-bp-focus="key-space" onclick={() => write(' ')}>{$t('bp.space')}</button>
       <button class="bp-button" data-bp-focus="key-erase" onclick={() => value = eraseCharacter(value)}>⌫</button>

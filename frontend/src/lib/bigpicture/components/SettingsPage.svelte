@@ -40,6 +40,8 @@
   function languageLabel(language: (typeof BIG_PICTURE_LANGUAGES)[number]): string {
     if (language === 'system') return $t('bp.settings.languageSystem');
     if (language === 'ru') return $t('bp.settings.languageRussian');
+    if (language === 'es') return $t('bp.settings.languageSpanish');
+    if (language === 'de') return $t('bp.settings.languageGerman');
     if (language === 'pt-BR') return $t('bp.settings.languagePortuguese');
     return $t('bp.settings.languageEnglish');
   }

@@ -243,9 +243,11 @@ func TestService_GetLocales(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Get(%q, en): unexpected error: %v", meta.ID, err)
 			}
-			pt, err := svc.Get(meta.ID, "pt-BR")
-			if err != nil || pt != en {
-				t.Fatalf("Get(%q, pt-BR): expected English document, got %+v, %v", meta.ID, pt, err)
+			for _, lang := range []string{"es", "de", "pt-BR"} {
+				doc, err := svc.Get(meta.ID, lang)
+				if err != nil || doc != en {
+					t.Fatalf("Get(%q, %s): expected English document, got %+v, %v", meta.ID, lang, doc, err)
+				}
 			}
 			if en.Locale != LocaleEN || ru.Locale != LocaleRU {
 				t.Fatalf("Get(%q): locales = %q and %q", meta.ID, ru.Locale, en.Locale)
@@ -263,7 +265,7 @@ func TestService_GetUnknownLocale(t *testing.T) {
 		t.Fatalf("NewService: unexpected error: %v", err)
 	}
 
-	for _, locale := range []string{"", "de", "RU", "en-US", " en"} {
+	for _, locale := range []string{"", "fr", "RU", "en-US", " en"} {
 		t.Run("locale="+locale, func(t *testing.T) {
 			doc, err := svc.Get("terms", locale)
 			if err == nil {

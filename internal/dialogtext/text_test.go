@@ -14,6 +14,9 @@ func TestResolvedUILanguage(t *testing.T) {
 	if got := For("pt-BR"); got.AllFiles != "Todos os arquivos" || got.RecentGames != "Jogos recentes" {
 		t.Fatalf("Brazilian Portuguese UI labels: %+v", got)
 	}
+	if For("es").AllFiles != "Todos los archivos" || For("de").AllFiles != "Alle Dateien" {
+		t.Fatal("Spanish or German file picker fell back to English")
+	}
 	english := For("en")
 	if english.AllFiles != "All files" || english.TorrentTitle != "Choose a torrent file" {
 		t.Fatalf("English UI labels: %+v", english)

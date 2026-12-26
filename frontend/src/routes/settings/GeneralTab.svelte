@@ -276,6 +276,8 @@
               { id: 'ru', label: 'Русский' },
               { id: 'en', label: 'English' },
               { id: 'pt-BR', label: msg('bp.settings.languagePortuguese') },
+              { id: 'es', label: msg('bp.settings.languageSpanish') },
+              { id: 'de', label: msg('bp.settings.languageGerman') },
             ]}
             onchange={(id) => set({ language: id })}
           />

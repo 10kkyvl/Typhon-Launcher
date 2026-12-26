@@ -77,9 +77,9 @@ func defaultSystemLanguage() string {
 		return "en"
 	}
 	if len(langs) > 0 {
-		switch strings.ToLower(strings.SplitN(langs[0], "-", 2)[0]) {
-		case "ru":
-			return "ru"
+		switch lang := strings.ToLower(strings.SplitN(langs[0], "-", 2)[0]); lang {
+		case "ru", "de", "es":
+			return lang
 		case "pt":
 			return "pt-BR"
 		}

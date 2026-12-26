@@ -37,6 +37,8 @@ const (
 	LanguageRU     = "ru"
 	LanguageEN     = "en"
 	LanguagePTBR   = "pt-BR"
+	LanguageES     = "es"
+	LanguageDE     = "de"
 
 	PresenceOnline    = "online"
 	PresenceAway      = "away"
@@ -407,7 +409,7 @@ func applyStoredConsent(s Settings, p consentProbe) Settings {
 
 func ValidLanguage(lang string) bool {
 	switch lang {
-	case LanguageSystem, LanguageRU, LanguageEN, LanguagePTBR:
+	case LanguageSystem, LanguageRU, LanguageEN, LanguagePTBR, LanguageES, LanguageDE:
 		return true
 	default:
 		return false

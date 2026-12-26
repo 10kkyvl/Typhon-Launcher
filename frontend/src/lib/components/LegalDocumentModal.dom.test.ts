@@ -12,7 +12,7 @@ vi.mock('../services/backend', () => ({
 vi.mock('../services/legal', async (original) => (await import('../testing/settingsDialogsTesting')).legalService(await original()));
 vi.mock('../../../bindings/typhon/internal/legal', async (original) => (await import('../testing/settingsDialogsTesting')).fakeService(await original(), 'legal'));
 
-import { msg } from '../i18n';
+import { locale, msg } from '../i18n';
 import { getLegalDocument, type LegalDocument } from '../services/legal';
 import { user } from '../testing/dom';
 import { calls, resetBindings } from '../testing/fakeBinding';
@@ -70,6 +70,18 @@ function sayingAgain(notice: Element): () => string {
 }
 
 describe('LegalDocumentModal', () => {
+  it('labels the English text when the interface is in Portuguese', async () => {
+    locale.set('pt-BR');
+    try {
+      vi.mocked(getLegalDocument).mockResolvedValue(doc());
+      show();
+      expect((await screen.findByRole('document')).getAttribute('lang')).toBe('en');
+      expect(screen.getByText('Documento em inglês')).toBeTruthy();
+    } finally {
+      locale.set('ru');
+    }
+  });
+
   it('shows a link after a long run of unmatched brackets without stalling', async () => {
     const raw = '['.repeat(200_000);
     vi.mocked(getLegalDocument).mockResolvedValueOnce(doc(raw + '[open](https://example.org/a(b))'));

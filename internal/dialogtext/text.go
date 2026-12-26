@@ -21,6 +21,46 @@ type Labels struct {
 }
 
 func For(language string) Labels {
+	if language == "es" {
+		return Labels{
+			OpenTyphon: "Abrir Typhon", Quit: "Salir",
+			RecentGames: "Juegos recientes", Playing: "jugando", StopGame: "Detener",
+			LibraryTask: "Biblioteca", DownloadsTask: "Descargas",
+			AllFiles: "Todos los archivos", Executables: "Archivos ejecutables (*.exe)",
+			TorrentTitle: "Selecciona un archivo torrent", Torrents: "Archivos torrent (*.torrent)",
+			FeedTitle: "Selecciona un archivo de fuentes", Feeds: "Archivo de fuentes (*.json)",
+			TargetFolder: "Selecciona la carpeta de destino",
+			ThemeTitle:   "Selecciona un tema", Themes: "Archivo de tema (*.typhontheme, *.json)",
+			ExportTheme: "Guardar tema", Theme: "Archivo de tema (*.typhontheme)",
+			SkillFolder: "Selecciona la carpeta de habilidades",
+			AvatarTitle: "Elige un avatar", AvatarImages: "Imágenes (*.png, *.jpg, *.jpeg, *.webp, *.gif)",
+			CoverTitle: "Elige una portada de perfil", CoverImages: "Imágenes (*.png, *.jpg, *.jpeg, *.webp)",
+			ChatImageTitle: "Elige una imagen para el chat", ChatImages: "Imágenes (*.png, *.jpg, *.jpeg, *.webp, *.gif)",
+			RollbackTitle:  "Typhon",
+			RollbackAsk:    "Typhon no pudo iniciarse dos veces seguidas.\n\n¿Volver a la versión %s? Los datos modificados tras la actualización volverán a su estado anterior.",
+			RollbackFailed: "No se pudo restaurar la versión anterior: %v",
+		}
+	}
+	if language == "de" {
+		return Labels{
+			OpenTyphon: "Typhon öffnen", Quit: "Beenden",
+			RecentGames: "Zuletzt gespielt", Playing: "läuft", StopGame: "Beenden",
+			LibraryTask: "Bibliothek", DownloadsTask: "Downloads",
+			AllFiles: "Alle Dateien", Executables: "Ausführbare Dateien (*.exe)",
+			TorrentTitle: "Torrent-Datei auswählen", Torrents: "Torrent-Dateien (*.torrent)",
+			FeedTitle: "Quelldatei auswählen", Feeds: "Quelldatei (*.json)",
+			TargetFolder: "Zielordner auswählen",
+			ThemeTitle:   "Design auswählen", Themes: "Designdatei (*.typhontheme, *.json)",
+			ExportTheme: "Design speichern", Theme: "Designdatei (*.typhontheme)",
+			SkillFolder: "Ordner mit Fähigkeiten auswählen",
+			AvatarTitle: "Avatar auswählen", AvatarImages: "Bilder (*.png, *.jpg, *.jpeg, *.webp, *.gif)",
+			CoverTitle: "Profilbanner auswählen", CoverImages: "Bilder (*.png, *.jpg, *.jpeg, *.webp)",
+			ChatImageTitle: "Chatbild auswählen", ChatImages: "Bilder (*.png, *.jpg, *.jpeg, *.webp, *.gif)",
+			RollbackTitle:  "Typhon",
+			RollbackAsk:    "Typhon konnte zweimal in Folge nicht gestartet werden.\n\nZurück zu Version %s? Seit dem Update geänderte Daten werden auf den vorherigen Stand zurückgesetzt.",
+			RollbackFailed: "Vorherige Version konnte nicht wiederhergestellt werden: %v",
+		}
+	}
 	if language == "pt-BR" {
 		return Labels{
 			OpenTyphon: "Abrir o Typhon", Quit: "Sair",

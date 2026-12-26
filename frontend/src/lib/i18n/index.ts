@@ -3,10 +3,12 @@ import { locale } from './locale';
 import { translate } from './translate';
 import { ru, type MessageKey } from './catalog/ru';
 import { en } from './catalog/en';
+import { es } from './catalog/es';
+import { de } from './catalog/de';
 import { ptBR } from './catalog/pt-BR';
 import type { Locale, Params } from './types';
 
-const catalogs = { ru, en, 'pt-BR': ptBR };
+const catalogs = { ru, en, 'pt-BR': ptBR, es, de };
 
 export type { Locale, MessageKey, Params };
 export { locale, applyLanguage, resolveLocale, LANGUAGE_SYSTEM } from './locale';

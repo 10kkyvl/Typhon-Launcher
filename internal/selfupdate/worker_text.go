@@ -8,6 +8,38 @@ type workerLabels struct {
 }
 
 func workerText(language string) workerLabels {
+	if language == "es" {
+		return workerLabels{
+			baseTitle: "Actualizando Typhon", versionPrefix: "Actualizando Typhon a la versión ",
+			waiting:    "Esperando a que se cierre Typhon…",
+			installing: "Instalando la nueva versión. Typhon se reiniciará automáticamente.",
+			restarting: "Actualización instalada. Iniciando Typhon…",
+			failed:     "No se pudo actualizar Typhon", parentRunning: "Typhon no se cerró. Se canceló la actualización.",
+			restoring:    "Restaurando la versión anterior. Consulta los detalles en Typhon.",
+			launchFailed: "No se pudo iniciar Typhon", openManually: "Typhon no se reinició automáticamente. Ábrelo manualmente.",
+			rollbackPrefix:     "Restaurando Typhon a la versión ",
+			rollingBack:        "Restaurando la versión anterior y tus datos. Typhon se reiniciará automáticamente.",
+			rollbackRestarting: "Versión restaurada. Iniciando Typhon…",
+			rollbackFailed:     "No se pudo restaurar la versión anterior de Typhon",
+			rollbackKept:       "La versión no ha cambiado. Consulta los detalles en Typhon.",
+		}
+	}
+	if language == "de" {
+		return workerLabels{
+			baseTitle: "Typhon wird aktualisiert", versionPrefix: "Typhon wird aktualisiert auf Version ",
+			waiting:    "Warten, bis Typhon geschlossen ist…",
+			installing: "Die neue Version wird installiert. Typhon startet automatisch neu.",
+			restarting: "Update installiert. Typhon startet…",
+			failed:     "Typhon konnte nicht aktualisiert werden", parentRunning: "Typhon wurde nicht geschlossen. Das Update wurde abgebrochen.",
+			restoring:    "Die vorherige Version wird wiederhergestellt. Details findest du in Typhon.",
+			launchFailed: "Typhon konnte nicht gestartet werden", openManually: "Der automatische Neustart ist fehlgeschlagen. Öffne Typhon manuell.",
+			rollbackPrefix:     "Typhon wird zurückgesetzt auf Version ",
+			rollingBack:        "Die vorherige Version und deine Daten werden wiederhergestellt. Typhon startet automatisch neu.",
+			rollbackRestarting: "Version wiederhergestellt. Typhon startet…",
+			rollbackFailed:     "Die vorherige Version von Typhon konnte nicht wiederhergestellt werden",
+			rollbackKept:       "Die Version ist unverändert. Details findest du in Typhon.",
+		}
+	}
 	if language == "pt-BR" {
 		return workerLabels{
 			baseTitle: "Atualizando o Typhon", versionPrefix: "Atualizando o Typhon para a versão ",

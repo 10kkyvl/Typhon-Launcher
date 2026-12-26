@@ -9,6 +9,10 @@ describe('in-app changelog', () => {
 
   it('translates the original 1.x cache after an offline upgrade without changing its source', () => {
     const pt = localizedNote(cached, 'pt-BR');
+    for (const lang of ['es', 'de'] as const) {
+      expect(localizedNote(cached, lang)).toEqual(localizedNote(cached, 'en'));
+      expect(localizedBanner(cached.version, cached.summary, [], lang)).toBe(localizedNote(cached, 'en').summary);
+    }
     expect(pt.summary).toContain('interface totalmente renovada');
     expect(pt.changes[0].text).toContain('Português (Brasil)');
     expect(localizedNote(cached, 'en').summary).toContain('complete redesign');
