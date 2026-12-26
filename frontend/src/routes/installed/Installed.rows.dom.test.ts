@@ -118,6 +118,18 @@ describe('Installed list: a row in each state', () => {
     }
   });
 
+  it('never transfers an open menu to the game replacing its row after a library refresh', async () => {
+    const games = Array.from({ length: 96 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0')));
+    libraryGames.set(games);
+    const { user } = renderDom(Installed);
+    await user.click(menuButton('Game 000'));
+    expect(screen.getByRole('menu')).toBeTruthy();
+    libraryGames.set(games.slice(1));
+    await tick();
+    expect(menuButton('Game 001').getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('a game that can start offers Play, which starts it', async () => {
     libraryGames.set([normal]);
     const { user } = renderDom(Installed);
