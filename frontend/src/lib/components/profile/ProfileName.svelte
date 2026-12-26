@@ -77,7 +77,7 @@
     cursor: help;
   }
   .spark { --badge-ink: color-mix(in oklch, var(--logo-arc-light) 68%, var(--danger)); }
-  .storm { --badge-ink: var(--warning); }
+  .storm { --badge-ink: var(--badge-storm); }
   .developer { --badge-ink: var(--logo-arc-light); }
   .admin { --badge-ink: var(--danger); }
   .tester { --badge-ink: var(--success); }
