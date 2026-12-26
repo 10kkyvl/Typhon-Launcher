@@ -204,11 +204,11 @@ Branch from and target `2.0` for work on this line. Use `dev` for other changes.
 - The checklist above is the gate. A change is not finished because it looks right — run
   the commands and show what they printed. New code with a `-race` failure, a raised
   lint baseline, or a test marked `t.Skip` to get past it, is not finished either.
-- User-visible strings go through the locale layer in all three languages, never hardcoded.
+- User-visible strings go through the locale layer in all five languages, never hardcoded.
   An error that reaches the interface gets a `uierr` code and an entry in each catalog.
 - Write each stable release entry in `CHANGELOG.md`, `CHANGELOG.en.md` and `CHANGELOG.pt-BR.md`.
-  Match `VERSION` and run `go generate ./cmd/signrelease`. The launcher displays the selected
-  language, and GitHub publishes the Russian and English entries.
+  Match `VERSION` and run `go generate ./cmd/signrelease`. The launcher displays release notes in the selected
+  language, using English for Spanish and German. GitHub publishes the Russian and English entries.
 - The invariants the code is held to — atomic writes, errors that never become default
   values, crash-safe data moves — are written out in [`CONTRIBUTING.md`](CONTRIBUTING.md).
   It is worth reading before a first change. Vulnerabilities go through

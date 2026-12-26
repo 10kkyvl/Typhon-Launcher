@@ -26,10 +26,10 @@ METHOD:
    behaviour, not by the commit prefix.
 3. A bullet answers "what will the player see, where, under which conditions". Describe outgoing data
    and new consents precisely. No praise, no apologies. Do not mention closed or internal tooling.
-4. For stable releases cover every launcher locale (ru, en, pt-BR). Use matching dates,
+4. For stable releases cover every changelog locale (ru, en, pt-BR). Use matching dates,
    summaries and bullet order across languages. Lead with the most visible change.
    Have the implementing owner run `go generate ./cmd/signrelease` and commit the catalog.
-   The launcher selects the active language. GitHub retains Russian and English.
+   The launcher uses English release notes for Spanish and German. GitHub retains Russian and English.
 5. Version checklist: `VERSION`, `internal/app/app.go`, `build/config.yml`, `build/windows/info.json`,
    `build/darwin/Info.plist`, `build/darwin/Info.dev.plist` (test `TestVersionSourcesMatch`); legal
    edition date if legal texts changed.
