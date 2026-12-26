@@ -40,7 +40,6 @@
   const moreId = (id: string) => `${uid}-${id}-more`;
   const moreMenu = (id: string) => gameMenuButton(id, moreId(id), $gameMenu, (button) => button?.closest<HTMLElement>('[data-game-row]') ?? button);
 
-  let results = $state<HTMLElement>();
   const windowed = $derived(games.length > 64);
   const view = createRecycledList({
     count: () => games.length,
@@ -56,7 +55,7 @@
   }
 </script>
 
-<div class="grid" bind:this={results} class:windowed {@attach windowed ? view.attach : undefined}
+<div class="grid" class:windowed {@attach windowed ? view.attach : undefined}
   style:height={windowed ? `${view.total}px` : undefined} style:--columns={view.columns}>
   {#snippet item(game: LibraryGame, index: number)}
     {@const running = $runningGames.has(game.id)}
@@ -136,6 +135,7 @@
   .slot {
     position: absolute;
     inset-inline: 0;
+    column-gap: inherit;
   }
 
   [data-probe] {
@@ -147,10 +147,6 @@
   .cells {
     display: grid;
     grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
-    column-gap: inherit;
-  }
-
-  .slot {
     column-gap: inherit;
   }
 

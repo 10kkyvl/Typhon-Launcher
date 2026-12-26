@@ -261,13 +261,15 @@
           <FolderOpen size="1.3rem" strokeWidth={1.8} />
           {msg('games.openFolder')}
         </Button>
-        <DropdownMenu items={menuItems(game, running)} onselect={(id) => onMenu(game, id)}>
-          {#snippet trigger({ props })}
-            <IconButton {...props} label={msg('games.installedMenuFor', { title: game.title })} size="sm">
-              <EllipsisVertical size="1.6rem" strokeWidth={1.8} />
-            </IconButton>
-          {/snippet}
-        </DropdownMenu>
+        {#key game.id}
+          <DropdownMenu items={menuItems(game, running)} onselect={(id) => onMenu(game, id)}>
+            {#snippet trigger({ props })}
+              <IconButton {...props} label={msg('games.installedMenuFor', { title: game.title })} size="sm">
+                <EllipsisVertical size="1.6rem" strokeWidth={1.8} />
+              </IconButton>
+            {/snippet}
+          </DropdownMenu>
+        {/key}
       </div>
     </div>
   {/snippet}
