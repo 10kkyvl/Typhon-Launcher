@@ -28,6 +28,10 @@ export interface RecycledListOptions {
   place?: SharedPlace;
   /** Rows brought in while the list is dragged fast are drawn as placeholders (`RowSlot.placeholder`). */
   placeholders?: boolean;
+  /** Release unused slots near the ends instead of retaining their decoded covers. */
+  releaseSpare?: boolean;
+  /** A roving list manages its own keyboard order. Keep its single Tab stop mounted. */
+  rovingIndex?: () => number;
 }
 
 /**
@@ -231,7 +235,7 @@ export function createRecycledList(options: RecycledListOptions) {
   };
 
   function pins(): number[] {
-    const held = [indexOf(document.activeElement), indexOf(options.hold?.())];
+    const held = [indexOf(document.activeElement), indexOf(options.hold?.()), options.rovingIndex?.()];
     return held.filter((index): index is number => index !== undefined);
   }
 
@@ -308,7 +312,7 @@ export function createRecycledList(options: RecycledListOptions) {
     const next: RowSlot[] = [];
     let changed = false;
     slotRows.forEach((row, slot) => {
-      if (row < 0) return;
+      if (row < 0 || (options.releaseSpare && !want.has(row))) return;
       const start = row * rows.columns;
       const end = Math.min(rows.count, start + rows.columns);
       const height = rows.heights[row] ?? rows.estimate;
@@ -615,6 +619,7 @@ export function createRecycledList(options: RecycledListOptions) {
   // holds other items (a new query): its rows are measured anew.
   $effect(() => {
     const count = options.count();
+    options.rovingIndex?.();
     untrack(() => {
       if (lastCount === 0 && count > 0) {
         heights = [];
@@ -742,7 +747,7 @@ export function createRecycledList(options: RecycledListOptions) {
         scrollTop = page.scrollTop;
         schedule();
       }, { passive: true }),
-      on(page, 'keydown', onkeydown),
+      ...(options.rovingIndex ? [] : [on(page, 'keydown', onkeydown)]),
       on(page, 'wheel', () => {
         if (!options.placeholders) return;
         // A fast wheel or trackpad can cross the same distance as a thumb drag.

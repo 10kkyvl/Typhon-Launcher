@@ -1,7 +1,7 @@
 import type { Attachment } from 'svelte/attachments';
 import { on } from 'svelte/events';
 import { focusQuietly } from '../../lib/layers/focus';
-import { itemOf } from './itemMenu';
+import { itemIndex, itemOf } from './itemMenu';
 
 const CONTROLS = 'a[href], button, input, select, textarea, [tabindex]';
 // Set on a control this list took out of the Tab order, so it gives back only what it took.
@@ -10,6 +10,7 @@ const OFF = 'data-roving-off';
 export interface RovingOptions {
   /** `grid`: the arrows move by the rows on screen; `list`: up and down. */
   layout: 'grid' | 'list';
+  windowed?: () => { count: number; columns: number; reveal: (index: number) => HTMLElement | undefined } | undefined;
   /** The id of the game at an index of the list. */
   idAt: (index: number) => string | undefined;
   /** The game that holds the list's Tab stop; the first one when it is not in the list. */
@@ -24,7 +25,7 @@ export interface RovingOptions {
 }
 
 function items(list: HTMLElement): HTMLElement[] {
-  return [...list.children] as HTMLElement[];
+  return list.hasAttribute('data-windowed') ? [...list.querySelectorAll<HTMLElement>('[data-index]')] : [...list.children] as HTMLElement[];
 }
 
 /** An item's own controls in DOM order, those this list took out of the Tab order included. */
@@ -51,7 +52,7 @@ export function revealFocus(target: HTMLElement, item: Element | null = null): v
 export async function handOffInView(
   handOff: (target: () => HTMLElement | null | undefined) => Promise<void>,
   pick: () => HTMLElement | null | undefined,
-  around: (target: HTMLElement) => Element | null = (target) => target.closest('[data-results] > *'),
+  around: (target: HTMLElement) => Element | null = (target) => target.closest('[data-index], [data-results] > *'),
 ): Promise<void> {
   let picked: HTMLElement | null | undefined;
   await handOff(() => (picked = pick()));
@@ -102,8 +103,8 @@ export function createRoving(options: RovingOptions): { attach: Attachment<HTMLE
 
   function stopIndex(all: HTMLElement[]): number {
     const current = options.current();
-    const found = current === undefined ? -1 : all.findIndex((_, index) => options.idAt(index) === current);
-    return found >= 0 ? found : 0;
+    const found = current === undefined ? -1 : all.findIndex((item, index) => options.idAt(Number(item.dataset.index ?? index)) === current);
+    return found >= 0 ? found : Math.max(0, all.findIndex((item) => item.dataset.index === '0'));
   }
 
   function setItem(item: HTMLElement, stop: boolean) {
@@ -132,7 +133,8 @@ export function createRoving(options: RovingOptions): { attach: Attachment<HTMLE
 
   function moveTo(index: number) {
     if (!list) return;
-    const item = items(list)[index];
+    const view = options.windowed?.();
+    const item = view ? view.reveal(index) : items(list)[index];
     const id = options.idAt(index);
     if (!item || id === undefined) return;
     options.onmove(id);
@@ -146,7 +148,8 @@ export function createRoving(options: RovingOptions): { attach: Attachment<HTMLE
     const item = itemOf(list, event.target);
     if (!item) return;
     const all = items(list);
-    const from = all.indexOf(item);
+    const view = options.windowed?.();
+    const from = itemIndex(list, item);
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && options.onlaunch) {
       event.preventDefault();
       const id = options.idAt(from);
@@ -154,7 +157,7 @@ export function createRoving(options: RovingOptions): { attach: Attachment<HTMLE
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const last = all.length - 1;
+    const last = (view?.count ?? all.length) - 1;
     let to: number | null = null;
     switch (event.key) {
       case 'Home':
@@ -164,10 +167,12 @@ export function createRoving(options: RovingOptions): { attach: Attachment<HTMLE
         to = last;
         break;
       case 'ArrowDown':
-        to = options.layout === 'grid' ? rowNeighbour(all, from, true) : Math.min(last, from + 1);
+        if (view) to = Math.floor(from / view.columns) === Math.floor(last / view.columns) ? from : Math.min(last, from + view.columns);
+        else to = options.layout === 'grid' ? rowNeighbour(all, from, true) : Math.min(last, from + 1);
         break;
       case 'ArrowUp':
-        to = options.layout === 'grid' ? rowNeighbour(all, from, false) : Math.max(0, from - 1);
+        if (view) to = from < view.columns ? from : from - view.columns;
+        else to = options.layout === 'grid' ? rowNeighbour(all, from, false) : Math.max(0, from - 1);
         break;
       case 'ArrowRight':
         if (options.layout === 'grid') to = Math.min(last, from + 1);
@@ -187,7 +192,7 @@ export function createRoving(options: RovingOptions): { attach: Attachment<HTMLE
     if (!list) return;
     const item = itemOf(list, event.target);
     if (!item) return;
-    const index = items(list).indexOf(item);
+    const index = itemIndex(list, item);
     const id = options.idAt(index);
     if (id !== undefined && id !== options.current()) {
       options.onmove(id);
@@ -207,7 +212,7 @@ export function createRoving(options: RovingOptions): { attach: Attachment<HTMLE
     if (!list) return;
     const item = itemOf(list, event.target);
     if (item && item === event.target) return;
-    const id = item ? options.idAt(items(list).indexOf(item)) : undefined;
+    const id = item ? options.idAt(itemIndex(list, item)) : undefined;
     if (id !== undefined && id !== options.current()) {
       options.onmove(id);
       refresh();
@@ -218,11 +223,19 @@ export function createRoving(options: RovingOptions): { attach: Attachment<HTMLE
     list = node;
     refresh();
     const observer = new MutationObserver((records) => {
+      // The view refreshes newly bound slots. A control added inside one
+      // mounted game only changes that game's place in the Tab order.
+      const windowed = node.hasAttribute('data-windowed');
       const touched = new Set<HTMLElement>();
       for (const record of records) {
+        if (!record.addedNodes.length) continue;
         const item = record.target === node ? null : itemOf(node, record.target);
         if (item) touched.add(item);
-        else for (const added of record.addedNodes) if (added instanceof HTMLElement && added.parentElement === node) touched.add(added);
+        else if (!windowed) {
+          for (const added of record.addedNodes) {
+            if (added instanceof HTMLElement && added.parentElement === node) touched.add(added);
+          }
+        }
       }
       if (touched.size > 0) refresh(touched);
     });

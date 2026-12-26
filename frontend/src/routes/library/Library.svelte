@@ -55,7 +55,7 @@
   import LibraryGrid from './LibraryGrid.svelte';
   import LibraryList from './LibraryList.svelte';
   import { narrowingText } from './entryText';
-  import { itemOf } from './itemMenu';
+  import { itemAt, itemIndex, itemOf } from './itemMenu';
   import { controlsOf, handOffInView, primaryOf, revealFocus } from './roving';
 
   const uid = $props.id();
@@ -301,7 +301,7 @@
         });
       }
       const item = list && active instanceof HTMLElement && list.contains(active) ? itemOf(list, active) : null;
-      const index = list && item ? [...list.children].indexOf(item) : -1;
+      const index = list && item ? itemIndex(list, item) : -1;
       leaving = {
         held: item && active instanceof HTMLElement ? { index, id: shownIds[index], control: active, controlIndex: controlsOf(item).indexOf(active) } : null,
         current: currentGame === undefined ? -1 : shownIds.indexOf(currentGame),
@@ -313,12 +313,12 @@
     const list = resultsList();
     const still = held.id === undefined ? -1 : ids.indexOf(held.id);
     if (list && still >= 0) {
-      const item = list.children[still];
+      const item = itemAt(list, still);
       if (!(item instanceof HTMLElement)) return undefined;
       if (held.control.isConnected && item.contains(held.control)) return held.control;
       return controlsOf(item)[held.controlIndex] ?? primaryOf(item);
     }
-    const item = list?.children[Math.min(held.index, list.children.length - 1)];
+    const item = list && itemAt(list, Math.min(held.index, ids.length - 1));
     return item instanceof HTMLElement ? primaryOf(item) : listSection ? focusableIn(listSection)[0] : undefined;
   }
 
