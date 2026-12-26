@@ -46,8 +46,9 @@
   const place: SharedPlace = {};
   // A card costs its binding: a drag of the scrollbar's thumb draws grey cards in the rows it brings in
   // and binds them when it rests. A row of the list costs a tenth of that and keeps its games.
-  const grid = createRecycledList({ count, keyOf, indexOf: indexOfGame, estimate: 380, memory: 'catalog-grid', hold: menuSource, place, placeholders: true });
-  const list = createRecycledList({ count, keyOf, indexOf: indexOfGame, estimate: 60, columns: 1, memory: 'catalog-list', hold: menuSource, place });
+  const shared = { count, keyOf, indexOf: indexOfGame, hold: menuSource, place, initialBatchSize: 6 };
+  const grid = createRecycledList({ ...shared, estimate: 380, memory: 'catalog-grid', placeholders: true });
+  const list = createRecycledList({ ...shared, estimate: 60, columns: 1, memory: 'catalog-list' });
 
   /** Brings the game into view, mounting it first; the control focus goes to on it. */
   export function revealGame(id: string): HTMLElement | undefined {
