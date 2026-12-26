@@ -51,6 +51,14 @@ qa build only (`-tags qa`, `wails3 task build:qa`; Windows only, never with `pro
 | `TYPHON_QA_CDP_PORT` | `9333` | WebView2 DevTools port on 127.0.0.1 (`qa_on.go`) |
 | `TYPHON_QA_MANIFEST_URL`, `TYPHON_QA_RELEASE_PUBKEY` | — | point self-update at `tools/devrelease -windows` (§4.2). Both or neither; the URL is accepted only as `http://127.0.0.1:<port>` or `http://localhost:<port>`, the key as base64 of 32 bytes; anything else fails the selfupdate service at construction and the launcher exits at start with the reason in its log (no window), never falls back. The source is accepted only in portable mode (`TYPHON_PORTABLE_DIR` or `portable.txt`): there the launcher updates the portable way (zip, file swap); without it the start fails the same way, because the update record, cache and worker would sit in the `%APPDATA%\Typhon` of the installed launcher (`mode_qa.go`). The check is on the variable only: a local listener can redirect, and what it serves is trusted through the key and the signed hashes. A `slog.Warn` names the URL when the source is active (`internal/selfupdate/qa_source.go`, `url_qa.go`, `key_qa.go`, `mode_qa.go`). The `TYPHON_DEVMOCK_*` pair is never read by a qa build |
 
+Profile intro experiment (`experiment/red-profile` only). Set `VITE_LOCAL_PROFILE_EFFECTS=1` for
+the frontend build of an isolated QA launcher. This is a Vite build switch independent of Go tags.
+From the repository root, run `node tools/profile-effects/server.mjs` on a free loopback port 19737.
+With motion enabled, opening a desktop profile sends its lowercased username to this local server.
+Use fixture accounts only. Edit `tools/profile-effects/profiles.json` and reopen the profile to
+reload its assignment. The sample `red` plays `red.webm` after 500 ms for five seconds. A missing
+assignment or unavailable server leaves the profile usable. Builds without the switch send no request.
+
 Test gates (all skip by default): `TYPHON_WINE_LIVE=1` (+ `TYPHON_WINE_LIVE_INSTALLER`, `TYPHON_GUARD_FIXTURE_EXE`, `TYPHON_GUARD_X86_FIXTURE_EXE`, `TYPHON_INNO_COMPILER_INSTALLER`, `TYPHON_GUARD_REAL_INSTALLER`, `TYPHON_GUARD_FULL_INSTALL`, `TYPHON_GUARD_VISIBLE_INSTALL`), `TYPHON_KEYCHAIN_LIVE=1`, `TYPHON_PE_LIVE`, `TYPHON_LIVE_PICKER_DIR`/`_FILE`, `TYPHON_METADATA_API`/`TYPHON_METADATA_TOKEN` (`internal/metadata/live_test.go`), `TYPHON_STEAM_E2E_URL` (`typhonapi/steam_e2e_test.go`). See `TEST_MAP.md`.
 
 CLI arguments of the launcher binary: `--play <libraryGameID>`, `--install-worker <spec.json>`, `--install-broker <dir>`, `--selfupdate-worker <spec.json>` (`bootstrap_modes.go::runHelperMode`). Wails: `--disable-gpu` is passed to WebView2 when `HardwareAcceleration` is off (`main.go::browserArgs`).
