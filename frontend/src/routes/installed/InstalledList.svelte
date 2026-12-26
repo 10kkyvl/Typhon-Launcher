@@ -1,6 +1,6 @@
 <script lang="ts">
   import { EllipsisVertical, FolderOpen, Gamepad2, Square } from '@lucide/svelte';
-  import { createRecycledList } from '../../lib/utils/recycledList.svelte';
+  import { createRecycledList, FULL_GAME_LIST_LIMIT } from '../../lib/utils/recycledList.svelte';
   import Artwork from '../../lib/components/Artwork.svelte';
   import Button from '../../lib/components/Button.svelte';
   import ConsoleTag from '../../lib/components/ConsoleTag.svelte';
@@ -180,7 +180,7 @@
   }
 
   let results = $state<HTMLElement>();
-  const windowed = $derived(games.length > 64);
+  const windowed = $derived(games.length > FULL_GAME_LIST_LIMIT);
   const view = createRecycledList({
     count: () => games.length,
     keyOf: (index) => games[index]?.id,

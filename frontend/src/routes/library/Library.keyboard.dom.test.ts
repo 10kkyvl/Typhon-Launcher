@@ -325,6 +325,19 @@ describe.each(['grid', 'list'] as const)('Library: long %s', (view) => {
     libraryGames.set(games);
   });
 
+  it('windows a mid-sized list but keeps the native grid height for its scrollbar', () => {
+    libraryGames.set(games.slice(0, 60));
+    renderDom(Library);
+    const titles = results()!.querySelectorAll('[id$="-title"]');
+    if (view === 'grid') {
+      expect(results()!.hasAttribute('data-windowed')).toBe(false);
+      expect(titles).toHaveLength(60);
+    } else {
+      expect(titles.length).toBeGreaterThan(0);
+      expect(titles.length).toBeLessThan(60);
+    }
+  });
+
   it('mounts a bounded number of games, moving the one Tab stop and menu to the last game', async () => {
     const { user } = renderDom(Library);
     const list = results()!;

@@ -39,6 +39,8 @@
     element?: HTMLElement;
   } = $props();
 
+  // The native grid estimates distant covers with content-visibility. Switching it sooner
+  // changes the scrollbar thumb before the first scroll.
   const windowed = $derived(entries.length > 64);
   const stop = $derived(Math.max(0, entries.findIndex((entry) => entry.id === current)));
   const view = createRecycledList({

@@ -94,6 +94,16 @@ afterEach(() => {
 });
 
 describe('Installed list: a row in each state', () => {
+  it.each(['list', 'grid'] as const)('windows mid-sized lists and preserves native cover placement in the grid (%s)', (view) => {
+    installedView.set(view);
+    libraryGames.set(Array.from({ length: 60 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0'))));
+    renderDom(Installed);
+    const rows = document.querySelectorAll('[data-game-row]');
+    expect(rows.length).toBeGreaterThan(0);
+    if (view === 'grid') expect(rows).toHaveLength(60);
+    else expect(rows.length).toBeLessThan(60);
+  });
+
   it('mounts a short buffer on entry and fills the scrolling buffer after the first move', async () => {
     libraryGames.set(Array.from({ length: 96 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0'))));
     renderDom(Installed);
