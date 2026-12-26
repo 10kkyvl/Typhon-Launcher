@@ -2,11 +2,6 @@ import type { Message } from '../../types';
 import type { ProfileKey } from '../ru/profile';
 
 export const profile: Record<ProfileKey, Message> = {
-  'profile.badge.spark': 'Typhon Spark',
-  'profile.badge.storm': 'Typhon Storm',
-  'profile.badge.developer': 'Developer',
-  'profile.badge.admin': 'Admin',
-  'profile.badge.tester': 'Tester',
   'profile.firstGame': 'Start with your first game',
   'profile.firstGameHint': 'Add a game to your library. Mark your favorites with a heart to display them here.',
   'profile.openLibrary': 'Open library',

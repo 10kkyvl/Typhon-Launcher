@@ -118,7 +118,15 @@ export const DEFAULT_PROFILE: ProfileSettings = {
   showcase: ['favorites'],
 };
 
+export interface ProfileBadge {
+  id: string;
+  name: string;
+  names?: Record<string, string>;
+  url: string;
+}
+
 export interface CurrentUser {
+  badgeDetails?: ProfileBadge[];
   id: string;
   username: string;
   displayName: string;

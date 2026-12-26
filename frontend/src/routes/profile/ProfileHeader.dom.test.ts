@@ -121,34 +121,48 @@ describe("the guest's sign in and create account", () => {
   });
 });
 
-it('shows only granted roles in order, describes them on focus and clears them on account change', async () => {
-  currentUser.set({ ...me, tester: true, badges: ['admin', 'founder', 'admin', 'unknown', 'developer', 'storm', 'spark', 'storm'] });
+const badge = (id: string, name: string) => ({ id, name, url: 'https://api.test/v1/profile-badges/' + id + '.svg' });
+
+it('shows server art and translated names in server order, independently of beta access', async () => {
+  const custom = { ...badge('pioneer', 'First wave'), names: { ru: 'Первая волна' } };
+  currentUser.set({ ...me, tester: true, badges: ['founder'], badgeDetails: [custom, custom, badge('admin', 'Moderator')] });
   const { user } = renderDom(Profile);
-  const icons = screen.queryAllByRole('img', { name: /^(Founder|Developer|Admin|Tester|Typhon Spark|Typhon Storm)$/ });
-  expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['Developer', 'Admin', 'Typhon Storm']);
+  const icons = screen.queryAllByRole('img', { name: /^(Founder|First wave|Moderator|Admin|Tester)$/ });
+  expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['First wave', 'Moderator']);
+  expect(icons[0].querySelector('img')?.getAttribute('src')).toBe(custom.url);
   expect(screen.getByRole('heading', { name: 'Ann' })).toBeTruthy();
   await user.tab();
   expect(document.activeElement).toBe(icons[0]);
-  expect(document.querySelector('[data-part="tooltip"]')?.textContent?.trim()).toBe('Developer');
+  expect(document.querySelector('[data-part="tooltip"]')?.textContent?.trim()).toBe('First wave');
   await user.keyboard('{Escape}');
   expect(document.querySelector('[data-part="tooltip"]')).toBeNull();
-  currentUser.set({ ...me, id: 'other', displayName: 'Other', tester: true });
+  locale.set('ru');
+  expect(await screen.findByRole('img', { name: 'Первая волна' })).toBe(icons[0]);
+  expect(screen.getByRole('img', { name: 'Moderator' })).toBeTruthy();
+  currentUser.set({ ...me, id: 'other', displayName: 'Other', tester: true, badges: ['admin'] });
   await screen.findByRole('heading', { name: 'Other' });
-  expect(screen.queryByRole('img', { name: /^(Founder|Developer|Admin|Tester|Typhon Spark|Typhon Storm)$/ })).toBeNull();
+  expect(document.querySelector('.badges')).toBeNull();
 });
 
-it('updates the single plan icon on a downgrade and hides a retired grant', async () => {
-  currentUser.set({ ...me, badges: ['storm'] });
+it('drops broken artwork, retries a new profile read and replaces changed art without stale hints', async () => {
+  const original = badge('storm', 'Typhon Storm');
+  currentUser.set({ ...me, badgeDetails: [original] });
   const { user } = renderDom(Profile);
-  expect(screen.queryByRole('img', { name: 'Typhon Storm' })).toBeTruthy();
-  currentUser.set({ ...me, badges: ['spark'] });
-  const spark = await screen.findByRole('img', { name: 'Typhon Spark' });
-  expect(screen.queryByRole('img', { name: 'Typhon Storm' })).toBeNull();
+  const icon = screen.getByRole('img', { name: original.name });
   await user.tab();
-  expect(document.activeElement).toBe(spark);
-  expect(document.querySelector('[data-part="tooltip"]')?.textContent?.trim()).toBe('Typhon Spark');
-  currentUser.set({ ...me, badges: ['founder'] });
-  await vi.waitFor(() => expect(spark.isConnected).toBe(false));
+  expect(document.activeElement).toBe(icon);
+  icon.querySelector('img')!.dispatchEvent(new Event('error'));
+  await vi.waitFor(() => expect(document.querySelector('.badges')).toBeNull());
   expect(document.querySelector('[data-part="tooltip"]')).toBeNull();
-  expect(document.querySelector('.badges')).toBeNull();
+  currentUser.set({ ...me, badgeDetails: [{ ...original }] });
+  await screen.findByRole('img', { name: original.name });
+  const updated = { ...original, url: 'https://api.test/v1/profile-badges/v2.svg', name: 'Storm II' };
+  currentUser.set({ ...me, badgeDetails: [updated] });
+  const changed = await screen.findByRole('img', { name: updated.name });
+  expect(changed.querySelector('img')?.src).toBe(updated.url);
+  currentUser.set({ ...me, badgeDetails: [badge('spark', 'Typhon Spark')] });
+  await screen.findByRole('img', { name: 'Typhon Spark' });
+  expect(changed.isConnected).toBe(false);
+  currentUser.set(me);
+  await vi.waitFor(() => expect(document.querySelector('.badges')).toBeNull());
 });

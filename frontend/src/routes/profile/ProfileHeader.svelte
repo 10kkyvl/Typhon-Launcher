@@ -286,7 +286,7 @@
           <h2 class="display-name">{msg('social.guestName')}</h2>
           <span class="username">{msg('social.guestProfileHint')}</span>
         {:else if $currentUser}
-          <ProfileName badges={$currentUser.badges}>
+          <ProfileName badges={$currentUser.badgeDetails}>
             <h2 class="display-name"><StyledName name={$currentUser.displayName} styleName={look.nameStyle} nameColor={look.nameColor} /></h2>
           </ProfileName>
           <span class="username">@{$currentUser.username}</span>

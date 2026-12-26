@@ -74,7 +74,7 @@
       <Avatar size="lg" name={name} src={profile.avatarUrl} status={presence} {...publicFrame(profile)} />
 
       <div class="identity">
-        <ProfileName badges={profile.badges}>
+        <ProfileName badges={profile.badgeDetails}>
           <h2 class="display-name"><StyledName {name} styleName={look.nameStyle} nameColor={look.nameColor} /></h2>
         </ProfileName>
         <span class="username">@{profile.username}</span>

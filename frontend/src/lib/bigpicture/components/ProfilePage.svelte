@@ -111,7 +111,7 @@
       <Avatar size="lg" name={displayName} src={$currentUser?.avatarUrl} {...ownFrame($currentUser)} />
       <div class="identity-copy">
         <span class="eyebrow">{#if isGuest || !isAuthenticated}{$t('bp.profile.localLabel')}{:else}@{$currentUser?.username}{/if}</span>
-        <ProfileName badges={isGuest ? undefined : $currentUser?.badges}>
+        <ProfileName badges={isGuest ? undefined : $currentUser?.badgeDetails}>
           <h2>{displayName}</h2>
         </ProfileName>
         {#if isGuest}

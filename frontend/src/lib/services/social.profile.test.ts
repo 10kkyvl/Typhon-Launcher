@@ -20,11 +20,13 @@ describe('public profile mapping', () => {
     };
     const autoGame = { igdbId: 7, title: 'Hades', coverUrl: 'c', heroUrl: 'h' };
     const card = { accent: '#ff0000', avatarFrame: 'neon', nameStyle: 'glow' };
-    bindings.Profile.mockResolvedValue({ ...base, badges: ['tester'], layout, statusEmoji: '🎮', statusText: 'farming', autoGame, card });
+    const badgeDetails = [{ id: 'tester', name: 'Playtester', url: 'https://api.test/v1/profile-badges/test.svg' }];
+    bindings.Profile.mockResolvedValue({ ...base, badges: ['tester'], badgeDetails, layout, statusEmoji: '🎮', statusText: 'farming', autoGame, card });
 
     const got = await profile('alex');
 
     expect(got.badges).toEqual(['tester']);
+    expect(got.badgeDetails).toEqual(badgeDetails);
     expect(got.layout).toEqual(layout);
     expect(got.statusEmoji).toBe('🎮');
     expect(got.statusText).toBe('farming');

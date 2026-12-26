@@ -76,8 +76,6 @@
   --logo-arc-mid: #3a5097;
   --logo-arc-deep: #1c2846;
 
-  --badge-storm: #3aafff;
-
   /* The geometry of the base controls that the control sizes in tokens.css do not cover. */
   --control-border-w: 1px; /* the stroke of a button or a chip, transparent where it shows no colour */
   --control-seam: 1px; /* between the two halves of a split button */

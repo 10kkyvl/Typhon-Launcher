@@ -269,7 +269,10 @@ it.each(['accepted', 'failed'])('discards an Add answered as %s after the accoun
 });
 
 it('uses the visited profile badges independently of the viewer', async () => {
-  await openAnn(player({ badges: ['spark', 'tester'] }));
+  await openAnn(player({ badgeDetails: [
+    { id: 'spark', name: 'Typhon Spark', url: 'https://api.test/v1/profile-badges/one.svg' },
+    { id: 'tester', name: 'Tester', url: 'https://api.test/v1/profile-badges/two.svg' },
+  ] }));
   expect(screen.queryByRole('img', { name: 'Typhon Spark' })).toBeTruthy();
   expect(screen.queryByRole('img', { name: 'Tester' })).toBeTruthy();
   expect(screen.queryByRole('img', { name: 'Admin' })).toBeNull();

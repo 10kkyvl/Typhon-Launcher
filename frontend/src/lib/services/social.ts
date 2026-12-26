@@ -1,5 +1,5 @@
 import { Service as SocialService } from '../../../bindings/typhon/internal/social';
-import { type AvatarFrame, type FrameImage, type NameStyle, type ProfileAppearance, type ProfileBlock, AccountError, toAccountError } from './account';
+import { type AvatarFrame, type FrameImage, type NameStyle, type ProfileAppearance, type ProfileBlock, type ProfileBadge, AccountError, toAccountError } from './account';
 import { desktopCall, desktopEffect, requireDesktop } from './bridge';
 import type { ChatPeer } from './messaging';
 
@@ -223,6 +223,7 @@ export interface PublicLayout {
 
 export interface PublicProfile extends UserCard {
   badges?: string[];
+  badgeDetails?: ProfileBadge[];
   appearance?: ProfileAppearance;
   avatarFrameImage?: FrameImage | null;
   statusEmoji?: string;
@@ -417,6 +418,7 @@ function toProfile(value: unknown): PublicProfile {
     avatarUrl: profile.avatarUrl,
     card: profile.card ?? null,
     badges: list(profile.badges),
+    badgeDetails: list(profile.badgeDetails),
     appearance: profile.appearance,
     avatarFrameImage: profile.avatarFrameImage ?? null,
     statusEmoji: profile.statusEmoji ?? '',

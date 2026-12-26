@@ -963,7 +963,7 @@ func TestActivityView_DecodesNewFields(t *testing.T) {
 
 func TestPublicProfileBadges(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if _, err := io.WriteString(w, `{"id":"u","username":"alice","badges":["developer","spark"]}`); err != nil {
+		if _, err := io.WriteString(w, `{"id":"u","username":"alice","badges":["developer","spark"],"badgeDetails":[{"id":"bad","name":"X","url":"data:text/html,test"},{"id":"new","name":"New","url":"https://api.test/icon.svg"}]}`); err != nil {
 			t.Error(err)
 		}
 	})
@@ -975,9 +975,15 @@ func TestPublicProfileBadges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var view struct{ Badges []string }
+	var view struct {
+		Badges       []string
+		BadgeDetails []struct{ ID, Name, URL string }
+	}
 	if err := json.Unmarshal(raw, &view); err != nil {
 		t.Fatal(err)
+	}
+	if len(view.BadgeDetails) != 1 || view.BadgeDetails[0].Name != "New" {
+		t.Fatalf("details=%+v", view.BadgeDetails)
 	}
 	if len(view.Badges) != 2 || view.Badges[0] != "developer" || view.Badges[1] != "spark" {
 		t.Fatalf("badges=%v", view.Badges)
