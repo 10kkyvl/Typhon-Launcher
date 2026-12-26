@@ -95,41 +95,26 @@ afterEach(() => {
 
 describe('Installed list: a row in each state', () => {
   it.each(['list', 'grid'] as const)('mounts artwork near the viewport without losing the focused %s control', async (view) => {
-    const observed = new Map<Element, (near: boolean) => void>();
-    vi.stubGlobal('IntersectionObserver', class {
-      constructor(private notify: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
-      observe(target: Element) {
-        observed.set(target, (isIntersecting) => this.notify([{ target, isIntersecting }]));
-      }
-      unobserve(target: Element) { observed.delete(target); }
-      disconnect() { observed.clear(); }
-    });
+    installedView.set(view);
+    const games = Array.from({ length: 96 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0')));
+    libraryGames.set(games);
+    renderDom(Installed);
+    const row = document.querySelector<HTMLElement>('[data-game-row="0"]')!;
+    expect(row.querySelector('.artwork')).not.toBeNull();
+    const control = within(row).getByRole('button', { name: msg('games.play') });
+    control.focus();
+    const page = document.documentElement;
     try {
-      installedView.set(view);
-      const games = Array.from({ length: 96 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0')));
-      libraryGames.set(games);
-      const { unmount } = renderDom(Installed);
-      const rows = document.querySelectorAll('[data-game-row]');
-      expect(rows).toHaveLength(games.length);
-      const row = rows[55];
-      expect(row.querySelector('.artwork')).toBeNull();
-      observed.get(row)!(true);
-      await tick();
-      expect(row.querySelector('.artwork')).not.toBeNull();
-      const control = within(row as HTMLElement).getByRole('button', { name: msg('games.play') });
-      control.focus();
-      observed.get(row)!(false);
-      await tick();
+      page.scrollTop = 7800;
+      window.dispatchEvent(new Event('scroll'));
+      await vi.waitFor(() => expect(document.querySelector('[data-game-row="1"]')).toBeNull());
       expect(document.activeElement).toBe(control);
-      expect(row.querySelector('.artwork')).toBeNull();
-      libraryGames.set([games[55]]);
+      expect(control.closest('[data-game-row]')?.getAttribute('data-game-row')).toBe('0');
+      control.click();
       await tick();
-      expect(row.querySelector('.artwork')).not.toBeNull();
-      expect(document.activeElement).toBe(control);
-      unmount();
-      expect(observed.size).toBe(0);
+      expect(playGame).toHaveBeenCalledWith('0');
     } finally {
-      vi.unstubAllGlobals();
+      page.scrollTop = 0;
     }
   });
 

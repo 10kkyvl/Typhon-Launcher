@@ -101,6 +101,8 @@
   let toolbar = $state<HTMLElement>();
   let storageBox = $state<HTMLElement>();
 
+  let gameView = $state<{ reveal: (index: number) => HTMLElement | undefined }>();
+
   // A row is found by its game's id as data, never as a selector.
   const rowOf = (id: string) => [...(results?.querySelectorAll<HTMLElement>('[data-game-row]') ?? [])].find((row) => row.dataset.gameRow === id);
   const primaryOf = (box: HTMLElement | null | undefined) => (box ? focusableIn(box)[0] : undefined);
@@ -116,11 +118,12 @@
   // A game picked on the storage meter: its row brought into view and focused, after clearing a search
   // that hid it.
   async function revealGame(id: string) {
-    if (!rowOf(id)) {
+    if (!filteredGames.some((game) => game.id === id)) {
       search = '';
       await tick();
     }
-    const target = primaryOf(rowOf(id));
+    const index = filteredGames.findIndex((game) => game.id === id);
+    const target = primaryOf(gameView?.reveal(index) ?? rowOf(id));
     if (target) focusInView(target);
   }
 
@@ -343,9 +346,9 @@
         {/snippet}
       </EmptyState>
     {:else if $installedView === 'list'}
-      <InstalledList games={filteredGames} {compat} {busy} {act} onremove={askRemove} />
+      <InstalledList bind:this={gameView} games={filteredGames} {compat} {busy} {act} onremove={askRemove} />
     {:else}
-      <InstalledGrid games={filteredGames} {uid} {busy} {act} />
+      <InstalledGrid bind:this={gameView} games={filteredGames} {uid} {busy} {act} />
     {/if}
   </div>
 

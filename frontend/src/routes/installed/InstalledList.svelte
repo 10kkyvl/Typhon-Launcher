@@ -1,6 +1,6 @@
 <script lang="ts">
   import { EllipsisVertical, FolderOpen, Gamepad2, Square } from '@lucide/svelte';
-  import { deferredRows } from '../../lib/utils/visibleRows.svelte';
+  import { createRecycledList } from '../../lib/utils/recycledList.svelte';
   import Artwork from '../../lib/components/Artwork.svelte';
   import Button from '../../lib/components/Button.svelte';
   import ConsoleTag from '../../lib/components/ConsoleTag.svelte';
@@ -20,7 +20,7 @@
   import { missingImages, refreshMissingImages } from '../../lib/stores/missingImages';
   import { isExternal, isLaunchable } from '../../lib/library/external';
   import { gameArt } from '../../lib/stores/metadata';
-  import { gameContextMenu } from '../../lib/stores/gameMenu';
+  import { gameContextMenu, gameMenu } from '../../lib/stores/gameMenu';
   import { activeMoves, holdingMove, openMoveGame } from '../../lib/stores/relocate';
   import { toast } from '../../lib/stores/toasts';
   import { updatesByGame } from '../../lib/stores/updates';
@@ -180,23 +180,34 @@
   }
 
   let results = $state<HTMLElement>();
-  const ids = $derived(games.map((game) => game.id).join('\n'));
-  const deferred = deferredRows(() => results, () => ids, () => games.length);
+  const windowed = $derived(games.length > 64);
+  const view = createRecycledList({
+    count: () => games.length,
+    keyOf: (index) => games[index]?.id,
+    indexOf: (id) => games.findIndex((game) => game.id === id),
+    estimate: 92, columns: 1,
+    memory: 'installed-list',
+    hold: () => $gameMenu?.source ?? results?.querySelector('[aria-haspopup="menu"][aria-expanded="true"]'),
+  });
+
+  export function reveal(index: number) {
+    return windowed ? view.reveal(index) : undefined;
+  }
 </script>
 
-<div class="list" bind:this={results}>
-  {#each games as game, index (game.id)}
-    {@const far = deferred(index)}
+<div class="list" bind:this={results} class:windowed {@attach windowed ? view.attach : undefined}
+  style:height={windowed ? `${view.total}px` : undefined}>
+  {#snippet item(game: LibraryGame, index: number)}
     {@const running = $runningGames.has(game.id)}
     {@const update = $updatesByGame.get(game.id)?.availability}
     {@const updateText = updateLabel(update)}
     {@const main = mainAction(game, running)}
     {@const held = main.kind === 'file' || main.kind === 'image' ? fileHeld(game) : ''}
-    <div class="row" role="presentation" data-game-row={game.id} {@attach gameContextMenu(game.id)}>
+    <div class="row" role="presentation" data-index={index} data-game-row={game.id} {@attach gameContextMenu(game.id)}>
       <div class="game">
         <div class="thumb">
           <GameLink id={game.id} name={game.title} repeat>
-            {#if !far}<Artwork src={heroFor(game, $gameArt)} alt="" label={game.title} radius="var(--radius-sm)" width={104} />{/if}
+            <Artwork src={heroFor(game, $gameArt)} alt="" label={game.title} radius="var(--radius-sm)" width={104} />
           </GameLink>
         </div>
         <div class="titles">
@@ -237,9 +248,7 @@
       </div>
       <div class="actions">
         <Button size="sm" variant={main.kind === 'play' || main.kind === 'stop' ? 'play' : 'secondary'} busy={busy(game.id)} disabled={Boolean(held)} reason={held} onclick={() => act(game.id, main.run)}>
-          {#if far}
-            <span class="icon-space" class:stop={main.kind === 'stop'}></span>
-          {:else if main.kind === 'stop'}
+          {#if main.kind === 'stop'}
             <Square size="1.2rem" strokeWidth={2} fill="currentColor" />
           {:else if main.kind === 'play'}
             <Gamepad2 size="1.3rem" strokeWidth={2} />
@@ -249,22 +258,47 @@
           {main.label}
         </Button>
         <Button size="sm" onclick={() => openInstallDir(game)}>
-          {#if far}<span class="icon-space"></span>{:else}<FolderOpen size="1.3rem" strokeWidth={1.8} />{/if}
+          <FolderOpen size="1.3rem" strokeWidth={1.8} />
           {msg('games.openFolder')}
         </Button>
         <DropdownMenu items={menuItems(game, running)} onselect={(id) => onMenu(game, id)}>
           {#snippet trigger({ props })}
             <IconButton {...props} label={msg('games.installedMenuFor', { title: game.title })} size="sm">
-              {#if !far}<EllipsisVertical size="1.6rem" strokeWidth={1.8} />{/if}
+              <EllipsisVertical size="1.6rem" strokeWidth={1.8} />
             </IconButton>
           {/snippet}
         </DropdownMenu>
       </div>
     </div>
-  {/each}
+  {/snippet}
+  {#if windowed}
+    {#each view.rows as row (row.slot)}
+      <div class="slot" data-slot={row.slot} style:top="{row.top}px">
+        <div class="cells">
+          {#each row.items as index}
+            {@render item(games[index], index)}
+          {/each}
+        </div>
+      </div>
+    {/each}
+  {:else}
+    {#each games as game, index (game.id)}
+      {@render item(game, index)}
+    {/each}
+  {/if}
 </div>
 
 <style>
+  .windowed {
+    position: relative;
+    overflow-anchor: none;
+  }
+
+  .slot {
+    position: absolute;
+    inset-inline: 0;
+  }
+
   .list {
     display: flex;
     flex-direction: column;
@@ -350,15 +384,6 @@
     align-items: center;
     gap: var(--space-1);
     justify-self: end;
-  }
-
-  /* Preserve the button widths so long paths wrap identically before artwork and icons mount. */
-  .icon-space {
-    width: 1.3rem;
-  }
-
-  .icon-space.stop {
-    width: 1.2rem;
   }
 
   .row-update {
