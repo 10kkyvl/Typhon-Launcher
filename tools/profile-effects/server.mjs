@@ -1,12 +1,27 @@
 // Local QA only. Reload assignments on every visit, never accept paths from a client.
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 
 const host = '127.0.0.1';
 const port = 19737;
 const origin = 'http://wails.localhost';
 const read = name => readFile(new URL(name, import.meta.url));
+
+// Reuse the last file while still checking for edits on each request.
+let last;
+async function artwork(file) {
+  const format = /^[a-z0-9_-]+\.(webp|webm)$/.exec(file)?.[1];
+  if (!format) throw Error('Unexpected artwork filename');
+  const info = await stat(new URL(file, import.meta.url), { bigint: true });
+  if (!info.isFile() || info.size > 8n * 1024n * 1024n) throw Error('Invalid artwork size');
+  const key = [file, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
+  if (last?.key === key) return last;
+  const bytes = await read(file);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  last = { key, format, sha256, bytes };
+  return last;
+}
 
 createServer(async (req, res) => {
   const path = req.url;
@@ -28,19 +43,20 @@ createServer(async (req, res) => {
   try {
     const profiles = JSON.parse(await read('profiles.json'));
     const name = /^\/profiles\/([a-z0-9_-]{1,64})$/.exec(path)?.[1];
-    const asset = /^\/assets\/([a-f0-9]{64})\.webp$/.exec(path)?.[1];
+    const asset = /^\/assets\/([a-f0-9]{64})\.(webp|webm)$/.exec(path);
     if (!name && !asset) return send(404, 'text/plain');
     if (name && !Object.hasOwn(profiles, name)) return send(204, 'text/plain');
     for (const effect of name ? [profiles[name]] : Object.values(profiles)) {
       const { file, delayMs, durationMs, fps, scaleFrom, scaleTo } = effect;
-      if (!/^[a-z0-9_-]+\.webp$/.test(file)) throw Error('Unexpected artwork filename');
-      const bytes = await read(file);
-      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      const { bytes, sha256, format } = await artwork(file);
       if (name) {
-        const body = JSON.stringify({ version: 1, sha256, delayMs, durationMs, fps, scaleFrom, scaleTo });
+        const body = JSON.stringify({ version: 1, format, sha256, delayMs, durationMs, fps, scaleFrom, scaleTo });
         return send(200, 'application/json', Buffer.from(body));
       }
-      if (asset === sha256) return send(200, 'image/webp', bytes, 'public, max-age=31536000, immutable');
+      if (asset[1] === sha256 && asset[2] === format) {
+        const type = format === 'webm' ? 'video/webm' : 'image/webp';
+        return send(200, type, bytes, 'public, max-age=31536000, immutable');
+      }
     }
     send(404, 'text/plain');
   } catch (error) {
