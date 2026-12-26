@@ -60,6 +60,20 @@ afterEach(() => {
 });
 
 describe('the profile page', () => {
+  it('shows the entry artwork across the profile, keeps the banner on error and retries next visit', async () => {
+    signIn();
+    const view = renderDom(Profile);
+    const canvas = view.container.querySelector('.canvas canvas')!;
+    expect(canvas.closest('.cover')).toBeNull();
+    const image = view.container.querySelector('.canvas img[hidden]')!;
+    expect(image.getAttribute('alt')).toBe('');
+    image.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => expect(canvas.isConnected).toBe(false));
+    expect(view.container.querySelector('.coast')).toBeTruthy();
+    view.unmount();
+    expect(renderDom(Profile).container.querySelector('.canvas canvas')).toBeTruthy();
+  });
+
   it('leaves no empty column when the last sidebar section disappears', async () => {
     signIn();
     const genres = { genres: [{ name: 'Strategy', share: 1 }], other: 0, unknown: 0 };

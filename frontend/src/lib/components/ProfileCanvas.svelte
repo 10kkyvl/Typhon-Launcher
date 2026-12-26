@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import RedPrint from './RedPrint.svelte';
   import type { ProfileAppearance } from '../services/account';
   import { appearanceAccentStyle, appearanceOf, AUTO_THEME, pageBackground, themeOf } from '../profile/appearance';
   import { LIGHT_INK } from '../profile/appearanceColor';
@@ -34,7 +35,8 @@
   style:--border={ink.border} style:--border-strong={ink.borderStrong}
 >
   {@render children()}
+  {#if !quiet}<RedPrint />{/if}
 </div>
 
 <style>
-  .canvas { min-width: 0; border-radius: var(--radius-lg); background: var(--profile-page), var(--profile-bg); color: var(--text); padding: 0 2rem 2rem; }</style>
+  .canvas { position: relative; min-width: 0; border-radius: var(--radius-lg); background: var(--profile-page), var(--profile-bg); color: var(--text); padding: 0 2rem 2rem; }</style>

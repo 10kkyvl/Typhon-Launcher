@@ -3,67 +3,89 @@
   import { sleeve, paintInk } from '../profile/redInk';
   import cover from './red-cover.png';
 
+  const delay = 500;
+  const duration = 5000;
+  const fps = 15;
+  const smooth = (value: number) => {
+    const x = Math.min(1, Math.max(0, value));
+    return x * x * (3 - 2 * x);
+  };
   let surface = $state<HTMLCanvasElement>();
+  let viewport = $state<HTMLDivElement>();
   let plate = $state<HTMLCanvasElement>();
-  let failed = $state(false);
-  let visible = $state<boolean>();
+  let finished = $state(false);
+
+  function finish() {
+    finished = true;
+    plate = undefined;
+  }
 
   function load(event: Event) {
-    if (!(event.currentTarget instanceof HTMLImageElement)) return;
+    if (finished || !(event.currentTarget instanceof HTMLImageElement)) return;
     try {
       plate = sleeve(event.currentTarget);
-      if (!plate) failed = true;
+      if (!plate) finish();
     } catch (error) {
       console.warn('Cannot prepare profile artwork', error);
-      failed = true;
+      finish();
     }
   }
 
   $effect(() => {
-    if (!plate || !surface) return;
-    const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });
-    observer.observe(surface);
-    return () => observer.disconnect();
+    if (!$motionOn) finish();
   });
 
   $effect(() => {
     const art = plate;
     const canvas = surface;
-    if (!art || !canvas) return;
+    const layer = viewport;
+    if (!art || !canvas || !layer) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      failed = true;
+      finish();
       return;
     }
-    if ($motionOn && !visible) return;
-    if (!$motionOn) {
-      canvas.style.transform = '';
-      canvas.style.opacity = '';
-      paintInk(ctx, art, 0.67);
-      return;
-    }
-    const start = performance.now();
+    const start = performance.now() + delay;
     let frame = 0;
+    let last = -1;
     const render = (now: number) => {
-      const t = Math.max(0, (now - start) / 1000);
-      const enter = Math.max(0, 1 - t / 0.92) ** 3;
-      const scale = 1 + 0.16 * enter + 0.025 * Math.sin(t * 1.35);
-      const dx = 2.4 * Math.sin(t * 0.89);
-      const dy = 5 * enter + 1.2 * Math.sin(t * 1.42);
-      canvas.style.transform = `translate3d(${dx}%, ${dy}%, 0) scale(${scale}) rotate(${0.9 * Math.sin(t)}deg)`;
-      canvas.style.opacity = String(1 - enter);
-      paintInk(ctx, art, t + 0.26);
+      const elapsed = now - start;
+      if (elapsed >= duration) {
+        finish();
+        return;
+      }
       frame = requestAnimationFrame(render);
+      // Sample wall time so a missed frame never extends the entrance.
+      const index = Math.floor(elapsed * fps / 1000);
+      if (index <= last) return;
+      last = index;
+      const t = index * 1000 / (fps * duration);
+      const entry = smooth(t / 0.08);
+      const exit = smooth((t - 0.82) / 0.18);
+      const scale = 0.78 + 0.15 * (1 - (1 - t) ** 9) + 0.11 * t;
+      const dx = 1.2 * Math.sin(5 * t);
+      const dy = 0.8 * Math.sin(4 * t);
+      layer.style.opacity = String(entry * (1 - exit));
+      canvas.style.opacity = String(smooth((t - 0.025) / 0.105));
+      canvas.style.transform = `translate3d(${dx}%, ${dy}%, 0) scale(${scale}) rotate(${1.2 * t - 0.6}deg)`;
+      paintInk(ctx, art, t);
     };
-    render(start);
-    return () => cancelAnimationFrame(frame);
+    const begin = setTimeout(() => render(performance.now()), delay);
+    const deadline = setTimeout(finish, delay + duration);
+    return () => {
+      clearTimeout(begin);
+      clearTimeout(deadline);
+      cancelAnimationFrame(frame);
+    };
   });
 </script>
 
-{#if !failed}
-  <img hidden src={cover} alt="" onload={load} onerror={() => (failed = true)} />
-  <div class="print" hidden={!plate}>
-    <canvas bind:this={surface} width="520" height="710" aria-hidden="true"></canvas>
+{#if !finished && $motionOn}
+  <div class="print" aria-hidden="true">
+    <img hidden src={cover} alt="" onload={load} onerror={finish} />
+    <div class="viewport" bind:this={viewport}>
+      <canvas bind:this={surface} width="520" height="710" aria-hidden="true"></canvas>
+    </div>
   </div>
 {/if}
 
@@ -72,18 +94,29 @@
   .print {
     position: absolute;
     inset: 0;
+    overflow: clip;
+    border-radius: inherit;
     pointer-events: none;
-    background: radial-gradient(ellipse 53% 110% at 50% 40%, var(--scrim-strong), var(--scrim) 54%, transparent),
-      linear-gradient(color-mix(in srgb, var(--danger) 23%, transparent), var(--art-scrim));
-    backdrop-filter: grayscale(96%) brightness(65%);
+    z-index: var(--z-sticky);
+  }
+  .viewport {
+    position: sticky;
+    top: 0;
+    height: min(100%, calc(100vh - var(--titlebar-h) - var(--topbar-h)));
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    overflow: clip;
+    background: radial-gradient(ellipse 50% 82% at center, var(--scrim-strong), var(--scrim) 55%, transparent),
+      linear-gradient(115deg, color-mix(in srgb, var(--danger) 16%, transparent), var(--art-scrim) 60%);
+    backdrop-filter: grayscale(85%) brightness(80%);
   }
   canvas {
-    display: block;
-    margin-inline: auto;
-    height: 123%;
-    translate: -5% 1%;
+    position: absolute;
+    height: 96%;
     width: auto;
-    transform-origin: 50% 22%;
-    mask-image: linear-gradient(var(--mask-solid) 57%, transparent 84%);
+    max-width: 100%;
+    object-fit: contain;
+    transform-origin: center;
   }
 </style>
