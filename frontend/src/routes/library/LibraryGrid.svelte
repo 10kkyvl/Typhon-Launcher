@@ -8,7 +8,7 @@
   import { msg } from '../../lib/i18n';
   import { gameMenu } from '../../lib/stores/gameMenu';
   import { createRoving } from './roving';
-  import { deferredRows } from './visibleRows.svelte';
+  import { deferredRows } from '../../lib/utils/visibleRows.svelte';
   import { itemMenuButton, noBrowserMenu } from './itemMenu';
 
   let {

@@ -10,7 +10,7 @@
   import { entryCover, type LibraryEntry } from '../../lib/library/entries';
   import { rowDetails } from './entryText';
   import { createRoving } from './roving';
-  import { deferredRows } from './visibleRows.svelte';
+  import { deferredRows } from '../../lib/utils/visibleRows.svelte';
   import { itemMenuButton, noBrowserMenu, rowMenus } from './itemMenu';
 
   let {
