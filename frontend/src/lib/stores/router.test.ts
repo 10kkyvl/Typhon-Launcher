@@ -38,6 +38,37 @@ describe('router', () => {
     expect(get(route).name).toBe('settings');
   });
 
+  it('discards only the forward branch and ignores late teardown from that branch', async () => {
+    const { navigate, currentRouteKey, goBack, goForward, canGoForward, stashRoute, recallRoute } = await loadRouter();
+    const first = currentRouteKey();
+    for (let i = 0; i < 1000; i++) {
+      const previous = currentRouteKey();
+      navigate(i % 2 ? 'library' : 'installed');
+      stashRoute(previous, 'scroll', i + 1);
+    }
+    const dropped = currentRouteKey();
+    goBack();
+    const kept = currentRouteKey();
+    goForward();
+    expect(currentRouteKey()).toBe(dropped);
+    goBack();
+    navigate('settings');
+    expect(get(canGoForward)).toBe(false);
+    expect(recallRoute(first, 'scroll')).toBe(1);
+    expect(recallRoute(kept, 'scroll')).toBe(1000);
+    stashRoute(dropped, 'catalog', { items: ['old'] });
+    expect(recallRoute(dropped, 'catalog')).toBeUndefined();
+  });
+
+  it('does not recreate a snapshot when the old page unmounts after reset', async () => {
+    const { navigate, currentRouteKey, resetHistory, stashRoute, recallRoute } = await loadRouter();
+    navigate('catalog');
+    const old = currentRouteKey();
+    resetHistory();
+    stashRoute(old, 'catalog', { items: ['old'] });
+    expect(recallRoute(old, 'catalog')).toBeUndefined();
+  });
+
   it('resetHistory drops the stack back to a single library entry', async () => {
     const { navigate, resetHistory, route, canGoBack, canGoForward } = await loadRouter();
 
