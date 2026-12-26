@@ -4,7 +4,7 @@ Technical map for coding agents. Facts reflect the working tree on 2026-09-11 (b
 
 ## 1. Shape of the system
 
-One Go process (module `typhon`, Go 1.26, Wails v3.0.0) hosts the launcher services and a WebView (Svelte 5, `frontend/`). Services are plain structs registered with `application.NewService`; Wails generates TS bindings for their exported methods (`frontend/bindings/`, gitignored, `wails3 task common:generate:bindings`). `main.go` registers events with the constants the owning packages emit. `platform.Emit` skips delivery when there is no app. `lib/events.ts` pairs the generated names with their Wails payload types. UI → Go is by bound method calls.
+One Go process (module `typhon`, Go 1.26, Wails v3.2.0) hosts the launcher services and a WebView (Svelte 5, `frontend/`). Services are plain structs registered with `application.NewService`; Wails generates TS bindings for their exported methods (`frontend/bindings/`, gitignored, `wails3 task common:generate:bindings`). `main.go` registers events with the constants the owning packages emit. `platform.Emit` skips delivery when there is no app. `lib/events.ts` pairs the generated names with their Wails payload types. UI → Go is by bound method calls.
 
 The same binary also runs as helper processes, dispatched through `bootstrap_modes.go::runHelperMode` before ordinary service startup:
 

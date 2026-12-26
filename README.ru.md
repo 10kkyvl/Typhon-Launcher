@@ -74,7 +74,7 @@ Typhon — свободная программа под [GNU GPL v3](LICENSE). �
 |---|---|
 | Go | 1.26.12 |
 | Node | 22 |
-| Wails CLI | `v3.0.0` — `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0` |
+| Wails CLI | `v3.2.0` — `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0` |
 
 Go + [Wails 3](https://v3.wails.io) на бэкенде, Svelte 5 на фронте, версия этого checkout — в [`VERSION`](VERSION).
 
