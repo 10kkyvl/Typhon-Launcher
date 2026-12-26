@@ -21,6 +21,66 @@ afterEach(() => resetHistory());
 const play = () => screen.getByRole('button', { name: msg('ui.play') });
 const title = () => screen.getByRole('button', { name: 'Hades' });
 
+describe('GameCard: activation listeners', () => {
+  it('does not register pointer guards on available controls and releases them when work finishes', async () => {
+    const add = vi.spyOn(HTMLButtonElement.prototype, 'addEventListener');
+    const remove = vi.spyOn(HTMLButtonElement.prototype, 'removeEventListener');
+    try {
+      const action: GameCardAction = { id: 'fav', label: 'Favourite', icon: Heart, onclick: vi.fn() };
+      const props: Props = { id: 'g1', title: 'Hades', installed: true, onplay: vi.fn(), actions: [action] };
+      const { rerender } = renderDom(GameCard, props);
+      const buttons = [play(), screen.getByRole('button', { name: 'Favourite' })];
+      const guards = (spy: typeof add | typeof remove) => spy.mock.calls.filter(([type], i) =>
+        type === 'pointerdown' && buttons.some((button) => button === spy.mock.contexts[i]),
+      ).length;
+      expect(guards(add)).toBe(0);
+      await rerender({ ...props, launching: true, actions: [{ ...action, busy: true }] });
+      expect(guards(add)).toBe(2);
+      await rerender({ ...props, launching: false });
+      expect(guards(remove)).toBe(2);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
+  it('releases a held key even when the quick action is busy at keyup', async () => {
+    const onclick = vi.fn();
+    const action: GameCardAction = { id: 'fav', label: 'Favourite', icon: Heart, onclick };
+    const props: Props = { id: 'g1', title: 'Hades', actions: [action] };
+    const { rerender } = renderDom(GameCard, props);
+    const button = screen.getByRole('button', { name: 'Favourite' });
+    button.focus();
+    await rerender({ ...props, actions: [{ ...action, busy: true }] });
+    await fireEvent.keyDown(button, { key: 'Enter', repeat: true });
+    await fireEvent.keyUp(button, { key: 'Enter' });
+    await rerender(props);
+    await fireEvent.click(button);
+    expect(onclick).toHaveBeenCalledOnce();
+  });
+
+  it('only watches for release while a key repeats and disarms on blur', async () => {
+    const add = vi.spyOn(HTMLButtonElement.prototype, 'addEventListener');
+    try {
+      const onclick = vi.fn();
+      renderDom(GameCard, { id: 'g1', title: 'Hades', actions: [{ id: 'fav', label: 'Favourite', icon: Heart, onclick }] });
+      const button = screen.getByRole('button', { name: 'Favourite' });
+      const releases = () => add.mock.calls.filter(([type], i) => type === 'keyup' && add.mock.contexts[i] === button).length;
+      button.focus();
+      expect(releases()).toBe(0);
+      for (let n = 0; n < 3; n++) await fireEvent.keyDown(button, { key: 'Enter', repeat: true });
+      expect(releases()).toBe(1);
+      await fireEvent.click(button);
+      expect(onclick).not.toHaveBeenCalled();
+      button.blur();
+      await fireEvent.click(button);
+      expect(onclick).toHaveBeenCalledOnce();
+    } finally {
+      add.mockRestore();
+    }
+  });
+});
+
 describe('GameCard: a launch in flight', () => {
   it('shows Play busy and a second press, by pointer or key, sends nothing', async () => {
     const onplay = vi.fn();
