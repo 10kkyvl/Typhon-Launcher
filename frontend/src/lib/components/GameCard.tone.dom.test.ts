@@ -102,6 +102,18 @@ describe("GameCard: the round Play in the game's colour", () => {
     expect(playOf(`Game ${ids[1]}`).classList.contains('game-tone')).toBe(true);
   });
 
+  it('colours Play when End focused the title before a distant card became visible', async () => {
+    const [id] = await cards(1);
+    const props = { id, title: 'Distant', installed: true, onplay: vi.fn(), titleFirst: true };
+    const view = render(GameCard, { props: { ...props, offscreen: true } });
+    const title = screen.getByRole('button', { name: props.title });
+    title.focus();
+    await view.rerender({ ...props, offscreen: false });
+    await settle();
+    expect(document.activeElement).toBe(title);
+    expect(playOf(props.title).classList.contains('game-tone')).toBe(true);
+  });
+
   it('keeps the colour on Play as it turns to Stop and back', async () => {
     const [id] = await cards(1);
     const view = render(GameCard, { props: { id, title: 'Twin', cover: `/media/${id}.jpg`, installed: true, onplay: vi.fn() } });

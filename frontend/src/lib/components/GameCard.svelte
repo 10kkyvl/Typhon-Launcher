@@ -108,11 +108,9 @@
   // The round Play takes the game's colour, read only once the pointer rests on the card or focus enters
   // it: a grid of a thousand cards reads no picture until one is looked at.
   let toneWanted = $state(false);
-  const wantTone: Attachment<HTMLElement> = (node) => {
-    const want = () => (toneWanted = true);
-    const offs = [on(node, 'pointerenter', want), on(node, 'focusin', want)];
-    return () => offs.forEach((off) => off());
-  };
+  // Keyboard focus can enter a distant title before its pointer handlers mount.
+  const wantTone = () => (toneWanted = true);
+  const watchPointer: Attachment<HTMLElement> = (node) => on(node, 'pointerenter', wantTone);
   const playable = $derived(installed && Boolean(onplay));
 
   let popped = $state('');
@@ -158,7 +156,12 @@
   </button>
 {/snippet}
 
-<div class="card" class:title-first={titleFirst} role="presentation" {@attach gameContextMenu(id)} {@attach launchKey} {@attach wantTone} use:ambientHover={ambient ? id : null}>
+<div class="card" class:title-first={titleFirst} role="presentation"
+  {@attach offscreen ? undefined : gameContextMenu(id)}
+  {@attach offscreen ? undefined : launchKey}
+  onfocusin={wantTone}
+  {@attach offscreen ? undefined : watchPointer}
+  {@attach ambient && !offscreen ? (node) => ambientHover(node, id).destroy : undefined}>
   {#if titleFirst}{@render info()}{/if}
   <div class="cover-wrap" class:playable class:running={playable && running} class:has-actions={!offscreen && Boolean(actions?.length)}>
     <!-- A pointer target only: the title below opens the same page and carries the game's name, so the
