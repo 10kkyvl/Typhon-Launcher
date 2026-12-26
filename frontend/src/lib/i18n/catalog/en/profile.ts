@@ -3,6 +3,8 @@ import type { ProfileKey } from '../ru/profile';
 
 export const profile: Record<ProfileKey, Message> = {
   'profile.badge.founder': 'Founder',
+  'profile.badge.plus': 'Typhon Plus',
+  'profile.badge.ultra': 'Typhon Ultra',
   'profile.badge.developer': 'Developer',
   'profile.badge.admin': 'Admin',
   'profile.badge.tester': 'Tester',

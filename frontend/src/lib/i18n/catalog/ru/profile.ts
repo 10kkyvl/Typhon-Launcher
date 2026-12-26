@@ -1,5 +1,7 @@
 export const profile = {
   'profile.badge.founder': 'Основатель',
+  'profile.badge.plus': 'Typhon Plus',
+  'profile.badge.ultra': 'Typhon Ultra',
   'profile.badge.developer': 'Разработчик',
   'profile.badge.admin': 'Админ',
   'profile.badge.tester': 'Тестировщик',
