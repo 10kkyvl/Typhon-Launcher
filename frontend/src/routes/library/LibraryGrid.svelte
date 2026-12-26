@@ -46,6 +46,7 @@
     keyOf: (index) => entries[index]?.id,
     indexOf: (id) => entries.findIndex((entry) => entry.id === id),
     estimate: 280,
+    compactStart: true,
     memory: 'library-grid',
     hold: () => $gameMenu?.source,
     rovingIndex: () => stop,

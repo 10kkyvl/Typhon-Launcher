@@ -46,6 +46,7 @@
     keyOf: (index) => games[index]?.id,
     indexOf: (id) => games.findIndex((game) => game.id === id),
     estimate: 290,
+    compactStart: true,
     memory: 'installed-grid',
     hold: () => $gameMenu?.source,
   });
