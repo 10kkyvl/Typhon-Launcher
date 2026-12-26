@@ -2,6 +2,10 @@ import type { Message } from '../../types';
 import type { ProfileKey } from '../ru/profile';
 
 export const profile: Record<ProfileKey, Message> = {
+  'profile.badge.founder': 'Fundador',
+  'profile.badge.developer': 'Desenvolvedor',
+  'profile.badge.admin': 'Admin',
+  'profile.badge.tester': 'Testador',
   'profile.firstGame': 'Comece com seu primeiro jogo',
   'profile.firstGameHint': 'Adicione um jogo à sua biblioteca. Marque seus favoritos com um coração para exibi-los aqui.',
   'profile.openLibrary': 'Abrir biblioteca',

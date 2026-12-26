@@ -1,4 +1,8 @@
 export const profile = {
+  'profile.badge.founder': 'Основатель',
+  'profile.badge.developer': 'Разработчик',
+  'profile.badge.admin': 'Админ',
+  'profile.badge.tester': 'Тестировщик',
   'profile.firstGame': 'Начните с первой игры',
   'profile.firstGameHint': 'Добавьте игру в библиотеку. Отметьте любимые сердцем, и они появятся здесь.',
   'profile.openLibrary': 'Открыть библиотеку',
