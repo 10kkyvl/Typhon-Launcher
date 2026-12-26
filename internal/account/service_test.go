@@ -921,3 +921,21 @@ func TestDurableAccountIDFallsBackToTheCachedProfileOfTheStoredCredential(t *tes
 		t.Fatalf("bound id must win, got %q", got)
 	}
 }
+
+func TestProfileBadgesIndependentOfBetaAccess(t *testing.T) {
+	var u CurrentUser
+	if err := json.Unmarshal([]byte(`{"id":"a","tester":true,"badges":["admin"]}`), &u); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view struct{ Badges []string }
+	if err := json.Unmarshal(raw, &view); err != nil {
+		t.Fatal(err)
+	}
+	if !u.Tester || len(view.Badges) != 1 || view.Badges[0] != "admin" {
+		t.Fatalf("tester=%t badges=%v", u.Tester, view.Badges)
+	}
+}

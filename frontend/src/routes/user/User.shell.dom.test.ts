@@ -267,3 +267,9 @@ it.each(['accepted', 'failed'])('discards an Add answered as %s after the accoun
   expect(said()).toEqual([]);
   expect(refresh).not.toHaveBeenCalled();
 });
+
+it('uses the visited profile badges independently of the viewer', async () => {
+  await openAnn(player({ badges: ['tester'] }));
+  expect(screen.queryByRole('img', { name: 'Tester' })).toBeTruthy();
+  expect(screen.queryByRole('img', { name: 'Admin' })).toBeNull();
+});

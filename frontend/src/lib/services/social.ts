@@ -222,6 +222,7 @@ export interface PublicLayout {
 }
 
 export interface PublicProfile extends UserCard {
+  badges?: string[];
   appearance?: ProfileAppearance;
   avatarFrameImage?: FrameImage | null;
   statusEmoji?: string;
@@ -415,6 +416,7 @@ function toProfile(value: unknown): PublicProfile {
     displayName: profile.displayName,
     avatarUrl: profile.avatarUrl,
     card: profile.card ?? null,
+    badges: list(profile.badges),
     appearance: profile.appearance,
     avatarFrameImage: profile.avatarFrameImage ?? null,
     statusEmoji: profile.statusEmoji ?? '',

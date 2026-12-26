@@ -6,7 +6,8 @@ import { msg } from '../i18n';
 import type { LibraryGame } from '../services/library';
 import { getMetadataView, type MetadataView } from '../services/metadata';
 import { getCatalogGame, getReleasesForGame, type CatalogGame, type ReleaseGroup } from '../services/sources';
-import { authState } from '../stores/user';
+import { DEFAULT_PROFILE } from '../services/account';
+import { authState, currentUser } from '../stores/user';
 import { user } from '../testing/dom';
 import GamePage from './components/GamePage.svelte';
 import ProfilePage from './components/ProfilePage.svelte';
@@ -35,6 +36,7 @@ beforeEach(() => {
 afterEach(() => {
   app.remove();
   libraryGames.set([]);
+  currentUser.set(null);
   authState.set('bootstrapping');
   vi.mocked(getCatalogGame).mockReset();
   vi.mocked(getMetadataView).mockReset();
@@ -84,4 +86,15 @@ describe('Big Picture says its words in the interface language', () => {
     expect(msg('release.new')).not.toBe('New');
     expect(document.querySelector('.new-badge')?.textContent?.trim()).toBe(msg('release.new'));
   });
+});
+
+it('shows the account badges in Big Picture without changing the heading', () => {
+  authState.set('authenticated');
+  currentUser.set({
+    id: 'u1', username: 'ann', displayName: 'Ann', email: '', avatarUrl: '', bio: '',
+    profile: DEFAULT_PROFILE, createdAt: '', badges: ['developer'],
+  });
+  render(ProfilePage, { target: app, props: { onback: vi.fn(), ongame: vi.fn(), onaccount: vi.fn(), requestText: vi.fn(async () => null) } });
+  expect(screen.getByRole('heading', { name: 'Ann' })).toBeTruthy();
+  expect(screen.queryByRole('img', { name: 'Разработчик' })).toBeTruthy();
 });

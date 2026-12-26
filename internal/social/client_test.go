@@ -960,3 +960,26 @@ func TestActivityView_DecodesNewFields(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicProfileBadges(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.WriteString(w, `{"id":"u","username":"alice","badges":["founder","developer"]}`); err != nil {
+			t.Error(err)
+		}
+	})
+	profile, err := c.profile(t.Context(), "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view struct{ Badges []string }
+	if err := json.Unmarshal(raw, &view); err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Badges) != 2 || view.Badges[0] != "founder" || view.Badges[1] != "developer" {
+		t.Fatalf("badges=%v", view.Badges)
+	}
+}

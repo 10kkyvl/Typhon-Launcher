@@ -24,6 +24,7 @@ const (
 )
 
 type CurrentUser struct {
+	Badges      []string        `json:"badges,omitempty"`
 	ID          string          `json:"id"`
 	Username    string          `json:"username"`
 	DisplayName string          `json:"displayName"`

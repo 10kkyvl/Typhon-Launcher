@@ -128,6 +128,7 @@ export interface CurrentUser {
   profile: ProfileSettings;
   frames?: OwnedFrame[] | null;
   tester?: boolean;
+  badges?: string[];
   createdAt: string;
   termsAccepted?: { version: string; acceptedAt: string } | null;
 }

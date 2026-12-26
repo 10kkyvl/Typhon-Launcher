@@ -120,3 +120,20 @@ describe("the guest's sign in and create account", () => {
     finish();
   });
 });
+
+it('shows only granted roles in order, describes them on focus and clears them on account change', async () => {
+  currentUser.set({ ...me, tester: true, badges: ['admin', 'founder', 'admin', 'unknown', 'developer'] });
+  const { user } = renderDom(Profile);
+  const icons = screen.queryAllByRole('img', { name: /^(Founder|Developer|Admin|Tester)$/ });
+  expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['Founder', 'Developer', 'Admin']);
+  expect(screen.getByRole('heading', { name: 'Ann' })).toBeTruthy();
+  await user.tab();
+  await user.tab();
+  expect(document.activeElement).toBe(icons[1]);
+  expect(document.querySelector('[data-part="tooltip"]')?.textContent?.trim()).toBe('Developer');
+  await user.keyboard('{Escape}');
+  expect(document.querySelector('[data-part="tooltip"]')).toBeNull();
+  currentUser.set({ ...me, id: 'other', displayName: 'Other', tester: true });
+  await screen.findByRole('heading', { name: 'Other' });
+  expect(screen.queryByRole('img', { name: /^(Founder|Developer|Admin|Tester)$/ })).toBeNull();
+});

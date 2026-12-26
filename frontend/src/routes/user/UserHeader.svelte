@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Calendar, EllipsisVertical, Gamepad2 } from '@lucide/svelte';
+  import ProfileName from '../../lib/components/profile/ProfileName.svelte';
   import Avatar from '../../lib/components/Avatar.svelte';
   import { publicFrame } from '../../lib/profile/frameSources';
   import Button from '../../lib/components/Button.svelte';
@@ -73,7 +74,9 @@
       <Avatar size="lg" name={name} src={profile.avatarUrl} status={presence} {...publicFrame(profile)} />
 
       <div class="identity">
-        <h2 class="display-name"><StyledName {name} styleName={look.nameStyle} nameColor={look.nameColor} /></h2>
+        <ProfileName badges={profile.badges}>
+          <h2 class="display-name"><StyledName {name} styleName={look.nameStyle} nameColor={look.nameColor} /></h2>
+        </ProfileName>
         <span class="username">@{profile.username}</span>
         {#if profile.statusEmoji || profile.statusText}
           <p class="status">{#if profile.statusEmoji}<span class="status-emoji">{profile.statusEmoji}</span>{/if}{#if profile.statusText}<span>{profile.statusText}</span>{/if}</p>
