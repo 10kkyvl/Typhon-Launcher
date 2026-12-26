@@ -344,6 +344,25 @@ describe.each(['grid', 'list'] as const)('Library: long %s', (view) => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it('does not subscribe distant items to pointer hover until they approach the viewport', async () => {
+    const listeners = vi.spyOn(HTMLElement.prototype, 'addEventListener');
+    try {
+      renderDom(Library);
+      const middle = (results() as HTMLElement).children[48];
+      const card = view === 'grid' ? middle.querySelector('.card') : middle;
+      expect(card).not.toBeNull();
+      const enters = () => listeners.mock.calls.filter(([type], i) =>
+        type === 'pointerenter' && listeners.mock.contexts[i] === card,
+      ).length;
+      expect(enters()).toBe(0);
+      seen.get(middle)!(true);
+      await tick();
+      expect(enters()).toBeGreaterThan(0);
+    } finally {
+      listeners.mockRestore();
+    }
+  });
+
   it('keeps the titles reachable while artwork follows the scroller and the keyboard', async () => {
     const { user, unmount } = renderDom(Library);
     const list = results() as HTMLElement;
