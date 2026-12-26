@@ -10,7 +10,7 @@
   import { entryCover, type LibraryEntry } from '../../lib/library/entries';
   import { rowDetails } from './entryText';
   import { createRoving } from './roving';
-  import { createRecycledList } from '../../lib/utils/recycledList.svelte';
+  import { createRecycledList, FULL_GAME_LIST_LIMIT } from '../../lib/utils/recycledList.svelte';
   import { itemMenuButton, noBrowserMenu, rowMenus } from './itemMenu';
 
   let {
@@ -43,7 +43,7 @@
     element?: HTMLElement;
   } = $props();
 
-  const windowed = $derived(entries.length > 64);
+  const windowed = $derived(entries.length > FULL_GAME_LIST_LIMIT);
   const stop = $derived(Math.max(0, entries.findIndex((entry) => entry.id === current)));
   const view = createRecycledList({
     count: () => entries.length,

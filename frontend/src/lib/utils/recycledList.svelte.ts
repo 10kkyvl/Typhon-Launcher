@@ -6,6 +6,9 @@ import { focusableIn, focusQuietly } from '../layers/focus';
 import { recallRoute, route, stashRoute } from '../stores/router';
 import { anchorAt, bindSlots, itemTop, rowRange, rowsOf, rowTops, stepRange, totalHeight, type RowLayout, type RowRange } from './rowWindow';
 
+// Full game lists already cost more to render at 60 items than larger windowed collections.
+export const FULL_GAME_LIST_LIMIT = 32;
+
 export interface RecycledListOptions {
   /** Items in the list; read inside an effect, so a change re-lays the window. */
   count: () => number;
