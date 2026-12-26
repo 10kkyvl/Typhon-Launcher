@@ -107,9 +107,9 @@
 
   // The round Play takes the game's colour, read only once the pointer rests on the card or focus enters
   // it: a grid of a thousand cards reads no picture until one is looked at.
-  let toneWanted = $state(false);
+  let toneFor = $state<string>();
   // Keyboard focus can enter a distant title before its pointer handlers mount.
-  const wantTone = () => (toneWanted = true);
+  const wantTone = () => (toneFor = id);
   const watchPointer: Attachment<HTMLElement> = (node) => on(node, 'pointerenter', wantTone);
   const playable = $derived(installed && Boolean(onplay));
 
@@ -186,7 +186,7 @@
         aria-busy={launching || undefined}
         onclick={onplay}
         {@attach refuseWhile(() => launching)}
-        {@attach toneWanted ? gameScope(id) : undefined}
+        {@attach toneFor === id ? gameScope(id) : undefined}
       >
         {#if launching}
           <Spinner size="sm" tone="current" />
