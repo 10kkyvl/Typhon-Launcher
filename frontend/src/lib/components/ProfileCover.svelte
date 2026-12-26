@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ProfileAppearance } from '../services/account';
   import { appearanceOf, AUTO_THEME } from '../profile/appearance';
+  import RedPrint from './RedPrint.svelte';
 
   const REACH = 12;
 
@@ -47,6 +48,7 @@
   });
 </script>
 <div class="cover" class:coast={landscape && a.theme === 'midnight' && (!image || failed)} bind:this={el} class:has-image={image && !failed}>
+  {#if landscape && a.theme === 'midnight' && !image}<RedPrint />{/if}
   {#if image && !failed}
     <div class="media">
       <div class="layer" class:moving style:transform={moving ? `translate3d(${shift.x}px, ${shift.y}px, 0)` : undefined}>
