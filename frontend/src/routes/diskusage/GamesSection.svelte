@@ -51,6 +51,52 @@
   const ordered = $derived(rows.rows.toSorted((a, b) => a.row - b.row));
 </script>
 
+{#snippet item(game: GameUsage, slot?: RowSlot)}
+  {@const hold = holdingMove($activeMoves, game.id)}
+  {@const gates = gameGates(game, {
+    moving: hold ? hold.scope : null,
+    emulated: isEmulated($libraryGamesById.get(game.id)),
+  })}
+  <UsageRow
+    key="games:{game.id}"
+    position={slot}
+    count={games.length}
+    title={game.title}
+    gameId={$libraryGamesById.has(game.id) ? game.id : null}
+    path={game.installDir}
+    played={ageText(ageOf(game.lastPlayed, now))}
+    size={size(game)}
+  >
+    {#snippet badges()}
+      {#if game.external}
+        <StatusBadge kind="neutral" label={msg('diskusage.external')} plain />
+      {/if}
+      {#if game.linked}
+        <StatusBadge kind="neutral" label={msg('diskusage.linked')} hint={msg('diskusage.linkedHint')} plain />
+      {/if}
+      {#if game.missing}
+        <StatusBadge kind="warning" label={msg('diskusage.missing')} plain />
+      {/if}
+      {#if game.running}
+        <StatusBadge kind="accent" label={msg('diskusage.running')} plain />
+      {/if}
+      {#if isStale(game.lastPlayed, now)}
+        <StatusBadge kind="warning" label={msg('diskusage.stale')} plain />
+      {/if}
+    {/snippet}
+    {#snippet actions()}
+      {#if !game.external}
+        <Button size="sm" data-row-control="move" disabled={gates.move !== null} reason={gates.move ? msg(gates.move) : ''} onclick={() => openMoveGame(game.id)}>
+          {msg('diskusage.move')}
+        </Button>
+        <Button size="sm" variant="danger" data-row-control="remove" disabled={gates.remove !== null} reason={gates.remove ? msg(gates.remove) : ''} onclick={() => onremove(game)}>
+          {msg('diskusage.remove')}
+        </Button>
+      {/if}
+    {/snippet}
+  </UsageRow>
+{/snippet}
+
 <UsageSection
   view={windowed ? rows : undefined}
   id={usageSectionIds.games}
@@ -71,51 +117,6 @@
         </Chip>
       {/snippet}
     </DropdownMenu>
-  {/snippet}
-  {#snippet item(game: GameUsage, slot?: RowSlot)}
-    {@const hold = holdingMove($activeMoves, game.id)}
-    {@const gates = gameGates(game, {
-      moving: hold ? hold.scope : null,
-      emulated: isEmulated($libraryGamesById.get(game.id)),
-    })}
-    <UsageRow
-      key="games:{game.id}"
-      position={slot}
-      count={games.length}
-      title={game.title}
-      gameId={$libraryGamesById.has(game.id) ? game.id : null}
-      path={game.installDir}
-      played={ageText(ageOf(game.lastPlayed, now))}
-      size={size(game)}
-    >
-      {#snippet badges()}
-        {#if game.external}
-          <StatusBadge kind="neutral" label={msg('diskusage.external')} plain />
-        {/if}
-        {#if game.linked}
-          <StatusBadge kind="neutral" label={msg('diskusage.linked')} hint={msg('diskusage.linkedHint')} plain />
-        {/if}
-        {#if game.missing}
-          <StatusBadge kind="warning" label={msg('diskusage.missing')} plain />
-        {/if}
-        {#if game.running}
-          <StatusBadge kind="accent" label={msg('diskusage.running')} plain />
-        {/if}
-        {#if isStale(game.lastPlayed, now)}
-          <StatusBadge kind="warning" label={msg('diskusage.stale')} plain />
-        {/if}
-      {/snippet}
-      {#snippet actions()}
-        {#if !game.external}
-          <Button size="sm" data-row-control="move" disabled={gates.move !== null} reason={gates.move ? msg(gates.move) : ''} onclick={() => openMoveGame(game.id)}>
-            {msg('diskusage.move')}
-          </Button>
-          <Button size="sm" variant="danger" data-row-control="remove" disabled={gates.remove !== null} reason={gates.remove ? msg(gates.remove) : ''} onclick={() => onremove(game)}>
-            {msg('diskusage.remove')}
-          </Button>
-        {/if}
-      {/snippet}
-    </UsageRow>
   {/snippet}
   {#if windowed}
     {#each ordered as slot (slot.slot)}
