@@ -1,5 +1,6 @@
 <script lang="ts">
   import { EllipsisVertical, FolderOpen, Gamepad2, Square } from '@lucide/svelte';
+  import { deferredRows } from '../../lib/utils/visibleRows.svelte';
   import Artwork from '../../lib/components/Artwork.svelte';
   import Button from '../../lib/components/Button.svelte';
   import ConsoleTag from '../../lib/components/ConsoleTag.svelte';
@@ -177,10 +178,15 @@
     if (!isLaunchable(game)) return msg('games.installedNeedsExeLabel');
     return relativeDate(game.lastPlayed);
   }
+
+  let results = $state<HTMLElement>();
+  const ids = $derived(games.map((game) => game.id).join('\n'));
+  const deferred = deferredRows(() => results, () => ids, () => games.length);
 </script>
 
-<div class="list">
-  {#each games as game (game.id)}
+<div class="list" bind:this={results}>
+  {#each games as game, index (game.id)}
+    {@const far = deferred(index)}
     {@const running = $runningGames.has(game.id)}
     {@const update = $updatesByGame.get(game.id)?.availability}
     {@const updateText = updateLabel(update)}
@@ -190,7 +196,7 @@
       <div class="game">
         <div class="thumb">
           <GameLink id={game.id} name={game.title} repeat>
-            <Artwork src={heroFor(game, $gameArt)} alt="" label={game.title} radius="var(--radius-sm)" width={104} />
+            {#if !far}<Artwork src={heroFor(game, $gameArt)} alt="" label={game.title} radius="var(--radius-sm)" width={104} />{/if}
           </GameLink>
         </div>
         <div class="titles">
@@ -231,7 +237,9 @@
       </div>
       <div class="actions">
         <Button size="sm" variant={main.kind === 'play' || main.kind === 'stop' ? 'play' : 'secondary'} busy={busy(game.id)} disabled={Boolean(held)} reason={held} onclick={() => act(game.id, main.run)}>
-          {#if main.kind === 'stop'}
+          {#if far}
+            <span class="icon-space" class:stop={main.kind === 'stop'}></span>
+          {:else if main.kind === 'stop'}
             <Square size="1.2rem" strokeWidth={2} fill="currentColor" />
           {:else if main.kind === 'play'}
             <Gamepad2 size="1.3rem" strokeWidth={2} />
@@ -241,13 +249,13 @@
           {main.label}
         </Button>
         <Button size="sm" onclick={() => openInstallDir(game)}>
-          <FolderOpen size="1.3rem" strokeWidth={1.8} />
+          {#if far}<span class="icon-space"></span>{:else}<FolderOpen size="1.3rem" strokeWidth={1.8} />{/if}
           {msg('games.openFolder')}
         </Button>
         <DropdownMenu items={menuItems(game, running)} onselect={(id) => onMenu(game, id)}>
           {#snippet trigger({ props })}
             <IconButton {...props} label={msg('games.installedMenuFor', { title: game.title })} size="sm">
-              <EllipsisVertical size="1.6rem" strokeWidth={1.8} />
+              {#if !far}<EllipsisVertical size="1.6rem" strokeWidth={1.8} />{/if}
             </IconButton>
           {/snippet}
         </DropdownMenu>
@@ -342,6 +350,15 @@
     align-items: center;
     gap: var(--space-1);
     justify-self: end;
+  }
+
+  /* Preserve the button widths so long paths wrap identically before artwork and icons mount. */
+  .icon-space {
+    width: 1.3rem;
+  }
+
+  .icon-space.stop {
+    width: 1.2rem;
   }
 
   .row-update {

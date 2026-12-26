@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Ellipsis, Play, Square } from '@lucide/svelte';
+  import { deferredRows } from '../../lib/utils/visibleRows.svelte';
   import Artwork from '../../lib/components/Artwork.svelte';
   import { GRID_CARD_MAX } from '../../lib/library/artWidth';
   import ConsoleTag from '../../lib/components/ConsoleTag.svelte';
@@ -38,10 +39,15 @@
   // a pick removes the game.
   const moreId = (id: string) => `${uid}-${id}-more`;
   const moreMenu = (id: string) => gameMenuButton(id, moreId(id), $gameMenu, (button) => button?.closest<HTMLElement>('[data-game-row]') ?? button);
+
+  let results = $state<HTMLElement>();
+  const ids = $derived(games.map((game) => game.id).join('\n'));
+  const deferred = deferredRows(() => results, () => ids, () => games.length);
 </script>
 
-<div class="grid">
-  {#each games as game (game.id)}
+<div class="grid" bind:this={results}>
+  {#each games as game, index (game.id)}
+    {@const far = deferred(index)}
     {@const running = $runningGames.has(game.id)}
     {@const update = $updatesByGame.get(game.id)?.availability}
     {@const updateText = updateLabel(update)}
@@ -49,7 +55,11 @@
       <div class="card-media">
         <div class="card-cover">
           <GameLink id={game.id} name={updateText ? `${game.title} — ${updateText}` : game.title}>
-            <Artwork src={coverFor(game, $gameArt)} alt="" label={game.title} ratio="3 / 4" radius="var(--radius-md)" width={GRID_CARD_MAX} />
+            {#if far}
+              <span class="cover-space"></span>
+            {:else}
+              <Artwork src={coverFor(game, $gameArt)} alt="" label={game.title} ratio="3 / 4" radius="var(--radius-md)" width={GRID_CARD_MAX} />
+            {/if}
             {#if updateText}
               <span class="card-badge">
                 <StatusBadge kind={update?.kind === 'update' ? 'warning' : 'neutral'} label={updateText} />
@@ -122,6 +132,11 @@
     width: 100%;
     border-radius: var(--radius-md);
     overflow: hidden;
+  }
+
+  .cover-space {
+    display: block;
+    aspect-ratio: 3 / 4;
   }
 
   .card-badge {

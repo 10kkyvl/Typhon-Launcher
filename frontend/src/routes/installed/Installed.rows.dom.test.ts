@@ -1,4 +1,5 @@
 import { cleanup, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
@@ -93,6 +94,45 @@ afterEach(() => {
 });
 
 describe('Installed list: a row in each state', () => {
+  it.each(['list', 'grid'] as const)('mounts artwork near the viewport without losing the focused %s control', async (view) => {
+    const observed = new Map<Element, (near: boolean) => void>();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private notify: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+      observe(target: Element) {
+        observed.set(target, (isIntersecting) => this.notify([{ target, isIntersecting }]));
+      }
+      unobserve(target: Element) { observed.delete(target); }
+      disconnect() { observed.clear(); }
+    });
+    try {
+      installedView.set(view);
+      const games = Array.from({ length: 96 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0')));
+      libraryGames.set(games);
+      const { unmount } = renderDom(Installed);
+      const rows = document.querySelectorAll('[data-game-row]');
+      expect(rows).toHaveLength(games.length);
+      const row = rows[55];
+      expect(row.querySelector('.artwork')).toBeNull();
+      observed.get(row)!(true);
+      await tick();
+      expect(row.querySelector('.artwork')).not.toBeNull();
+      const control = within(row as HTMLElement).getByRole('button', { name: msg('games.play') });
+      control.focus();
+      observed.get(row)!(false);
+      await tick();
+      expect(document.activeElement).toBe(control);
+      expect(row.querySelector('.artwork')).toBeNull();
+      libraryGames.set([games[55]]);
+      await tick();
+      expect(row.querySelector('.artwork')).not.toBeNull();
+      expect(document.activeElement).toBe(control);
+      unmount();
+      expect(observed.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('a game that can start offers Play, which starts it', async () => {
     libraryGames.set([normal]);
     const { user } = renderDom(Installed);
