@@ -8,7 +8,7 @@
   import { msg } from '../../lib/i18n';
   import { gameMenu } from '../../lib/stores/gameMenu';
   import { createRoving } from './roving';
-  import { deferredRows } from '../../lib/utils/visibleRows.svelte';
+  import { createRecycledList } from '../../lib/utils/recycledList.svelte';
   import { itemMenuButton, noBrowserMenu } from './itemMenu';
 
   let {
@@ -39,7 +39,20 @@
     element?: HTMLElement;
   } = $props();
 
+  const windowed = $derived(entries.length > 64);
+  const stop = $derived(Math.max(0, entries.findIndex((entry) => entry.id === current)));
+  const view = createRecycledList({
+    count: () => entries.length,
+    keyOf: (index) => entries[index]?.id,
+    indexOf: (id) => entries.findIndex((entry) => entry.id === id),
+    estimate: 280,
+    memory: 'library-grid',
+    hold: () => $gameMenu?.source,
+    rovingIndex: () => stop,
+    releaseSpare: true,
+  });
   const roving = createRoving({
+    windowed: () => windowed ? { count: entries.length, columns: view.columns, reveal: view.reveal } : undefined,
     layout: 'grid',
     idAt: (index) => entries[index]?.id,
     current: () => current,
@@ -49,9 +62,9 @@
   // The Tab order changes with the list's games and the current one, not with an update of a game
   // (a tick, new art); controls a game gains or loses are caught by the roving list itself.
   const ids = $derived(entries.map((entry) => entry.id).join('\n'));
-  const deferred = deferredRows(() => element, () => ids, () => entries.length);
   $effect(() => {
     void ids;
+    void view.rows;
     void current;
     roving.refresh();
   });
@@ -79,6 +92,10 @@
 <ul
   class="grid"
   data-results
+  data-windowed={windowed ? '' : undefined}
+  {@attach windowed ? view.attach : undefined}
+  style:height={windowed ? `${view.total}px` : undefined}
+  style:--columns={view.columns}
   aria-labelledby={labelledby}
   class:switched
   onanimationend={endViewSwitch}
@@ -86,11 +103,11 @@
   {@attach roving.attach}
   {@attach noBrowserMenu}
 >
-  {#each entries as entry, index (entry.id)}
-    <li class="cell">
+  {#snippet item(entry: LibraryEntry, index: number)}
+    <li class="cell" data-index={windowed ? index : undefined} aria-posinset={windowed ? index + 1 : undefined}
+      aria-setsize={windowed ? entries.length : undefined}>
       <GameCard
         id={entry.id}
-        offscreen={deferred(index) && entry.id !== current && entry.id !== $gameMenu?.gameId}
         title={entry.title}
         cover={entryCover(entry, art)}
         coverFallback={entry.game?.cover}
@@ -109,10 +126,52 @@
         onplay={entry.playable ? () => onplay(entry.id) : undefined}
       />
     </li>
-  {/each}
+  {/snippet}
+  {#if windowed}
+    <li data-probe aria-hidden="true"></li>
+    {#each view.rows as row (row.slot)}
+      <li class="slot" role="presentation" data-slot={row.slot} style:top="{row.top}px">
+        <ul class="cells" role="presentation">
+          {#each row.items as index}
+            {@render item(entries[index], index)}
+          {/each}
+        </ul>
+      </li>
+    {/each}
+  {:else}
+    {#each entries as entry, index (entry.id)}
+      {@render item(entry, index)}
+    {/each}
+  {/if}
 </ul>
 
 <style>
+  [data-windowed] {
+    position: relative;
+    overflow-anchor: none;
+  }
+
+  .slot {
+    position: absolute;
+    inset-inline: 0;
+    column-gap: inherit;
+  }
+
+  .cells {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    column-gap: inherit;
+  }
+
+  [data-probe] {
+    position: absolute;
+    width: var(--card-min);
+    height: 0;
+  }
+
   /* The narrowest a card gets: the columns and the space a card off screen keeps before it is drawn. The
      steps below change --card-step; the cover size (stores/ui.ts) scales it. */
   .grid {
