@@ -60,6 +60,25 @@ afterEach(() => {
 });
 
 describe('the profile page', () => {
+  it('asks for the signed-in profile effect and leaves the page usable without a grant', async () => {
+    signIn();
+    const request = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubEnv('VITE_LOCAL_PROFILE_EFFECTS', '1');
+    vi.stubGlobal('fetch', request);
+    try {
+      const view = renderDom(Profile);
+      await vi.waitFor(() => expect(request).toHaveBeenCalledWith(
+        'http://127.0.0.1:19737/profiles/ann', expect.objectContaining({ credentials: 'omit' }),
+      ));
+      expect(view.container.querySelector('.print')).toBeNull();
+      expect(view.container.querySelector('.coast')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'More' }).hasAttribute('disabled')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('leaves no empty column when the last sidebar section disappears', async () => {
     signIn();
     const genres = { genres: [{ name: 'Strategy', share: 1 }], other: 0, unknown: 0 };
