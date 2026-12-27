@@ -17,6 +17,8 @@ const stateVersion = 1
 type gameState struct {
 	DeviceSeconds int64 `json:"deviceSeconds"`
 	Baseline      int64 `json:"baseline"`
+	Retained      bool  `json:"retained,omitempty"`
+	Pending       bool  `json:"pending,omitempty"`
 }
 
 type syncState struct {
