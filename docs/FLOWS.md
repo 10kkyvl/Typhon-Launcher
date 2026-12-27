@@ -354,6 +354,17 @@ revisions, fields changed since that snapshot follow the server. A local
 re-add can reverse the matching pending deletion. A different deletion
 timestamp still belongs to a separate operation.
 
+The device ID, pending operations and counters are scoped to the account.
+The library and settings belong to the local launcher profile. Switching
+accounts stops the next batch. A later sync with another account on the
+same profile can publish the local cards, playtime and portable settings to
+that account.
+
+The client sends at most 500 games per request. A fresh library adds up to
+20 missing cards per pass. For cards already in the library, `ApplySync`
+indexes the exact catalog IDs once per batch. It checks redirects and
+related editions only if there is no exact match.
+
 ## 15. Cancellation and error recovery
 
 - **Cancellation is ctx-based** in every service: UI `Cancel*` → per-job `cancel()`; long loops (`WalkDir`, `copyStream`, `hashdir`, poll loops) check `ctx.Err()`. A job that sees its own ctx cancelled reports "cancelled", not "failed" (download `discard`, install `fail` cancelled branch, updates ctx branch → `update_available` + interrupted text, relocate `failOrCancel`).

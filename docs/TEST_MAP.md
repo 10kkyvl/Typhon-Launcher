@@ -18,6 +18,7 @@ What is covered where, how (unit vs integration), and what is not. Snapshot: 202
 
 - `download/restore_guards_test.go` checks reconnect with intact or altered partial data and loss of the client during a paused restore. `halt_test.go` and `netmanager_test.go` cover withdrawing file requests and queue limits after an offline force start.
 - `install/commit_windows_test.go` holds a staged file open, checks the final directory stays absent and retries after releasing the handle.
+- `library/sync_test.go` checks that an exact card wins over a related edition, an old ID still resolves and a large batch of exact IDs avoids pairwise catalog comparisons.
 - `library/shortcut_test.go` covers a failed library write before shortcut removal and a failed cleanup write when keeping the card.
 - `relocate/cleanup_ownership_test.go` checks the source and destination again before cleanup. `startup_snapshot_test.go` keeps new jobs out of startup recovery.
 - `updates/rollback_recovery_test.go` checks the rollback offer after a restart. `stop_verify_test.go` and `verify_test.go` reject manifests for a different release or version.
