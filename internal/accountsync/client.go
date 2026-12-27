@@ -74,6 +74,7 @@ type wireGame struct {
 }
 
 type snapshotBody struct {
+	Titles           map[int64]string  `json:"titles,omitempty"`
 	Settings         settings.Portable `json:"settings"`
 	SettingsRevision int64             `json:"settingsRevision"`
 	Games            []wireGame        `json:"games"`
@@ -195,7 +196,11 @@ func (c *httpClient) do(ctx context.Context, method string, reqBody, out any) er
 		return err
 	}
 
-	req, err := account.NewJSONRequest(ctx, method, c.baseURL+syncPath, tok, reqBody)
+	endpoint := c.baseURL + syncPath
+	if method == http.MethodGet {
+		endpoint += "?titles=1"
+	}
+	req, err := account.NewJSONRequest(ctx, method, endpoint, tok, reqBody)
 	if err != nil {
 		return fmt.Errorf("build sync request: %w", err)
 	}
