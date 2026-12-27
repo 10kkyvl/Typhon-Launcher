@@ -825,25 +825,46 @@ func TestReportBackoffStillClearsOutboxOnOptOut(t *testing.T) {
 
 func TestFlushDiscardsPendingWhenSyncStopsInFlight(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		status  int
-		signOut bool
+		name         string
+		status       int
+		signOut      bool
+		priorFailure bool
 	}{
-		{"sign out between batches", http.StatusNoContent, true},
-		{"sign out during final server failure", http.StatusServiceUnavailable, true},
-		{"opt out during final server failure", http.StatusServiceUnavailable, false},
-		{"opt out during rate limit", http.StatusTooManyRequests, false},
+		{"sign out between batches", http.StatusNoContent, true, false},
+		{"sign out during final server failure", http.StatusServiceUnavailable, true, false},
+		{"opt out during final server failure", http.StatusServiceUnavailable, false, false},
+		{"opt out during rate limit", http.StatusTooManyRequests, false, false},
+		{"sign out during success after another game failed", http.StatusNoContent, true, true},
+		{"opt out during success after another game failed", http.StatusNoContent, false, true},
+		{"sign out before cancellation", 0, true, false},
+		{"opt out before cancellation", 0, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			want := int32(1)
+			if tc.priorFailure {
+				want++
+			}
 			var stopped atomic.Bool
-			srv := &server{response: func(n int) int {
-				if n == 1 {
-					stopped.Store(true)
-					return tc.status
+			var calls atomic.Int32
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				n := calls.Add(1)
+				if n < want {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
 				}
-				return http.StatusNoContent
-			}}
-			ts := httptest.NewServer(srv.handler(t))
+				if n > want {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				stopped.Store(true)
+				if tc.status == 0 {
+					cancel()
+					panic(http.ErrAbortHandler)
+				}
+				w.WriteHeader(tc.status)
+			}))
 			defer ts.Close()
 			cfg := Config{
 				ConfigDir: t.TempDir(), BaseURL: ts.URL,
@@ -855,8 +876,8 @@ func TestFlushDiscardsPendingWhenSyncStopsInFlight(t *testing.T) {
 				}},
 				Consent:   func() bool { return tc.signOut || !stopped.Load() },
 				AccountID: func(string) (string, error) { return "user-a", nil },
-				Games:     fakeGames{games: map[string]library.Game{"g": {ID: "g", CanonicalGameID: "c"}}},
-				IGDBID:    func(string) string { return "1942" },
+				Games:     fakeGames{games: map[string]library.Game{"g": {CanonicalGameID: "1942"}, "other": {CanonicalGameID: "2000"}}},
+				IGDBID:    func(id string) string { return id },
 				Clock:     func() time.Time { return t0 },
 			}
 			svc, err := New(cfg)
@@ -864,19 +885,37 @@ func TestFlushDiscardsPendingWhenSyncStopsInFlight(t *testing.T) {
 				t.Fatal(err)
 			}
 			count := 1
-			if tc.status == http.StatusNoContent {
+			if tc.priorFailure {
+				if err := svc.Report("other", "730", manyUnlocks(1)); err != nil {
+					t.Fatal(err)
+				}
+			} else if tc.status == http.StatusNoContent {
 				count = maxBatch + 1
 			}
 			if err := svc.Report("g", "620", manyUnlocks(count)); err != nil {
 				t.Fatal(err)
 			}
-			err = svc.Flush(t.Context())
-			if tc.status == http.StatusNoContent {
+			err = svc.Flush(ctx)
+			wantStatus := tc.status
+			if tc.priorFailure {
+				wantStatus = http.StatusServiceUnavailable
+			}
+			switch wantStatus {
+			case 0:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("lost cancellation: %v", err)
+				}
+			case http.StatusNoContent:
 				if err != nil && !errors.Is(err, errSessionChanged) {
 					t.Fatal(err)
 				}
-			} else if retry, ok := errors.AsType[*RetryableError](err); !ok || retry.Status != tc.status {
-				t.Fatalf("lost retry status %d: %v", tc.status, err)
+			default:
+				if retry, ok := errors.AsType[*RetryableError](err); !ok || retry.Status != wantStatus {
+					t.Fatalf("lost retry status %d: %v", wantStatus, err)
+				}
+			}
+			if calls.Load() != want {
+				t.Fatalf("requests before restart = %d, want %d", calls.Load(), want)
 			}
 			stopped.Store(false)
 			restarted, err := New(cfg)
@@ -886,8 +925,8 @@ func TestFlushDiscardsPendingWhenSyncStopsInFlight(t *testing.T) {
 			if err := restarted.Flush(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			if srv.count() != 1 {
-				t.Fatalf("discarded unlocks sent after restart: %d requests", srv.count())
+			if calls.Load() != want {
+				t.Fatalf("discarded unlocks sent after restart: %d requests", calls.Load()-want)
 			}
 		})
 	}
