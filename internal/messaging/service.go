@@ -274,11 +274,16 @@ func (s *Service) Conversations() ([]Conversation, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := struct {
+	var out struct {
 		Conversations []Conversation `json:"conversations"`
-	}{Conversations: []Conversation{}}
-	err = s.request(r, http.MethodGet, prefix+"/conversations", nil, &out)
-	return out.Conversations, err
+	}
+	if err := s.request(r, http.MethodGet, prefix+"/conversations", nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Conversations == nil {
+		return nil, errors.New("chat response missing conversations")
+	}
+	return out.Conversations, nil
 }
 func (s *Service) Messages(peerID, before string) (Page, error) {
 	r, err := s.active()
@@ -289,9 +294,14 @@ func (s *Service) Messages(peerID, before string) (Page, error) {
 	if before != "" {
 		path += "?before=" + url.QueryEscape(before)
 	}
-	out := Page{Messages: []Message{}}
-	err = s.request(r, http.MethodGet, path, nil, &out)
-	return out, err
+	var out Page
+	if err := s.request(r, http.MethodGet, path, nil, &out); err != nil {
+		return Page{}, err
+	}
+	if out.Messages == nil {
+		return Page{}, errors.New("chat response missing messages")
+	}
+	return out, nil
 }
 func (s *Service) Send(peerID, clientID, text string, attachmentIDs []string) (Message, error) {
 	if utf8.RuneCountInString(text) > maxMessageRunes {
@@ -322,8 +332,13 @@ func (s *Service) message(method, peerID, messageID string, body any) (Message, 
 		path += "/" + url.PathEscape(messageID)
 	}
 	var out Message
-	err = s.request(r, method, path, body, &out)
-	return out, err
+	if err := s.request(r, method, path, body, &out); err != nil {
+		return Message{}, err
+	}
+	if out.ID == "" {
+		return Message{}, errors.New("chat response missing message ID")
+	}
+	return out, nil
 }
 func (s *Service) React(peerID, messageID, emoji string) error {
 	return s.reaction(http.MethodPut, peerID, messageID, emoji)
