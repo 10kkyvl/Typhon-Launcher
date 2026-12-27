@@ -177,9 +177,13 @@ func (s *Service) restore(ctx context.Context, gameID, snapshotID string, runnin
 	if err := verifyFiles(ctx, staging, manifest); err != nil {
 		return errors.Join(err, s.resolve(gameID, j))
 	}
-	j.Copying = false
-	if err := s.writeJournal(gameID, j); err != nil {
-		return errors.Join(err, s.resolve(gameID, j))
+	// With no original folder the single rename commits the restore. Until
+	// then staging must remain disposable, even on a late refusal or crash.
+	if exists {
+		j.Copying = false
+		if err := s.writeJournal(gameID, j); err != nil {
+			return errors.Join(err, s.resolve(gameID, j))
+		}
 	}
 
 	if err := ctx.Err(); err != nil {
