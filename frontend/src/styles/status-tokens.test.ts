@@ -248,4 +248,3 @@ describe('the theme preview follows the components', () => {
     }
   });
 });
-

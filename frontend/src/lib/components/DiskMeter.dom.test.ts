@@ -652,4 +652,3 @@ describe('DiskMeter of an owner\'s own files (sum)', () => {
     expect(everything(container)).not.toMatch(/NaN|Infinity/);
   });
 });
-
