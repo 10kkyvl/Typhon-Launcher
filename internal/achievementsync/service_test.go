@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -820,4 +821,98 @@ func TestReportBackoffStillClearsOutboxOnOptOut(t *testing.T) {
 			t.Errorf("after opt-out attempts = %d, queued = %d, want 1 and 0", server.count.Load(), queued())
 		}
 	})
+}
+
+func TestFlushDiscardsPendingWhenSyncStopsInFlight(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  int
+		signOut bool
+	}{
+		{"sign out between batches", http.StatusNoContent, true},
+		{"sign out during final server failure", http.StatusServiceUnavailable, true},
+		{"opt out during final server failure", http.StatusServiceUnavailable, false},
+		{"opt out during rate limit", http.StatusTooManyRequests, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stopped atomic.Bool
+			srv := &server{response: func(n int) int {
+				if n == 1 {
+					stopped.Store(true)
+					return tc.status
+				}
+				return http.StatusNoContent
+			}}
+			ts := httptest.NewServer(srv.handler(t))
+			defer ts.Close()
+			cfg := Config{
+				ConfigDir: t.TempDir(), BaseURL: ts.URL,
+				Session: account.SessionAccess{Token: func() (string, error) {
+					if tc.signOut && stopped.Load() {
+						return "", nil
+					}
+					return "token", nil
+				}},
+				Consent:   func() bool { return tc.signOut || !stopped.Load() },
+				AccountID: func(string) (string, error) { return "user-a", nil },
+				Games:     fakeGames{games: map[string]library.Game{"g": {ID: "g", CanonicalGameID: "c"}}},
+				IGDBID:    func(string) string { return "1942" },
+				Clock:     func() time.Time { return t0 },
+			}
+			svc, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			count := 1
+			if tc.status == http.StatusNoContent {
+				count = maxBatch + 1
+			}
+			if err := svc.Report("g", "620", manyUnlocks(count)); err != nil {
+				t.Fatal(err)
+			}
+			err = svc.Flush(t.Context())
+			if tc.status == http.StatusNoContent {
+				if err != nil && !errors.Is(err, errSessionChanged) {
+					t.Fatal(err)
+				}
+			} else if retry, ok := errors.AsType[*RetryableError](err); !ok || retry.Status != tc.status {
+				t.Fatalf("lost retry status %d: %v", tc.status, err)
+			}
+			stopped.Store(false)
+			restarted, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := restarted.Flush(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if srv.count() != 1 {
+				t.Fatalf("discarded unlocks sent after restart: %d requests", srv.count())
+			}
+		})
+	}
+}
+
+func TestReportInvalidTimeDoesNotMaskFreshDuplicate(t *testing.T) {
+	r := newRig(t)
+	err := r.svc.Report("g1", "620", []achievements.Unlock{
+		unlock("A", time.Time{}), unlock("A", t0),
+		unlock("B", t0.Add(-maxAge-time.Second)), unlock("B", t0),
+		unlock("C", t0.Add(maxFuture+time.Second)), unlock("C", t0),
+		unlock("A", t0.Add(time.Minute)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if r.srv.count() != 1 {
+		t.Fatalf("expected a report with the valid unlocks, got %d requests", r.srv.count())
+	}
+	got := r.srv.bodies[0].Unlocks
+	want := []Unlock{{Key: "A", UnlockedAt: t0}, {Key: "B", UnlockedAt: t0}, {Key: "C", UnlockedAt: t0}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("reported %+v, want %+v", got, want)
+	}
 }

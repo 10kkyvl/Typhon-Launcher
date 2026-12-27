@@ -208,7 +208,6 @@ func (s *Service) Report(gameID, appID string, unlocks []achievements.Unlock) er
 		if _, dup := seen[u.Key]; dup {
 			continue
 		}
-		seen[u.Key] = struct{}{}
 		if u.At.IsZero() {
 			slog.Debug("achievement unlock skipped: no unlock time", "game", gameID, "key", u.Key)
 			continue
@@ -216,6 +215,7 @@ func (s *Service) Report(gameID, appID string, unlocks []achievements.Unlock) er
 		if now.Sub(u.At) > maxAge || u.At.Sub(now) > maxFuture {
 			continue
 		}
+		seen[u.Key] = struct{}{}
 		items = append(items, entry{Owner: owner, IGDBID: igdb, SteamAppID: steam, Key: u.Key, UnlockedAt: u.At.UTC()})
 	}
 	if len(items) == 0 {
@@ -300,7 +300,9 @@ func (s *Service) flush(ctx context.Context, ready bool) error {
 		if _, skip := failed[g]; skip {
 			continue
 		}
-		if current, err := s.token(); err != nil || current != tok {
+		if current, err := s.token(); err == nil && current == "" {
+			return errors.Join(errSessionChanged, s.discard())
+		} else if err != nil || current != tok {
 			return errors.Join(errSessionChanged, err)
 		}
 		req := request{IGDBID: g.igdb, SteamAppID: g.steam}
@@ -309,12 +311,26 @@ func (s *Service) flush(ctx context.Context, ready bool) error {
 		}
 		err := s.client.report(ctx, tok, req)
 		var permanent *PermanentError
-		var retry *RetryableError
+		retry, retryable := errors.AsType[*RetryableError](err)
+		// A failed last batch has no next iteration to observe an opt-out or sign-out.
+		if retryable && !s.consent() {
+			return errors.Join(err, s.discard())
+		}
+		// A 401 can clear the credential itself, without a user sign-out.
+		if retryable && !errors.Is(err, account.ErrUnauthorized) {
+			current, tokenErr := s.token()
+			if tokenErr != nil {
+				return errors.Join(err, fmt.Errorf("resolve achievements token: %w", tokenErr))
+			}
+			if current == "" {
+				return errors.Join(err, s.discard())
+			}
+		}
 		switch {
 		case err == nil:
 		case errors.As(err, &permanent):
 			slog.Warn("achievements report rejected, unlocks dropped", "igdb", req.IGDBID, "count", len(req.Unlocks), "status", permanent.Status, "code", permanent.Code)
-		case errors.As(err, &retry) && !retry.Stop:
+		case retryable && !retry.Stop:
 			failed[g] = struct{}{}
 			if firstErr == nil {
 				firstErr = err
