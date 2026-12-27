@@ -126,8 +126,7 @@ func (s *store) loadReleases(sourceID string) ([]*Release, error) {
 	if path == "" {
 		return nil, errors.New("releases path unavailable")
 	}
-	var list []*Release
-	err := storage.Load(path, releasesVersion, nil, &list)
+	list, err := storage.LoadList[*Release](path, releasesVersion)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -145,7 +144,7 @@ func (s *store) saveReleases(sourceID string, list []*Release) error {
 	if list == nil {
 		list = []*Release{}
 	}
-	return storage.Save(path, releasesVersion, list)
+	return storage.SaveList(path, releasesVersion, list)
 }
 
 func (s *store) removeReleases(sourceID string) error {

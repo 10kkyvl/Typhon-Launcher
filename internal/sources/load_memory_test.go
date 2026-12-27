@@ -4,11 +4,46 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"testing"
 	"time"
 
 	"typhon/internal/storage"
 )
+
+func TestReleaseStoreDoesNotBufferTheEntireDocument(t *testing.T) {
+	st := newStore(t.TempDir())
+	const n, size = 2048, 2048
+	link := strings.Repeat("x", size)
+	rows := make([]*Release, n)
+	for i := range rows {
+		rows[i] = &Release{ID: fmt.Sprint(i), URIs: []string{link}}
+	}
+	allocated := func(f func()) uint64 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		f()
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	write := allocated(func() {
+		if err := st.saveReleases("feed", rows); err != nil {
+			t.Fatal(err)
+		}
+	})
+	read := allocated(func() {
+		got, err := st.loadReleases("feed")
+		if err != nil || len(got) != n || got[n-1].URIs[0] != link {
+			t.Fatalf("load: got %d rows, %v", len(got), err)
+		}
+	})
+	t.Logf("allocated %d bytes saving and %d loading", write, read)
+	// The links alone occupy 4 MiB. Allow the decoded objects and buffers
+	// but no second full copy of the file or whole-document encoder.
+	if write >= n*size || read >= 2*n*size {
+		t.Fatalf("whole document buffered: write=%d read=%d", write, read)
+	}
+}
 
 // TestLoadDoesNotDoubleMaterializeReleases guards against service.load()
 // building both the []Release slice storage.Load unmarshals into and a
