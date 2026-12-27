@@ -109,8 +109,10 @@ describe('PathField: Browse', () => {
   it('two presses in one task reach the caller once', () => {
     const onbrowse = vi.fn(() => new Promise<void>(() => {}));
     renderDom(PathField, { label: 'Library folder', browseLabel: 'Browse', onbrowse });
-    browse().click();
-    browse().click();
+    const button = browse();
+    button.click();
+    const repeat = new MouseEvent('click', { bubbles: true, cancelable: true });
+    expect(button.dispatchEvent(repeat)).toBe(false);
     expect(onbrowse).toHaveBeenCalledTimes(1);
   });
 
