@@ -61,4 +61,3 @@ describe('FeedRow: the name of who it is about', () => {
     expect(get(route)).toMatchObject({ name: 'user', params: { username: 'neo' } });
   });
 });
-

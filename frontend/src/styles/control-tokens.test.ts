@@ -388,4 +388,3 @@ describe('the theme preview draws the button the app draws', () => {
     expect(drawn.border).toBe(`1px solid ${real['border-color']}`);
   });
 });
-
