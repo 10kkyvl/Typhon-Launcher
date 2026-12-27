@@ -28,6 +28,10 @@ func Load(path string, version int, migrations map[int]Migration, out any) error
 	if err != nil {
 		return fmt.Errorf("read %s: %w", filepath.Base(path), err)
 	}
+	return loadDocument(path, raw, version, migrations, out)
+}
+
+func loadDocument(path string, raw []byte, version int, migrations map[int]Migration, out any) error {
 	payload, from, err := split(raw)
 	if err != nil {
 		return fmt.Errorf("parse %s: %w", filepath.Base(path), err)
@@ -327,6 +331,13 @@ func WriteAtomicInExistingDir(path string, data []byte) error {
 }
 
 func writeAtomic(path string, data []byte, createParent bool) error {
+	return writeState(path, createParent, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+func writeState(path string, createParent bool, fill func(io.Writer) error) error {
 	mode := fs.FileMode(0o600)
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
@@ -337,10 +348,7 @@ func writeAtomic(path string, data []byte, createParent bool) error {
 			return fmt.Errorf("create state directory: %w", err)
 		}
 	}
-	return WriteAtomicStream(path, mode, func(w io.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
+	return WriteAtomicStream(path, mode, fill)
 }
 
 // WriteAtomicStream writes in an existing directory as content is
