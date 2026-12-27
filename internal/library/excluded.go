@@ -42,6 +42,9 @@ func (s *Service) persistExcludedLocked() error {
 	if s.excludedPath == "" {
 		return errors.New("excluded path unavailable")
 	}
+	if s.loadErr != nil {
+		return fmt.Errorf("%w: %w", errStateUnreadable, s.loadErr)
+	}
 	data, err := json.MarshalIndent(s.excluded, "", "  ")
 	if err != nil {
 		return err

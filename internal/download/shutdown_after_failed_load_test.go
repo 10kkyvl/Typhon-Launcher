@@ -84,14 +84,14 @@ func TestEveryPersistIsRefusedAfterAFailedLoad(t *testing.T) {
 		t.Fatal("the truncated state was loaded")
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	err := m.persistLocked()
 	m.mu.Unlock()
 
 	if !errors.Is(err, errStateUnread) {
 		t.Fatalf("persist error = %v, want errStateUnread", err)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded = %+v: the refused save must be surfaced", st)
 	}
 	got, readErr := os.ReadFile(filepath.Clean(path))

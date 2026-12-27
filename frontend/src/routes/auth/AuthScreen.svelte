@@ -1,15 +1,29 @@
 <script lang="ts">
-  import { CircleAlert, Minus, Square, X } from '@lucide/svelte';
-  import { Window } from '@wailsio/runtime';
+  import { tick } from 'svelte';
+  import { Eye, EyeOff } from '@lucide/svelte';
   import Button from '../../lib/components/Button.svelte';
+  import IconButton from '../../lib/components/IconButton.svelte';
+  import LogoMark from '../../lib/components/LogoMark.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
+  import TextField from '../../lib/components/TextField.svelte';
+  import TextLink from '../../lib/components/TextLink.svelte';
   import { accountErrorField, accountErrorText, accountMessage } from '../../lib/services/accountMessages';
   import { openForgotPassword, openSupportSite } from '../../lib/services/account';
-  import { inWails } from '../../lib/services/backend';
   import { authReason, authState, authView, enterAsGuest, retryBootstrap, signIn, signUp } from '../../lib/stores/user';
-  import { toast } from '../../lib/stores/toasts';
+  import { focusHandOff } from '../../lib/utils/focusHandOff';
   import { msg } from '../../lib/i18n';
 
-  type FieldErrors = Partial<Record<'email' | 'username' | 'displayName' | 'password' | 'general', string>>;
+  const uid = $props.id();
+
+  type Field = 'email' | 'username' | 'displayName' | 'password';
+  type FieldErrors = Partial<Record<Field | 'general', string>>;
+
+  // The fields each form has, first to last: a refusal about one of them is said at it, any other in
+  // the form. On the sign-in form the login field takes what the server says about a username.
+  const FIELDS: Record<'login' | 'register', Field[]> = {
+    login: ['username', 'password'],
+    register: ['email', 'username', 'displayName', 'password'],
+  };
 
   let email = $state('');
   let username = $state('');
@@ -17,88 +31,118 @@
   let password = $state('');
   let identifier = $state('');
   let errors = $state<FieldErrors>({});
-  let busy = $state(false);
+  let revealed = $state(false);
+  // Each request shows on its own button; either one holds the whole form.
+  let submitting = $state(false);
+  let guesting = $state(false);
+  const busy = $derived(submitting || guesting);
+
+  // While Retry asks the server, the out-of-reach state stays with Retry busy under focus: the store
+  // passes through `bootstrapping`, which would take the button away.
+  let retrying = $state(false);
 
   const isRegister = $derived($authView === 'register');
-  const offline = $derived($authState === 'unavailable');
+  const offline = $derived($authState === 'unavailable' || retrying);
 
+  const fieldId = (field: Field) => (field === 'username' && !isRegister ? `${uid}-identifier` : `${uid}-${field}`);
+
+  // The pressed link goes with the form it was under: focus it held moves to the first field of the
+  // new one.
   function switchView(view: 'login' | 'register') {
     if (busy) return;
+    const hand = focusHandOff();
     errors = {};
     password = '';
+    revealed = false;
     authView.set(view);
+    void hand(() => document.getElementById(view === 'register' ? `${uid}-email` : `${uid}-identifier`));
   }
 
-  function applyError(err: unknown) {
-    const field = accountErrorField(err);
+  // Focus goes to the field the refusal is about; a refusal of the whole form leaves it on the button
+  // or in the field Enter was pressed in.
+  async function applyError(err: unknown) {
+    const named = accountErrorField(err);
+    const field = FIELDS[isRegister ? 'register' : 'login'].find((shown) => shown === named);
     const message = accountErrorText(err, msg('transfers.authGenericError'));
-    switch (field) {
-      case 'email':
-      case 'username':
-      case 'displayName':
-      case 'password':
-        errors = { [field]: message };
-        return;
-      default:
-        errors = { general: message };
+    if (!field) {
+      errors = { general: message };
+      return;
     }
+    errors = { [field]: message };
+    await tick();
+    document.getElementById(fieldId(field))?.focus();
   }
 
   async function submitRegister() {
     if (busy) return;
     errors = {};
-    busy = true;
+    submitting = true;
     try {
       await signUp({ email, username, displayName, password });
     } catch (err) {
-      applyError(err);
+      await applyError(err);
     } finally {
-      busy = false;
+      submitting = false;
     }
   }
 
   async function submitLogin() {
     if (busy) return;
     errors = {};
-    busy = true;
+    submitting = true;
     try {
       await signIn({ emailOrUsername: identifier, password });
     } catch (err) {
-      applyError(err);
+      await applyError(err);
     } finally {
-      busy = false;
+      submitting = false;
     }
   }
 
   async function onGuest() {
     if (busy) return;
     errors = {};
-    busy = true;
+    guesting = true;
     try {
       await enterAsGuest();
     } catch (err) {
       errors = { general: accountErrorText(err, msg('transfers.authGuestError')) };
     } finally {
-      busy = false;
+      guesting = false;
     }
   }
 
+  // Said in the form: the toast stack lives in the shell, which is not on screen before sign-in.
   async function onForgot() {
+    errors = {};
     try {
       await openForgotPassword();
     } catch (err) {
       console.error('open password reset page', err);
-      toast(msg('tickets.forgotOpenFailed'), 'danger');
+      errors = { general: msg('tickets.forgotOpenFailed') };
     }
   }
 
   async function onCantSignIn() {
+    errors = {};
     try {
       await openSupportSite();
     } catch (err) {
       console.error('open support page', err);
-      toast(msg('tickets.siteOpenFailed'), 'danger');
+      errors = { general: msg('tickets.siteOpenFailed') };
     }
+  }
+
+  async function onRetry() {
+    if (retrying) return;
+    const hand = focusHandOff();
+    retrying = true;
+    try {
+      await retryBootstrap();
+    } finally {
+      retrying = false;
+    }
+    void hand(() => document.getElementById(isRegister ? `${uid}-email` : `${uid}-identifier`));
   }
 
   function onSubmit(event: SubmitEvent) {
@@ -106,152 +150,119 @@
     if (isRegister) submitRegister();
     else submitLogin();
   }
-
-  function win(action: 'minimise' | 'maximise' | 'close') {
-    if (!inWails) {
-      toast(msg('transfers.authDesktopOnly'));
-      return;
-    }
-    if (action === 'minimise') Window.Minimise();
-    else if (action === 'maximise') Window.ToggleMaximise();
-    else Window.Close();
-  }
 </script>
 
-<div class="auth" style="--wails-draggable: drag">
-  <div class="window-controls" style="--wails-draggable: no-drag">
-    <button class="wc" aria-label={msg('transfers.authMinimizeLabel')} onclick={() => win('minimise')}>
-      <Minus size="1.6rem" strokeWidth={1.6} />
-    </button>
-    <button class="wc" aria-label={msg('transfers.authMaximizeLabel')} onclick={() => win('maximise')}>
-      <Square size="1.2rem" strokeWidth={1.6} />
-    </button>
-    <button class="wc close" aria-label={msg('common.close')} onclick={() => win('close')}>
-      <X size="1.6rem" strokeWidth={1.6} />
-    </button>
-  </div>
-
+<main class="auth" style="--wails-draggable: drag" aria-labelledby="{uid}-title">
   <div class="panel" style="--wails-draggable: no-drag">
     <div class="brand">
-      <img class="brand-mark" src="/typhon.png" alt="" draggable="false" />
-      <span class="brand-name">Typhon</span>
+      <LogoMark />
+      <span class="wordmark">Typhon</span>
     </div>
 
     {#if offline}
-      <h1 class="title">{msg('transfers.authOfflineTitle')}</h1>
+      <h1 class="title" id="{uid}-title">{msg('transfers.authOfflineTitle')}</h1>
       <p class="subtitle">{accountMessage($authReason, msg('transfers.authServerUnavailable'))}</p>
       <div class="offline-actions">
-        <Button variant="primary" size="lg" onclick={() => retryBootstrap()}>{msg('common.retry')}</Button>
+        <Button variant="primary" size="lg" busy={retrying} onclick={onRetry}>{msg('common.retry')}</Button>
       </div>
       <p class="note">{msg('transfers.authOfflineNote')}</p>
     {:else}
       {#key isRegister}
       <div class="view">
-      <h1 class="title">{isRegister ? msg('transfers.authRegisterTitle') : msg('transfers.authLoginTitle')}</h1>
+      <h1 class="title" id="{uid}-title">{isRegister ? msg('transfers.authRegisterTitle') : msg('transfers.authLoginTitle')}</h1>
 
-      <form class="form" onsubmit={onSubmit}>
+      <!-- While a request runs the fields refuse edits by being read-only, not disabled: a field that
+           turns disabled loses the focus Enter was pressed in. -->
+      <form class="form" onsubmit={onSubmit} aria-busy={busy || undefined}>
         {#if isRegister}
-          <label class="field">
-            <span class="label">{msg('common.email')}</span>
-            <input
-              class="input"
-              class:invalid={!!errors.email}
-              type="email"
-              autocomplete="email"
-              required
-              bind:value={email}
-              disabled={busy}
-            />
-            {#if errors.email}<span class="error" role="alert">{errors.email}</span>{/if}
-          </label>
-
-          <label class="field">
-            <span class="label">{msg('transfers.authUsernameLabel')}</span>
-            <input
-              class="input"
-              class:invalid={!!errors.username}
-              type="text"
-              maxlength="24"
-              autocomplete="username"
-              required
-              bind:value={username}
-              disabled={busy}
-            />
-            {#if errors.username}<span class="error" role="alert">{errors.username}</span>{/if}
-          </label>
-
-          <label class="field">
-            <span class="label">{msg('transfers.authDisplayNameLabel')}</span>
-            <input
-              class="input"
-              class:invalid={!!errors.displayName}
-              type="text"
-              maxlength="32"
-              autocomplete="nickname"
-              required
-              bind:value={displayName}
-              disabled={busy}
-            />
-            {#if errors.displayName}<span class="error" role="alert">{errors.displayName}</span>{/if}
-          </label>
+          <TextField
+            id={fieldId('email')}
+            label={msg('common.email')}
+            type="email"
+            autocomplete="email"
+            required
+            readonly={busy}
+            error={errors.email}
+            bind:value={email}
+          />
+          <TextField
+            id={fieldId('username')}
+            label={msg('transfers.authUsernameLabel')}
+            maxlength={24}
+            autocomplete="username"
+            required
+            readonly={busy}
+            error={errors.username}
+            bind:value={username}
+          />
+          <TextField
+            id={fieldId('displayName')}
+            label={msg('transfers.authDisplayNameLabel')}
+            maxlength={32}
+            autocomplete="nickname"
+            required
+            readonly={busy}
+            error={errors.displayName}
+            bind:value={displayName}
+          />
         {:else}
-          <label class="field">
-            <span class="label">{msg('transfers.authIdentifierLabel')}</span>
-            <input
-              class="input"
-              class:invalid={!!errors.username}
-              type="text"
-              autocomplete="username"
-              required
-              bind:value={identifier}
-              disabled={busy}
-            />
-            {#if errors.username}<span class="error" role="alert">{errors.username}</span>{/if}
-          </label>
+          <TextField
+            id={fieldId('username')}
+            label={msg('transfers.authIdentifierLabel')}
+            autocomplete="username"
+            required
+            readonly={busy}
+            error={errors.username}
+            bind:value={identifier}
+          />
         {/if}
 
-        <label class="field">
-          <span class="label">{msg('transfers.authPasswordLabel')}</span>
-          <input
-            class="input"
-            class:invalid={!!errors.password}
-            type="password"
-            autocomplete={isRegister ? 'new-password' : 'current-password'}
-            required
-            bind:value={password}
-            disabled={busy}
-          />
-          {#if errors.password}<span class="error" role="alert">{errors.password}</span>{/if}
-        </label>
+        <TextField
+          id={fieldId('password')}
+          label={msg('transfers.authPasswordLabel')}
+          type={revealed ? 'text' : 'password'}
+          autocomplete={isRegister ? 'new-password' : 'current-password'}
+          required
+          readonly={busy}
+          error={errors.password}
+          bind:value={password}
+        >
+          {#snippet trailing()}
+            <IconButton size="sm" label={msg('transfers.authShowPassword')} pressed={revealed} onclick={() => (revealed = !revealed)}>
+              {#if revealed}<EyeOff size="1.6rem" strokeWidth={1.8} />{:else}<Eye size="1.6rem" strokeWidth={1.8} />{/if}
+            </IconButton>
+          {/snippet}
+        </TextField>
 
         {#if !isRegister}
-          <button class="link forgot" type="button" disabled={busy} onclick={onForgot}>{msg('tickets.forgotPassword')}</button>
-          <button class="link forgot" type="button" disabled={busy} onclick={onCantSignIn}>{msg('tickets.cantSignIn')}</button>
+          <div class="forgot">
+            <TextLink disabled={busy} onclick={onForgot}>{msg('tickets.forgotPassword')}</TextLink>
+            <TextLink disabled={busy} onclick={onCantSignIn}>{msg('tickets.cantSignIn')}</TextLink>
+          </div>
         {/if}
 
         {#if errors.general}
-          <p class="error general" role="alert">
-            <CircleAlert size="1.6rem" strokeWidth={1.8} />
-            <span>{errors.general}</span>
-          </p>
+          <Notice tone="danger" compact>{errors.general}</Notice>
         {/if}
 
-        <button class="submit" type="submit" disabled={busy}>
-          {#if busy}
-            {isRegister ? msg('transfers.authRegistering') : msg('transfers.authSigningIn')}
-          {:else}
-            {isRegister ? msg('transfers.authCreateAccount') : msg('transfers.authSignInAction')}
-          {/if}
-        </button>
+        <div class="submit">
+          <Button variant="primary" size="lg" type="submit" block busy={submitting} disabled={guesting} reason={guesting ? msg('modals.actionRunning') : ''}>
+            {#if submitting}
+              {isRegister ? msg('transfers.authRegistering') : msg('transfers.authSigningIn')}
+            {:else}
+              {isRegister ? msg('transfers.authCreateAccount') : msg('transfers.authSignInAction')}
+            {/if}
+          </Button>
+        </div>
       </form>
 
       <p class="switch">
         {#if isRegister}
           {msg('transfers.authHaveAccount')}
-          <button class="link" type="button" disabled={busy} onclick={() => switchView('login')}>{msg('transfers.authSignInAction')}</button>
+          <TextLink disabled={busy} onclick={() => switchView('login')}>{msg('transfers.authSignInAction')}</TextLink>
         {:else}
           {msg('transfers.authNoAccount')}
-          <button class="link" type="button" disabled={busy} onclick={() => switchView('register')}>{msg('transfers.authCreateAccount')}</button>
+          <TextLink disabled={busy} onclick={() => switchView('register')}>{msg('transfers.authCreateAccount')}</TextLink>
         {/if}
       </p>
       </div>
@@ -259,12 +270,14 @@
 
       <div class="guest">
         <span class="guest-divider"><span>{msg('transfers.authOrDivider')}</span></span>
-        <button class="guest-btn" type="button" disabled={busy} onclick={onGuest}>{msg('transfers.authGuestAction')}</button>
+        <div class="guest-action">
+          <Button block busy={guesting} disabled={submitting} reason={submitting ? msg('modals.actionRunning') : ''} onclick={onGuest}>{msg('transfers.authGuestAction')}</Button>
+        </div>
         <p class="guest-hint">{msg('transfers.authGuestHint')}</p>
       </div>
     {/if}
   </div>
-</div>
+</main>
 
 <style>
   .auth {
@@ -272,42 +285,12 @@
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    height: 100vh;
+    height: calc(100vh - var(--titlebar-h));
     padding: var(--space-8) 0 var(--space-5);
     overflow-y: auto;
     background:
       radial-gradient(120rem 60rem at 50% -20%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
       var(--bg);
-  }
-
-  .window-controls {
-    position: absolute;
-    top: 0.8rem;
-    right: 0.8rem;
-    display: flex;
-  }
-
-  .wc {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 4.2rem;
-    height: 3.2rem;
-    border-radius: var(--radius-sm);
-    color: var(--text-3);
-    transition:
-      background var(--dur-fast) var(--ease),
-      color var(--dur-fast) var(--ease);
-  }
-
-  .wc:hover {
-    background: var(--hover-strong);
-    color: var(--text);
-  }
-
-  .wc.close:hover {
-    background: var(--danger);
-    color: var(--bg);
   }
 
   .panel {
@@ -333,15 +316,14 @@
     margin-bottom: var(--space-4);
   }
 
-  .brand-mark {
-    width: 3.6rem;
-    height: 3.6rem;
-  }
-
-  .brand-name {
-    font-size: 2.1rem;
-    font-weight: 600;
-    letter-spacing: var(--tracking-title);
+  /* The product name as the sidebar sets it beside the same logo. */
+  .wordmark {
+    font-family: var(--font-wordmark);
+    font-size: var(--font-lg);
+    font-weight: 500;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text);
   }
 
   .title {
@@ -380,99 +362,16 @@
     margin-top: var(--space-5);
   }
 
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-  }
-
-  .label {
-    font-size: var(--font-xs);
-    color: var(--text-2);
-  }
-
-  .input {
-    height: var(--control-md);
-    padding: 0 1.2rem;
-    background: var(--surface-2);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
-    color: var(--text);
-    font-size: var(--font-sm);
-    font-family: inherit;
-    transition:
-      border-color var(--dur) var(--ease),
-      box-shadow var(--dur) var(--ease);
-  }
-
-  .input:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-subtle);
-  }
-
-  .input.invalid {
-    border-color: var(--danger);
-  }
-
-  .input:disabled {
-    opacity: 0.6;
-  }
-
-  .error {
-    font-size: var(--font-xs);
-    color: var(--danger);
-  }
-
-  .error.general {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.8rem;
-    padding: 0.9rem 1.2rem;
-    border-radius: var(--radius-md);
-    background: var(--danger-subtle);
-    font-size: var(--font-sm);
-    line-height: 1.4;
-    animation: rise-in var(--dur-panel) var(--ease);
-  }
-
-  .error.general :global(svg) {
-    flex-shrink: 0;
-    margin-top: 0.1rem;
-  }
-
   .submit {
-    height: var(--control-lg);
     margin-top: var(--space-2);
-    background: var(--accent);
-    color: var(--accent-on, #fff);
-    font-size: var(--font-md);
-    font-weight: 600;
-    border-radius: var(--radius-md);
-    transition:
-      background var(--dur) var(--ease),
-      box-shadow var(--dur) var(--ease),
-      transform var(--dur-fast) var(--ease);
-  }
-
-  .submit:hover:not(:disabled) {
-    background: var(--accent-hover);
-    box-shadow: 0 0.8rem 2rem -0.8rem var(--accent-ring);
-    transform: translateY(-1px);
-  }
-
-  .submit:active:not(:disabled) {
-    transform: scale(0.98);
-    box-shadow: none;
-  }
-
-  .submit:disabled {
-    opacity: 0.55;
-    cursor: default;
   }
 
   .guest {
     margin-top: var(--space-5);
+  }
+
+  .guest-action {
+    margin-top: var(--space-3);
   }
 
   .guest-divider {
@@ -491,37 +390,21 @@
     background: var(--border-strong);
   }
 
-  .guest-btn {
-    width: 100%;
-    height: var(--control-md);
-    margin-top: var(--space-3);
-    background: transparent;
-    border: 1px solid var(--border-strong);
-    color: var(--text-2);
-    font-size: var(--font-sm);
-    font-weight: 500;
-    border-radius: var(--radius-md);
-    transition:
-      background var(--dur) var(--ease),
-      color var(--dur) var(--ease);
-  }
-
-  .guest-btn:hover:not(:disabled) {
-    background: var(--hover-strong);
-    color: var(--text);
-  }
-
-  .guest-btn:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-
   .guest-hint {
     margin-top: 0.8rem;
     font-size: var(--font-xs);
     line-height: 1.45;
     color: var(--text-3);
     text-align: center;
+  }
+
+  .forgot {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin-top: -0.4rem;
+    font-size: var(--font-sm);
   }
 
   .switch {
@@ -531,20 +414,4 @@
     text-align: center;
   }
 
-  .link {
-    color: var(--accent-text);
-    font-size: var(--font-sm);
-    font-weight: 500;
-    padding: 0.2rem 0.3rem;
-    border-radius: var(--radius-xs);
-  }
-
-  .link:hover {
-    color: var(--text);
-  }
-
-  .forgot {
-    align-self: flex-start;
-    margin-top: -0.4rem;
-  }
 </style>

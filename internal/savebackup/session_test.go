@@ -159,15 +159,6 @@ func TestShutdownCancelsAndWaitsForSessionCopies(t *testing.T) {
 	}
 }
 
-func TestSessionStartedIsANoOp(t *testing.T) {
-	h := newHarness(t)
-	h.svc.SessionStarted(library.Game{ID: gameID})
-	h.svc.wg.Wait()
-	if len(h.drain()) != 0 || len(h.list()) != 0 {
-		t.Fatal("SessionStarted did work")
-	}
-}
-
 func TestCreatedEventCarriesTheRotationError(t *testing.T) {
 	ev := createdEvent(Snapshot{ID: "x", GameID: gameID, Kind: KindSession}, uierr.New(codeRotationFailed, "locked"))
 	if ev.Status != StatusCreated || ev.Code != codeRotationFailed || ev.Error == "" || ev.Snapshot == nil {

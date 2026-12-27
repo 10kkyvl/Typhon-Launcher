@@ -1,6 +1,6 @@
 import { errorCode } from '../i18n';
 import { queryCatalogGames, type CatalogPage } from '../services/sources';
-import { LatestRequestGate } from './latestRequest';
+import { LatestRequestGate } from '../utils/latestRequest';
 
 export interface CatalogFilters {
   search: string;

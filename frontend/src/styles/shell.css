@@ -1,0 +1,220 @@
+/* Window chrome geometry and fixed colours. Not theme tokens: themes do not override them. */
+:root {
+  --titlebar-h: 4rem;
+  --titlebar-btn-w: 4.6rem;
+  --titlebar-btn-icon: 1.4rem;
+  --titlebar-btn-hover: var(--hover-strong);
+  --titlebar-close-hover: #c42b1c;
+  --titlebar-close-text: #fff;
+  --traffic-lights-w: 7.6rem;
+
+  --sidebar-rail-w: 6.4rem;
+  /* The sidebar's activity zone, between Settings and the status line: reserved at this height whether
+     anything goes on or not, so neither moves. Its line is a nav item's height plus room for the bar
+     under it; the panel it opens is wider than the island, over the content. */
+  --activity-zone-h: 6rem;
+  --activity-head-h: 4.4rem;
+  --activity-panel-w: 30rem;
+  --font-wordmark: Unbounded, Onest Variable, sans-serif;
+
+  /* The live island (LiveIsland.svelte): a pill in the title bar's band at the top centre, which opens
+     into a card over the content. It keeps clear of the window buttons on either side. */
+  --live-island-top: 0.4rem;
+  --live-island-h: 3.2rem;
+  --live-island-w: 38rem;
+  --live-island-lead: 4.8rem;
+  --live-island-clear: calc(3 * var(--titlebar-btn-w) + var(--space-4));
+
+  --topbar-search-min: 18rem;
+  --topbar-search-max: 32rem;
+
+  /* The least distance between a popup (menu, listbox, tooltip) and the window edge; at the top it is
+     added below the title bar (utils/position.ts). */
+  --popup-edge: 0.8rem;
+
+  /* The window backdrop: how much of the art's colour survives the bake, and how strongly the wash shows. */
+  --ambient-saturate: 0.75;
+  --ambient-opacity: 1;
+
+  /* The stage (ShellBackdrop): the focused game's wide art, sharp, across the top of the window. The foot
+     is where a screen's header ends: the art is whole above it and gone just below, whatever the window's
+     height. The tail is how far below the foot its last trace reaches. */
+  --stage-foot: 64vh;
+  --stage-tail: 6vh;
+  /* Where the picture is held when it is cropped. */
+  --stage-focus-x: 62%;
+  --stage-focus-y: 26%;
+  /* Only the top bar's row is shaded on the picture itself; words bring their own plate (.stage-copy).
+     Drawn from the theme's plate, so a light theme's dark glyphs get a light ground and a dark theme a
+     dark one whatever its page colour (theme-contrast.test.ts); on the dark plate it is the prototype's
+     0.46 to 0.16. */
+  --stage-scrim: linear-gradient(180deg, color-mix(in srgb, var(--scrim-copy) 70%, transparent) 0, color-mix(in srgb, var(--scrim-copy) 24%, transparent) 8rem, transparent 14rem);
+  /* Stops of a mask gradient (only the alpha counts): two steps on the way out, so an edge eases. */
+  --mask-solid: #000;
+  --mask-most: rgba(0, 0, 0, 0.7);
+  --mask-some: rgba(0, 0, 0, 0.28);
+
+  --motion-fast: var(--dur);
+  --ease-out: var(--ease);
+  --motion-spin: 800ms; /* one turn of a spinner */
+
+  /* The launcher-update show (UpdateShow.svelte): one logo arc's flight into the funnel, the step
+     between two arcs leaving, one turn of the funnel's middle ring, and the dim under it: about 45 %,
+     so the funnel reads and the page stays seen. */
+  --motion-show: 1200ms;
+  --motion-stagger-arc: 120ms;
+  --motion-funnel: 1400ms;
+  --scrim-update: rgba(8, 9, 10, 0.45);
+
+  /* The logo's own colours (the picture public/typhon.png), for its arcs drawn in vector while the
+     update show flies them; the tint setting draws them in the accent instead. Not theme tokens: the
+     logo is the brand's in every theme. */
+  --logo-tile-top: #151f36;
+  --logo-tile-bottom: #0a0f19;
+  --logo-glow: #22305a;
+  --logo-arc-light: #8aa6ee;
+  --logo-arc-mid: #3a5097;
+  --logo-arc-deep: #1c2846;
+
+  /* The geometry of the base controls that the control sizes in tokens.css do not cover. */
+  --control-border-w: 1px; /* the stroke of a button or a chip, transparent where it shows no colour */
+  --control-seam: 1px; /* between the two halves of a split button */
+  --chip-remove-w: 2.4rem;
+  --chip-remove-icon: 1.2rem;
+  --chip-mark: 1.4rem; /* a mark after a chip's text (the external-link sign) */
+  /* A compact chip: a mark in a narrow place (the beta badge under the logo in the sidebar rail). */
+  --chip-compact-h: 1.8rem;
+  --chip-compact-pad: 0.6rem;
+  --chip-compact-font: 1rem;
+  --spinner-sm: 1.4rem;
+  --spinner-md: 2rem;
+  --spinner-lg: 3.2rem;
+  --spinner-ring: 2px;
+
+  /* A link in a line of text (TextLink): the stroke of its underline and its gap below the letters. */
+  --link-underline: 1px;
+  --link-underline-offset: 0.2em;
+  /* A mark beside a link's text: as high as the text, set down onto its baseline, and its gap. */
+  --link-icon: 1em;
+  --link-icon-drop: -0.125em;
+  --link-icon-gap: 0.3em;
+
+  /* A count on a control (CountBadge): a pill at least as wide as it is high; smaller on a corner. */
+  --count-h: 1.8rem;
+  --count-pad: 0.5rem;
+  --count-h-corner: 1.6rem;
+  --count-pad-corner: 0.4rem;
+  --count-font-corner: 1rem;
+  --radius-count: 99rem;
+
+  /* A picture in place of a status badge's dot. */
+  --badge-icon: 1.3rem;
+
+  /* The checkbox: its box, the mark inside it, and how far the box sits down to meet the first line
+     of its label. */
+  --checkbox-box: 1.8rem;
+  --checkbox-mark: 1.3rem;
+  --checkbox-nudge: 0.1rem;
+
+  /* The edge of a text field: what shows where a field is, 3:1 or more against every surface and notice
+     plate it can sit on in every preset (theme-contrast.test.ts). The faint text colour mixed into the
+     field's own fill, opaque, so what is measured is what the browser paints over that fill; a theme
+     moves it with its own palette. --border is a divider and stays as faint as a theme likes. */
+  --field-edge: color-mix(in srgb, var(--text-3) 85%, var(--surface-2));
+
+  /* The label on an --accent fill. A theme does not set it; a personal accent computes its own
+     --accent-on (lib/theme/accent.ts), which the components read first. */
+  --accent-on-default: #fff;
+
+  /* The switch: a 4 by 2.4 rem track with a knob 0.3 rem in from its edge; its press target is as high
+     as the track (24 px at the default zoom). */
+  --toggle-w: 4rem;
+  --toggle-h: 2.4rem;
+  --toggle-knob: 1.6rem;
+  --toggle-gap: 0.3rem;
+  --toggle-target: 2.4rem;
+
+  /* Window layers, bottom to top (z-index.test.ts holds the order). Layers (dialogs, the image viewer)
+     sit above Big Picture and the chat so a prompt opened there is seen and answered. Every layer root
+     on the layer stack that can be acted on uses --z-layer: roots are portalled to the end of <body> as
+     they open, so the one opened last paints on top, as the stack orders them. A hint (a tooltip, the
+     hover card of a friend row) uses --z-hint: it explains what is under the pointer, a toast's button
+     included, so it paints above the toasts and every layer. The title bar sits above the scrims and
+     the hints so the window can still be moved and closed; only the live island, which sits in its
+     band clear of the window buttons, and the update screen cover it. */
+  --z-backdrop: -1; /* the window backdrop behind the shell, and the plate behind words on the stage */
+  --z-sticky: 10; /* sticky bars inside a page */
+  --z-corner: 120; /* toasts, the self-update card */
+  --z-bigpicture: 130;
+  --z-chat: 140;
+  --z-gate: 150; /* consent and legal screens */
+  --z-layer: 160;
+  --z-toast: 165; /* the toast region, above layers so a toast raised from a dialog is seen */
+  --z-hint: 167; /* hints (passive layers): the topmost thing under the title bar */
+  --z-titlebar: 170;
+  --z-live-island: 180; /* the live island: in the title bar's band, so above it; under the update screen */
+  --z-update: 200;
+
+  /* Inside Big Picture's own stacking context (.big-picture). */
+  --z-bp-menu: 2;
+  --z-bp-keyboard: 4;
+  --z-bp-dialog: 100;
+
+  /* Behind a dialog, and behind the image viewer. */
+  --scrim: rgba(4, 6, 10, 0.62);
+  --scrim-strong: rgba(4, 6, 10, 0.9);
+
+  /* Progress bars: always a pill; how long a new value takes to arrive, and one pass of the sweep
+     that stands for an unknown amount. */
+  --radius-bar: 99rem;
+  --progress-step: 600ms;
+  --progress-sweep: 1.4s;
+
+  /* A dot is round whatever radii a theme sets. */
+  --radius-round: 50%;
+
+  /* Where a game came from, on its cover: the stores' own colours, the same in every theme. */
+  --source-badge-fill: rgba(5, 8, 12, 0.72);
+  --source-badge-text: #fff;
+  --source-steam-fill: #1b2838;
+  --source-steam-text: #66c0f4;
+  --source-epic-fill: #2a2a2a;
+  --source-gog-fill: #6b2c91;
+
+  /* What is drawn over a game's picture (a card's cover, the generated art): the
+     same in every theme, because the picture and not the theme is under it. theme-contrast.test.ts
+     measures it over black and over white. */
+  --art-text: #fff;
+  --art-text-shadow: 0 1px 0.6rem rgba(0, 0, 0, 0.55);
+  --art-scrim: rgba(5, 8, 12, 0.6); /* the fade at the foot of a hovered cover */
+  --art-control: rgba(5, 8, 12, 0.72); /* a control or a mark on a cover */
+  --art-control-hover: rgba(5, 8, 12, 0.92);
+  --art-control-quiet: rgba(5, 8, 12, 0.45); /* a pinned control while the cover is at rest */
+  --artwork-sheen: rgba(255, 255, 255, 0.05); /* the light across the plain tile of a picture that is missing */
+
+  /* The hero carousel (HeroCarousel), on the stage: the least height of its block on a short window,
+     the cover it shows for a game with no wide art, and a slide control (the game's cover) with the
+     bar its progress runs along. */
+  --hero-min-h: 30rem;
+  --hero-cover-w: clamp(13rem, 12vw, 17rem);
+  --hero-chip-w: 5.2rem;
+  --hero-pick-track: 0.4rem;
+
+  /* A game in a list (GameListRow): the width of its cover thumbnail. */
+  --row-thumb-w: 3.6rem;
+}
+
+/* A subtree painted in a game's own colour (stores/gameTone.ts sets the --game-* values inline with this
+   class): the controls that launch the game read --play-*. Neither is a theme token and neither has a root
+   value: outside a game each control falls back, where it paints, to the accent tokens of its own subtree,
+   so it is today's primary fill in every theme, with a personal accent and under a subtree's own accent. */
+.game-tone {
+  --play-bg: var(--game-fill);
+  --play-bg-hover: var(--game-fill-hover);
+  --play-bg-active: var(--game-fill-active);
+  --play-text: var(--game-on-fill);
+  --play-glow: var(--game-glow);
+  --play-glyph: var(--game-glyph);
+  --play-disc-hover: var(--game-disc-hover);
+  --play-disc-active: var(--game-disc-active);
+}

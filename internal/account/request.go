@@ -10,11 +10,24 @@ import (
 )
 
 func (c *Client) JSON(ctx context.Context, method, path string, in, out any) error {
+	return c.sendJSON(ctx, "", method, path, in, out)
+}
+
+// JSONAs binds a multi-step operation to its original session. The token
+// checked here is the one used for the request, even across a sign-in.
+func (c *Client) JSONAs(ctx context.Context, expected, method, path string, in, out any) error {
+	if expected == "" {
+		return &Error{Code: CodeUnauthenticated, Status: http.StatusUnauthorized}
+	}
+	return c.sendJSON(ctx, expected, method, path, in, out)
+}
+
+func (c *Client) sendJSON(ctx context.Context, expected, method, path string, in, out any) error {
 	tok, err := c.resolveToken()
 	if err != nil {
 		return err
 	}
-	if tok == "" {
+	if tok == "" || (expected != "" && tok != expected) {
 		return &Error{Code: CodeUnauthenticated, Status: http.StatusUnauthorized}
 	}
 

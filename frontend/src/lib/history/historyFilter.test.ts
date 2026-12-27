@@ -51,6 +51,13 @@ describe('filterHistory', () => {
     expect(filterHistory(records, { query: '  hades  ' }).map((r) => r.id)).toEqual(['b']);
   });
 
+  // D3: the query and the titles are lower-cased by the rules of the reader's language.
+  it('D3: lower-cases by the rules of the locale it is given', () => {
+    const dotless = [record({ id: 't', title: 'ISTANBUL' })];
+    expect(filterHistory(dotless, { query: 'ıstanbul', locale: 'tr' }).map((r) => r.id)).toEqual(['t']);
+    expect(filterHistory(dotless, { query: 'istanbul', locale: 'en' }).map((r) => r.id)).toEqual(['t']);
+  });
+
   it('returns nothing when the query matches no title', () => {
     expect(filterHistory(records, { query: 'no such game' })).toEqual([]);
   });

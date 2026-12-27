@@ -212,10 +212,10 @@ func TestRememberProfileSkipsRefetchWhenAvatarUnchanged(t *testing.T) {
 	user := sampleUser()
 	user.AvatarURL = avatarSrv.URL + "/a.png"
 
-	if err := s.rememberProfile(context.Background(), user); err != nil {
+	if err := s.rememberProfile(context.Background(), user, s.profileEpoch); err != nil {
 		t.Fatalf("rememberProfile() #1 error = %v", err)
 	}
-	if err := s.rememberProfile(context.Background(), user); err != nil {
+	if err := s.rememberProfile(context.Background(), user, s.profileEpoch); err != nil {
 		t.Fatalf("rememberProfile() #2 error = %v", err)
 	}
 	if requests != 1 {
@@ -240,7 +240,7 @@ func TestRememberProfileClearsAvatarOnFetchFailure(t *testing.T) {
 	user := sampleUser()
 	user.AvatarURL = avatarSrv.URL + "/missing.png"
 
-	if err := s.rememberProfile(context.Background(), user); err != nil {
+	if err := s.rememberProfile(context.Background(), user, s.profileEpoch); err != nil {
 		t.Fatalf("rememberProfile() error = %v", err)
 	}
 	got := s.currentProfile()
@@ -270,7 +270,7 @@ func TestRememberProfileClearsCacheWhenAvatarURLEmpty(t *testing.T) {
 
 	withoutAvatar := sampleUser()
 	withoutAvatar.AvatarURL = ""
-	if err := s.rememberProfile(context.Background(), withoutAvatar); err != nil {
+	if err := s.rememberProfile(context.Background(), withoutAvatar, s.profileEpoch); err != nil {
 		t.Fatalf("rememberProfile() error = %v", err)
 	}
 	got := s.currentProfile()
@@ -335,7 +335,7 @@ func TestRememberProfileDoesNotResurrectAfterConcurrentLogout(t *testing.T) {
 
 	rememberDone := make(chan error, 1)
 	go func() {
-		rememberDone <- s.rememberProfile(context.Background(), user)
+		rememberDone <- s.rememberProfile(context.Background(), user, s.profileEpoch)
 	}()
 
 	<-started // rememberProfile has captured its epoch and is now blocked inside FetchAvatar

@@ -171,3 +171,69 @@ func TestDeleteDataClearsItsClaimWhenTheRecheckRefuses(t *testing.T) {
 		t.Fatalf("files removed: %v", err)
 	}
 }
+
+func TestCleanupBarsDownloadBeforeItOpensItsDestination(t *testing.T) {
+	m := newTestManager(t, 2)
+	left := t.TempDir()
+	addPending(t, m, "gone", left)
+	release, err := m.ReserveCleanup(left)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	dest := filepath.Join(left, "nested")
+	if _, err := m.StartDownload("x", dest, nil); !errors.Is(err, errCleanupClaimed) {
+		t.Errorf("manual: %v", err)
+	}
+	if _, err := m.AddTask(t.Context(), AddRequest{Destination: dest}); !errors.Is(err, errCleanupClaimed) {
+		t.Errorf("task: %v", err)
+	}
+	if _, err := os.Stat(dest); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("opened destination: %v", err)
+	}
+}
+
+func TestMoveCopyCleanupReservesBothTrees(t *testing.T) {
+	m := mustManagerAt(t, t.TempDir())
+	old, live, other := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := m.beginAdmission(old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ReserveMoveFolders(old, live); !errors.Is(err, errCleanupInUse) {
+		t.Fatalf("admitting: %v", err)
+	}
+	m.endAdmission()
+	release, err := m.ReserveMoveFolders(old, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	for _, dir := range []string{old, live, filepath.Join(old, "inner"), filepath.Dir(live)} {
+		if _, err := m.StartDownload("x", dir, nil); !errors.Is(err, errCleanupClaimed) {
+			t.Fatalf("manual at %q: %v", dir, err)
+		}
+		if _, err := m.AddTask(t.Context(), AddRequest{Destination: dir}); !errors.Is(err, errCleanupClaimed) {
+			t.Fatalf("task at %q: %v", dir, err)
+		}
+	}
+	if err := m.beginAdmission(other); err != nil {
+		t.Fatalf("unrelated download: %v", err)
+	}
+	m.endAdmission()
+	if _, err := m.ReserveLibraryMove(false); !errors.Is(err, errDownloadsActive) {
+		t.Fatalf("library move: %v", err)
+	}
+	release()
+	if err := m.beginAdmission(old); err != nil {
+		t.Fatalf("after release: %v", err)
+	}
+	m.endAdmission()
+	m.addRepointItem("existing", live, StatusCompleted, nil)
+	if _, err := m.ReserveMoveFolders(old, live); !errors.Is(err, errCleanupInUse) {
+		t.Fatalf("listed download: %v", err)
+	}
+	addPending(t, m, "gone", old)
+	if _, err := m.ReserveMoveFolders(old, other); !errors.Is(err, errCleanupInUse) {
+		t.Fatalf("pending cleanup: %v", err)
+	}
+}

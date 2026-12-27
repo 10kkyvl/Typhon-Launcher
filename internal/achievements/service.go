@@ -11,9 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"typhon/internal/library"
 	"typhon/internal/storage"
 )
 
@@ -62,9 +63,7 @@ func New(cfg Config) (*Service, error) {
 }
 
 func emitEvent(ev Event) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(EventName, ev)
-	}
+	platform.Emit(EventName, ev)
 }
 
 func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -88,13 +87,6 @@ func (s *Service) ServiceShutdown() error {
 	s.wg.Wait()
 	return nil
 }
-
-// SessionStarted and SessionStopped make the service a library session
-// watcher. The library calls them under its own lock, so the scan runs in a
-// goroutine owned by the service and nothing here calls back into it.
-//
-//wails:ignore
-func (s *Service) SessionStarted(library.Game) {}
 
 //wails:ignore
 func (s *Service) SessionStopped(gameID string) {

@@ -501,6 +501,11 @@ func TestIsAddon(t *testing.T) {
 
 func TestCommandOfNextGenConsoles(t *testing.T) {
 	folder := filepath.Join("Games", "PCSE00001")
+	ps3 := filepath.Join("PS3 game", "USRDIR", "EBOOT.BIN")
+	wantPS3 := []string{"--no-gui", "--fullscreen", ps3}
+	if runtime.GOOS == "darwin" {
+		wantPS3 = []string{"--no-gui", ps3}
+	}
 	cases := []struct {
 		platform string
 		image    string
@@ -509,7 +514,7 @@ func TestCommandOfNextGenConsoles(t *testing.T) {
 		{Vita, filepath.Join("Games", "game.vpk"), []string{"--frontend", "sdl", "-F", filepath.Join("Games", "game.vpk")}},
 		{Vita, filepath.Join(folder, "eboot.bin"), []string{"--frontend", "sdl", "-F", folder}},
 		{PS4, filepath.Join("G", "eboot.bin"), []string{"-f", "true", "-g", filepath.Join("G", "eboot.bin")}},
-		{PS3, filepath.Join("G", "USRDIR", "EBOOT.BIN"), []string{"--no-gui", "--fullscreen", filepath.Join("G", "USRDIR", "EBOOT.BIN")}},
+		{PS3, ps3, wantPS3},
 	}
 	for _, c := range cases {
 		if got := mustPlatform(t, c.platform).Command(c.image); !slices.Equal(got, c.want) {

@@ -2,7 +2,7 @@ import type { CatalogPage } from '../services/sources';
 
 export interface FreshPageEvent {
   key: string;
-  page: CatalogPage;
+  page?: CatalogPage;
   failed?: boolean;
   error?: string;
 }

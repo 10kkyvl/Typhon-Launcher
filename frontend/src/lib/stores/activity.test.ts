@@ -3,7 +3,11 @@ import { get } from 'svelte/store';
 import type { Download, DownloadStatus } from '../services/downloads';
 import type { Installation, InstallStatus } from '../services/install';
 import type { LibraryGame } from '../services/library';
+import type { MoveJob } from '../services/relocate';
 import type { VerifyState } from '../services/updates';
+import { msg } from '../i18n';
+import { stageLabel } from '../relocate/moveText';
+import { bytesSize } from '../utils/format';
 
 vi.mock('../services/backend', () => ({ inWails: false }));
 vi.mock('../services/downloads', () => ({
@@ -95,6 +99,7 @@ function makeVerify(overrides: Partial<VerifyState> = {}): VerifyState {
     unreadableFiles: 0,
     repairable: false,
     checkedAt: null,
+    stopped: false,
     ...overrides,
   };
 }
@@ -115,14 +120,36 @@ function makeGame(overrides: Partial<LibraryGame> = {}): LibraryGame {
   };
 }
 
+function makeMove(overrides: Partial<MoveJob> = {}): MoveJob {
+  return {
+    id: 'm1',
+    scope: 'game',
+    stage: 'copy',
+    gameId: 'g1',
+    title: 'Hades',
+    source: '/a',
+    target: '/b',
+    staging: '/b/.staging',
+    renamed: false,
+    totalBytes: 100,
+    copiedBytes: 42,
+    phase: '',
+    currentFile: '',
+    startedAt: '',
+    updatedAt: '',
+    ...overrides,
+  };
+}
+
 async function load() {
   vi.resetModules();
   const downloadsStore = await import('./downloads');
   const installStore = await import('./install');
   const updatesStore = await import('./updates');
   const libraryStore = await import('./library');
+  const relocateStore = await import('./relocate');
   const activityStore = await import('./activity');
-  return { downloadsStore, installStore, updatesStore, libraryStore, activityStore };
+  return { downloadsStore, installStore, updatesStore, libraryStore, relocateStore, activityStore };
 }
 
 beforeEach(() => {
@@ -149,6 +176,39 @@ describe('activity', () => {
     expect(items[0].detail).toBe('1,0 МБ/с · осталось 1 мин 0 сек');
     expect(items[1].tone).toBe('muted');
     expect(items[1].resumable).toBe(true);
+  });
+
+  it('offers on a download only what Go accepts for its status', async () => {
+    const { downloadsStore, activityStore } = await load();
+    downloadsStore.downloads.set([
+      makeDownload({ id: 'running' }),
+      makeDownload({ id: 'queued', status: 'queued' }),
+      makeDownload({ id: 'paused', status: 'paused' }),
+      makeDownload({ id: 'metadata', status: 'metadata' }),
+      makeDownload({ id: 'verifying', status: 'verifying' }),
+    ]);
+    const offers = Object.fromEntries(get(activityStore.activity).map((i) => [i.downloadId, [i.pausable, i.resumable]]));
+    expect(offers).toEqual({
+      running: [true, false],
+      queued: [true, false],
+      paused: [false, true],
+      metadata: [false, false],
+      verifying: [false, false],
+    });
+  });
+
+  it('marks a queued or paused download as standing still, whatever it offers', async () => {
+    const { downloadsStore, activityStore } = await load();
+    downloadsStore.downloads.set([
+      makeDownload({ id: 'running' }),
+      makeDownload({ id: 'queued', status: 'queued' }),
+      makeDownload({ id: 'paused', status: 'paused' }),
+    ]);
+    expect(get(activityStore.activity).map((i) => [i.downloadId, i.idle])).toEqual([
+      ['running', false],
+      ['queued', true],
+      ['paused', true],
+    ]);
   });
 
   it('replaces a download row with its installation', async () => {
@@ -215,6 +275,40 @@ describe('activity', () => {
     expect(get(activityStore.activity)).toEqual([]);
   });
 
+  it('shows the running move of a game as an item of its own, after the rest, and drops it once it ends', async () => {
+    const { downloadsStore, relocateStore, activityStore } = await load();
+    downloadsStore.downloads.set([makeDownload({ id: 'd1' })]);
+    relocateStore.moves.set([makeMove({ id: 'm0', stage: 'done' }), makeMove()]);
+
+    const items = get(activityStore.activity);
+    expect(items.map((i) => i.key)).toEqual(['download:d1', 'move:m1']);
+    const move = items[1];
+    expect(move.kind).toBe('move');
+    expect(move.name).toBe('Hades');
+    expect(move.status).toBe(stageLabel('copy'));
+    expect(move.detail).toBe(`${bytesSize(42)} / ${bytesSize(100)}`);
+    expect(move.progress).toBeCloseTo(0.42);
+    expect(move.attention).toBe(false);
+    expect(move.pausable || move.resumable).toBe(false);
+
+    relocateStore.moves.set([makeMove({ stage: 'failed' })]);
+    expect(get(activityStore.activity).map((i) => i.key)).toEqual(['download:d1']);
+  });
+
+  it('lists every running move, each as an item of its own', async () => {
+    const { relocateStore, activityStore } = await load();
+    relocateStore.moves.set([makeMove({ id: 'm1' }), makeMove({ id: 'm2', gameId: 'g2', title: 'Celeste' })]);
+    expect(get(activityStore.activity).map((i) => [i.key, i.name])).toEqual([['move:m1', 'Hades'], ['move:m2', 'Celeste']]);
+  });
+
+  it('names a library move by the library and shows the file it copies', async () => {
+    const { relocateStore, activityStore } = await load();
+    relocateStore.moves.set([makeMove({ scope: 'library', title: '', gameId: undefined, currentFile: 'Hades/Content/a.pak' })]);
+    const [move] = get(activityStore.activity);
+    expect(move.name).toBe(msg('ui.library'));
+    expect(move.detail).toBe('Hades/Content/a.pak');
+  });
+
   it('ignores installations that already finished', async () => {
     const { installStore, activityStore } = await load();
     installStore.installations.set([
@@ -227,7 +321,7 @@ describe('activity', () => {
 });
 
 
-it('retranslates a subscribed activity dock without a new download event', async () => {
+it('retranslates a subscribed activity list without a new download event', async () => {
   const { downloadsStore, activityStore } = await load();
   const { applyLanguage } = await import('../i18n');
   downloadsStore.downloads.set([makeDownload()]);

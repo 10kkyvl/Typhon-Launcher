@@ -53,5 +53,14 @@ go build -tags devmock -o /dev/null .
 CGO_ENABLED=1 go test -race ./...
 CGO_ENABLED=1 go test -race -tags devmock ./...
 wails3 task darwin:package:zip
+# An Icon Composer catalog can override the PNG on a fresh macOS build.
+app=bin/typhon.app/Contents
+wails3 generate icons -input build/appicon.png -macfilename "$check_tmp/expected.icns" -windowsfilename "$check_tmp/expected.ico"
+if ! cmp -s "$check_tmp/expected.icns" "$app/Resources/icons.icns" ||
+    [ "$(plutil -extract CFBundleIconFile raw -o - "$app/Info.plist")" != icons ] ||
+    plutil -extract CFBundleIconName raw -o - "$app/Info.plist" >/dev/null 2>&1; then
+  echo "The packaged Mac app must use the icon from build/appicon.png." >&2
+  exit 1
+fi
 npm --prefix frontend run check
 npm --prefix frontend test

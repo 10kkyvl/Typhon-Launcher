@@ -1,4 +1,5 @@
 import { errorCode, hasMessage, msg, type MessageKey } from '../i18n';
+import { actionErrorText, sentence } from '../library/errors';
 import type { BackupEvent, Snapshot, SnapshotKind } from '../services/savebackup';
 import { dateTime, playtime } from '../utils/format';
 
@@ -13,14 +14,19 @@ const KIND_KEYS: Record<SnapshotKind, MessageKey> = {
 
 export function saveBackupCodeText(code: string, fallback: string): string {
   const known = code.startsWith('savebackup.') || code.startsWith('library.');
-  return known && hasMessage(code) ? msg(code) : fallback;
+  return known && hasMessage(code) ? sentence(msg(code)) : fallback;
 }
 
-export function saveBackupErrorText(err: unknown, fallback: string = msg('savebackup.fallback')): string {
-  return saveBackupCodeText(errorCode(err), fallback);
+export function saveBackupErrorText(err: unknown, fallback: string = msg('saves.backupActionFailed')): string {
+  const code = errorCode(err);
+  // Automatic notices already name the action. A library clause shown
+  // on its own in the saves panel needs the failed operation too.
+  if (code.startsWith('library.')) return actionErrorText(err, fallback);
+  return saveBackupCodeText(code, fallback);
 }
 
-export function snapshotKindLabel(kind: SnapshotKind): string {
+export function snapshotKindLabel(kind: Snapshot['kind']): string {
+  if (!kind) return '';
   const key = KIND_KEYS[kind];
   return key ? msg(key) : kind;
 }
@@ -44,7 +50,9 @@ export interface BackupNotice {
 
 export function backupNotice(event: BackupEvent, title: string): BackupNotice | null {
   if (event.kind === 'manual') return null;
-  const reason = () => saveBackupCodeText(event.code, msg('savebackup.fallback'));
+  // The launch itself reports this hold. The game did not start.
+  if (event.kind === 'launch' && event.code === 'savebackup.recovery_pending') return null;
+  const reason = () => saveBackupCodeText(event.code, msg('saves.backupActionFailed'));
   if (event.status === 'failed') {
     const key = event.kind === 'launch' ? 'saves.launchFailed' : 'saves.autoFailed';
     return { text: msg(key, { title, reason: reason() }), kind: 'danger' };

@@ -36,7 +36,7 @@ func TestCanceledBrokerHashDoesNotPublishSpec(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, _, _, err := handOffToWorker(ctx, runSpec{
+	_, _, _, err := defaultElevatedRunner().handOffToWorker(ctx, runSpec{
 		Broker: &brokerHandoff{Key: brokerTestPrivate, Dir: dir, Gone: make(chan struct{})},
 	}, ws, "")
 	if !errors.Is(err, context.Canceled) {

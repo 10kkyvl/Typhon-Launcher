@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -36,26 +37,13 @@ func (s *Service) QueryReleases(q ReleaseQuery) ReleasePage {
 		q.Page = 1
 	}
 	search := strings.ToLower(strings.TrimSpace(q.Search))
-	normalizedSearch := titles.Normalize(search)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var filtered []*Release
-	for sourceID, list := range s.releases {
-		if q.SourceID != "" && sourceID != q.SourceID {
-			continue
-		}
-		for _, r := range list {
-			if !matchesStatus(r, q.Status) {
-				continue
-			}
-			if search != "" && !s.matchesSearch(r, search, normalizedSearch) {
-				continue
-			}
-			filtered = append(filtered, r)
-		}
-	}
+	filtered := s.filteredLocked(q.SourceID, search, func(r *Release) bool {
+		return matchesStatus(r, q.Status)
+	})
 	sortReleases(filtered, q.Sort)
 
 	total := len(filtered)
@@ -67,22 +55,34 @@ func (s *Service) QueryReleases(q ReleaseQuery) ReleasePage {
 	if end > total {
 		end = total
 	}
-	items := make([]ReleaseView, 0, end-start)
-	for _, r := range filtered[start:end] {
-		items = append(items, s.viewLocked(r))
-	}
+	items := s.viewsLocked(filtered[start:end])
 	return ReleasePage{Items: items, Total: total, Page: q.Page, PageSize: q.PageSize}
 }
 
-func (s *Service) viewLocked(r *Release) ReleaseView {
-	view := ReleaseView{Release: *r}
-	if src := s.findLocked(r.SourceID); src != nil {
-		view.SourceName = src.Name
+func (s *Service) titlesLocked(list []*Release) []string {
+	ids := make([]string, len(list))
+	if s.catalog == nil {
+		return ids
 	}
-	if r.CanonicalGameID != nil && s.catalog != nil {
-		view.GameTitle = s.catalog.TitleOf(*r.CanonicalGameID)
+	for i, r := range list {
+		if r.CanonicalGameID != nil {
+			ids[i] = *r.CanonicalGameID
+		}
 	}
-	return view
+	return s.catalog.TitlesOf(ids, nil)
+}
+
+func (s *Service) viewsLocked(list []*Release) []ReleaseView {
+	names := s.titlesLocked(list)
+	items := make([]ReleaseView, len(list))
+	for i, r := range list {
+		items[i] = s.viewLocked(r, names[i])
+	}
+	return items
+}
+
+func (s *Service) viewLocked(r *Release, title string) ReleaseView {
+	return ReleaseView{Release: *r, SourceName: s.sourceNameLocked(r.SourceID), GameTitle: title}
 }
 
 func matchesStatus(r *Release, status string) bool {
@@ -106,16 +106,53 @@ func matchesStatus(r *Release, status string) bool {
 	}
 }
 
-func (s *Service) matchesSearch(r *Release, search, normalizedSearch string) bool {
-	if releaseMatchesQuery(r, search, normalizedSearch) {
-		return true
+// Search the raw release first. Only unmatched rows with a stored game
+// need a catalog lookup. Bound the temporary storage and read-lock hold
+// even for a full feed. Both callers sort the combined hits afterwards.
+func (s *Service) filteredLocked(sourceID, search string, accept func(*Release) bool) []*Release {
+	const batchSize = 256
+	normalized := titles.Normalize(search)
+	var hits []*Release
+	var pending [batchSize]*Release
+	var ids [batchSize]string
+	var names []string
+	n := 0
+	flush := func() {
+		if n == 0 {
+			return
+		}
+		names = s.catalog.TitlesOf(ids[:n], names)
+		for i, title := range names {
+			if strings.Contains(strings.ToLower(title), search) {
+				hits = append(hits, pending[i])
+			}
+		}
+		n = 0
 	}
-	if r.CanonicalGameID != nil && s.catalog != nil {
-		if title := s.catalog.TitleOf(*r.CanonicalGameID); title != "" {
-			return strings.Contains(strings.ToLower(title), search)
+	for id, list := range s.releases {
+		if sourceID != "" && sourceID != id {
+			continue
+		}
+		for _, r := range list {
+			if !accept(r) {
+				continue
+			}
+			if search == "" || releaseMatchesQuery(r, search, normalized) {
+				hits = append(hits, r)
+				continue
+			}
+			if r.CanonicalGameID == nil || s.catalog == nil {
+				continue
+			}
+			pending[n], ids[n] = r, *r.CanonicalGameID
+			n++
+			if n == batchSize {
+				flush()
+			}
 		}
 	}
-	return false
+	flush()
+	return hits
 }
 
 func sortReleases(list []*Release, mode string) {
@@ -226,18 +263,30 @@ func (s *Service) GetRelease(id string) (ReleaseView, error) {
 	if r == nil {
 		return ReleaseView{}, errReleaseNotFound
 	}
-	return s.viewLocked(r), nil
+	var title string
+	if s.catalog != nil && r.CanonicalGameID != nil {
+		title = s.catalog.TitleOf(*r.CanonicalGameID)
+	}
+	return s.viewLocked(r, title), nil
 }
 
 func (s *Service) findReleaseLocked(id string) *Release {
-	for _, list := range s.releases {
-		for _, r := range list {
+	sourceID, i := s.releaseSlotLocked(id)
+	if i < 0 {
+		return nil
+	}
+	return s.releases[sourceID][i]
+}
+
+func (s *Service) releaseSlotLocked(id string) (string, int) {
+	for sourceID, list := range s.releases {
+		for i, r := range list {
 			if r.ID == id {
-				return r
+				return sourceID, i
 			}
 		}
 	}
-	return nil
+	return "", -1
 }
 
 func (s *Service) GetCandidates(releaseID string) ([]catalog.Candidate, error) {
@@ -332,11 +381,12 @@ func (s *Service) SimilarReleases(gameID string, familyIDs []string) ([]SimilarR
 	sort.SliceStable(list, func(a, b int) bool {
 		return hits[byRelease[list[a]]].direct && !hits[byRelease[list[b]]].direct
 	})
+	names := s.titlesLocked(list)
 	out := make([]SimilarRelease, 0, len(list))
-	for _, r := range list {
+	for i, r := range list {
 		h := hits[byRelease[r]]
 		out = append(out, SimilarRelease{
-			ReleaseView:      s.viewLocked(r),
+			ReleaseView:      s.viewLocked(r, names[i]),
 			MatchedCandidate: MatchedCandidate{ID: h.candidate.ID, Title: h.candidate.Title, Year: h.candidate.Year},
 			Reason:           r.RemoteMatch.Reason,
 		})
@@ -360,9 +410,11 @@ func (s *Service) ConfirmMatch(releaseID, gameID string) error {
 	if cat == nil {
 		return errNoCatalog
 	}
-	if _, err := cat.GetGame(gameID); err != nil {
+	game, err := cat.Promote(gameID)
+	if err != nil {
 		return err
 	}
+	gameID = game.ID
 	// A console release reads exactly like its PC namesake, and a learned rule
 	// knows only the title: it would pull the PC release onto the console game.
 	learnPattern := !cat.HasRemoteCatalog() && platform == ""
@@ -375,17 +427,14 @@ func (s *Service) ConfirmMatch(releaseID, gameID string) error {
 		undo = learned
 	}
 
-	s.mu.Lock()
-	touched := map[string]bool{}
-	before := map[string][]Release{}
+	s.lockEdits()
+	touched := releaseEdits{}
 	for sourceID, list := range s.releases {
-		for _, item := range list {
+		for i, item := range list {
 			if item.ID != releaseID && (!learnPattern || item.Locked || item.NormalizedTitle != normalized || item.Platform != platform) {
 				continue
 			}
-			if !touched[sourceID] {
-				before[sourceID] = snapshotReleases(list)
-			}
+			item = touched.edit(sourceID, list, i)
 			id := gameID
 			item.CanonicalGameID = &id
 			item.MatchStatus = catalog.StatusMatched
@@ -395,10 +444,9 @@ func (s *Service) ConfirmMatch(releaseID, gameID string) error {
 				item.Locked = true
 				item.MatchMethod = "manual"
 			}
-			touched[sourceID] = true
 		}
 	}
-	saved, err := s.persistTouchedCountLocked(touched, before)
+	saved, err := s.persistTouchedLocked(touched)
 	if err != nil {
 		s.markDegradedLocked(err)
 		s.mu.Unlock()
@@ -425,24 +473,24 @@ func (s *Service) ConfirmMatch(releaseID, gameID string) error {
 
 	slog.Info("release matched manually", "release", releaseID, "game", gameID, "pattern", normalized)
 	for _, snapshot := range snapshots {
-		emit(eventUpdated, snapshot)
+		emit(EventUpdated, snapshot)
 	}
-	emit(eventReleaseMatched, ReleaseBatch{Count: len(touched)})
+	emit(EventReleaseMatched, ReleaseBatch{Count: len(touched)})
 	return nil
 }
 
 func (s *Service) IgnoreRelease(releaseID string, ignored bool) error {
-	s.mu.Lock()
-	r := s.findReleaseLocked(releaseID)
-	if r == nil {
+	s.lockEdits()
+	sourceID, i := s.releaseSlotLocked(releaseID)
+	if i < 0 {
 		s.mu.Unlock()
 		return errReleaseNotFound
 	}
-	before := map[string][]Release{r.SourceID: snapshotReleases(s.releases[r.SourceID])}
+	touched := releaseEdits{}
+	r := touched.edit(sourceID, s.releases[sourceID], i)
 	r.Ignored = ignored
 	r.New = false
-	touched := map[string]bool{r.SourceID: true}
-	if err := s.persistTouchedLocked(touched, before); err != nil {
+	if _, err := s.persistTouchedLocked(touched); err != nil {
 		s.markDegradedLocked(err)
 		s.mu.Unlock()
 		return fmt.Errorf("save ignored release: %w", err)
@@ -458,30 +506,25 @@ func (s *Service) IgnoreRelease(releaseID string, ignored bool) error {
 	s.mu.Unlock()
 
 	for _, snapshot := range snapshots {
-		emit(eventUpdated, snapshot)
+		emit(EventUpdated, snapshot)
 	}
 	return nil
 }
 
 func (s *Service) AcknowledgeNew(sourceID string) error {
-	s.mu.Lock()
-	touched := map[string]bool{}
-	before := map[string][]Release{}
+	s.lockEdits()
+	touched := releaseEdits{}
 	for id, list := range s.releases {
 		if sourceID != "" && id != sourceID {
 			continue
 		}
-		for _, r := range list {
+		for i, r := range list {
 			if r.New {
-				if !touched[id] {
-					before[id] = snapshotReleases(list)
-				}
-				r.New = false
-				touched[id] = true
+				touched.edit(id, list, i).New = false
 			}
 		}
 	}
-	if err := s.persistTouchedLocked(touched, before); err != nil {
+	if _, err := s.persistTouchedLocked(touched); err != nil {
 		s.markDegradedLocked(err)
 		s.mu.Unlock()
 		return fmt.Errorf("save acknowledged releases: %w", err)
@@ -491,7 +534,7 @@ func (s *Service) AcknowledgeNew(sourceID string) error {
 	s.mu.Unlock()
 
 	for _, snapshot := range snapshots {
-		emit(eventUpdated, snapshot)
+		emit(EventUpdated, snapshot)
 	}
 	return nil
 }
@@ -569,52 +612,30 @@ func (s *Service) FindRelease(id string) (Release, bool) {
 	return *r, true
 }
 
-// snapshotReleases copies the current values of list so a failed persist can
-// restore them: list holds pointers that mutate in place, so the copy must
-// be taken before those mutations, not derived from them afterwards.
-func snapshotReleases(list []*Release) []Release {
-	out := make([]Release, len(list))
-	for i, r := range list {
-		out[i] = *r
+// Published lists are immutable. A refresh can keep reading its old list
+// while a manual edit copies just the slice and the rows it changes.
+type releaseEdits map[string][]*Release
+
+func (edits releaseEdits) edit(sourceID string, list []*Release, i int) *Release {
+	if edits[sourceID] == nil {
+		edits[sourceID] = slices.Clone(list)
 	}
-	return out
+	next := *edits[sourceID][i]
+	edits[sourceID][i] = &next
+	return &next
 }
 
-// restoreReleasesLocked rewrites sourceID's releases back to before, which
-// must have been captured by snapshotReleases from the same, unreordered
-// list before it was mutated.
-func (s *Service) restoreReleasesLocked(sourceID string, before []Release) {
-	list := s.releases[sourceID]
-	for i, r := range before {
-		if i < len(list) {
-			*list[i] = r
-		}
-	}
-}
-
-// persistTouchedLocked saves the release list for every touched source.
-// Sources are independent files, so a failure for one does not stop the
-// others from being attempted; each failing source's mutated releases are
-// rolled back to before[sourceID] so its memory never runs ahead of its own
-// file on disk (invariant I.4), while sources that saved successfully keep
-// their change. All failures are combined with errors.Join for the caller.
-func (s *Service) persistTouchedLocked(touched map[string]bool, before map[string][]Release) error {
-	_, err := s.persistTouchedCountLocked(touched, before)
-	return err
-}
-
-// persistTouchedCountLocked also reports how many sources were saved, for a
-// caller that has to undo something outside the release files and must know
-// whether any of them still carries the change.
-func (s *Service) persistTouchedCountLocked(touched map[string]bool, before map[string][]Release) (int, error) {
+// Each source has its own file. Keep successful edits even if a later file
+// fails, and report their count so a shared rule is undone only if unused.
+func (s *Service) persistTouchedLocked(touched releaseEdits) (int, error) {
 	var errs []error
 	saved := 0
-	for sourceID := range touched {
-		if err := s.store.saveReleases(sourceID, s.releases[sourceID]); err != nil {
-			s.restoreReleasesLocked(sourceID, before[sourceID])
+	for sourceID, list := range touched {
+		if err := s.store.saveReleases(sourceID, list); err != nil {
 			errs = append(errs, fmt.Errorf("save releases for source %s: %w", sourceID, err))
 			continue
 		}
+		s.releases[sourceID] = list
 		saved++
 	}
 	return saved, errors.Join(errs...)
@@ -624,7 +645,7 @@ func (s *Service) persistTouchedCountLocked(touched map[string]bool, before map[
 // every touched source and persists sources.json. A persist failure rolls
 // those counters back to their previous values instead of leaving sources.json
 // out of sync with what is now in memory (invariant I.4).
-func (s *Service) recountLocked(touched map[string]bool) error {
+func (s *Service) recountLocked(touched releaseEdits) error {
 	before := map[string]Source{}
 	changed := false
 	for sourceID := range touched {
@@ -653,7 +674,7 @@ func (s *Service) recountLocked(touched map[string]bool) error {
 	return nil
 }
 
-func (s *Service) snapshotsLocked(touched map[string]bool) []Source {
+func (s *Service) snapshotsLocked(touched releaseEdits) []Source {
 	out := make([]Source, 0, len(touched))
 	for sourceID := range touched {
 		if src := s.findLocked(sourceID); src != nil {
@@ -748,7 +769,7 @@ func (s *Service) SearchReleaseMatches(query string, gameIDs []string, unmatched
 		unmatched = unmatched[:unmatchedLimit]
 	}
 	for _, r := range unmatched {
-		matches.Unmatched = append(matches.Unmatched, s.viewLocked(r))
+		matches.Unmatched = append(matches.Unmatched, s.viewLocked(r, ""))
 	}
 	return matches
 }
@@ -817,29 +838,14 @@ func (s *Service) SearchDownloadable(query string, limit int) []ReleaseView {
 	if search == "" || limit <= 0 {
 		return []ReleaseView{}
 	}
-	normalized := titles.Normalize(search)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var found []*Release
-	for _, list := range s.releases {
-		for _, r := range list {
-			if !s.downloadableLocked(r) {
-				continue
-			}
-			if s.matchesSearch(r, search, normalized) {
-				found = append(found, r)
-			}
-		}
-	}
+	found := s.filteredLocked("", search, s.downloadableLocked)
 	sortReleases(found, "")
 	if len(found) > limit {
 		found = found[:limit]
 	}
-	out := make([]ReleaseView, 0, len(found))
-	for _, r := range found {
-		out = append(out, s.viewLocked(r))
-	}
-	return out
+	return s.viewsLocked(found)
 }
 
 // downloadableLocked is the rule SearchDownloadable and PrepareDownloadable

@@ -86,7 +86,12 @@ func (s workerSpec) discovery() discoverySpec {
 // истинно, а сравнение по errors.New(text) с этим не справится (инвариант 24 —
 // отмена и провал не одна и та же причина).
 type workerState struct {
-	PID              int      `json:"pid"`
+	PID int `json:"pid"`
+	// Started is the creation time of the process under PID, in the OS's own
+	// nanoseconds, so that a pid handed to another process is not taken for
+	// the worker. Zero: not recorded (an older worker, or a platform without
+	// it); then only the pid is checked.
+	Started          int64    `json:"started,omitempty"`
 	Run              string   `json:"run,omitempty"`
 	Phase            string   `json:"phase"`
 	Code             int      `json:"code"`

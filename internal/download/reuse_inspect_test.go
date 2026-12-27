@@ -5,7 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"typhon/internal/uierr"
 )
 
 var gameFiles = []tFile{{"game.exe", 40000}, {"d1.dat", 20000}, {"d2.dat", 20000}, {"d3.dat", 20000}, {"d4.dat", 20000}}
@@ -185,7 +188,7 @@ func TestInspectReuseRefusals(t *testing.T) {
 		}, errNoMetadata},
 		{"another operation holds the hash", func(t *testing.T, m *Manager, hash, parent string) (ReuseRequest, context.Context) {
 			m.mu.Lock()
-			m.reserved[hash] = true
+			m.reserved[hash] = reservation{}
 			m.mu.Unlock()
 			return ReuseRequest{InfoHash: hash, Path: parent}, t.Context()
 		}, errHashBusy},
@@ -205,6 +208,15 @@ func TestInspectReuseRefusals(t *testing.T) {
 
 			if err == nil {
 				t.Fatal("the request was accepted")
+			}
+			if c.want == nil {
+				want := "download.install_dir_unavailable"
+				if strings.TrimSpace(req.Path) == "" {
+					want = "download.no_install_dir"
+				}
+				if uierr.Code(err) != want {
+					t.Errorf("inspection refusal = %v, want %s", err, want)
+				}
 			}
 			if c.want != nil && !errors.Is(err, c.want) {
 				t.Fatalf("error = %v, want %v", err, c.want)

@@ -8,7 +8,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: (event: { data: unknown }) => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return () => {
+        if (handlers[name] === cb) delete handlers[name];
+      };
     }),
   },
 }));
@@ -89,6 +91,20 @@ const TYPES: InstallType[] = [
 beforeEach(() => {
   vi.clearAllMocks();
   seeded = [];
+});
+
+it('drops an in-flight install list and every listener when the window closes', async () => {
+  vi.resetModules();
+  for (const key of Object.keys(handlers)) delete handlers[key];
+  const store = await import('./install');
+  seeded = [installation()];
+  const owner = new AbortController();
+  const started = store.initInstalls(owner.signal);
+  expect(Object.keys(handlers)).toContain('install:started');
+  owner.abort();
+  expect(Object.keys(handlers)).toHaveLength(0);
+  (await started)();
+  expect(get(store.installations)).toEqual([]);
 });
 
 describe('install status', () => {
@@ -216,11 +232,30 @@ describe('install notifications', () => {
     expect(text).not.toContain('install.not_enough_space');
   });
 
-  it('keeps the original text when the failure has no code', async () => {
+  // Go's text of an uncoded failure is Russian prose with a path in it (markPersistFailureLocked).
+  const raw = 'не удалось сохранить состояние установки: open C:\\Games\\state.json: Access is denied.';
+
+  it.each(['ru', 'en'] as const)('says the general failure in %s, not Go\'s text, for a failure without a known code', async (language) => {
     const { toast } = await load();
+    const { locale } = await import('../i18n/locale');
+    const { msg } = await import('../i18n');
+    locale.set(language);
 
-    handlers['install:failed']({ data: installation({ status: 'failed', name: 'Hades', error: 'disk went away' }) });
+    for (const error of [raw, 'typhon:install.not_a_code: ' + raw]) {
+      toast.mockClear();
+      handlers['install:failed']({ data: installation({ status: 'failed', name: 'Hades', error }) });
+      expect(toast.mock.calls[0][0]).toBe(msg('state.installFailedToast', { name: 'Hades', error: msg('errInstall.fallback') }));
+    }
+  });
 
-    expect(toast.mock.calls[0][0]).toContain('disk went away');
+  it.each(['ru', 'en'] as const)('says a known failure code by its own text in %s', async (language) => {
+    const { toast } = await load();
+    const { locale } = await import('../i18n/locale');
+    const { msg } = await import('../i18n');
+    locale.set(language);
+
+    handlers['install:failed']({ data: installation({ status: 'failed', name: 'Hades', error: 'typhon:install.files_locked: ' + raw }) });
+
+    expect(toast.mock.calls[0][0]).toBe(msg('state.installFailedToast', { name: 'Hades', error: msg('errInstall.installFilesLocked') }));
   });
 });

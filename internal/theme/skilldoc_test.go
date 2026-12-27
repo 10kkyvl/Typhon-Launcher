@@ -170,6 +170,39 @@ func TestSkillListsEveryRefusedCSSConstruct(t *testing.T) {
 	}
 }
 
+func TestSkillNamesEveryBuiltInIDAsReserved(t *testing.T) {
+	data, err := os.ReadFile("../../skills/typhon-theme/SKILL.md")
+	if err != nil {
+		t.Fatalf("read skill: %v", err)
+	}
+	var row string
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		if strings.HasPrefix(line, "| `theme.id` |") {
+			row = line
+		}
+	}
+	if row == "" {
+		t.Fatal("SKILL.md has no theme.id row")
+	}
+	for _, p := range presets {
+		if !strings.Contains(row, "`"+p.ID+"`") {
+			t.Errorf("the theme.id row does not name built-in id %s as reserved", p.ID)
+		}
+	}
+}
+
+func TestSkillQuotesTheLightPresetShadows(t *testing.T) {
+	section, ok := skillSections(t, "../../skills/typhon-theme/SKILL.md")["Writing the tokens"]
+	if !ok {
+		t.Fatal("SKILL.md has no Writing the tokens section")
+	}
+	for _, name := range []string{"--shadow-pop", "--shadow-modal", "--shadow-lift"} {
+		if quote := "`" + name + "`: `" + presetLight.Tokens[name] + "`"; !strings.Contains(section, quote) {
+			t.Errorf("Writing the tokens does not quote the light preset's %s: want %s", name, quote)
+		}
+	}
+}
+
 func TestSkillExampleThemeIsAccepted(t *testing.T) {
 	data, err := os.ReadFile("../../skills/typhon-theme/SKILL.md")
 	if err != nil {
@@ -199,7 +232,32 @@ func TestSkillExampleThemeIsAccepted(t *testing.T) {
 	if file.Version != 1 {
 		t.Fatalf("example version = %d", file.Version)
 	}
+	if file.Theme.Contract != currentContract {
+		t.Fatalf("example contract = %d, want %d: without it the launcher reads the theme as a 1.x one", file.Theme.Contract, currentContract)
+	}
 	if _, err := Validate(file.Theme); err != nil {
 		t.Fatalf("example theme refused: %v", err)
+	}
+}
+
+// An agent writes values from the kinds table; a kind the whitelist uses but the table lacks leaves it
+// guessing the syntax.
+func TestSkillDescribesEveryTokenKind(t *testing.T) {
+	section, ok := skillSections(t, "../../skills/typhon-theme/SKILL.md")["Values the launcher accepts"]
+	if !ok {
+		t.Fatal("SKILL.md has no Values the launcher accepts section")
+	}
+	rows := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^\| ([a-z]+) \|`).FindAllStringSubmatch(section, -1) {
+		rows[m[1]] = true
+	}
+	used := map[Kind]bool{}
+	for _, tok := range allowedTokens {
+		used[tok.Kind] = true
+	}
+	for kind := range used {
+		if !rows[string(kind)] {
+			t.Errorf("SKILL.md's value table has no row for kind %s", kind)
+		}
 	}
 }

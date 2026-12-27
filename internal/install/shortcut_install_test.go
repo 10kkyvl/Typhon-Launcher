@@ -10,7 +10,7 @@ func setDesktopShortcuts(t *testing.T, s *Service, enabled bool) {
 	t.Helper()
 	cfg := s.settings.GetSettings()
 	cfg.DesktopShortcuts = enabled
-	if err := s.settings.SaveSettings(cfg); err != nil {
+	if err := testSettingsService(t, s).SaveSettings(cfg); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
 }

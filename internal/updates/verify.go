@@ -13,18 +13,23 @@ import (
 	"typhon/internal/download"
 	"typhon/internal/library"
 	"typhon/internal/sources"
+	"typhon/internal/storage"
 	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
 )
 
-var errRepairUnavailable = uierr.New("updates.repair_unavailable", "восстановление недоступно для этой установки")
+var (
+	errRepairUnavailable  = uierr.New("updates.repair_unavailable", "восстановление недоступно для этой установки")
+	errVerifyStateUnsaved = uierr.New("updates.verify_state_unsaved", "the result of the file check could not be saved")
+)
 
 // emitVerify applies apply to the tracked verify state for gameID and, for
 // every event but the transient progress ticks, persists it before emitting.
 // A persist failure rolls the entry back (removing it if this call created
 // it), marks the service degraded and skips the event entirely: emitting it
 // anyway would tell the frontend a step completed when the disk state
-// backing it never landed.
+// backing it never landed. The end of a run is the exception: it ends as
+// endUnsavedLocked says.
 func (s *Service) emitVerify(gameID, event string, apply func(*VerifyState)) VerifyState {
 	s.mu.Lock()
 	state, existed := s.verifications[gameID]
@@ -36,12 +41,21 @@ func (s *Service) emitVerify(gameID, event string, apply func(*VerifyState)) Ver
 		s.verifications[gameID] = state
 	}
 	apply(state)
-	if event != eventVerifyUpdated && event != eventRepairUpdated {
+	if event != EventVerifyUpdated && event != EventRepairUpdated {
 		if err := s.persistVerifyLocked(); err != nil {
+			ended := *state
 			if existed {
 				*state = before
 			} else {
 				delete(s.verifications, gameID)
+			}
+			if runEnds(event) {
+				payload := s.endUnsavedLocked(gameID, ended.Error, err)
+				s.mu.Unlock()
+				slog.Error("persist the end of a check", "game", gameID, "event", event, "runError", ended.Error, "error", err)
+				payload = s.shownAfterEnd(payload)
+				emit(event, payload)
+				return payload
 			}
 			s.markDegradedLocked(err)
 			s.mu.Unlock()
@@ -140,20 +154,18 @@ func (s *Service) VerifyGame(gameID string) error {
 		return fmt.Errorf("load manifest %s: %w", gameID, err)
 	}
 	if !hasTorrent && !hasManifest {
-		s.emitVerify(gameID, eventVerifyCompleted, func(v *VerifyState) {
+		s.emitVerify(gameID, EventVerifyCompleted, func(v *VerifyState) {
 			*v = unavailableState(game)
 		})
 		return errNoIdentity
 	}
 
-	ctx, started := s.beginJob(gameID)
+	ctx, started := s.beginJobOf(gameID, jobVerify)
 	if !started {
 		return errBusy
 	}
-	s.wg.Add(1)
 	go func() {
-		defer s.wg.Done()
-		defer s.endJob(gameID)
+		defer s.finishJob(gameID)
 		s.verify(ctx, game, release, hasTorrent, manifest, hasManifest)
 	}()
 	return nil
@@ -168,11 +180,12 @@ func (s *Service) verify(
 	hasManifest bool,
 ) {
 	started := time.Now()
+	before := s.verifyBefore(game.ID)
 	method := MethodManifest
 	if hasTorrent {
 		method = MethodTorrent
 	}
-	s.emitVerify(game.ID, eventVerifyStarted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyStarted, func(v *VerifyState) {
 		*v = VerifyState{GameID: game.ID, Method: method, Running: true}
 	})
 	s.recordUsage(usagestats.Event{
@@ -185,7 +198,7 @@ func (s *Service) verify(
 		switch {
 		case ctx.Err() != nil:
 			s.recordVerifyFailure(game.CanonicalGameID, started, terminalCause(ctx, err))
-			s.failVerify(ctx, game.ID, err)
+			s.settleStopped(game, EventVerifyCompleted, before)
 			return
 		case err != nil && !hasManifest:
 			s.recordVerifyFailure(game.CanonicalGameID, started, err)
@@ -204,10 +217,10 @@ func (s *Service) verify(
 		}
 	}
 	if hasManifest {
-		s.verifyByManifest(ctx, game, manifest, started)
+		s.verifyByManifest(ctx, game, manifest, started, before)
 		return
 	}
-	s.emitVerify(game.ID, eventVerifyCompleted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyCompleted, func(v *VerifyState) {
 		*v = unavailableState(game)
 	})
 	s.recordUsage(usagestats.Event{
@@ -251,7 +264,7 @@ func (s *Service) inspectInstall(
 			return
 		}
 		last = now
-		s.emitVerify(game.ID, eventVerifyUpdated, func(v *VerifyState) {
+		s.emitVerify(game.ID, EventVerifyUpdated, func(v *VerifyState) {
 			v.Progress = ratio(p.ProcessedBytes, p.TotalBytes)
 			v.ProcessedBytes = p.ProcessedBytes
 			v.CurrentFile = p.CurrentFile
@@ -287,12 +300,15 @@ func (s *Service) recordVerifyFailure(canonicalID string, started time.Time, cau
 }
 
 func (s *Service) failVerify(ctx context.Context, gameID string, cause error) {
-	s.emitVerify(gameID, eventVerifyCompleted, func(v *VerifyState) {
+	s.emitVerify(gameID, EventVerifyCompleted, func(v *VerifyState) {
 		v.Running = false
 		v.Progress = 0
 		v.Repairable = false
 		v.CheckedAt = nil
 		if ctx.Err() == nil && cause != nil {
+			if uierr.Code(cause) == "" {
+				cause = uierr.Wrap("updates.verify_failed", cause)
+			}
 			v.Error = cause.Error()
 		}
 	})
@@ -301,7 +317,7 @@ func (s *Service) failVerify(ctx context.Context, gameID string, cause error) {
 func (s *Service) applyReuseReport(game library.Game, report download.ReuseReport, started time.Time) {
 	now := time.Now()
 	damaged := report.MissingFiles > 0 || report.BadPieces > 0
-	s.emitVerify(game.ID, eventVerifyCompleted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyCompleted, func(v *VerifyState) {
 		*v = VerifyState{
 			GameID:          game.ID,
 			Method:          MethodTorrent,
@@ -332,8 +348,14 @@ func (s *Service) applyReuseReport(game library.Game, report download.ReuseRepor
 	})
 }
 
-func (s *Service) verifyByManifest(ctx context.Context, game library.Game, manifest FileManifest, started time.Time) {
-	s.emitVerify(game.ID, eventVerifyUpdated, func(v *VerifyState) {
+func (s *Service) verifyByManifest(
+	ctx context.Context,
+	game library.Game,
+	manifest FileManifest,
+	started time.Time,
+	before verifyBefore,
+) {
+	s.emitVerify(game.ID, EventVerifyUpdated, func(v *VerifyState) {
 		v.Method = MethodManifest
 		v.Running = true
 		v.Progress = 0
@@ -349,7 +371,7 @@ func (s *Service) verifyByManifest(ctx context.Context, game library.Game, manif
 			return
 		}
 		last = now
-		s.emitVerify(game.ID, eventVerifyUpdated, func(v *VerifyState) {
+		s.emitVerify(game.ID, EventVerifyUpdated, func(v *VerifyState) {
 			v.Progress = ratio(p.ProcessedBytes, p.TotalBytes)
 			v.ProcessedBytes = p.ProcessedBytes
 			v.CurrentFile = p.CurrentFile
@@ -358,11 +380,15 @@ func (s *Service) verifyByManifest(ctx context.Context, game library.Game, manif
 	})
 	if err != nil {
 		s.recordVerifyFailure(game.CanonicalGameID, started, terminalCause(ctx, err))
+		if ctx.Err() != nil {
+			s.settleStopped(game, EventVerifyCompleted, before)
+			return
+		}
 		s.failVerify(ctx, game.ID, err)
 		return
 	}
 	now := time.Now()
-	s.emitVerify(game.ID, eventVerifyCompleted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyCompleted, func(v *VerifyState) {
 		*v = VerifyState{
 			GameID:          game.ID,
 			Method:          MethodManifest,
@@ -424,14 +450,18 @@ func (s *Service) RepairGame(gameID string) error {
 		return errRepairUnavailable
 	}
 
-	ctx, started := s.beginJob(gameID)
+	ctx, started := s.beginJobOf(gameID, jobRepair)
 	if !started {
 		return errBusy
 	}
-	s.wg.Add(1)
+	releaseFolder, err := s.holdGameFolder(gameID)
+	if err != nil {
+		s.finishJob(gameID)
+		return err
+	}
 	go func() {
-		defer s.wg.Done()
-		defer s.endJob(gameID)
+		defer s.finishJob(gameID)
+		defer releaseFolder()
 		s.repair(ctx, game, release, state.Flat)
 	}()
 	return nil
@@ -446,7 +476,8 @@ func (s *Service) RepairGame(gameID string) error {
 // user could still want.
 func (s *Service) repair(ctx context.Context, game library.Game, release sources.Release, flat bool) {
 	started := time.Now()
-	s.emitVerify(game.ID, eventRepairStarted, func(v *VerifyState) {
+	before := s.verifyBefore(game.ID)
+	s.emitVerify(game.ID, EventRepairStarted, func(v *VerifyState) {
 		v.Repairing = true
 		v.Progress = 0
 		v.Error = ""
@@ -460,7 +491,13 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 	previous, err := s.backupInPlaceSuffix(ctx, game.ID, game.InstallDir, game.Version, ".repair")
 	if err != nil {
 		s.recordRepairFailure(game.CanonicalGameID, started, terminalCause(ctx, err))
-		s.failRepair(ctx, game.ID, err)
+		if ctx.Err() != nil {
+			// The copy is removed and no journal written: the game folder is
+			// as it was.
+			s.settleStopped(game, EventRepairCompleted, before)
+			return
+		}
+		s.failRepair(game.ID, err)
 		return
 	}
 
@@ -488,9 +525,13 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 		},
 	})
 	if err != nil {
-		s.undoSwapAndClear(game.ID, game.InstallDir, previous)
-		s.recordRepairFailure(game.CanonicalGameID, started, terminalCause(ctx, err))
-		s.failRepair(ctx, game.ID, err)
+		if ctx.Err() != nil {
+			s.stopRepair(ctx, game, before, started, "", previous)
+			return
+		}
+		undo := s.undoSwapAndClear(game.ID, game.InstallDir, previous)
+		s.recordRepairFailure(game.CanonicalGameID, started, err)
+		s.failRepair(game.ID, undone(err, undo))
 		return
 	}
 
@@ -499,13 +540,7 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 	for {
 		select {
 		case <-ctx.Done():
-			if err := s.stopRepairDownload(task.ID); err != nil {
-				s.failRepair(ctx, game.ID, err)
-				return
-			}
-			s.undoSwapAndClear(game.ID, game.InstallDir, previous)
-			s.recordRepairFailure(game.CanonicalGameID, started, ctx.Err())
-			s.failRepair(ctx, game.ID, ctx.Err())
+			s.stopRepair(ctx, game, before, started, task.ID, previous)
 			return
 		case <-ticker.C:
 		}
@@ -514,60 +549,65 @@ func (s *Service) repair(ctx context.Context, game library.Game, release sources
 			err = errDownloadDeleting
 		}
 		if err != nil {
-			if err := s.stopRepairDownload(task.ID); err != nil {
-				s.failRepair(ctx, game.ID, err)
-				return
-			}
-			s.undoSwapAndClear(game.ID, game.InstallDir, previous)
-			s.recordRepairFailure(game.CanonicalGameID, started, terminalCause(ctx, errDownloadFailed))
-			s.failRepair(ctx, game.ID, errDownloadFailed)
+			s.failActiveRepair(ctx, game, started, task.ID, previous, errDownloadFailed)
 			return
 		}
-		s.emitVerify(game.ID, eventRepairUpdated, func(v *VerifyState) {
+		s.emitVerify(game.ID, EventRepairUpdated, func(v *VerifyState) {
 			v.Progress = current.Progress
 			v.CurrentFile = ""
 		})
 		switch current.Status {
 		case download.StatusCompleted:
-			if err := s.clearJournal(game.ID); err != nil {
-				s.failRepair(ctx, game.ID, err)
-				return
-			}
-			removeTree(previous)
-			now := time.Now()
-			s.emitVerify(game.ID, eventRepairCompleted, func(v *VerifyState) {
-				v.Repairing = false
-				v.Progress = 1
-				v.Ratio = 1
-				v.OkBytes = v.TotalBytes
-				v.MissingFiles = 0
-				v.CorruptedPieces = 0
-				v.Issues = nil
-				v.Error = ""
-				v.CheckedAt = &now
-			})
-			s.recordUsage(usagestats.Event{
-				Type:      usagestats.TypeRepairCompleted,
-				Timestamp: now,
-				Properties: usagestats.Properties{
-					GameID:          game.CanonicalGameID,
-					DurationSeconds: int64(now.Sub(started).Seconds()),
-				},
-			})
-			slog.Info("game repaired", "game", game.ID, "release", release.ID)
+			s.finishRepairOK(game, started, release.ID, previous)
 			return
 		case download.StatusFailed:
-			if err := s.stopRepairDownload(task.ID); err != nil {
-				s.failRepair(ctx, game.ID, err)
-				return
-			}
-			s.undoSwapAndClear(game.ID, game.InstallDir, previous)
-			cause := errors.New(current.Error)
-			s.recordRepairFailure(game.CanonicalGameID, started, terminalCause(ctx, cause))
-			s.failRepair(ctx, game.ID, cause)
+			s.failActiveRepair(ctx, game, started, task.ID, previous, errors.New(current.Error))
 			return
 		}
 	}
+}
+
+func (s *Service) finishRepairOK(game library.Game, started time.Time, releaseID, previous string) {
+	if err := s.clearJournal(game.ID); err != nil {
+		s.recordRepairFailure(game.CanonicalGameID, started, err)
+		s.failRepair(game.ID, err)
+		return
+	}
+	discardTree(previous)
+	now := time.Now()
+	s.emitVerify(game.ID, EventRepairCompleted, func(v *VerifyState) {
+		v.Repairing = false
+		v.Progress = 1
+		v.Ratio = 1
+		v.OkBytes = v.TotalBytes
+		v.MissingFiles = 0
+		v.CorruptedPieces = 0
+		v.Issues = nil
+		v.Error = ""
+		v.CheckedAt = &now
+	})
+	s.recordUsage(usagestats.Event{
+		Type:      usagestats.TypeRepairCompleted,
+		Timestamp: now,
+		Properties: usagestats.Properties{
+			GameID:          game.CanonicalGameID,
+			DurationSeconds: int64(now.Sub(started).Seconds()),
+		},
+	})
+	slog.Info("game repaired", "game", game.ID, "release", releaseID)
+}
+
+// The engine must stop writing before its files can be replaced. A failed
+// stop leaves the journal and copy in place for the next startup.
+func (s *Service) failActiveRepair(ctx context.Context, game library.Game, started time.Time, taskID, previous string, cause error) {
+	if err := s.stopRepairDownload(taskID); err != nil {
+		s.recordRepairFailure(game.CanonicalGameID, started, err)
+		s.failRepair(game.ID, err)
+		return
+	}
+	undo := s.undoSwapAndClear(game.ID, game.InstallDir, previous)
+	s.recordRepairFailure(game.CanonicalGameID, started, terminalCause(ctx, cause))
+	s.failRepair(game.ID, undone(cause, undo))
 }
 
 // recordRepairFailure emits usagestats.TypeRepairFailed. Cancellation is
@@ -585,14 +625,180 @@ func (s *Service) recordRepairFailure(canonicalID string, started time.Time, cau
 	})
 }
 
-func (s *Service) failRepair(ctx context.Context, gameID string, cause error) {
-	s.emitVerify(gameID, eventRepairCompleted, func(v *VerifyState) {
+// failRepair ends a repair that failed. A stopped one ends through
+// settleStopped instead, so the cause is always written: an empty error here
+// would read as a finished repair.
+func (s *Service) failRepair(gameID string, cause error) {
+	s.emitVerify(gameID, EventRepairCompleted, func(v *VerifyState) {
 		v.Repairing = false
 		v.Progress = 0
-		if ctx.Err() == nil && cause != nil {
+		if cause != nil {
 			v.Error = cause.Error()
 		}
 	})
+}
+
+// stopRepair ends a repair stopped after its copy was set aside: the download
+// is stopped, the copy goes back in place of what the download wrote and the
+// journal is cleared, and only then is the run reported stopped. A put-back
+// that fails is an error and keeps the journal for the next start.
+func (s *Service) stopRepair(
+	ctx context.Context,
+	game library.Game,
+	before verifyBefore,
+	started time.Time,
+	taskID, previous string,
+) {
+	if err := s.putBackRepair(game.ID, game.InstallDir, taskID, previous); err != nil {
+		err = fmt.Errorf("%w: %w", errPutBackFailed, err)
+		slog.Error("put a stopped repair back", "game", game.ID, "error", err)
+		s.recordRepairFailure(game.CanonicalGameID, started, err)
+		s.failRepair(game.ID, err)
+		return
+	}
+	s.recordRepairFailure(game.CanonicalGameID, started, ctx.Err())
+	s.settleStopped(game, EventRepairCompleted, before)
+}
+
+func (s *Service) putBackRepair(gameID, installDir, taskID, previous string) error {
+	if taskID != "" {
+		if err := s.stopRepairDownload(taskID); err != nil {
+			return fmt.Errorf("stop the repair download: %w", err)
+		}
+	}
+	kept, err := storage.Exists(previous)
+	if err != nil {
+		return fmt.Errorf("look at the copy set aside: %w", err)
+	}
+	if !kept {
+		return fmt.Errorf("the copy set aside is missing: %s", previous)
+	}
+	if err := restoreDirectories(installDir, previous); err != nil {
+		return fmt.Errorf("move the copy back: %w", err)
+	}
+	if err := s.clearJournal(gameID); err != nil {
+		return fmt.Errorf("clear the repair journal: %w", err)
+	}
+	return nil
+}
+
+// verifyBefore is the verify state a run started from: a stopped run puts it
+// back as if it had never started.
+type verifyBefore struct {
+	state   VerifyState
+	existed bool
+}
+
+func (s *Service) verifyBefore(gameID string) verifyBefore {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, ok := s.verifications[gameID]; ok {
+		return verifyBefore{state: *v, existed: true}
+	}
+	return verifyBefore{}
+}
+
+// settleStopped ends a stopped check or repair: the verify state goes back to
+// what it was before the run, in memory and on disk, and event tells the
+// window the run stopped, with that verdict as GetVerifyState would give it.
+// A persist failure ends the run as endUnsavedLocked says.
+func (s *Service) settleStopped(game library.Game, event string, before verifyBefore) {
+	s.mu.Lock()
+	current, had := s.verifications[game.ID]
+	var during VerifyState
+	if had {
+		during = *current
+	}
+	if before.existed {
+		restored := before.state
+		restored.Running, restored.Repairing = false, false
+		s.verifications[game.ID] = &restored
+	} else {
+		delete(s.verifications, game.ID)
+	}
+	if err := s.persistVerifyLocked(); err != nil {
+		if had {
+			s.verifications[game.ID] = &during
+		} else {
+			delete(s.verifications, game.ID)
+		}
+		payload := s.endUnsavedLocked(game.ID, "", err)
+		s.mu.Unlock()
+		slog.Error("persist the end of a stopped check", "game", game.ID, "event", event, "error", err)
+		emit(event, s.shownAfterEnd(payload))
+		return
+	}
+	s.clearDegradedLocked()
+	payload := VerifyState{GameID: game.ID, Method: MethodPending}
+	if before.existed && before.state.boundTo(game) {
+		payload = before.state
+	}
+	payload.Running, payload.Repairing, payload.Stopped = false, false, true
+	s.mu.Unlock()
+	emit(event, payload)
+}
+
+// runEnds says whether event ends a check or a repair: the window hears
+// nothing more of the run after it.
+func runEnds(event string) bool {
+	return event == EventVerifyCompleted || event == EventRepairCompleted
+}
+
+// endUnsavedLocked ends a check or a repair whose end could not be saved, and
+// returns the payload of the event that tells the window. The run is over, so
+// memory cannot keep it running until some later save: the window's Stop would
+// stay dead until a restart. The game's entry becomes what the next start reads
+// from the state file (the entry saved last, Running and Repairing cleared),
+// and the payload is that entry with the run's own error, if it had one,
+// joined before errVerifyStateUnsaved, so the player reads why the run failed
+// first. This is the
+// documented exception to I-1...I-3: memory and disk then differ only by the
+// Running or Repairing the file may still hold, which the next start clears
+// anyway. The file is read under s.mu, as it is written, so no other save
+// lands between the read and the reset. When it cannot be read, the start
+// fails on it too, and the entry as it stood before this end stands in.
+func (s *Service) endUnsavedLocked(gameID, runError string, cause error) VerifyState {
+	s.markDegradedLocked(cause)
+	saved, found := VerifyState{}, false
+	list, err := s.store.loadVerifications()
+	if err != nil {
+		slog.Error("read the saved verify state", "game", gameID, "error", err)
+		if current, ok := s.verifications[gameID]; ok {
+			saved, found = *current, true
+		}
+	}
+	for _, v := range list {
+		if v.GameID == gameID {
+			saved, found = v, true
+			break
+		}
+	}
+	payload := VerifyState{GameID: gameID, Method: MethodPending}
+	if found {
+		saved.Running, saved.Repairing, saved.Stopped = false, false, false
+		s.verifications[gameID] = &saved
+		payload = saved
+	} else {
+		delete(s.verifications, gameID)
+	}
+	var run error
+	if runError != "" {
+		run = errors.New(runError)
+	}
+	payload.Error = errors.Join(run, fmt.Errorf("%w: %w", errVerifyStateUnsaved, cause)).Error()
+	return payload
+}
+
+// shownAfterEnd is the payload of an unsaved end as GetVerifyState answers
+// for the game right after: a verdict for another installation reads as
+// pending, and only the error is the event's own. The library is asked outside
+// s.mu, as GetVerifyState asks it.
+func (s *Service) shownAfterEnd(payload VerifyState) VerifyState {
+	game, tracked := s.installedGame(payload.GameID)
+	if !tracked || !payload.boundTo(game) {
+		return VerifyState{GameID: payload.GameID, Method: MethodPending, Error: payload.Error}
+	}
+	return payload
 }
 
 // BuildManifest records hashes of a controlled installation so that it can be
@@ -612,10 +818,8 @@ func (s *Service) BuildManifest(gameID string) error {
 	if !started {
 		return errBusy
 	}
-	s.wg.Add(1)
 	go func() {
-		defer s.wg.Done()
-		defer s.endJob(gameID)
+		defer s.finishJob(gameID)
 		s.runManifest(ctx, game)
 	}()
 	return nil
@@ -629,7 +833,7 @@ func (s *Service) runManifest(ctx context.Context, game library.Game) {
 		s.failVerify(ctx, game.ID, errEmptyInstallDir)
 		return
 	}
-	s.emitVerify(game.ID, eventVerifyStarted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyStarted, func(v *VerifyState) {
 		*v = VerifyState{GameID: game.ID, Method: MethodManifest, Running: true}
 	})
 	last := time.Time{}
@@ -639,7 +843,7 @@ func (s *Service) runManifest(ctx context.Context, game library.Game) {
 			return
 		}
 		last = now
-		s.emitVerify(game.ID, eventVerifyUpdated, func(v *VerifyState) {
+		s.emitVerify(game.ID, EventVerifyUpdated, func(v *VerifyState) {
 			v.Progress = ratio(p.ProcessedBytes, p.TotalBytes)
 			v.CurrentFile = p.CurrentFile
 			v.TotalBytes = p.TotalBytes
@@ -653,11 +857,11 @@ func (s *Service) runManifest(ctx context.Context, game library.Game) {
 	manifest.ReleaseID = game.ReleaseID
 	manifest.Version = game.Version
 	if err := s.store.saveManifest(manifest); err != nil {
-		s.failVerify(ctx, game.ID, fmt.Errorf("сохранение манифеста: %w", err))
+		s.failVerify(ctx, game.ID, uierr.Wrap("updates.manifest_unsaved", err))
 		return
 	}
 	now := time.Now()
-	s.emitVerify(game.ID, eventVerifyCompleted, func(v *VerifyState) {
+	s.emitVerify(game.ID, EventVerifyCompleted, func(v *VerifyState) {
 		*v = VerifyState{
 			GameID:         game.ID,
 			Method:         MethodManifest,

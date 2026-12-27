@@ -1,10 +1,14 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
   import { Search, ChevronLeft, ChevronRight, RotateCw, X, ArrowLeft } from '@lucide/svelte';
+  import SaveConflictBadge from '../../components/SaveConflictBadge.svelte';
   import Artwork from '../../components/Artwork.svelte';
   import { errorCode, t, type MessageKey, type Params } from '../../i18n';
   import { type CatalogGame, type CatalogPage, type GenreFacet } from '../../services/sources';
+  import { ownersByCatalogGame } from '../../catalog/catalogOwners';
+  import { libraryGames } from '../../stores/library';
   import { CatalogController, type CatalogLoadResult } from '../catalogController';
+  import { genreLabel } from '../../metadata/labels';
   import type { RequestText } from '../contracts';
 
   import { bigpictureCatalog } from '../../i18n/catalog/en/bigpictureCatalog';
@@ -27,6 +31,7 @@
   ] as const;
 
   let items = $state<CatalogGame[]>([]);
+  const libraryByGame = $derived(ownersByCatalogGame($libraryGames, items));
   let facets = $state<GenreFacet[]>([]);
   let page = $state(0);
   let total = $state(0);
@@ -99,20 +104,22 @@
   async function chooseGenre(value: string) {
     if (genre === value) return;
     genre = value;
-    resetQueryPage();
+    resetQueryPage(true);
     await loadPage(1);
   }
 
   async function chooseSort(value: (typeof sortOptions)[number]['id']) {
     if (sort === value) return;
     sort = value;
-    resetQueryPage();
+    resetQueryPage(true);
     await loadPage(1);
   }
 
-  function resetQueryPage() {
+  // A genre or a sort keeps the query, and so its genres: the chips stay on screen through the
+  // reload, and the pressed one keeps focus.
+  function resetQueryPage(keepFacets = false) {
     items = [];
-    facets = [];
+    if (!keepFacets) facets = [];
     page = 0;
     total = 0;
     offline = false;
@@ -158,13 +165,13 @@
       <span>{bp('bp.catalog.genres')}</span>
       <span class="count">{total > 0 ? bp('bp.catalog.results', { count: total }) : ''}</span>
     </div>
-    <div class="filter-strip" aria-label={bp('bp.catalog.genres')}>
-      <button class="filter-chip" class:selected={!genre} data-bp-focus="catalog:genre:all" onclick={() => void chooseGenre('')}>
+    <div class="filter-strip" aria-label={bp('bp.catalog.genres')} data-bp-list="genres">
+      <button class="filter-chip" class:selected={!genre} data-bp-focus="catalog:genre:all" data-bp-item="all" onclick={() => void chooseGenre('')}>
         {bp('bp.catalog.allGenres')}
       </button>
       {#each shownFacets as facet (facet.label)}
-        <button class="filter-chip" class:selected={genre === facet.label} data-bp-focus={`catalog:genre:${focusId(facet.label)}`} onclick={() => void chooseGenre(facet.label)}>
-          {facet.label}<span>{facet.count}</span>
+        <button class="filter-chip" class:selected={genre === facet.label} data-bp-focus={`catalog:genre:${focusId(facet.label)}`} data-bp-item={focusId(facet.label)} onclick={() => void chooseGenre(facet.label)}>
+          {genreLabel(facet.label)}<span>{facet.count}</span>
         </button>
       {/each}
     </div>
@@ -209,9 +216,10 @@
     <div class="catalog-grid" aria-label={bp('bp.catalog.title')} aria-busy={loading}>
       {#each items as game (game.id)}
         <button class="catalog-card" data-bp-focus={`catalog:game:${focusId(game.id)}`} onclick={() => ongame(game.id)}>
-          <span class="cover"><Artwork src={game.coverUrl ?? ''} alt={game.title} label={game.title} ratio="3 / 4" radius="1.2rem" /></span>
+          <span class="cover"><Artwork src={game.coverUrl ?? ''} alt={game.title} label={game.title} ratio="3 / 4" width="auto" radius="1.2rem" /></span>
           <span class="game-copy">
             <strong>{game.title}</strong>
+            <SaveConflictBadge gameId={libraryByGame.get(game.id) ?? ''} wrap />
             <span class="meta">{[game.releaseYear, game.developer].filter(Boolean).join(' · ') || bp('bp.catalog.noDetails')}</span>
           </span>
         </button>
@@ -221,11 +229,11 @@
 
   {#if page > 0 && total > 0}
     <nav class="pagination" aria-label={bp('bp.catalog.pagination')}>
-      <button class="bp-button secondary page-button" data-bp-focus="catalog:previous" disabled={!canGoPrevious} onclick={() => void loadPage(page - 1)}>
+      <button class="bp-button secondary page-button" data-bp-focus="catalog:previous" aria-disabled={!canGoPrevious || undefined} onclick={() => canGoPrevious && void loadPage(page - 1)}>
         <ChevronLeft size="2rem" />{bp('bp.catalog.previous')}
       </button>
       <span class="page-count">{bp('bp.catalog.pageCount', { current: page, total: pageCount })}</span>
-      <button class="bp-button secondary page-button" data-bp-focus="catalog:next" disabled={!canGoNext} onclick={() => void loadPage(page + 1)}>
+      <button class="bp-button secondary page-button" data-bp-focus="catalog:next" aria-disabled={!canGoNext || undefined} onclick={() => canGoNext && void loadPage(page + 1)}>
         {bp('bp.catalog.next')}<ChevronRight size="2rem" />
       </button>
     </nav>
@@ -236,14 +244,14 @@
   .bp-catalog { display: flex; flex-direction: column; gap: 2.4rem; max-width: 160rem; margin: 0 auto; padding: 3.2rem clamp(2rem, 4vw, 6rem) 5rem; }
   .bp-page-header { display: flex; align-items: end; justify-content: space-between; gap: 2.4rem; }
   .heading-copy { min-width: 0; }
-  .eyebrow { display: block; margin-bottom: .8rem; color: var(--accent); font-size: 1.4rem; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+  .eyebrow { display: block; margin-bottom: .8rem; color: var(--accent-text); font-size: 1.4rem; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
   h1 { margin: 0; font-size: clamp(3.2rem, 4vw, 5rem); line-height: 1.04; letter-spacing: -.035em; }
   .heading-copy p { margin: 1rem 0 0; color: var(--text-2); font-size: 1.8rem; }
   .head-actions { display: flex; align-items: center; gap: 1rem; }
-  .bp-button { min-height: 5.8rem; display: inline-flex; align-items: center; justify-content: center; gap: 1rem; padding: 0 2rem; border: 1px solid transparent; border-radius: 1.2rem; background: var(--accent); color: var(--accent-on, white); font-size: 1.7rem; font-weight: 700; cursor: pointer; }
+  .bp-button { min-height: 5.8rem; display: inline-flex; align-items: center; justify-content: center; gap: 1rem; padding: 0 2rem; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-on, white); font-size: 1.7rem; font-weight: 700; cursor: pointer; }
   .bp-button.secondary { border-color: var(--border); background: var(--surface-2); color: var(--text); }
-  .bp-button:disabled, .filter-chip:disabled { opacity: .45; cursor: default; }
-  :global([data-bp-focus]:focus-visible) { outline: 3px solid var(--accent); outline-offset: 4px; }
+  .bp-button:disabled, .bp-button[aria-disabled='true'], .filter-chip:disabled { opacity: .45; cursor: default; }
+  :global([data-bp-focus]:focus-visible) { outline: 3px solid var(--accent-ring); outline-offset: 4px; }
   .search-button { min-width: 24rem; max-width: 48rem; justify-content: flex-start; overflow: hidden; }
   .search-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .clear-button { min-width: 5.8rem; }
@@ -252,8 +260,8 @@
   .filter-caption { justify-content: space-between; color: var(--text-2); font-size: 1.5rem; font-weight: 700; }
   .count, .filter-chip span { color: var(--text-3); font-size: 1.3rem; font-weight: 500; }
   .filter-strip, .sort-strip { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; }
-  .filter-chip, .sort-button { min-height: 4.6rem; display: inline-flex; align-items: center; justify-content: center; gap: .8rem; padding: 0 1.5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: 1.45rem; font-weight: 650; cursor: pointer; }
-  .filter-chip.selected, .sort-button.selected { border-color: color-mix(in srgb, var(--accent) 75%, white); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--text); }
+  .filter-chip, .sort-button { min-height: 4.6rem; display: inline-flex; align-items: center; justify-content: center; gap: .8rem; padding: 0 1.5rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text-2); font-size: 1.45rem; font-weight: 650; cursor: pointer; }
+  .filter-chip.selected, .sort-button.selected { border-color: color-mix(in srgb, var(--accent-bright) 75%, white); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--text); }
   .sort-strip { padding-top: .5rem; }
   .sort-label { margin-right: .5rem; color: var(--text-3); font-size: 1.4rem; }
   .notice { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 1.4rem 1.8rem; border: 1px solid var(--border); border-radius: 1.2rem; background: var(--surface-2); color: var(--text-2); font-size: 1.5rem; }
@@ -261,14 +269,14 @@
   .compact { min-height: 4.8rem; padding: 0 1.4rem; font-size: 1.45rem; }
   .catalog-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2.4rem 1.6rem; }
   .catalog-card { display: flex; min-width: 0; flex-direction: column; gap: 1rem; padding: .8rem; border: 1px solid transparent; border-radius: 1.5rem; background: transparent; color: var(--text); text-align: left; cursor: pointer; transition: background 120ms ease, border-color 120ms ease, transform 120ms ease; }
-  .catalog-card:hover { border-color: var(--border); background: var(--surface-2); transform: translateY(-2px); }
+  .catalog-card:hover { border-color: var(--border); background: var(--surface-2); }
   .cover { display: block; overflow: hidden; width: 100%; border-radius: 1.2rem; background: var(--surface-3); }
   .game-copy { display: flex; min-width: 0; flex-direction: column; gap: .45rem; padding: 0 .4rem .4rem; }
   .game-copy strong, .meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .game-copy strong { color: var(--text); font-size: 1.65rem; line-height: 1.25; }
   .meta { color: var(--text-3); font-size: 1.3rem; }
   .bp-empty { display: flex; min-height: 28rem; flex-direction: column; align-items: center; justify-content: center; padding: 4rem; border: 1px dashed var(--border); border-radius: 1.6rem; text-align: center; }
-  .empty-mark { color: var(--accent); font-size: 5.5rem; }
+  .empty-mark { color: var(--accent-text); font-size: 5.5rem; }
   .bp-empty h2 { margin: 1rem 0 .5rem; font-size: 2.8rem; }
   .bp-empty p { max-width: 54rem; margin: 0 0 2rem; color: var(--text-2); font-size: 1.7rem; line-height: 1.5; }
   .pagination { display: flex; align-items: center; justify-content: center; gap: 2rem; padding-top: 1rem; }
@@ -281,4 +289,22 @@
   @keyframes pulse { to { opacity: .48; } }
   @media (max-width: 1100px) { .catalog-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   @media (max-width: 680px) { .bp-catalog { padding-inline: 1.4rem; } .bp-page-header { align-items: stretch; flex-direction: column; } .head-actions { align-items: stretch; flex-direction: column; } .search-button { max-width: none; } .catalog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; } .filter-panel { padding: 1.4rem; } .pagination { gap: .8rem; } .page-button { min-width: 0; flex: 1; padding-inline: 1rem; } }
+
+  /* A portrait cover can otherwise be taller than the visible page between the
+     two navigation bars. Keep the name, metadata and save status beside it. */
+  @media (max-height: 580px), (max-width: 680px) and (max-height: 720px) {
+    .catalog-grid {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+      gap: 1.2rem;
+    }
+    .catalog-card, .skeleton-card {
+      flex-direction: row;
+      align-items: center;
+    }
+    .cover, .skeleton-cover {
+      flex: none;
+      width: min(26%, 8rem);
+    }
+    .game-copy { flex: 1; }
+  }
 </style>

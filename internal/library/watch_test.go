@@ -3,11 +3,14 @@ package library
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"typhon/internal/procs"
@@ -147,7 +150,7 @@ func TestDetectLongestInstallDirWins(t *testing.T) {
 
 	procPath := filepath.Join(innerDir, "game.exe")
 	s.scan = func(context.Context) ([]procs.Process, bool, error) {
-		return []procs.Process{{PID: 444, Path: procPath, CreatedAt: time.Now()}}, true, nil
+		return []procs.Process{{PID: 444, Path: procPath, CreatedAt: time.Now().Add(-time.Minute)}}, true, nil
 	}
 
 	s.detectTick(context.Background())
@@ -585,4 +588,171 @@ func TestDetectRaceWithPlayGameAndGetRunningGames(t *testing.T) {
 
 	close(stop)
 	wg.Wait()
+}
+
+func TestMatchProcessesByCleanComponentAndCaseFold(t *testing.T) {
+	targets := []matchTarget{
+		{id: "outer", installDir: "Apps"},
+		{id: "inner", installDir: "Apps/Bin/../KING/Σ"},
+		{id: "duplicate", installDir: "Apps/KING/σ"},
+		{id: "exact", executable: "Apps/king/σ/Sub/Play.exe"},
+		{id: "later", executable: "apps/king/σ/sub/Play.exe"},
+		{id: "local", installDir: "I"},
+	}
+	for _, c := range []struct{ path, want string }{
+		{"apps/king/ς/sub/tmp/../play.exe", "exact"},
+		{"apps/king/ς/sub/other.exe", "inner"},
+		{"apps/King/Σ/sub/other.exe", "inner"},
+		{"apps/King/Σ2/other.exe", "outer"},
+		{"apps2/King/Σ/other.exe", ""},
+		{"apps/king/ς/sub/UNINS042.exe", ""},
+		{"ı/other.exe", ""},
+		{"İ/other.exe", ""},
+	} {
+		t.Run(c.path, func(t *testing.T) {
+			process := procs.Process{PID: 2, Path: filepath.FromSlash(c.path)}
+			got := matchProcesses([]procs.Process{{PID: 1, Path: process.Path, PathUnknown: true}, process, {PID: 3, Path: process.Path}}, targets)
+			if c.want == "" {
+				if len(got) > 0 {
+					t.Errorf("unexpected matches: %v", got)
+				}
+			} else if len(got) != 1 || got[c.want].PID != 2 {
+				t.Errorf("matches = %v, want %s at pid 2", got, c.want)
+			}
+		})
+	}
+}
+
+func BenchmarkMatchProcesses(b *testing.B) {
+	for _, n := range []int{500, 2000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			games := make([]matchTarget, n)
+			for i := range games {
+				id := fmt.Sprintf("Game-%d", i)
+				dir := filepath.Join("Apps", id)
+				games[i] = matchTarget{id: id, installDir: dir, executable: filepath.Join(dir, "play.exe")}
+			}
+			processes := make([]procs.Process, 400)
+			for i := range processes {
+				processes[i] = procs.Process{PID: uint32(i + 1), Path: filepath.Join("Tools", fmt.Sprint(i), "run.exe")}
+			}
+			processes[0].Path = games[n-1].executable
+			processes[1].Path = filepath.Join(games[n-2].installDir, "bin", "child.exe")
+			b.ReportAllocs()
+			for b.Loop() {
+				if got := matchProcesses(processes, games); len(got) != 2 {
+					b.Fatalf("got %d games", len(got))
+				}
+			}
+		})
+	}
+}
+
+func TestDetectorSlowsDownWhileIdleAndWakesForLaunch(t *testing.T) {
+	if !procs.Supported() {
+		t.Skip("platform has no process detector")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		s, item := syncFixture(t)
+		item.Executable = mustExe(t, filepath.Join(item.InstallDir, "game.exe"))
+		if _, err := s.ApplyExternal(t.Context(), []ExternalGame{item}); err != nil {
+			t.Fatal(err)
+		}
+		game := s.GetGames()[0]
+		var scans atomic.Int32
+		var visible atomic.Bool
+		s.scan = func(context.Context) ([]procs.Process, bool, error) {
+			scans.Add(1)
+			if !visible.Load() {
+				return nil, true, nil
+			}
+			return []procs.Process{{PID: 12, Path: item.Executable, CreatedAt: time.Now()}}, true, nil
+		}
+		entered, release := make(chan struct{}), make(chan struct{})
+		s.openURI = func(string) error {
+			close(entered)
+			<-release
+			return nil
+		}
+		if err := s.startService(t.Context(), application.ServiceOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		check := func(after time.Duration, want int) {
+			t.Helper()
+			<-time.After(after)
+			synctest.Wait()
+			if got := int(scans.Load()); got != want {
+				t.Errorf("after %s: %d scans, want %d", after, got, want)
+			}
+		}
+		check(0, 1)
+		check(2*time.Second, 1)
+		check(time.Second, 2)
+		done := make(chan error, 1)
+		go func() { done <- s.PlayGame(game.ID) }()
+		<-entered
+		check(time.Second, 3)
+		close(release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		visible.Store(true)
+		check(time.Second, 4)
+		if !s.IsRunning(game.ID) {
+			t.Error("external launch went unnoticed")
+		}
+		visible.Store(false)
+		check(time.Second, 5)
+		if s.IsRunning(game.ID) {
+			t.Error("external exit went unnoticed")
+		}
+		check(2*time.Second, 5)
+		if err := s.ServiceShutdown(); err != nil {
+			t.Fatal(err)
+		}
+		check(4*time.Second, 5)
+	})
+}
+
+func TestDetectorChecksUnconfirmedStoreProcessEverySecond(t *testing.T) {
+	if !procs.Supported() {
+		t.Skip("platform has no process detector")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		s, item := syncFixture(t)
+		game := s.GetGames()[0]
+		var visible atomic.Bool
+		var scans atomic.Int32
+		s.scan = func(context.Context) ([]procs.Process, bool, error) {
+			scans.Add(1)
+			if !visible.Load() {
+				return nil, true, nil
+			}
+			return []procs.Process{{PID: 13, Path: filepath.Join(item.InstallDir, "game.exe"), CreatedAtUnknown: true}}, true, nil
+		}
+		s.openURI = func(string) error { visible.Store(true); return nil }
+		if err := s.startService(t.Context(), application.ServiceOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if err := s.PlayGame(game.ID); err != nil {
+			t.Fatal(err)
+		}
+		for tick := 1; tick <= 3; tick++ {
+			<-time.After(time.Second)
+			synctest.Wait()
+			if got := s.IsRunning(game.ID); got != (tick == 3) || int(scans.Load()) != tick+1 {
+				t.Errorf("tick %d scans=%d running=%t", tick, scans.Load(), got)
+			}
+		}
+		visible.Store(false)
+		<-time.After(time.Second)
+		synctest.Wait()
+		if s.IsRunning(game.ID) || s.GetGames()[0].PlaytimeSeconds != 3 {
+			t.Error("time should count from first sight until disappearance")
+		}
+		if err := s.ServiceShutdown(); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

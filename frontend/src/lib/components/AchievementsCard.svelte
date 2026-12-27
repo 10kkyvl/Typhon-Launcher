@@ -1,7 +1,8 @@
 <script lang="ts">
   import { Lock, RefreshCw, Trophy } from '@lucide/svelte';
   import { untrack } from 'svelte';
-  import { errorCode, hasMessage, msg, t } from '../i18n';
+  import { errorCode, msg, t } from '../i18n';
+  import { actionErrorText } from '../library/errors';
   import {
     CODE_NO_STEAM_ID,
     fetchAchievements,
@@ -12,8 +13,9 @@
   import { achievementsStamp } from '../stores/achievements';
   import { toast } from '../stores/toasts';
   import { dateTime } from '../utils/format';
-  import { errorMessage } from '../utils/errors';
+  import Button from './Button.svelte';
   import Card from './Card.svelte';
+  import Notice from './Notice.svelte';
   import ProgressBar from './ProgressBar.svelte';
 
   let { gameId }: { gameId: string } = $props();
@@ -24,11 +26,14 @@
   let noSteam = $state(false);
   let active = $state<AchievementItem | null>(null);
   let seq = 0;
+  // A refresh belongs to the game it was pressed for: another game starts with its own refresh free.
+  let refreshSeq = 0;
   let loadedId = '';
 
   const stamp = $derived($achievementsStamp[gameId] ?? 0);
+  let retrying = $state(false);
   const shown = $derived(
-    !noSteam && (loadError !== '' || (view !== null && view.source === 'local' && view.total > 0)),
+    !noSteam && (retrying || loadError !== '' || (view !== null && view.source === 'local' && view.total > 0)),
   );
   const namesMissing = $derived(view !== null && view.schemaError !== '');
   const schemaNote = $derived(
@@ -39,14 +44,10 @@
         : $t('games.achievementsSchemaUnknown'),
   );
 
-  function failureText(err: unknown, fallback: string): string {
-    const code = errorCode(err);
-    return hasMessage(code) ? msg(code) : `${fallback}: ${errorMessage(err)}`;
-  }
-
-  async function load(id: string) {
+  // A retry keeps the failure on screen until its answer: the notice and its focused button stay.
+  async function load(id: string, retry = false) {
     const mine = ++seq;
-    loadError = '';
+    if (!retry) loadError = '';
     noSteam = false;
     if (id !== loadedId) view = null;
     loadedId = id;
@@ -54,17 +55,28 @@
       const next = await fetchAchievements(id);
       if (mine !== seq) return;
       view = next;
+      loadError = '';
     } catch (err) {
       if (mine !== seq) return;
       view = null;
-      if (errorCode(err) === CODE_NO_STEAM_ID) noSteam = true;
-      else loadError = failureText(err, msg('games.achievementsLoadError'));
+      if (errorCode(err) === CODE_NO_STEAM_ID) {
+        noSteam = true;
+        loadError = '';
+      } else loadError = actionErrorText(err, msg('games.achievementsLoadError'));
     }
+  }
+
+  let refreshSlot = $state<HTMLElement>();
+
+  async function retry(): Promise<boolean> {
+    await load(gameId, true);
+    return loadError === '';
   }
 
   async function refresh() {
     if (refreshing) return;
     const mine = ++seq;
+    const run = ++refreshSeq;
     refreshing = true;
     try {
       const next = await rescanAchievements(gameId);
@@ -73,9 +85,9 @@
       loadError = '';
     } catch (err) {
       if (mine !== seq) return;
-      toast(failureText(err, msg('games.achievementsRefreshError')), 'danger');
+      toast(actionErrorText(err, msg('games.achievementsRefreshError')), 'danger');
     } finally {
-      refreshing = false;
+      if (run === refreshSeq) refreshing = false;
     }
   }
 
@@ -84,6 +96,10 @@
     const id = gameId;
     untrack(() => {
       active = null;
+      if (id !== loadedId) {
+        refreshSeq += 1;
+        refreshing = false;
+      }
       void load(id);
     });
   });
@@ -117,27 +133,35 @@
 </script>
 
 {#if shown}
-  <Card title={$t('games.achievementsTitle')} surface="panel" padding="var(--space-5)">
+  <Card title={$t('games.achievementsTitle')} surface="panel" padding="md-even">
     {#snippet action()}
       {#if view}
-        <button class="refresh" type="button" disabled={refreshing} onclick={refresh}>
-          <RefreshCw size="1.4rem" strokeWidth={1.8} class={refreshing ? 'spin' : ''} />
-          {$t('games.achievementsRefresh')}
-        </button>
+        <span class="refresh" bind:this={refreshSlot}>
+          <Button variant="ghost" size="sm" busy={refreshing} onclick={refresh}>
+            {#if !refreshing}<RefreshCw size="1.4rem" strokeWidth={1.8} />{/if}
+            {$t('games.achievementsRefresh')}
+          </Button>
+        </span>
       {/if}
     {/snippet}
 
     {#if view}
       <div class="progress">
         <span class="count">{$t('games.achievementsProgress', { unlocked: view.unlocked, total: view.total })}</span>
-        <ProgressBar value={view.unlocked} max={view.total} height={6} />
+        <ProgressBar
+          value={view.unlocked}
+          max={view.total}
+          height={6}
+          label={$t('games.achievementsTitle')}
+          valueText={$t('games.achievementsProgress', { unlocked: view.unlocked, total: view.total })}
+        />
       </div>
 
       {#if namesMissing}
-        <p class="note warn">{schemaNote}</p>
+        <div class="note"><Notice tone="warning" compact announce={false}>{schemaNote}</Notice></div>
       {/if}
       {#if view.partial}
-        <p class="note warn">{$t('games.achievementsPartial')}</p>
+        <div class="note"><Notice tone="warning" compact announce={false}>{$t('games.achievementsPartial')}</Notice></div>
       {/if}
 
       <ul class="grid" aria-label={$t('games.achievementsListLabel')}>
@@ -191,38 +215,17 @@
       </div>
 
       <p class="source">{$t('games.achievementsSource')}</p>
-    {:else if loadError}
-      <p class="state error">{loadError}</p>
-      <button class="refresh" type="button" onclick={() => load(gameId)}>
-        <RefreshCw size="1.4rem" strokeWidth={1.8} />
-        {$t('common.retry')}
-      </button>
+    {:else if loadError || retrying}
+      <Notice tone="danger" compact bind:retrying retry={{ label: $t('common.retry'), run: retry, within: () => refreshSlot }}>
+        {loadError}
+      </Notice>
     {/if}
   </Card>
 {/if}
 
 <style>
   .refresh {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-sm);
-    color: var(--accent-text);
-    font-size: var(--font-xs);
-  }
-
-  .refresh:hover:not(:disabled) {
-    background: var(--hover);
-  }
-
-  .refresh:disabled {
-    color: var(--text-3);
-    cursor: default;
-  }
-
-  .refresh :global(.spin) {
-    animation: achievements-spin 1s linear infinite;
+    display: contents;
   }
 
   .progress {
@@ -239,12 +242,6 @@
 
   .note {
     margin-bottom: var(--space-3);
-    font-size: var(--font-xs);
-    line-height: 1.4;
-  }
-
-  .note.warn {
-    color: var(--warning);
   }
 
   .grid {
@@ -287,12 +284,7 @@
   .tile:hover,
   .tile:focus-visible,
   .tile.selected {
-    border-color: var(--accent);
-  }
-
-  .tile:focus-visible {
-    outline: 2px solid var(--accent-ring);
-    outline-offset: 1px;
+    border-color: var(--accent-bright);
   }
 
   .detail {
@@ -325,21 +317,5 @@
     color: var(--text-3);
     font-size: var(--font-xs);
     line-height: 1.4;
-  }
-
-  .state {
-    color: var(--text-3);
-    font-size: var(--font-sm);
-  }
-
-  .state.error {
-    margin-bottom: var(--space-2);
-    color: var(--danger);
-  }
-
-  @keyframes achievements-spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 </style>

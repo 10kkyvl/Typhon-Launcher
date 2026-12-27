@@ -1,5 +1,5 @@
 import { get, writable } from 'svelte/store';
-import { libraryGames } from './library';
+import { libraryGamesById } from './library';
 
 export interface RedistTarget {
   gameId: string;
@@ -9,7 +9,7 @@ export interface RedistTarget {
 export const redistTarget = writable<RedistTarget | null>(null);
 
 export function openRedist(gameId: string) {
-  const game = get(libraryGames).find((g) => g.id === gameId);
+  const game = get(libraryGamesById).get(gameId);
   if (!game) return;
   redistTarget.set({ gameId, title: game.title });
 }

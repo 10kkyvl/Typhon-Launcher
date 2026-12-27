@@ -172,7 +172,7 @@ func (d *Desktop) openOnUI() {
 	d.main.Restore()
 	d.main.Show()
 	d.main.Focus()
-	d.app.Event.Emit("chat:open", OpenEvent{OwnerID: owner, PeerID: peer})
+	d.app.Event.Emit(EventOpen, OpenEvent{OwnerID: owner, PeerID: peer})
 }
 func (d *Desktop) Clear() {
 	application.InvokeSync(d.clearOnUI)

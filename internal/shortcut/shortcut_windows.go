@@ -171,6 +171,9 @@ func Create(path string, link Link) error {
 	}
 	defer pf.release()
 
+	if err := checkDestination(path, link); err != nil {
+		return err
+	}
 	return pf.save(path)
 }
 

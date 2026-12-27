@@ -1,72 +1,62 @@
 <script lang="ts">
-  import { sourceWarningText } from '../../lib/sources/sourceWarnings';
+  import Page from '../../lib/components/Page.svelte';
   import { sourceErrorText } from '../../lib/sources/sourceErrors';
   import { untrack } from 'svelte';
-  import {
-    CircleAlert,
-    CircleCheck,
-    Database,
-    EllipsisVertical,
-    FileText,
-    Globe,
-    Info,
-    Plus,
-    RefreshCw,
-    ShieldAlert,
-    TriangleAlert,
-  } from '@lucide/svelte';
+  import { Database, Plus, RefreshCw } from '@lucide/svelte';
   import AddSourceModal from '../../lib/components/AddSourceModal.svelte';
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
   import Button from '../../lib/components/Button.svelte';
-  import Card from '../../lib/components/Card.svelte';
-  import DropdownMenu from '../../lib/components/DropdownMenu.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
-  import IconButton from '../../lib/components/IconButton.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
   import ProgressBar from '../../lib/components/ProgressBar.svelte';
   import SourceDetailsModal from '../../lib/components/SourceDetailsModal.svelte';
   import SourcesNoticeModal from '../../lib/components/SourcesNoticeModal.svelte';
-  import StatusBadge from '../../lib/components/StatusBadge.svelte';
-  import Tabs from '../../lib/components/Tabs.svelte';
-  import Tooltip from '../../lib/components/Tooltip.svelte';
+  import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
   import { route } from '../../lib/stores/router';
   import { removeSourcePrompt, type ConfirmPrompt } from '../../lib/confirm/prompts';
-  import { refresh, refreshAll, refreshingAll, remove, sources, toggle } from '../../lib/stores/sources';
+  import {
+    refresh,
+    refreshAll,
+    refreshingAll,
+    reloadSources,
+    remove,
+    removeHeldReason,
+    sources,
+    sourcesLoaded,
+    sourcesLoadError,
+    toggle,
+  } from '../../lib/stores/sources';
   import { needsSourcesNotice } from '../../lib/stores/sourcesNotice';
   import { sourceProgress } from '../../lib/stores/sourceProgress';
-  import { isIndeterminate, overallPercent, progressPercent, type SourceProgress } from '../../lib/sources/progress';
-  import { sourceLocation, type Source, type SourceHealth, type SourceStatus } from '../../lib/services/sources';
-  import { clockTime, formatCount, numericDate, relativeDate, truncateMiddle } from '../../lib/utils/format';
+  import { overallPercent } from '../../lib/sources/progress';
+  import type { Source, SourceStatus } from '../../lib/services/sources';
   import { msg } from '../../lib/i18n';
+  import SourceRow from './SourceRow.svelte';
+  import { catchLeaving, placeOf, returnTo, type RowPlace } from './rowFocus';
 
   let addOpen = $state(false);
   let noticeOpen = $state(false);
   let detailsOpen = $state(false);
-  let pending = $state<{ prompt: ConfirmPrompt; run: () => Promise<void> } | null>(null);
+  let detailsPlace = $state.raw<RowPlace | null>(null);
+  let pending = $state<{ prompt: ConfirmPrompt; run: () => Promise<void>; place: RowPlace | null } | null>(null);
   let detailsId = $state<string | null>(null);
   let detailsReleaseId = $state<string | null>(null);
   let statusFilter = $state('all');
+  let retrying = $state(false);
+  // The state each switch asked Go for, by source, until Go answers; then the source's own shows again.
+  let asked = $state<Record<string, boolean>>({});
+  let list = $state<HTMLElement>();
+
+  const loadFailed = $derived(!$sourcesLoaded && $sourcesLoadError != null);
+  const loading = $derived(!$sourcesLoaded && !loadFailed);
 
   const progressList = $derived(Object.values($sourceProgress));
   const allPercent = $derived(Math.round(overallPercent(progressList)));
 
-  function stageLabel(p: SourceProgress): string {
-    const counts = { done: formatCount(p.done), total: formatCount(p.total) };
-    switch (p.stage) {
-      case 'fetch':
-        return msg('transfers.sourcesStageFetch');
-      case 'parse':
-        return msg('transfers.sourcesStageParse', counts);
-      case 'match':
-        return msg('transfers.sourcesStageMatch', counts);
-      case 'apply':
-        return msg('transfers.sourcesStageApply');
-      case 'save':
-        return msg('transfers.sourcesStageSave');
-    }
-  }
-
-  function startAddSource() {
+  function startAddSource(event: MouseEvent) {
+    // WebKit leaves a clicked button unfocused. Give both dialogs the same opener to restore.
+    if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true });
     if (needsSourcesNotice()) {
       noticeOpen = true;
     } else {
@@ -78,24 +68,12 @@
     const params = $route.params;
     untrack(() => {
       if (!params.sourceId) return;
+      detailsPlace = null;
       detailsId = params.sourceId;
       detailsReleaseId = params.releaseId ?? null;
       detailsOpen = true;
     });
   });
-
-  function statusBadgeFor(status: SourceStatus): { kind: 'success' | 'neutral' | 'danger'; label: string } {
-    switch (status) {
-      case 'active':
-        return { kind: 'success', label: msg('transfers.sourcesStatusActive') };
-      case 'disabled':
-        return { kind: 'neutral', label: msg('transfers.sourcesStatusDisabled') };
-      case 'error':
-        return { kind: 'danger', label: msg('common.error') };
-      case 'updating':
-        return { kind: 'neutral', label: msg('transfers.sourcesStatusUpdating') };
-    }
-  }
 
   function statusTabLabel(status: SourceStatus): string {
     switch (status) {
@@ -112,17 +90,6 @@
 
   const statusOrder: SourceStatus[] = ['active', 'disabled', 'error', 'updating'];
 
-  function healthMetaFor(health: SourceHealth): { icon: typeof CircleCheck; color: string; label: string } {
-    switch (health) {
-      case 'healthy':
-        return { icon: CircleCheck, color: 'var(--success)', label: msg('transfers.sourcesHealthOk') };
-      case 'warning':
-        return { icon: TriangleAlert, color: 'var(--warning)', label: msg('transfers.sourcesHealthWarning') };
-      case 'error':
-        return { icon: CircleAlert, color: 'var(--danger)', label: msg('transfers.sourcesHealthError') };
-    }
-  }
-
   const statusTabs = $derived([
     { id: 'all', label: msg('transfers.sourcesTabAll'), count: $sources.length },
     ...statusOrder.map((status) => ({
@@ -136,453 +103,175 @@
     statusFilter === 'all' ? $sources : $sources.filter((source) => source.status === statusFilter),
   );
 
-  function exactTime(iso: string | null) {
-    if (!iso) return undefined;
-    const date = new Date(iso);
-    return Number.isNaN(date.getTime()) ? undefined : `${numericDate(date)}, ${clockTime(date)}`;
-  }
+  // Before any change of the rows shown (a removal, a source Go drops, a row the filter no longer
+  // shows), the screen's rule reads where focus is, and hands it on if the focused row went.
+  $effect.pre(() => {
+    void filteredSources;
+    void $sourcesLoaded;
+    untrack(catchLeaving);
+  });
 
   function openDetails(id: string) {
+    detailsPlace = placeOf(document.activeElement);
     detailsId = id;
     detailsReleaseId = null;
     detailsOpen = true;
   }
 
-  function sourceMenu(source: Source) {
-    return [
-      { id: 'refresh', label: source.status === 'updating' ? msg('transfers.sourcesUpdatingEllipsis') : msg('transfers.sourcesRefreshNow') },
-      { id: 'toggle', label: source.enabled ? msg('transfers.sourcesDisableAction') : msg('transfers.sourcesEnableAction') },
-      { id: 'details', label: msg('transfers.sourcesDetailsAction') },
-      { id: 'remove', label: msg('transfers.sourcesRemoveAction'), danger: true, separator: true },
-    ];
+  /** A refusal is said once, by the store; the switch then shows the source as Go still holds it. */
+  async function onToggle(source: Source, enabled: boolean) {
+    if (source.id in asked) return;
+    asked = { ...asked, [source.id]: enabled };
+    try {
+      await toggle(source.id, enabled);
+    } finally {
+      const next = { ...asked };
+      delete next[source.id];
+      asked = next;
+    }
   }
 
   async function onSourceMenu(source: Source, action: string) {
     if (action === 'refresh') {
       if (source.status === 'updating') return;
       await refresh(source.id);
-    } else if (action === 'toggle') {
-      await toggle(source.id, !source.enabled);
     } else if (action === 'details') {
       openDetails(source.id);
     } else if (action === 'remove') {
-      pending = { prompt: removeSourcePrompt(source.name), run: () => remove(source.id) };
+      if (removeHeldReason(source)) return;
+      pending = {
+        prompt: { ...removeSourcePrompt(source.name), text: msg('modals.sourceDetailsRemoveText', { name: source.name }) },
+        run: () => remove(source.id),
+        place: placeOf(document.activeElement),
+      };
     }
   }
 </script>
 
-<Card surface="panel">
+<Page>
   <PageHeader title={msg('transfers.sourcesTitle')} subtitle={msg('transfers.sourcesSubtitle')}>
     {#snippet actions()}
-      <Button variant="ghost" disabled={$refreshingAll} onclick={refreshAll}>
-        <span class="spin" class:on={$refreshingAll}>
-          <RefreshCw size="1.5rem" strokeWidth={1.8} />
-        </span>
+      <Button variant="ghost" busy={$refreshingAll} onclick={refreshAll}>
+        {#if !$refreshingAll}<RefreshCw size="1.5rem" strokeWidth={1.8} />{/if}
         {#if $refreshingAll && progressList.length > 0}
           <span class="all-progress">
             <span>{msg('transfers.sourcesRefreshAllProgress', { percent: allPercent })}</span>
-            <ProgressBar value={allPercent} height={3} />
+            <ProgressBar value={allPercent} height={3} decorative />
           </span>
         {:else}
           {$refreshingAll ? msg('transfers.sourcesUpdatingEllipsis') : msg('transfers.sourcesRefreshAll')}
         {/if}
       </Button>
-      <Button variant="primary" onclick={startAddSource}>
+      <Button variant="primary" data-sources-add onclick={startAddSource}>
         <Plus size="1.5rem" strokeWidth={2} />
         {msg('transfers.sourcesAddAction')}
       </Button>
     {/snippet}
   </PageHeader>
 
-  <div class="notice">
-    <span class="notice-icon"><Info size="1.8rem" strokeWidth={1.8} /></span>
-    <p class="notice-text">{msg('transfers.sourcesNotice')}</p>
+  <div class="fetched-here">
+    <Notice tone="info" announce={false}>{msg('transfers.sourcesNotice')}</Notice>
   </div>
 
-  {#if $sources.length === 0}
-    <EmptyState
+  {#if loadFailed || retrying}
+    <!-- On success focus that was on Retry goes to the first control of the list, else the page heading. -->
+    <div class="load-failed">
+      <Notice tone="danger" bind:retrying retry={{ label: msg('common.retry'), run: reloadSources, within: () => list }}>
+        {sourceErrorText($sourcesLoadError, msg('transfers.sourcesLoadFailed'))}
+      </Notice>
+    </div>
+  {/if}
+
+  {#if !$sourcesLoaded}
+    {#if loading}
+      <EmptyState level={2} title={msg('transfers.sourcesLoading')} />
+    {/if}
+  {:else if $sources.length === 0}
+    <EmptyState level={2}
       title={msg('transfers.sourcesEmptyTitle')}
       description={msg('transfers.sourcesEmptyDescription')}
     >
       {#snippet icon()}
         <Database size="2rem" strokeWidth={1.8} />
       {/snippet}
-      {#snippet actions()}
-        <Button variant="primary" onclick={startAddSource}>
-          <Plus size="1.5rem" strokeWidth={2} />
-          {msg('transfers.sourcesAddAction')}
-        </Button>
-      {/snippet}
     </EmptyState>
   {:else}
-    <Tabs tabs={statusTabs} bind:value={statusFilter} variant="pill" />
+    <div class="compact">
+      <SegmentedControl options={statusTabs} label={msg('transfers.sourcesStatusFilterLabel')} variant="pill" bind:value={statusFilter} />
+    </div>
 
     {#if filteredSources.length === 0}
-      <EmptyState title={msg('transfers.sourcesEmptyFilteredTitle')} description={msg('transfers.sourcesEmptyFilteredDescription')} />
+      <EmptyState level={2} title={msg('transfers.sourcesEmptyFilteredTitle')} description={msg('transfers.sourcesEmptyFilteredDescription')} />
     {:else}
       {#key statusFilter}
-      <div class="table">
-        <div class="thead">
-          <span class="th">{msg('transfers.sourcesColName')}</span>
-          <span class="th">{msg('transfers.sourcesColStatus')}</span>
-          <span class="th">{msg('transfers.sourcesColUpdated')}</span>
-          <span class="th nums">{msg('transfers.sourcesColEntries')}</span>
-          <span class="th nums">{msg('transfers.sourcesColMatched')}</span>
-          <span class="th"></span>
-        </div>
+      <ul class="list compact" aria-label={msg('transfers.sourcesTitle')} data-source-list bind:this={list}>
         {#each filteredSources as source (source.id)}
-          {@const badge = statusBadgeFor(source.status)}
-          {@const health = healthMetaFor(source.health)}
-          {@const live = source.status === 'updating' ? $sourceProgress[source.id] : undefined}
-          <div class="row" class:disabled={!source.enabled}>
-            <button class="source" onclick={() => openDetails(source.id)}>
-              <span class="type-icon">
-                {#if source.type === 'file'}
-                  <FileText size="1.7rem" strokeWidth={1.8} />
-                {:else}
-                  <Globe size="1.7rem" strokeWidth={1.8} />
-                {/if}
-              </span>
-              <span class="source-text">
-                <span class="source-name">
-                  {source.name}
-                  {#if source.insecure}
-                    <Tooltip text={msg('transfers.sourcesInsecureTooltip')}>
-                      <span class="insecure"><ShieldAlert size="1.4rem" strokeWidth={1.8} /></span>
-                    </Tooltip>
-                  {/if}
-                </span>
-                <span class="source-url" title={sourceLocation(source)}>{sourceLocation(source)}</span>
-                {#if source.lastError}
-                  <span class="source-error" title={sourceErrorText(source.lastError)}>{sourceErrorText(source.lastError)}</span>
-                {/if}
-              </span>
-            </button>
-            <span class="cell status">
-              {#if live}
-                {@const percent = Math.round(progressPercent(live))}
-                <span class="live" title={stageLabel(live)}>
-                  <span class="live-label">{stageLabel(live)}</span>
-                  <span class="live-bar">
-                    <ProgressBar value={percent} indeterminate={isIndeterminate(live)} height={4} />
-                    {#if !isIndeterminate(live)}<span class="live-percent">{percent}%</span>{/if}
-                  </span>
-                </span>
-              {:else}
-                <StatusBadge kind={badge.kind} label={badge.label} plain />
-                {#if source.status === 'updating'}
-                  <span class="spin on busy"><RefreshCw size="1.3rem" strokeWidth={2} /></span>
-                {/if}
-              {/if}
-              {#if source.lastError}
-                <Tooltip text={truncateMiddle(sourceErrorText(source.lastError), 90)}>
-                  <span class="warn-icon"><CircleAlert size="1.5rem" strokeWidth={1.8} /></span>
-                </Tooltip>
-              {:else if source.health !== 'healthy'}
-                <Tooltip text={source.warnings?.length ? `${health.label}: ${source.warnings.map(sourceWarningText).join('; ')}` : health.label}>
-                  <span class="health" style:color={health.color}>
-                    <health.icon size="1.5rem" strokeWidth={1.8} />
-                  </span>
-                </Tooltip>
-              {/if}
-            </span>
-            <span class="cell" title={exactTime(source.lastUpdatedAt)}>{relativeDate(source.lastUpdatedAt)}</span>
-            <span class="cell nums">{formatCount(source.entries)}</span>
-            <span class="cell nums counts">
-              <Tooltip
-                text={msg('transfers.sourcesMatchTooltip', {
-                  matched: formatCount(source.matched),
-                  review: formatCount(source.review),
-                  unmatched: formatCount(source.unmatched),
-                })}
-              >
-                <span class="count-wrap">
-                  <span class="count">{formatCount(source.matched)}</span>
-                  {#if source.review > 0}
-                    <span class="count review">+{formatCount(source.review)}</span>
-                  {/if}
-                </span>
-              </Tooltip>
-            </span>
-            <span class="cell menu-cell">
-              <DropdownMenu items={sourceMenu(source)} onselect={(id) => onSourceMenu(source, id)}>
-                {#snippet trigger({ toggle: toggleMenu })}
-                  <IconButton label={msg('transfers.sourcesMenuLabel')} size="sm" onclick={toggleMenu}>
-                    <EllipsisVertical size="1.6rem" strokeWidth={1.8} />
-                  </IconButton>
-                {/snippet}
-              </DropdownMenu>
-            </span>
-          </div>
+          <SourceRow
+            {source}
+            live={source.status === 'updating' ? $sourceProgress[source.id] : undefined}
+            enabled={asked[source.id] ?? source.enabled}
+            onopen={openDetails}
+            ontoggle={(enabled) => onToggle(source, enabled)}
+            onaction={(action) => onSourceMenu(source, action)}
+          />
         {/each}
-      </div>
+      </ul>
       {/key}
     {/if}
   {/if}
-</Card>
 
-<AddSourceModal bind:open={addOpen} />
-<SourcesNoticeModal bind:open={noticeOpen} onaccepted={() => (addOpen = true)} />
-<SourceDetailsModal bind:open={detailsOpen} sourceId={detailsId} focusReleaseId={detailsReleaseId} />
-{#if pending}
-  <ConfirmModal prompt={pending.prompt} onconfirm={pending.run} onclose={() => (pending = null)} />
-{/if}
+  <AddSourceModal bind:open={addOpen} />
+
+  <SourcesNoticeModal bind:open={noticeOpen} onaccepted={() => (addOpen = true)} />
+
+  <SourceDetailsModal bind:open={detailsOpen} sourceId={detailsId} focusReleaseId={detailsReleaseId} returnFocus={() => returnTo(detailsPlace)} />
+
+  {#if pending}
+    {@const place = pending.place}
+    <ConfirmModal
+      prompt={pending.prompt}
+      onconfirm={pending.run}
+      onclose={() => (pending = null)}
+      errorText={(err) => sourceErrorText(err)}
+      returnFocus={() => returnTo(place)}
+    />
+  {/if}
+</Page>
 
 <style>
-  .notice {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
+  .fetched-here {
     margin-bottom: var(--space-5);
-    color: var(--text-3);
   }
 
-  .notice-icon {
-    display: flex;
-    flex-shrink: 0;
-    margin-top: 0.1rem;
-    color: var(--text-3);
+  .load-failed {
+    margin-bottom: var(--space-5);
   }
 
-  .notice-text {
-    font-size: var(--font-xs);
-    line-height: 1.5;
+  .compact {
+    zoom: 0.8;
+    --control-sm: var(--control-md);
+    --toggle-target: var(--control-md);
   }
 
-  .table {
+  .list {
     display: flex;
     flex-direction: column;
     max-width: 140rem;
-    margin-top: var(--space-5);
+    margin: var(--space-5) 0 0;
+    padding: 0;
+    list-style: none;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     background: var(--surface-2);
-    animation: rise-in var(--dur-panel) var(--ease) backwards;
-  }
-
-  .row:last-child {
-    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  }
-
-  .source-error {
-    font-size: var(--font-xs);
-    color: var(--danger);
-    white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .busy {
-    color: var(--text-3);
+    animation: rise-in var(--dur-panel) var(--ease) backwards;
   }
 
   .all-progress {
     display: inline-flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: var(--space-1);
     min-width: 12rem;
     text-align: left;
-  }
-
-  .live {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    min-width: 0;
-    width: 100%;
-  }
-
-  .live-label {
-    font-size: var(--font-xs);
-    color: var(--text-2);
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .live-bar {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .live-percent {
-    flex-shrink: 0;
-    font-size: var(--font-xs);
-    color: var(--text-3);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .thead,
-  .row {
-    display: grid;
-    grid-template-columns: minmax(24rem, 1.6fr) 16rem 11rem 9.5rem 12rem 4rem;
-    align-items: center;
-    gap: var(--space-5);
-  }
-
-  .thead {
-    padding: 1rem 1.2rem;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .th {
-    font-size: 1.2rem;
-    font-weight: 500;
-    color: var(--text-3);
-    white-space: nowrap;
-  }
-
-  .th.nums {
-    text-align: right;
-  }
-
-  .row {
-    padding: 1.2rem 1.2rem;
-    transition: background var(--dur) var(--ease);
-  }
-
-  .row + .row {
-    border-top: 1px solid var(--border);
-  }
-
-  .row:hover {
-    background: var(--hover);
-  }
-
-  .row.disabled .source-name,
-  .row.disabled .cell {
-    color: var(--text-3);
-  }
-
-  .source {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-width: 0;
-    text-align: left;
-  }
-
-  .type-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 3.6rem;
-    height: 3.6rem;
-    flex-shrink: 0;
-    border-radius: var(--radius-md);
-    background: var(--surface-3);
-    color: var(--text-2);
-  }
-
-  .source-text {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    min-width: 0;
-  }
-
-  .insecure {
-    display: inline-flex;
-    align-items: center;
-    color: var(--warning);
-  }
-
-  .source-name {
-    font-size: var(--font-md);
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    transition: color var(--dur) var(--ease);
-  }
-
-  .source:hover .source-name {
-    color: var(--accent-text);
-  }
-
-  .source-url {
-    font-size: var(--font-xs);
-    color: var(--text-3);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .cell {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.6rem;
-    min-width: 0;
-    font-size: var(--font-sm);
-    color: var(--text-2);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .cell.status,
-  .cell.counts,
-  .cell.menu-cell {
-    overflow: visible;
-  }
-
-  .cell.nums {
-    justify-content: flex-end;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .warn-icon {
-    display: inline-flex;
-    color: var(--danger);
-  }
-
-  .health {
-    display: inline-flex;
-  }
-
-  .count-wrap {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    white-space: nowrap;
-  }
-
-  .count {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .count.review {
-    font-size: var(--font-xs);
-    color: var(--warning);
-  }
-
-  .menu-cell {
-    justify-self: end;
-  }
-
-  .spin {
-    display: inline-flex;
-  }
-
-  .spin.on :global(svg) {
-    animation: spin 900ms linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (max-width: 1300px) {
-    .thead,
-    .row {
-      grid-template-columns: minmax(20rem, 1.6fr) 15rem 10rem 12rem 4rem;
-    }
-
-    .th:nth-child(4),
-    .cell.nums:not(.counts) {
-      display: none;
-    }
   }
 </style>

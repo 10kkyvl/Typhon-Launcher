@@ -36,10 +36,13 @@ var (
 var devmockSetupSuffixes = []string{"-setup", "_setup", " setup", "setup"}
 
 type mockRunner struct {
+	elevated  elevatedRunner
 	gamesPath func() string
 }
 
-func newRunner(gamesPath func() string) runner { return mockRunner{gamesPath: gamesPath} }
+func newRunner(gamesPath func() string) runner {
+	return mockRunner{gamesPath: gamesPath, elevated: defaultElevatedRunner()}
+}
 
 func (r mockRunner) run(ctx context.Context, spec runSpec) (int, error) {
 	if err := ctx.Err(); err != nil {
@@ -77,7 +80,7 @@ func (r mockRunner) run(ctx context.Context, spec runSpec) (int, error) {
 				}
 				spec.Destination = dest
 			}
-			return runElevated(ctx, spec)
+			return r.elevated.run(ctx, spec)
 		}
 	}
 	return r.install(ctx, spec)
@@ -186,21 +189,21 @@ func (r mockRunner) install(ctx context.Context, spec runSpec) (int, error) {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return 0, fmt.Errorf("create %s: %w", dest, err)
 	}
-	if err := storage.WriteAtomic(filepath.Join(dest, name+".exe"), devmockExePayload()); err != nil {
+	if err := storage.WriteAtomicInExistingDir(filepath.Join(dest, name+".exe"), devmockExePayload()); err != nil {
 		return 0, err
 	}
 	installer := spec.InstallerPath
 	if installer == "" {
 		installer = spec.Path
 	}
-	if err := storage.WriteAtomic(filepath.Join(dest, devmockMarkerName), []byte(installer)); err != nil {
+	if err := storage.WriteAtomicInExistingDir(filepath.Join(dest, devmockMarkerName), []byte(installer)); err != nil {
 		return 0, err
 	}
 	if spec.LogPath != "" {
 		if err := os.MkdirAll(filepath.Dir(spec.LogPath), 0o755); err != nil {
 			return 0, fmt.Errorf("create %s: %w", filepath.Dir(spec.LogPath), err)
 		}
-		if err := storage.WriteAtomic(spec.LogPath, []byte("devmock install: "+installer+"\n")); err != nil {
+		if err := storage.WriteAtomicInExistingDir(spec.LogPath, []byte("devmock install: "+installer+"\n")); err != nil {
 			return 0, err
 		}
 	}

@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
 )
 
-var errDuplicateTask = errors.New("такая загрузка уже добавлена")
+// errDuplicateTask is its own sentinel for the callers here; the player reads
+// the same words as for a second add from the dialog.
+var errDuplicateTask = uierr.New("download.duplicate_download", "a download with this infohash is already added")
 
 type AddRequest struct {
 	Source      string `json:"source"`
@@ -30,23 +35,34 @@ type AddRequest struct {
 //
 //wails:ignore
 func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error) {
+	if err := m.beginAdmission(req.Destination); err != nil {
+		return Download{}, err
+	}
+	defer m.endAdmission()
 	if err := m.checkOrigin(req.Origin); err != nil {
 		return Download{}, err
 	}
-	cl, _, err := m.engine()
+	cl, lifetime, err := m.engine()
 	if err != nil {
 		return Download{}, err
 	}
 	destination := strings.TrimSpace(req.Destination)
 	if destination == "" {
-		return Download{}, errors.New("укажите папку назначения")
+		return Download{}, errEmptyDestination
+	}
+	ownFolder := !req.InPlace && !req.Flat
+	if !ownFolder && m.folderTakenForTask(destination, req) {
+		return Download{}, errFolderTaken
 	}
 	if err := os.MkdirAll(destination, 0o755); err != nil {
 		slog.Error("create destination", "path", destination, "error", err)
-		return Download{}, errors.New("папка назначения недоступна")
+		if errors.Is(err, fs.ErrPermission) {
+			return Download{}, errDestPermission
+		}
+		return Download{}, errDestUnavailable
 	}
 
-	mi, err := m.metainfoFor(ctx, cl, req.Source, req.InfoHash)
+	mi, err := m.taskMetainfo(ctx, lifetime, cl, req)
 	if err != nil {
 		return Download{}, err
 	}
@@ -71,6 +87,14 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		}
 	}()
 
+	folder := destination
+	if ownFolder {
+		folder = filepath.Join(destination, info.BestName())
+	}
+	if m.folderTakenForTask(folder, req) {
+		return Download{}, errFolderTaken
+	}
+
 	files := fileStates(&info, nil)
 	needed, err := requiredBytes(files)
 	if err != nil {
@@ -86,7 +110,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 	lt, err := cl.addMetainfo(mi, destination, opts)
 	if err != nil {
 		slog.Error("add torrent", "operation", "start_task", "error", err)
-		return Download{}, fmt.Errorf("не удалось добавить торрент: %w", err)
+		return Download{}, fmt.Errorf("%w: %w", errAddTorrentFailed, err)
 	}
 
 	name := strings.TrimSpace(req.Name)
@@ -107,13 +131,17 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		Flat:        req.Flat,
 		InPlace:     req.InPlace,
 		root:        info.BestName(),
-		Origin:      req.Origin,
+		Origin:      snapshotOrigin(req.Origin),
 		AddedAt:     time.Now(),
 	}
 	lt.setPriorities(selectionOf(d))
 	m.watchWriteErrors(d.ID, lt)
 
-	m.mu.Lock()
+	if err := m.keepMetainfo(infoHash, mi, req.Source, d.ID); err != nil {
+		lt.drop()
+		return Download{}, err
+	}
+	m.lockQueue()
 	if m.closing {
 		m.mu.Unlock()
 		lt.drop()
@@ -124,29 +152,24 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		lt.drop()
 		return Download{}, errNetworkDown
 	}
-	if err := m.keepMetainfo(infoHash, mi, req.Source, d.ID); err != nil {
-		m.mu.Unlock()
-		lt.drop()
-		return Download{}, fmt.Errorf("добавить загрузку: %w", err)
-	}
 	if area, ok := areaOf(d); ok && m.claimedLocked(area) {
 		m.mu.Unlock()
 		lt.drop()
 		return Download{}, errCleanupClaimed
 	}
-	m.items = append(m.items, d)
+	if m.folderTakenForTaskLocked(folder, req) {
+		m.mu.Unlock()
+		lt.drop()
+		return Download{}, errFolderTaken
+	}
+	if err := m.appendAndPersistLocked(d); err != nil {
+		m.mu.Unlock()
+		lt.drop()
+		return Download{}, err
+	}
 	if !req.Verify {
 		m.engines[d.ID] = lt
 		m.markVerifiedLocked(d.ID)
-	}
-	if err := m.persistLocked(); err != nil {
-		m.items = m.items[:len(m.items)-1]
-		if !req.Verify {
-			delete(m.engines, d.ID)
-		}
-		m.mu.Unlock()
-		lt.drop()
-		return Download{}, fmt.Errorf("добавить загрузку: %w", err)
 	}
 	m.recordUsage(usagestats.Event{
 		Type:      usagestats.TypeDownloadStarted,
@@ -164,7 +187,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 			}
 			m.mu.Unlock()
 			lt.drop()
-			return Download{}, fmt.Errorf("добавить загрузку: %w", err)
+			return Download{}, err
 		}
 		transferred = true
 	} else {
@@ -176,7 +199,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 
 	slog.Info("download task added", "download_id", d.ID, "name", d.Name,
 		"purpose", req.Origin.Purpose, "inPlace", req.InPlace)
-	emit(eventAdded, snap)
+	emit(EventAdded, snap)
 	return snap, nil
 }
 

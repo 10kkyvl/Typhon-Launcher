@@ -2,6 +2,7 @@ package download
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -66,10 +67,11 @@ func TestPayloadsKeepTheirJSONKeys(t *testing.T) {
 			"downloadSpeed", "downloaded", "etaSeconds", "id", "peers", "progress", "seeders", "stalled", "stalledSince", "status", "uploadSpeed",
 		}},
 		{"RemovedEvent", RemovedEvent{}, []string{"id"}},
+		{"ReorderedEvent", ReorderedEvent{}, []string{"ids"}},
 		{"TorrentInfo", TorrentInfo{}, []string{"files", "infoHash", "name", "totalBytes"}},
 		{"NetworkState", NetworkState{}, []string{"address", "code", "mode", "reason", "state", "warning"}},
 		{"NetInterface", NetInterface{}, []string{"addresses", "description", "name", "up", "vpnLike"}},
-		{"degradedStatus", degradedStatus{}, []string{"degraded", "message"}},
+		{"DegradedStatus", DegradedStatus{}, []string{"code", "degraded", "message"}},
 		{"record", func() record {
 			at := time.Now()
 			return record{Flat: true, InPlace: true, CompletedAt: &at}
@@ -156,6 +158,7 @@ func TestInterfaceTypesAreCoveredByWhatGoSends(t *testing.T) {
 		{"TorrentInfo", services["TorrentInfo"], TorrentInfo{}, true},
 		{"NetworkState", network["NetworkState"], NetworkState{}, true},
 		{"NetInterface", network["NetInterface"], NetInterface{}, true},
+		{"DownloadReordered", store["DownloadReordered"], ReorderedEvent{}, true},
 		{"DownloadProgress", store["DownloadProgress"], func() ProgressUpdate {
 			at := time.Now()
 			return ProgressUpdate{StalledSince: &at}
@@ -203,27 +206,99 @@ func TestInterfaceTypesAreCoveredByWhatGoSends(t *testing.T) {
 	})
 }
 
-func TestEventNamesMatchWhatTheFrontendListensTo(t *testing.T) {
-	events := map[string]string{
-		"download:added": eventAdded, "download:updated": eventUpdated, "download:progress": eventProgress,
-		"download:completed": eventCompleted, "download:failed": eventFailed, "download:removed": eventRemoved,
-		"download:degraded": eventDegraded, "download:network": eventNetwork,
+// packageEvents maps every event constant of the package, in any of its
+// files, to its name.
+func packageEvents(t *testing.T) map[string]string {
+	t.Helper()
+	top, ok := parseDownloadTree(t)["."]
+	if !ok {
+		t.Fatal("no file of the package parsed")
 	}
-	var listened strings.Builder
-	for _, rel := range []string{"downloads.ts", "degraded.ts", "network.ts"} {
-		body, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "lib", "stores", rel))
+	events := map[string]string{}
+	for name, value := range stringConsts(top.files) {
+		if (strings.HasPrefix(name, "Event") || strings.HasPrefix(name, "event")) && strings.HasPrefix(value, "download") {
+			events[name] = value
+		}
+	}
+	return events
+}
+
+// Wails exports download:added as DownloadAdded and downloads:play-throttle
+// as DownloadsPlayThrottle. The bindings are generated only for UI builds.
+func downloadEventBindings(t *testing.T) map[string]bool {
+	t.Helper()
+	stores := filepath.Join("..", "..", "frontend", "src", "lib", "stores")
+	files, err := filepath.Glob(filepath.Join(stores, "*.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := regexp.MustCompile(`\bAppEvents\.(Downloads?[A-Z]\w*)\b`)
+	found := map[string]bool{}
+	for _, path := range files {
+		if strings.HasSuffix(path, ".test.ts") || strings.HasSuffix(path, ".spec.ts") {
+			continue
+		}
+		body, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		listened.Write(body)
+		for _, match := range binding.FindAllSubmatch(body, -1) {
+			found[string(match[1])] = true
+		}
 	}
-	for literal, constant := range events {
-		if constant != literal {
-			t.Errorf("event constant is %q, want %q", constant, literal)
+	return found
+}
+
+// The registration in main.go is held by the root event_registration_test.go.
+func TestEventNamesMatchWhatTheFrontendListensTo(t *testing.T) {
+	events := packageEvents(t)
+	if len(events) < 10 {
+		t.Fatalf("found %d event constants in the package, want at least 10: %v", len(events), events)
+	}
+	listened := downloadEventBindings(t)
+	for constant, name := range events {
+		var binding string
+		for _, part := range strings.FieldsFunc(name, func(r rune) bool { return r == ':' || r == '-' }) {
+			binding += strings.ToUpper(part[:1]) + part[1:]
 		}
-		if !strings.Contains(listened.String(), "'"+literal+"'") {
-			t.Errorf("no store of the frontend listens to %q", literal)
+		if !listened[binding] {
+			t.Errorf("%s = %q: no store uses AppEvents.%s", constant, name, binding)
 		}
+	}
+}
+
+// The frontend's degraded store reads these keys (stores/degraded.ts).
+func TestDegradedEventWireFormat(t *testing.T) {
+	var status DegradedStatus
+	status.MarkAs(errors.New("disk full"), "download.save_failed")
+	body, err := json.Marshal(status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(body), `{"degraded":true,"message":"disk full","code":"download.save_failed"}`; got != want {
+		t.Fatalf("payload = %s, want %s", got, want)
+	}
+}
+
+// The frontend sorts its list by this event.
+func TestReorderEventWireFormat(t *testing.T) {
+	m := newTestManager(t, 1)
+	m.addTestItem("a", StatusQueued)
+	m.addTestItem("b", StatusQueued)
+	log := recordEmits(t)
+	if err := m.MoveTo("b", 0); err != nil {
+		t.Fatal(err)
+	}
+	reorders := log.reorders()
+	if len(reorders) != 1 {
+		t.Fatalf("reorder events = %+v", reorders)
+	}
+	body, err := json.Marshal(reorders[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(body), `{"ids":["b","a"]}`; got != want {
+		t.Fatalf("payload = %s, want %s", got, want)
 	}
 }
 
@@ -302,7 +377,7 @@ func TestDownloadsFileOfEarlierVersionsStillLoads(t *testing.T) {
 		t.Errorf("completedAt = %v, want nil", newer.CompletedAt)
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	err = m.persistLocked()
 	m.mu.Unlock()
 	if err != nil {

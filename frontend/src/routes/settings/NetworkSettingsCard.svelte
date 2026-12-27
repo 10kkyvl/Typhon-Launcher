@@ -1,13 +1,17 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { RefreshCw, AlertTriangle } from '@lucide/svelte';
+  import { RefreshCw } from '@lucide/svelte';
   import Button from '../../lib/components/Button.svelte';
   import Card from '../../lib/components/Card.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
   import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
   import Select from '../../lib/components/Select.svelte';
+  import SettingsRow from '../../lib/components/SettingsRow.svelte';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
+  import TextField from '../../lib/components/TextField.svelte';
   import { msg } from '../../lib/i18n';
   import {
+    networkActionErrorText,
     networkChecking,
     networkCodeText,
     networkErrorText,
@@ -25,8 +29,10 @@
   import { networkState } from '../../lib/stores/network';
   import { settings, updateSettingsReporting } from '../../lib/stores/settings';
   import { toast } from '../../lib/stores/toasts';
+  import { focusHandOff } from '../../lib/utils/focusHandOff';
 
   const portPattern = /^\d{1,5}$/;
+  const uid = $props.id();
 
   const saved = $derived({
     mode: $settings?.networkMode ?? 'direct',
@@ -50,6 +56,10 @@
   let applying = $state(false);
   let testing = $state(false);
   let failure = $state('');
+  let portError = $state('');
+  // Each refusal puts the message up anew, so the same bad port applied again is said again.
+  let portRefusals = $state(0);
+  const portBad = $derived(port.trim() !== '' && !portPattern.test(port.trim()));
   let testResult = $state<{ ok: boolean; text: string } | null>(null);
 
   let interfaces = $state<NetInterface[]>([]);
@@ -68,10 +78,27 @@
           password !== '')),
   );
 
+  type Saved = typeof saved;
+  // What the fields were last filled from. While none of them has been changed since, all of them
+  // follow a save made elsewhere; once the user has changed any one, none is refilled, so an edit in
+  // progress is kept whole. A password is never filled in, so it does not count as an edit. While Apply
+  // runs the store shows the patch at once and takes it back if the save fails: neither is followed,
+  // so a failed Apply leaves the typed fields as they were, and a good one makes the card untouched.
+  let shown: Saved | null = null;
+  const editedFrom = (from: Saved) =>
+    mode !== from.mode ||
+    iface.trim() !== from.iface ||
+    proxyType !== from.proxyType ||
+    host.trim() !== from.host ||
+    port.trim() !== from.port ||
+    username.trim() !== from.username;
+
   $effect(() => {
     const next = saved;
+    if (applying) return;
     untrack(() => {
-      if (dirty) return;
+      if (shown && editedFrom(shown) && editedFrom(next)) return;
+      shown = next;
       mode = next.mode;
       iface = next.iface;
       proxyType = next.proxyType;
@@ -79,6 +106,11 @@
       port = next.port;
       username = next.username;
     });
+  });
+
+  // The mark goes as soon as the port is a valid one again.
+  $effect(() => {
+    if (!portBad) untrack(() => (portError = ''));
   });
 
   $effect(() => {
@@ -93,7 +125,7 @@
       try {
         hasPassword = await hasProxyPassword();
       } catch (err) {
-        toast(networkErrorText(err), 'danger');
+        toast(networkActionErrorText(err, msg('settings.networkFallbackError')), 'danger');
       }
     })();
   });
@@ -146,10 +178,12 @@
   async function apply() {
     if (applying || !dirty) return;
     failure = '';
+    portError = '';
     testResult = null;
     const rawPort = port.trim();
     if (mode === 'proxy' && rawPort !== '' && !portPattern.test(rawPort)) {
-      failure = networkCodeText('settings.proxy_port_invalid');
+      portError = networkCodeText('settings.proxy_port_invalid');
+      portRefusals += 1;
       return;
     }
     applying = true;
@@ -172,7 +206,7 @@
         patch.proxyUsername = username.trim();
       }
       const ok = await updateSettingsReporting(patch, (err) => {
-        failure = networkErrorText(err);
+        failure = networkActionErrorText(err, msg('state.settingsSaveFailed'));
       });
       if (!ok) return;
       if (sentPassword) {
@@ -185,10 +219,13 @@
     }
   }
 
+  // The delete button goes once the password is gone: focus held on it moves to the password field.
   async function removePassword() {
     if (passwordBusy) return;
+    const handOff = focusHandOff();
     passwordBusy = true;
     failure = '';
+    portError = '';
     try {
       await setProxyPassword(saved.username, '');
       hasPassword = false;
@@ -199,6 +236,7 @@
     } finally {
       passwordBusy = false;
     }
+    await handOff(() => document.getElementById(`${uid}-password`));
   }
 
   async function checkProxy() {
@@ -223,262 +261,213 @@
 </script>
 
 <Card title={msg('settings.networkCardTitle')}>
-  <div class="rows">
-    <div class="row">
-      <div class="row-text">
-        <span class="row-label">{msg('settings.networkModeLabel')}</span>
-        <span class="row-sub">{msg('settings.networkModeSub')}</span>
-      </div>
-      <SegmentedControl options={modeOptions} bind:value={mode} disabled={applying} />
-    </div>
+  <SettingsRow label={msg('settings.networkModeLabel')} hint={msg('settings.networkModeSub')}>
+    {#snippet children({ labelId, hintId })}
+      <SegmentedControl options={modeOptions} labelledby={labelId} describedby={hintId} bind:value={mode} disabled={applying} />
+    {/snippet}
+  </SettingsRow>
 
-    {#if mode === 'interface'}
-      <div class="row">
-        <div class="row-text">
-          <span class="row-label">{msg('settings.networkInterfaceLabel')}</span>
-          <span class="row-sub">{msg('settings.networkInterfaceSub')}</span>
-          {#if interfacesError}
-            <span class="failure">{interfacesError}</span>
-          {:else if interfacesLoaded && interfaces.length === 0}
-            <span class="failure">{msg('settings.networkInterfaceEmpty')}</span>
-          {/if}
-        </div>
-        <div class="control">
-          <Select
-            value={iface}
-            width="32rem"
-            options={interfaceOptions}
-            onchange={(id) => (iface = id)}
+  {#if mode === 'interface'}
+    <SettingsRow label={msg('settings.networkInterfaceLabel')} hint={msg('settings.networkInterfaceSub')}>
+      {#snippet children({ labelId, hintId })}
+        <Select labelledby={labelId} describedby={hintId} value={iface} width="32rem" options={interfaceOptions} onchange={(id) => (iface = id)} />
+        <Button size="sm" busy={interfacesLoading} onclick={loadInterfaces}>
+          {#if !interfacesLoading}<RefreshCw size="1.4rem" strokeWidth={1.8} />{/if}
+          {msg('settings.networkInterfaceRefresh')}
+        </Button>
+      {/snippet}
+      {#snippet below()}
+        {#if interfacesError}
+          <Notice tone="danger" compact>{interfacesError}</Notice>
+        {:else if interfacesLoaded && interfaces.length === 0}
+          <Notice tone="warning" compact>{msg('settings.networkInterfaceEmpty')}</Notice>
+        {/if}
+      {/snippet}
+    </SettingsRow>
+  {/if}
+
+  {#if mode === 'proxy'}
+    <SettingsRow label={msg('settings.networkProxyTypeLabel')}>
+      {#snippet children({ labelId })}
+        <Select labelledby={labelId} value={proxyType} width="20rem" options={proxyTypeOptions} onchange={(id) => (proxyType = id)} />
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow label={msg('settings.networkProxyHostLabel')} hint={msg('settings.networkProxyHostSub')} labelFor="{uid}-host">
+      {#snippet children({ labelId, hintId })}
+        <div class="field">
+          <TextField
+            id="{uid}-host"
+            labelledby={labelId}
+            describedby={hintId}
+            autocomplete="off"
+            spellcheck={false}
+            placeholder="proxy.example.com"
+            bind:value={host}
           />
-          <Button size="sm" disabled={interfacesLoading} onclick={loadInterfaces}>
-            <RefreshCw size="1.4rem" strokeWidth={1.8} class={interfacesLoading ? 'spin' : ''} />
-            {msg('settings.networkInterfaceRefresh')}
-          </Button>
         </div>
-      </div>
-    {/if}
-
-    {#if mode === 'proxy'}
-      <div class="row">
-        <div class="row-text">
-          <span class="row-label">{msg('settings.networkProxyTypeLabel')}</span>
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow label={msg('settings.networkProxyPortLabel')} labelFor="{uid}-port">
+      {#snippet children({ labelId })}
+        <div class="field port">
+          <TextField
+            id="{uid}-port"
+            labelledby={labelId}
+            inputmode="numeric"
+            autocomplete="off"
+            error={portError}
+            errorRevision={portRefusals}
+            placeholder="1080"
+            bind:value={port}
+          />
         </div>
-        <Select value={proxyType} width="20rem" options={proxyTypeOptions} onchange={(id) => (proxyType = id)} />
-      </div>
-      <div class="row">
-        <div class="row-text">
-          <span class="row-label">{msg('settings.networkProxyHostLabel')}</span>
-          <span class="row-sub">{msg('settings.networkProxyHostSub')}</span>
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow label={msg('settings.networkProxyUsernameLabel')} hint={msg('settings.networkProxyUsernameSub')} labelFor="{uid}-username">
+      {#snippet children({ labelId, hintId })}
+        <div class="field">
+          <TextField
+            id="{uid}-username"
+            labelledby={labelId}
+            describedby={hintId}
+            autocomplete="off"
+            spellcheck={false}
+            bind:value={username}
+          />
         </div>
-        <input
-          class="input field"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          aria-label={msg('settings.networkProxyHostLabel')}
-          placeholder="proxy.example.com"
-          bind:value={host}
-        />
-      </div>
-      <div class="row">
-        <div class="row-text">
-          <span class="row-label">{msg('settings.networkProxyPortLabel')}</span>
-        </div>
-        <input
-          class="input field port"
-          type="text"
-          inputmode="numeric"
-          autocomplete="off"
-          aria-label={msg('settings.networkProxyPortLabel')}
-          placeholder="1080"
-          bind:value={port}
-        />
-      </div>
-      <div class="row">
-        <div class="row-text">
-          <span class="row-label">{msg('settings.networkProxyUsernameLabel')}</span>
-          <span class="row-sub">{msg('settings.networkProxyUsernameSub')}</span>
-        </div>
-        <input
-          class="input field"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          aria-label={msg('settings.networkProxyUsernameLabel')}
-          bind:value={username}
-        />
-      </div>
-      <div class="row">
-        <div class="row-text">
-          <span class="row-label">{msg('settings.networkProxyPasswordLabel')}</span>
-          <span class="row-sub">{msg('settings.networkProxyPasswordSub')}</span>
-        </div>
-        <div class="control">
-          <input
-            class="input field"
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow label={msg('settings.networkProxyPasswordLabel')} hint={msg('settings.networkProxyPasswordSub')} labelFor="{uid}-password">
+      {#snippet children({ labelId, hintId })}
+        <div class="field">
+          <TextField
+            id="{uid}-password"
+            labelledby={labelId}
+            describedby={hintId}
             type="password"
             autocomplete="new-password"
-            aria-label={msg('settings.networkProxyPasswordLabel')}
-            placeholder={hasPassword
-              ? msg('settings.networkProxyPasswordSaved')
-              : msg('settings.networkProxyPasswordLabel')}
+            placeholder={hasPassword ? msg('settings.networkProxyPasswordSaved') : msg('settings.networkProxyPasswordLabel')}
             bind:value={password}
           />
-          {#if hasPassword}
-            <Button size="sm" variant="danger" disabled={passwordBusy} onclick={removePassword}>
-              {msg('settings.networkProxyPasswordDelete')}
-            </Button>
-          {/if}
         </div>
+        {#if hasPassword}
+          <Button size="sm" variant="danger" busy={passwordBusy} onclick={removePassword}>
+            {msg('settings.networkProxyPasswordDelete')}
+          </Button>
+        {/if}
+      {/snippet}
+    </SettingsRow>
+    <div class="part">
+      <div class="wide">
+        <Notice tone="warning" compact announce={false}>{msg('settings.networkProxyWarning')}</Notice>
+        <Notice compact announce={false}>{msg('settings.networkProxyResolveNote')}</Notice>
       </div>
-      <div class="row">
-        <div class="note">
-          <AlertTriangle size="1.6rem" strokeWidth={1.8} />
-          <span>{msg('settings.networkProxyWarning')}</span>
-        </div>
+    </div>
+    <div class="part test">
+      <div class="result">
+        <!-- The button's description already says this to a screen reader; this line is for the eye. -->
+        {#if dirty}
+          <span class="needs-apply">{msg('settings.networkProxyTestNeedsApply')}</span>
+        {:else if testResult}
+          <Notice tone={testResult.ok ? 'success' : 'danger'} compact>{testResult.text}</Notice>
+        {/if}
       </div>
-      <div class="row">
-        <div class="row-text">
-          {#if dirty}
-            <span class="row-sub">{msg('settings.networkProxyTestNeedsApply')}</span>
-          {:else if testResult}
-            <span class={testResult.ok ? 'success' : 'failure'}>{testResult.text}</span>
-          {/if}
-        </div>
-        <Button size="sm" disabled={dirty || testing} onclick={checkProxy}>
-          {testing ? msg('settings.networkProxyTesting') : msg('settings.networkProxyTest')}
-        </Button>
-      </div>
-    {/if}
-
-    {#if failure}
-      <div class="row">
-        <span class="failure">{failure}</span>
-      </div>
-    {/if}
-
-    <div class="row actions">
-      <Button variant="primary" disabled={!dirty || applying} onclick={apply}>
-        {applying ? msg('settings.networkApplying') : msg('settings.networkApply')}
+      <Button size="sm" disabled={dirty} reason={dirty ? msg('settings.networkProxyTestNeedsApply') : ''} busy={testing} onclick={checkProxy}>
+        {msg('settings.networkProxyTest')}
       </Button>
     </div>
+  {/if}
 
-    {#if status}
-      <div class="row">
-        <div class="row-text">
-          <span class="row-label">{msg('settings.networkStatusLabel')}</span>
-          {#if statusDetail}
-            <span class="row-sub">{statusDetail}</span>
-          {/if}
-          {#if statusWarning}
-            <span class="row-sub">{statusWarning}</span>
-          {/if}
-        </div>
-        <StatusBadge
-          kind={statusChecking ? 'accent' : statusDown ? 'danger' : statusWarning ? 'warning' : 'success'}
-          label={statusChecking
-            ? msg('settings.networkStatusChecking')
-            : statusDown
-              ? msg('settings.networkStatusDown')
-              : msg('settings.networkStatusOk')}
-        />
-      </div>
-    {/if}
+  {#if failure}
+    <div class="part">
+      <div class="wide"><Notice tone="danger" compact>{failure}</Notice></div>
+    </div>
+  {/if}
+
+  <div class="part actions">
+    <Button variant="primary" disabled={!dirty} reason={dirty ? '' : msg('settings.networkApplyNothing')} busy={applying} onclick={apply}>
+      {msg('settings.networkApply')}
+    </Button>
   </div>
+
+  {#if status}
+    <div class="part status">
+      <div class="status-text">
+        <span class="status-label">{msg('settings.networkStatusLabel')}</span>
+        {#if statusDetail}
+          <span class="status-sub">{statusDetail}</span>
+        {/if}
+        {#if statusWarning}
+          <span class="status-sub">{statusWarning}</span>
+        {/if}
+      </div>
+      <StatusBadge
+        kind={statusChecking ? 'accent' : statusDown ? 'danger' : statusWarning ? 'warning' : 'success'}
+        label={statusChecking
+          ? msg('settings.networkStatusChecking')
+          : statusDown
+            ? msg('settings.networkStatusDown')
+            : msg('settings.networkStatusOk')}
+      />
+    </div>
+  {/if}
 </Card>
 
 <style>
-  .rows {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .row {
+  .part {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-6);
-    padding: 1.3rem 0;
-  }
-
-  .row + .row {
+    gap: var(--space-3) var(--space-6);
+    padding: var(--space-3) 0;
     border-top: 1px solid var(--border);
   }
 
-  .row-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+  .wide {
+    display: grid;
+    gap: var(--space-2);
+    flex: 1;
     min-width: 0;
   }
 
-  .row-label {
-    font-size: var(--font-md);
-    font-weight: 500;
+  .result {
+    flex: 1 1 22rem;
+    min-width: 0;
   }
 
-  .row-sub {
+  .needs-apply {
     font-size: var(--font-xs);
-    color: var(--text-3);
-  }
-
-  .control {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .field {
-    width: 26rem;
-  }
-
-  .field.port {
-    width: 12rem;
-  }
-
-  .control .field {
-    width: 22rem;
+    line-height: 1.5;
+    color: var(--text-2);
   }
 
   .actions {
     justify-content: flex-end;
   }
 
-  .note {
-    flex: 1;
+  .status-text {
     display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    background: var(--warning-subtle);
-    border-radius: var(--radius-md);
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+
+  .status-label {
+    font-size: var(--font-md);
+    font-weight: 500;
+  }
+
+  .status-sub {
     font-size: var(--font-xs);
-    color: var(--text-2);
-    line-height: 1.5;
+    color: var(--text-3);
   }
 
-  .note :global(svg) {
-    flex-shrink: 0;
-    color: var(--warning);
+  .field {
+    width: 26rem;
+    max-width: 100%;
   }
 
-  .failure {
-    font-size: var(--font-xs);
-    color: var(--danger);
-  }
-
-  .success {
-    font-size: var(--font-xs);
-    color: var(--success);
-  }
-
-  .control :global(.spin) {
-    animation: spin 900ms linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
+  .field.port {
+    width: 12rem;
   }
 </style>

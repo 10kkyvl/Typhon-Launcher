@@ -1,6 +1,6 @@
 import { Service as SocialService } from '../../../bindings/typhon/internal/social';
 import { type AvatarFrame, type FrameImage, type NameStyle, type ProfileAppearance, type ProfileBlock, AccountError, toAccountError } from './account';
-import { inWails } from './backend';
+import { desktopCall, desktopEffect, requireDesktop } from './bridge';
 import type { ChatPeer } from './messaging';
 
 // A friend list or profile keeps the frame inside its card, while the chat
@@ -286,35 +286,41 @@ export function toFriendsPage(value: unknown): FriendsPage {
   };
 }
 
-export async function friends(): Promise<FriendsPage> {
-  if (!inWails) return emptyFriendsPage();
-  try {
-    return toFriendsPage(await SocialService.Friends());
-  } catch (err) {
-    throw toAccountError(err);
-  }
+export function friends(): Promise<FriendsPage> {
+  return desktopCall(
+    async () => {
+      try {
+        return toFriendsPage(await SocialService.Friends());
+      } catch (err) {
+        throw toAccountError(err);
+      }
+    },
+    async () => emptyFriendsPage(),
+  );
 }
 
-export async function refresh(): Promise<void> {
-  if (!inWails) return;
-  try {
-    await SocialService.Refresh();
-  } catch (err) {
-    throw toAccountError(err);
-  }
+export function refresh(): Promise<void> {
+  return desktopEffect(async () => {
+    try {
+      await SocialService.Refresh();
+    } catch (err) {
+      throw toAccountError(err);
+    }
+  });
 }
 
-export async function kick(): Promise<void> {
-  if (!inWails) return;
-  try {
-    await SocialService.Kick();
-  } catch (err) {
-    throw toAccountError(err);
-  }
+export function kick(): Promise<void> {
+  return desktopEffect(async () => {
+    try {
+      await SocialService.Kick();
+    } catch (err) {
+      throw toAccountError(err);
+    }
+  });
 }
 
 export async function sendRequest(query: string): Promise<SendResult> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     const result = (await SocialService.SendRequest(query)) as unknown as SendResult | null;
     if (!result) throw new Error('server_error');
@@ -325,7 +331,7 @@ export async function sendRequest(query: string): Promise<SendResult> {
 }
 
 export async function accept(userId: string): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await SocialService.Accept(userId);
   } catch (err) {
@@ -334,7 +340,7 @@ export async function accept(userId: string): Promise<void> {
 }
 
 export async function decline(userId: string): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await SocialService.Decline(userId);
   } catch (err) {
@@ -343,7 +349,7 @@ export async function decline(userId: string): Promise<void> {
 }
 
 export async function unfriend(userId: string): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await SocialService.Unfriend(userId);
   } catch (err) {
@@ -352,7 +358,7 @@ export async function unfriend(userId: string): Promise<void> {
 }
 
 export async function block(userId: string): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await SocialService.Block(userId);
   } catch (err) {
@@ -361,7 +367,7 @@ export async function block(userId: string): Promise<void> {
 }
 
 export async function unblock(userId: string): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await SocialService.Unblock(userId);
   } catch (err) {
@@ -369,17 +375,21 @@ export async function unblock(userId: string): Promise<void> {
   }
 }
 
-export async function blocks(): Promise<UserCard[]> {
-  if (!inWails) return [];
-  try {
-    return list((await SocialService.Blocks()) as unknown as UserCard[] | null);
-  } catch (err) {
-    throw toAccountError(err);
-  }
+export function blocks(): Promise<UserCard[]> {
+  return desktopCall(
+    async () => {
+      try {
+        return list((await SocialService.Blocks()) as unknown as UserCard[] | null);
+      } catch (err) {
+        throw toAccountError(err);
+      }
+    },
+    async () => [],
+  );
 }
 
 export async function friendCode(): Promise<string> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return await SocialService.FriendCode();
   } catch (err) {
@@ -388,7 +398,7 @@ export async function friendCode(): Promise<string> {
 }
 
 export async function rotateFriendCode(): Promise<string> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return await SocialService.RotateFriendCode();
   } catch (err) {
@@ -430,7 +440,7 @@ function toProfile(value: unknown): PublicProfile {
 }
 
 export async function profile(username: string): Promise<PublicProfile> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return toProfile(await SocialService.Profile(username));
   } catch (err) {
@@ -439,7 +449,7 @@ export async function profile(username: string): Promise<PublicProfile> {
 }
 
 export async function profileByCode(code: string): Promise<PublicProfile> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return toProfile(await SocialService.ProfileByCode(code));
   } catch (err) {
@@ -447,34 +457,46 @@ export async function profileByCode(code: string): Promise<PublicProfile> {
   }
 }
 
-export async function userGames(username: string, cursor = ''): Promise<GamesPage> {
-  if (!inWails) return { games: [], next: '' };
-  try {
-    const page = (await SocialService.UserGames(username, cursor)) as unknown as Partial<GamesPage> | null;
-    return { games: list(page?.games), next: page?.next ?? '' };
-  } catch (err) {
-    throw toAccountError(err);
-  }
+export function userGames(username: string, cursor = ''): Promise<GamesPage> {
+  return desktopCall(
+    async () => {
+      try {
+        const page = (await SocialService.UserGames(username, cursor)) as unknown as Partial<GamesPage> | null;
+        return { games: list(page?.games), next: page?.next ?? '' };
+      } catch (err) {
+        throw toAccountError(err);
+      }
+    },
+    async () => ({ games: [], next: '' }),
+  );
 }
 
-export async function userCommon(username: string, cursor = ''): Promise<CommonGamesPage> {
-  if (!inWails) return { games: [], next: '' };
-  try {
-    const page = (await SocialService.UserCommon(username, cursor)) as unknown as Partial<CommonGamesPage> | null;
-    return { games: list(page?.games), next: page?.next ?? '' };
-  } catch (err) {
-    throw toAccountError(err);
-  }
+export function userCommon(username: string, cursor = ''): Promise<CommonGamesPage> {
+  return desktopCall(
+    async () => {
+      try {
+        const page = (await SocialService.UserCommon(username, cursor)) as unknown as Partial<CommonGamesPage> | null;
+        return { games: list(page?.games), next: page?.next ?? '' };
+      } catch (err) {
+        throw toAccountError(err);
+      }
+    },
+    async () => ({ games: [], next: '' }),
+  );
 }
 
-export async function gameFriends(canonicalGameId: string): Promise<GameFriends> {
-  if (!inWails) return emptyGameFriends();
-  try {
-    const page = (await SocialService.GameFriends(canonicalGameId)) as unknown as Partial<GameFriends> | null;
-    return { played: list(page?.played), playingNow: list(page?.playingNow) };
-  } catch (err) {
-    throw toAccountError(err);
-  }
+export function gameFriends(canonicalGameId: string): Promise<GameFriends> {
+  return desktopCall(
+    async () => {
+      try {
+        const page = (await SocialService.GameFriends(canonicalGameId)) as unknown as Partial<GameFriends> | null;
+        return { played: list(page?.played), playingNow: list(page?.playingNow) };
+      } catch (err) {
+        throw toAccountError(err);
+      }
+    },
+    async () => emptyGameFriends(),
+  );
 }
 
 function extras(item: {
@@ -489,29 +511,33 @@ function extras(item: {
   };
 }
 
-export async function feed(cursor = ''): Promise<FeedPage> {
-  if (!inWails) return emptyFeedPage();
-  try {
-    const page = (await SocialService.Feed(cursor)) as unknown as Partial<FeedPage> | null;
-    return {
-      events: list(page?.events)
-        .filter((event) => isFeedKind(event.kind))
-        .map((event) => ({
-        ...event,
-        ...extras(event),
-        reactions: list(event.reactions),
-        mine: list(event.mine),
-        note: event.note ?? '',
-      })),
-      next: page?.next ?? 0,
-    };
-  } catch (err) {
-    throw toAccountError(err);
-  }
+export function feed(cursor = ''): Promise<FeedPage> {
+  return desktopCall(
+    async () => {
+      try {
+        const page = (await SocialService.Feed(cursor)) as unknown as Partial<FeedPage> | null;
+        return {
+          events: list(page?.events)
+            .filter((event) => isFeedKind(event.kind))
+            .map((event) => ({
+            ...event,
+            ...extras(event),
+            reactions: list(event.reactions),
+            mine: list(event.mine),
+            note: event.note ?? '',
+          })),
+          next: page?.next ?? 0,
+        };
+      } catch (err) {
+        throw toAccountError(err);
+      }
+    },
+    async () => emptyFeedPage(),
+  );
 }
 
 export async function react(id: string, emoji: string): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await SocialService.React(id, emoji);
   } catch (err) {
@@ -520,7 +546,7 @@ export async function react(id: string, emoji: string): Promise<void> {
 }
 
 export async function unreact(id: string, emoji: string): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await SocialService.Unreact(id, emoji);
   } catch (err) {
@@ -529,7 +555,7 @@ export async function unreact(id: string, emoji: string): Promise<void> {
 }
 
 export async function setNote(id: string, note: string): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await SocialService.SetNote(id, note);
   } catch (err) {

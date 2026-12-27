@@ -32,7 +32,8 @@ func longRunningExecutable() string {
 
 type fakeBusy struct{ busy bool }
 
-func (f fakeBusy) Busy(string) bool { return f.busy }
+func (f fakeBusy) Busy(string) bool                    { return f.busy }
+func (fakeBusy) ReserveMove(...string) (func(), error) { return func() {}, nil }
 
 func newTestLibrary(t *testing.T) *library.Service {
 	t.Helper()
@@ -60,7 +61,25 @@ func newTestSettings(t *testing.T) *settings.Service {
 	return set
 }
 
-func newTestService(t *testing.T, set *settings.Service, lib *library.Service, dl *download.Manager, inst, upd busyChecker) *Service {
+func TestRelocatePreservesAbsentServices(t *testing.T) {
+	var set *settings.Service
+	var lib *library.Service
+	var dl *download.Manager
+	s, err := NewServiceAt(t.TempDir(), set, lib, dl, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.lib != nil || s.settings != nil || s.dl != nil {
+		t.Fatal("a nil service pointer must not enable a dependency")
+	}
+	release, err := s.reserveDownloads(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+}
+
+func newTestService(t *testing.T, set *settings.Service, lib *library.Service, dl *download.Manager, inst installGuard, upd busyChecker) *Service {
 	t.Helper()
 	s, err := NewServiceAt(t.TempDir(), set, lib, dl, inst, upd)
 	if err != nil {
@@ -103,7 +122,7 @@ func addTestGame(t *testing.T, lib *library.Service) (library.Game, string) {
 func TestMoveGameRefusesBusy(t *testing.T) {
 	cases := []struct {
 		name string
-		inst busyChecker
+		inst installGuard
 		upd  busyChecker
 		want error
 	}{
@@ -274,6 +293,60 @@ func TestMoveGameVerifyFailureKeepsSource(t *testing.T) {
 	}
 	if updated.InstallDir != oldDir {
 		t.Fatalf("installDir changed despite verify failure: %q", updated.InstallDir)
+	}
+	if _, err := os.Stat(s.st.manifestPath(job.ID)); !os.IsNotExist(err) {
+		t.Errorf("manifest still present after aborted copy: %v", err)
+	}
+}
+
+func TestCancelLibraryMoveBeforeVerification(t *testing.T) {
+	forceCopyPath(t)
+	set := newTestSettings(t)
+	lib := newTestLibrary(t)
+	s := newTestService(t, set, lib, nil, nil, nil)
+	cfg := set.GetSettings()
+	game := addGameAt(t, lib, cfg.GamesPath, "Example")
+
+	// Cancel with the copy on disk, while its hashes still need checking.
+	prev := afterCopyBeforeVerify
+	afterCopyBeforeVerify = func(staging string) {
+		jobs := s.List()
+		if len(jobs) != 1 || jobs[0].Staging != staging {
+			t.Errorf("expected one active copy into %s, got %+v", staging, jobs)
+			return
+		}
+		if err := s.Cancel(jobs[0].ID); err != nil {
+			t.Errorf("cancel: %v", err)
+		}
+	}
+	t.Cleanup(func() { afterCopyBeforeVerify = prev })
+
+	job, err := s.MoveLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	final := s.wait(job.ID)
+	if final.Stage != StageCancelled {
+		t.Fatalf("stage = %s, want cancelled", final.Stage)
+	}
+	current, err := lib.Find(game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.InstallDir != game.InstallDir || current.Executable != game.Executable {
+		t.Errorf("expected game at %s, got %s", game.Executable, current.Executable)
+	}
+	if data, readErr := os.ReadFile(game.Executable); readErr != nil || string(data) != "stub" {
+		t.Errorf("original executable changed: %q, %v", data, readErr)
+	}
+	if final.Target == "" || exists(final.Target) || exists(final.Target+stagingSuffix) {
+		t.Errorf("unexpected destination or leftover copy: %q", final.Target)
+	}
+	if got := set.GetSettings().LibraryPath; got != cfg.LibraryPath {
+		t.Errorf("library root = %s, want %s", got, cfg.LibraryPath)
+	}
+	if _, err := os.Stat(s.st.manifestPath(job.ID)); !os.IsNotExist(err) {
+		t.Errorf("manifest still present after aborted copy: %v", err)
 	}
 }
 

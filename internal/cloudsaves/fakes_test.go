@@ -21,6 +21,7 @@ import (
 	"typhon/internal/library"
 	"typhon/internal/savebackup"
 	"typhon/internal/settings"
+	"typhon/internal/uierr"
 )
 
 type remoteSave struct {
@@ -53,6 +54,12 @@ type fakeClient struct {
 	alwaysClash bool
 	deadlines   []time.Duration
 	tamper      func([]byte) []byte
+	// requests counts every listing (under listKey) and transfer (under the
+	// cloud key) at the moment it reaches the client, held or not.
+	requests map[string]int
+	holds    map[string]chan struct{}
+	entered  chan string
+	inFlight int
 }
 
 func deadlineOf(ctx context.Context) time.Duration {
@@ -63,7 +70,14 @@ func deadlineOf(ctx context.Context) time.Duration {
 }
 
 func newFakeClient() *fakeClient {
-	return &fakeClient{remote: map[string]remoteSave{}, maxBytes: 100 << 20, deleteErr: map[string]error{}}
+	return &fakeClient{
+		remote:    map[string]remoteSave{},
+		maxBytes:  100 << 20,
+		deleteErr: map[string]error{},
+		requests:  map[string]int{},
+		holds:     map[string]chan struct{}{},
+		entered:   make(chan string, 64),
+	}
 }
 
 func (c *fakeClient) seed(key, device string, zipBytes []byte, digest string, at time.Time) {
@@ -88,7 +102,12 @@ func (c *fakeClient) remoteOf(key string) (remoteSave, bool) {
 	return r, ok
 }
 
-func (c *fakeClient) ListSaves(context.Context) (account.SaveList, error) {
+func (c *fakeClient) ListSaves(ctx context.Context) (account.SaveList, error) {
+	leave, err := c.enter(ctx, listKey)
+	defer leave()
+	if err != nil {
+		return account.SaveList{}, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.listCalls++
@@ -105,6 +124,11 @@ func (c *fakeClient) ListSaves(context.Context) (account.SaveList, error) {
 }
 
 func (c *fakeClient) UploadSave(ctx context.Context, key string, body io.ReadSeeker, size int64, up account.SaveUpload) (account.Save, error) {
+	leave, err := c.enter(ctx, key)
+	defer leave()
+	if err != nil {
+		return account.Save{}, err
+	}
 	if c.beforeSend != nil {
 		c.beforeSend()
 	}
@@ -138,6 +162,11 @@ func (c *fakeClient) UploadSave(ctx context.Context, key string, body io.ReadSee
 }
 
 func (c *fakeClient) DownloadSave(ctx context.Context, key string, dst io.Writer, maxBytes int64) (account.SaveDownload, error) {
+	leave, err := c.enter(ctx, key)
+	defer leave()
+	if err != nil {
+		return account.SaveDownload{}, err
+	}
 	c.mu.Lock()
 	c.downloads++
 	c.deadlines = append(c.deadlines, deadlineOf(ctx))
@@ -183,16 +212,51 @@ type fakeLib struct {
 	saves   map[string]string
 	results map[string]library.SavesResult
 	running map[string]bool
+	// starting counts the launches of a game the library is holding in its
+	// launch hooks: like the library, GetRunningGames reports such a game.
+	starting map[string]int
+	// gamesGate, while set, holds GetGames (holdGames).
+	gamesGate    chan struct{}
+	gamesEntered chan struct{}
 }
 
 func newFakeLib() *fakeLib {
-	return &fakeLib{saves: map[string]string{}, results: map[string]library.SavesResult{}, running: map[string]bool{}}
+	return &fakeLib{
+		saves:    map[string]string{},
+		results:  map[string]library.SavesResult{},
+		running:  map[string]bool{},
+		starting: map[string]int{},
+	}
 }
 
 func (l *fakeLib) GetGames() []library.Game {
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	return slices.Clone(l.games)
+	gate, entered := l.gamesGate, l.gamesEntered
+	games := slices.Clone(l.games)
+	l.mu.Unlock()
+	if gate != nil {
+		entered <- struct{}{}
+		<-gate
+	}
+	return games
+}
+
+// holdGames keeps every GetGames call open until release, announcing each
+// one on the returned channel.
+func (l *fakeLib) holdGames() (entered <-chan struct{}, release func()) {
+	gate, in := make(chan struct{}), make(chan struct{}, 16)
+	l.mu.Lock()
+	l.gamesGate, l.gamesEntered = gate, in
+	l.mu.Unlock()
+	var once sync.Once
+	return in, func() {
+		once.Do(func() {
+			l.mu.Lock()
+			l.gamesGate, l.gamesEntered = nil, nil
+			l.mu.Unlock()
+			close(gate)
+		})
+	}
 }
 
 func (l *fakeLib) LocateSaves(_ context.Context, id string) (library.SavesResult, error) {
@@ -213,6 +277,11 @@ func (l *fakeLib) GetRunningGames() []string {
 			ids = append(ids, id)
 		}
 	}
+	for id, n := range l.starting {
+		if n > 0 && !l.running[id] {
+			ids = append(ids, id)
+		}
+	}
 	return ids
 }
 
@@ -220,6 +289,18 @@ func (l *fakeLib) setRunning(id string, on bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.running[id] = on
+}
+
+func (l *fakeLib) processRunning(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.running[id]
+}
+
+func (l *fakeLib) launching(id string, delta int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.starting[id] += delta
 }
 
 type snapshotCall struct {
@@ -230,11 +311,14 @@ type snapshotCall struct {
 }
 
 type fakeBackups struct {
-	mu          sync.Mutex
-	root        string
-	lib         *fakeLib
-	snapshots   []snapshotCall
-	restores    []string
+	mu        sync.Mutex
+	root      string
+	lib       *fakeLib
+	snapshots []snapshotCall
+	restores  []string
+	// paths names the method of every restore that went through:
+	// "restore" or "before launch".
+	paths       []string
 	snapshotErr error
 	afterErr    error
 	restoreErr  error
@@ -265,7 +349,28 @@ func (b *fakeBackups) SnapshotPath(_ context.Context, gameID, src string, kind s
 	return savebackup.Snapshot{ID: id, GameID: gameID, Kind: kind, Path: copyDir}, b.afterErr
 }
 
+// errFakeRunning is what savebackup answers for a game it must not restore.
+var errFakeRunning = uierr.New(codeBackupRunning, "the game is running")
+
+// Restore refuses a game the library reports as running or starting, as
+// savebackup.Restore does.
 func (b *fakeBackups) Restore(_ context.Context, gameID, snapshotID string) error {
+	if slices.Contains(b.lib.GetRunningGames(), gameID) {
+		return errFakeRunning
+	}
+	return b.restore(gameID, snapshotID, "restore")
+}
+
+// RestoreBeforeLaunch refuses only a game whose process runs, as
+// savebackup.RestoreBeforeLaunch does.
+func (b *fakeBackups) RestoreBeforeLaunch(_ context.Context, gameID, snapshotID string) error {
+	if b.lib.processRunning(gameID) {
+		return errFakeRunning
+	}
+	return b.restore(gameID, snapshotID, "before launch")
+}
+
+func (b *fakeBackups) restore(gameID, snapshotID, path string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.restoreErr != nil {
@@ -287,7 +392,14 @@ func (b *fakeBackups) Restore(_ context.Context, gameID, snapshotID string) erro
 		return err
 	}
 	b.restores = append(b.restores, snapshotID)
+	b.paths = append(b.paths, path)
 	return nil
+}
+
+func (b *fakeBackups) restorePaths() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.paths)
 }
 
 func readTreeErr(root string) (map[string]string, error) {
@@ -422,11 +534,16 @@ type harness struct {
 	svc     *Service
 	events  chan Event
 
-	mu      sync.Mutex
-	cfg     settings.Settings
-	token   string
-	clock   time.Time
-	acctErr error
+	mu        sync.Mutex
+	cfg       settings.Settings
+	token     string
+	nextToken string
+	clock     time.Time
+	acctErr   error
+	// stored is the account of the stored credential; storedCalls counts
+	// who asked for it.
+	stored      string
+	storedCalls int
 }
 
 const (
@@ -445,11 +562,12 @@ func newHarness(t *testing.T) *harness {
 		events: make(chan Event, 256),
 		cfg:    settings.Defaults(),
 		token:  "token",
+		stored: ownerID,
 		clock:  time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC),
 	}
 	h.cfg.CloudSaves = true
 	h.backups = newFakeBackups(filepath.Join(t.TempDir(), "backups"), h.lib)
-	svc, err := NewService(h.dir, h.config, h.tokenFn, h.accountFn, h.client, h.lib, h.backups)
+	svc, err := NewService(h.dir, h.config, h.tokenFn, h.accountFn, h.storedFn, h.client, h.lib, h.backups)
 	if err != nil {
 		t.Fatalf("new service: %v", err)
 	}
@@ -469,7 +587,17 @@ func (h *harness) config() settings.Settings {
 func (h *harness) tokenFn() (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.token, nil
+	token := h.token
+	if h.nextToken != "" {
+		h.token, h.nextToken = h.nextToken, ""
+	}
+	return token, nil
+}
+
+func (h *harness) switchAfterCredentialRead(token string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.nextToken = token
 }
 
 func (h *harness) accountFn(string) (string, error) {
@@ -479,6 +607,25 @@ func (h *harness) accountFn(string) (string, error) {
 		return "", h.acctErr
 	}
 	return ownerID, nil
+}
+
+func (h *harness) storedFn(string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.storedCalls++
+	return h.stored
+}
+
+func (h *harness) setStored(owner string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.stored = owner
+}
+
+func (h *harness) storedAsked() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.storedCalls
 }
 
 func (h *harness) setAccountErr(err error) {
@@ -530,6 +677,35 @@ func (h *harness) markGame(id string, uninstalled, archived bool) {
 	}
 }
 
+// removeGame takes the entry out of the library, as removing its card does.
+func (h *harness) removeGame(id string) {
+	h.lib.mu.Lock()
+	defer h.lib.mu.Unlock()
+	h.lib.games = slices.DeleteFunc(h.lib.games, func(g library.Game) bool { return g.ID == id })
+}
+
+// rematch points the entry at another catalog game, as matching it anew does.
+func (h *harness) rematch(id, key string) {
+	h.lib.mu.Lock()
+	defer h.lib.mu.Unlock()
+	for i := range h.lib.games {
+		if h.lib.games[i].ID == id {
+			h.lib.games[i].CanonicalGameID = key
+		}
+	}
+}
+
+// markExternal makes the game one the library imported from provider.
+func (h *harness) markExternal(id, provider string) {
+	h.lib.mu.Lock()
+	defer h.lib.mu.Unlock()
+	for i := range h.lib.games {
+		if h.lib.games[i].ID == id {
+			h.lib.games[i].External = &library.External{Provider: provider, AppID: "42"}
+		}
+	}
+}
+
 func (h *harness) saves() string {
 	return h.lib.saves[gameLocal]
 }
@@ -564,4 +740,169 @@ func (h *harness) status(local string) GameStatus {
 
 func (h *harness) recorded(key string) gameState {
 	return h.svc.gameState(key)
+}
+
+// listKey is the key under which the listing request is counted and held.
+const listKey = "<list>"
+
+// enter counts a request and, while its key is held, keeps it open until the
+// hold is released or ctx ends, as a slow transfer on a live network would.
+func (c *fakeClient) enter(ctx context.Context, key string) (leave func(), err error) {
+	c.mu.Lock()
+	c.requests[key]++
+	c.inFlight++
+	gate := c.holds[key]
+	c.mu.Unlock()
+	leave = func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.inFlight--
+	}
+	if gate == nil {
+		return leave, nil
+	}
+	c.entered <- key
+	select {
+	case <-gate:
+		return leave, nil
+	case <-ctx.Done():
+		return leave, ctx.Err()
+	}
+}
+
+// hold keeps every later request for key open until release is called.
+func (c *fakeClient) hold(key string) (release func()) {
+	gate := make(chan struct{})
+	c.mu.Lock()
+	c.holds[key] = gate
+	c.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			c.mu.Lock()
+			delete(c.holds, key)
+			c.mu.Unlock()
+			close(gate)
+		})
+	}
+}
+
+// waitHeld returns once a request for key is waiting on its hold.
+func (c *fakeClient) waitHeld(t *testing.T, key string) {
+	t.Helper()
+	timeout := time.NewTimer(10 * time.Second)
+	defer timeout.Stop()
+	for {
+		select {
+		case got := <-c.entered:
+			if got == key {
+				return
+			}
+		case <-timeout.C:
+			t.Fatalf("no request for %s reached the cloud within 10s", key)
+		}
+	}
+}
+
+func (c *fakeClient) requestsFor(key string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.requests[key]
+}
+
+func (c *fakeClient) inFlightNow() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.inFlight
+}
+
+func (c *fakeClient) transfers() (uploads, downloads int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.uploads), c.downloads
+}
+
+func (b *fakeBackups) restoreCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.restores)
+}
+
+// restart replaces the service with a new one on the same directory and the
+// same fakes, as a relaunch of the app would.
+func (h *harness) restart() {
+	h.t.Helper()
+	if err := h.svc.ServiceShutdown(); err != nil {
+		h.t.Fatalf("shutdown before restart: %v", err)
+	}
+	svc, err := NewService(h.dir, h.config, h.tokenFn, h.accountFn, h.storedFn, h.client, h.lib, h.backups)
+	if err != nil {
+		h.t.Fatalf("new service on the same directory: %v", err)
+	}
+	svc.now = h.tick
+	svc.emit = func(ev Event) { h.events <- ev }
+	h.svc = svc
+	h.open()
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	if cond() {
+		return
+	}
+	ticker := time.NewTicker(2 * time.Millisecond)
+	defer ticker.Stop()
+	timeout := time.NewTimer(10 * time.Second)
+	defer timeout.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if cond() {
+				return
+			}
+		case <-timeout.C:
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+// launchCheckRuns reports whether a launch check of gameID has not ended.
+func (s *Service) launchCheckRuns(gameID string) bool {
+	_, runs := s.launchWaiters(gameID)
+	return runs
+}
+
+// launchWaiters reports how many launches of gameID wait on its check.
+func (s *Service) launchWaiters(gameID string) (waiters int, runs bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.launches {
+		if c.gameID == gameID {
+			return c.waiters, true
+		}
+	}
+	return 0, false
+}
+
+// advance moves the service's clock forward by d.
+func (h *harness) advance(d time.Duration) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.clock = h.clock.Add(d)
+}
+
+// permitHeld reports whether a launch permission of gameID is held.
+func (s *Service) permitHeld(gameID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.permits[gameID]
+	return ok
+}
+
+// steamTurnedOn reports whether memory holds a turn-on of entry id.
+func (s *Service) steamTurnedOn(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.state.SteamOn[id]
+	return ok
 }

@@ -247,20 +247,19 @@ func chooseProfile(g *Game, profileID string, explicit bool) (chosenProfile, err
 // gone: Play must not be locked out, so the choice is reset to the default and
 // the UI is told. If the reset cannot be saved the launch is aborted, otherwise
 // the same fallback would silently repeat.
-func (s *Service) fallbackProfileLocked(game *Game, cause error) (chosenProfile, error) {
+func (s *Service) fallbackProfileLocked(game *Game, cause error) error {
 	name := ""
 	if p := findProfile(game, game.LastProfile); p != nil {
 		name = p.Name
 	}
-	previous := game.LastProfile
-	game.LastProfile = ""
-	if err := s.persist(); err != nil {
-		game.LastProfile = previous
-		return chosenProfile{}, fmt.Errorf("save library: %w", err)
+	next := *game
+	next.LastProfile = ""
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return err
 	}
 	s.emitUpdated()
-	emit(EventProfileFallback, ProfileFallback{GameID: game.ID, ProfileName: name, Code: uierr.Code(cause)})
-	return chosenProfile{executable: game.Executable, args: game.LaunchArgs, admin: game.RunAsAdmin}, nil
+	platform.Emit(EventProfileFallback, ProfileFallback{GameID: game.ID, ProfileName: name, Code: uierr.Code(cause)})
+	return nil
 }
 
 // rememberProfileLocked records the choice before the process starts, so a
@@ -269,11 +268,10 @@ func (s *Service) rememberProfileLocked(game *Game, profileID string) error {
 	if game.LastProfile == profileID {
 		return nil
 	}
-	previous := game.LastProfile
-	game.LastProfile = profileID
-	if err := s.persist(); err != nil {
-		game.LastProfile = previous
-		return fmt.Errorf("save library: %w", err)
+	next := *game
+	next.LastProfile = profileID
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return err
 	}
 	s.emitUpdated()
 	return nil
@@ -366,11 +364,11 @@ func (s *Service) AddProfile(id string, in ProfileInput) (ProfileView, error) {
 		return ProfileView{}, errProfileNameTaken
 	}
 	previous := *game
+	next := previous
 	profile := LaunchProfile{ID: profileID, Name: draft.name, Executable: draft.rel, Args: draft.args, RunAsAdmin: draft.admin}
-	game.Profiles = append(cloneProfiles(previous.Profiles), profile)
-	if err := s.persist(); err != nil {
-		*game = previous
-		return ProfileView{}, fmt.Errorf("save library: %w", err)
+	next.Profiles = append(cloneProfiles(previous.Profiles), profile)
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return ProfileView{}, err
 	}
 	s.emitUpdated()
 	return profileView(game, profile), nil
@@ -408,41 +406,20 @@ func (s *Service) UpdateProfile(id, profileID string, in ProfileInput) error {
 		s.mu.Unlock()
 		return errProfileNameTaken
 	}
-	oldLink := current.ShortcutPath
-	oldTitle := game.Title + " (" + current.Name + ")"
-	if oldLink != "" && draft.name != current.Name {
-		newName, nameErr := s.shortcuts.FileName(game.Title + " (" + draft.name + ")")
-		dir, dirErr := s.shortcuts.DesktopDir()
-		if err := errors.Join(nameErr, dirErr); err != nil {
-			s.mu.Unlock()
-			return err
-		}
-		if !strings.EqualFold(filepath.Join(dir, newName), oldLink) {
-			if err := s.shortcuts.Remove(oldLink); err != nil {
-				s.mu.Unlock()
-				return fmt.Errorf("ярлык профиля «%s»: %w", oldTitle, err)
-			}
-		}
-	}
 	previous := *game
-	game.Profiles = cloneProfiles(previous.Profiles)
-	p := findProfile(game, profileID)
+	next := previous
+	next.Profiles = cloneProfiles(previous.Profiles)
+	p := findProfile(&next, profileID)
 	p.Name, p.Executable, p.Args, p.RunAsAdmin = draft.name, draft.rel, draft.args, draft.admin
-	if err := s.persist(); err != nil {
-		*game = previous
+	if err := s.saveProfileUpdateLocked(game, next, p); err != nil {
 		s.mu.Unlock()
-		return fmt.Errorf("save library: %w", err)
+		return err
 	}
 	s.emitUpdated()
 	ctx := s.ctx
 	s.mu.Unlock()
-
-	var errs []error
-	if oldLink != "" {
-		errs = append(errs, s.CreateProfileShortcut(id, profileID))
-	}
 	s.reconcileSteam(ctx, "profile-update")
-	return errors.Join(errs...)
+	return nil
 }
 
 // RemoveProfile takes the shortcut and the Steam entry away first and refuses
@@ -471,7 +448,7 @@ func (s *Service) RemoveProfile(id, profileID string) error {
 		return fmt.Errorf("запись в Steam: %w", err)
 	}
 	if link != "" {
-		if err := s.shortcuts.Remove(link); err != nil {
+		if err := s.removeGameShortcut(link, id, profileID); err != nil {
 			return fmt.Errorf("ярлык профиля: %w", err)
 		}
 	}
@@ -486,13 +463,13 @@ func (s *Service) RemoveProfile(id, profileID string) error {
 		return errProfileNotFound
 	}
 	previous := *game
-	game.Profiles = slices.DeleteFunc(cloneProfiles(previous.Profiles), func(x LaunchProfile) bool { return x.ID == profileID })
-	if game.LastProfile == profileID {
-		game.LastProfile = ""
+	next := previous
+	next.Profiles = slices.DeleteFunc(cloneProfiles(previous.Profiles), func(x LaunchProfile) bool { return x.ID == profileID })
+	if next.LastProfile == profileID {
+		next.LastProfile = ""
 	}
-	if err := s.persist(); err != nil {
-		*game = previous
-		return fmt.Errorf("save library: %w", err)
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return err
 	}
 	s.emitUpdated()
 	return nil

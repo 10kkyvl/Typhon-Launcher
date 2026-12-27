@@ -205,9 +205,9 @@ type blockingShortcuts struct {
 	onRemove func()
 }
 
-func (b blockingShortcuts) Remove(path string) error {
+func (b blockingShortcuts) Remove(path string, link shortcut.Link) error {
 	b.onRemove()
-	return b.fakeShortcuts.Remove(path)
+	return b.fakeShortcuts.Remove(path, link)
 }
 
 func TestSyncExternalSecondPersistFailureStillFinishesFirstSave(t *testing.T) {

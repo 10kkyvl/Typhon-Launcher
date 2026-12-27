@@ -147,8 +147,8 @@ func TestStartDownloadFromTurnsFetchedMetadataIntoARunningDownload(t *testing.T)
 	if got := usage.types(); len(got) != 1 || got[0] != usagestats.TypeDownloadStarted {
 		t.Fatalf("usage events = %v", got)
 	}
-	if log.count(eventAdded) != 1 {
-		t.Fatalf("download:added emitted %d times", log.count(eventAdded))
+	if log.count(EventAdded) != 1 {
+		t.Fatalf("download:added emitted %d times", log.count(EventAdded))
 	}
 
 	if _, err := m.StartDownloadFrom(hash, t.TempDir(), nil, Origin{}); !errors.Is(err, errMetadataRequired) {
@@ -245,13 +245,13 @@ func TestStartDownloadFromRollsBackOnPersistFailure(t *testing.T) {
 	if engines != 0 {
 		t.Fatalf("engines left = %d", engines)
 	}
-	if got := len(m.client.cl.Torrents()); got != 0 {
-		t.Fatalf("torrents left in the client = %d: the rolled back download must not keep downloading", got)
+	if got := len(m.client.cl.Torrents()); got != 1 {
+		t.Fatalf("torrents left in the client = %d, want only the fetched one waiting for the next Start: the rolled back download must not keep downloading", got)
 	}
-	if pending, reserved := m.bookkeeping(); pending != 0 || reserved != 0 {
-		t.Fatalf("pending = %d, reserved = %d, want both empty so the hash is not stuck busy", pending, reserved)
+	if pending, reserved := m.bookkeeping(); pending != 1 || reserved != 0 {
+		t.Fatalf("pending = %d, reserved = %d, want the fetched torrent waiting and the hash not stuck busy", pending, reserved)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded = %+v, want the failed write surfaced", st)
 	}
 
@@ -264,7 +264,7 @@ func TestStartDownloadFromRollsBackOnPersistFailure(t *testing.T) {
 	if _, err := m.StartDownloadFrom(hash, t.TempDir(), nil, Origin{}); err != nil {
 		t.Fatalf("starting again after the disk recovered: %v", err)
 	}
-	if st := m.degradedStatus(); st.Degraded {
+	if st := m.DegradedStatus(); st.Degraded {
 		t.Fatalf("degraded = %+v after a successful write", st)
 	}
 	m.wg.Wait()

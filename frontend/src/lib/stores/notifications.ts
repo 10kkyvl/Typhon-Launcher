@@ -12,6 +12,9 @@ import { navigate, type RouteName } from './router';
 import { selfUpdateStatus } from './selfupdate';
 import type { SelfUpdateStatus } from '../services/selfupdate';
 import { bytesSize, progressPercent } from '../utils/format';
+import type { CloudConflict } from '../services/cloudsaves';
+import { cloudStatus, openCloudConflict, unsettledConflicts } from './cloudsaves';
+import { libraryGamesById, libraryLoaded } from './library';
 import { installTotalUnknown } from '../install/progress';
 import { sources } from './sources';
 import { unreadReplies } from './support';
@@ -64,6 +67,22 @@ function fingerprint(text: string): string {
   return h.toString(36);
 }
 
+const CONFLICT_PREFIX = 'cloud-conflict:';
+
+// The conflict's copies are in its id: a new conflict of the same game is unread again. Until the
+// status lists them (an event says "conflict" first) the id is the game's alone.
+function conflictNotification(gameId: string, conflict: CloudConflict | undefined, title: string): Notification {
+  return {
+    id: `${CONFLICT_PREFIX}${gameId}${conflict ? `:${conflict.localDigest}:${conflict.remoteDigest}` : ''}`,
+    title,
+    text: msg('ui.notifCloudConflict'),
+    route: 'game',
+    params: { id: gameId },
+    onOpen: () => void openCloudConflict(gameId),
+    terminal: false,
+  };
+}
+
 function launcherUpdateNotification(status: SelfUpdateStatus): Notification | null {
   const version = status.availableVersion ?? status.currentVersion;
   if (status.error || status.state === 'failed') {
@@ -108,6 +127,8 @@ const allNotifications = derived(
     incomingCount,
     incomingPeak,
     unreadReplies,
+    unsettledConflicts,
+    libraryGamesById,
     locale,
   ],
   ([
@@ -120,8 +141,16 @@ const allNotifications = derived(
     $incomingCount,
     $incomingPeak,
     $unreadReplies,
+    $unsettledConflicts,
+    $libraryGamesById,
   ]): Notification[] => {
     const items: Notification[] = [];
+
+    // A game the library does not have has no dialog to open.
+    for (const [gameId, conflict] of $unsettledConflicts) {
+      const game = $libraryGamesById.get(gameId);
+      if (game) items.push(conflictNotification(gameId, conflict, game.title));
+    }
 
     if ($unreadReplies > 0) {
       items.push({
@@ -216,7 +245,11 @@ allNotifications.subscribe((items) => {
   const liveIds = new Set(items.map((item) => item.id));
   const current = get(readIds);
   const alertsPending = !get(watchAlertsLoaded);
-  const stale = [...current].filter((id) => !liveIds.has(id) && !(alertsPending && id.startsWith('watch:')));
+  // A status that is off or signed out cannot say whether a read conflict still stands.
+  const cloud = get(cloudStatus);
+  const conflictsPending = !cloud?.enabled || !cloud.signedIn || !get(libraryLoaded);
+  const pending = (id: string) => (alertsPending && id.startsWith('watch:')) || (conflictsPending && id.startsWith(CONFLICT_PREFIX));
+  const stale = [...current].filter((id) => !liveIds.has(id) && !pending(id));
   if (stale.length === 0) return;
   const next = new Set(current);
   for (const id of stale) next.delete(id);

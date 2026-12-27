@@ -170,6 +170,18 @@ describe('backend failures reach the caller', () => {
   });
 });
 
+it('keeps a zero rating and turns nil screenshots into an empty gallery', async () => {
+  answer('metadata.GetView', {
+    game: { id: 'g1', genres: null, rating: 0 }, storeLinks: { steam: 'link', gog: undefined },
+    match: '', screenshots: null,
+  });
+  const { metadata } = await load(true);
+  const view = await metadata.getMetadataView('g1');
+  expect(view).toMatchObject({ game: { id: 'g1', rating: 0 }, storeLinks: { steam: 'link' }, screenshots: [], match: 'idle' });
+  expect(view).toHaveProperty('game.genres', undefined);
+  expect(view).not.toHaveProperty('storeLinks.gog');
+});
+
 describe('store links', () => {
   it('passes storeLinks from the view through untouched', async () => {
     answer('metadata.GetView', { game: { id: 'g1' }, storeLinks: { steam: 'https://store.steampowered.com/app/1', gog: 'https://www.gog.com/game/x' } });

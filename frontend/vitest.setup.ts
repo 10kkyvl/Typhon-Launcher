@@ -1,3 +1,4 @@
+import './vitest.events';
 import { locale } from './src/lib/i18n';
 
 Object.defineProperty(globalThis, 'navigator', {

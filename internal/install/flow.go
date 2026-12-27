@@ -16,6 +16,7 @@ import (
 	"typhon/internal/download"
 	"typhon/internal/history"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/usagestats"
 )
@@ -52,7 +53,7 @@ func (s *Service) runPortable(ctx context.Context, id string, item Installation)
 		return err
 	}
 	partial := item.Destination + partialSuffix
-	if err := os.RemoveAll(partial); err != nil {
+	if err := requireFreePartial(partial); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -99,7 +100,7 @@ func (s *Service) runPortable(ctx context.Context, id string, item Installation)
 		return err
 	}
 	if item.Mode == ModeMove {
-		if err := removeInstalledSource(item.ContentRoot); err != nil {
+		if err := s.hooks.removeSource(item.ContentRoot); err != nil {
 			slog.Warn("installed successfully, source cleanup incomplete", "path", item.ContentRoot, "error", err)
 		}
 	}
@@ -159,7 +160,7 @@ func (s *Service) runArchive(ctx context.Context, id string, item Installation) 
 		return err
 	}
 	partial := item.Destination + partialSuffix
-	if err := os.RemoveAll(partial); err != nil {
+	if err := requireFreePartial(partial); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -210,6 +211,17 @@ func (s *Service) runInstaller(ctx context.Context, id string, item Installation
 		return err
 	}
 	if runsSilently(item) {
+		// A custom target can be outside every scanned root. An installer
+		// failure must not authorize removing a pre-existing folder.
+		if _, seen := before.dirs[item.Destination]; !seen {
+			missing, err := dirMissing(item.Destination)
+			if err != nil {
+				return err
+			}
+			if !missing {
+				before.dirs[item.Destination] = dirState{}
+			}
+		}
 		if err := s.rememberInstallerDestination(id, item.Destination); err != nil {
 			return err
 		}
@@ -388,15 +400,11 @@ func (s *Service) beginChainStep(id string, number int) error {
 		s.mu.Unlock()
 		return errUnavailable
 	}
-	prev := item.ChainStep
-	item.ChainStep = number
-	if err := s.persistLocked(); err != nil {
-		item.ChainStep = prev
-		s.mu.Unlock()
-		return wrapPersistError(err)
-	}
+	next := *item
+	next.ChainStep = number
+	err := s.replaceAndPersistLocked(item, next)
 	s.mu.Unlock()
-	return nil
+	return err
 }
 
 // runSilentChain прогоняет установщики набора по очереди: дополнение GOG ставится
@@ -505,7 +513,7 @@ func installOptionsFrom(cfg settings.Settings) installOptions {
 // уборку целиком, а не разрешает удалять наугад. Берётся всегда, а не только
 // при InstallSkipShortcuts: ярлык сайта репака убирается независимо от неё.
 func (s *Service) shellBaseline(ctx context.Context, id string) shellSnapshot {
-	roots, err := shortcutRootsFn()
+	roots, err := s.hooks.shortcutRoots()
 	if err != nil {
 		slog.Error("resolve shortcut folders", "id", id, "error", err)
 		return shellSnapshot{}
@@ -595,7 +603,7 @@ func (s *Service) discardSilent(item Installation, before fsSnapshot, cause erro
 	if _, existed := before.dirs[item.Destination]; existed {
 		return
 	}
-	if err := os.RemoveAll(item.Destination); err != nil {
+	if err := s.removeScratch(item, item.Destination); err != nil {
 		slog.Warn("remove failed install dir", "path", item.Destination, "error", err)
 	}
 }
@@ -607,7 +615,7 @@ func (s *Service) trackInstallSize(ctx context.Context, id, dir string, total in
 	go func() {
 		defer s.wg.Done()
 		defer close(done)
-		ticker := time.NewTicker(installPollInterval)
+		ticker := time.NewTicker(s.hooks.progressInterval)
 		defer ticker.Stop()
 		verifying := false
 		for {
@@ -784,7 +792,7 @@ func decodeLogText(data []byte) string {
 // rememberInstallerDestination persists an empty target before the installer can
 // write into it. Never claim an existing nonempty directory on a legacy retry.
 func (s *Service) rememberInstallerDestination(id, destination string) error {
-	if !destAvailable(destination) {
+	if !platform.DestinationAvailable(destination) {
 		return nil
 	}
 	s.mu.Lock()
@@ -793,13 +801,9 @@ func (s *Service) rememberInstallerDestination(id, destination string) error {
 	if item == nil || item.OwnedDestination == destination {
 		return nil
 	}
-	prev := item.OwnedDestination
-	item.OwnedDestination = destination
-	if err := s.persistLocked(); err != nil {
-		item.OwnedDestination = prev
-		return wrapPersistError(err)
-	}
-	return nil
+	next := *item
+	next.OwnedDestination = destination
+	return s.replaceAndPersistLocked(item, next)
 }
 
 // setRemoval выясняет, чем игру потом удалять: свежая запись в ветке Uninstall
@@ -827,17 +831,11 @@ func (s *Service) setRemoval(id, destination string, before fsSnapshot, beforeEn
 	if item == nil {
 		return nil
 	}
-	prevOwned, prevUninstall, prevUnknown := item.Owned, item.Uninstall, item.UninstallUnknown
-	item.Owned = owned || (destination != "" && samePath(item.OwnedDestination, destination))
-	item.Uninstall = uninstall
-	item.UninstallUnknown = unknown
-	if err := s.persistLocked(); err != nil {
-		item.Owned = prevOwned
-		item.Uninstall = prevUninstall
-		item.UninstallUnknown = prevUnknown
-		return wrapPersistError(err)
-	}
-	return nil
+	next := *item
+	next.Owned = owned || (destination != "" && samePath(next.OwnedDestination, destination))
+	next.Uninstall = uninstall
+	next.UninstallUnknown = unknown
+	return s.replaceAndPersistLocked(item, next)
 }
 
 func (s *Service) commitExtracted(ctx context.Context, partial, destination string) error {
@@ -874,7 +872,7 @@ func (s *Service) cleanupPartial(partial string) {
 	if partial == "" || s.isClosing() {
 		return
 	}
-	if err := os.RemoveAll(partial); err != nil {
+	if err := s.removeInstallDir(partial); err != nil {
 		slog.Warn("remove partial install", "path", partial, "error", err)
 	}
 }
@@ -976,40 +974,37 @@ func (s *Service) complete(ctx context.Context, id string) error {
 		s.mu.Unlock()
 		return errNotFound
 	}
-	prev := snapshotOf(stored)
+	next := *stored
 	now := time.Now()
-	stored.Status = StatusCompleted
-	stored.GameID = game.ID
-	stored.DetectedVersion = version
-	stored.VersionSource = source
-	stored.Progress = 1
-	stored.CurrentFile = ""
-	stored.Error = ""
-	stored.CompletedAt = &now
-	if err := s.persistLocked(); err != nil {
-		*stored = prev
+	next.Status = StatusCompleted
+	next.GameID = game.ID
+	next.DetectedVersion = version
+	next.VersionSource = source
+	next.Progress = 1
+	next.CurrentFile = ""
+	next.Error = ""
+	next.CompletedAt = &now
+	if err := s.replaceAndPersistLocked(stored, next); err != nil {
 		s.mu.Unlock()
-		return wrapPersistError(err)
+		return err
 	}
 	snap := snapshotOf(stored)
 	s.mu.Unlock()
 
 	slog.Info("install completed", "id", id, "name", snap.Name, "game", game.ID, "version", version)
-	emit(eventCompleted, snap)
+	platform.Emit(EventCompleted, snap)
 	duration := time.Duration(0)
 	if snap.CompletedAt != nil {
 		duration = snap.CompletedAt.Sub(snap.StartedAt)
 	}
+	props := usageProps(snap)
+	props.DurationSeconds = usageDurationSeconds(duration)
 	s.recordUsage(usagestats.Event{
-		Type:      usagestats.TypeInstallCompleted,
-		Timestamp: time.Now(),
-		Properties: usagestats.Properties{
-			GameID:          snap.Origin.GameID,
-			InstallerType:   installerType(snap.Type),
-			DurationSeconds: usageDurationSeconds(duration),
-		},
+		Type:       usagestats.TypeInstallCompleted,
+		Timestamp:  time.Now(),
+		Properties: props,
 	})
-	emit(eventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 	switch {
 	case movedSource(item):
 		s.releaseMovedDownload(id, snap.DownloadID)
@@ -1036,6 +1031,15 @@ func (s *Service) complete(ctx context.Context, id string) error {
 	return nil
 }
 
+func (item Installation) provenance() library.Provenance {
+	return library.Provenance{
+		ReleaseID:         item.Origin.ReleaseID,
+		SourceID:          item.Origin.SourceID,
+		DistributionID:    item.Origin.DistributionID,
+		ReleaseUploadedAt: item.Origin.ReleaseUploadedAt,
+	}
+}
+
 func (s *Service) register(ctx context.Context, item Installation, version, source string) (library.Game, error) {
 	if s.library == nil {
 		return library.Game{}, errNoLibrary
@@ -1047,25 +1051,31 @@ func (s *Service) register(ctx context.Context, item Installation, version, sour
 	if title == "" {
 		title = item.Name
 	}
-	return s.library.RegisterInstalled(ctx, library.InstalledGame{
-		Title:             title,
-		Executable:        item.Executable,
-		InstallDir:        item.Destination,
-		Version:           version,
-		VersionSource:     source,
-		SourceDownloadID:  item.DownloadID,
-		ReleaseID:         item.Origin.ReleaseID,
-		SourceID:          item.Origin.SourceID,
-		DistributionID:    item.Origin.DistributionID,
-		ReleaseUploadedAt: item.Origin.ReleaseUploadedAt,
-		CanonicalGameID:   item.Origin.GameID,
-		Repacker:          s.repackerOf(item.Origin.ReleaseID),
-		ReleaseVersion:    item.Origin.Version,
-		InstallType:       string(item.Type),
-		Owned:             item.Owned,
-		Uninstall:         item.Uninstall,
-		UninstallUnknown:  item.UninstallUnknown,
+	game, err := s.library.RegisterInstalled(ctx, library.InstalledGame{
+		Title:            title,
+		Executable:       item.Executable,
+		InstallDir:       item.Destination,
+		Version:          version,
+		VersionSource:    source,
+		SourceDownloadID: item.DownloadID,
+		Provenance:       item.provenance(),
+		CanonicalGameID:  item.Origin.GameID,
+		Repacker:         s.repackerOf(item.Origin.ReleaseID),
+		ReleaseVersion:   item.Origin.Version,
+		InstallType:      string(item.Type),
+		Owned:            item.Owned,
+		Uninstall:        item.Uninstall,
+		UninstallUnknown: item.UninstallUnknown,
 	})
+	if err != nil {
+		return library.Game{}, err
+	}
+	// An earlier removal's note that its uninstaller ran no longer describes
+	// this folder: a removal of the new install has to run its uninstaller.
+	if err := s.removals.forgetUninstalled(item.Destination); err != nil {
+		slog.Error("forget the uninstaller's run of an earlier removal", "installDir", item.Destination, "error", err)
+	}
+	return game, nil
 }
 
 func (s *Service) applyCleanup(cfg settings.Settings, downloadID string) {
@@ -1135,7 +1145,7 @@ func (s *Service) setWarning(id, text string) {
 		slog.Error("persist install warning", "id", id, "error", persistErr)
 		snap.Warning = text
 	}
-	emit(eventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 }
 
 // candidatePaths — то, что лаунчер предложил на выбор. Один только счётчик в
@@ -1156,13 +1166,11 @@ func (s *Service) setExecutable(id, executable string, candidates []Candidate) e
 	if item == nil {
 		return nil
 	}
-	prevExecutable, prevCandidates := item.Executable, item.Candidates
-	item.Executable = executable
-	item.Candidates = candidates
-	if err := s.persistLocked(); err != nil {
-		item.Executable = prevExecutable
-		item.Candidates = prevCandidates
-		return wrapPersistError(err)
+	next := *item
+	next.Executable = executable
+	next.Candidates = candidates
+	if err := s.replaceAndPersistLocked(item, next); err != nil {
+		return err
 	}
 	slog.Info("install executable chosen", "id", id, "executable", executable, "candidates", len(candidates))
 	return nil
@@ -1236,13 +1244,12 @@ func (s *Service) forceDestination(id, destination string) error {
 	if item == nil || destination == "" {
 		return nil
 	}
-	prev := item.Destination
-	item.Destination = destination
-	if err := s.persistLocked(); err != nil {
-		item.Destination = prev
-		return wrapPersistError(err)
+	if s.moveBlocksLocked(&Installation{Destination: destination, Type: item.Type}) {
+		return library.ErrGameMoving
 	}
-	return nil
+	next := *item
+	next.Destination = destination
+	return s.replaceAndPersistLocked(item, next)
 }
 
 func (s *Service) setDestination(id, destination string) error {
@@ -1252,12 +1259,12 @@ func (s *Service) setDestination(id, destination string) error {
 	if item == nil || item.Destination != "" {
 		return nil
 	}
-	item.Destination = destination
-	if err := s.persistLocked(); err != nil {
-		item.Destination = ""
-		return wrapPersistError(err)
+	if s.moveBlocksLocked(&Installation{Destination: destination, Type: item.Type}) {
+		return library.ErrGameMoving
 	}
-	return nil
+	next := *item
+	next.Destination = destination
+	return s.replaceAndPersistLocked(item, next)
 }
 
 const (
@@ -1343,8 +1350,6 @@ func pickInstallDir(dirs []string, candidates []Candidate) string {
 	}
 	return ""
 }
-
-var removeInstalledSource = os.RemoveAll
 
 // adoptJob заводит запись job для продолжения цепочки после перезапуска:
 // без неё Cancel не видел бы идущий установщик и объявил бы отмену над

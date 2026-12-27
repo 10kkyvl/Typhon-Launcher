@@ -194,6 +194,8 @@ type fakeGames struct {
 	running bool
 }
 
+func (*fakeGames) BeginCompatibility(string) (func(), error) { return func() {}, nil }
+
 func (f *fakeGames) Find(id string) (library.Game, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -283,10 +285,13 @@ func newFixture(t *testing.T, archive []byte, mk func(url string, archive []byte
 		t.Fatal(err)
 	}
 	ev := &eventLog{}
-	svc.emit = func(_ string, data any) {
-		if p, ok := data.(Progress); ok {
-			ev.add(p.Stage)
+	svc.emit = func(name string, data any) {
+		p, ok := data.(Progress)
+		if name != ProgressEvent || !ok {
+			t.Errorf("emitted %s with %T; main.go registers %s with wrappers.Progress, and Wails drops any other type", name, data, ProgressEvent)
+			return
 		}
+		ev.add(p.Stage)
 	}
 	return &fixture{svc: svc, games: games, cfg: cfg, dir: dir, hits: hits, events: ev, srv: srv}
 }

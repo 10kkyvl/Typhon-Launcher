@@ -2,24 +2,24 @@ package updates
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"typhon/internal/download"
+	"typhon/internal/handoffgate"
 	"typhon/internal/history"
 	"typhon/internal/install"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/savebackup"
 	"typhon/internal/settings"
 	"typhon/internal/sources"
+	"typhon/internal/storage"
 	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
 
@@ -27,32 +27,33 @@ import (
 )
 
 const (
-	eventAvailable = "update:available"
-	eventStarted   = "update:started"
-	eventUpdated   = "update:updated"
-	eventCompleted = "update:completed"
-	eventFailed    = "update:failed"
-	eventRollback  = "update:rollback"
-	eventDegraded  = "update:degraded"
+	EventAvailable = "update:available"
+	EventStarted   = "update:started"
+	EventUpdated   = "update:updated"
+	EventCompleted = "update:completed"
+	EventFailed    = "update:failed"
+	EventRollback  = "update:rollback"
+	EventDegraded  = "update:degraded"
 
-	eventVerifyStarted   = "verify:started"
-	eventVerifyUpdated   = "verify:updated"
-	eventVerifyCompleted = "verify:completed"
+	EventVerifyStarted   = "verify:started"
+	EventVerifyUpdated   = "verify:updated"
+	EventVerifyCompleted = "verify:completed"
 
-	eventRepairStarted   = "repair:started"
-	eventRepairUpdated   = "repair:updated"
-	eventRepairCompleted = "repair:completed"
+	EventRepairStarted   = "repair:started"
+	EventRepairUpdated   = "repair:updated"
+	EventRepairCompleted = "repair:completed"
 
-	progressPeriodEvents  = 300 * time.Millisecond
-	minSuccessfulSession  = 60 * time.Second
-	previousKeepDuration  = 24 * time.Hour
-	housekeepingInterval  = 15 * time.Minute
-	stagingDirName        = ".staging"
-	previousSuffix        = ".previous"
-	replacedSuffix        = ".replaced"
-	patchBackupSuffix     = ".patch-backup"
-	interruptedUpdateText = "обновление было прервано"
+	progressPeriodEvents = 300 * time.Millisecond
+	minSuccessfulSession = 60 * time.Second
+	previousKeepDuration = 24 * time.Hour
+	housekeepingInterval = 15 * time.Minute
+	stagingDirName       = ".staging"
+	previousSuffix       = ".previous"
+	replacedSuffix       = ".replaced"
+	patchBackupSuffix    = ".patch-backup"
 )
+
+var interruptedUpdateText = uierr.New("updates.interrupted", "обновление было прервано").Error()
 
 var pollInterval = time.Second
 
@@ -60,30 +61,36 @@ var (
 	errExternalGame = uierr.Wrap("updates.not_tracked", errors.New("игра установлена другим лаунчером: обновляйте её там"))
 	errNotTracked   = uierr.New("updates.not_tracked", "для этой игры нет данных об обновлении")
 
-	errEmptyInstallDir = uierr.New("updates.no_install_dir", "каталог установки не задан")
-	errNoPlan          = uierr.New("updates.no_plan", "сначала подготовьте план обновления")
-	errGameRunning     = uierr.New("updates.game_running", "игра запущена — закройте её перед обновлением")
-	errBusy            = uierr.New("updates.busy", "операция уже выполняется")
-	errNoRollback      = uierr.New("updates.no_rollback", "предыдущая версия недоступна")
-	errNoIdentity      = uierr.New("updates.no_identity", "проверка недоступна для этой установки")
-	errNoDownloads     = uierr.New("updates.no_downloads", "менеджер загрузок недоступен")
-	errNoInstaller     = uierr.New("updates.no_installer", "установщик недоступен")
-	errNoLibrary       = uierr.New("updates.no_library", "библиотека недоступна")
-	errUpdateFailed    = uierr.New("updates.update_failed", "не удалось применить обновление")
+	errEmptyInstallDir    = uierr.New("updates.no_install_dir", "каталог установки не задан")
+	errNoPlan             = uierr.New("updates.no_plan", "сначала подготовьте план обновления")
+	errGameRunning        = uierr.New("updates.game_running", "игра запущена — закройте её перед обновлением")
+	errBusy               = uierr.New("updates.busy", "операция уже выполняется")
+	errNoRollback         = uierr.New("updates.no_rollback", "предыдущая версия недоступна")
+	errNoIdentity         = uierr.New("updates.no_identity", "проверка недоступна для этой установки")
+	errNoDownloads        = uierr.New("updates.no_downloads", "менеджер загрузок недоступен")
+	errNoInstaller        = uierr.New("updates.no_installer", "установщик недоступен")
+	errNoLibrary          = uierr.New("updates.no_library", "библиотека недоступна")
+	errUpdateStateUnsaved = uierr.New("updates.state_unsaved", "the update state could not be saved")
+	errUpdateFailed       = uierr.New("updates.update_failed", "не удалось применить обновление")
 )
 
-// degradedStatus is the update:degraded event payload. It stays unexported
-// with no accessor method: adding either would change the wails bindings
-// generated for Service, which is not allowed here.
-type degradedStatus struct {
-	Degraded bool   `json:"degraded"`
-	Message  string `json:"message"`
-}
+// gateName is this service's name at the hand-over gate.
+const gateName = "updates"
+
+// errHeldBack refuses a change while a successor's start is held back.
+var errHeldBack = errors.New("updates service is not started")
+
+// DegradedStatus is the update:degraded event payload, the shape of
+// download.DegradedStatus: Code is the first uierr code of the failure, empty
+// when it has none.
+type DegradedStatus = storage.DegradedStatus
 
 type librarySource interface {
+	SetUpdateRecoveryCheck(func(string) bool)
 	GetInstalledGames() []library.Game
 	GetRunningGames() []string
 	ApplyInstalledUpdate(ctx context.Context, u library.InstalledUpdate) (library.Game, error)
+	BeginUpdate(id string) (func(), error)
 	BindDistribution(id, sourceID, releaseID, distributionID string, releaseUploadedAt *time.Time) (library.Game, error)
 	LocateSaves(ctx context.Context, id string) (library.SavesResult, error)
 }
@@ -105,9 +112,22 @@ type installer interface {
 	Start(downloadID string, opts install.StartOptions) (install.Installation, error)
 }
 
+// jobKind separates a file check or a repair, which CancelVerify stops, from
+// the jobs only CancelUpdate and shutdown stop, and marks the jobs that write
+// the live installation from their start (WorkRunning).
+type jobKind int
+
+const (
+	jobOther jobKind = iota
+	jobVerify
+	jobRepair
+	jobInPlaceUpdate
+)
+
 type job struct {
 	cancel context.CancelFunc
 	done   chan struct{}
+	kind   jobKind
 }
 
 type Service struct {
@@ -116,6 +136,7 @@ type Service struct {
 	now            func() time.Time
 	poll           func() (<-chan time.Time, func())
 	rollbackActive map[string]bool
+	movePending    func(string) bool
 	mu             sync.Mutex
 	settings       *settings.Service
 	library        librarySource
@@ -130,7 +151,7 @@ type Service struct {
 	rollbacks     map[string]*Rollback
 	journals      map[string]*SwapJournal
 	history       []UpdateHistory
-	status        degradedStatus
+	status        DegradedStatus
 
 	jobs    map[string]*job
 	waiters map[string]chan install.Installation
@@ -201,6 +222,13 @@ func realPoll() (<-chan time.Time, func()) {
 	return ticker.C, ticker.Stop
 }
 
+//wails:ignore
+func (s *Service) SetMoveRecoveryCheck(pending func(string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.movePending = pending
+}
+
 func (s *Service) config() settings.Settings {
 	if s.settings == nil {
 		return settings.Defaults()
@@ -208,32 +236,43 @@ func (s *Service) config() settings.Settings {
 	return s.settings.GetSettings()
 }
 
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
+// emit is a var, as in the download package, so a test can record what the
+// window is sent: application.Get() is nil outside a live wails app.
+var emit = platform.Emit
 
 // markDegradedLocked records a persist failure and notifies the frontend.
 // The caller must hold s.mu.
 func (s *Service) markDegradedLocked(err error) {
-	s.status = degradedStatus{Degraded: true, Message: err.Error()}
-	emit(eventDegraded, s.status)
+	s.status.Mark(err)
+	emit(EventDegraded, s.status)
 }
 
-// clearDegradedLocked resets a previously recorded persist failure once a
-// save succeeds again. It only emits when the status actually changes, so a
-// healthy service does not fire update:degraded on every successful save.
-// The caller must hold s.mu.
 func (s *Service) clearDegradedLocked() {
-	if !s.status.Degraded {
-		return
+	if s.status.Clear() {
+		emit(EventDegraded, s.status)
 	}
-	s.status = degradedStatus{}
-	emit(eventDegraded, s.status)
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	if s.library != nil {
+		s.library.SetUpdateRecoveryCheck(s.recoveryPending)
+	}
+	return handoffgate.Startup(ctx, gateName, func() error { return s.startService(ctx, opts) })
+}
+
+// Until the store loads we don't know which games are safe. After that,
+// only unfinished file transactions block play. Cleanup only removes an
+// older backup and can safely finish later.
+func (s *Service) recoveryPending(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j := s.journals[id]
+	return s.ctx == nil || s.closing || (j != nil && j.Kind != JournalCleanup)
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	startupCtx, cancel := context.WithCancel(ctx)
 	stored, err := s.store.loadAll()
@@ -291,13 +330,20 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	s.recoverJournals(startupCtx)
 
 	for _, gameID := range interrupted {
+		// A failed recovery can still need staging as its only intact copy.
+		s.mu.Lock()
+		pending := s.journals[gameID] != nil
+		s.mu.Unlock()
+		if pending {
+			continue
+		}
 		if game, ok := s.installedGame(gameID); ok {
 			staging, err := stagingDir(game.InstallDir, gameID)
 			if err != nil {
 				slog.Error("resolve staging dir", "game", gameID, "err", err)
 				continue
 			}
-			removeTree(staging)
+			discardTree(staging)
 		}
 	}
 
@@ -315,6 +361,9 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping(gateName) {
+		return nil
+	}
 	s.mu.Lock()
 	s.closing = true
 	cancel := s.cancel
@@ -330,9 +379,10 @@ func (s *Service) ServiceShutdown() error {
 
 	s.mu.Lock()
 	var err error
-	// A refused start loaded nothing: saving its empty picture would replace
-	// the file that failed to load.
-	if s.store.writable() == nil {
+	// A refused start, and a service that never started, loaded nothing:
+	// saving the empty picture would replace the file. Only a start that read
+	// the file sets ctx.
+	if s.ctx != nil && s.store.writable() == nil {
 		err = s.persistLocked()
 	}
 	s.mu.Unlock()
@@ -389,7 +439,10 @@ func (s *Service) persistJournalsLocked() error {
 // disk recovery cannot see, so it is rolled back on error (invariant I.4).
 func (s *Service) setJournal(j SwapJournal) error {
 	if g, ok := s.installedGame(j.GameID); ok {
-		j.Original = &library.InstalledUpdate{ID: g.ID, Executable: g.Executable, InstallDir: g.InstallDir, Version: g.Version, VersionSource: g.VersionSource, ReleaseID: g.ReleaseID, SourceID: g.SourceID, DistributionID: g.DistributionID, ReleaseUploadedAt: g.ReleaseUploadedAt}
+		j.Original = &library.InstalledUpdate{
+			ID: g.ID, Executable: g.Executable, InstallDir: g.InstallDir,
+			Version: g.Version, VersionSource: g.VersionSource, Provenance: g.Provenance,
+		}
 	}
 
 	s.mu.Lock()
@@ -435,7 +488,10 @@ func (s *Service) clearJournal(gameID string) error {
 	}
 	s.mu.Unlock()
 	if previous.RetainedPrevious != "" {
-		if err := os.RemoveAll(previous.RetainedPrevious); err != nil {
+		if err := previous.checkCleanupTarget(); err != nil {
+			return err
+		}
+		if err := storage.RemoveTree(previous.RetainedPrevious); err != nil {
 			slog.Warn("retained update backup cleanup deferred", "gameId", gameID, "error", err)
 			return nil
 		}
@@ -478,57 +534,87 @@ func (s *Service) snapshot(gameID string) (Update, bool) {
 	return *u, true
 }
 
-// mutate applies apply to the tracked update for gameID and persists the
-// result. A persist failure rolls the in-memory copy back to what apply
-// started from, marks the service degraded (update:degraded) and logs the
-// error: mutate has no caller that could act differently on the error than
-// log it, so the handling lives here once instead of at every call site.
-func (s *Service) mutate(gameID string, apply func(*Update)) (Update, bool) {
-	s.mu.Lock()
-	u, ok := s.updates[gameID]
-	if !ok {
-		s.mu.Unlock()
-		return Update{}, false
-	}
-	before := *u
-	apply(u)
-	if err := s.persistLocked(); err != nil {
-		*u = before
-		s.markDegradedLocked(err)
-		s.mu.Unlock()
-		slog.Error("persist update", "game", gameID, "error", err)
-		return before, true
-	}
-	s.clearDegradedLocked()
-	snap := *u
-	s.mu.Unlock()
-	emit(eventUpdated, snap)
-	return snap, true
+// mutate publishes a change only once it has reached disk. A refused
+// start must release its job slot without starting any background work.
+func (s *Service) mutate(gameID string, apply func(*Update)) (Update, error) {
+	return s.saveChange(gameID, apply, false)
 }
 
-// updateFieldsBestEffort is mutate for recovery code that runs once at
-// startup for many games in a row: a single unwritable state file must not
-// stop every other game's journal recovery, so a persist failure here rolls
-// the change back, marks the service degraded and logs, rather than
-// aborting ServiceStartup.
-func (s *Service) updateFieldsBestEffort(gameID string, apply func(*Update)) {
+// endUpdate is for a job that has already ended. A failed write must not
+// put a finished operation back into a running state.
+func (s *Service) endUpdate(gameID string, apply func(*Update)) (Update, error) {
+	return s.saveChange(gameID, apply, true)
+}
+
+func (s *Service) saveChange(gameID string, apply func(*Update), ending bool) (Update, error) {
 	s.mu.Lock()
-	u, ok := s.updates[gameID]
-	if !ok {
+	u := s.updates[gameID]
+	if u == nil {
 		s.mu.Unlock()
-		return
+		return Update{}, errNotTracked
 	}
+	err := s.persistChangeLocked(u, apply, ending)
+	snap := *u
+	s.mu.Unlock()
+	if err == nil || ending {
+		emit(EventUpdated, snap)
+	}
+	return snap, err
+}
+
+func (s *Service) persistChangeLocked(u *Update, apply func(*Update), ending bool) error {
 	before := *u
 	apply(u)
 	if err := s.persistLocked(); err != nil {
+		attempted := *u
 		*u = before
+		if ending {
+			// As on startup, release transient flags and never offer a
+			// plan for a version that was already installed or rolled back.
+			u.Planning = false
+			u.Step, u.Message, u.Progress = "", "", 0
+			if before.State == StateUpdating || before.State == StateDownloading {
+				u.State = StateAvailable
+			}
+			if attempted.State == StateIdle || attempted.State == StateFailed {
+				u.State = attempted.State
+			}
+			if attempted.Plan == nil {
+				u.Plan, u.InstallID, u.DownloadID = nil, "", ""
+				u.Availability = attempted.Availability
+				u.CanRollback = s.rollbacks[u.GameID] != nil
+			}
+			u.Error = errUpdateStateUnsaved.Error()
+			if attempted.Error != "" {
+				u.Error = attempted.Error + "\n" + u.Error
+			}
+		}
 		s.markDegradedLocked(err)
-		s.mu.Unlock()
-		slog.Error("persist update", "game", gameID, "error", err)
-		return
+		return fmt.Errorf("%w: %w", errUpdateStateUnsaved, err)
 	}
 	s.clearDegradedLocked()
-	s.mu.Unlock()
+	return nil
+}
+
+// Progress and task links are advisory. Their write failure must not
+// abandon a running transfer or prevent its rollback. The swap journal
+// guards the actual file operations independently.
+func (s *Service) updateProgress(gameID string, apply func(*Update)) {
+	if _, err := s.mutate(gameID, apply); err != nil {
+		slog.Warn("persist update progress", "game", gameID, "error", err)
+	}
+}
+
+// Startup recovery has no caller waiting for an event and must continue
+// through the other games even when one state cannot be saved.
+func (s *Service) updateFieldsBestEffort(gameID string, apply func(*Update)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u := s.updates[gameID]; u != nil {
+		if err := s.persistChangeLocked(u, apply, false); err != nil {
+			slog.Error("persist recovered update", "game", gameID, "error", err)
+		}
+	}
 }
 
 // forgetRollbackBestEffort removes gameID's kept-previous-version record and
@@ -568,7 +654,7 @@ func (s *Service) planProgress(gameID string, apply func(*Update)) {
 	apply(u)
 	snap := *u
 	s.mu.Unlock()
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 }
 
 func (s *Service) GetUpdates() []Update {
@@ -580,6 +666,37 @@ func (s *Service) GetUpdates() []Update {
 	}
 	sortUpdates(list)
 	return list
+}
+
+// WorkRunning reports whether a game update, a repair or a rollback writes a
+// game's files now: a repair, a rollback (it swaps the game's folder with the
+// previous version), a torrent-reuse update (its download writes into the
+// installation), or another job of StartUpdate past its download (unpacking,
+// applying a patch, backing up, swapping, cleaning up). The self-update asks
+// it before it quits the launcher, whose shutdown cancels the job and puts the
+// files back; an in-place download is not resumed after a restart. A job that
+// waits on a download into the downloads folder is not counted: that download
+// resumes after a restart.
+//
+//wails:ignore
+func (s *Service) WorkRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, active := range s.rollbackActive {
+		if active {
+			return true
+		}
+	}
+	for gameID, j := range s.jobs {
+		if j.kind == jobRepair || j.kind == jobInPlaceUpdate {
+			return true
+		}
+		u := s.updates[gameID]
+		if u != nil && u.State == StateUpdating && u.Step != "" && u.Step != StepDownload {
+			return true
+		}
+	}
+	return false
 }
 
 //wails:ignore
@@ -693,6 +810,9 @@ func (s *Service) CheckUpdates() []Update {
 }
 
 func (s *Service) CheckGame(gameID string) (Update, error) {
+	if handoffgate.HeldBack(gateName) {
+		return Update{}, fmt.Errorf("%w: %w", errStoreUnloaded, errHeldBack)
+	}
 	if s.isExternal(gameID) {
 		return Update{}, errExternalGame
 	}
@@ -855,12 +975,12 @@ func (s *Service) check(game library.Game) error {
 	snap := *current
 	s.mu.Unlock()
 
-	emit(eventUpdated, snap)
+	emit(EventUpdated, snap)
 	if !busy && availability.Available && changed {
 		slog.Info("update available", "game", game.ID, "kind", availability.Kind,
 			"from", availability.InstalledVersion, "to", availability.TargetVersion,
 			"strategy", availability.Strategy, "confidence", availability.Confidence)
-		emit(eventAvailable, snap)
+		emit(EventAvailable, snap)
 	}
 	return nil
 }
@@ -1005,7 +1125,7 @@ func (s *Service) HandleSessionEnded(gameID string, seconds int64) {
 	s.mu.Unlock()
 
 	slog.Info("previous version removed after a successful launch", "game", gameID, "path", path)
-	removeTree(path)
+	discardTree(path)
 }
 
 func (s *Service) housekeeping(ctx context.Context) {
@@ -1086,7 +1206,7 @@ func (s *Service) sweepPrevious() {
 
 	for _, path := range stale {
 		slog.Info("previous version expired", "path", path)
-		removeTree(path)
+		discardTree(path)
 	}
 }
 
@@ -1095,6 +1215,15 @@ func (s *Service) sweepPrevious() {
 // invariant 20 forbids substituting context.Background() here, so a job that
 // cannot be tied to the service's lifecycle simply does not start.
 func (s *Service) beginJob(gameID string) (context.Context, bool) {
+	return s.beginJobOf(gameID, jobOther)
+}
+
+// beginJobOf claims the slot and counts the job in s.wg in the same hold of
+// s.mu that checks closing (I-6): ServiceShutdown either refuses the job or
+// waits for it, the start before the job's goroutine included. A claimed job
+// ends with finishJob on every path, in its goroutine or where its start
+// fails.
+func (s *Service) beginJobOf(gameID string, kind jobKind) (context.Context, bool) {
 	s.mu.Lock()
 	pending := s.journals[gameID]
 	if s.closing || s.ctx == nil || s.jobs[gameID] != nil || s.rollbackActive[gameID] || (pending != nil && pending.Kind != JournalCleanup) {
@@ -1102,7 +1231,8 @@ func (s *Service) beginJob(gameID string) (context.Context, bool) {
 		return nil, false
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	s.jobs[gameID] = &job{cancel: cancel, done: make(chan struct{})}
+	s.jobs[gameID] = &job{cancel: cancel, done: make(chan struct{}), kind: kind}
+	s.wg.Add(1)
 	s.mu.Unlock()
 	if pending != nil {
 		// Reserve the job while retrying cleanup so no other transaction can
@@ -1112,11 +1242,17 @@ func (s *Service) beginJob(gameID string) (context.Context, bool) {
 		blocked := err != nil || s.journals[gameID] != nil
 		s.mu.Unlock()
 		if blocked {
-			s.endJob(gameID)
+			s.finishJob(gameID)
 			return nil, false
 		}
 	}
 	return ctx, true
+}
+
+// finishJob frees the slot beginJobOf claimed and drops its count in s.wg.
+func (s *Service) finishJob(gameID string) {
+	s.endJob(gameID)
+	s.wg.Done()
 }
 
 func (s *Service) endJob(gameID string) {
@@ -1129,6 +1265,24 @@ func (s *Service) endJob(gameID string) {
 	}
 	j.cancel()
 	close(j.done)
+}
+
+// CancelVerify stops the file check or the repair running for gameID. It
+// returns once the stop is asked; the run ends with verify:completed or
+// repair:completed marked Stopped and carrying the verdict from before it.
+// Any other job in the slot is refused: an update is stopped by CancelUpdate.
+func (s *Service) CancelVerify(gameID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j := s.jobs[gameID]
+	switch {
+	case j == nil && !s.rollbackActive[gameID]:
+		return errNotTracked
+	case j == nil || (j.kind != jobVerify && j.kind != jobRepair):
+		return errBusy
+	}
+	j.cancel()
+	return nil
 }
 
 func (s *Service) cancelJob(gameID string) {
@@ -1216,11 +1370,7 @@ func previousDir(installDir string) (string, error) {
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("u%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("u")
 }
 
 func relativeExecutable(installDir, executable string) string {

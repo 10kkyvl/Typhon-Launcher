@@ -2,26 +2,25 @@ package library
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
+	"typhon/internal/handoffgate"
+	"typhon/internal/platform"
 	"typhon/internal/procs"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// defaultWatchInterval bounds new-session detection latency and, together
-// with detectTick's immediate close on a reliable scan, session-close
-// latency too. A tick used to mean hundreds of OpenProcess+
-// QueryFullProcessImageName pairs on Windows, so shortening the interval
-// used to cost load in direct proportion; procs' per-pid image cache
-// (procs_windows.go) now skips that path-resolution call for any pid whose
-// creation time still matches what was cached, so a pid set that is not
-// churning keeps that cost flat regardless of how often List is called.
-// 1s matches the refresh rate users already expect from Task Manager.
-const defaultWatchInterval = 1 * time.Second
+// Active games and launches need one-second checks. Between games, a scan
+// every three seconds is enough to discover externally started processes.
+const defaultWatchInterval = time.Second
 
 // ServiceStartup starts the OS process detector that keeps a game's session
 // alive as long as its process runs, independently of who launched it or
@@ -29,7 +28,102 @@ const defaultWatchInterval = 1 * time.Second
 // procs.List is not supported (invariant: no OS default on failure — here
 // the honest answer is "detection unavailable", not "nobody is playing"),
 // the detector simply never runs and watching stays false.
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+//
+// A successor built this service, and read its files, while the old launcher
+// still ran and could still write them (a session ending, an install
+// finishing). They are read again before anything can save over that write:
+// by ReloadBeforeGateOpens, which runs before any held-back start, or, when
+// nothing ran it, by this service's own held-back start. An ordinary start
+// read them moments ago and does not.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	deferred := handoffgate.Armed()
+	return handoffgate.Startup(ctx, "library", func() error {
+		s.mu.Lock()
+		reread := s.rereadBeforeGate
+		s.mu.Unlock()
+		if deferred && !reread {
+			if err := s.reload(ctx, 1); err != nil {
+				return err
+			}
+		}
+		return s.startService(ctx, opts)
+	})
+}
+
+// ReloadBeforeGateOpens reads the library's files again in a successor whose
+// old launcher has exited, before the gate lets the held-back starts run: one
+// of them (a move's recovery, an install finalized after a crash) may save
+// the library the moment it is released, and must save what the old launcher
+// left, not what this launcher read while the old one still ran. The
+// service's own held-back start then does not read them a second time,
+// whatever this returned. An error leaves every later save refused; the
+// files are not touched.
+//
+// A failed read is tried again, up to reloadAttempts reads: on Windows another
+// program may hold the file for a moment as the old launcher exits, and one
+// refusal would cost the whole session its saves. Nothing is held back while
+// it waits, so the retry races no save; the end of ctx stops the wait.
+//
+//wails:ignore
+func (s *Service) ReloadBeforeGateOpens(ctx context.Context) error {
+	s.mu.Lock()
+	s.rereadBeforeGate = true
+	s.mu.Unlock()
+	return s.reload(ctx, reloadAttempts)
+}
+
+const (
+	reloadAttempts   = 3
+	reloadRetryDelay = 250 * time.Millisecond
+)
+
+// reload replaces what the constructor read with what the files hold now, by
+// the constructor's own reading, in at most attempts reads. Files it cannot
+// read leave the constructor's snapshot in place and every later save
+// refused: the file on disk stays the only copy of the player's library, as
+// when the constructor's read fails.
+func (s *Service) reload(ctx context.Context, attempts int) error {
+	fresh, err := NewServiceAt(s.path)
+	first := err
+	for read := 1; err != nil && read < attempts; read++ {
+		if werr := waitBeforeReread(ctx); werr != nil {
+			err = errors.Join(err, werr)
+			break
+		}
+		fresh, err = NewServiceAt(s.path)
+		if err == nil {
+			slog.Warn("library: the files were read again after a failed read", "attempts", read+1, "error", first)
+		}
+	}
+	if err != nil {
+		s.mu.Lock()
+		s.loadErr = err
+		s.mu.Unlock()
+		return fmt.Errorf("library: read the library again after the hand-over: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.games, s.archived = fresh.games, fresh.archived
+	s.excluded, s.collections = fresh.excluded, fresh.collections
+	s.savedNative, s.savedEmulated = fresh.savedNative, fresh.savedEmulated
+	s.emitUpdated()
+	return nil
+}
+
+func waitBeforeReread(ctx context.Context) error {
+	timer := time.NewTimer(reloadRetryDelay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	if !procs.Supported() {
 		s.mu.Lock()
 		s.ctx = ctx
@@ -44,9 +138,9 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	s.ctx = runCtx
 	s.cancel = cancel
 	s.watching = true
+	s.wg.Add(1)
 	s.mu.Unlock()
 
-	s.wg.Add(1)
 	go s.loop(runCtx)
 	s.startSteamSync(runCtx)
 	s.startShortcutRefresh(runCtx)
@@ -55,17 +149,89 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 
 func (s *Service) loop(ctx context.Context) {
 	defer s.wg.Done()
-	s.detectTick(ctx)
-	ticker := time.NewTicker(s.watchInterval)
-	defer ticker.Stop()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	idle := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-s.watchWake:
+			if idle {
+				idle = false
+				timer.Reset(s.watchInterval)
+			}
+		case <-timer.C:
+			if ctx.Err() != nil {
+				return
+			}
 			s.detectTick(ctx)
+			s.mu.Lock()
+			idle = len(s.running) == 0 && len(s.starting) == 0 && len(s.confirming) == 0
+			s.mu.Unlock()
+			delay := s.watchInterval
+			if idle {
+				delay *= 3
+			}
+			timer.Reset(delay)
 		}
 	}
+}
+
+// A folder alone also matches installers and helpers. Require two seconds
+// of observation or three seconds of process age (Wine rounds down to whole
+// seconds). An already running game can hand off to a child immediately.
+const folderConfirmation = 2 * time.Second
+
+type folderCandidate struct {
+	proc      procs.Process
+	firstSeen time.Time
+}
+
+type processMatch struct {
+	procs.Process
+	exact bool
+}
+
+func (p processMatch) hasStart() bool {
+	return !p.CreatedAtUnknown && !p.CreatedAt.IsZero()
+}
+
+// A helper can be listed before the selected program. For two directory
+// matches, keep a mature process ahead of one that just appeared.
+func (p processMatch) preferredTo(old processMatch) bool {
+	if old.exact || p.exact {
+		return p.exact && !old.exact
+	}
+	return p.hasStart() && (!old.hasStart() || p.CreatedAt.Before(old.CreatedAt))
+}
+
+func (p processMatch) confirm(prev folderCandidate, scanAt, now time.Time) (time.Time, bool) {
+	start := now
+	known := p.hasStart() && !p.CreatedAt.After(now)
+	if known {
+		start = p.CreatedAt
+	}
+	if p.exact || known && scanAt.Sub(start) >= folderConfirmation+time.Second {
+		return start, true
+	}
+
+	// Do not count a slow enumeration as time observed. For an unknown
+	// creation time, credit play from first sight without inventing the
+	// start time used to verify the PID before stopping a game.
+	first := now
+	old := prev.proc
+	if old.PID == p.PID && old.Path == p.Path && old.CreatedAtUnknown == p.CreatedAtUnknown &&
+		old.CreatedAt.Equal(p.CreatedAt) && !prev.firstSeen.IsZero() {
+		first = prev.firstSeen
+	}
+	if scanAt.Sub(first) < folderConfirmation {
+		return first, false
+	}
+	if !known {
+		start = first
+	}
+	return start, true
 }
 
 type matchTarget struct {
@@ -79,6 +245,12 @@ type matchTarget struct {
 // that nobody is playing, and treating it as an empty list would open or
 // close sessions on bad information.
 func (s *Service) detectTick(ctx context.Context) {
+	// A game can launch during enumeration. Only a scan that started
+	// after its registration can confirm that the process has gone.
+	s.mu.Lock()
+	active := maps.Clone(s.running)
+	s.mu.Unlock()
+	scanAt := s.now()
 	list, complete, err := s.scan(ctx)
 	if err != nil {
 		slog.Warn("scan running processes", "error", err)
@@ -109,18 +281,27 @@ func (s *Service) detectTick(ctx context.Context) {
 	now := s.now()
 
 	type opened struct {
-		id   string
-		proc procs.Process
+		id        string
+		proc      procs.Process
+		startedAt time.Time
 	}
 	var toOpen []opened
 	var toClose []string
 
 	s.mu.Lock()
+	if s.closed || ctx.Err() != nil {
+		s.mu.Unlock()
+		return
+	}
+	var confirming map[string]folderCandidate
 	for id, proc := range matches {
 		if s.starting[id] != nil {
 			continue
 		}
 		if sess, ok := s.running[id]; ok {
+			if active[id] != sess {
+				continue
+			}
 			sess.lastSeen = now
 			if !proc.PathUnknown && proc.Path != "" {
 				sess.exePath = proc.Path
@@ -137,10 +318,19 @@ func (s *Service) detectTick(ctx context.Context) {
 			}
 			continue
 		}
-		toOpen = append(toOpen, opened{id: id, proc: proc})
+		startedAt, confirmed := proc.confirm(s.confirming[id], scanAt, now)
+		if !confirmed {
+			if confirming == nil {
+				confirming = make(map[string]folderCandidate)
+			}
+			confirming[id] = folderCandidate{proc: proc.Process, firstSeen: startedAt}
+			continue
+		}
+		toOpen = append(toOpen, opened{id: id, proc: proc.Process, startedAt: startedAt})
 	}
-	for id, sess := range s.running {
-		if _, ok := matches[id]; ok {
+	s.confirming = confirming
+	for id, sess := range active {
+		if _, ok := matches[id]; ok || s.running[id] != sess {
 			continue
 		}
 		// A session's own pid still being in the process table is evidence
@@ -179,12 +369,6 @@ func (s *Service) detectTick(ctx context.Context) {
 		if game == nil {
 			continue
 		}
-		startedAt := now
-		if !o.proc.CreatedAtUnknown {
-			startedAt = o.proc.CreatedAt
-		} else {
-			slog.Debug("detected game process start time unknown, session playtime will undercount", "id", o.id)
-		}
 		exePath := ""
 		if !o.proc.PathUnknown {
 			exePath = o.proc.Path
@@ -194,42 +378,42 @@ func (s *Service) detectTick(ctx context.Context) {
 			gamePID:   o.proc.PID,
 			pid:       o.proc.PID,
 			createdAt: o.proc.CreatedAt,
-			startedAt: startedAt,
+			startedAt: o.startedAt,
 			lastSeen:  now,
 			external:  true,
 		}
 		startedGames = append(startedGames, *game)
 	}
-	var watchersSnap []SessionWatcher
-	if len(startedGames) > 0 {
-		watchersSnap = s.watchers
-	}
 	deferred := toClose[:0]
 	for _, id := range toClose {
 		// Лаунчер сам запускал процесс: код выхода придёт из wait() через
 		// миллисекунды после его смерти, и закрытие без него потеряло бы вылет.
-		if sess := s.running[id]; sess.process != nil && sess.exit == nil && !sess.closeDeferred {
+		if sess := s.running[id]; sess.process != nil && sess.releaseScan == nil && sess.exit == nil && !sess.closeDeferred {
 			sess.closeDeferred = true
 			continue
 		}
 		deferred = append(deferred, id)
 	}
 	toClose = deferred
-	closeStarts := make(map[string]time.Time, len(toClose))
+	closing := make(map[string]*session, len(toClose))
 	for _, id := range toClose {
-		closeStarts[id] = s.running[id].startedAt
+		closing[id] = s.running[id]
 	}
-	s.mu.Unlock()
-
 	for _, game := range startedGames {
-		for _, w := range watchersSnap {
-			w.SessionStarted(game)
-		}
-		emit("game:started", SessionEvent{GameID: game.ID})
+		s.queueStartedLocked(game)
+		platform.Emit(EventGameStarted, SessionEvent{GameID: game.ID})
+	}
+	s.unlockAndNotify()
+	for _, game := range startedGames {
 		slog.Info("game session detected", "id", game.ID, "title", game.Title)
 	}
 	for _, id := range toClose {
-		s.finishSession(ctx, id, closeStarts[id])
+		// A start subscriber may have removed or replaced another session.
+		s.mu.Lock()
+		if expected := closing[id]; s.running[id] == expected {
+			s.finishSessionLocked(ctx, id, expected.startedAt)
+		}
+		s.unlockAndNotify()
 	}
 }
 
@@ -247,8 +431,9 @@ func sameProcessIdentity(sess *session, proc procs.Process) bool {
 	return proc.CreatedAt.Equal(sess.createdAt)
 }
 
-func matchProcesses(list []procs.Process, targets []matchTarget) map[string]procs.Process {
-	matches := make(map[string]procs.Process, len(targets))
+func matchProcesses(list []procs.Process, targets []matchTarget) map[string]processMatch {
+	matches := make(map[string]processMatch)
+	var index matchIndex
 	for _, p := range list {
 		// По имени файла сопоставлять нельзя (Game.exe есть у сотни игр);
 		// процесс с неизвестным путём просто не открывает сессию, но это
@@ -259,58 +444,82 @@ func matchProcesses(list []procs.Process, targets []matchTarget) map[string]proc
 		if isUninstallerPath(p.Path) {
 			continue
 		}
-		id := bestMatchTarget(p.Path, targets)
+		if index.executables == nil {
+			index = indexTargets(targets)
+		}
+		id, exact := index.best(p.Path)
 		if id == "" {
 			continue
 		}
-		if _, ok := matches[id]; ok {
-			continue
+		next := processMatch{Process: p, exact: exact}
+		if old, ok := matches[id]; !ok || next.preferredTo(old) {
+			matches[id] = next
 		}
-		matches[id] = p
 	}
 	return matches
 }
 
-func bestMatchTarget(path string, targets []matchTarget) string {
-	for _, tg := range targets {
-		if tg.executable != "" && pathEqualFold(path, tg.executable) {
-			return tg.id
-		}
-	}
-	bestID := ""
-	bestLen := -1
-	for _, tg := range targets {
-		if tg.installDir == "" {
-			continue
-		}
-		if !pathWithinFold(path, tg.installDir) {
-			continue
-		}
-		if dirLen := len(filepath.Clean(tg.installDir)); dirLen > bestLen {
-			bestLen = dirLen
-			bestID = tg.id
-		}
-	}
-	return bestID
+type matchIndex struct {
+	executables map[string]string
+	directories map[string]string
 }
 
-func pathEqualFold(a, b string) bool {
-	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+func indexTargets(targets []matchTarget) matchIndex {
+	index := matchIndex{
+		executables: make(map[string]string, len(targets)),
+		directories: make(map[string]string, len(targets)),
+	}
+	// First game wins when two cards share a target.
+	add := func(m map[string]string, path, id string) {
+		if path != "" {
+			key := matchPathKey(path)
+			if _, present := m[key]; !present {
+				m[key] = id
+			}
+		}
+	}
+	for _, target := range targets {
+		add(index.executables, target.executable, target.id)
+		add(index.directories, target.installDir, target.id)
+	}
+	return index
 }
 
-// pathWithinFold reports whether path lies inside dir, comparing case
-// insensitively and by path component: C:\Games\Foo2 is not within
-// C:\Games\Foo.
-func pathWithinFold(path, dir string) bool {
-	path = filepath.Clean(path)
-	dir = filepath.Clean(dir)
-	if strings.EqualFold(path, dir) {
-		return true
+func (index matchIndex) best(path string) (string, bool) {
+	key := matchPathKey(path)
+	if id, found := index.executables[key]; found {
+		return id, true
 	}
-	if len(path) <= len(dir) || !strings.EqualFold(path[:len(dir)], dir) {
-		return false
+	// Look up complete path components, from deepest directory to shallowest.
+	for {
+		if id, found := index.directories[key]; found {
+			return id, false
+		}
+		sep := strings.LastIndexByte(key, filepath.Separator)
+		if sep <= 0 {
+			return "", false
+		}
+		key = key[:sep]
 	}
-	return path[len(dir)] == filepath.Separator
+}
+
+// Use the smallest rune in each EqualFold class. Lowercasing alone loses
+// final sigma and conflates dotted I. Fold before slicing at separators since
+// equal names can have different byte lengths (e.g. K and K).
+func matchPathKey(path string) string {
+	return strings.Map(func(r rune) rune {
+		if r <= unicode.MaxASCII {
+			if r >= 'a' && r <= 'z' {
+				return r - 'a' + 'A'
+			}
+			return r
+		}
+		key := r
+		for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+			key = min(key, next)
+		}
+		return key
+	}, filepath.Clean(path))
 }
 
 // isUninstallerPath excludes Inno Setup's unins*.exe and msiexec.exe: both

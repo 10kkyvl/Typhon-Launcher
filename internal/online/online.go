@@ -5,17 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"regexp"
 	"strconv"
 	"sync"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/app"
 	"typhon/internal/devmock"
+	"typhon/internal/handoffgate"
 	"typhon/internal/idle"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -24,16 +26,15 @@ import (
 const (
 	defaultInterval  = 30 * time.Second
 	defaultClearWait = 2 * time.Second
-	rateLimitBackoff = 2 * defaultInterval
 	// unsupportedBackoff: 404 может быть мимолётным (деплой бэкенда, рестарт прокси),
 	// а не постоянной неспособностью сервера отдать presence. Флаг unsupported поэтому
-	// не выключает отчёты навсегда, а лишь снижает их частоту — так же, как retryAfter
+	// не выключает отчёты навсегда, а лишь снижает их частоту — так же, как backoff
 	// снижает её при 429. Если сервер и правда старой версии без этого эндпоинта,
 	// лаунчер продолжит спрашивать, но заметно реже, чем раз в defaultInterval.
 	unsupportedBackoff = 10 * defaultInterval
 	// defaultAwayAfter: столько система стоит без ввода, прежде чем статус
 	// «В сети» превращается в «Отошёл». Проверяется в такте отчёта, так что
-	// возврат за клавиатуру виден друзьям в пределах defaultInterval.
+	// возврат за клавиатуру виден друзьям на ближайшем такте отчёта.
 	defaultAwayAfter = 10 * time.Minute
 	// awaySecondsEnv укорачивает порог в devmock-сборке: иначе «Отошёл» не
 	// проверить в живом окне, не просидев десять минут без мыши.
@@ -42,10 +43,12 @@ const (
 
 var ErrInvalidStatus = errors.New("online: unknown presence status")
 
-// statusEvent доезжает до фронта событием presence:status: Status — то, что
+const EventStatus = "presence:status"
+
+// StatusEvent доезжает до фронта событием EventStatus: Status — то, что
 // видят друзья, Chosen — выбранный пользователем статус, Auto — отличается ли
 // первое от второго из-за простоя.
-type statusEvent struct {
+type StatusEvent struct {
 	Status string `json:"status"`
 	Chosen string `json:"chosen"`
 	Auto   bool   `json:"auto"`
@@ -64,20 +67,21 @@ func awayAfterFrom(raw string, mocked bool) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-func realTicker(d time.Duration) (<-chan time.Time, func()) {
-	t := time.NewTicker(d)
-	return t.C, t.Stop
-}
-
 type runningGame struct {
 	gameID string
 	seq    int64
 }
 
+type settingsSource interface {
+	GetSettings() settings.Settings
+	Subscribe(func(settings.Settings)) func()
+	Update(func(*settings.Settings) error) (settings.Settings, error)
+}
+
 type Service struct {
 	client        *client
 	resolveIGDBID func(canonicalGameID string) string
-	settings      *settings.Service
+	settings      settingsSource
 
 	interval  time.Duration
 	newTicker func(time.Duration) (<-chan time.Time, func())
@@ -100,7 +104,7 @@ type Service struct {
 	// как ворота на отправку (см. unsupportedBackoff).
 	unsupportedRetryAt time.Time
 	syncOn             bool
-	retryAfter         time.Time
+	backoff            account.PollBackoff
 	unsubscribe        func()
 	cancel             context.CancelFunc
 
@@ -108,24 +112,25 @@ type Service struct {
 	kick chan struct{}
 }
 
-func NewService(baseURL string, token func() (string, error), resolveIGDBID func(canonicalGameID string) string, set *settings.Service) (*Service, error) {
+func NewService(baseURL string, access account.SessionAccess, resolveIGDBID func(canonicalGameID string) string, set settingsSource) (*Service, error) {
 	if resolveIGDBID == nil {
 		return nil, errors.New("online: resolveIGDBID callback is nil")
 	}
-	if set == nil {
+	if platform.OptionalService(set) == nil {
 		return nil, errors.New("online: settings service is nil")
 	}
-	cl, err := newClient(baseURL, token)
+	cl, err := newClient(baseURL, access.Token)
 	if err != nil {
 		return nil, err
 	}
+	cl.rejected = access.Rejected
 	return &Service{
 		client:        cl,
 		resolveIGDBID: resolveIGDBID,
 		settings:      set,
 		status:        set.GetSettings().PresenceStatus,
 		interval:      defaultInterval,
-		newTicker:     realTicker,
+		newTicker:     account.PollTicker,
 		now:           time.Now,
 		awayAfter:     awayAfterFrom(os.Getenv(awaySecondsEnv), devmock.Enabled),
 		idleSince:     idle.Since,
@@ -134,7 +139,13 @@ func NewService(baseURL string, token func() (string, error), resolveIGDBID func
 	}, nil
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "online", func() error { return s.startService(ctx, opts) })
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	runCtx, cancel := context.WithCancel(ctx)
 
 	s.mu.Lock()
@@ -161,6 +172,9 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("online") {
+		return nil
+	}
 	s.mu.Lock()
 	cancel := s.cancel
 	s.cancel = nil
@@ -296,10 +310,7 @@ func (s *Service) enabled() bool {
 }
 
 func (s *Service) poke() {
-	select {
-	case s.kick <- struct{}{}:
-	default:
-	}
+	account.WakePoll(s.kick)
 }
 
 func (s *Service) Kick() {
@@ -313,20 +324,12 @@ func (s *Service) Kick() {
 func (s *Service) loop(ctx context.Context) {
 	defer s.wg.Done()
 
-	ticks, stop := s.newTicker(s.interval)
-	defer stop()
-
-	s.report(ctx, true)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticks:
-			s.report(ctx, false)
-		case <-s.kick:
-			s.report(ctx, false)
-		}
-	}
+	loop := account.PollLoop{Interval: s.interval, NewTicker: s.newTicker, Kick: s.kick, Immediate: true}
+	initial := true
+	loop.Run(ctx, func(ctx context.Context) {
+		s.report(ctx, initial)
+		initial = false
+	})
 }
 
 func (s *Service) report(ctx context.Context, forced bool) {
@@ -401,10 +404,7 @@ func (s *Service) emitStatus(p payload) {
 	} else {
 		slog.Info("presence restored after idle", "status", p.Status)
 	}
-	if application.Get() == nil {
-		return
-	}
-	application.Get().Event.Emit("presence:status", statusEvent{Status: p.Status, Chosen: chosen, Auto: auto})
+	platform.Emit(EventStatus, StatusEvent{Status: p.Status, Chosen: chosen, Auto: auto})
 }
 
 func (s *Service) send(ctx context.Context, forced bool) {
@@ -420,18 +420,18 @@ func (s *Service) send(ctx context.Context, forced bool) {
 			s.mu.Unlock()
 			return
 		}
-		if !s.retryAfter.IsZero() {
-			if s.now().Before(s.retryAfter) {
-				s.mu.Unlock()
-				return
-			}
-			s.retryAfter = time.Time{}
+		if !s.backoff.Ready(s.now()) {
+			s.mu.Unlock()
+			return
 		}
 	}
 	s.mu.Unlock()
 
 	p, autoChanged := s.snapshot()
 	err := s.client.report(ctx, p)
+	s.mu.Lock()
+	s.backoff.Record(s.now(), s.interval, err)
+	s.mu.Unlock()
 	if errors.Is(err, ErrSignedOut) {
 		return
 	}
@@ -451,17 +451,9 @@ func (s *Service) send(ctx context.Context, forced bool) {
 		return
 	}
 
-	var apiErr *APIError
-	rateLimited := errors.As(err, &apiErr) && apiErr.Status == http.StatusTooManyRequests
-
 	s.mu.Lock()
 	s.unsupported = false
 	s.unsupportedRetryAt = time.Time{}
-	if rateLimited {
-		s.retryAfter = s.now().Add(rateLimitBackoff)
-	} else {
-		s.retryAfter = time.Time{}
-	}
 	wasHealthy := s.healthy
 	known := s.healthyKnown
 	nowHealthy := err == nil

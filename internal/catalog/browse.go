@@ -111,8 +111,8 @@ func (s *Service) QueryGames(q GameQuery) GamePage {
 	normalized := titles.Normalize(search)
 	genre := strings.TrimSpace(q.Genre)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 
 	filtered := make([]Game, 0, len(s.idx.entries))
 	for i := range s.idx.entries {
@@ -200,8 +200,8 @@ func (s *Service) compatForLocked(items []Game) map[string]CompatInfo {
 }
 
 func (s *Service) GenreFacets() []GenreFacet {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 
 	counts := make([]int, len(genreGroups))
 	for i := range s.idx.entries {
@@ -247,24 +247,36 @@ func (s *Service) GetGames(ids []string) []Game {
 	if len(ids) == 0 {
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := make([]Game, 0, len(ids))
 	seen := make(map[string]bool, len(ids))
+	positions := make(map[string]int, len(ids))
 	for _, id := range ids {
-		if id == "" {
+		if id == "" || seen[id] {
 			continue
 		}
+		seen[id] = true
 		canonical := s.resolveIDLocked(id)
-		if canonical == "" || seen[canonical] {
+		if canonical == "" {
 			continue
 		}
-		seen[canonical] = true
-		game, ok := s.idx.game(canonical)
-		if !ok {
-			continue
+		pos, found := positions[canonical]
+		if !found {
+			game, ok := s.idx.game(canonical)
+			if !ok {
+				continue
+			}
+			game.AliasIDs = nil
+			pos = len(out)
+			positions[canonical] = pos
+			out = append(out, game)
 		}
-		out = append(out, game)
+		// This batch skips unknown ids and collapses redirects. Preserve
+		// the requested aliases so readers can tell the two cases apart.
+		if id != canonical {
+			out[pos].AliasIDs = append(out[pos].AliasIDs, id)
+		}
 	}
 	return out
 }

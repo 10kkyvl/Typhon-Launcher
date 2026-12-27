@@ -8,6 +8,8 @@ export const errMetadata = {
   'errMetadata.catalogNoProviderId': 'не указан идентификатор провайдера',
   'errMetadata.catalogNoTimestamp': 'не указано время обновления метаданных',
   'errMetadata.catalogSaveFailed': 'не удалось сохранить изменения в каталоге игр',
+  'errMetadata.catalogBackendOutdated': 'сервер каталога ещё не поддерживает этот запрос, попробуйте позже',
+  'errMetadata.catalogChanged': 'каталог обновился, пока загружался список, загрузите его заново',
   'errMetadata.metadataNoGameId': 'не указана игра',
   'errMetadata.metadataNotStarted': 'сервис метаданных не запущен',
   'errMetadata.metadataEmptyQuery': 'пустой поисковый запрос',

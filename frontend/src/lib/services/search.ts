@@ -1,5 +1,5 @@
 import { Service as SearchService } from '../../../bindings/typhon/internal/search';
-import { inWails } from './backend';
+import { desktopCall } from './bridge';
 
 export interface GameHit {
   id: string;
@@ -40,13 +40,17 @@ const empty = (query: string): SearchResult => ({
   moreReleases: 0,
 });
 
-export async function searchAll(query: string): Promise<SearchResult> {
-  if (!inWails) return empty(query);
-  const result = (await SearchService.Search(query)) as unknown as SearchResult | null;
-  if (!result) return empty(query);
-  return {
-    ...result,
-    games: result.games ?? [],
-    releases: result.releases ?? [],
-  };
+export function searchAll(query: string): Promise<SearchResult> {
+  return desktopCall(
+    async () => {
+      const result = (await SearchService.Search(query)) as unknown as SearchResult | null;
+      if (!result) return empty(query);
+      return {
+        ...result,
+        games: result.games ?? [],
+        releases: result.releases ?? [],
+      };
+    },
+    async () => empty(query),
+  );
 }

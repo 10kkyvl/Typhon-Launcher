@@ -117,7 +117,7 @@ type markerTransfer struct {
 	final   Transfer
 	lib     *library.Service
 	source  library.Game
-	torrent *torrent.Torrent
+	torrent *receivingTorrent
 	sender  *Service
 	share   Share
 }
@@ -490,13 +490,11 @@ func TestCompleteTransferDiscardsFolderWhenExecutableIsRefused(t *testing.T) {
 	}
 }
 
-// firstPieceStorage reports when piece 0, which holds the marker of an old
-// sender, is promoted and holds only the last piece at the gate: a piece stuck
-// at the gate occupies a hasher, and enough of them would starve piece 0.
+// Hold the completion of the marker's piece after the file becomes
+// visible. The receiver cannot finish before cancellation wins.
 type firstPieceStorage struct {
 	tstorage.ClientImplCloser
 	firstDone func()
-	gate      func()
 }
 
 type reportingPiece struct {
@@ -509,15 +507,11 @@ func (p reportingPiece) MarkComplete() error {
 	return p.PieceImpl.MarkComplete()
 }
 
-func (s firstPieceStorage) wrap(index, pieces int, piece tstorage.PieceImpl) tstorage.PieceImpl {
-	switch index {
-	case 0:
+func (s firstPieceStorage) wrap(index int, piece tstorage.PieceImpl) tstorage.PieceImpl {
+	if index == 0 {
 		return reportingPiece{PieceImpl: piece, done: s.firstDone}
-	case pieces - 1:
-		return gatedPiece{PieceImpl: piece, gate: s.gate}
-	default:
-		return piece
 	}
+	return piece
 }
 
 func (s firstPieceStorage) OpenTorrent(ctx context.Context, info *metainfo.Info, infoHash metainfo.Hash) (tstorage.TorrentImpl, error) {
@@ -525,13 +519,12 @@ func (s firstPieceStorage) OpenTorrent(ctx context.Context, info *metainfo.Info,
 	if err != nil {
 		return ti, err
 	}
-	pieces := info.NumPieces()
 	if piece := ti.Piece; piece != nil {
-		ti.Piece = func(p metainfo.Piece) tstorage.PieceImpl { return s.wrap(p.Index(), pieces, piece(p)) }
+		ti.Piece = func(p metainfo.Piece) tstorage.PieceImpl { return s.wrap(p.Index(), piece(p)) }
 	}
 	if piece := ti.PieceWithHash; piece != nil {
 		ti.PieceWithHash = func(p metainfo.Piece, hash g.Option[[]byte]) tstorage.PieceImpl {
-			return s.wrap(p.Index(), pieces, piece(p, hash))
+			return s.wrap(p.Index(), piece(p, hash))
 		}
 	}
 	return ti, nil
@@ -547,8 +540,7 @@ func TestCancelledTransferLeavesNoForeignMarker(t *testing.T) {
 	receiveStorage = func(dest string) tstorage.ClientImplCloser {
 		return firstPieceStorage{
 			ClientImplCloser: flatStorage(dest, false),
-			firstDone:        func() { firstOnce.Do(func() { close(first) }) },
-			gate:             func() { <-release },
+			firstDone:        func() { firstOnce.Do(func() { close(first) }); <-release },
 		}
 	}
 
@@ -576,6 +568,8 @@ func TestCancelledTransferLeavesNoForeignMarker(t *testing.T) {
 		t.Fatalf("Cancel: %v", err)
 	}
 
+	waitForDrop(t, p, tr.ID)
+	releaseOnce.Do(func() { close(release) })
 	final := waitTransfer(t, done)
 	if final.Status != TransferCancelled {
 		t.Fatalf("transfer status = %s, error = %s", final.Status, final.Error)
@@ -974,6 +968,8 @@ func TestReceiveIsOpenAgainAfterTransferEnds(t *testing.T) {
 				if err := p.svcB.Cancel(tr.ID); err != nil {
 					t.Fatalf("Cancel: %v", err)
 				}
+				waitForDrop(t, p, tr.ID)
+				openGate()
 			}
 			if final := waitTransfer(t, done); final.Status != tc.want {
 				t.Fatalf("transfer status = %s, want %s, error = %s", final.Status, tc.want, final.Error)
@@ -1081,6 +1077,7 @@ func TestReceiveAndDisableDoNotRace(t *testing.T) {
 	var receiveErr error
 	wg.Go(func() {
 		_, receiveErr = p.svcB.Receive(p.offer.InfoHash, p.offer.PeerID)
+		openGate()
 	})
 	wg.Go(p.svcB.disable)
 	wg.Wait()

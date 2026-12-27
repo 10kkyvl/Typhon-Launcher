@@ -2,11 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"typhon/internal/instance"
 )
 
 func TestSecondLaunchesQueueUntilReady(t *testing.T) {
@@ -231,12 +237,176 @@ func TestLinkDeliveredOnceThroughTheQueue(t *testing.T) {
 }
 
 func TestIsWorkerLaunch(t *testing.T) {
-	for args, want := range map[string]bool{"--install-worker": true, "--install-broker": true, "--selfupdate-worker": true, "--play": false} {
+	for args, want := range map[string]bool{"--install-worker": true, "--install-broker": true, "--selfupdate-worker": true, "--handoff": true, "--play": false} {
 		if got := isWorkerLaunch([]string{"typhon.exe", args}); got != want {
 			t.Errorf("%s = %v", args, got)
 		}
 	}
 	if isWorkerLaunch([]string{"typhon.exe"}) {
 		t.Error("no arguments is not a worker")
+	}
+}
+
+// The successor of a seamless update starts beside the running launcher on
+// purpose; forwarding it to that launcher would make it quit at once.
+func TestHandoffLaunchIsNotForwarded(t *testing.T) {
+	got := handOffLaunch(t.Context(), []string{"typhon.exe", "--handoff", "abc"}, &secondLaunches{})
+	if got.handedOver || got.listener != nil || got.err != nil || got.waited != 0 {
+		t.Fatalf("handOffLaunch() = %+v; want it to step aside", got)
+	}
+}
+
+type stubListener struct{}
+
+func (stubListener) Close() error { return nil }
+
+func TestHandOffTakesTheRoadOfEachAnswer(t *testing.T) {
+	tests := []struct {
+		name           string
+		handover       instance.Handover
+		forwardErr     error
+		wantHandedOver bool
+		wantListen     bool
+		wantErr        error
+		wantLog        string
+		wantLevel      string
+		wantStderr     string
+	}{
+		{name: "the running launcher took it", handover: instance.Handover{Delivered: true}, wantHandedOver: true},
+		{name: "no launcher runs", wantListen: true},
+		{name: "the running launcher never answered", forwardErr: instance.ErrNotTaken, wantListen: true, wantErr: instance.ErrNotTaken, wantLog: "hand over the launch to the running instance", wantLevel: "WARN"},
+		{name: "the quitting launcher exited", handover: instance.Handover{Waited: 3 * time.Second}, wantListen: true, wantLog: "second launch waited for the quitting launcher to exit", wantLevel: "INFO"},
+		{name: "the quitting launcher did not exit in time", handover: instance.Handover{Waited: 30 * time.Second}, forwardErr: fmt.Errorf("%w: waited 30s", instance.ErrQuitTimeout), wantHandedOver: true, wantStderr: "Typhon: launch not opened, the previous launcher is still quitting: the quitting instance did not exit in time: waited 30s\n"},
+		{name: "a launcher that became first after the quit took it", handover: instance.Handover{Delivered: true, Waited: time.Second}, wantHandedOver: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"typhon.exe", "--play", "g1"}
+			var forwarded []string
+			forward := func(_ context.Context, id string, a []string, _ string) (instance.Handover, error) {
+				if id != "id" {
+					t.Errorf("forward id = %q", id)
+				}
+				forwarded = a
+				return tc.handover, tc.forwardErr
+			}
+			listened := false
+			listen := func(context.Context, string, func([]string)) (instance.Listener, error) {
+				listened = true
+				return stubListener{}, nil
+			}
+			var stderr bytes.Buffer
+			got := handOff(t.Context(), "id", args, "", func([]string) {}, forward, listen, &stderr)
+
+			if !reflect.DeepEqual(forwarded, args) {
+				t.Fatalf("forwarded %v, want the launch's own %v", forwarded, args)
+			}
+			if got.handedOver != tc.wantHandedOver || listened != tc.wantListen || (got.listener != nil) != tc.wantListen {
+				t.Fatalf("handOff = %+v, listened %v; want handed over %v, listen %v", got, listened, tc.wantHandedOver, tc.wantListen)
+			}
+			if tc.wantErr != nil && !errors.Is(got.err, tc.wantErr) || tc.wantErr == nil && got.err != nil {
+				t.Fatalf("err = %v, want %v", got.err, tc.wantErr)
+			}
+			if stderr.String() != tc.wantStderr {
+				t.Fatalf("stderr = %q, want %q", stderr.String(), tc.wantStderr)
+			}
+			if !got.handedOver && got.waited != tc.handover.Waited {
+				t.Fatalf("waited = %v, want %v", got.waited, tc.handover.Waited)
+			}
+
+			var logged bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			got.log()
+			lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
+			if tc.wantLog == "" {
+				if logged.Len() != 0 {
+					t.Fatalf("logged %q, want nothing", logged.String())
+				}
+				return
+			}
+			if len(lines) != 1 || !strings.Contains(lines[0], tc.wantLog) || !strings.Contains(lines[0], "level="+tc.wantLevel) {
+				t.Fatalf("logged %q, want one %s line %q", logged.String(), tc.wantLevel, tc.wantLog)
+			}
+			if tc.handover.Waited > 0 && !strings.Contains(lines[0], "waited="+tc.handover.Waited.String()) {
+				t.Fatalf("logged %q, want the time waited", lines[0])
+			}
+		})
+	}
+}
+
+// Tripwire, not proof: Wails runs the shutdown hooks in the order they were
+// added, and a launch the launcher takes while an earlier hook runs is dropped.
+// The refusal itself is proved by TestQuitRefusesSecondLaunchesOnlyWhenNoUpdateOwnsIt.
+func TestTripwireMainRefusesLaunchesInItsFirstShutdownHook(t *testing.T) {
+	src := launcherWiring(t)
+	refusal := strings.Index(src, "wails.OnShutdown(func() { refuseLaunchesOnQuit(")
+	if refusal < 0 || strings.Index(src, "wails.OnShutdown(") != refusal {
+		t.Fatal("tripwire: launcher wiring does not refuse second launches in its first shutdown hook")
+	}
+}
+
+type fakeRestartOwner struct{ handoff, restart bool }
+
+func (f fakeRestartOwner) HandoffInProgress() bool { return f.handoff }
+func (f fakeRestartOwner) RestartPending() bool    { return f.restart }
+
+func TestQuitRefusesSecondLaunchesOnlyWhenNoUpdateOwnsIt(t *testing.T) {
+	tests := []struct {
+		name  string
+		owner fakeRestartOwner
+		want  bool
+	}{
+		{name: "the player quits", want: true},
+		{name: "the launcher hands itself over", owner: fakeRestartOwner{handoff: true}},
+		{name: "an update or a rollback of this run relaunches it", owner: fakeRestartOwner{restart: true}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			refused := false
+			refuseLaunchesOnQuit(tc.owner, func() { refused = true })
+			if refused != tc.want {
+				t.Fatalf("refused = %v, want %v", refused, tc.want)
+			}
+		})
+	}
+}
+
+func TestSuccessorQuitDoesNotWaitForAClosingEventLoop(t *testing.T) {
+	for _, shutdown := range []string{"before", "queued", "later"} {
+		t.Run(shutdown, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			queued := make(chan func(), 2)
+			var quits int
+			request := successorQuit(ctx, func(f func()) { queued <- f }, func() { quits++ })
+			if shutdown == "before" {
+				cancel()
+			}
+			var requests sync.WaitGroup
+			requests.Go(request)
+			requests.Go(request)
+			requests.Wait()
+			if quits != 0 {
+				t.Fatal("quit ran outside the event loop")
+			}
+			if shutdown == "before" {
+				if len(queued) != 0 {
+					t.Fatal("queued after shutdown")
+				}
+				return
+			}
+			if len(queued) != 1 {
+				t.Fatalf("queued %d exits", len(queued))
+			}
+			if shutdown == "queued" {
+				cancel()
+			}
+			(<-queued)()
+			if shutdown == "queued" && quits != 0 || shutdown == "later" && quits != 1 {
+				t.Fatalf("quit called %d times", quits)
+			}
+		})
 	}
 }

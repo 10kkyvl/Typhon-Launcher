@@ -60,9 +60,9 @@ func TestFlowCancelMidRun(t *testing.T) {
 			mkFile(t, filepath.Join(dest, "half.bin"), 1024)
 			return workerState{}
 		}}
-		withWorkerSeams(t, gated.launchGated(started))
-		workerCancelWait = 30 * time.Second
-		r.setRunner(elevatingRunner{})
+		elev := testElevatedRunner(gated.launchGated(started))
+		elev.cancelWait = 30 * time.Second
+		r.setRunner(elev)
 		return midRun{
 			dest: dest, opts: StartOptions{Destination: dest},
 			started: func() {
@@ -77,7 +77,7 @@ func TestFlowCancelMidRun(t *testing.T) {
 					mkFile(t, filepath.Join(dest, "Game.exe"), 8192)
 					return workerState{}
 				}}
-				done.install()
+				r.setRunner(done.runner())
 			},
 			exe: filepath.Join(dest, "Game.exe"),
 		}

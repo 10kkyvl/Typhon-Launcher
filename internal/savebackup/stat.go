@@ -73,7 +73,7 @@ func writeStat(dir, source string, files []fileStat) error {
 	if len(data) > maxStatSize {
 		return nil
 	}
-	return storage.WriteAtomic(filepath.Join(dir, statFile), data)
+	return storage.WriteAtomicInExistingDir(filepath.Join(dir, statFile), data)
 }
 
 // unchangedSince reports whether the snapshot recorded the same files, sizes

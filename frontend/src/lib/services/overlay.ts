@@ -1,12 +1,17 @@
+import { AppEvents, on } from '../events';
 import { Events } from '@wailsio/runtime';
 import { Service as OverlayService } from '../../../bindings/typhon/internal/overlay';
-import { inWails } from './backend';
+import { desktopCall, desktopEffect, desktopListener } from './bridge';
 
 export interface OverlayStatus {
   supported: boolean;
   enabled: boolean;
   hotkey: string;
+  /** The overlay key's registration failure. */
   error: string;
+  /** The screenshot key, named while `screenshotError` says why it could not be registered. */
+  screenshotHotkey: string;
+  screenshotError: string;
 }
 
 export const DEFAULT_OVERLAY_HOTKEY = 'Alt+`';
@@ -23,34 +28,34 @@ export function toOverlayStatus(value: unknown): OverlayStatus {
     enabled: status?.enabled === true,
     hotkey: status?.hotkey || DEFAULT_OVERLAY_HOTKEY,
     error: status?.error ?? '',
+    screenshotHotkey: typeof status?.screenshotHotkey === 'string' ? status.screenshotHotkey : '',
+    screenshotError: typeof status?.screenshotError === 'string' ? status.screenshotError : '',
   };
 }
 
-export async function overlayStatus(): Promise<OverlayStatus> {
-  if (!inWails) return toOverlayStatus(null);
-  return toOverlayStatus(await OverlayService.Status());
+export function overlayStatus(): Promise<OverlayStatus> {
+  return desktopCall(async () => toOverlayStatus(await OverlayService.Status()), async () => toOverlayStatus(null));
 }
 
 export function onOverlayStatus(handler: (status: OverlayStatus) => void): () => void {
-  if (!inWails) return () => {};
-  return Events.On('overlay:status', (event) => handler(toOverlayStatus(event.data)));
+  return desktopListener(() => on(AppEvents.OverlayStatus, (event) => handler(toOverlayStatus(event.data))));
 }
 
 export function onOverlayEvent(
-  name: 'overlay:shown' | 'overlay:hidden' | 'overlay:browser-closed',
+  name: typeof AppEvents.OverlayShown | typeof AppEvents.OverlayHidden | typeof AppEvents.OverlayBrowserClosed,
   handler: () => void,
 ): () => void {
-  if (!inWails) return () => {};
-  return Events.On(name, () => handler());
+  return desktopListener(() => on(name, () => handler()));
 }
 
-export async function hideOverlay(): Promise<void> {
-  if (!inWails) return;
-  try {
-    await Events.Emit('overlay:hide');
-  } catch {
-    await OverlayService.Hide();
-  }
+export function hideOverlay(): Promise<void> {
+  return desktopEffect(async () => {
+    try {
+      await Events.Emit('overlay:hide');
+    } catch {
+      await OverlayService.Hide();
+    }
+  });
 }
 
 export interface BrowserArea {

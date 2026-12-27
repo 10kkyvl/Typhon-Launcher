@@ -21,7 +21,7 @@ func newTestService(t *testing.T, handler http.HandlerFunc, resolve func(string)
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	s, err := NewService(srv.URL, staticToken("tok"), resolve)
+	s, err := NewService(srv.URL, account.SessionAccess{Token: staticToken("tok")}, resolve)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -37,19 +37,19 @@ func newTestService(t *testing.T, handler http.HandlerFunc, resolve func(string)
 }
 
 func TestNewService_RejectsNilResolver(t *testing.T) {
-	if _, err := NewService("https://api.example.com", staticToken("tok"), nil); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, nil); err == nil {
 		t.Fatal("want an error for a nil resolveIGDBID callback")
 	}
 }
 
 func TestNewService_RejectsBadBaseURL(t *testing.T) {
-	if _, err := NewService("http://example.com", staticToken("tok"), testResolver(nil)); err == nil {
+	if _, err := NewService("http://example.com", account.SessionAccess{Token: staticToken("tok")}, testResolver(nil)); err == nil {
 		t.Fatal("want an error for an insecure base url")
 	}
 }
 
 func TestService_Limits(t *testing.T) {
-	s, err := NewService("https://api.example.com", staticToken("tok"), testResolver(nil))
+	s, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, testResolver(nil))
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestService_ReportValidatesInput(t *testing.T) {
 }
 
 func TestService_NotStartedRejectsRequests(t *testing.T) {
-	s, err := NewService("https://api.example.com", staticToken("tok"), testResolver(map[string]string{"g": "1942"}))
+	s, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, testResolver(map[string]string{"g": "1942"}))
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -230,7 +230,7 @@ func TestService_ListWorksForGuestEndToEnd(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s, err := NewService(srv.URL, func() (string, error) { return "", account.ErrNoCredential }, testResolver(map[string]string{"g": "1942"}))
+	s, err := NewService(srv.URL, account.SessionAccess{Token: func() (string, error) { return "", account.ErrNoCredential }}, testResolver(map[string]string{"g": "1942"}))
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestService_MineRequiresAuthorizationEndToEnd(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s, err := NewService(srv.URL, func() (string, error) { return "", account.ErrNoCredential }, testResolver(map[string]string{"g": "1942"}))
+	s, err := NewService(srv.URL, account.SessionAccess{Token: func() (string, error) { return "", account.ErrNoCredential }}, testResolver(map[string]string{"g": "1942"}))
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestService_ConcurrentRequestsAndShutdownRace(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s, err := NewService(srv.URL, staticToken("tok"), testResolver(map[string]string{"g": "1942"}))
+	s, err := NewService(srv.URL, account.SessionAccess{Token: staticToken("tok")}, testResolver(map[string]string{"g": "1942"}))
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -373,7 +373,7 @@ func TestService_NetworkFailureReachesTheUIAsCode(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	url := srv.URL
 	srv.Close()
-	s, err := NewService(url, staticToken("tok"), testResolver(map[string]string{"g": "1942"}))
+	s, err := NewService(url, account.SessionAccess{Token: staticToken("tok")}, testResolver(map[string]string{"g": "1942"}))
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}

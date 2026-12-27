@@ -43,6 +43,9 @@ func TestAddTaskWrapsUnderlyingAddFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("AddTask succeeded despite the infohash already being tracked by the client")
 	}
+	if !errors.Is(err, errAddTorrentFailed) {
+		t.Fatalf("AddTask error = %v, want the download.add_torrent_failed code", err)
+	}
 	if !errors.Is(err, errTorrentAlreadyAdded) {
 		t.Fatalf("AddTask error = %v, want it to wrap errTorrentAlreadyAdded", err)
 	}

@@ -1,4 +1,4 @@
-//go:build !windows && !(darwin && !devmock)
+//go:build !windows && (!darwin || devmock)
 
 package steamlink
 

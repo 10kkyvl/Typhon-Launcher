@@ -30,6 +30,44 @@ func versionsOf(notes []ReleaseNote) []string {
 	return out
 }
 
+func TestTranslatedNotesSurviveRestartAndRejectPartialTranslations(t *testing.T) {
+	dir := t.TempDir()
+	store, err := newNotesStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := testNote("2.0.0")
+	note.Summary = "Обновление"
+	note.Translations = map[string]ReleaseTranslation{
+		"pt-BR": {Summary: "Atualização", Changes: []string{"Correção"}},
+	}
+	if err := store.Save(notesState{Releases: []ReleaseNote{note}}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := newNotesStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := reopened.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Releases) != 1 || state.Releases[0].Translations["pt-BR"].Changes[0] != "Correção" {
+		t.Fatal("translation missing on reload")
+	}
+	for _, bad := range []ReleaseTranslation{
+		{Summary: "Atualização"},
+		{Changes: []string{"Correção"}},
+		{Summary: "Atualização", Changes: []string{"a\nb"}},
+		{Summary: "Atualização", Changes: []string{strings.Repeat("a", MaxChangeLen+1)}},
+	} {
+		note.Translations["pt-BR"] = bad
+		if err := note.Validate(); err == nil {
+			t.Error("accepted malformed translation")
+		}
+	}
+}
+
 func manyNotes(count int) []ReleaseNote {
 	notes := make([]ReleaseNote, 0, count)
 	for i := count; i > 0; i-- {

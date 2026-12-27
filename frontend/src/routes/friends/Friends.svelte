@@ -1,30 +1,18 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
-  import { fade, fly } from 'svelte/transition';
-  import {
-    ArrowDownUp,
-    ChevronDown,
-    EllipsisVertical,
-    LayoutGrid,
-    List,
-    LogIn,
-    MessageCircle,
-    ShieldCheck,
-    UserPlus,
-    Users,
-  } from '@lucide/svelte';
+  import Page from '../../lib/components/Page.svelte';
+  import { untrack } from 'svelte';
+  import { get } from 'svelte/store';
+  import { SvelteMap } from 'svelte/reactivity';
+  import { LogIn, ShieldCheck, UserPlus, Users } from '@lucide/svelte';
   import Button from '../../lib/components/Button.svelte';
-  import Card from '../../lib/components/Card.svelte';
-  import Chip from '../../lib/components/Chip.svelte';
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
-  import DropdownMenu from '../../lib/components/DropdownMenu.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
-  import IconButton from '../../lib/components/IconButton.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
-  import SearchInput from '../../lib/components/SearchInput.svelte';
+  import SectionHeader from '../../lib/components/SectionHeader.svelte';
   import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
   import SocialConsentScreen from '../../lib/components/SocialConsentScreen.svelte';
-  import Tabs from '../../lib/components/Tabs.svelte';
+  import Spinner from '../../lib/components/Spinner.svelte';
   import { AccountError } from '../../lib/services/account';
   import { accountErrorText } from '../../lib/services/accountMessages';
   import {
@@ -32,28 +20,34 @@
     block,
     blocks as fetchBlocks,
     decline,
-    refresh,
     unblock,
     unfriend,
-    type FriendView,
     type RequestView,
     type UserCard,
-    chatPeerOf,
   } from '../../lib/services/social';
   import { blockPrompt, unfriendPrompt, type ConfirmPrompt } from '../../lib/confirm/prompts';
-  import { presenceDot, presenceLine, sortFriends } from '../../lib/social/presence';
+  import { presenceDot } from '../../lib/social/presence';
   import { commonLine, sentAt } from '../../lib/social/view';
-  import { friendsView } from '../../lib/stores/ui';
   import { navigate } from '../../lib/stores/router';
-  import { openChat } from '../../lib/stores/messaging';
-  import { friendsPage, incomingCount, needsSocialConsent } from '../../lib/stores/social';
+  import {
+    friendsLoaded,
+    friendsLoadError,
+    friendsPage,
+    incomingCount,
+    needsSocialConsent,
+    readFriendsOnArrival,
+    reloadFriends,
+    showFriendsState,
+  } from '../../lib/stores/social';
   import { toast } from '../../lib/stores/toasts';
-  import { authState, leaveGuest } from '../../lib/stores/user';
+  import { authState, leaveGuest, userSession } from '../../lib/stores/user';
   import { relativeDate } from '../../lib/utils/format';
   import { msg } from '../../lib/i18n';
   import AddFriendModal from './AddFriendModal.svelte';
   import FriendCodeCard from './FriendCodeCard.svelte';
-  import FriendRow from './FriendRow.svelte';
+  import FriendsList from './FriendsList.svelte';
+  import RequestCards from './RequestCards.svelte';
+  import { catchLeaving, placeOf, returnTo, type RowPlace } from './rowFocus';
   import { playerFrame } from '../../lib/profile/appearanceCard';
   import { frameReserve } from '../../lib/profile/frameLook';
 
@@ -62,26 +56,34 @@
   let tab = $state('all');
   let addOpen = $state(false);
   let codeOpen = $state(false);
+  const uid = $props.id();
+  const codeId = `${uid}-code`;
+  const incomingHeading = `${uid}-incoming`;
+  const outgoingHeading = `${uid}-outgoing`;
   let consentOpen = $state(false);
   let blocked = $state<UserCard[]>([]);
-  let pending = $state<{ prompt: ConfirmPrompt; run: () => Promise<void> } | null>(null);
-  let busy = $state('');
+  let blockedLoaded = $state(false);
+  let blockedError = $state<unknown>(null);
+  let retrying = $state(false);
+  let blockedRetrying = $state(false);
+  let content = $state<HTMLElement>();
+  let pending = $state<{ prompt: ConfirmPrompt; run: () => Promise<void>; errorText: (err: unknown) => string } | null>(null);
+  // The row a confirmation was asked from: focus goes back by the row rule when the dialog closes.
+  let askedFrom: RowPlace | null = null;
+  // The actions Go has not answered yet (with the read after them), by the user of their card or row:
+  // that card's pressed button is busy and a second press on it sends nothing; other cards act at once.
+  const pressed = new SvelteMap<string, string>();
+  const busyAs = (action: string, id: string) => pressed.get(id) === action;
+  const settling = (id: string) => pressed.has(id);
   let myCode = $state('');
   let search = $state('');
   let sortBy = $state<'name' | 'status'>('status');
 
   const isGuest = $derived($authState === 'guest');
+  const canRead = $derived(!isGuest && !$needsSocialConsent);
   const page = $derived($friendsPage);
-
-  function motion(token: string): number {
-    const root = document.documentElement;
-    if (root.classList.contains('no-anim') || matchMedia('(prefers-reduced-motion: reduce)').matches) return 0;
-    return parseFloat(getComputedStyle(root).getPropertyValue(token)) || 0;
-  }
-
-  function settling(id: string): boolean {
-    return busy.endsWith(`:${id}`);
-  }
+  const friendsFailed = $derived(!$friendsLoaded && $friendsLoadError != null);
+  const blockedFailed = $derived(!blockedLoaded && blockedError != null);
 
   const onlineFriends = $derived(
     page.friends.filter((f) => {
@@ -99,17 +101,6 @@
 
   const presenceTabs = new Set(['all', 'online', 'away', 'offline']);
 
-  const sortLabels: Record<'name' | 'status', string> = {
-    name: msg('social.friendsSortName'),
-    status: msg('social.friendsSortStatus'),
-  };
-
-  const groupEmptyCopy: Record<string, { title: string; description: string }> = {
-    online: { title: msg('social.friendsEmptyOnlineTitle'), description: msg('social.friendsEmptyOnlineDesc') },
-    away: { title: msg('social.friendsEmptyAwayTitle'), description: msg('social.friendsEmptyAwayDesc') },
-    offline: { title: msg('social.friendsEmptyOfflineTitle'), description: msg('social.friendsEmptyOfflineDesc') },
-  };
-
   const groupFor = $derived.by(() => {
     if (tab === 'online') return onlineFriends;
     if (tab === 'away') return awayFriends;
@@ -117,30 +108,11 @@
     return page.friends;
   });
 
-  function sortByName(list: FriendView[]): FriendView[] {
-    return [...list].sort((a, b) => (a.displayName || a.username).localeCompare(b.displayName || b.username, 'ru'));
-  }
-
-  function matchesSearch(user: UserCard, query: string): boolean {
-    return (user.displayName || '').toLowerCase().includes(query) || user.username.toLowerCase().includes(query);
-  }
-
-  const visibleFriends = $derived.by(() => {
-    const query = search.trim().toLowerCase();
-    const filtered = query ? groupFor.filter((f) => matchesSearch(f, query)) : groupFor;
-    return sortBy === 'status' ? sortFriends(filtered) : sortByName(filtered);
-  });
   const reserveOf = (users: readonly UserCard[]) => frameReserve(users.map((user) => playerFrame(user.card)));
   const listReserve = $derived(reserveOf(groupFor));
   const incomingReserve = $derived(reserveOf(page.incoming));
   const outgoingReserve = $derived(reserveOf(page.outgoing));
   const blockedReserve = $derived(reserveOf(blocked));
-
-  function playingGame(friend: FriendView): { igdbId: number; title: string } | null {
-    const presence = friend.presence;
-    if (!presence || presenceDot(presence) === 'offline' || presence.gameId == null) return null;
-    return { igdbId: presence.gameId, title: presence.gameTitle ?? '' };
-  }
 
   function receivedAt(iso: string | null): string {
     const when = relativeDate(iso);
@@ -162,50 +134,72 @@
     return stats;
   }
 
+  // A count before its list is read would say "none".
+  const counted = (count: number) => ($friendsLoaded ? count : undefined);
   const tabs = $derived([
-    { id: 'all', label: msg('social.friendsTabAll'), count: page.friends.length },
-    { id: 'online', label: msg('social.presenceOnline'), count: onlineFriends.length },
-    { id: 'away', label: msg('social.friendsTabAway'), count: awayFriends.length },
-    { id: 'offline', label: msg('social.presenceOffline'), count: offlineFriends.length },
-    { id: 'requests', label: msg('social.friendsTabRequests'), count: $incomingCount + page.outgoing.length },
-    { id: 'blocked', label: msg('social.friendsTabBlocked'), count: blocked.length },
+    { id: 'all', label: msg('social.friendsTabAll'), count: counted(page.friends.length) },
+    { id: 'online', label: msg('social.presenceOnline'), count: counted(onlineFriends.length) },
+    { id: 'away', label: msg('social.friendsTabAway'), count: counted(awayFriends.length) },
+    { id: 'offline', label: msg('social.presenceOffline'), count: counted(offlineFriends.length) },
+    { id: 'requests', label: msg('social.friendsTabRequests'), count: counted($incomingCount + page.outgoing.length) },
+    { id: 'blocked', label: msg('social.friendsTabBlocked'), count: blockedLoaded ? blocked.length : undefined },
   ]);
-
-  const menuItems = [
-    { id: 'profile', label: msg('social.profileLabel') },
-    { id: 'unfriend', label: msg('social.unfriendLabel'), danger: true, separator: true },
-    { id: 'block', label: msg('social.blockLabel'), danger: true },
-  ];
+  const tabLabel = $derived(tabs.find((option) => option.id === tab)?.label ?? '');
 
   function report(err: unknown, fallback: string) {
     if (err instanceof AccountError && err.code === 'unauthenticated') return;
     toast(accountErrorText(err, fallback), 'danger');
   }
 
-  function reload() {
-    refresh().catch((err) => report(err, msg('social.friendsRefreshFailed')));
-  }
+  // The last read of the blocked list asked: the answer of an older one that comes later is dropped.
+  let blocksAsked = 0;
 
-  async function loadBlocks() {
+  /** Reads the blocked list; answers whether it is there. A failure before any list is kept as state. */
+  async function loadBlocks(): Promise<boolean> {
+    const mine = ++blocksAsked;
+    const started = get(userSession);
     try {
-      blocked = await fetchBlocks();
+      const list = await fetchBlocks();
+      if (mine !== blocksAsked || started !== get(userSession)) return blockedLoaded;
+      blocked = list;
+      blockedLoaded = true;
+      blockedError = null;
+      return true;
     } catch (err) {
-      report(err, msg('social.friendsBlockedLoadFailed'));
+      if (mine !== blocksAsked || started !== get(userSession)) return blockedLoaded;
+      if (blockedLoaded) report(err, msg('social.friendsBlockedLoadFailed'));
+      else blockedError = err;
+      return false;
     }
   }
 
-  async function run(id: string, action: () => Promise<void>, fallback: string, done?: string) {
-    if (busy) return;
-    busy = id;
+  /**
+   * Runs a card's or a row's action, once per card until it is answered and the lists are read again.
+   * Its failure is said once in a toast, or thrown to the confirmation that asked (`confirmed`), which
+   * says it and offers Retry; a confirmation's action is always sent (the dialog holds its own second
+   * press). Once the action went through its success is said and the lists are read again: a failed
+   * read is said as a read failure, not as the action's.
+   */
+  async function run(action: string, id: string, call: () => Promise<void>, fallback: string, done?: string, confirmed = false) {
+    if (pressed.has(id) && !confirmed) return;
+    const started = get(userSession);
+    pressed.set(id, action);
     try {
-      await action();
+      try {
+        await call();
+      } catch (err) {
+        if (started !== get(userSession)) return;
+        if (confirmed) throw err;
+        report(err, fallback);
+        return;
+      }
+      if (started !== get(userSession)) return;
       if (done) toast(done, 'success');
-      await refresh();
-      if (id.startsWith('block:') || id.startsWith('unblock:')) await loadBlocks();
-    } catch (err) {
-      report(err, fallback);
+      await reloadFriends();
+      if (started !== get(userSession)) return;
+      if (action === 'block' || action === 'unblock') await loadBlocks();
     } finally {
-      busy = '';
+      if (pressed.get(id) === action) pressed.delete(id);
     }
   }
 
@@ -215,22 +209,27 @@
       return;
     }
     const name = user.displayName || user.username;
+    askedFrom = placeOf(document.activeElement);
     if (item === 'unfriend') {
       pending = {
         prompt: unfriendPrompt(name),
         run: () =>
           run(
-            `unfriend:${user.id}`,
+            'unfriend',
+            user.id,
             () => unfriend(user.id),
             msg('social.friendsUnfriendFailed'),
             msg('social.friendsUnfriended'),
+            true,
           ),
+        errorText: (err) => accountErrorText(err, msg('social.friendsUnfriendFailed')),
       };
       return;
     }
     pending = {
       prompt: blockPrompt(name, true),
-      run: () => run(`block:${user.id}`, () => block(user.id), msg('social.blockFailed'), msg('social.userBlocked')),
+      run: () => run('block', user.id, () => block(user.id), msg('social.blockFailed'), msg('social.userBlocked'), true),
+      errorText: (err) => accountErrorText(err, msg('social.blockFailed')),
     };
   }
 
@@ -242,10 +241,6 @@
     navigate('user', { username: user.username });
   }
 
-  function openMessage(user: UserCard) {
-    openChat(chatPeerOf(user));
-  }
-
   $effect(() => {
     const next = initialTab;
     untrack(() => {
@@ -253,68 +248,79 @@
     });
   });
 
-  $effect(() => {
-    if (!isGuest && !$needsSocialConsent) loadBlocks();
+  // Before any change of the cards and rows shown (an answered request, a removed friend, a list read
+  // again), the row rule reads where focus is and hands it on if its card or row went.
+  $effect.pre(() => {
+    void page;
+    void blocked;
+    void blockedLoaded;
+    void $friendsLoaded;
+    untrack(catchLeaving);
   });
 
-  onMount(() => {
-    if (!isGuest && !$needsSocialConsent) reload();
+  // The screen says a failed first read in its notice: the store's own reads do not toast it too.
+  $effect(() => showFriendsState());
+
+  // Read on arrival (the start's read stands for it while it runs) and again whenever the session
+  // changes under the screen (a guest signs in, the connection comes back): the store forgets the
+  // lists of a session that ended.
+  // The consent given in the screen's dialog shows in the settings only once Go saved it; the dialog
+  // then reads the friends itself (loadFriends) and closes. So while it is open the screen reads
+  // nothing, and once it closed with the consent given, only the blocked list.
+  let readByConsent = false;
+  $effect(() => {
+    void $authState;
+    const asking = consentOpen;
+    if (!canRead) {
+      readByConsent = false;
+      return;
+    }
+    untrack(() => {
+      if (asking) {
+        readByConsent = true;
+        return;
+      }
+      if (!readByConsent) void readFriendsOnArrival();
+      readByConsent = false;
+      void loadBlocks();
+    });
   });
 </script>
 
 {#snippet incomingCards()}
-  <div class="cards">
-    {#each page.incoming as request (request.id)}
-      <div
-        class="request"
-        class:settling={settling(request.id)}
-        in:fly={{ y: '0.8rem', duration: motion('--dur-panel') }}
-        out:fade={{ duration: motion('--dur') }}
+  <RequestCards users={page.incoming} busy={settling} reserve={incomingReserve} stats={incomingStats} onopen={openProfile}>
+    {#snippet actions(request)}
+      <Button
+        variant="primary"
+        size="sm"
+        once
+        data-row-control="accept"
+        busy={busyAs('accept', request.id)}
+        onclick={() =>
+          run('accept', request.id, () => accept(request.id), msg('social.acceptRequestFailed'), msg('social.friendsNowFriends'))}
       >
-        <FriendRow user={request} variant="card" reserve={incomingReserve} stats={incomingStats(request)} onopen={() => openProfile(request)}>
-          {#snippet actions()}
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={!!busy}
-              onclick={() =>
-                run(`accept:${request.id}`, () => accept(request.id), msg('social.acceptRequestFailed'), msg('social.friendsNowFriends'))}
-            >
-              {msg('social.relationIncoming')}
-            </Button>
-            <Button
-              size="sm"
-              disabled={!!busy}
-              onclick={() => run(`decline:${request.id}`, () => decline(request.id), msg('social.declineRequestFailed'))}
-            >
-              {msg('social.declineButton')}
-            </Button>
-          {/snippet}
-        </FriendRow>
-      </div>
-    {/each}
-  </div>
-{/snippet}
-
-{#snippet friendActions(friend: FriendView)}
-  <Button variant="ghost" size="sm" onclick={() => openMessage(friend)}>
-    <MessageCircle size="1.4rem" strokeWidth={1.8} />
-    {msg('social.chatWrite')}
-  </Button>
-  <DropdownMenu items={menuItems} onselect={(item) => onMenu(friend, item)}>
-    {#snippet trigger({ toggle })}
-      <IconButton label={msg('social.moreLabel')} size="sm" onclick={toggle}>
-        <EllipsisVertical size="1.7rem" strokeWidth={1.8} />
-      </IconButton>
+        {msg('social.relationIncoming')}
+      </Button>
+      <Button
+        size="sm"
+        once
+        data-row-control="decline"
+        busy={busyAs('decline', request.id)}
+        onclick={() => run('decline', request.id, () => decline(request.id), msg('social.declineRequestFailed'))}
+      >
+        {msg('social.declineButton')}
+      </Button>
     {/snippet}
-  </DropdownMenu>
+  </RequestCards>
 {/snippet}
 
-<Card surface="panel">
+<Page>
   <PageHeader title={msg('social.friendsTitle')} subtitle={msg('social.friendsSubtitle')}>
     {#snippet actions()}
       {#if !isGuest && !$needsSocialConsent}
-        <Button onclick={() => (codeOpen = !codeOpen)} pressed={codeOpen}>{msg('social.friendsMyCodeButton')}</Button>
+        <Button onclick={() => (codeOpen = !codeOpen)} aria-expanded={codeOpen} aria-controls={codeOpen ? codeId : undefined}>
+          {msg('social.friendsMyCodeButton')}
+        </Button>
         <Button variant="primary" onclick={() => (addOpen = true)}>
           <UserPlus size="1.5rem" strokeWidth={1.8} />
           {msg('social.friendsAddFriend')}
@@ -324,7 +330,7 @@
   </PageHeader>
 
   {#if isGuest}
-    <EmptyState
+    <EmptyState level={2}
       title={msg('social.friendsGuestTitle')}
       description={msg('social.friendsGuestDesc')}
     >
@@ -340,7 +346,7 @@
       {/snippet}
     </EmptyState>
   {:else if $needsSocialConsent}
-    <EmptyState
+    <EmptyState level={2}
       title={msg('social.friendsConsentTitle')}
       description={msg('social.friendsConsentDesc')}
     >
@@ -353,327 +359,182 @@
     </EmptyState>
   {:else}
     {#if codeOpen}
-      <div class="code">
+      <div class="code" id={codeId}>
         <FriendCodeCard bind:code={myCode} />
       </div>
     {/if}
 
-    <Tabs {tabs} bind:value={tab} variant="pill" />
+    <SegmentedControl options={tabs} label={msg('social.friendsTabLabel')} variant="pill" bind:value={tab} />
 
-    {#if presenceTabs.has(tab)}
-      {#if page.incoming.length > 0}
-        <section class="incoming" aria-label={msg('social.friendsIncomingHeading')}>
-          <h4 class="eyebrow">
-            <span class="eyebrow-dot"></span>
-            {msg('social.friendsIncomingHeading')}
-            <span class="eyebrow-count">{page.incoming.length}</span>
-          </h4>
-          {@render incomingCards()}
-        </section>
-      {/if}
-
-      {#if page.friends.length > 0}
-        <div class="toolbar">
-          <div class="search-wrap">
-            <SearchInput bind:value={search} placeholder={msg('social.friendsSearchFriendsPlaceholder')} />
-          </div>
-          <div class="toolbar-right">
-            <DropdownMenu
-              items={[
-                { id: 'status', label: sortLabels.status },
-                { id: 'name', label: sortLabels.name },
-              ]}
-              onselect={(id) => (sortBy = id as 'name' | 'status')}
-            >
-              {#snippet trigger({ open, toggle })}
-                <Chip selected={open} onclick={toggle}>
-                  <ArrowDownUp size="1.4rem" strokeWidth={1.8} />
-                  {sortLabels[sortBy]}
-                  <ChevronDown size="1.4rem" strokeWidth={1.8} />
-                </Chip>
-              {/snippet}
-            </DropdownMenu>
-            <SegmentedControl
-              bind:value={$friendsView}
-              options={[
-                { id: 'grid', label: msg('social.friendsViewGrid') },
-                { id: 'list', label: msg('social.friendsViewList') },
-              ]}
-            >
-              {#snippet item(option)}
-                {#if option.id === 'list'}
-                  <List size="1.6rem" strokeWidth={1.8} />
-                {:else}
-                  <LayoutGrid size="1.6rem" strokeWidth={1.8} />
-                {/if}
-              {/snippet}
-            </SegmentedControl>
-          </div>
+    {#if tab !== 'blocked'}
+      {#if friendsFailed || retrying}
+        <!-- On success focus that was on Retry goes to the first control of the lists. -->
+        <div class="load-failed">
+          <Notice tone="danger" bind:retrying retry={{ label: msg('common.retry'), run: reloadFriends, within: () => content }}>
+            {accountErrorText($friendsLoadError, msg('state.socialLoadFriendsFailed'))}
+          </Notice>
         </div>
       {/if}
 
-      {#if visibleFriends.length === 0}
-        {#if page.friends.length === 0}
-          <EmptyState title={msg('social.friendsEmptyNobodyTitle')} description={msg('social.friendsEmptyNobodyDesc')}>
-            {#snippet icon()}
-              <Users size="2.2rem" strokeWidth={1.6} />
-            {/snippet}
-            {#snippet actions()}
-              <Button variant="primary" onclick={() => (addOpen = true)}>
-                <UserPlus size="1.5rem" strokeWidth={1.8} />
-                {msg('social.friendsAddFriend')}
-              </Button>
-            {/snippet}
-          </EmptyState>
-        {:else if search.trim()}
-          <EmptyState title={msg('social.friendsEmptySearchTitle')} description={msg('social.friendsEmptySearchDesc')} />
-        {:else if groupEmptyCopy[tab]}
-          <EmptyState title={groupEmptyCopy[tab].title} description={groupEmptyCopy[tab].description} />
-        {:else}
-          <EmptyState title={msg('social.friendsEmptyNobodyTitle')} description={msg('social.friendsEmptyNobodyDesc')} />
+      {#if !$friendsLoaded}
+        {#if !friendsFailed}
+          <div class="loading"><Spinner label={msg('social.loadingEllipsis')} /></div>
         {/if}
-      {:else if $friendsView === 'grid'}
-        <div class="grid">
-          {#each visibleFriends as friend (friend.id)}
-            <FriendRow
-              user={friend}
-              status={presenceDot(friend.presence)}
-              meta={presenceLine(friend.presence)}
-              game={playingGame(friend)}
-              variant="grid"
-              reserve={listReserve}
-              onopen={() => openProfile(friend)}
-            >
-              {#snippet actions()}
-                {@render friendActions(friend)}
-              {/snippet}
-            </FriendRow>
-          {/each}
-        </div>
       {:else}
-        <div class="list">
-          {#each visibleFriends as friend (friend.id)}
-            <FriendRow
-              user={friend}
-              status={presenceDot(friend.presence)}
-              meta={presenceLine(friend.presence)}
-              game={playingGame(friend)}
-              variant="list"
-              reserve={listReserve}
-              onopen={() => openProfile(friend)}
-            >
-              {#snippet actions()}
-                {@render friendActions(friend)}
-              {/snippet}
-            </FriendRow>
-          {/each}
-        </div>
-      {/if}
-    {:else if tab === 'requests'}
-      {#if page.incoming.length === 0 && page.outgoing.length === 0}
-        <EmptyState title={msg('social.friendsEmptyRequestsTitle')} description={msg('social.friendsEmptyRequestsDesc')} />
-      {:else}
-        {#if page.incoming.length > 0}
-          <h4 class="eyebrow">
-            <span class="eyebrow-dot"></span>
-            {msg('social.friendsIncomingHeading')}
-            <span class="eyebrow-count">{page.incoming.length}</span>
-          </h4>
-          {@render incomingCards()}
-        {/if}
+        <div class="content" bind:this={content}>
+          {#if presenceTabs.has(tab)}
+            {#if page.incoming.length > 0}
+              <section class="incoming" data-friends-section="incoming" aria-labelledby={incomingHeading}>
+                <SectionHeader id={incomingHeading} title={msg('social.friendsIncomingHeading')} count={page.incoming.length} />
+                {@render incomingCards()}
+              </section>
+            {/if}
 
-        {#if page.outgoing.length > 0}
-          <h4 class="eyebrow">{msg('social.friendsSentHeading')}</h4>
-          <div class="cards">
-            {#each page.outgoing as request (request.id)}
-              <div
-                class="request"
-                class:settling={settling(request.id)}
-                in:fly={{ y: '0.8rem', duration: motion('--dur-panel') }}
-                out:fade={{ duration: motion('--dur') }}
-              >
-                <FriendRow user={request} variant="card" reserve={outgoingReserve} stats={outgoingStats(request)} onopen={() => openProfile(request)}>
-                  {#snippet actions()}
+            <div data-friends-section="friends">
+              <FriendsList
+                friends={page.friends}
+                group={groupFor}
+                {tab}
+                heading={tabLabel}
+                reserve={listReserve}
+                bind:search
+                bind:sortBy
+                onadd={() => (addOpen = true)}
+                onmenu={onMenu}
+                onopen={openProfile}
+              />
+            </div>
+          {:else if page.incoming.length === 0 && page.outgoing.length === 0}
+            <EmptyState level={2} title={msg('social.friendsEmptyRequestsTitle')} description={msg('social.friendsEmptyRequestsDesc')} />
+          {:else}
+            {#if page.incoming.length > 0}
+              <section class="group" data-friends-section="incoming" aria-labelledby={incomingHeading}>
+                <SectionHeader id={incomingHeading} title={msg('social.friendsIncomingHeading')} count={page.incoming.length} />
+                {@render incomingCards()}
+              </section>
+            {/if}
+
+            {#if page.outgoing.length > 0}
+              <section class="group" data-friends-section="outgoing" aria-labelledby={outgoingHeading}>
+                <SectionHeader id={outgoingHeading} title={msg('social.friendsSentHeading')} count={page.outgoing.length} />
+                <RequestCards users={page.outgoing} busy={settling} reserve={outgoingReserve} stats={outgoingStats} onopen={openProfile}>
+                  {#snippet actions(request)}
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={!!busy}
-                      onclick={() => run(`cancel:${request.id}`, () => decline(request.id), msg('social.cancelRequestFailed'))}
+                      once
+                      data-row-control="cancel"
+                      busy={busyAs('cancel', request.id)}
+                      onclick={() => run('cancel', request.id, () => decline(request.id), msg('social.cancelRequestFailed'))}
                     >
                       {msg('social.cancelRequestButton')}
                     </Button>
                   {/snippet}
-                </FriendRow>
-              </div>
-            {/each}
-          </div>
-        {/if}
+                </RequestCards>
+              </section>
+            {/if}
+          {/if}
+        </div>
       {/if}
 
-      <div class="safety">
-        <ShieldCheck size="2rem" strokeWidth={1.6} />
-        <div class="safety-text">
-          <h4>{msg('social.friendsSafetyTitle')}</h4>
-          <p>{msg('social.friendsSafetyDesc')}</p>
+      {#if tab === 'requests'}
+        <div class="safety">
+          <Notice announce={false} title={msg('social.friendsSafetyTitle')} level={2}>
+            {#snippet icon()}
+              <ShieldCheck size="1.6rem" strokeWidth={1.8} />
+            {/snippet}
+            {msg('social.friendsSafetyDesc')}
+          </Notice>
         </div>
-      </div>
-    {:else if blocked.length === 0}
-      <EmptyState
-        title={msg('social.friendsEmptyBlockedTitle')}
-        description={msg('social.friendsEmptyBlockedDesc')}
-      />
+      {/if}
     {:else}
-      <div class="cards">
-        {#each blocked as user (user.id)}
-          <div
-            class="request"
-            class:settling={settling(user.id)}
-            in:fly={{ y: '0.8rem', duration: motion('--dur-panel') }}
-            out:fade={{ duration: motion('--dur') }}
-          >
-            <FriendRow {user} variant="card" reserve={blockedReserve}>
-              {#snippet actions()}
+      {#if blockedFailed || blockedRetrying}
+        <!-- On success focus that was on Retry goes to the first control of the list. -->
+        <div class="load-failed">
+          <Notice tone="danger" bind:retrying={blockedRetrying} retry={{ label: msg('common.retry'), run: loadBlocks, within: () => content }}>
+            {accountErrorText(blockedError, msg('social.friendsBlockedLoadFailed'))}
+          </Notice>
+        </div>
+      {/if}
+
+      {#if !blockedLoaded}
+        {#if !blockedFailed}
+          <div class="loading"><Spinner label={msg('social.loadingEllipsis')} /></div>
+        {/if}
+      {:else}
+        <div class="content" data-friends-section="blocked" bind:this={content}>
+          {#if blocked.length === 0}
+            <EmptyState level={2}
+              title={msg('social.friendsEmptyBlockedTitle')}
+              description={msg('social.friendsEmptyBlockedDesc')}
+            />
+          {:else}
+            <RequestCards users={blocked} busy={settling} reserve={blockedReserve}>
+              {#snippet actions(user)}
                 <Button
                   size="sm"
-                  disabled={!!busy}
+                  once
+                  data-row-control="unblock"
+                  busy={busyAs('unblock', user.id)}
                   onclick={() =>
-                    run(`unblock:${user.id}`, () => unblock(user.id), msg('social.unblockFailed'), msg('social.userUnblocked'))}
+                    run('unblock', user.id, () => unblock(user.id), msg('social.unblockFailed'), msg('social.userUnblocked'))}
                 >
                   {msg('social.unblockButton')}
                 </Button>
               {/snippet}
-            </FriendRow>
-          </div>
-        {/each}
-      </div>
+            </RequestCards>
+          {/if}
+        </div>
+      {/if}
     {/if}
   {/if}
-</Card>
 
-{#if !isGuest && !$needsSocialConsent}
-  <AddFriendModal bind:open={addOpen} onsent={reload} />
-{/if}
-<SocialConsentScreen bind:open={consentOpen} />
-{#if pending}
-  <ConfirmModal prompt={pending.prompt} onconfirm={pending.run} onclose={() => (pending = null)} />
-{/if}
+  {#if !isGuest && !$needsSocialConsent}
+    <AddFriendModal bind:open={addOpen} onsent={() => void reloadFriends()} />
+  {/if}
+
+  <SocialConsentScreen bind:open={consentOpen} />
+
+  {#if pending}
+    <ConfirmModal
+      prompt={pending.prompt}
+      onconfirm={pending.run}
+      onclose={() => (pending = null)}
+      errorText={pending.errorText}
+      returnFocus={() => returnTo(askedFrom)}
+    />
+  {/if}
+</Page>
 
 <style>
   .code {
     margin-bottom: var(--space-5);
   }
 
-  .toolbar {
+  .load-failed {
+    margin-top: var(--space-5);
+  }
+
+  .loading {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    margin: var(--space-5) 0;
-    flex-wrap: wrap;
+    justify-content: center;
+    padding: var(--space-10) 0;
   }
 
-  .search-wrap {
-    flex: 1;
-    min-width: 20rem;
-    max-width: 40rem;
-  }
-
-  .toolbar-right {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    flex-shrink: 0;
-  }
-
+  /* The requests waiting for an answer, over the list: an accent plate the kit's Card has no tone for. */
   .incoming {
     margin-top: var(--space-5);
-    padding: 0 var(--space-4) var(--space-4);
+    padding: var(--space-4);
     border: 1px solid var(--accent-ring);
     border-radius: var(--radius-lg);
     background: var(--accent-subtle);
   }
 
-  .incoming .eyebrow {
-    margin-top: var(--space-4);
-    color: var(--accent-text);
-  }
-
-  .request {
-    transition: opacity var(--dur) var(--ease);
-  }
-
-  .request.settling {
-    opacity: 0.55;
-  }
-
-  .eyebrow-dot {
-    width: 0.8rem;
-    height: 0.8rem;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-
-  .eyebrow-count {
-    font-variant-numeric: tabular-nums;
-    color: var(--text-2);
-  }
-
-  .list {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .list :global(.row + .row) {
-    border-top: 1px solid var(--border);
-  }
-
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));
-    gap: var(--space-4);
-  }
-
-  .cards {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
-  .eyebrow {
-    display: flex;
-    align-items: center;
-    gap: 0.8rem;
-    margin: var(--space-6) 0 var(--space-3);
-    padding: 0 0.2rem;
-    font-size: 1.2rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--text-3);
+  .group {
+    margin-top: var(--space-6);
   }
 
   .safety {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-4);
     margin-top: var(--space-6);
-    padding: var(--space-4) var(--space-5);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface-2);
-    color: var(--text-3);
-  }
-
-  .safety-text h4 {
-    font-size: var(--font-sm);
-    font-weight: 600;
-    color: var(--text);
-  }
-
-  .safety-text p {
-    margin-top: 0.3rem;
-    font-size: var(--font-xs);
-    line-height: 1.5;
-    color: var(--text-3);
   }
 </style>

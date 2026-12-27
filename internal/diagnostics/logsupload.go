@@ -19,10 +19,9 @@ import (
 	"typhon/internal/account"
 	"typhon/internal/app"
 	"typhon/internal/clientid"
+	"typhon/internal/platform"
 	"typhon/internal/redact"
 	"typhon/internal/uierr"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
@@ -64,7 +63,7 @@ var errDiagnosticsNotStarted = errors.New("diagnostics service is not started")
 
 var errLogUploadBusy = uierr.New(ErrCodeLogUploadBusy, "a log upload is already in progress")
 
-const logUploadStatusEvent = "diagnostics:logs_status"
+const LogUploadStatusEvent = "diagnostics:logs_status"
 
 // LogUploadStatus is emitted while a manual upload is running. Byte counts
 // are only populated for the network phase, where the HTTP request body has a
@@ -76,9 +75,7 @@ type LogUploadStatus struct {
 }
 
 func emitLogUploadStatus(status LogUploadStatus) {
-	if a := application.Get(); a != nil {
-		a.Event.Emit(logUploadStatusEvent, status)
-	}
+	platform.Emit(LogUploadStatusEvent, status)
 }
 
 // SendLogsResult is what a manual log upload hands back to the frontend: the

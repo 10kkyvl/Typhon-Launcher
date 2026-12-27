@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"typhon/internal/diskreason"
@@ -21,6 +22,10 @@ var (
 	errCleanupInUse   = uierr.New("download.cleanup_in_use", "эти файлы теперь принадлежат загрузке")
 	errCleanupUnsafe  = uierr.New("download.cleanup_unsafe", "путь является ссылкой, удалять его нельзя")
 	errCleanupClaimed = uierr.New("download.cleanup_claimed", "в эту папку сейчас удаляют оставшиеся файлы")
+
+	// errFolderTaken refuses to write into or delete a folder another download
+	// owns.
+	errFolderTaken = uierr.New("download.folder_taken", "another download owns this folder")
 )
 
 // Cleanup is a path whose download record was deleted before its files were.
@@ -139,7 +144,7 @@ func (m *Manager) pruneCleanupIDLocked(downloadID string) error {
 }
 
 func (m *Manager) dropCleanup(paths []string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	return m.removeCleanupLocked(paths)
 }
@@ -148,7 +153,7 @@ func (m *Manager) dropCleanup(paths []string) error {
 //
 //wails:ignore
 func (m *Manager) PendingCleanups() []Cleanup {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	return slices.Clone(m.cleanups)
 }
@@ -193,6 +198,102 @@ func (m *Manager) coveredLocked(path string) bool {
 	return false
 }
 
+// folderTakenLocked reports whether a current record other than except writes
+// into, around or at the .part twin of path. Unlike coveredLocked it does not
+// count a record whose folder is unknown: that one would bar its whole
+// destination, the downloads folder itself, and its data is never deleted.
+func (m *Manager) folderTakenLocked(path, except string) bool {
+	if m.folderRetiringLocked(path, except) {
+		return true
+	}
+	return m.folderOwnedLocked(path, func(d *Download) bool { return d.ID == except })
+}
+
+func (m *Manager) folderRetiringLocked(path, except string) bool {
+	for id, drop := range m.teardowns {
+		if id == except || drop.area == "" {
+			continue
+		}
+		if overlaps(drop.area, path) || overlaps(drop.area+PartFileSuffix, path) || overlaps(drop.area, path+PartFileSuffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// folderOwnedLocked is folderTakenLocked over every record but those skip
+// lets write next to the caller.
+func (m *Manager) folderOwnedLocked(path string, skip func(*Download) bool) bool {
+	for _, d := range m.items {
+		if skip(d) || d.Destination == "" {
+			continue
+		}
+		var areas []string
+		switch {
+		case d.Flat:
+			for _, f := range d.Files {
+				if isSafeTorrentPath(f.Path) {
+					areas = append(areas, filepath.Join(d.Destination, filepath.FromSlash(f.Path)))
+				}
+			}
+		case d.InPlace:
+			areas = []string{d.Destination}
+		default:
+			if root, ok := d.DataRoot(); ok {
+				areas = []string{root}
+			}
+		}
+		for _, area := range areas {
+			if overlaps(area, path) || platform.SamePath(area+PartFileSuffix, path) || platform.SamePath(area, path+PartFileSuffix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (m *Manager) folderTaken(path string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.folderTakenLocked(path, "")
+}
+
+// Repairs and updates may reuse game files, but never while they are
+// being removed. Check the same area before attaching and before publishing.
+func (m *Manager) folderTakenForTaskLocked(path string, req AddRequest) bool {
+	if m.folderRetiringLocked(path, "") {
+		return true
+	}
+	if req.Flat || req.InPlace {
+		return false
+	}
+	return m.folderOwnedLocked(path, func(d *Download) bool { return m.replacedByUpdateLocked(d, req.Origin) })
+}
+
+func (m *Manager) folderTakenForTask(path string, req AddRequest) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.folderTakenForTaskLocked(path, req)
+}
+
+// replacedByUpdateLocked tells a download an update of origin may write over:
+// a finished one nothing writes or seeds from, of the same game. The game is
+// the same by the library card both updates were for, or by the catalog game
+// and the distribution an update shares with the release it replaces (I-8);
+// another game, another distribution or a record without them keeps its
+// folder.
+func (m *Manager) replacedByUpdateLocked(d *Download, origin Origin) bool {
+	if origin.Purpose != PurposeUpdate || d.Status != StatusCompleted || d.Seeding || m.engines[d.ID] != nil || m.jobs[d.ID] != nil {
+		return false
+	}
+	earlier := d.Origin
+	if origin.LibraryID != "" && earlier.LibraryID == origin.LibraryID {
+		return true
+	}
+	return origin.GameID != "" && origin.SourceID != "" && origin.DistributionID != "" &&
+		earlier.GameID == origin.GameID && earlier.SourceID == origin.SourceID && earlier.DistributionID == origin.DistributionID
+}
+
 // claimedLocked reports whether a leftover removal is under way in or around
 // the area.
 func (m *Manager) claimedLocked(area string) bool {
@@ -229,22 +330,52 @@ func (m *Manager) cleanupVerdictLocked(path string) (ok bool, code, reason strin
 //
 //wails:ignore
 func (m *Manager) ReserveCleanup(path string) (func(), error) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
+	if m.movingLocked() {
+		return nil, errLibraryMoving
+	}
 	if ok, code, _ := m.cleanupVerdictLocked(path); !ok {
 		if code == diskreason.NoRecord {
 			return nil, errCleanupUnknown
 		}
 		return nil, errCleanupInUse
 	}
-	m.claims = append(m.claims, path)
-	return func() {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		if i := slices.Index(m.claims, path); i >= 0 {
-			m.claims = slices.Delete(m.claims, i, i+1)
+	if m.admitting != 0 {
+		return nil, errCleanupInUse
+	}
+	return m.holdFoldersLocked(path), nil
+}
+
+// ReserveMoveFolders protects the two trees being compared for deletion
+// from download admission, teardown, pending cleanup and a root change.
+//
+//wails:ignore
+func (m *Manager) ReserveMoveFolders(copyDir, liveDir string) (func(), error) {
+	m.lockQueue()
+	defer m.mu.Unlock()
+	if m.closing || m.loadErr != nil || m.cleanupErr != nil || m.movingLocked() || m.admitting != 0 || len(m.teardowns) != 0 {
+		return nil, errCleanupInUse
+	}
+	for _, path := range []string{copyDir, liveDir} {
+		if path == "" || m.coveredLocked(path) || m.claimedLocked(path) || slices.ContainsFunc(m.cleanups, func(c Cleanup) bool { return overlaps(c.Path, path) }) {
+			return nil, errCleanupInUse
 		}
-	}, nil
+	}
+	return m.holdFoldersLocked(copyDir, liveDir), nil
+}
+
+func (m *Manager) holdFoldersLocked(paths ...string) func() {
+	m.claims = append(m.claims, paths...)
+	return sync.OnceFunc(func() {
+		m.lockQueue()
+		defer m.mu.Unlock()
+		for _, path := range paths {
+			if i := slices.Index(m.claims, path); i >= 0 {
+				m.claims = slices.Delete(m.claims, i, i+1)
+			}
+		}
+	})
 }
 
 // RemoveCleanup deletes the leftover and its entry. Nothing here runs by

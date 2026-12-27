@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"typhon/internal/account"
 	"typhon/internal/uierr"
 )
 
@@ -243,6 +244,9 @@ func TestUploadChatImageUnauthorizedIsSignedOut(t *testing.T) {
 	if !errors.Is(err, errSignedOut) {
 		t.Fatalf("err=%v", err)
 	}
+	if !h.rejected.Load() {
+		t.Fatal("401 did not identify the rejected session")
+	}
 }
 
 func TestUploadChatImageRejectsBadResponses(t *testing.T) {
@@ -360,7 +364,7 @@ func TestMessageAttachmentsFromStream(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer server.Close()
-	s, err := NewService(server.URL, func() (string, error) { return "token", nil }, func() bool { return true })
+	s, err := NewService(server.URL, account.SessionAccess{Token: func() (string, error) { return "token", nil }}, func() bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}

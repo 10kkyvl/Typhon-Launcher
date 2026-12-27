@@ -87,9 +87,7 @@ func TestSourceCleanupFailureDoesNotFailInstallation(t *testing.T) {
 	root := t.TempDir()
 	portableSource(t, root, "Game")
 	downloads.add("d1", "Game", root)
-	old := removeInstalledSource
-	removeInstalledSource = func(string) error { return os.ErrPermission }
-	defer func() { removeInstalledSource = old }()
+	s.hooks.removeSource = func(string) error { return os.ErrPermission }
 	item, err := s.Start("d1", StartOptions{Destination: filepath.Join(t.TempDir(), "Game"), Mode: ModeMove})
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +133,7 @@ func TestReadBrokerSpecRejectsTamperedSignedSpec(t *testing.T) {
 	if err := os.WriteFile(spec.InstallerPath, []byte("changed"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := runSignedBrokerSpec(signed); err == nil {
+	if err := newWorkerProcess().runSignedBrokerSpec(signed); err == nil {
 		t.Fatal("changed installer accepted")
 	}
 }

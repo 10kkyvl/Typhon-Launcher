@@ -10,6 +10,8 @@ import (
 	"slices"
 	"testing"
 
+	"typhon/internal/platform"
+
 	rardecode "github.com/nwaples/rardecode/v2"
 
 	"typhon/internal/uierr"
@@ -261,7 +263,7 @@ func TestEOFTrackerFollowsReadsAndSeeks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeReadOnly(path, f)
+	defer platform.CloseReadOnly(path, f)
 	seeker, ok := f.(io.Seeker)
 	if !ok {
 		t.Fatal("tracked file must stay seekable: rardecode skips data with Seek")

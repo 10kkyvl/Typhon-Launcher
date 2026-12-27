@@ -14,7 +14,10 @@ func TestIntermediatePatchCannotSupplyWholeInstallTorrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.releases = &fakeReleases{list: []sources.Release{r}}
-	if _, ok := s.torrentIdentity(library.Game{ReleaseID: "p1", SourceID: "src", DistributionID: "main", Version: "2"}); ok {
+	if _, ok := s.torrentIdentity(library.Game{
+		Provenance: library.Provenance{ReleaseID: "p1", SourceID: "src", DistributionID: "main"},
+		Version:    "2",
+	}); ok {
 		t.Fatal("patch payload treated as whole installed game")
 	}
 }

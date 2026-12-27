@@ -2,6 +2,7 @@ import { msg } from '../i18n';
 
 function reasons(): [string, string][] {
   return [
+    ['unauthenticated', msg('state.accountSyncReasonUnauthenticated')],
     ['not authenticated', msg('state.accountSyncReasonUnauthenticated')],
     ['settings revision conflict', msg('state.accountSyncReasonRevisionConflict')],
     ['too many games in request', msg('state.accountSyncReasonTooManyGames')],

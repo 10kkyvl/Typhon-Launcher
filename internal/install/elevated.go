@@ -17,13 +17,17 @@ const installWorkerFlag = "--install-worker"
 var (
 	errWorkerStatePath   = uierr.New("install.worker_state_missing", "у задания установки нет файла состояния, через который можно говорить с повышенным воркером")
 	errWorkerNotFinished = uierr.New("install.worker_not_finished", "повышенный воркер установки не подтвердил завершение")
-
-	// Подменяются в тестах, чтобы не поднимать настоящий UAC-запрос и не ждать
-	// боевые тайминги.
-	startElevatedWorker = startElevated
-	workerPollInterval  = 250 * time.Millisecond
-	workerCancelWait    = 30 * time.Second
 )
+
+type elevatedRunner struct {
+	start        func(runSpec) (workerHandle, error)
+	pollInterval time.Duration
+	cancelWait   time.Duration
+}
+
+func defaultElevatedRunner() elevatedRunner {
+	return elevatedRunner{start: startElevated, pollInterval: 250 * time.Millisecond, cancelWait: 30 * time.Second}
+}
 
 // workerStateReadRetries — сколько тиков подряд чтение state.json может
 // падать, прежде чем это считается сбоем, а не подменой файла воркером.
@@ -48,7 +52,7 @@ type elevatedResult struct {
 // установщиком, держит его в job-объекте и умеет прерывать разведку
 // компонентов — то, что раньше было недостижимо для процесса, которым
 // лаунчер не управляет.
-func runElevated(ctx context.Context, spec runSpec) (int, error) {
+func (r elevatedRunner) run(ctx context.Context, spec runSpec) (int, error) {
 	slog.Info("installer requires elevation", "path", spec.Path, "background", spec.Background)
 	if spec.StatePath == "" {
 		return 0, errWorkerStatePath
@@ -80,13 +84,13 @@ func runElevated(ctx context.Context, spec runSpec) (int, error) {
 		job := spec.Shell.Job
 		ws.Shell = &job
 	}
-	exited, cleanup, terminate, err := handOffToWorker(ctx, spec, ws, specFile)
+	exited, cleanup, terminate, err := r.handOffToWorker(ctx, spec, ws, specFile)
 	if err != nil {
 		return 0, err
 	}
 	defer cleanup()
 
-	ticker := time.NewTicker(workerPollInterval)
+	ticker := time.NewTicker(r.pollInterval)
 	defer ticker.Stop()
 
 	cancelRequested := false
@@ -111,7 +115,7 @@ func runElevated(ctx context.Context, spec runSpec) (int, error) {
 		case <-ctx.Done():
 			if !cancelRequested {
 				cancelRequested = true
-				cancelDeadline = time.After(workerCancelWait)
+				cancelDeadline = time.After(r.cancelWait)
 				if err := writeWorkerCancel(spec.CancelPath); err != nil {
 					slog.Warn("request installer worker cancellation", "path", spec.Path, "error", err)
 				} else {
@@ -199,7 +203,7 @@ var errBrokerTerminateUnsupported = errors.New("процесс, которым �
 // terminate — способ runElevated принудительно оборвать ожидание, если
 // воркер не подтвердил остановку к дедлайну; для брокера его нет (см.
 // errBrokerTerminateUnsupported).
-func handOffToWorker(ctx context.Context, spec runSpec, ws workerSpec, specFile string) (<-chan elevatedResult, func(), func() error, error) {
+func (r elevatedRunner) handOffToWorker(ctx context.Context, spec runSpec, ws workerSpec, specFile string) (<-chan elevatedResult, func(), func() error, error) {
 	if spec.Broker != nil {
 		if err := writeSignedBrokerSpec(ctx, spec.Broker.Dir, ws, spec.Broker.Key); err != nil {
 			return nil, nil, nil, fmt.Errorf("передача задания брокеру установки: %w", err)
@@ -234,7 +238,7 @@ func handOffToWorker(ctx context.Context, spec runSpec, ws workerSpec, specFile 
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("путь к лаунчеру: %w", err)
 	}
-	proc, err := startElevatedWorker(runSpec{Path: exe, Args: workerLaunchArgs(specFile, digest), Hidden: true})
+	proc, err := r.start(runSpec{Path: exe, Args: workerLaunchArgs(specFile, digest), Hidden: true})
 	if err != nil {
 		return nil, nil, nil, workerStartError(spec.Path, err)
 	}

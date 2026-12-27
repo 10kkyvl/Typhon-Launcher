@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Tooltip from '../../lib/components/Tooltip.svelte';
   import Avatar from '../../lib/components/Avatar.svelte';
   import { cardFrame } from '../../lib/profile/frameLook';
   import Card from '../../lib/components/Card.svelte';
+  import TextLink from '../../lib/components/TextLink.svelte';
   import type { UserCard } from '../../lib/services/social';
   import { mutualMore } from '../../lib/social/view';
   import { navigate } from '../../lib/stores/router';
@@ -15,19 +17,20 @@
 
 <Card title={msg('social.userMutualTitle', { count })}>
   {#snippet action()}
-    <button class="all" type="button" onclick={() => navigate('friends')}>{msg('social.viewAllButton')}</button>
+    <span class="all"><TextLink onclick={() => navigate('friends')}>{msg('social.viewAllButton')}</TextLink></span>
   {/snippet}
   <div class="row">
     {#each shown as friend (friend.id)}
-      <button
-        class="person"
-        type="button"
-        aria-label={friend.displayName || friend.username}
-        title={friend.displayName || friend.username}
-        onclick={() => navigate('user', { username: friend.username })}
-      >
-        <Avatar size="sm" name={friend.displayName || friend.username} src={friend.avatarUrl} {...cardFrame(friend.card)} />
-      </button>
+      <Tooltip text={friend.displayName || friend.username} describe={false}>
+        <button
+          class="person"
+          type="button"
+          aria-label={friend.displayName || friend.username}
+          onclick={() => navigate('user', { username: friend.username })}
+        >
+          <Avatar size="sm" name={friend.displayName || friend.username} src={friend.avatarUrl} {...cardFrame(friend.card)} />
+        </button>
+      </Tooltip>
     {/each}
     {#if more}<span class="more">{more}</span>{/if}
   </div>
@@ -37,7 +40,7 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 0.8rem;
+    gap: var(--space-2);
     flex-wrap: wrap;
   }
 
@@ -48,11 +51,11 @@
     background: none;
     border-radius: 50%;
     cursor: pointer;
-    transition: transform var(--dur-fast) var(--ease);
+    transition: opacity var(--dur-fast) var(--ease);
   }
 
   .person:hover {
-    transform: translateY(-1px);
+    opacity: 0.85;
   }
 
   .more {
@@ -61,7 +64,7 @@
     justify-content: center;
     min-width: 3.2rem;
     height: 3.2rem;
-    padding: 0 0.6rem;
+    padding: 0 var(--space-2);
     border-radius: 50%;
     background: var(--surface-3);
     color: var(--text-2);
@@ -70,16 +73,7 @@
   }
 
   .all {
-    background: none;
-    border: 0;
-    padding: 0;
-    color: var(--accent-text);
     font-size: var(--font-sm);
     font-weight: 500;
-    cursor: pointer;
-  }
-
-  .all:hover {
-    text-decoration: underline;
   }
 </style>

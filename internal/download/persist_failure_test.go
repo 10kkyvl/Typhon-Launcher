@@ -21,7 +21,7 @@ func breakStore(t *testing.T, m *Manager) {
 	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	m.store.dir = filepath.Join(blocker, "downloads")
 	m.mu.Unlock()
 }
@@ -41,7 +41,7 @@ func breakDownloadsFile(t *testing.T, m *Manager) {
 	}
 }
 
-func (m *Manager) degradedStatus() degradedStatus {
+func (m *Manager) DegradedStatus() DegradedStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.degraded
@@ -53,6 +53,9 @@ func TestPauseRollsBackOnPersistFailure(t *testing.T) {
 	if !eng.downloading {
 		t.Fatal("setup: engine not downloading")
 	}
+	m.mu.Lock()
+	rate := m.rates["a"]
+	m.mu.Unlock()
 	breakStore(t, m)
 
 	err := m.Pause("a")
@@ -65,8 +68,13 @@ func TestPauseRollsBackOnPersistFailure(t *testing.T) {
 	if !eng.downloading {
 		t.Fatal("engine was gated off despite the persist failure; Pause must not touch it before a successful persist")
 	}
-	if st := m.degradedStatus(); !st.Degraded || st.Message == "" {
+	if st := m.DegradedStatus(); !st.Degraded || st.Message == "" {
 		t.Fatalf("degraded status = %+v, want degraded with a message", st)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if rate == nil || m.rates["a"] != rate {
+		t.Fatal("lost the live speed sampler despite a failed pause")
 	}
 }
 
@@ -86,7 +94,7 @@ func TestResumeRollsBackOnPersistFailure(t *testing.T) {
 	if d.Status != StatusPaused {
 		t.Fatalf("status = %s, want %s (rolled back)", d.Status, StatusPaused)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
 	}
 }
@@ -107,7 +115,10 @@ func TestForceStartRollsBackOnPersistFailure(t *testing.T) {
 	if d.Status != StatusQueued {
 		t.Fatalf("status = %s, want %s (rolled back)", d.Status, StatusQueued)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if eng.downloading || eng.uploading || len(eng.priorities) != 0 {
+		t.Fatal("ForceStart activated the engine before the queue was saved")
+	}
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
 	}
 }
@@ -125,7 +136,7 @@ func TestMoveRollsBackOnPersistFailure(t *testing.T) {
 	if got := m.order(); got[0] != before[0] || got[1] != before[1] {
 		t.Fatalf("order = %v, want unchanged %v", got, before)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
 	}
 }
@@ -134,21 +145,28 @@ func TestDeleteDataRollsBackOnPersistFailureWithoutTearingDown(t *testing.T) {
 	m := newTestManager(t, 2)
 	m.addTestItem("a", StatusCompleted)
 	eng := &fakeTorrent{size: 100}
-	m.mu.Lock()
+	m.lockQueue()
 	m.engines["a"] = eng
+	m.markVerifiedLocked("a")
+	// Keep cleanup.json writable or the removal stops before the queue save.
+	m.store.dir = t.TempDir()
 	m.mu.Unlock()
-	breakStore(t, m)
+	breakDownloadsFile(t, m)
 
 	err := m.DeleteData("a")
-	if err == nil {
-		t.Fatal("DeleteData must return the persist failure")
+	if !errors.Is(err, errSaveFailed) {
+		t.Fatalf("DeleteData must return the queue persist failure, got %v", err)
 	}
 	if got := m.statusOf(t, "a"); got != StatusCompleted {
 		t.Fatalf("status = %s, want %s (item must still be tracked)", got, StatusCompleted)
 	}
 	m.mu.Lock()
 	_, stillAttached := m.engines["a"]
+	verified := m.verified["a"]
 	m.mu.Unlock()
+	if !verified {
+		t.Error("a failed removal forgot that the download was verified")
+	}
 	if !stillAttached {
 		t.Fatal("engine was detached despite the failed removal; nothing must be torn down before the record is durably removed")
 	}
@@ -191,8 +209,13 @@ func TestAddTaskRollsBackOnPersistFailure(t *testing.T) {
 	if got := len(m.client.cl.Torrents()); got != 0 {
 		t.Fatalf("torrents left in the real client = %d, want 0 (the failed add must drop its torrent)", got)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.verified) != 0 {
+		t.Error("failed admission left a phantom verified download")
 	}
 }
 
@@ -213,7 +236,7 @@ func TestMarkFailedKeepsFailedStatusOnPersistFailure(t *testing.T) {
 	if got := m.statusOf(t, "a"); got != StatusFailed {
 		t.Fatalf("status = %s, want %s even though persist failed", got, StatusFailed)
 	}
-	if st := m.degradedStatus(); !st.Degraded || st.Message == "" {
+	if st := m.DegradedStatus(); !st.Degraded || st.Message == "" {
 		t.Fatalf("degraded status = %+v, want degraded with a message", st)
 	}
 }
@@ -234,7 +257,7 @@ func TestCompleteLockedKeepsCompletedStatusOnPersistFailure(t *testing.T) {
 	if got := m.statusOf(t, "a"); got != StatusCompleted {
 		t.Fatalf("status = %s, want %s even though persist failed", got, StatusCompleted)
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatalf("degraded status = %+v, want degraded", st)
 	}
 }
@@ -247,18 +270,18 @@ func TestDegradedStatusClearsAfterSuccessfulPersist(t *testing.T) {
 	if err := m.MoveDown("a"); err == nil {
 		t.Fatal("setup: expected the move to fail")
 	}
-	if st := m.degradedStatus(); !st.Degraded {
+	if st := m.DegradedStatus(); !st.Degraded {
 		t.Fatal("setup: expected a degraded status")
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	m.store.dir = t.TempDir()
 	err := m.persistLocked()
 	m.mu.Unlock()
 	if err != nil {
 		t.Fatalf("persist after repair: %v", err)
 	}
-	if st := m.degradedStatus(); st.Degraded {
+	if st := m.DegradedStatus(); st.Degraded {
 		t.Fatalf("degraded status = %+v, want cleared after a successful persist", st)
 	}
 }

@@ -1,6 +1,8 @@
 <script lang="ts">
   import Artwork from '../../lib/components/Artwork.svelte';
   import Card from '../../lib/components/Card.svelte';
+  import EmptyState from '../../lib/components/EmptyState.svelte';
+  import Tooltip from '../../lib/components/Tooltip.svelte';
   import { openGameByIGDB } from '../../lib/social/openGame';
   import type { PopularGame } from '../../lib/social/popular';
   import { msg } from '../../lib/i18n';
@@ -10,18 +12,14 @@
 
 <Card title={msg('transfers.activityPopularTitle')}>
   {#if games.length === 0}
-    <p class="muted">{msg('transfers.activityPopularEmpty')}</p>
+    <EmptyState size="inline" title={msg('transfers.activityPopularEmpty')} />
   {:else}
     <div class="list">
       {#each games as item (item.game.igdbId)}
-        <button
-          class="row"
-          type="button"
-          title={item.names.join(', ')}
-          onclick={() => openGameByIGDB(item.game.igdbId, item.game.title)}
-        >
-          <span class="cover">
-            <Artwork src={item.game.coverUrl} alt={item.game.title} ratio="3 / 4" radius="var(--radius-sm)" />
+        <Tooltip text={item.names.join(', ')}>
+        <button class="row" type="button" onclick={() => openGameByIGDB(item.game.igdbId, item.game.title)}>
+          <span class="cover" aria-hidden="true">
+            <Artwork src={item.game.coverUrl} alt="" label={item.game.title} ratio="3 / 4" radius="var(--radius-sm)" width={36} />
           </span>
           <span class="text">
             <span class="title">{item.game.title}</span>
@@ -33,6 +31,7 @@
             </span>
           </span>
         </button>
+        </Tooltip>
       {/each}
     </div>
   {/if}
@@ -50,7 +49,7 @@
     align-items: center;
     gap: var(--space-4);
     width: 100%;
-    padding: 0.8rem var(--space-4);
+    padding: var(--space-2) var(--space-4);
     border-radius: var(--radius-md);
     text-align: left;
     transition: background var(--dur) var(--ease);
@@ -71,7 +70,7 @@
   .text {
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
+    gap: var(--space-1);
     min-width: 0;
   }
 
@@ -85,16 +84,11 @@
   }
 
   .sub {
-    font-size: 1.2rem;
+    font-size: var(--font-xs);
     color: var(--text-3);
   }
 
   .now {
     color: var(--accent-text);
-  }
-
-  .muted {
-    font-size: var(--font-sm);
-    color: var(--text-3);
   }
 </style>

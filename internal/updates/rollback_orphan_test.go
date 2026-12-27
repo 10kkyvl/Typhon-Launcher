@@ -56,7 +56,12 @@ func TestRollbackCleansUpTheReplacedVersionOnTheNextStartWhenRemovalFails(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	game, err := lib.RegisterInstalled(t.Context(), library.InstalledGame{Title: "Game", InstallDir: current, Executable: filepath.Join(current, "game.exe"), Version: "2", ReleaseID: "r2", SourceID: "s", DistributionID: "d"})
+	game, err := lib.RegisterInstalled(t.Context(), library.InstalledGame{
+		Title: "Game", InstallDir: current,
+		Executable: filepath.Join(current, "game.exe"),
+		Version:    "2",
+		Provenance: library.Provenance{ReleaseID: "r2", SourceID: "s", DistributionID: "d"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +85,7 @@ func TestRollbackCleansUpTheReplacedVersionOnTheNextStartWhenRemovalFails(t *tes
 	if readMarker(t, current) != "old" {
 		t.Fatal("rollback did not restore the old version")
 	}
-	if !exists(replaced) {
+	if !exists(t, replaced) {
 		t.Skip("the locked directory was removable on this filesystem; the scenario needs a stuck deletion")
 	}
 	journals, err := s.store.loadJournals()
@@ -111,7 +116,7 @@ func TestRollbackCleansUpTheReplacedVersionOnTheNextStartWhenRemovalFails(t *tes
 			t.Errorf("shutdown: %v", err)
 		}
 	})
-	if exists(replaced) {
+	if exists(t, replaced) {
 		t.Fatal("startup recovery left the replaced version behind")
 	}
 	left, err := fresh.store.loadJournals()

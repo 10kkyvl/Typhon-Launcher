@@ -71,7 +71,7 @@ func TestRollbackOnlyStateOffersNoNewRelease(t *testing.T) {
 func TestCheckDoesNotDisturbARunningUpdate(t *testing.T) {
 	h := newHarness(t)
 	h.plan(t)
-	h.service.mutate("local-1", func(u *Update) {
+	h.service.mustMutate(t, "local-1", func(u *Update) {
 		u.State = StateUpdating
 		u.Step = StepDownload
 		u.Progress = 0.4
@@ -95,7 +95,7 @@ func TestCheckDoesNotDisturbARunningUpdate(t *testing.T) {
 func TestCheckKeepsAPreparedPlanUntilTheOfferChanges(t *testing.T) {
 	h := newHarness(t)
 	h.plan(t)
-	h.service.mutate("local-1", func(u *Update) {
+	h.service.mustMutate(t, "local-1", func(u *Update) {
 		u.State = StateReady
 		u.DownloadID = "task-r2"
 	})
@@ -166,7 +166,7 @@ func TestPreparePlanFlow(t *testing.T) {
 		if err := h.service.PreparePlan("local-1"); !errors.Is(err, errBusy) {
 			t.Fatalf("err = %v, want %v", err, errBusy)
 		}
-		h.service.endJob("local-1")
+		h.service.finishJob("local-1")
 	})
 	t.Run("plan is built and stored", func(t *testing.T) {
 		h := newHarness(t)
@@ -222,8 +222,8 @@ func TestStartUpdateRefusalsLeaveEverythingAlone(t *testing.T) {
 		want    error
 	}{
 		{"untracked game", func(*testing.T, *harness) {}, "nobody", errNotTracked},
-		{"no prepared plan", func(_ *testing.T, h *harness) {
-			h.service.mutate("local-1", func(u *Update) { u.Plan = nil })
+		{"no prepared plan", func(t *testing.T, h *harness) {
+			h.service.mustMutate(t, "local-1", func(u *Update) { u.Plan = nil })
 		}, "local-1", errNoPlan},
 		{"downloads unavailable", func(_ *testing.T, h *harness) { h.service.downloads = nil }, "local-1", errNoDownloads},
 		{"library unavailable", func(_ *testing.T, h *harness) { h.service.library = nil }, "local-1", errNoLibrary},
@@ -231,9 +231,10 @@ func TestStartUpdateRefusalsLeaveEverythingAlone(t *testing.T) {
 			if _, ok := h.service.beginJob("local-1"); !ok {
 				t.Fatal("setup: job slot unavailable")
 			}
+			t.Cleanup(func() { h.service.finishJob("local-1") })
 		}, "local-1", errBusy},
-		{"plan no longer matches the offer", func(_ *testing.T, h *harness) {
-			h.service.mutate("local-1", func(u *Update) {
+		{"plan no longer matches the offer", func(t *testing.T, h *harness) {
+			h.service.mustMutate(t, "local-1", func(u *Update) {
 				stale := *u.Plan
 				stale.TargetReleaseID = "other-release"
 				u.Plan = &stale

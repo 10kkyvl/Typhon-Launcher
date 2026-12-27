@@ -14,7 +14,7 @@ import (
 // for the bug this file's changes fix: browsing the public catalog used to
 // write every previously-unseen item into s.games/catalog.json immediately,
 // so scrolling through pages (never opening a single card) grew the on-disk
-// catalog forever. A browsed page must only preview new items; GetGame is
+// catalog forever. A browsed page must only preview new items; Promote is
 // the first interaction that commits one.
 func TestBrowsePageDoesNotPersistOrGrowGamesForNewItems(t *testing.T) {
 	dir := t.TempDir()
@@ -43,18 +43,18 @@ func TestBrowsePageDoesNotPersistOrGrowGamesForNewItems(t *testing.T) {
 		t.Fatalf("browsing a page wrote catalog.json: err=%v", statErr)
 	}
 
-	got, err := svc.GetGame("a")
+	got, err := svc.Promote("a")
 	if err != nil {
-		t.Fatalf("GetGame after browse-only: %v", err)
+		t.Fatalf("Promote after browse-only: %v", err)
 	}
 	if got.Title != "A" {
 		t.Fatalf("got = %+v, want title A", got)
 	}
 	if len(svc.games) != 1 {
-		t.Fatalf("GetGame committed %d games, want exactly the one opened", len(svc.games))
+		t.Fatalf("Promote committed %d games, want exactly the one opened", len(svc.games))
 	}
 	if _, statErr := os.Stat(svc.gamesPath); statErr != nil {
-		t.Fatalf("GetGame did not persist catalog.json: %v", statErr)
+		t.Fatalf("Promote did not persist catalog.json: %v", statErr)
 	}
 
 	reopened, err := NewServiceAt(dir)
@@ -69,12 +69,12 @@ func TestBrowsePageDoesNotPersistOrGrowGamesForNewItems(t *testing.T) {
 	}
 }
 
-// TestGetGameAfterBrowseRollsBackOnPersistFailure exercises the same rollback
+// TestPromoteAfterBrowseRollsBackOnPersistFailure exercises the same rollback
 // invariant as TestOpeningDiscoveryPickRollsBackFailedSave, but feeds the
 // pending cache through the durable BrowseGames path (rememberBrowsedGameLocked)
 // instead of the discovery path (rememberDiscoveryGames), to prove the two
 // entry points share promotion/rollback correctly.
-func TestGetGameAfterBrowseRollsBackOnPersistFailure(t *testing.T) {
+func TestPromoteAfterBrowseRollsBackOnPersistFailure(t *testing.T) {
 	dir := t.TempDir()
 	svc, err := NewServiceAt(dir)
 	if err != nil {
@@ -86,11 +86,11 @@ func TestGetGameAfterBrowseRollsBackOnPersistFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(svc.games) != 0 {
-		t.Fatalf("browse persisted before any GetGame: %+v", svc.games)
+		t.Fatalf("browse persisted before any Promote: %+v", svc.games)
 	}
 
 	svc.gamesPath = t.TempDir() // atomic rename over a directory must fail
-	if _, err := svc.GetGame("pick"); err == nil {
+	if _, err := svc.Promote("pick"); err == nil {
 		t.Fatal("save unexpectedly succeeded")
 	}
 	if len(svc.games) != 0 {

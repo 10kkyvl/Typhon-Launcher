@@ -2,15 +2,20 @@
   import { Clipboard } from '@wailsio/runtime';
   import { Copy, Link2, Unlink } from '@lucide/svelte';
   import { onDestroy, onMount } from 'svelte';
+  import { get } from 'svelte/store';
   import Button from '../../lib/components/Button.svelte';
   import Card from '../../lib/components/Card.svelte';
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
   import DiscordJoinButton from '../../lib/components/DiscordJoinButton.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
+  import SettingsRow from '../../lib/components/SettingsRow.svelte';
+  import Spinner from '../../lib/components/Spinner.svelte';
   import Toggle from '../../lib/components/Toggle.svelte';
   import type { ConfirmPrompt } from '../../lib/confirm/prompts';
   import { createDiscordFlow } from '../../lib/discord/flow';
   import { formatCountdown, formatLinkCode } from '../../lib/discord/format';
   import { msg } from '../../lib/i18n';
+  import { accountErrorText } from '../../lib/services/accountMessages';
   import { accountMessage } from '../../lib/services/accountMessages';
   import { discordApi, type DiscordApi } from '../../lib/services/discord';
   import { settings, updateSettingsReporting } from '../../lib/stores/settings';
@@ -75,58 +80,65 @@
     void updateSettingsReporting(patch, () => toast(msg('discord.settingFailed'), 'danger'));
   }
 
+  // While the link is asked again the store says it is loading: the error stays on screen until it answers.
+  let retrying = $state(false);
+  let body = $state<HTMLElement>();
+  async function retry(): Promise<boolean> {
+    await flow.load();
+    return get(view).phase !== 'error';
+  }
+
   const steps = $derived([msg('discord.step1'), msg('discord.step2'), msg('discord.step3'), msg('discord.step4')]);
 </script>
 
+{#snippet linkError()}
+  <Notice tone="danger" compact>{accountMessage($view.errorCode)}</Notice>
+{/snippet}
+
 <Card title={msg('discord.cardTitle')}>
-  <div class="discord">
-    {#if $view.phase === 'loading'}
-      <p class="sub">{msg('discord.loading')}</p>
+  <div class="discord" bind:this={body}>
+    {#if $view.phase === 'loading' && !retrying}
+      <Spinner label={msg('discord.loading')} />
     {:else if $view.phase === 'unavailable'}
       <p class="sub">{msg('discord.unavailable')}</p>
-    {:else if $view.phase === 'error'}
-      <p class="sub error">{msg('discord.loadFailed')}</p>
-      <div class="actions">
-        <Button size="sm" onclick={() => void flow.load()}>{msg('discord.retry')}</Button>
-      </div>
+    {:else if $view.phase === 'error' || retrying}
+      <Notice tone="danger" compact bind:retrying retry={{ label: msg('discord.retry'), run: retry, within: () => body }}>
+        {msg('discord.loadFailed')}
+      </Notice>
     {:else if $view.phase === 'linked'}
-      <div class="row">
-        <div class="text">
-          <span class="label">{msg('discord.linkedAs', { name: $view.link?.discordUsername ?? '' })}</span>
-          <span class="sub">{msg('discord.linkedSub')}</span>
-          {#if $view.errorCode}<span class="sub error">{accountMessage($view.errorCode)}</span>{/if}
-        </div>
-        <Button size="sm" variant="danger" disabled={$view.busy} onclick={askUnlink}>
-          <Unlink size="1.5rem" strokeWidth={1.8} />
-          {msg('discord.unlinkButton')}
-        </Button>
-      </div>
-      <div class="row">
-        <div class="text">
-          <span class="label">{msg('discord.remoteLabel')}</span>
-          <span class="sub">{msg('discord.remoteSub')}</span>
-        </div>
-        <Toggle checked={remoteOn} label={msg('discord.remoteLabel')} onchange={setRemote} />
-      </div>
-      {#if remoteOn}
-        <div class="row nested">
-          <div class="text">
-            <span class="label">{msg('discord.remoteDownloadsLabel')}</span>
-            <span class="sub">{msg('discord.remoteDownloadsSub')}</span>
+      <div class="rows">
+        <SettingsRow
+          label={msg('discord.linkedAs', { name: $view.link?.discordUsername ?? '' })}
+          hint={msg('discord.linkedSub')}
+          below={$view.errorCode ? linkError : undefined}
+        >
+          {#snippet children({ hintId })}
+            <Button size="sm" variant="danger" aria-describedby={hintId} busy={$view.busy} onclick={askUnlink}>
+              <Unlink size="1.5rem" strokeWidth={1.8} />
+              {msg('discord.unlinkButton')}
+            </Button>
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow label={msg('discord.remoteLabel')} hint={msg('discord.remoteSub')}>
+          {#snippet children({ labelId, hintId })}
+            <Toggle checked={remoteOn} labelledby={labelId} describedby={hintId} onchange={setRemote} />
+          {/snippet}
+        </SettingsRow>
+        {#if remoteOn}
+          <!-- Part of remote control: set in under it. -->
+          <div class="nested">
+            <SettingsRow label={msg('discord.remoteDownloadsLabel')} hint={msg('discord.remoteDownloadsSub')}>
+              {#snippet children({ labelId, hintId })}
+                <Toggle checked={remoteDownloadsOn} labelledby={labelId} describedby={hintId} onchange={(on) => setSetting({ discordRemoteDownloads: on })} />
+              {/snippet}
+            </SettingsRow>
           </div>
-          <Toggle
-            checked={remoteDownloadsOn}
-            label={msg('discord.remoteDownloadsLabel')}
-            onchange={(on) => setSetting({ discordRemoteDownloads: on })}
-          />
-        </div>
-      {/if}
-      <div class="row">
-        <div class="text">
-          <span class="label">{msg('discord.notifyLabel')}</span>
-          <span class="sub">{msg('discord.notifySub')}</span>
-        </div>
-        <Toggle checked={notifyOn} label={msg('discord.notifyLabel')} onchange={(on) => setSetting({ discordNotifications: on })} />
+        {/if}
+        <SettingsRow label={msg('discord.notifyLabel')} hint={msg('discord.notifySub')}>
+          {#snippet children({ labelId, hintId })}
+            <Toggle checked={notifyOn} labelledby={labelId} describedby={hintId} onchange={(on) => setSetting({ discordNotifications: on })} />
+          {/snippet}
+        </SettingsRow>
       </div>
     {:else if $view.phase === 'code'}
       <div class="code-block">
@@ -154,12 +166,12 @@
       <div class="row">
         <div class="text">
           <span class="sub">{msg('discord.intro')}</span>
-          {#if $view.expired}<span class="sub error">{msg('discord.expired')}</span>{/if}
-          {#if $view.errorCode}<span class="sub error">{accountMessage($view.errorCode)}</span>{/if}
+          {#if $view.expired}<div class="message"><Notice tone="warning" compact>{msg('discord.expired')}</Notice></div>{/if}
+          {#if $view.errorCode}<div class="message"><Notice tone="danger" compact>{accountMessage($view.errorCode)}</Notice></div>{/if}
         </div>
       </div>
       <div class="actions">
-        <Button variant="primary" size="sm" disabled={$view.busy} onclick={() => void flow.start()}>
+        <Button variant="primary" size="sm" busy={$view.busy} onclick={() => void flow.start()}>
           <Link2 size="1.5rem" strokeWidth={1.8} />
           {$view.busy ? msg('discord.generating') : msg('discord.linkButton')}
         </Button>
@@ -170,7 +182,14 @@
 </Card>
 
 {#if confirming}
-  <ConfirmModal prompt={confirming} onconfirm={unlink} onclose={() => (confirming = null)} />
+  <!-- Unlinked, the card shows Link where Unlink stood: focus goes there. -->
+  <ConfirmModal
+    prompt={confirming}
+    onconfirm={unlink}
+    onclose={() => (confirming = null)}
+    errorText={(err) => accountErrorText(err)}
+    returnFocus={() => body?.querySelector<HTMLElement>('button')}
+  />
 {/if}
 
 <style>
@@ -188,9 +207,16 @@
     gap: var(--space-3) var(--space-6);
   }
 
+  /* The rows' own separators stop at the indented row's box: it draws them above and below. */
   .nested {
     padding-left: var(--space-5);
+    border-block: 1px solid var(--border);
     border-left: 2px solid var(--border);
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
   }
 
   .text {
@@ -202,19 +228,14 @@
     overflow-wrap: anywhere;
   }
 
-  .label {
-    font-size: var(--font-md);
-    font-weight: 500;
-  }
-
   .sub {
     font-size: var(--font-xs);
     color: var(--text-3);
     line-height: 1.5;
   }
 
-  .error {
-    color: var(--danger);
+  .message {
+    margin-top: var(--space-2);
   }
 
   .actions {
@@ -237,7 +258,8 @@
   }
 
   .code {
-    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
     font-size: 3.4rem;
     font-weight: 700;
     letter-spacing: 0.18em;

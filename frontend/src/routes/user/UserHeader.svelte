@@ -4,6 +4,7 @@
   import { publicFrame } from '../../lib/profile/frameSources';
   import Button from '../../lib/components/Button.svelte';
   import DropdownMenu from '../../lib/components/DropdownMenu.svelte';
+  import type { MenuItem } from '../../lib/components/menu';
   import IconButton from '../../lib/components/IconButton.svelte';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
   import StyledName from '../../lib/components/StyledName.svelte';
@@ -17,16 +18,18 @@
   let {
     profile,
     busy,
+    offline = false,
     onaction,
     onmessage,
   }: {
     profile: PublicProfile;
-    busy: boolean;
+    /** The action that is running: its control is busy and the others wait. */
+    busy: string;
+    /** The launcher is offline: the actions that need the server (Write too: the chat does) say so and wait. */
+    offline?: boolean;
     onaction: (id: string) => void;
     onmessage?: () => void;
   } = $props();
-
-  type MenuItem = { id: string; label: string; danger?: boolean; separator?: boolean };
 
   const name = $derived(profile.displayName || profile.username);
   const look = $derived(appearanceOf(profile.appearance));
@@ -37,6 +40,24 @@
     playing ? (profile.presence?.gameTitle ? msg('social.playingIn', { name: profile.presence.gameTitle }) : msg('social.playing')) : '',
   );
   const pending = $derived(profile.relation === 'none' || profile.relation === 'outgoing' || profile.relation === 'incoming');
+
+  // The control that stands for the relation, where focus lands when an action changes the set of
+  // buttons: a sent request → Cancel request, an accepted one → Write (else the friend menu), a declined
+  // or cancelled request and an unfriend → Add; an incoming request → Accept.
+  const standsFor = $derived.by(() => {
+    if (profile.relation === 'none') return 'add';
+    if (profile.relation === 'outgoing') return 'cancel';
+    if (profile.relation === 'incoming') return 'accept';
+    if (profile.relation === 'friend') return onmessage ? 'write' : 'menu';
+    return '';
+  });
+  const anchor = (control: string) => (standsFor === control ? '' : undefined);
+  const waits = (action: string) => offline || (!!busy && busy !== action);
+  // '' while online, so a control whose reason comes and goes stays one element and keeps focus.
+  const held = $derived(offline ? msg('social.userActionsNeedConnection') : '');
+  // A menu button can hold focus while another control's action runs (a pointer press in WebKit does
+  // not move it), so it is held with a reason rather than disabled, which would drop focus to the page.
+  const menuHeld = $derived(held || (busy ? msg('social.userActionRunning') : ''));
 
   const friendMenu: MenuItem[] = [
     { id: 'unfriend', label: msg('social.unfriendLabel'), danger: true },
@@ -78,31 +99,33 @@
         <div class="head-actions">
           {#if profile.relation === 'friend'}
             <StatusBadge kind="success" label={relationLabel('friend')} />
-            {#if onmessage}<Button variant="primary" onclick={onmessage}>{msg('social.chatWrite')}</Button>{/if}
+            {#if onmessage}<Button variant="primary" disabled={offline} reason={held} data-relation-control={anchor('write')} onclick={onmessage}>{msg('social.chatWrite')}</Button>{/if}
             <DropdownMenu items={friendMenu} onselect={onaction}>
-              {#snippet trigger({ toggle })}
-                <IconButton label={msg('social.moreLabel')} onclick={toggle}>
+              {#snippet trigger({ props })}
+                <IconButton {...props} label={msg('social.moreLabel')} disabled={!!menuHeld} reason={menuHeld} data-relation-control={anchor('menu')}>
                   <EllipsisVertical size="1.8rem" strokeWidth={1.8} />
                 </IconButton>
               {/snippet}
             </DropdownMenu>
           {:else if pending}
             {#if profile.relation === 'none'}
-              <Button variant="primary" disabled={busy} onclick={() => onaction('add')}>
+              <Button variant="primary" busy={busy === 'add'} disabled={waits('add')} reason={held} data-relation-control={anchor('add')} onclick={() => onaction('add')}>
                 {relationLabel('none')}
               </Button>
             {:else if profile.relation === 'outgoing'}
               <StatusBadge kind="neutral" label={relationLabel('outgoing')} />
-              <Button variant="ghost" disabled={busy} onclick={() => onaction('cancel')}>{msg('social.cancelRequestButton')}</Button>
+              <Button once variant="ghost" busy={busy === 'cancel'} disabled={waits('cancel')} reason={held} data-relation-control={anchor('cancel')} onclick={() => onaction('cancel')}>
+                {msg('social.cancelRequestButton')}
+              </Button>
             {:else}
-              <Button variant="primary" disabled={busy} onclick={() => onaction('accept')}>
+              <Button variant="primary" busy={busy === 'accept'} disabled={waits('accept')} reason={held} data-relation-control={anchor('accept')} onclick={() => onaction('accept')}>
                 {relationLabel('incoming')}
               </Button>
-              <Button disabled={busy} onclick={() => onaction('decline')}>{msg('social.declineButton')}</Button>
+              <Button once busy={busy === 'decline'} disabled={waits('decline')} reason={held} onclick={() => onaction('decline')}>{msg('social.declineButton')}</Button>
             {/if}
             <DropdownMenu items={blockMenu} onselect={onaction}>
-              {#snippet trigger({ toggle })}
-                <IconButton label={msg('social.moreLabel')} onclick={toggle}>
+              {#snippet trigger({ props })}
+                <IconButton {...props} label={msg('social.moreLabel')} disabled={!!menuHeld} reason={menuHeld}>
                   <EllipsisVertical size="1.8rem" strokeWidth={1.8} />
                 </IconButton>
               {/snippet}
@@ -118,7 +141,10 @@
 </section>
 
 <style>
-  .header-surface { padding-bottom: 2rem; position: relative; }
+  .header-surface {
+    position: relative;
+    padding-bottom: var(--space-5);
+  }
   .user-header {
     container-type: inline-size;
     display: block;
@@ -136,7 +162,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: var(--space-1);
   }
 
   .display-name {
@@ -155,7 +181,7 @@
   .status {
     display: flex;
     align-items: baseline;
-    gap: 0.6rem;
+    gap: var(--space-2);
     font-size: var(--font-sm);
     color: var(--text-2);
     overflow-wrap: anywhere;
@@ -163,7 +189,7 @@
 
   .bio {
     max-width: 60rem;
-    margin-top: 0.4rem;
+    margin-top: var(--space-1);
     font-size: var(--font-sm);
     line-height: 1.5;
     color: var(--text-2);
@@ -181,13 +207,13 @@
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-4);
-    margin-top: 0.4rem;
+    margin-top: var(--space-1);
   }
 
   .meta-item {
     display: inline-flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: var(--space-2);
     font-size: var(--font-sm);
     color: var(--text-2);
   }
@@ -199,8 +225,7 @@
 
   .meta-item.now {
     min-width: 0;
-    height: 2.8rem;
-    padding: 0 1.1rem;
+    padding: var(--space-1) var(--space-3);
     border-radius: var(--radius-xl);
     background: var(--accent-subtle);
     color: var(--accent-text);
@@ -227,7 +252,7 @@
   .head-actions {
     display: flex;
     align-items: center;
-    gap: 0.8rem;
+    gap: var(--space-2);
     flex-shrink: 0;
   }
 

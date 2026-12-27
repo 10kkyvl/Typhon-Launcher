@@ -20,8 +20,8 @@
   <div class="row">
     {#each games as game (game.igdbId)}
       <button class="capsule" type="button" onclick={() => openGameByIGDB(game.igdbId, game.title)}>
-        <span class="cover">
-          <Artwork src={wideArt(game)} alt={game.title} ratio="16 / 9" radius="var(--radius-md)" />
+        <span class="cover" aria-hidden="true">
+          <Artwork src={wideArt(game)} alt="" label={game.title} ratio="16 / 9" radius="var(--radius-md)" width={220} />
         </span>
         <span class="title">{game.title}</span>
         <span class="meta">
@@ -45,7 +45,7 @@
   .capsule {
     display: flex;
     flex-direction: column;
-    gap: 0.7rem;
+    gap: var(--space-2);
     flex: 0 0 auto;
     width: 22rem;
     padding: 0;
@@ -86,7 +86,7 @@
   .meta {
     display: inline-flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: var(--space-2);
     font-size: var(--font-xs);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;

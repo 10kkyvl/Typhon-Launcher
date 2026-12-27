@@ -3,10 +3,13 @@
   import { ArrowUp, ChevronDown, History, RotateCcw, Sparkles, X } from '@lucide/svelte';
   import Button from './Button.svelte';
   import Card from './Card.svelte';
+  import EmptyState from './EmptyState.svelte';
+  import Notice from './Notice.svelte';
   import ProgressBar from './ProgressBar.svelte';
+  import Spinner from './Spinner.svelte';
   import StatusBadge from './StatusBadge.svelte';
   import Modal from './Modal.svelte';
-  import type { StrategyType, Update } from '../services/updates';
+  import type { HistoryStatus, StrategyType, Update } from '../services/updates';
   import { getUpdateHistory, type UpdateHistory } from '../services/updates';
   import {
     abortUpdate,
@@ -18,9 +21,12 @@
   } from '../stores/updates';
   import { bytesSize, progressPercent, relativeDate } from '../utils/format';
   import { updateReasonKey } from './updateReason';
-  import { msg } from '../i18n';
+  import { activeMoves, holdingMove } from '../stores/relocate';
+  import { toast } from '../stores/toasts';
+  import { msg, type MessageKey } from '../i18n';
 
   let { update, running }: { update: Update; running: boolean } = $props();
+  const uid = $props.id();
 
   let detailsOpen = $state(false);
   let confirmOpen = $state(false);
@@ -30,6 +36,10 @@
   const availability = $derived(update.availability);
   const plan = $derived(update.plan ?? null);
   const busy = $derived(update.state === 'updating' || update.state === 'update_downloading');
+  // The game page holds its main action while the game's files move (its own move or the whole
+  // library's): the update would write the folder the move copies and deletes, and the launcher
+  // refuses it then.
+  const moving = $derived(!running && holdingMove($activeMoves, update.gameId) !== null);
   const isUpdate = $derived(availability.kind === 'update');
   const noRelease = $derived(availability.kind === 'none');
   const headline = $derived.by(() => {
@@ -69,10 +79,38 @@
 
   const strategyLabel = $derived(strategyLabels(plan?.strategy ?? availability.strategy));
 
+  // One read per press, History busy meanwhile; an answer for a game the card has turned away from
+  // opens nothing.
+  let loadingHistory = $state(false);
   async function openHistory() {
-    history = await getUpdateHistory(update.gameId);
-    historyOpen = true;
+    const gameId = update.gameId;
+    loadingHistory = true;
+    try {
+      const found = await getUpdateHistory(gameId);
+      if (gameId !== update.gameId) return;
+      history = found;
+      historyOpen = true;
+    } catch (err) {
+      if (gameId === update.gameId) toast(updateErrorText(err, msg('ui.updateHistoryFailed')), 'danger');
+    } finally {
+      loadingHistory = false;
+    }
   }
+
+  // A history row's status (`updates.History*` in Go) and method in words; one Go adds later is
+  // said as unknown, never by its code.
+  const HISTORY_STATUS: Record<HistoryStatus, MessageKey> = {
+    running: 'ui.updateHistoryStatusRunning',
+    completed: 'ui.updateHistoryStatusCompleted',
+    failed: 'ui.updateHistoryStatusFailed',
+  };
+  const historyStatus = (status: string) => msg(Object.hasOwn(HISTORY_STATUS, status) ? HISTORY_STATUS[status as HistoryStatus] : 'ui.updateHistoryStatusUnknown');
+  const historyStrategy = (strategy: string) => strategyLabels(strategy as StrategyType) ?? strategyLabels('');
+
+  // Why the question's Update waits: the game started, moved or began updating while it was open.
+  const confirmHeld = $derived(
+    running ? msg('ui.gameRunningBeforeUpdate') : moving ? msg('ui.gameMovingBeforeUpdate') : busy ? msg('ui.updateInProgress') : '',
+  );
 
   function confirm() {
     confirmOpen = false;
@@ -80,7 +118,7 @@
   }
 
   export function start() {
-    if (busy || running) return;
+    if (busy || running || moving) return;
     if (plan) {
       confirmOpen = true;
       return;
@@ -160,19 +198,28 @@
   </div>
 
   {#if update.planning}
-    <p class="muted reason">{msg('ui.calculatingDownloadSize')}</p>
+    <div class="reason"><Spinner size="sm" label={msg('ui.calculatingDownloadSize')} /></div>
   {:else if busy}
     <div class="progress">
-      <ProgressBar value={update.progress * 100} />
+      <ProgressBar
+        value={update.progress * 100}
+        stretch
+        label={toVersion ? `${msg('ui.update')} ${toVersion}` : msg('ui.update')}
+        valueText={`${stepLabels(update.step ?? 'download')}, ${progressPercent(update.progress)}%`}
+      />
       <span class="muted">{progressPercent(update.progress)}%</span>
     </div>
   {/if}
 
+  <!-- The stored error of the last update, shown on every opening of the game, and the running game
+       that holds the update back: facts of the card, read with it. -->
   {#if update.error}
-    <p class="error">{updateErrorText(update.error)}</p>
+    <div class="reason"><Notice tone="danger" compact announce={false}>{updateErrorText(update.error)}</Notice></div>
   {/if}
   {#if running}
-    <p class="muted reason">{msg('ui.gameRunningBeforeUpdate')}</p>
+    <div class="reason"><Notice compact announce={false}>{msg('ui.gameRunningBeforeUpdate')}</Notice></div>
+  {:else if moving}
+    <div class="reason"><Notice compact announce={false}>{msg('ui.gameMovingBeforeUpdate')}</Notice></div>
   {/if}
 
   <div class="actions">
@@ -182,32 +229,32 @@
         {msg('ui.abort')}
       </Button>
     {:else if plan}
-      <Button variant="primary" disabled={running} onclick={() => (confirmOpen = true)}>{msg('ui.updateAction')}</Button>
-      <Button onclick={() => (detailsOpen = !detailsOpen)}>
+      <Button variant="primary" disabled={running || moving} reason={running ? msg('ui.gameRunningBeforeUpdate') : msg('ui.gameMovingBeforeUpdate')} onclick={() => (confirmOpen = true)}>{msg('ui.updateAction')}</Button>
+      <Button aria-expanded={detailsOpen} aria-controls={detailsOpen ? `${uid}-details` : undefined} onclick={() => (detailsOpen = !detailsOpen)}>
         {msg('ui.details')}
         <span class="chevron" class:open={detailsOpen}>
           <ChevronDown size="1.5rem" strokeWidth={1.8} />
         </span>
       </Button>
     {:else if !noRelease}
-      <Button variant="primary" disabled={update.planning} onclick={() => preparePlan(update.gameId)}>
+      <Button variant="primary" busy={update.planning} onclick={() => preparePlan(update.gameId)}>
         {msg('ui.calculateUpdate')}
       </Button>
     {/if}
     {#if update.canRollback}
-      <Button onclick={() => restorePrevious(update.gameId)}>
+      <Button once onclick={() => restorePrevious(update.gameId)}>
         <RotateCcw size="1.5rem" strokeWidth={1.8} />
         {msg('ui.restorePreviousVersion')}
       </Button>
     {/if}
-    <Button onclick={openHistory}>
+    <Button busy={loadingHistory} onclick={openHistory}>
       <History size="1.5rem" strokeWidth={1.8} />
       {msg('ui.history')}
     </Button>
   </div>
 
   {#if detailsOpen && plan}
-    <div class="details">
+    <div class="details" id="{uid}-details">
       <dl class="summary">
         <div>
           <dt>{msg('ui.current')}</dt>
@@ -278,21 +325,21 @@
   </dl>
   {#snippet footer()}
     <Button onclick={() => (confirmOpen = false)}>{msg('common.cancel')}</Button>
-    <Button variant="primary" onclick={confirm}>{msg('ui.updateAction')}</Button>
+    <Button variant="primary" disabled={confirmHeld !== ''} reason={confirmHeld} onclick={confirm}>{msg('ui.updateAction')}</Button>
   {/snippet}
 </Modal>
 
 <Modal bind:open={historyOpen} title={msg('ui.updateHistoryTitle')}>
   {#if history.length === 0}
-    <p class="muted">{msg('ui.noUpdatesYet')}</p>
+    <EmptyState size="inline" title={msg('ui.noUpdatesYet')} />
   {:else}
     <ul class="history">
       {#each history as entry (entry.id)}
         <li>
           <span class="step-label">{entry.fromVersion || '—'} → {entry.toVersion || '—'}</span>
-          <span class="muted">{strategyLabels(entry.strategy as StrategyType) ?? entry.strategy}</span>
+          <span class="muted">{historyStrategy(entry.strategy)}</span>
           <span class="muted">{relativeDate(entry.startedAt)}</span>
-          <span class="muted">{entry.status}</span>
+          <span class="muted">{historyStatus(entry.status)}</span>
         </li>
       {/each}
     </ul>
@@ -471,10 +518,6 @@
     margin-bottom: var(--space-4);
   }
 
-  .progress :global(.track) {
-    flex: 1;
-  }
-
   .actions {
     display: flex;
     flex-wrap: wrap;
@@ -524,11 +567,5 @@
 
   .reason {
     margin-bottom: var(--space-4);
-  }
-
-  .error {
-    color: var(--danger);
-    font-size: var(--font-xs);
-    margin: 0 0 var(--space-4);
   }
 </style>

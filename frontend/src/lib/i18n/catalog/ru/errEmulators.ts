@@ -14,7 +14,7 @@ export const errEmulators = {
   'emulators.not_exe': 'нужен исполняемый файл эмулятора (.exe)',
   'emulators.windows_program': 'на этой системе программа для Windows не подходит: нужна версия эмулятора для неё',
   'emulators.bad_app_bundle': 'в выбранном приложении не найден файл эмулятора',
-  'emulators.save_failed': 'не удалось сохранить путь к эмулятору',
+  'emulators.save_failed': 'настройки лаунчера не записались',
   'emulators.image_path_empty': 'не выбран файл образа',
   'emulators.image_path_relative': 'путь к образу должен быть полным',
   'emulators.image_extension': 'формат файла не подходит этой консоли',
@@ -30,7 +30,7 @@ export const errEmulators = {
   'emulators.vpk_invalid': 'файл .vpk повреждён или содержит недопустимые пути',
   'emulators.cover_not_found': 'обложка по этому названию не найдена',
   'emulators.title_empty': 'не указано название игры',
-  'emulators.cover_lookup_failed': 'не удалось найти обложку: поиск недоступен',
+  'emulators.cover_lookup_failed': 'поиск обложек недоступен',
   'emulators.image_inside': 'в этой папке лежит образ консольной игры, поэтому файлы удалить нельзя',
   'emulators.game_unsupported': 'для игры на эмуляторе это действие недоступно',
 } as const;

@@ -5,14 +5,24 @@ description: Use when a change touches the user journey in Typhon Launcher (sour
 
 # Live scenario run
 
-Evidence for UI and end-to-end flows: screen, log and on-disk state match the expectation. Choose the
-build, instance and isolation per `../.agents/skills/typhon-live-check` (never kill someone else's
-launcher by name; devmock without `TYPHON_TEST_DATA_DIR` shares state with the native build).
+Match the screen, log and on-disk state. Use only test data, fixture library paths and the intended
+test backend. Check existing processes and ports before starting. Control and stop only your own
+instance. Follow the owner's monitor and focus preferences for every test window.
+
+## Windows QA
+
+Build with `wails3 task build:qa`. Check for `portable.txt` beside `bin/typhon.exe` before launching.
+It overrides the environment (`internal/settings/portablemode.go`). If present, use a separate clean
+QA location. Set `TYPHON_PORTABLE_DIR` for the child process to a clean absolute test directory.
+`TYPHON_TEST_DATA_DIR` works only with devmock, which cannot build on Windows. Verify the new PID,
+`[qa]` title, isolated log and WebView2 endpoint (`127.0.0.1:9333` by default, configurable with
+`TYPHON_QA_CDP_PORT`) before driving the window. See [DEBUGGING](../../../docs/DEBUGGING.md) for
+QA settings. Use disposable games and a test feed for the relevant steps below.
 
 ## Baseline scenario (devmock, about 10 minutes)
 
-1. Start with a clean `TYPHON_TEST_DATA_DIR`; the window opens, `typhon.log` has no `ERROR` at startup.
-2. Sources: add a test feed (`tools/devrelease` or a file), wait for releases and matching.
+1. Set `TYPHON_TEST_DATA_DIR` to an isolated absolute path; the window opens, `typhon.log` has no `ERROR` at startup.
+2. Sources: add a test catalog feed from a fixture file, wait for releases and matching.
 3. Download: add a task, pause/resume, progress event in the UI, `downloads.json` updates.
 4. Install: completion → plan → install (devmock worker) → the game in the library with a
    `.typhon-install.json` marker.

@@ -18,6 +18,7 @@ import (
 	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/sources"
+	"typhon/internal/uierr"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -117,7 +118,9 @@ func (f *fakeDownloads) StopSeeding(id string) error {
 	return nil
 }
 
-var errFakeNoGame = errors.New("игра не найдена")
+// errFakeNoGame carries the library's code so that callers telling "no such
+// game" from a failure treat the fake as they treat the library.
+var errFakeNoGame = uierr.New("library.game_not_found", "игра не найдена")
 
 type fakeRegistrar struct {
 	mu      sync.Mutex
@@ -128,12 +131,20 @@ type fakeRegistrar struct {
 	imageErr error
 
 	running map[string]bool
-	removed []string
+	// updating holds the games an update writes: BeginRemoval refuses them as the library does.
+	updating map[string]bool
+	removed  []string
+	// libraryErr fails RemoveGame and MarkUninstalled, leaving the card as it was.
+	libraryErr error
 
 	uninstalled []string
 	shortcuts   []string
 	shortcutErr error
 	next        int
+	// onRemove runs as the library is asked to forget a game, before it does.
+	onRemove func()
+	// onGetGames runs as the library is asked for its games, before it answers.
+	onGetGames func()
 }
 
 func (f *fakeRegistrar) CreateShortcut(id string) error {
@@ -181,8 +192,7 @@ func (f *fakeRegistrar) RegisterEmulated(ctx context.Context, g library.Installe
 		Executable:       g.Image,
 		InstallDir:       g.InstallDir,
 		SourceDownloadID: g.SourceDownloadID,
-		ReleaseID:        g.ReleaseID,
-		SourceID:         g.SourceID,
+		Provenance:       g.Provenance,
 		InstallType:      library.InstallTypeImage,
 		Owned:            g.Owned,
 		Emulation:        &library.Emulation{Platform: g.Platform},
@@ -216,6 +226,12 @@ func (f *fakeRegistrar) Find(id string) (library.Game, error) {
 
 func (f *fakeRegistrar) GetGames() []library.Game {
 	f.mu.Lock()
+	hook := f.onGetGames
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := make([]library.Game, 0, len(f.records))
 	for _, game := range f.records {
@@ -230,6 +246,15 @@ func (f *fakeRegistrar) IsRunning(id string) bool {
 	return f.running[id]
 }
 
+func (f *fakeRegistrar) setUpdating(id string, updating bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.updating == nil {
+		f.updating = map[string]bool{}
+	}
+	f.updating[id] = updating
+}
+
 func (f *fakeRegistrar) setRunning(id string, running bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -241,7 +266,16 @@ func (f *fakeRegistrar) setRunning(id string, running bool) {
 
 func (f *fakeRegistrar) RemoveGame(id string) error {
 	f.mu.Lock()
+	hook := f.onRemove
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.libraryErr != nil {
+		return f.libraryErr
+	}
 	if _, ok := f.records[id]; !ok {
 		return errFakeNoGame
 	}
@@ -253,6 +287,9 @@ func (f *fakeRegistrar) RemoveGame(id string) error {
 func (f *fakeRegistrar) MarkUninstalled(id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.libraryErr != nil {
+		return f.libraryErr
+	}
 	game, ok := f.records[id]
 	if !ok {
 		return errFakeNoGame
@@ -265,6 +302,53 @@ func (f *fakeRegistrar) MarkUninstalled(id string) error {
 	f.records[id] = game
 	f.uninstalled = append(f.uninstalled, id)
 	return nil
+}
+
+// BeginRemoval refuses what library.BeginRemoval refuses for the tests that
+// run on this fake: a running game, a card that no longer names dir, and files
+// another card's footprint shares.
+func (f *fakeRegistrar) BeginRemoval(id, dir string) (func(), error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	game, ok := f.records[id]
+	if !ok {
+		return nil, errFakeNoGame
+	}
+	if f.running[id] {
+		return nil, library.ErrRelocateGameRunning
+	}
+	if f.updating[id] {
+		return nil, library.ErrGameUpdating
+	}
+	if dir != "" {
+		if !samePath(game.InstallDir, dir) {
+			return nil, library.ErrGameMoving
+		}
+		if shared := f.neighboursLocked(game); len(shared) > 0 {
+			return nil, fmt.Errorf("%w: %s", library.ErrFolderShared, shared[0].Title)
+		}
+	}
+	return func() {}, nil
+}
+
+func (f *fakeRegistrar) FolderNeighbours(id string) ([]library.FolderNeighbour, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	game, ok := f.records[id]
+	if !ok {
+		return nil, errFakeNoGame
+	}
+	return f.neighboursLocked(game), nil
+}
+
+func (f *fakeRegistrar) neighboursLocked(game library.Game) []library.FolderNeighbour {
+	var out []library.FolderNeighbour
+	for _, other := range f.records {
+		if other.ID != game.ID && !other.Uninstalled && sharesFootprint(other, game.InstallDir) {
+			out = append(out, library.FolderNeighbour{ID: other.ID, Title: other.Title})
+		}
+	}
+	return out
 }
 
 func (f *fakeRegistrar) registered() []library.InstalledGame {
@@ -310,11 +394,20 @@ func newTestSettings(t *testing.T) *settings.Service {
 	return svc
 }
 
+func testSettingsService(t *testing.T, s *Service) *settings.Service {
+	t.Helper()
+	set, ok := s.settings.(*settings.Service)
+	if !ok || set == nil {
+		t.Fatalf("test needs writable settings, got %T", s.settings)
+	}
+	return set
+}
+
 func setCleanupPolicy(t *testing.T, s *Service, policy string) {
 	t.Helper()
 	cfg := s.settings.GetSettings()
 	cfg.InstallCleanupPolicy = policy
-	if err := s.settings.SaveSettings(cfg); err != nil {
+	if err := testSettingsService(t, s).SaveSettings(cfg); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
 }
@@ -376,6 +469,11 @@ func (s *Service) waitJobDone(t *testing.T, id string) {
 func (s *Service) waitStatus(t *testing.T, id string, want Status) Installation {
 	t.Helper()
 	var last Installation
+	defer func() {
+		if t.Failed() {
+			t.Logf("last installation status for %s: %s, error %q", id, last.Status, last.Error)
+		}
+	}()
 	waitFor(t, string(want)+" status", func() bool {
 		item, ok := s.snapshot(id)
 		if !ok {

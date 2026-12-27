@@ -9,9 +9,12 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"typhon/internal/catalog"
+	"typhon/internal/handoffgate"
 	"typhon/internal/library"
 	"typhon/internal/titles"
 	"typhon/internal/uierr"
@@ -94,13 +97,13 @@ func NewService(lib libraryPort, cat catalogPort, meta metadataPort) (*Service, 
 	return &Service{library: lib, catalog: cat, metadata: meta, scan: Scan, timer: newTimer, syncEnabled: scanSupported, bound: map[string]string{}}, nil
 }
 
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "extlib", func() error { return s.startService(ctx, opts) })
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	runCtx, cancel := context.WithCancel(ctx)
@@ -118,6 +121,9 @@ func newTimer(d time.Duration) (<-chan time.Time, func() bool) {
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("extlib") {
+		return nil
+	}
 	s.mu.Lock()
 	s.closing = true
 	cancel := s.cancel
@@ -160,7 +166,7 @@ func (s *Service) Import() (Summary, error) {
 	if err != nil {
 		return summary, err
 	}
-	emit(EventImported, summary)
+	platform.Emit(EventImported, summary)
 	return summary, nil
 }
 
@@ -312,5 +318,6 @@ func externalOf(c Candidate, canonicalID string) library.ExternalGame {
 		Executable:      c.Executable,
 		LaunchURI:       c.LaunchURI,
 		CanonicalGameID: canonicalID,
+		TitleGuessed:    c.TitleGuessed,
 	}
 }

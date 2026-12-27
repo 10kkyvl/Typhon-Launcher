@@ -68,7 +68,7 @@ func writeLogBundle(dir, path, report string) (LogBundle, error) {
 	if err != nil {
 		return LogBundle{}, err
 	}
-	if err := storage.WriteAtomic(path, data); err != nil {
+	if err := storage.WriteAtomicInExistingDir(path, data); err != nil {
 		return LogBundle{}, err
 	}
 	return LogBundle{

@@ -20,20 +20,40 @@ import (
 	"typhon/internal/savebackup"
 	"typhon/internal/screenshots"
 	"typhon/internal/settings"
+	"typhon/internal/uierr"
 )
 
 type fakeLibrary struct {
-	mu      sync.Mutex
-	games   []library.Game
-	running map[string]bool
-	updates map[string]int64
-	updErr  error
+	mu       sync.Mutex
+	games    []library.Game
+	archived []library.Game
+	held     map[string]bool
+	running  map[string]bool
+	updates  map[string]int64
+	updErr   error
 }
 
 func (f *fakeLibrary) GetGames() []library.Game {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]library.Game(nil), f.games...)
+}
+
+func (f *fakeLibrary) GetHistoryGames() []library.Game {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append(append([]library.Game(nil), f.games...), f.archived...)
+}
+
+func (f *fakeLibrary) FolderHeld(dir string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for held := range f.held {
+		if overlaps(held, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *fakeLibrary) IsRunning(id string) bool {
@@ -154,6 +174,14 @@ type fakeInstalls struct {
 	released   []string
 	reserveErr error
 	inUse      map[string]bool
+	pending    []string
+	pendingErr error
+}
+
+func (f *fakeInstalls) PendingRemovals() ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.pending...), f.pendingErr
 }
 
 func (f *fakeInstalls) List() []install.Installation {
@@ -219,10 +247,30 @@ func (f *fakeUpdates) PathInUse(path string) bool {
 }
 
 type fakeRelocations struct {
-	mu       sync.Mutex
-	list     []relocate.Staging
-	err      error
-	reserved []string
+	mu        sync.Mutex
+	list      []relocate.Staging
+	err       error
+	reserved  []string
+	copies    []relocate.OrphanedCopy
+	copiesErr error
+	jobs      []relocate.Job
+}
+
+func (f *fakeRelocations) OrphanedCopies() ([]relocate.OrphanedCopy, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]relocate.OrphanedCopy(nil), f.copies...), f.copiesErr
+}
+
+func (*fakeRelocations) CopyRemovalAvailable(relocate.OrphanedCopy) bool { return false }
+func (*fakeRelocations) RemoveOrphanedCopy(context.Context, relocate.OrphanedCopy) error {
+	return errNotDeletable
+}
+
+func (f *fakeRelocations) List() []relocate.Job {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]relocate.Job(nil), f.jobs...)
 }
 
 func (f *fakeRelocations) ReserveStaging(path string) (func(), error) {
@@ -244,6 +292,7 @@ type fakeShots struct {
 	shots   map[string][]screenshots.Shot
 	err     error
 	failDel map[string]error
+	listErr error
 }
 
 func (f *fakeShots) Usage(context.Context) ([]screenshots.Usage, error) { return f.usage, f.err }
@@ -251,6 +300,9 @@ func (f *fakeShots) Usage(context.Context) ([]screenshots.Usage, error) { return
 func (f *fakeShots) List(gameID string) ([]screenshots.Shot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	return append([]screenshots.Shot(nil), f.shots[gameID]...), nil
 }
 
@@ -271,10 +323,12 @@ func (f *fakeShots) Delete(gameID, name string) error {
 }
 
 type fakeSnaps struct {
-	mu    sync.Mutex
-	usage []savebackup.Usage
-	snaps map[string][]savebackup.Snapshot
-	err   error
+	mu      sync.Mutex
+	usage   []savebackup.Usage
+	snaps   map[string][]savebackup.Snapshot
+	err     error
+	failDel map[string]error
+	listErr error
 }
 
 func (f *fakeSnaps) Usage(context.Context) ([]savebackup.Usage, error) { return f.usage, f.err }
@@ -282,6 +336,9 @@ func (f *fakeSnaps) Usage(context.Context) ([]savebackup.Usage, error) { return 
 func (f *fakeSnaps) List(_ context.Context, gameID string) ([]savebackup.Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	return append([]savebackup.Snapshot(nil), f.snaps[gameID]...), nil
 }
 
@@ -291,11 +348,14 @@ func (f *fakeSnaps) Delete(gameID, id string) error {
 	list := f.snaps[gameID]
 	for i, s := range list {
 		if s.ID == id {
+			if err := f.failDel[id]; err != nil {
+				return err
+			}
 			f.snaps[gameID] = append(list[:i], list[i+1:]...)
 			return nil
 		}
 	}
-	return errors.New("not found")
+	return uierr.New("savebackup.snapshot_not_found", "резервная копия не найдена")
 }
 
 type rig struct {
@@ -322,7 +382,7 @@ func newRig(t *testing.T) *rig {
 		rel:       &fakeRelocations{},
 		upd:       &fakeUpdates{paths: map[string]bool{}},
 		shots:     &fakeShots{shots: map[string][]screenshots.Shot{}, failDel: map[string]error{}},
-		snaps:     &fakeSnaps{snaps: map[string][]savebackup.Snapshot{}},
+		snaps:     &fakeSnaps{snaps: map[string][]savebackup.Snapshot{}, failDel: map[string]error{}},
 		games:     filepath.Join(base, "games"),
 		downloads: filepath.Join(base, "downloads"),
 	}
@@ -754,7 +814,10 @@ func TestScanGroups(t *testing.T) {
 	r := newRig(t)
 	r.addGame(t, "a", 1)
 	r.shots.usage = []screenshots.Usage{{GameID: "a", Count: 2, SizeBytes: 20}, {GameID: "removed", Count: 1, SizeBytes: 5}}
+	r.shots.shots["a"] = []screenshots.Shot{{Name: "1.png", Size: 10}, {Name: "2.png", Size: 10}}
+	r.shots.shots["removed"] = []screenshots.Shot{{Name: "3.png", Size: 5}}
 	r.snaps.usage = []savebackup.Usage{{GameID: "a", Count: 3, SizeBytes: 300, SizeUnknown: true}}
+	r.snaps.snaps["a"] = []savebackup.Snapshot{{ID: "s1", SizeBytes: 100}, {ID: "s2", SizeBytes: 200}, {ID: "s3", Broken: true}}
 	rep, err := r.svc.Scan(context.Background())
 	if err != nil {
 		t.Fatal(err)

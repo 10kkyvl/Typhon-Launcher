@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { AppEvents } from '../lib/events';
   import { Globe, Trophy, X } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import IconButton from '../lib/components/IconButton.svelte';
   import Tabs from '../lib/components/Tabs.svelte';
+  import { tabPanel } from '../lib/components/tabs';
   import { msg } from '../lib/i18n';
   import type { ChatPeer } from '../lib/services/messaging';
   import { unlockMessage } from '../lib/services/achievements';
@@ -21,11 +23,15 @@
 
   let { settingsFailed = false }: { settingsFailed?: boolean } = $props();
 
+  const uid = $props.id();
+
   let tab = $state('chat');
   let shown = $state(true);
   let focusTick = $state(0);
   let hideFailed = $state(false);
   let browser = $state(false);
+  let browserPane = $state<ReturnType<typeof OverlayBrowser>>();
+  let globe: HTMLButtonElement | undefined;
   let statusHotkey = $state('');
   let unlockToast = $state('');
   let unlockTimer: ReturnType<typeof setTimeout> | undefined;
@@ -46,6 +52,18 @@
       console.error('hide overlay', err);
       hideFailed = true;
     }
+  }
+
+  function toggleBrowser(event: MouseEvent) {
+    globe = event.currentTarget as HTMLButtonElement;
+    if (browser) void browserPane?.close();
+    else browser = true;
+  }
+
+  function browserClosed() {
+    browser = false;
+    // A slow close must not take focus back from the chat.
+    if (!panel?.contains(document.activeElement)) globe?.focus();
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -70,21 +88,21 @@
   }
 
   onMount(() => {
-    initMessaging({ passive: true });
     const offs = [
+      initMessaging({ passive: true }),
       initAchievements({ notify: false }),
       lastUnlock.subscribe((event) => {
         if (event) showUnlock(unlockMessage(event));
       }),
       () => clearTimeout(unlockTimer),
-      onOverlayEvent('overlay:shown', () => {
+      onOverlayEvent(AppEvents.OverlayShown, () => {
         shown = true;
         hideFailed = false;
         focusTick += 1;
         panel?.focus();
         void refreshOverlay();
       }),
-      onOverlayEvent('overlay:hidden', () => {
+      onOverlayEvent(AppEvents.OverlayHidden, () => {
         shown = false;
       }),
       onOverlayStatus((status) => {
@@ -100,10 +118,10 @@
 
 <svelte:window onkeydown={onKeydown} onfocus={onFocus} />
 
-<div class="overlay" bind:this={root}>
+<div class="overlay" data-controls="1x" bind:this={root}>
   <button class="backdrop" type="button" tabindex="-1" aria-label={msg('common.close')} onclick={hide}></button>
   {#if browser}
-    <OverlayBrowser {shown} onclose={() => (browser = false)} />
+    <OverlayBrowser bind:this={browserPane} {shown} onclose={browserClosed} />
   {/if}
   <aside class="panel" bind:this={panel} tabindex="-1" aria-label={msg('overlay.panelLabel')}>
     <header class="head">
@@ -112,10 +130,10 @@
         <span>{msg('overlay.hint', { key: hotkey })}</span>
       </div>
       <div class="actions">
-        <IconButton label={msg('overlay.browserOpen')} active={browser} onclick={() => (browser = true)}>
+        <IconButton tooltip={false} label={msg('overlay.browserOpen')} lit={browser} aria-expanded={browser} onclick={toggleBrowser}>
           <Globe size="1.8rem" strokeWidth={1.8} />
         </IconButton>
-        <IconButton label={msg('common.close')} onclick={hide}><X size="1.8rem" strokeWidth={1.8} /></IconButton>
+        <IconButton tooltip={false} label={msg('common.close')} onclick={hide}><X size="1.8rem" strokeWidth={1.8} /></IconButton>
       </div>
     </header>
 
@@ -146,12 +164,12 @@
       <div class="state">{msg('overlay.consentNeeded')}</div>
     {:else}
       <div class="tabs">
-        <Tabs {tabs} bind:value={tab} />
+        <Tabs {tabs} idPrefix={uid} label={msg('overlay.panelLabel')} bind:value={tab} />
       </div>
-      <div class="pane" class:off={tab !== 'chat'}>
+      <div class="pane" class:off={tab !== 'chat'} {...tabPanel(uid, 'chat')}>
         <OverlayChat active={shown && tab === 'chat'} {focusTick} />
       </div>
-      <div class="pane" class:off={tab !== 'friends'}>
+      <div class="pane" class:off={tab !== 'friends'} {...tabPanel(uid, 'friends')}>
         <OverlayFriends onchat={chatWith} />
       </div>
     {/if}
@@ -169,6 +187,7 @@
     position: fixed;
     inset: 0;
     background: color-mix(in srgb, var(--bg) 55%, transparent);
+    font-size: var(--font-md);
   }
 
   .backdrop {

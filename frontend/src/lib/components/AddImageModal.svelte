@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
+  import Notice from './Notice.svelte';
+  import PathField from './PathField.svelte';
   import Select from './Select.svelte';
+  import TextField from './TextField.svelte';
   import Toggle from './Toggle.svelte';
-  import { msg } from '../i18n';
+  import { errorCode, msg } from '../i18n';
   import {
     consoleForImage,
     consolesForImage,
@@ -14,7 +17,7 @@
     narrowByLayout,
     suggestedTitle,
   } from '../library/emulation';
-  import { libraryErrorText } from '../library/errors';
+  import { actionErrorText, lateErrorText } from '../library/errors';
   import { imageConsoles, imageTitle, listPlatforms, selectImageFile, type PlatformStatus } from '../services/emulators';
   import { addEmulatedGame, findEmulatedCover, type LibraryGame } from '../services/library';
   import { toast } from '../stores/toasts';
@@ -26,6 +29,7 @@
     open?: boolean;
     onadded?: (game: LibraryGame) => void;
   } = $props();
+  const uid = $props.id();
 
   let platforms = $state<PlatformStatus[]>([]);
   let loadFailed = $state(false);
@@ -34,7 +38,19 @@
   let title = $state('');
   let findCover = $state(false);
   let adding = $state(false);
+  // A refused add, said where it belongs: at the image or the title it concerns, else in the notice.
   let failure = $state('');
+  let imageRefused = $state('');
+  let titleRefused = $state('');
+  let imageInput = $state<HTMLInputElement>();
+  let titleInput = $state<HTMLInputElement>();
+  // The path the console lookups last ran for: typing and Browse both go through pick().
+  let picked = '';
+  // A dialog gone with its screen hears nothing: Go's answer is said once in a toast naming the game.
+  let alive = true;
+  onDestroy(() => {
+    alive = false;
+  });
   // fitting is the answer of the disk for the current image; lookup drops a late
   // answer for a path that was typed over in the meantime.
   let fitting = $state<string[]>([]);
@@ -48,11 +64,17 @@
   const ext = $derived(imageExtension(image));
   const hasGameFiles = $derived(imageNames(platforms).length > 0);
   const noConsole = $derived(Boolean(image) && platforms.length > 0 && matching.length === 0);
+  // No console takes the file: said by the image field, which is marked wrong.
+  const unmatched = $derived(noConsole && !loadFailed);
   const options = $derived([
     { id: '', label: msg('emul.addConsoleChoose') },
     ...matching.map((item) => ({ id: item.id, label: item.name })),
   ]);
-  const canAdd = $derived(Boolean(image) && Boolean(platform) && Boolean(title.trim()) && !adding);
+  const ready = $derived(Boolean(image) && Boolean(platform) && Boolean(title.trim()));
+  const canAdd = $derived(ready && !adding);
+  const missing = $derived(
+    !image ? msg('emul.addImageDialog') : !platform ? msg('emul.addConsoleChoose') : !title.trim() ? msg('emul.addNeedsTitle') : '',
+  );
 
   $effect(() => {
     if (!open) return;
@@ -63,6 +85,8 @@
       suggested = '';
       findCover = false;
       failure = '';
+      imageRefused = '';
+      titleRefused = '';
       fitting = [];
       loadFailed = false;
     });
@@ -100,18 +124,28 @@
 
   async function browse() {
     let path = '';
+    failure = '';
     try {
       path = await selectImageFile(msg('emul.addImageDialog'), null);
     } catch (err) {
-      toast(libraryErrorText(err, msg('games.installedOpenDialogError')), 'danger');
+      if (alive) failure = actionErrorText(err, msg('games.installedOpenDialogError'));
       return;
     }
-    if (path) pick(path);
+    if (path && alive) pick(path);
   }
 
+  $effect(() => {
+    const path = image;
+    untrack(() => {
+      if (path !== picked) pick(path);
+    });
+  });
+
   function pick(path: string) {
+    picked = path;
     image = path;
     failure = '';
+    imageRefused = '';
     fitting = [];
     platform = consoleForImage(platforms, path);
     const mine = ++lookup;
@@ -129,85 +163,112 @@
     );
   }
 
+  // The dialog has closed by then: a failed look-up is said in a toast naming the game.
   async function lookUpCover(game: LibraryGame) {
     try {
       await findEmulatedCover(game.id);
     } catch (err) {
-      toast(libraryErrorText(err, msg('emul.coverFailed')));
+      toast(lateErrorText(err, msg('emul.coverFailedFor', { title: game.title })), 'danger');
     }
   }
+
+  // Go's refusals of a path or a file, said at the image field; an empty title at the title field.
+  const IMAGE_CODES = /^emulators\.(image_|pkg_invalid|sfo_|title_id_invalid|vpk_invalid)/;
 
   async function submit() {
     if (!canAdd) return;
+    const name = title.trim();
+    const cover = findCover;
     adding = true;
     failure = '';
+    imageRefused = '';
+    titleRefused = '';
+    let game: LibraryGame;
     try {
-      const game = await addEmulatedGame(image.trim(), platform, title.trim());
-      toast(msg('games.installedGameAddedToast', { title: game.title }), 'success');
+      game = await addEmulatedGame(image.trim(), platform, name);
+    } catch (err) {
+      if (!alive) {
+        toast(lateErrorText(err, msg('emul.addFailedFor', { title: name })), 'danger');
+        return;
+      }
+      const code = errorCode(err);
+      adding = false;
+      const text = actionErrorText(err, msg('emul.addFailed'));
+      if (IMAGE_CODES.test(code)) {
+        imageRefused = text;
+        await tick();
+        imageInput?.focus();
+      } else if (code === 'emulators.title_empty') {
+        titleRefused = text;
+        await tick();
+        titleInput?.focus();
+      } else {
+        failure = text;
+      }
+      return;
+    }
+    toast(msg('games.installedGameAddedToast', { title: game.title }), 'success');
+    if (alive) {
+      adding = false;
       open = false;
       onadded?.(game);
-      if (findCover) await lookUpCover(game);
-    } catch (err) {
-      failure = libraryErrorText(err, msg('emul.addFailed'));
-    } finally {
-      adding = false;
     }
+    if (cover) await lookUpCover(game);
   }
+
+  const noConsoleText = $derived(
+    unmatched ? msg('emul.addNoConsole', { ext, list: [...imageExtensions(platforms), ...imageNames(platforms)].join(' ') }) : '',
+  );
+  const held = $derived(adding ? msg('modals.actionRunning') : '');
 </script>
 
-<Modal bind:open title={msg('emul.addTitle')}>
+<Modal dismissible={!adding} bind:open title={msg('emul.addTitle')}>
   <div class="form">
-    <label class="field">
-      <span class="field-label">{msg('emul.addImageLabel')}</span>
-      <div class="field-row">
-        <input
-          class="input"
-          type="text"
-          placeholder={msg('emul.addImagePlaceholder')}
-          value={image}
-          oninput={(e) => pick(e.currentTarget.value)}
-        />
-        <Button onclick={browse}>{msg('games.installedBrowseButton')}</Button>
-      </div>
-      {#if hasGameFiles}<span class="form-hint">{msg('emul.addGameFileHint')}</span>{/if}
-    </label>
+    <PathField
+      editable
+      label={msg('emul.addImageLabel')}
+      bind:value={image}
+      bind:input={imageInput}
+      placeholder={msg('emul.addImagePlaceholder')}
+      browseLabel={msg('games.installedBrowseButton')}
+      onbrowse={browse}
+      hint={hasGameFiles ? msg('emul.addGameFileHint') : undefined}
+      error={imageRefused || noConsoleText}
+      disabledReason={held || undefined}
+    />
     {#if loadFailed}
-      <p class="failure" role="alert">{msg('emul.addConsolesFailed')}</p>
-    {:else if noConsole}
-      <p class="failure" role="alert">
-        {msg('emul.addNoConsole', { ext, list: [...imageExtensions(platforms), ...imageNames(platforms)].join(' ') })}
-      </p>
-    {:else if image}
+      <Notice tone="danger" compact>{msg('emul.addConsolesFailed')}</Notice>
+    {:else if !noConsole && image}
       <div class="field">
-        <span class="field-label">{msg('emul.addConsoleLabel')}</span>
-        <Select bind:value={platform} {options} width="100%" />
+        <span class="field-label" id="{uid}-console-label">{msg('emul.addConsoleLabel')}</span>
+        <Select bind:value={platform} {options} width="100%" labelledby="{uid}-console-label" />
         {#if matching.length > 1}
           <p class="form-hint">{msg('emul.addConsoleAmbiguous')}</p>
         {/if}
       </div>
     {/if}
-    <label class="field">
-      <span class="field-label">{msg('games.installedTitleFieldLabel')}</span>
-      <input
-        class="input"
-        type="text"
-        placeholder={msg('games.installedTitlePlaceholder')}
-        bind:value={title}
-      />
-      <span class="form-hint">{msg('emul.addTitleHint')}</span>
-    </label>
+    <TextField
+      label={msg('games.installedTitleFieldLabel')}
+      bind:value={title}
+      bind:input={titleInput}
+      placeholder={msg('games.installedTitlePlaceholder')}
+      hint={msg('emul.addTitleHint')}
+      error={titleRefused}
+      readonly={adding}
+      oninput={() => (titleRefused = '')}
+    />
     <div class="toggle-row">
       <div class="field">
-        <span class="field-label">{msg('emul.addFindCover')}</span>
-        <span class="form-hint">{msg('emul.addFindCoverHint')}</span>
+        <span class="field-label" id="{uid}-add-find-cover-label">{msg('emul.addFindCover')}</span>
+        <span class="form-hint" id="{uid}-add-find-cover-sub">{msg('emul.addFindCoverHint')}</span>
       </div>
-      <Toggle bind:checked={findCover} label={msg('emul.addFindCover')} />
+      <Toggle bind:checked={findCover} labelledby="{uid}-add-find-cover-label" describedby="{uid}-add-find-cover-sub" />
     </div>
-    {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+    {#if failure}<Notice tone="danger" compact>{failure}</Notice>{/if}
   </div>
   {#snippet footer()}
-    <Button onclick={() => (open = false)}>{msg('common.cancel')}</Button>
-    <Button variant="primary" disabled={!canAdd} onclick={submit}>
+    <Button disabled={adding} reason={held} onclick={() => (open = false)}>{msg('common.cancel')}</Button>
+    <Button variant="primary" disabled={!ready} reason={missing} busy={adding} onclick={submit}>
       {adding ? msg('games.installedAddingLabel') : msg('common.add')}
     </Button>
   {/snippet}
@@ -239,20 +300,10 @@
     gap: var(--space-4);
   }
 
-  .field-row {
-    display: flex;
-    gap: 0.8rem;
-  }
-
   .form-hint {
     margin: 0;
     font-size: var(--font-xs);
     color: var(--text-3);
   }
 
-  .failure {
-    margin: 0;
-    font-size: var(--font-sm);
-    color: var(--danger);
-  }
 </style>

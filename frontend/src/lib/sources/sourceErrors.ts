@@ -1,11 +1,13 @@
 import { errorCode, msg } from '../i18n';
 import type { MessageKey } from '../i18n';
+import { readsOn, sentence } from '../library/errors';
 
 export const REASONS: Record<string, MessageKey> = {
   'sources.source_not_found': 'errSources.srcSourceNotFound',
   'sources.source_busy': 'errSources.srcSourceBusy',
   'sources.source_disabled': 'errSources.srcSourceDisabled',
   'sources.source_exists': 'errSources.srcSourceExists',
+  'sources.added_refresh_failed': 'errSources.srcAddedRefreshFailed',
   'sources.dialog_unavailable': 'errSources.srcDialogUnavailable',
   'sources.release_not_found': 'errSources.srcReleaseNotFound',
   'sources.no_uri': 'errSources.srcNoUri',
@@ -58,7 +60,39 @@ export const REASONS: Record<string, MessageKey> = {
   'link.too_many': 'errSources.linkTooMany',
 };
 
+const ADDED_REFRESH_FAILED = 'sources.added_refresh_failed';
+
+// Wails drops the result when Go also returns an error. Older replies
+// carry just the cause, so the caller may still have to identify a new row.
+const savedID = /^\[source:([a-zA-Z0-9_-]{1,128})\] /;
+
+function savedDetail(err: unknown): string | undefined {
+  if (errorCode(err) !== ADDED_REFRESH_FAILED) return undefined;
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const head = 'typhon:' + ADDED_REFRESH_FAILED + ':';
+  return raw.slice(raw.indexOf(head) + head.length).trim();
+}
+
+export function addedSourceId(err: unknown): string | undefined {
+  return savedDetail(err)?.match(savedID)?.[1];
+}
+
+export function addedRefreshFailure(err: unknown): Error | undefined {
+  const detail = savedDetail(err);
+  return detail === undefined ? undefined : new Error(detail.replace(savedID, ''));
+}
+
+// The refresh's reason follows the head as library/errors.ts says a reason after its action.
+function addedWithReason(reason: string): string {
+  const action = msg('errSources.srcAddedRefreshFailed');
+  if (!reason) return action;
+  if (readsOn(reason)) return msg('common.failedReason', { action, reason });
+  return msg('common.failedReasonSentence', { action, reason: sentence(reason) });
+}
+
 export function sourceErrorText(err: unknown, fallback: string = msg('errSources.fallback')): string {
+  const cause = addedRefreshFailure(err);
+  if (cause) return addedWithReason(sourceErrorText(cause, ''));
   const code = errorCode(err);
   if (code === 'sources.feed_bad_status') {
     const raw = err instanceof Error ? err.message : String(err ?? '');

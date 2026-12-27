@@ -21,6 +21,9 @@
     verdictTone,
   } from '../game/sysreq';
   import Button from './Button.svelte';
+  import Notice from './Notice.svelte';
+  import Spinner from './Spinner.svelte';
+  import StatusBadge from './StatusBadge.svelte';
 
   let {
     gameId,
@@ -29,6 +32,8 @@
     revision = '',
     heading = true,
   }: { gameId: string; installPath: string; installed?: boolean; revision?: string; heading?: boolean } = $props();
+
+  const uid = $props.id();
 
   let report = $state<SysreqReport | null>(null);
   let failure = $state('');
@@ -42,23 +47,35 @@
     return reports.fetch(cacheKey(id, onDisk ? '' : path, rev), () => checkSystemRequirements(id, path, onDisk), fresh);
   }
 
-  async function load(id: string, path: string, rev: string, fresh: boolean) {
+  // A retry keeps the failure on screen until its answer: the notice and its focused button stay.
+  async function load(id: string, path: string, rev: string, fresh: boolean, retry = false) {
     const current = ++token;
     report = null;
-    failure = '';
+    if (!retry) failure = '';
     if (!id) {
       loading = false;
+      failure = '';
       return;
     }
-    loading = true;
+    loading = !retry;
     try {
       const result = await fetchReport(id, path, rev, fresh);
-      if (current === token) report = result;
+      if (current !== token) return;
+      report = result;
+      failure = '';
     } catch (err) {
       if (current === token) failure = metadataErrorText(err, msg('sysreq.failed'));
     } finally {
       if (current === token) loading = false;
     }
+  }
+
+  let retrying = $state(false);
+  let root = $state<HTMLElement>();
+
+  async function retry(): Promise<boolean> {
+    await load(gameId, installPath, `${revision}|${installed}`, true, true);
+    return failure === '';
   }
 
   $effect(() => {
@@ -78,31 +95,31 @@
 </script>
 
 {#if gameId}
-  <div class="sysreq">
+  <div class="sysreq" bind:this={root}>
     {#if heading}<h3 class="title">{msg('sysreq.heading')}</h3>{/if}
-    {#if loading}
-      <p class="muted">{msg('sysreq.loading')}</p>
-    {:else if failure}
-      <div class="line">
-        <span class="muted">{failure}</span>
-        <Button size="sm" variant="ghost" onclick={() => load(gameId, installPath, revision, true)}>{msg('sysreq.retry')}</Button>
-      </div>
+    {#if failure || retrying}
+      <Notice tone="danger" compact bind:retrying retry={{ label: msg('sysreq.retry'), run: retry, within: () => root }}>
+        {failure}
+      </Notice>
+    {:else if loading}
+      <Spinner size="sm" label={msg('sysreq.loading')} />
     {:else if report}
       <div class="line">
-        <span class="badge {tone}">{msg(verdictLabelKey(report))}</span>
+        <StatusBadge kind={tone} label={msg(verdictLabelKey(report))} dot={false} />
         {#if checks.length > 0}
-          <button class="toggle" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
+          <Button variant="ghost" size="sm" aria-expanded={expanded} aria-controls="{uid}-checks" onclick={() => (expanded = !expanded)}>
             {expanded ? msg('sysreq.hide') : msg('sysreq.show')}
             <span class="chevron" class:open={expanded}><ChevronDown size="1.4rem" strokeWidth={1.8} /></span>
-          </button>
+          </Button>
         {/if}
       </div>
-      {#if expanded}
-        <ul class="checks">
+      <!-- Rendered while collapsed too, so the toggle's aria-controls always names a list. -->
+      {#if checks.length > 0}
+        <ul class="checks" id="{uid}-checks" hidden={!expanded}>
           {#each checks as check (check.kind)}
             {@const rowTone = statusTone(check.status)}
             <li class="check">
-              <span class="mark {rowTone}" title={msg(statusLabelKey(check.status))}>
+              <span class="mark {rowTone}" role="img" aria-label={msg(statusLabelKey(check.status))} title={msg(statusLabelKey(check.status))}>
                 {#if check.status === 'ok'}
                   <Check size="1.4rem" strokeWidth={2.2} />
                 {:else if check.status === 'below_minimum'}
@@ -147,54 +164,14 @@
     gap: var(--space-3);
   }
 
-  .muted,
   .estimate {
     font-size: var(--font-sm);
     color: var(--text-3);
   }
 
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-md);
-    font-size: var(--font-sm);
-    font-weight: 600;
-    background: var(--surface-3);
-    color: var(--text-2);
-  }
-
-  .badge.success {
-    background: var(--success-subtle);
-    color: var(--success);
-  }
-
-  .badge.warning {
-    background: var(--warning-subtle);
-    color: var(--warning);
-  }
-
-  .badge.danger {
-    background: var(--danger-subtle);
-    color: var(--danger);
-  }
-
-  .toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    color: var(--text-2);
-    font-size: var(--font-sm);
-    cursor: pointer;
-  }
-
-  .toggle:hover {
-    color: var(--text);
-  }
-
   .chevron {
     display: inline-flex;
-    transition: transform 0.15s ease;
+    transition: transform var(--dur-fast) var(--ease);
   }
 
   .chevron.open {
@@ -207,7 +184,13 @@
     gap: var(--space-3);
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+  }
+
+  .checks[hidden] {
+    display: none;
   }
 
   .check {

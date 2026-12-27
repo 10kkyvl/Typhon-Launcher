@@ -3,8 +3,12 @@
   import { untrack } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
+  import SettingsRow from '../../lib/components/SettingsRow.svelte';
+  import StatusBadge from '../../lib/components/StatusBadge.svelte';
   import { removeLibraryFolderPrompt } from '../../lib/confirm/prompts';
-  import { errorCode, hasMessage, msg } from '../../lib/i18n';
+  import { msg } from '../../lib/i18n';
+  import { actionErrorText } from '../../lib/library/errors';
   import { gamesInFolder } from '../../lib/library/folders';
   import { inWails } from '../../lib/services/backend';
   import {
@@ -24,12 +28,11 @@
   let adding = $state(false);
   let removing = $state<string | null>(null);
   let pendingRemove = $state<string | null>(null);
+  // Where focus goes once the removed folder's row, and its Remove, are gone.
+  let nextAfterRemove: string | null = null;
+  let list = $state<HTMLUListElement>();
+  const uid = $props.id();
   let seq = 0;
-
-  function errorText(err: unknown, fallback: string): string {
-    const code = errorCode(err);
-    return hasMessage(code) ? msg(code) : fallback;
-  }
 
   async function refresh() {
     const mine = ++seq;
@@ -41,7 +44,7 @@
     } catch (err) {
       if (mine !== seq) return;
       loadFailed = true;
-      toast(errorText(err, msg('settings.libraryFoldersLoadFailed')), 'danger');
+      toast(actionErrorText(err, msg('settings.libraryFoldersLoadFailed')), 'danger');
     }
   }
 
@@ -68,10 +71,21 @@
       settings.set(await addLibraryFolder(path));
       await refresh();
     } catch (err) {
-      toast(errorText(err, msg('settings.libraryFolderAddFailed')), 'danger');
+      toast(actionErrorText(err, msg('settings.libraryFolderAddFailed')), 'danger');
     } finally {
       adding = false;
     }
+  }
+
+  function askRemove(path: string) {
+    const at = folders.findIndex((folder) => folder.path === path);
+    nextAfterRemove = folders.slice(at + 1).find((folder) => !folder.primary)?.path ?? null;
+    pendingRemove = path;
+  }
+
+  function focusAfterRemove(): HTMLElement | null {
+    const next = [...(list?.querySelectorAll('li') ?? [])].find((item) => item.dataset.path === nextAfterRemove);
+    return next?.querySelector('button') ?? document.getElementById(`${uid}-add`);
   }
 
   async function remove(path: string) {
@@ -80,7 +94,7 @@
       settings.set(await removeLibraryFolder(path));
       await refresh();
     } catch (err) {
-      toast(errorText(err, msg('settings.libraryFolderRemoveFailed')), 'danger');
+      toast(actionErrorText(err, msg('settings.libraryFolderRemoveFailed')), 'danger');
     } finally {
       removing = null;
     }
@@ -88,42 +102,44 @@
 </script>
 
 {#if inWails}
-  <div class="row">
-    <div class="row-text">
-      <span class="row-label">{msg('settings.libraryFoldersLabel')}</span>
-      <span class="row-sub">{msg('settings.libraryFoldersSub')}</span>
-    </div>
-    <Button size="sm" disabled={adding} onclick={add}>
-      <Plus size="1.5rem" strokeWidth={1.8} />
-      {msg('settings.libraryFolderAdd')}
-    </Button>
-  </div>
-
-  {#if loadFailed && folders.length === 0}
-    <p class="failure" role="alert">{msg('settings.libraryFoldersLoadFailed')}</p>
-  {/if}
-
-  {#each folders as folder (folder.path)}
-    <div class="row folder" class:unavailable={!folder.available}>
-      <div class="row-text">
-        <span class="path" title={folder.path}>{folder.path}</span>
-        <span class="row-sub">
-          {#if folder.primary}<span class="tag">{msg('settings.libraryFolderPrimary')}</span>{/if}
-          {#if folder.available}
-            {msg('settings.libraryFolderSpace', { free: bytesSize(folder.freeBytes), total: bytesSize(folder.totalBytes) })}
-          {:else}
-            <span class="warn">{msg('settings.libraryFolderUnavailable')}</span>
-          {/if}
-          · {msg('settings.libraryFolderGames', { count: gamesInFolder(folder.path, $installedGames) })}
-        </span>
-      </div>
-      {#if !folder.primary}
-        <Button size="sm" disabled={removing === folder.path} onclick={() => (pendingRemove = folder.path)}>
-          {msg('settings.libraryFolderRemove')}
-        </Button>
+  <SettingsRow label={msg('settings.libraryFoldersLabel')} hint={msg('settings.libraryFoldersSub')}>
+    {#snippet children({ hintId })}
+      <Button id="{uid}-add" size="sm" aria-describedby={hintId} busy={adding} onclick={add}>
+        <Plus size="1.5rem" strokeWidth={1.8} />
+        {msg('settings.libraryFolderAdd')}
+      </Button>
+    {/snippet}
+    {#snippet below({ labelId })}
+      {#if loadFailed && folders.length === 0}
+        <Notice tone="danger" compact>{msg('settings.libraryFoldersLoadFailed')}</Notice>
       {/if}
-    </div>
-  {/each}
+      {#if folders.length > 0}
+        <ul class="folders" aria-labelledby={labelId} bind:this={list}>
+          {#each folders as folder (folder.path)}
+            <li class="folder" class:unavailable={!folder.available} data-path={folder.path}>
+              <div class="folder-text">
+                <span class="path">{folder.path}</span>
+                <span class="facts">
+                  {#if folder.primary}<StatusBadge kind="accent" dot={false} label={msg('settings.libraryFolderPrimary')} />{/if}
+                  {#if folder.available}
+                    <span>{msg('settings.libraryFolderSpace', { free: bytesSize(folder.freeBytes), total: bytesSize(folder.totalBytes) })}</span>
+                  {:else}
+                    <StatusBadge kind="danger" label={msg('settings.libraryFolderUnavailable')} />
+                  {/if}
+                  <span>{msg('settings.libraryFolderGames', { count: gamesInFolder(folder.path, $installedGames) })}</span>
+                </span>
+              </div>
+              {#if !folder.primary}
+                <Button once size="sm" busy={removing === folder.path} onclick={() => askRemove(folder.path)}>
+                  {msg('settings.libraryFolderRemove')}
+                </Button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/snippet}
+  </SettingsRow>
 {/if}
 
 {#if pendingRemove}
@@ -132,59 +148,56 @@
     prompt={removeLibraryFolderPrompt(target)}
     onconfirm={() => remove(target)}
     onclose={() => (pendingRemove = null)}
+    returnFocus={focusAfterRemove}
   />
 {/if}
 
 <style>
-  .row {
+  .folders {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .folder {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-6);
-    padding: 1.3rem 0;
+    gap: var(--space-4);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .folder + .folder {
     border-top: 1px solid var(--border);
   }
 
-  .row-text {
+  .folder-text {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 0.2rem;
     min-width: 0;
-  }
-
-  .row-label {
-    font-size: var(--font-md);
-    font-weight: 500;
-  }
-
-  .row-sub {
-    font-size: var(--font-xs);
-    color: var(--text-3);
   }
 
   .path {
     font-size: var(--font-sm);
     overflow-wrap: anywhere;
-    user-select: text;
   }
 
   .folder.unavailable .path {
     color: var(--text-3);
   }
 
-  .tag {
-    margin-right: var(--space-2);
-    color: var(--accent-text);
-    font-weight: 500;
-  }
-
-  .warn {
-    color: var(--danger);
-  }
-
-  .failure {
-    margin: var(--space-2) 0 0;
+  /* The folder's facts, apart by space rather than by a joining glyph. */
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
     font-size: var(--font-xs);
-    color: var(--danger);
+    color: var(--text-3);
   }
 </style>

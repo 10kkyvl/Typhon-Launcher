@@ -1,6 +1,7 @@
+import { AppEvents, on } from '../events';
 import { writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
+import { subscriptions } from './listenFirst';
 import { isRefreshStage, type RefreshStage, type SourceProgress } from '../sources/progress';
 
 export const sourceProgress = writable<Record<string, SourceProgress>>({});
@@ -69,11 +70,17 @@ export function applyProgress(event: ProgressEvent, now: number = Date.now()) {
 }
 
 export function initSourceProgress() {
-  if (!inWails) return;
-  Events.On('sources:progress', (event) => applyProgress(event.data as ProgressEvent));
-  Events.On('source:updated', (event) => {
-    const item = event.data as SourceEvent;
+  if (!inWails) return () => {};
+  const { track, dispose } = subscriptions();
+  track(on(AppEvents.SourcesProgress, (event) => applyProgress(event.data)));
+  track(on(AppEvents.SourceUpdated, (event) => {
+    const item = event.data;
     if (!item.name || item.status !== 'updating') clearSourceProgress(item.id);
+  }));
+  track(on(AppEvents.SourceError, (event) => clearSourceProgress(event.data.sourceId)));
+  track(() => {
+    for (const id of timers.keys()) cancelTimer(id);
+    sourceProgress.set({});
   });
-  Events.On('source:error', (event) => clearSourceProgress((event.data as SourceErrorEvent).sourceId));
+  return dispose;
 }

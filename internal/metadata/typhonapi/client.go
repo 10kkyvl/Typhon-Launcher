@@ -8,16 +8,16 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"typhon/internal/account"
-	"typhon/internal/app"
+
 	"typhon/internal/catalog"
 	"typhon/internal/metadata"
 )
@@ -29,7 +29,6 @@ const (
 	maxLimit        = 25
 	maxResolve      = 50
 	providerName    = "igdb"
-	maxRetryAfter   = 24 * time.Hour
 	maxBrowseGETURL = 6 << 10
 
 	codeSavePathsNotFound = "save_paths_not_found"
@@ -65,35 +64,34 @@ func (e *httpStatusError) Unwrap() error { return e.err }
 type TokenFunc func() (string, error)
 
 type Client struct {
-	baseURL string
-	token   TokenFunc
-	http    *http.Client
+	rejected account.SessionRejector
+	baseURL  string
+	token    TokenFunc
+	http     *http.Client
 
 	rulesVersion atomic.Int64
 }
 
-func New(baseURL string, token TokenFunc) (*Client, error) {
+func New(baseURL string, access account.SessionAccess) (*Client, error) {
 	base, err := account.ValidateBaseURL(baseURL)
 	if err != nil {
 		return nil, err
 	}
-	if token == nil {
+	if access.Token == nil {
 		return nil, errors.New("не задан источник токена сессии")
 	}
+	transport := account.NewTransport()
+	transport.ResponseHeaderTimeout = 30 * time.Second
+	transport.ForceAttemptHTTP2 = true
+	transport.MaxIdleConnsPerHost = 8
+	transport.IdleConnTimeout = 90 * time.Second
 	return &Client{
-		baseURL: base,
-		token:   token,
+		baseURL:  base,
+		token:    access.Token,
+		rejected: access.Rejected,
 		http: &http.Client{
-			Timeout: requestTimeout,
-			Transport: &http.Transport{
-				DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-				TLSHandshakeTimeout:   10 * time.Second,
-				ResponseHeaderTimeout: 30 * time.Second,
-				ExpectContinueTimeout: 5 * time.Second,
-				ForceAttemptHTTP2:     true,
-				MaxIdleConnsPerHost:   8,
-				IdleConnTimeout:       90 * time.Second,
-			},
+			Timeout:       requestTimeout,
+			Transport:     transport,
 			CheckRedirect: account.CheckRedirect,
 		},
 	}, nil
@@ -228,17 +226,45 @@ func gameMetadata(payload gameResponse) (metadata.GameMetadata, error) {
 	if strings.HasPrefix(payload.ProviderID, "steam:") {
 		meta.SteamAppID = strings.TrimPrefix(payload.ProviderID, "steam:")
 	}
+	setLibraryArt(&meta, payload)
 	meta.Steam = steamInfo(payload.Steam)
 	if payload.Cover != nil && payload.Cover.URL != "" {
 		meta.Cover = &metadata.ImageRef{URL: payload.Cover.URL, Width: payload.Cover.Width, Height: payload.Cover.Height}
 	}
-	for _, shot := range payload.Screenshots {
-		if shot.URL == "" {
+	meta.Screenshots = imageRefs(payload.Screenshots)
+	meta.Artworks = imageRefs(payload.Artworks)
+	return meta, nil
+}
+
+// These two optional images are Steam-specific. Accept only the app
+// the provider matched, including for Steam-only responses.
+var steamLibraryHeroURL = regexp.MustCompile(`^https://shared\.akamai\.steamstatic\.com/store_item_assets/steam/apps/([1-9][0-9]*)/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(jpg|jpeg|png)(\?t=[0-9]+)?$`)
+
+func setLibraryArt(meta *metadata.GameMetadata, p gameResponse) {
+	app := meta.SteamAppID
+	n, err := strconv.ParseUint(app, 10, 32)
+	if err != nil || n == 0 || strconv.FormatUint(n, 10) != app || (p.SteamAppID != 0 && p.SteamAppID != int64(n)) {
+		return
+	}
+	if a := p.LibraryHero; a != nil && len(a.URL) <= 768 {
+		if match := steamLibraryHeroURL.FindStringSubmatch(a.URL); match != nil && match[1] == app {
+			meta.LibraryHero = &metadata.ImageRef{URL: a.URL, Width: a.Width, Height: a.Height}
+		}
+	}
+	if a := p.Logo; a != nil && a.URL == "https://cdn.akamai.steamstatic.com/steam/apps/"+app+"/logo.png" {
+		meta.Logo = &metadata.ImageRef{URL: a.URL, Width: a.Width, Height: a.Height}
+	}
+}
+
+func imageRefs(images []imagePayload) []metadata.ImageRef {
+	var out []metadata.ImageRef
+	for _, img := range images {
+		if img.URL == "" {
 			continue
 		}
-		meta.Screenshots = append(meta.Screenshots, metadata.ImageRef{URL: shot.URL, Width: shot.Width, Height: shot.Height})
+		out = append(out, metadata.ImageRef{URL: img.URL, Width: img.Width, Height: img.Height})
 	}
-	return meta, nil
+	return out
 }
 
 func steamInfo(p *steamPayload) *metadata.SteamInfo {
@@ -401,45 +427,34 @@ func (c *Client) send(ctx context.Context, method, path string, body []byte, out
 	if err != nil {
 		return fmt.Errorf("собрать запрос метаданных: %w", err)
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
 	token, err := c.token()
 	if err != nil {
 		return fmt.Errorf("получить токен сессии: %w", err)
 	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	contentType := ""
+	if body != nil {
+		contentType = "application/json"
 	}
+	account.SetAPIHeaders(req, token, contentType)
 	req.Header.Set("X-Typhon-Steam-Metadata", "1")
 	req.Header.Set("X-Typhon-Metadata-Language", metadata.Language(ctx))
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", account.UserAgent)
-	req.Header.Set("X-Typhon-Version", app.Version)
-
-	//nolint:gosec // G704: the validated configured API origin is intentional; CheckRedirect validates schemes and strips credentials on cross-origin redirects.
-	resp, err := c.http.Do(req)
+	reply := account.JSONResponse{Rejected: c.rejected, Limit: maxBodyBytes, Out: out, RequireBody: true, DecodeError: statusError}
+	err = reply.Do(c.http, req)
+	if transport, ok := errors.AsType[*account.TransportError](err); ok {
+		return fmt.Errorf("%w: %w", ErrUpstream, transport.Unwrap())
+	}
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrUpstream, err)
-	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.Debug("close metadata response body", "error", err)
+		if status, ok := errors.AsType[*account.StatusError](err); ok {
+			return status
 		}
-	}()
-
-	limited := io.LimitReader(resp.Body, maxBodyBytes)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return statusError(resp, limited)
-	}
-	if err := json.NewDecoder(limited).Decode(out); err != nil {
 		return fmt.Errorf("%w: разбор ответа: %w", ErrUpstream, err)
 	}
 	return nil
 }
 
-func statusError(resp *http.Response, body io.Reader) error {
-	status := resp.StatusCode
+func statusError(reply *account.StatusError, body io.Reader) error {
+	status := reply.Status
 	code := decodeCode(body)
 	var err error
 	switch {
@@ -450,7 +465,7 @@ func statusError(resp *http.Response, body io.Reader) error {
 	case status == http.StatusNotFound:
 		err = fmt.Errorf("%w: %d", metadata.ErrNoMatch, status)
 	case status == http.StatusTooManyRequests:
-		err = &metadata.RateLimitError{RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
+		err = &metadata.RateLimitError{RetryAfter: reply.RetryAfter}
 	case status == http.StatusBadRequest || status == http.StatusUnprocessableEntity:
 		err = fmt.Errorf("%w: %d %s", ErrBadRequest, status, code)
 	case status == http.StatusUpgradeRequired:
@@ -459,33 +474,6 @@ func statusError(resp *http.Response, body io.Reader) error {
 		err = fmt.Errorf("%w: %d %s", ErrUpstream, status, code)
 	}
 	return &httpStatusError{status: status, code: code, err: err}
-}
-
-func parseRetryAfter(value string, now time.Time) time.Duration {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return 0
-	}
-	secs, err := strconv.ParseInt(value, 10, 64)
-	if err == nil || errors.Is(err, strconv.ErrRange) {
-		switch {
-		case secs <= 0:
-			return 0
-		case secs >= int64(maxRetryAfter/time.Second):
-			return maxRetryAfter
-		default:
-			return time.Duration(secs) * time.Second
-		}
-	}
-	when, err := http.ParseTime(value)
-	if err != nil {
-		return 0
-	}
-	wait := when.Sub(now)
-	if wait <= 0 {
-		return 0
-	}
-	return min(wait, maxRetryAfter)
 }
 
 func decodeCode(body io.Reader) string {

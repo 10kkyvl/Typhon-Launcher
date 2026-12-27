@@ -101,6 +101,17 @@ func validTokenKind(name string, kind Kind, value string) bool {
 	return false
 }
 
+// inTokenRange reports whether a value of the right kind is inside the
+// token's range; tokens without one accept any value of their kind.
+func inTokenRange(name, value string) bool {
+	bounds, ok := numberRanges[name]
+	if !ok {
+		return true
+	}
+	n, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	return err == nil && n >= bounds[0] && n <= bounds[1]
+}
+
 func (c checker) isVar(v string, kind Kind) bool {
 	inner, ok := funcArgs(v, "var")
 	if !ok {

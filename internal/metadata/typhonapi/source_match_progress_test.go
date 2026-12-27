@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"typhon/internal/account"
 	"typhon/internal/matchprogress"
 )
 
@@ -44,7 +45,7 @@ func TestSourceMatcherReportsProgressAfterEveryBatch(t *testing.T) {
 				writeMatches(t, w, titles)
 			}))
 			defer server.Close()
-			client, err := New(server.URL, func() (string, error) { return "", nil })
+			client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 			if err != nil {
 				t.Fatal(err)
 			}

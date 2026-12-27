@@ -5,11 +5,14 @@
   let { source }: { source: GameSource } = $props();
 </script>
 
-<span class="badge" data-source={source} title={sourceTitle(source)}>
+<!-- A label, not a control: the short label is shown, the full sentence is what a screen reader reads.
+     It takes no focus, so a card's or row's focus lands on its real controls. -->
+<span class="badge" data-source={source}>
   {#if source === 'disk'}
-    <HardDrive size="1.2rem" strokeWidth={2} />
+    <HardDrive size="1.2rem" strokeWidth={2} aria-hidden="true" />
   {/if}
-  {sourceLabel(source)}
+  <span aria-hidden="true">{sourceLabel(source)}</span>
+  <span class="sr-only">{sourceTitle(source)}</span>
 </span>
 
 <style>
@@ -20,28 +23,28 @@
     max-width: 100%;
     padding: 0.25rem 0.55rem;
     border-radius: var(--radius-sm);
-    background: rgba(5, 8, 12, 0.72);
-    color: #fff;
-    font-size: 1.1rem;
+    background: var(--source-badge-fill);
+    color: var(--source-badge-text);
+    font-size: var(--font-xs);
     line-height: 1.2;
     white-space: nowrap;
   }
 
   .badge[data-source='typhon'] {
     background: var(--accent);
-    color: var(--accent-on, #fff);
+    color: var(--accent-on, var(--source-badge-text));
   }
 
   .badge[data-source='steam'] {
-    background: #1b2838;
-    color: #66c0f4;
+    background: var(--source-steam-fill);
+    color: var(--source-steam-text);
   }
 
   .badge[data-source='epic'] {
-    background: #2a2a2a;
+    background: var(--source-epic-fill);
   }
 
   .badge[data-source='gog'] {
-    background: #6b2c91;
+    background: var(--source-gog-fill);
   }
 </style>

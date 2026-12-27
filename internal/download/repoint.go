@@ -9,23 +9,104 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"typhon/internal/hashdir"
 	"typhon/internal/platform"
+	"typhon/internal/uierr"
 )
 
+// Repoint runs inside a library move: the move's words for these codes live
+// in frontend/src/lib/relocate/moveMessages.ts.
 var (
-	errRepointEmptyPath    = errors.New("путь для переноса не задан")
-	errRepointSamePath     = errors.New("новый путь совпадает со старым")
-	errRepointNested       = errors.New("старый и новый путь не должны быть вложены друг в друга")
-	errDownloadsActive     = errors.New("нельзя переносить папку загрузок, пока что-то скачивается")
-	errRepointVerifyFailed = errors.New("проверка перенесённых загрузок не прошла")
-	errRepointNotDir       = errors.New("папка загрузок повреждена: путь не является каталогом")
-	errRepointNonRegular   = errors.New("неподдерживаемый тип файла в папке загрузок")
-	errRepointOldRootStuck = errors.New("загрузки перенесены, но старую папку не удалось удалить")
-	errRepointTargetNotDir = errors.New("новый путь занят файлом, а не папкой")
+	errRepointEmptyPath    = uierr.New("download.repoint_no_path", "downloads move path is empty")
+	errRepointSamePath     = uierr.New("download.repoint_same_path", "new downloads path is the old one")
+	errRepointNested       = uierr.New("download.repoint_nested", "old and new downloads paths are nested")
+	errDownloadsActive     = uierr.New("download.repoint_active", "a download is not settled")
+	errRepointVerifyFailed = uierr.New("download.repoint_verify_failed", "moved downloads failed verification")
+	errRepointNotDir       = uierr.New("download.repoint_not_dir", "downloads path is not a directory")
+	errRepointNonRegular   = uierr.New("download.repoint_non_regular", "unsupported file type in the downloads folder")
+	errRepointOldRootStuck = uierr.New("download.repoint_old_root_left", "downloads moved, old folder not removed")
+	errRepointTargetNotDir = uierr.New("download.repoint_target_not_dir", "new downloads path is a file")
 )
+
+// RepointRefused tells a Repoint the manager refused before it touched
+// anything (a download not settled, the manager not started or shutting
+// down) from one that failed: the same call may be asked again later.
+func RepointRefused(err error) bool {
+	switch uierr.Code(err) {
+	case uierr.Code(errDownloadsActive), uierr.Code(errUnavailable):
+		return true
+	}
+	return false
+}
+
+var errLibraryMoving = uierr.New("download.library_moving", "the library is moving")
+
+func (m *Manager) movingLocked() bool { return m.libraryMoving || m.repointing }
+
+// A download can open its destination well before the new record is listed.
+func (m *Manager) beginAdmission(destination string) error {
+	m.lockQueue()
+	defer m.mu.Unlock()
+	if m.closing {
+		return m.noClientLocked()
+	}
+	if m.movingLocked() {
+		return errLibraryMoving
+	}
+	if m.claimedLocked(strings.TrimSpace(destination)) {
+		return errCleanupClaimed
+	}
+	m.admitting++
+	m.wg.Add(1)
+	return nil
+}
+
+func (m *Manager) endAdmission() {
+	m.lockQueue()
+	m.admitting--
+	m.mu.Unlock()
+	m.wg.Done()
+}
+
+func (m *Manager) canRepointLocked(allowPaused bool) error {
+	if m.closing || m.loadErr != nil {
+		return errUnavailable
+	}
+	if m.repointing || m.admitting != 0 || len(m.jobs) != 0 || len(m.teardowns) != 0 || len(m.claims) != 0 {
+		return errDownloadsActive
+	}
+	for _, d := range m.items {
+		if d.deleting || !downloadSettled(d.Status) || (!allowPaused && d.Status == StatusPaused) {
+			return fmt.Errorf("%s: %w", d.Name, errDownloadsActive)
+		}
+	}
+	return nil
+}
+
+// ReserveLibraryMove keeps new writers out until the library root has been
+// saved. Recovery can rebase a paused record without starting its download.
+//
+//wails:ignore
+func (m *Manager) ReserveLibraryMove(recovering bool) (func(), error) {
+	m.lockQueue()
+	defer m.mu.Unlock()
+	if m.libraryMoving {
+		return nil, errDownloadsActive
+	}
+	if err := m.canRepointLocked(recovering); err != nil {
+		return nil, err
+	}
+	m.libraryMoving = true
+	return sync.OnceFunc(func() {
+		m.lockQueue()
+		m.libraryMoving = false
+		m.mu.Unlock()
+	}), nil
+}
 
 // Repoint moves the whole downloads tree from oldRoot to newRoot and makes
 // every stored Destination agree with the new location. It is used when the
@@ -54,18 +135,28 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 		return errRepointNested
 	}
 
-	m.mu.Lock()
-	if m.closing {
-		// A restore spawned behind ServiceShutdown's wait would race it.
+	m.lockQueue()
+	if m.closing || m.ctx == nil {
+		// A restore spawned behind ServiceShutdown's wait would race it; and
+		// before the start the list is unread, so no record would follow the
+		// files.
 		m.mu.Unlock()
 		return errUnavailable
 	}
-	for _, d := range m.items {
-		if !downloadSettled(d.Status) || m.jobs[d.ID] != nil {
-			m.mu.Unlock()
-			return fmt.Errorf("%s: %w", d.Name, errDownloadsActive)
-		}
+	if err := m.canRepointLocked(true); err != nil {
+		m.mu.Unlock()
+		return err
 	}
+	m.repointing = true
+	restore := false
+	defer func() {
+		m.lockQueue()
+		defer m.mu.Unlock()
+		m.repointing = false
+		if restore {
+			m.spawnTrackedLocked(m.restoreNow)
+		}
+	}()
 	dropIDs := make([]string, 0, len(m.engines))
 	for id := range m.engines {
 		dropIDs = append(dropIDs, id)
@@ -73,7 +164,7 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 	m.mu.Unlock()
 
 	for _, id := range dropIDs {
-		m.mu.Lock()
+		m.lockQueue()
 		eng := m.engines[id]
 		delete(m.engines, id)
 		m.mu.Unlock()
@@ -82,65 +173,66 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 		}
 	}
 
-	if err := moveTreeIfPresent(ctx, oldRoot, newRoot); err != nil {
+	// errRepointOldRootStuck means the verified copy is complete under newRoot
+	// and the removal of oldRoot stopped part way: the records follow the copy
+	// and the leftover is still reported for the caller's retry, which finds
+	// no record left under oldRoot and only finishes the removal.
+	moveErr := moveTreeIfPresent(ctx, oldRoot, newRoot)
+	if moveErr != nil && !errors.Is(moveErr, errRepointOldRootStuck) {
 		// The files are still under oldRoot and the records still point there:
 		// bring the engines back so seeding does not stop until a restart.
-		m.spawnRestore()
-		return err
+		restore = true
+		return moveErr
 	}
 
-	m.mu.Lock()
-	type moved struct {
-		item *Download
-		was  string
+	m.lockQueue()
+	next := slices.Clone(m.items)
+	destinations := make(map[*Download]string)
+	publish := func() {
+		for item, dest := range destinations {
+			item.Destination = dest
+		}
 	}
-	changed := make([]moved, 0, len(m.items))
-	for _, d := range m.items {
+	for i, d := range m.items {
 		if !platform.Inside(oldRoot, d.Destination) {
 			continue
 		}
 		rel, err := filepath.Rel(oldRoot, d.Destination)
 		if err != nil {
-			for _, c := range changed {
-				c.item.Destination = c.was
-			}
 			m.mu.Unlock()
 			return fmt.Errorf("rebase destination %s: %w", d.Destination, err)
 		}
-		changed = append(changed, moved{item: d, was: d.Destination})
-		d.Destination = filepath.Join(newRoot, rel)
+		rebased := *d
+		rebased.Destination = filepath.Join(newRoot, rel)
+		next[i] = &rebased
+		destinations[d] = rebased.Destination
 	}
-	if len(changed) > 0 {
-		if err := m.persistLocked(); err != nil {
+	if len(destinations) > 0 {
+		if err := m.persistItemsLocked(next); err != nil {
 			m.mu.Unlock()
-			// The files already live under newRoot. Memory may only be rolled
-			// back if the files come back too; otherwise the records keep
-			// describing the disk and the next successful persist saves them.
-			if backErr := moveTreeIfPresent(ctx, newRoot, oldRoot); backErr == nil {
-				m.mu.Lock()
-				for _, c := range changed {
-					c.item.Destination = c.was
-				}
+			if moveErr != nil {
+				// The engines stay down until a retry finishes moving the
+				// old root and rebases the records.
+				return fmt.Errorf("persist downloads: %w; %w", err, moveErr)
+			}
+			// Keep the old records if we can put their files back. If
+			// that fails too, publish only the new destinations so a
+			// concurrent change to another field is not lost.
+			if backErr := moveTreeIfPresent(ctx, newRoot, oldRoot); backErr != nil {
+				m.lockQueue()
+				publish()
 				m.mu.Unlock()
-			} else {
 				slog.Error("repoint: downloads moved but the state could not be saved and the move back failed",
 					"old", oldRoot, "new", newRoot, "error", backErr)
 			}
-			m.spawnRestore()
+			restore = true
 			return fmt.Errorf("persist downloads: %w", err)
 		}
+		publish()
 	}
 	m.mu.Unlock()
-	m.spawnRestore()
-	return nil
-}
-
-// spawnRestore re-attaches the engines of every settled download through the
-// tracked restore pass; nothing starts once the manager is closing.
-func (m *Manager) spawnRestore() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.spawnTrackedLocked(m.restoreNow)
+	restore = true
+	return moveErr
 }
 
 func downloadSettled(s Status) bool {

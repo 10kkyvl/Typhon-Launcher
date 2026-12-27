@@ -7,7 +7,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: (event: { data: unknown }) => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return vi.fn(() => {
+        if (handlers[name] === cb) delete handlers[name];
+      });
     }),
   },
 }));
@@ -20,15 +22,26 @@ function send(name: string, data: unknown) {
 }
 
 describe('sourceProgress store', () => {
+  let stop: () => void;
   beforeEach(() => {
     vi.useFakeTimers();
-    initSourceProgress();
+    stop = initSourceProgress();
   });
 
   afterEach(() => {
+    stop?.();
     clearSourceProgress('a');
     clearSourceProgress('b');
     vi.useRealTimers();
+  });
+
+  it('releases refresh events and pending expiry timers together', () => {
+    send('sources:progress', { sourceId: 'a', stage: 'save', done: 1, total: 1 });
+    expect(vi.getTimerCount()).toBe(1);
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(get(sourceProgress)).toEqual({});
+    expect(Object.keys(handlers)).toHaveLength(0);
   });
 
   it('tracks sources independently when events interleave', () => {

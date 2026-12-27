@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Page from '../../lib/components/Page.svelte';
   import { LifeBuoy } from '@lucide/svelte';
   import AiSkillButton from '../../lib/components/AiSkillButton.svelte';
   import Button from '../../lib/components/Button.svelte';
@@ -48,10 +49,10 @@
   }
 </script>
 
-{#if needsAccount}
-  <Card surface="panel">
+<Page>
+  {#if needsAccount}
     <PageHeader title={msg('tickets.title')} subtitle={msg('tickets.subtitle')} />
-    <EmptyState title={msg('tickets.guestTitle')} description={msg('tickets.guestText')}>
+    <EmptyState level={2} title={msg('tickets.guestTitle')} description={msg('tickets.guestText')}>
       {#snippet icon()}
         <LifeBuoy size="2rem" strokeWidth={1.8} />
       {/snippet}
@@ -61,30 +62,39 @@
         <Button variant="ghost" onclick={openStatus}>{msg('tickets.statusPage')}</Button>
       {/snippet}
     </EmptyState>
-  </Card>
-{:else if number !== null}
-  {#key number}
-    <TicketView {number} />
-  {/key}
-{:else if view === 'new'}
-  <NewTicket initialTopic={parseTopic(topic)} initialSubject={subject ?? ''} />
-{:else}
-  <TicketList />
-  <Card title={msg('settings.aiSkillSupportTitle')}>
-    <div class="skill-row">
-      <span class="skill-sub">{msg('settings.aiSkillSupportSub')}</span>
-      <AiSkillButton label={msg('settings.aiSkillSupportButton')} />
+  {:else if number !== null}
+    {#key number}
+      <TicketView {number} />
+    {/key}
+  {:else if view === 'new'}
+    <NewTicket initialTopic={topic ? parseTopic(topic) : undefined} initialSubject={subject || undefined} />
+  {:else}
+    <TicketList />
+    <div class="cards">
+      <Card title={msg('settings.aiSkillSupportTitle')}>
+        <div class="skill-row">
+          <span class="skill-sub">{msg('settings.aiSkillSupportSub')}</span>
+          <AiSkillButton label={msg('settings.aiSkillSupportButton')} />
+        </div>
+      </Card>
+      <Card title={msg('discord.communityLabel')}>
+        <div class="skill-row">
+          <span class="skill-sub">{msg('discord.communitySub')}</span>
+          <DiscordJoinButton />
+        </div>
+      </Card>
     </div>
-  </Card>
-  <Card title={msg('discord.communityLabel')}>
-    <div class="skill-row">
-      <span class="skill-sub">{msg('discord.communitySub')}</span>
-      <DiscordJoinButton />
-    </div>
-  </Card>
-{/if}
+  {/if}
+</Page>
 
 <style>
+  .cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-top: var(--space-6);
+  }
+
   .skill-row {
     display: flex;
     align-items: center;

@@ -217,15 +217,17 @@ func TestScanPrefersMarkerOverDirectoryName(t *testing.T) {
 	renamed := filepath.Join(f.root, "totally different name")
 	uploadedAt := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	if err := library.WriteMarker(dir, library.Marker{
-		GameID:            "stale-id",
-		Title:             "Portal",
-		Executable:        "Portal.exe",
-		CanonicalGameID:   "canon-1",
-		Version:           "1.4",
-		ReleaseID:         "release-a",
-		SourceID:          "source-a",
-		DistributionID:    "distribution-a",
-		ReleaseUploadedAt: &uploadedAt,
+		GameID:          "stale-id",
+		Title:           "Portal",
+		Executable:      "Portal.exe",
+		CanonicalGameID: "canon-1",
+		Version:         "1.4",
+		Provenance: library.Provenance{
+			ReleaseID:         "release-a",
+			SourceID:          "source-a",
+			DistributionID:    "distribution-a",
+			ReleaseUploadedAt: &uploadedAt,
+		},
 	}); err != nil {
 		t.Fatalf("write marker: %v", err)
 	}
@@ -391,5 +393,35 @@ func TestScanSurvivesUnreadableCandidate(t *testing.T) {
 	}
 	if result.Added != 1 {
 		t.Fatalf("added = %d, want the readable game still discovered", result.Added)
+	}
+}
+
+func TestScanSkipsRemovalAndMoveCopiesEvenWithAMarker(t *testing.T) {
+	for _, suffix := range []string{".removing", ".removing-27", ".REMOVING-1", ".staging"} {
+		t.Run(suffix, func(t *testing.T) {
+			f := newFixture(t)
+			live := installedGame(t, t.TempDir(), "Portal")
+			card, err := f.lib.RegisterInstalled(t.Context(), library.InstalledGame{Title: "Portal", Executable: filepath.Join(live, "Portal.exe"), InstallDir: live})
+			if err != nil {
+				t.Fatal(err)
+			}
+			copyDir := filepath.Join(f.root, "Portal"+suffix)
+			if err := os.Rename(live, copyDir); err != nil {
+				t.Fatal(err)
+			}
+			if marker, err := library.ReadMarker(copyDir); err != nil || marker.GameID != card.ID {
+				t.Fatalf("missing marker: %+v %v", marker, err)
+			}
+			result := f.scan(t)
+			got := f.game(t, "Portal")
+			if result.Candidates != 0 || got.InstallDir != live {
+				t.Fatalf("scanned a leftover: %+v, card %q", result, got.InstallDir)
+			}
+		})
+	}
+	f := newFixture(t)
+	installedGame(t, f.root, "Portal.removing-a")
+	if result := f.scan(t); result.Candidates != 1 {
+		t.Fatalf("a normal game was filtered: %+v", result)
 	}
 }

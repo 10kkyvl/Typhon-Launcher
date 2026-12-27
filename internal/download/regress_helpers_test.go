@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/anacrolix/torrent/bencode"
@@ -125,10 +126,73 @@ func setItem(m *Manager, id string, edit func(d *Download)) {
 	edit(m.findLocked(id))
 }
 
+// saveList writes the list in memory to disk, for fixtures that edit a
+// record after it was added.
+func saveList(t *testing.T, m *Manager) {
+	t.Helper()
+	m.lockQueue()
+	err := m.persistLocked()
+	m.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// replaceClient stands in for a network switch that swaps the client between
+// two steps of an operation.
+func (m *Manager) replaceClient(cl *client) {
+	m.mu.Lock()
+	m.client = cl
+	m.mu.Unlock()
+}
+
+// loseTheList makes the stored list unreadable and has m read it again, as a
+// start on a corrupt file does; the list in memory stays. It returns the
+// load's error.
+func loseTheList(t *testing.T, m *Manager) error {
+	t.Helper()
+	m.mu.Lock()
+	dir := m.store.dir
+	m.mu.Unlock()
+	if err := os.WriteFile(filepath.Join(dir, "downloads.json"), []byte(`[{"id":"a"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	err := m.loadLocked()
+	m.mu.Unlock()
+	if err == nil {
+		t.Fatal("the corrupt list was read")
+	}
+	return err
+}
+
 func attachFake(m *Manager, id string) *fakeTorrent {
 	eng := &fakeTorrent{size: 100}
 	m.mu.Lock()
 	m.engines[id] = eng
 	m.mu.Unlock()
 	return eng
+}
+
+// holdDownloadDrop models a storage engine waiting for its last writer.
+func holdDownloadDrop(t *testing.T, m *Manager, id string) func() {
+	t.Helper()
+	gate := make(chan struct{})
+	m.mu.Lock()
+	m.engines[id] = &gatedEngine{fakeTorrent: &fakeTorrent{size: 100}, gate: gate}
+	m.mu.Unlock()
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(func() { release(); m.wg.Wait() })
+	return release
+}
+
+func (m *Manager) fetchingSource(source string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for f := range m.fetching {
+		if f.source == source {
+			return true
+		}
+	}
+	return false
 }

@@ -69,7 +69,7 @@ func TestRunElevatedHandsVerifyRepackToWorker(t *testing.T) {
 			Options: installOptions{VerifyRepack: verify},
 		}
 		var sent bool
-		withWorkerSeams(t, func(launch runSpec) (workerHandle, error) {
+		elev := testElevatedRunner(func(launch runSpec) (workerHandle, error) {
 			ws, err := readWorkerSpec(launch.Args[1])
 			if err != nil {
 				return nil, err
@@ -80,7 +80,7 @@ func TestRunElevatedHandsVerifyRepackToWorker(t *testing.T) {
 			}
 			return quickExitProcess(t), nil
 		})
-		if _, err := runElevated(context.Background(), spec); err != nil {
+		if _, err := elev.run(context.Background(), spec); err != nil {
 			t.Fatalf("runElevated: %v", err)
 		}
 		if sent != verify {

@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/account"
+	"typhon/internal/handoffgate"
 	"typhon/internal/library"
 	"typhon/internal/settings"
 
@@ -58,7 +60,7 @@ type Service struct {
 
 func NewService(
 	dir, baseURL string,
-	token func() (string, error),
+	access account.SessionAccess,
 	settingsPort SettingsPort,
 	library LibraryPort,
 	catalog CatalogPort,
@@ -71,10 +73,11 @@ func NewService(
 		return nil, errors.New("accountsync requires all ports")
 	}
 
-	client, err := newHTTPClient(baseURL, token)
+	client, err := newHTTPClient(baseURL, access.Token)
 	if err != nil {
 		return nil, err
 	}
+	client.rejected = access.Rejected
 
 	st := newStore(dir)
 	loaded, err := st.load()
@@ -96,7 +99,13 @@ func NewService(
 	}, nil
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "accountsync", func() error { return s.startService(ctx, opts) })
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	s.mu.Unlock()
@@ -120,13 +129,13 @@ func (s *Service) watchLibrary() {
 }
 
 func (s *Service) Nudge() {
-	select {
-	case s.nudge <- struct{}{}:
-	default:
-	}
+	account.WakePoll(s.nudge)
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("accountsync") {
+		return nil
+	}
 	s.mu.Lock()
 	unwatch := s.unwatch
 	s.unwatch = nil
@@ -147,44 +156,22 @@ func (s *Service) schedule() {
 	s.mu.Lock()
 	ctx := s.ctx
 	s.mu.Unlock()
-	ticker := time.NewTicker(syncInterval)
-	defer ticker.Stop()
-	debounce := time.NewTimer(time.Hour)
-	if !debounce.Stop() {
-		<-debounce.C
+	loop := account.PollLoop{
+		Interval: syncInterval, Kick: s.nudge,
+		KickDelay: s.nudgeDelay, GapLeft: s.gapLeft,
 	}
-	defer debounce.Stop()
-
-	waiting := false
-	for {
-		select {
-		case <-ctx.Done():
+	var backoff account.PollBackoff
+	loop.Run(ctx, func(ctx context.Context) {
+		if !backoff.Ready(time.Now()) {
 			return
-		case <-ticker.C:
-			s.runScheduled(ctx)
-		case <-s.nudge:
-			if waiting {
-				continue
-			}
-			waiting = true
-			debounce.Reset(s.nudgeDelay)
-		case <-debounce.C:
-			if left := s.gapLeft(); left > 0 {
-				debounce.Reset(left)
-				continue
-			}
-			waiting = false
-			s.runScheduled(ctx)
 		}
-	}
-}
-
-func (s *Service) runScheduled(ctx context.Context) {
-	err := s.Sync(ctx)
-	if err == nil || errors.Is(err, ErrSyncInProgress) || errors.Is(err, context.Canceled) {
-		return
-	}
-	slog.Warn("scheduled account sync failed", "error", err)
+		err := s.Sync(ctx)
+		backoff.Record(time.Now(), syncInterval, err)
+		if err == nil || errors.Is(err, ErrSyncInProgress) || errors.Is(err, context.Canceled) {
+			return
+		}
+		slog.Warn("scheduled account sync failed", "error", err)
+	})
 }
 
 func (s *Service) gapLeft() time.Duration {

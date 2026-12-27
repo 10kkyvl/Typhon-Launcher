@@ -31,8 +31,15 @@ describe('toOverlayStatus', () => {
     const overlay = await loadOverlay(true);
 
     expect(
-      overlay.toOverlayStatus({ supported: true, enabled: true, hotkey: 'Shift+F1', error: 'taken' }),
-    ).toEqual({ supported: true, enabled: true, hotkey: 'Shift+F1', error: 'taken' });
+      overlay.toOverlayStatus({
+        supported: true,
+        enabled: true,
+        hotkey: 'Shift+F1',
+        error: 'taken',
+        screenshotHotkey: 'F12',
+        screenshotError: 'also taken',
+      }),
+    ).toEqual({ supported: true, enabled: true, hotkey: 'Shift+F1', error: 'taken', screenshotHotkey: 'F12', screenshotError: 'also taken' });
   });
 
   it('turns a missing or malformed status into an unsupported, disabled overlay with the default hotkey', async () => {
@@ -42,11 +49,14 @@ describe('toOverlayStatus', () => {
       enabled: false,
       hotkey: overlay.DEFAULT_OVERLAY_HOTKEY,
       error: '',
+      screenshotHotkey: '',
+      screenshotError: '',
     };
 
     expect(overlay.toOverlayStatus(null)).toEqual(empty);
     expect(overlay.toOverlayStatus(undefined)).toEqual(empty);
     expect(overlay.toOverlayStatus({ supported: 'yes', enabled: 1, hotkey: '' })).toEqual(empty);
+    expect(overlay.toOverlayStatus({ screenshotHotkey: 12, screenshotError: null })).toEqual(empty);
   });
 
   it('does not take a truthy non-boolean for a yes', async () => {
@@ -90,8 +100,8 @@ describe('overlay bridge', () => {
     push({ data: null });
 
     expect(seen).toEqual([
-      { supported: true, enabled: false, hotkey: 'Shift+F2', error: '' },
-      { supported: false, enabled: false, hotkey: overlay.DEFAULT_OVERLAY_HOTKEY, error: '' },
+      { supported: true, enabled: false, hotkey: 'Shift+F2', error: '', screenshotHotkey: '', screenshotError: '' },
+      { supported: false, enabled: false, hotkey: overlay.DEFAULT_OVERLAY_HOTKEY, error: '', screenshotHotkey: '', screenshotError: '' },
     ]);
     expect(stop).toBe(off);
   });

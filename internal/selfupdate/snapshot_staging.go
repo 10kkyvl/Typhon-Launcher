@@ -63,7 +63,7 @@ func discardStaging(configDir string) error {
 	if err != nil {
 		return err
 	}
-	if err := removeIfExists(recordPath); err != nil {
+	if err := storage.RemoveIfExists(recordPath); err != nil {
 		return err
 	}
 	return os.RemoveAll(dir)
@@ -118,7 +118,7 @@ func finishPromotion(configDir, stagedRecord, liveRecord string) error {
 	if err != nil {
 		return err
 	}
-	if err := removeIfExists(failedPath); err != nil {
+	if err := storage.RemoveIfExists(failedPath); err != nil {
 		return fmt.Errorf("selfupdate: clear the snapshot failure note: %w", err)
 	}
 	return nil
@@ -241,7 +241,7 @@ func sweepPreviousTemps(configDir string) {
 			if time.Since(info.ModTime()) < previousTempAge {
 				return nil
 			}
-			if err := removeIfExists(path); err != nil {
+			if err := storage.RemoveIfExists(path); err != nil {
 				slog.Warn("selfupdate: remove a snapshot temp file, will retry on the next start", "path", path, "error", err)
 			}
 			return nil

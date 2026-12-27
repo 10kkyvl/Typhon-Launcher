@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./backend', () => ({ inWails: false }));
 
-import { getSettings } from './settings';
+import { getSettings, maxActiveDownloadOptions } from './settings';
+import { BIG_PICTURE_DOWNLOAD_LIMITS } from '../bigpicture/preferences';
 import { DEFAULT_OVERLAY_HOTKEY, OVERLAY_HOTKEYS } from './overlay';
 import { DEFAULT_PRESENCE, PRESENCE_STATUSES } from './online';
 import { bindingSources, frontendSources, goSources } from '../testing/sources';
@@ -82,7 +83,8 @@ function optionIds(source: string, from: string, to: string): string[] {
   return [...source.slice(start, end).matchAll(/\bid:\s*'([^']*)'/g)].map((match) => match[1]);
 }
 
-const settingsPage = frontendSources['routes/settings/Settings.svelte'];
+const generalTab = frontendSources['routes/settings/GeneralTab.svelte'];
+const downloadsTab = frontendSources['routes/settings/DownloadsTab.svelte'];
 const networkCard = frontendSources['routes/settings/NetworkSettingsCard.svelte'];
 
 describe('settings across the bridge', () => {
@@ -125,22 +127,22 @@ describe('settings nested structs', () => {
 
 describe('settings choices', () => {
   it('offers every download cleanup policy Go accepts, and no other', () => {
-    const ids = optionIds(settingsPage, 'function cleanupPolicyOptionsList', 'const cleanupPolicyOptions');
+    const ids = optionIds(downloadsTab, 'function cleanupPolicyOptionsList', 'const cleanupPolicyOptions');
     expect(ids.sort()).toEqual(constantsWithPrefix('Cleanup').map(String).sort());
   });
 
   it('offers every source refresh interval Go accepts, and no other', () => {
-    const ids = optionIds(settingsPage, 'function sourceRefreshOptionsList', 'const sourceRefreshOptions');
+    const ids = optionIds(downloadsTab, 'function sourceRefreshOptionsList', 'const sourceRefreshOptions');
     expect(ids.sort()).toEqual(constantsWithPrefix('Refresh').map(String).sort());
   });
 
   it('offers every keep-previous-version choice Go accepts, and no other', () => {
-    const ids = optionIds(settingsPage, 'function keepPreviousOptionsList', 'const keepPreviousOptions');
+    const ids = optionIds(downloadsTab, 'function keepPreviousOptionsList', 'const keepPreviousOptions');
     expect(ids.sort()).toEqual(constantsWithPrefix('KeepPrevious').map(String).sort());
   });
 
   it('offers every interface language Go accepts, and no other', () => {
-    const ids = optionIds(settingsPage, "value={$settings?.language ?? 'system'}", 'onchange');
+    const ids = optionIds(generalTab, "value={$settings?.language ?? 'system'}", 'onchange');
     expect(ids.sort()).toEqual(constantsWithPrefix('Language').map(String).sort());
   });
 
@@ -159,6 +161,18 @@ describe('settings choices', () => {
     const constants = goConstants();
     expect([...OVERLAY_HOTKEYS]).toEqual(wanted.map((name) => constants.get(name)));
     expect(DEFAULT_OVERLAY_HOTKEY).toBe(constants.get('OverlayHotkeyAltBacktick'));
+  });
+
+  it('offers exactly the downloads-at-a-time values Go accepts, and Big Picture only some of them', () => {
+    const source = goSource();
+    const low = /if s\.MaxActiveDownloads < (\d+) \{\s*s\.MaxActiveDownloads = \1\s*\}/.exec(source)?.[1];
+    const high = /if s\.MaxActiveDownloads > (\d+) \{\s*s\.MaxActiveDownloads = \1\s*\}/.exec(source)?.[1];
+    expect(low, 'the lower clamp of MaxActiveDownloads').toBeDefined();
+    expect(high, 'the upper clamp of MaxActiveDownloads').toBeDefined();
+    const accepted = Array.from({ length: Number(high) - Number(low) + 1 }, (_, i) => String(Number(low) + i));
+
+    expect(maxActiveDownloadOptions.map((option) => option.id)).toEqual(accepted);
+    expect(BIG_PICTURE_DOWNLOAD_LIMITS.map(String).filter((value) => !accepted.includes(value))).toEqual([]);
   });
 
   it('knows every presence status Go accepts, in the same order', () => {

@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"typhon/internal/download"
 	"typhon/internal/emulators"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -224,7 +226,7 @@ func TestImageCopyWithAnotherHashKeepsTheSource(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "Game.iso")); err != nil {
 		t.Fatalf("the source went: %v", err)
 	}
-	if pathExists(failed.Destination + partialSuffix) {
+	if exists(failed.Destination + partialSuffix) {
 		t.Fatal("the bad copy stayed")
 	}
 	if len(r.lib.GetPlayableGames()) != 0 {
@@ -335,7 +337,7 @@ func newImageRig(t *testing.T) imageRig {
 	cfg := s.settings.GetSettings()
 	cfg.VerifyAfterInstall = true
 	cfg.InstallCleanupPolicy = settings.CleanupKeep
-	if err := s.settings.SaveSettings(cfg); err != nil {
+	if err := testSettingsService(t, s).SaveSettings(cfg); err != nil {
 		t.Fatal(err)
 	}
 	lib, err := library.NewServiceAt(filepath.Join(t.TempDir(), "library.json"))
@@ -354,7 +356,8 @@ func newImageRig(t *testing.T) imageRig {
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	// A manual start must not race the initial scan of an empty library.
+	// Finish the empty startup scan before a test supplies a completed
+	// console download that recovery would install on its own.
 	s.wg.Wait()
 	t.Cleanup(func() {
 		if err := s.ServiceShutdown(); err != nil {
@@ -431,7 +434,11 @@ func TestImageInstall(t *testing.T) {
 			}
 			source := filepath.Join(root, name)
 			r.downloads.add("d1", name, root)
-			r.setOrigin("d1", download.Origin{ReleaseID: "r1", SourceID: "s1", GameID: "pc-game", Version: "1.0", Purpose: download.PurposeRelease})
+			uploaded := time.Unix(1750000000, 0).UTC()
+			r.setOrigin("d1", download.Origin{
+				ReleaseID: "r1", SourceID: "s1", GameID: "pc-game", Version: "1.0", Purpose: download.PurposeRelease,
+				DistributionID: "dist1", ReleaseUploadedAt: &uploaded,
+			})
 
 			item, err := r.s.Start("d1", StartOptions{Platform: c.platform, Title: "Title: One", Cover: "https://example.com/c.jpg", Mode: c.mode})
 			if err != nil {
@@ -455,6 +462,9 @@ func TestImageInstall(t *testing.T) {
 				game.InstallType != library.InstallTypeImage || game.ReleaseID != "r1" || game.SourceID != "s1" ||
 				game.SourceDownloadID != "d1" || game.Version != "1.0" || !samePath(game.InstallDir, want) {
 				t.Fatalf("card = %+v", game)
+			}
+			if game.DistributionID != "dist1" || game.ReleaseUploadedAt == nil || !game.ReleaseUploadedAt.Equal(uploaded) {
+				t.Fatalf("image release identity = %q / %v", game.DistributionID, game.ReleaseUploadedAt)
 			}
 			if game.CanonicalGameID != "" {
 				t.Fatalf("the card took the id of the PC game: %q", game.CanonicalGameID)
@@ -486,7 +496,7 @@ func TestImageInstallLeavesTheRegularStepsOut(t *testing.T) {
 	s, downloads, registrar := newTestService(t)
 	cfg := s.settings.GetSettings()
 	cfg.DesktopShortcuts = true
-	if err := s.settings.SaveSettings(cfg); err != nil {
+	if err := testSettingsService(t, s).SaveSettings(cfg); err != nil {
 		t.Fatal(err)
 	}
 	fake := &fakeRunner{}
@@ -708,6 +718,11 @@ func TestImageRetryInspectsTheConsoleImageAgain(t *testing.T) {
 // the destination in the given state, then starts a new service over them.
 func crashedImage(t *testing.T, fill func(dest string), mode string) (imageRig, Installation) {
 	t.Helper()
+	return crashedImageOf(t, fill, mode, download.Origin{})
+}
+
+func crashedImageOf(t *testing.T, fill func(dest string), mode string, origin download.Origin) (imageRig, Installation) {
+	t.Helper()
 	first := mustServiceAt(t, t.TempDir())
 	root := t.TempDir()
 	plantImages(t, root, imageTree{"Game/game.iso": "big"})
@@ -715,7 +730,7 @@ func crashedImage(t *testing.T, fill func(dest string), mode string) (imageRig, 
 	dest := filepath.Join(cfg.GetSettings().GamesPath, "Consoles", emulators.PS2, "Game")
 	fill(dest)
 	item := Installation{
-		ID: "job", DownloadID: "d1", Name: "Game", Type: TypeImage, Status: StatusVerifying, Mode: mode,
+		ID: "job", DownloadID: "d1", Name: "Game", Type: TypeImage, Status: StatusVerifying, Mode: mode, Origin: origin,
 		SourcePath: filepath.Join(root, "Game"), ContentRoot: filepath.Join(root, "Game"), Destination: dest,
 		OwnedDestination: dest, Owned: true, Platform: emulators.PS2, Cover: "https://example.com/c.jpg",
 	}
@@ -737,6 +752,7 @@ func crashedImage(t *testing.T, fill func(dest string), mode string) (imageRig, 
 	downloads := newFakeDownloads()
 	downloads.add("d1", "Game", root)
 	s.downloads, s.library = downloads, lib
+	s.SetReleaseIdentity(releases, aliases)
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -760,7 +776,7 @@ func TestImageCrashAfterCommitIsFinishedOnStartup(t *testing.T) {
 func TestImageCrashDuringCopyIsInterruptedAndRetried(t *testing.T) {
 	r, item := crashedImage(t, func(dest string) { mkFile(t, filepath.Join(dest+partialSuffix, "game.iso"), 16) }, ModeCopy)
 	interrupted := r.s.waitStatus(t, item.ID, StatusInterrupted)
-	waitFor(t, "partial swept", func() bool { return !pathExists(interrupted.Destination + partialSuffix) })
+	waitFor(t, "partial swept", func() bool { return !exists(interrupted.Destination + partialSuffix) })
 	if err := r.s.Retry(item.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -1028,7 +1044,7 @@ func TestExpectedImageRefusalsAreNotLoggedAsFaults(t *testing.T) {
 		{"not found", errImageNotFound, slog.LevelWarn},
 		{"unreadable", fmt.Errorf("%w: %w", errImageUnreadable, library.ErrImageList), slog.LevelWarn},
 		{"already added", fmt.Errorf("%w: Game", library.ErrAlreadyAdded), slog.LevelWarn},
-		{"damaged copy", errCopyVerify, slog.LevelError},
+		{"damaged copy", platform.ErrCopyVerify, slog.LevelError},
 		{"disk failure", errors.New("disk full"), slog.LevelError},
 	}
 	for _, c := range cases {

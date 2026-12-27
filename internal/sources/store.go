@@ -124,11 +124,10 @@ func (s *store) saveReleases(sourceID string, list []*Release) error {
 	if path == "" {
 		return errors.New("releases path unavailable")
 	}
-	flat := make([]Release, 0, len(list))
-	for _, r := range list {
-		flat = append(flat, *r)
+	if list == nil {
+		list = []*Release{}
 	}
-	return storage.Save(path, releasesVersion, flat)
+	return storage.Save(path, releasesVersion, list)
 }
 
 func (s *store) removeReleases(sourceID string) error {

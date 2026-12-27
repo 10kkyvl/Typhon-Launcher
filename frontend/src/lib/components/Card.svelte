@@ -2,24 +2,28 @@
   import type { Snippet } from 'svelte';
 
   let {
-    padding = 'var(--space-5) var(--space-6)',
+    padding = 'md',
     title,
+    level = 3,
     action,
     surface = 'card',
     children,
   }: {
-    padding?: string;
+    /** `md` is wider at the sides, `sm` tighter; `-even` is the same on all four. */
+    padding?: 'md' | 'md-even' | 'sm' | 'sm-even';
     title?: string;
+    /** The heading level of `title`, as the page's outline needs it. */
+    level?: 2 | 3 | 4 | 5 | 6;
     action?: Snippet;
     surface?: 'panel' | 'card';
     children?: Snippet;
   } = $props();
 </script>
 
-<div class="card {surface}" style:padding>
+<div class="card {surface} pad-{padding}">
   {#if title}
     <div class="head">
-      <h3 class="title">{title}</h3>
+      <svelte:element this={`h${level}`} class="title">{title}</svelte:element>
       {#if action}
         <div class="action">{@render action()}</div>
       {/if}
@@ -37,6 +41,22 @@
 
   .card.panel {
     background: var(--surface);
+  }
+
+  .pad-md {
+    padding: var(--space-5) var(--space-6);
+  }
+
+  .pad-md-even {
+    padding: var(--space-5);
+  }
+
+  .pad-sm {
+    padding: var(--space-4) var(--space-5);
+  }
+
+  .pad-sm-even {
+    padding: var(--space-4);
   }
 
   .head {

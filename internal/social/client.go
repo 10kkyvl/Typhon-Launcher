@@ -1,21 +1,17 @@
 package social
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
 
 	"typhon/internal/account"
-	"typhon/internal/app"
 )
 
 const (
@@ -24,8 +20,12 @@ const (
 )
 
 var (
-	ErrUnauthorized = errors.New("social: not authenticated")
+	ErrUnauthorized = account.ErrUnauthorized
 	ErrUnsupported  = errors.New("social: not supported by this server")
+
+	// errBadResponse is a success reply whose body cannot be read as the
+	// answer: the server's fault, not the request's.
+	errBadResponse = errors.New("social: the server's reply cannot be read")
 )
 
 type APIError struct {
@@ -77,6 +77,7 @@ type noteBody struct {
 }
 
 type client struct {
+	rejected   account.SessionRejector
 	baseURL    string
 	token      func() (string, error)
 	httpClient *http.Client
@@ -94,13 +95,8 @@ func newClient(baseURL string, token func() (string, error)) (*client, error) {
 		baseURL: base,
 		token:   token,
 		httpClient: &http.Client{
-			Timeout: requestTimeout,
-			Transport: &http.Transport{
-				DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-				TLSHandshakeTimeout:   10 * time.Second,
-				ResponseHeaderTimeout: 20 * time.Second,
-				ExpectContinueTimeout: 5 * time.Second,
-			},
+			Timeout:       requestTimeout,
+			Transport:     account.NewTransport(),
 			CheckRedirect: account.CheckRedirect,
 		},
 	}, nil
@@ -291,46 +287,20 @@ func (c *client) do(ctx context.Context, method, path string, reqBody, out any) 
 		return err
 	}
 
-	var reader io.Reader
-	if reqBody != nil {
-		encoded, err := json.Marshal(reqBody)
-		if err != nil {
-			return fmt.Errorf("encode social request: %w", err)
-		}
-		reader = bytes.NewReader(encoded)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
+	req, err := account.NewJSONRequest(ctx, method, c.baseURL+path, tok, reqBody)
 	if err != nil {
 		return fmt.Errorf("build social request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("User-Agent", account.UserAgent)
-	req.Header.Set("X-Typhon-Version", app.Version)
-	if reqBody != nil {
-		req.Header.Set("Content-Type", "application/json")
+	reply := account.JSONResponse{Rejected: c.rejected, Limit: maxResponseBytes, DecodeError: decodeError, Out: out}
+	err = reply.Do(c.httpClient, req)
+	if transport, ok := errors.AsType[*account.TransportError](err); ok {
+		return &NetworkError{cause: transport.Unwrap()}
 	}
-
-	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return &NetworkError{cause: err}
-	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.Debug("close social response body", "error", err)
+		if status, ok := errors.AsType[*account.StatusError](err); ok {
+			return status
 		}
-	}()
-
-	limited := io.LimitReader(resp.Body, maxResponseBytes)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return decodeError(resp.StatusCode, limited)
-	}
-	if out == nil || resp.StatusCode == http.StatusNoContent {
-		return nil
-	}
-	if err := json.NewDecoder(limited).Decode(out); err != nil {
-		return fmt.Errorf("decode social response: %w", err)
+		return fmt.Errorf("%w: %w", errBadResponse, err)
 	}
 	return nil
 }
@@ -349,7 +319,8 @@ func (c *client) resolveToken() (string, error) {
 	return tok, nil
 }
 
-func decodeError(status int, body io.Reader) error {
+func decodeError(reply *account.StatusError, body io.Reader) error {
+	status := reply.Status
 	data, err := io.ReadAll(body)
 	if err != nil {
 		return &ServerError{Status: status}

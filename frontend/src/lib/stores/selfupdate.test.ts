@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
+import { msg } from '../i18n';
 
 const handlers: Record<string, (event: { data: unknown }) => void> = {};
 
@@ -7,7 +8,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: (event: { data: unknown }) => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return vi.fn(() => {
+        if (handlers[name] === cb) delete handlers[name];
+      });
     }),
   },
 }));
@@ -23,6 +26,7 @@ vi.mock('../services/selfupdate', async (importOriginal) => ({
   applyUpdate: vi.fn(),
   getRollback: vi.fn(),
   applyRollback: vi.fn(),
+  installStable: vi.fn(),
   dismissUpdate: vi.fn(),
   cancelDownload: vi.fn(),
   getReleaseNotes: vi.fn(),
@@ -48,9 +52,10 @@ async function load() {
   for (const key of Object.keys(handlers)) delete handlers[key];
   const service = await import('../services/selfupdate');
   const store = await import('./selfupdate');
+  const show = await import('./updateShow');
   vi.mocked(service.getReleaseNotes).mockResolvedValue({ currentVersion: '1.0.0', unseen: [], history: [] } as never);
   vi.mocked(service.getRollback).mockResolvedValue(service.noRollback() as never);
-  return { service, store };
+  return { service, store, show };
 }
 
 beforeEach(() => {
@@ -58,6 +63,19 @@ beforeEach(() => {
 });
 
 describe('initSelfUpdate', () => {
+  it('does not consume an outcome or subscribe twice across a closing window', async () => {
+    const { service, store } = await load();
+    vi.mocked(service.getStatus).mockResolvedValue(makeStatus() as never);
+    const owner = new AbortController();
+    const loading = store.initSelfUpdate(owner.signal);
+    expect(Object.keys(handlers)).toHaveLength(3);
+    owner.abort();
+    expect(Object.keys(handlers)).toHaveLength(0);
+    (await loading)();
+    expect(service.getOutcome).not.toHaveBeenCalled();
+    expect(service.getRollback).not.toHaveBeenCalled();
+  });
+
   it('reads the initial status from getStatus', async () => {
     const { service, store } = await load();
     vi.mocked(service.getStatus).mockResolvedValue(
@@ -249,10 +267,12 @@ describe('release notes', () => {
     expect(get(store.selfUpdateOutcome)?.version).toBe('1.1.0');
   });
 
-  it('hides the success card on its own after two seconds', async () => {
+  // The start after an update plays the end of the update show first (stores/updateShow.ts); the card
+  // says the result once the show is over, and hides on its own two seconds later.
+  it('hides the success card on its own two seconds after the update show has ended', async () => {
     vi.useFakeTimers();
     try {
-      const { service, store } = await load();
+      const { service, store, show } = await load();
       vi.mocked(service.getStatus).mockResolvedValue(makeStatus() as never);
       vi.mocked(service.getOutcome).mockResolvedValue({ version: '1.1.0', ok: true, finishedAt: '' } as never);
 
@@ -261,10 +281,56 @@ describe('release notes', () => {
       await store.initSelfUpdate();
 
       expect(get(toasts.toasts)).toHaveLength(0);
+      expect(get(show.updateShow)?.phase).toBe('finish');
+      vi.advanceTimersByTime(store.OUTCOME_SUCCESS_MS * 10);
+      expect(get(store.selfUpdateOutcome)?.version).toBe('1.1.0');
+      show.endUpdateShow();
       vi.advanceTimersByTime(store.OUTCOME_SUCCESS_MS - 1);
       expect(get(store.selfUpdateOutcome)?.version).toBe('1.1.0');
       vi.advanceTimersByTime(1);
       expect(get(store.selfUpdateOutcome)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('read just after the shell appeared (the sign-in settled first), still owes the finish', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+    try {
+      const { service, store, show } = await load();
+      vi.mocked(service.getStatus).mockResolvedValue(makeStatus() as never);
+      vi.mocked(service.getOutcome).mockResolvedValue({ version: '1.1.0', ok: true, finishedAt: '' } as never);
+      const gone = show.hostUpdateShow();
+      vi.advanceTimersByTime(20);
+
+      await store.initSelfUpdate();
+
+      expect(get(show.updateShow)).toMatchObject({ phase: 'finish', owed: true });
+      vi.advanceTimersByTime(store.OUTCOME_SUCCESS_MS * 10);
+      expect(get(store.selfUpdateOutcome)?.version).toBe('1.1.0');
+      show.endUpdateShow();
+      gone();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('read once the shell has been up for seconds, plays no show: the card says the result and hides two seconds later', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+    try {
+      const { service, store, show } = await load();
+      vi.mocked(service.getStatus).mockResolvedValue(makeStatus() as never);
+      vi.mocked(service.getOutcome).mockResolvedValue({ version: '1.1.0', ok: true, finishedAt: '' } as never);
+      const gone = show.hostUpdateShow();
+      vi.advanceTimersByTime(3000);
+
+      await store.initSelfUpdate();
+
+      expect(get(show.updateShow)).toBeNull();
+      expect(get(store.selfUpdateOutcome)?.version).toBe('1.1.0');
+      vi.advanceTimersByTime(store.OUTCOME_SUCCESS_MS);
+      expect(get(store.selfUpdateOutcome)).toBeNull();
+      gone();
     } finally {
       vi.useRealTimers();
     }
@@ -443,6 +509,48 @@ describe('rollback', () => {
     expect(get(toasts.toasts).map((t) => t.message)).toContain('Сохранённая копия прежней версии повреждена.');
   });
 
+  // Work that the launcher's shutdown would wait for: the player is asked to wait and press again, so the
+  // reason stays in the dialog they pressed in, and nothing else says it.
+  it('hands a rollback refused for running work back to the dialog without a toast', async () => {
+    const { service, store } = await load();
+    const refusal = new service.SelfUpdateError('typhon:selfupdate.work_running: selfupdate: an install is running');
+    vi.mocked(service.applyRollback).mockRejectedValue(refusal);
+    const toasts = await import('./toasts');
+    toasts.toasts.set([]);
+
+    await expect(store.requestRollback()).rejects.toBe(refusal);
+
+    expect(get(store.rollbackBusy)).toBe(false);
+    expect(get(toasts.toasts)).toEqual([]);
+  });
+
+  it('hands an install of the stable build refused for running work back to the dialog without a toast', async () => {
+    const { service, store } = await load();
+    const refusal = new service.SelfUpdateError('typhon:selfupdate.work_running: selfupdate: an install is running');
+    vi.mocked(service.installStable).mockRejectedValue(refusal);
+    const toasts = await import('./toasts');
+    toasts.toasts.set([]);
+
+    await expect(store.requestInstallStable()).rejects.toBe(refusal);
+
+    expect(get(store.stableBusy)).toBe(false);
+    expect(get(toasts.toasts)).toEqual([]);
+  });
+
+  it('still toasts an install of the stable build that failed for another reason', async () => {
+    const { service, store } = await load();
+    vi.mocked(service.installStable).mockRejectedValue(
+      new service.SelfUpdateError('typhon:selfupdate.hash_mismatch: selfupdate: the download does not match'),
+    );
+    const toasts = await import('./toasts');
+    toasts.toasts.set([]);
+
+    await store.requestInstallStable();
+
+    expect(get(store.stableBusy)).toBe(false);
+    expect(get(toasts.toasts).map((t) => t.message)).toEqual([msg('state.selfupdateReasonCorruptDownload')]);
+  });
+
   it('frees the button and reports it when the launcher did not exit in time', async () => {
     const { service, store } = await load();
     vi.mocked(service.getStatus).mockResolvedValue(makeStatus({ state: 'ready', availableVersion: '1.3.0' }) as never);
@@ -504,6 +612,67 @@ describe('rollback', () => {
     await store.initSelfUpdate();
 
     expect(get(toasts.toasts).map((t) => t.message)).toEqual(['Не удалось вернуться на версию 1.1.0']);
+  });
+});
+
+describe('the update show', () => {
+  it('starts when the status says the update is being applied, and not before', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(1_700_000_000_000);
+      const { service, store, show } = await load();
+      vi.mocked(service.getStatus).mockResolvedValue(makeStatus({ state: 'ready', availableVersion: '1.1.0' }) as never);
+      vi.mocked(service.getOutcome).mockResolvedValue(null as never);
+      await store.initSelfUpdate();
+      expect(get(show.updateShow)).toBeNull();
+
+      handlers['launcher:update_status']({ data: makeStatus({ state: 'applying', availableVersion: '1.1.0' }) });
+
+      expect(get(show.updateShow)).toMatchObject({ startedAt: 1_700_000_000_000, phase: 'run', version: '1.1.0' });
+      expect(show.updateShowHandoff()).toEqual({ startedAt: 1_700_000_000_000 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('goes home when applying ends without a new version, while the failure is said as before', async () => {
+    const { service, store, show } = await load();
+    vi.mocked(service.getStatus).mockResolvedValue(makeStatus({ state: 'applying', availableVersion: '1.1.0' }) as never);
+    vi.mocked(service.getOutcome).mockResolvedValue(null as never);
+    await store.initSelfUpdate();
+    expect(get(show.updateShow)?.phase).toBe('run');
+
+    handlers['launcher:update_status']({ data: makeStatus({ state: 'ready', availableVersion: '1.1.0', error: 'still running', errorCode: 'apply' }) });
+
+    expect(get(show.updateShow)?.phase).toBe('home');
+    expect(get(store.selfUpdateView)).toBe('ready');
+  });
+
+  it('plays nothing at a start after a failed update or a rollback', async () => {
+    for (const outcome of [
+      { version: '1.1.0', ok: false, error: 'boom', finishedAt: '' },
+      { kind: 'rolled_back', version: '1.0.0', ok: true, finishedAt: '' },
+    ]) {
+      const { service, store, show } = await load();
+      vi.mocked(service.getStatus).mockResolvedValue(makeStatus() as never);
+      vi.mocked(service.getOutcome).mockResolvedValue(outcome as never);
+      await store.initSelfUpdate();
+      expect(get(show.updateShow), JSON.stringify(outcome)).toBeNull();
+    }
+  });
+
+  it('hides a rolled back start\'s card two seconds after it was read, with no show before it', async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, store } = await load();
+      vi.mocked(service.getStatus).mockResolvedValue(makeStatus() as never);
+      vi.mocked(service.getOutcome).mockResolvedValue({ kind: 'rolled_back', version: '1.0.0', ok: true, finishedAt: '' } as never);
+      await store.initSelfUpdate();
+      vi.advanceTimersByTime(store.OUTCOME_SUCCESS_MS);
+      expect(get(store.selfUpdateOutcome)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

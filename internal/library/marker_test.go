@@ -14,18 +14,20 @@ func TestMarkerRoundTrip(t *testing.T) {
 	exe := filepath.Join(dir, "bin", "game.exe")
 	uploadedAt := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	game := Game{
-		ID:                "abc",
-		Title:             "Portal",
-		Executable:        exe,
-		InstallDir:        dir,
-		Version:           "1.2",
-		VersionSource:     "release_metadata",
-		ReleaseID:         "release-a",
-		SourceID:          "source-a",
-		DistributionID:    "distribution-a",
-		ReleaseUploadedAt: &uploadedAt,
-		CanonicalGameID:   "cid",
-		InstalledAt:       time.Now().Truncate(time.Second),
+		ID:            "abc",
+		Title:         "Portal",
+		Executable:    exe,
+		InstallDir:    dir,
+		Version:       "1.2",
+		VersionSource: "release_metadata",
+		Provenance: Provenance{
+			ReleaseID:         "release-a",
+			SourceID:          "source-a",
+			DistributionID:    "distribution-a",
+			ReleaseUploadedAt: &uploadedAt,
+		},
+		CanonicalGameID: "cid",
+		InstalledAt:     time.Now().Truncate(time.Second),
 	}
 	if err := WriteMarker(dir, markerFor(game)); err != nil {
 		t.Fatalf("write marker: %v", err)

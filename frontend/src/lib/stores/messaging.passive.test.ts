@@ -19,7 +19,9 @@ const api: Record<string, any> = {
 vi.mock('@wailsio/runtime', () => ({
   Events: { On: vi.fn((name: string, handler: (event: { data: unknown }) => void) => {
     handlers.set(name, handler);
-    return vi.fn();
+    return vi.fn(() => {
+      if (handlers.get(name) === handler) handlers.delete(name);
+    });
   }) },
 }));
 vi.mock('../services/backend', () => ({ inWails: true }));
@@ -78,14 +80,15 @@ async function load(passive: boolean) {
   api.start.mockResolvedValue(undefined);
   api.stop.mockResolvedValue(undefined);
   api.read.mockResolvedValue(undefined);
+  api.typing.mockResolvedValue(undefined);
   api.notify.mockResolvedValue(false);
   const user = await import('./user');
   const messaging = await import('./messaging');
   user.currentUser.set({ id: 'me' } as never);
   user.authState.set('authenticated');
-  messaging.initMessaging(passive ? { passive: true } : undefined);
+  const dispose = messaging.initMessaging(passive ? { passive: true } : undefined);
   await flush();
-  return { user, messaging };
+  return { user, messaging, dispose };
 }
 
 async function emit(name: string, data: unknown): Promise<void> {
@@ -95,6 +98,7 @@ async function emit(name: string, data: unknown): Promise<void> {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.clearAllTimers();
   const drafts = new Map<string, string>();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
     getItem: (key: string) => drafts.get(key) ?? null,
@@ -104,6 +108,70 @@ beforeEach(() => {
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: { visibilityState: 'visible', hasFocus: () => true, documentElement: { lang: '' } },
+  });
+});
+
+describe('closing the chat window', () => {
+  it.each([true, false])('releases listeners and timers, preserving the overlay boundary (passive: %s)', async (passive) => {
+    const { user, messaging, dispose } = await load(passive);
+    await emit('chat:event', { ownerId: 'me', kind: 'message', peerId: peer.id, message: message() });
+    await emit('chat:event', { ownerId: 'me', kind: 'typing', peerId: peer.id, typing: true });
+    expect(handlers.has('chat:event')).toBe(true);
+    dispose();
+    dispose();
+    expect(handlers.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(get(messaging.chatConnected)).toBe(false);
+    expect(get(messaging.chatToast)).toBeNull();
+    user.authState.set('unauthenticated');
+    user.authState.set('authenticated');
+    await flush();
+    expect(api.start).toHaveBeenCalledTimes(passive ? 0 : 1);
+    expect(api.stop).toHaveBeenCalledTimes(passive ? 0 : 1);
+    const close = messaging.initMessaging({ passive });
+    await flush();
+    expect(handlers.size).toBe(2);
+    expect(api.start).toHaveBeenCalledTimes(passive ? 0 : 2);
+    expect(get(messaging.chatConnected)).toBe(true);
+    close();
+  });
+
+  it('does not refresh a newly opened conversation for a previous window’s sync', async () => {
+    const { messaging, dispose } = await load(false);
+    let finish!: () => void;
+    api.conversations.mockReturnValueOnce(new Promise((resolve) => {
+      finish = () => resolve([]);
+    }));
+    await emit('chat:event', { ownerId: 'me', kind: 'sync', peerId: '' });
+    dispose();
+    const close = messaging.initMessaging();
+    await flush();
+    messaging.openChat(peer);
+    await flush();
+    api.messages.mockClear();
+    finish();
+    await flush();
+    close();
+    expect(api.messages).not.toHaveBeenCalled();
+  });
+
+  it('discards a late connection result when the main window closes during startup', async () => {
+    const { messaging, dispose } = await load(false);
+    dispose();
+    await flush();
+    let finish!: () => void;
+    api.start.mockReturnValueOnce(new Promise<void>((resolve) => {
+      finish = resolve;
+    }));
+    const close = messaging.initMessaging();
+    await flush();
+    expect(api.start).toHaveBeenCalledTimes(2);
+    close();
+    finish();
+    await flush();
+    expect(get(messaging.chatConnected)).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(api.conversations).toHaveBeenCalledOnce();
   });
 });
 

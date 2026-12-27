@@ -101,8 +101,11 @@ func TestRunRefuses(t *testing.T) {
 			if tt.wantErr != nil && !errors.Is(err, tt.wantErr) {
 				t.Fatalf("run() error = %v, want %v", err, tt.wantErr)
 			}
-			if _, statErr := os.Stat(out); statErr == nil {
-				t.Fatal("a refused patch was written")
+			if _, statErr := os.Stat(out); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("refused patch output: %v", statErr)
+			}
+			if _, statErr := os.Stat(filepath.Join(dir, "no")); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("the missing output directory must stay absent: %v", statErr)
 			}
 		})
 	}

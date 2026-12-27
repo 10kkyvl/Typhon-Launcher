@@ -10,7 +10,7 @@ export interface TokenGroup {
 }
 
 export const tokenGroups: readonly TokenGroup[] = [
-  { id: 'background', colors: true, collapsed: false, tokens: ['--bg', '--bg-sidebar'] },
+  { id: 'background', colors: true, collapsed: false, tokens: ['--bg', '--bg-sidebar', '--island-fill'] },
   {
     id: 'surfaces',
     colors: true,
@@ -31,7 +31,7 @@ export const tokenGroups: readonly TokenGroup[] = [
     id: 'accent',
     colors: true,
     collapsed: false,
-    tokens: ['--accent', '--accent-hover', '--accent-subtle', '--accent-text', '--accent-ring'],
+    tokens: ['--accent', '--accent-hover', '--accent-subtle', '--accent-text', '--accent-ring', '--accent-bright'],
   },
   {
     id: 'status',
@@ -49,6 +49,7 @@ export const tokenGroups: readonly TokenGroup[] = [
       '--radius-md',
       '--radius-lg',
       '--radius-xl',
+      '--radius-control',
       '--cut',
       '--space-1',
       '--space-2',
@@ -63,6 +64,7 @@ export const tokenGroups: readonly TokenGroup[] = [
       '--page-max',
       '--prose-max',
       '--sidebar-w',
+      '--island-gap',
       '--topbar-h',
       '--font-xs',
       '--font-sm',
@@ -84,12 +86,18 @@ export const tokenGroups: readonly TokenGroup[] = [
     collapsed: true,
     tokens: [
       '--font-sans',
+      '--font-mono',
       '--ease',
       '--ease-spring',
       '--dur',
       '--dur-fast',
       '--dur-panel',
       '--dur-slow',
+      '--motion-backdrop',
+      '--ambient-dim',
+      '--scrim-copy',
+      '--copy-fade-x',
+      '--copy-fade-y',
       '--shadow-pop',
       '--shadow-modal',
       '--shadow-lift',

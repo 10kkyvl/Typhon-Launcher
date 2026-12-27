@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/clientid"
 	"typhon/internal/settings"
 
@@ -451,6 +452,9 @@ func TestSyncAuthAndNetworkErrorsAreDistinctAndSafe(t *testing.T) {
 			t.Fatalf("expected ErrUnauthorized, got %v", err)
 		}
 		after := h.readState()
+		if !h.rejected.Load() {
+			t.Fatal("401 did not identify the rejected session")
+		}
 		if !stateEqual(before, after) {
 			t.Fatalf("state changed after a failed sync: before=%+v after=%+v", before, after)
 		}
@@ -606,7 +610,7 @@ func TestNewServiceRejectsCorruptState(t *testing.T) {
 		catalog:  newFakeCatalog(),
 		metadata: newFakeMetadata(),
 	}
-	_, err := NewService(dir, "https://example.invalid", testToken, h.settings, h.library, h.catalog, h.metadata)
+	_, err := NewService(dir, "https://example.invalid", account.SessionAccess{Token: testToken}, h.settings, h.library, h.catalog, h.metadata)
 	if err == nil {
 		t.Fatal("expected NewService to fail on corrupt state instead of starting empty")
 	}

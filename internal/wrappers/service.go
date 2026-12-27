@@ -17,8 +17,11 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"typhon/internal/handoffgate"
 	"typhon/internal/library"
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
@@ -40,6 +43,7 @@ const (
 )
 
 type Games interface {
+	BeginCompatibility(id string) (func(), error)
 	Find(id string) (library.Game, error)
 	IsRunning(id string) bool
 }
@@ -174,11 +178,7 @@ func newService(configDir string, games Games, releases map[string]release, dl *
 	}
 	return &Service{
 		root: root, games: games, releases: releases, dl: dl, supported: supported,
-		emit: func(name string, data any) {
-			if app := application.Get(); app != nil {
-				app.Event.Emit(name, data)
-			}
-		},
+		emit:    platform.Emit,
 		entries: entries,
 		busy:    map[string]bool{},
 	}, nil
@@ -233,7 +233,7 @@ func (s *Service) save(entries map[string]entry) error {
 	if err != nil {
 		return fmt.Errorf("encode wrappers state: %w", err)
 	}
-	return storage.WriteAtomic(filepath.Join(s.root, "state.json"), raw)
+	return storage.WriteAtomicInExistingDir(filepath.Join(s.root, "state.json"), raw)
 }
 
 func (s *Service) get(gameID string) (entry, bool) {
@@ -281,7 +281,13 @@ func (s *Service) end(gameID string) {
 	s.mu.Unlock()
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "wrappers", func() error { return s.startService(ctx, opts) })
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	if !s.supported {
 		return nil
 	}
@@ -490,6 +496,18 @@ func (s *Service) Enable(ctx context.Context, gameID, wrapper, preset string) er
 	if err := validID(gameID); err != nil {
 		return err
 	}
+	if err := s.begin(gameID); err != nil {
+		return err
+	}
+	defer s.end(gameID)
+	release, err := s.games.BeginCompatibility(gameID)
+	if errors.Is(err, library.ErrRelocateGameRunning) {
+		return ErrRunning
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBusy, err)
+	}
+	defer release()
 	g, err := s.games.Find(gameID)
 	if err != nil {
 		return fmt.Errorf("find game %s: %w", gameID, err)
@@ -512,10 +530,6 @@ func (s *Service) Enable(ctx context.Context, gameID, wrapper, preset string) er
 	if len(tg) == 0 {
 		return fmt.Errorf("%w: %s on %s", ErrNoTarget, wrapper, arch)
 	}
-	if err := s.begin(gameID); err != nil {
-		return err
-	}
-	defer s.end(gameID)
 	if cur, exists := s.get(gameID); exists {
 		if cur.Problem != nil || cur.Phase != phaseApplied {
 			return ErrNeedsRepair
@@ -655,7 +669,7 @@ func (s *Service) place(ctx context.Context, gameID, dir string, e entry, pls []
 		if err := os.MkdirAll(bdir, 0o700); err != nil {
 			return fmt.Errorf("create %s: %w", bdir, err)
 		}
-		if err := storage.WriteAtomic(filepath.Join(bdir, f.Name), data); err != nil {
+		if err := storage.WriteAtomicInExistingDir(filepath.Join(bdir, f.Name), data); err != nil {
 			return err
 		}
 		if got, err := hashFile(filepath.Join(bdir, f.Name)); err != nil || got != f.OrigSHA {

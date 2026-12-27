@@ -11,6 +11,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"typhon/internal/account"
+	"typhon/internal/handoffgate"
+	"typhon/internal/platform"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -38,6 +42,50 @@ var (
 	errBadEventID    = errors.New("social: event id is invalid")
 )
 
+// uiError carries an account-contract code to the UI (services/account.ts
+// accepts the message as the code) and keeps the cause for errors.Is.
+type uiError struct {
+	code string
+	err  error
+}
+
+func (e *uiError) Error() string { return e.code }
+
+func (e *uiError) Unwrap() error { return e.err }
+
+// toUI gives an error of an exported method the account contract's code. A
+// server's own code (APIError) and the sentinels named by a code keep it.
+func toUI(err error) error {
+	var api *APIError
+	var acc *account.Error
+	var network *NetworkError
+	var server *ServerError
+	code := account.CodeInternal
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &api):
+		code = api.Code
+	case errors.Is(err, ErrSyncDisabled):
+		code = ErrSyncDisabled.Error()
+	case errors.Is(err, errUnknownGame):
+		code = errUnknownGame.Error()
+	case errors.Is(err, ErrUnauthorized):
+		code = account.CodeUnauthenticated
+	case errors.As(err, &acc) && acc.Code != "":
+		code = acc.Code
+	case errors.As(err, &network):
+		code = account.CodeNetwork
+	case errors.As(err, &server), errors.Is(err, ErrUnsupported), errors.Is(err, errBadResponse):
+		code = account.CodeServer
+	case errors.Is(err, errEmptyUserID), errors.Is(err, errEmptyQuery), errors.Is(err, errEmptyUsername),
+		errors.Is(err, errEmptyCode), errors.Is(err, errBadCursor), errors.Is(err, errBadEventID),
+		errors.Is(err, ErrBadEmoji), errors.Is(err, ErrNoteTooLong):
+		code = account.CodeBadRequest
+	}
+	return &uiError{code: code, err: err}
+}
+
 var igdbIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
 
 var reactionPack = map[string]struct{}{
@@ -56,17 +104,6 @@ func validEmoji(emoji string) bool {
 	return ok
 }
 
-func emit(name string, data any) {
-	if a := application.Get(); a != nil {
-		a.Event.Emit(name, data)
-	}
-}
-
-func realTicker(d time.Duration) (<-chan time.Time, func()) {
-	t := time.NewTicker(d)
-	return t.C, t.Stop
-}
-
 type SettingsPort interface {
 	AccountSync() bool
 	Subscribe(fn func(accountSync bool)) func()
@@ -78,6 +115,7 @@ type Service struct {
 	resolveIGDBID func(canonicalGameID string) string
 
 	interval  time.Duration
+	backoff   account.PollBackoff
 	newTicker func(time.Duration) (<-chan time.Time, func())
 	emitFn    func(name string, data any)
 	polled    chan struct{}
@@ -99,29 +137,36 @@ type Service struct {
 	kick chan struct{}
 }
 
-func NewService(baseURL string, token func() (string, error), settingsPort SettingsPort, resolveIGDBID func(canonicalGameID string) string) (*Service, error) {
+func NewService(baseURL string, access account.SessionAccess, settingsPort SettingsPort, resolveIGDBID func(canonicalGameID string) string) (*Service, error) {
 	if resolveIGDBID == nil {
 		return nil, errors.New("social: resolveIGDBID callback is nil")
 	}
 	if settingsPort == nil {
 		return nil, errors.New("social: settings port is nil")
 	}
-	cl, err := newClient(baseURL, token)
+	cl, err := newClient(baseURL, access.Token)
 	if err != nil {
 		return nil, err
 	}
+	cl.rejected = access.Rejected
 	return &Service{
 		client:        cl,
 		settings:      settingsPort,
 		resolveIGDBID: resolveIGDBID,
 		interval:      defaultPollInterval,
-		newTicker:     realTicker,
-		emitFn:        emit,
+		newTicker:     account.PollTicker,
+		emitFn:        platform.Emit,
 		kick:          make(chan struct{}, 1),
 	}, nil
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "social", func() error { return s.startService(ctx, opts) })
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	s.mu.Lock()
 	s.ctx = runCtx
@@ -140,6 +185,9 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("social") {
+		return nil
+	}
 	s.mu.Lock()
 	cancel := s.cancel
 	s.cancel = nil
@@ -173,25 +221,15 @@ func (s *Service) enabled() bool {
 func (s *Service) loop(ctx context.Context) {
 	defer s.wg.Done()
 
-	ticks, stop := s.newTicker(s.interval)
-	defer stop()
-
-	s.poll(ctx)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticks:
-			s.poll(ctx)
-		case <-s.kick:
-			s.poll(ctx)
-		}
-	}
+	loop := account.PollLoop{Interval: s.interval, NewTicker: s.newTicker, Kick: s.kick, Immediate: true}
+	loop.Run(ctx, s.poll)
 }
 
 func (s *Service) poll(ctx context.Context) {
-	if s.enabled() && !s.isPaused() {
-		s.health(s.refresh(ctx))
+	if s.enabled() && !s.isPaused() && s.backoff.Ready(time.Now()) {
+		err := s.refresh(ctx)
+		s.backoff.Record(time.Now(), s.interval, err)
+		s.health(err)
 	}
 	if s.polled == nil {
 		return
@@ -275,10 +313,7 @@ func (s *Service) isPaused() bool {
 }
 
 func (s *Service) poke() {
-	select {
-	case s.kick <- struct{}{}:
-	default:
-	}
+	account.WakePoll(s.kick)
 }
 
 func (s *Service) runContext() (context.Context, error) {
@@ -310,7 +345,7 @@ func (s *Service) Friends() (FriendsPage, error) {
 	}
 	ctx, err := s.runContext()
 	if err != nil {
-		return FriendsPage{}, err
+		return FriendsPage{}, toUI(err)
 	}
 
 	s.mu.Lock()
@@ -322,7 +357,7 @@ func (s *Service) Friends() (FriendsPage, error) {
 	}
 
 	if err := s.refresh(ctx); err != nil {
-		return FriendsPage{}, err
+		return FriendsPage{}, toUI(err)
 	}
 
 	s.mu.Lock()
@@ -333,23 +368,23 @@ func (s *Service) Friends() (FriendsPage, error) {
 func (s *Service) Refresh() error {
 	ctx, err := s.runContext()
 	if err != nil {
-		return err
+		return toUI(err)
 	}
-	return s.refresh(ctx)
+	return toUI(s.refresh(ctx))
 }
 
 func (s *Service) SendRequest(query string) (SendResult, error) {
 	trimmed := strings.TrimSpace(query)
 	if trimmed == "" {
-		return SendResult{}, errEmptyQuery
+		return SendResult{}, toUI(errEmptyQuery)
 	}
 	ctx, err := s.runContext()
 	if err != nil {
-		return SendResult{}, err
+		return SendResult{}, toUI(err)
 	}
 	result, err := s.client.sendRequest(ctx, trimmed)
 	if err != nil {
-		return SendResult{}, err
+		return SendResult{}, toUI(err)
 	}
 	s.poke()
 	return result, nil
@@ -378,14 +413,14 @@ func (s *Service) Unblock(userID string) error {
 func (s *Service) mutate(userID string, call func(context.Context, string) error) error {
 	trimmed := strings.TrimSpace(userID)
 	if trimmed == "" {
-		return errEmptyUserID
+		return toUI(errEmptyUserID)
 	}
 	ctx, err := s.runContext()
 	if err != nil {
-		return err
+		return toUI(err)
 	}
 	if err := call(ctx, trimmed); err != nil {
-		return err
+		return toUI(err)
 	}
 	s.poke()
 	return nil
@@ -394,73 +429,80 @@ func (s *Service) mutate(userID string, call func(context.Context, string) error
 func (s *Service) Blocks() ([]UserCard, error) {
 	ctx, err := s.runContext()
 	if err != nil {
-		return nil, err
+		return nil, toUI(err)
 	}
-	return s.client.blocks(ctx)
+	v, err := s.client.blocks(ctx)
+	return v, toUI(err)
 }
 
 func (s *Service) FriendCode() (string, error) {
 	ctx, err := s.runContext()
 	if err != nil {
-		return "", err
+		return "", toUI(err)
 	}
-	return s.client.friendCode(ctx)
+	v, err := s.client.friendCode(ctx)
+	return v, toUI(err)
 }
 
 func (s *Service) RotateFriendCode() (string, error) {
 	ctx, err := s.runContext()
 	if err != nil {
-		return "", err
+		return "", toUI(err)
 	}
-	return s.client.rotateFriendCode(ctx)
+	v, err := s.client.rotateFriendCode(ctx)
+	return v, toUI(err)
 }
 
 func (s *Service) Profile(username string) (PublicProfile, error) {
 	trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(username), "@"))
 	if trimmed == "" {
-		return PublicProfile{}, errEmptyUsername
+		return PublicProfile{}, toUI(errEmptyUsername)
 	}
 	ctx, err := s.runContext()
 	if err != nil {
-		return PublicProfile{}, err
+		return PublicProfile{}, toUI(err)
 	}
-	return s.client.profile(ctx, trimmed)
+	v, err := s.client.profile(ctx, trimmed)
+	return v, toUI(err)
 }
 
 func (s *Service) ProfileByCode(code string) (PublicProfile, error) {
 	trimmed := strings.TrimSpace(code)
 	if trimmed == "" {
-		return PublicProfile{}, errEmptyCode
+		return PublicProfile{}, toUI(errEmptyCode)
 	}
 	ctx, err := s.runContext()
 	if err != nil {
-		return PublicProfile{}, err
+		return PublicProfile{}, toUI(err)
 	}
-	return s.client.profileByCode(ctx, trimmed)
+	v, err := s.client.profileByCode(ctx, trimmed)
+	return v, toUI(err)
 }
 
 func (s *Service) UserGames(username, cursor string) (GamesPage, error) {
 	trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(username), "@"))
 	if trimmed == "" {
-		return GamesPage{}, errEmptyUsername
+		return GamesPage{}, toUI(errEmptyUsername)
 	}
 	ctx, err := s.runContext()
 	if err != nil {
-		return GamesPage{}, err
+		return GamesPage{}, toUI(err)
 	}
-	return s.client.userGames(ctx, trimmed, strings.TrimSpace(cursor))
+	v, err := s.client.userGames(ctx, trimmed, strings.TrimSpace(cursor))
+	return v, toUI(err)
 }
 
 func (s *Service) UserCommon(username, cursor string) (CommonPage, error) {
 	trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(username), "@"))
 	if trimmed == "" {
-		return CommonPage{}, errEmptyUsername
+		return CommonPage{}, toUI(errEmptyUsername)
 	}
 	ctx, err := s.runContext()
 	if err != nil {
-		return CommonPage{}, err
+		return CommonPage{}, toUI(err)
 	}
-	return s.client.userCommon(ctx, trimmed, strings.TrimSpace(cursor))
+	v, err := s.client.userCommon(ctx, trimmed, strings.TrimSpace(cursor))
+	return v, toUI(err)
 }
 
 func (s *Service) Feed(cursor string) (FeedPage, error) {
@@ -469,15 +511,16 @@ func (s *Service) Feed(cursor string) (FeedPage, error) {
 	if trimmed != "" {
 		parsed, err := strconv.ParseInt(trimmed, 10, 64)
 		if err != nil || parsed < 0 {
-			return FeedPage{}, errBadCursor
+			return FeedPage{}, toUI(errBadCursor)
 		}
 		cur = parsed
 	}
 	ctx, err := s.runContext()
 	if err != nil {
-		return FeedPage{}, err
+		return FeedPage{}, toUI(err)
 	}
-	return s.client.feed(ctx, cur, feedPageSize)
+	v, err := s.client.feed(ctx, cur, feedPageSize)
+	return v, toUI(err)
 }
 
 func (s *Service) React(id, emoji string) error {
@@ -491,45 +534,46 @@ func (s *Service) Unreact(id, emoji string) error {
 func (s *Service) reaction(id, emoji string, call func(context.Context, int64, string) error) error {
 	eventID, err := strconv.ParseInt(strings.TrimSpace(id), 10, 64)
 	if err != nil {
-		return errBadEventID
+		return toUI(errBadEventID)
 	}
 	if !validEmoji(emoji) {
-		return ErrBadEmoji
+		return toUI(ErrBadEmoji)
 	}
 	ctx, err := s.runContext()
 	if err != nil {
-		return err
+		return toUI(err)
 	}
-	return call(ctx, eventID, emoji)
+	return toUI(call(ctx, eventID, emoji))
 }
 
 func (s *Service) SetNote(id string, note string) error {
 	eventID, err := strconv.ParseInt(strings.TrimSpace(id), 10, 64)
 	if err != nil {
-		return errBadEventID
+		return toUI(errBadEventID)
 	}
 	trimmed := strings.TrimSpace(note)
 	if utf8.RuneCountInString(trimmed) > MaxNote {
-		return ErrNoteTooLong
+		return toUI(ErrNoteTooLong)
 	}
 	ctx, err := s.runContext()
 	if err != nil {
-		return err
+		return toUI(err)
 	}
-	return s.client.setNote(ctx, eventID, trimmed)
+	return toUI(s.client.setNote(ctx, eventID, trimmed))
 }
 
 func (s *Service) GameFriends(canonicalGameID string) (GameFriends, error) {
 	if strings.TrimSpace(canonicalGameID) == "" {
-		return GameFriends{}, errUnknownGame
+		return GameFriends{}, toUI(errUnknownGame)
 	}
 	ctx, err := s.runContext()
 	if err != nil {
-		return GameFriends{}, err
+		return GameFriends{}, toUI(err)
 	}
 	igdbID := s.resolveIGDBID(canonicalGameID)
 	if !igdbIDPattern.MatchString(igdbID) {
-		return GameFriends{}, errUnknownGame
+		return GameFriends{}, toUI(errUnknownGame)
 	}
-	return s.client.gameFriends(ctx, igdbID)
+	v, err := s.client.gameFriends(ctx, igdbID)
+	return v, toUI(err)
 }

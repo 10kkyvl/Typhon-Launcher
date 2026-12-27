@@ -1,8 +1,9 @@
+import { AppEvents, on } from '../events';
 import { updateSettings } from './settings';
 import { get, writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { msg } from '../i18n';
 import { inWails } from '../services/backend';
+import { subscriptions } from './listenFirst';
 import {
   activeTheme as fetchActiveTheme,
   applyTheme as applyThemeRequest,
@@ -10,7 +11,6 @@ import {
   listThemes,
   resetTheme as resetThemeRequest,
   toTheme,
-  type BindingTheme,
   type Theme,
 } from '../services/theme';
 import { applyTheme as applyThemeDom, clearTheme as clearThemeDom, displayedAccent } from '../theme/apply';
@@ -141,11 +141,15 @@ export async function forgetTheme(id: string) {
   }
 }
 
-export async function refreshThemes() {
+let listRevision = 0;
+
+export async function refreshThemes(signal?: AbortSignal) {
+  const before = listRevision;
   try {
-    themeList.set(await listThemes());
+    const loaded = await listThemes();
+    if (!signal?.aborted && before === listRevision) themeList.set(loaded);
   } catch (err) {
-    toast(themeErrorText(err), 'danger');
+    if (!signal?.aborted) toast(themeErrorText(err), 'danger');
   }
 }
 
@@ -193,30 +197,44 @@ export async function resetAppearance() {
   }
 }
 
-export async function initTheme() {
-  media = window.matchMedia('(prefers-color-scheme: dark)');
-  systemPrefersDark.set(media.matches);
-  media.addEventListener('change', onSystemChange);
+export async function initTheme(signal?: AbortSignal) {
+  const { track, dispose } = subscriptions(signal);
+  const preference = window.matchMedia('(prefers-color-scheme: dark)');
+  media = preference;
+  systemPrefersDark.set(preference.matches);
+  preference.addEventListener('change', onSystemChange);
+  track(() => {
+    preference.removeEventListener('change', onSystemChange);
+    if (media !== preference) return;
+    media = null;
+    cancelConfirm();
+    clearTrial();
+  });
 
   // The backend may re-read a watched theme file a second after start, so the
   // events are subscribed before the first read: nothing in between is lost.
-  if (inWails) subscribeThemeEvents();
+  if (inWails) subscribeThemeEvents(track);
 
   try {
-    setActive(await fetchActiveTheme());
-    confirmAccent();
+    const before = get(activeTheme);
+    const active = await fetchActiveTheme();
+    if (signal?.aborted) return dispose;
+    if (before === get(activeTheme)) {
+      setActive(active);
+      confirmAccent();
+    }
   } catch (err) {
+    if (signal?.aborted) return dispose;
     toast(themeErrorText(err), 'danger');
   }
 
-  if (!inWails) return;
-
-  await refreshThemes();
+  if (inWails) await refreshThemes(signal);
+  return dispose;
 }
 
-function subscribeThemeEvents() {
-  Events.On('theme:updated', (event) => {
-    const theme = toTheme(event.data as BindingTheme);
+function subscribeThemeEvents(track: (stop: () => void) => void) {
+  track(on(AppEvents.ThemeUpdated, (event) => {
+    const theme = toTheme(event.data);
     themeList.update((list) => {
       const index = list.findIndex((t) => t.id === theme.id);
       if (index < 0) return [...list, theme];
@@ -235,20 +253,21 @@ function subscribeThemeEvents() {
       setActive(theme);
       confirmAccent();
     }
-  });
+  }));
 
-  Events.On('theme:source-failed', (event) => {
-    const info = event.data as { id: string; name: string; code: string; message: string };
+  track(on(AppEvents.ThemeSourceFailed, (event) => {
+    const info = event.data;
     toast(msg('settings.appearanceSourceFailedToast', { name: info.name, reason: themeCodeText(info.code, info.message) }), 'danger');
-  });
+  }));
 
-  Events.On('theme:list', (event) => {
-    const list = (event.data as BindingTheme[] | null) ?? [];
+  track(on(AppEvents.ThemeList, (event) => {
+    listRevision += 1;
+    const list = event.data ?? [];
     themeList.set(list.map(toTheme));
-  });
+  }));
 
-  Events.On('theme:reverted', (event) => {
+  track(on(AppEvents.ThemeReverted, (event) => {
     cancelConfirm();
-    setActive(toTheme(event.data as BindingTheme));
-  });
+    setActive(toTheme(event.data));
+  }));
 }

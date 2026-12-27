@@ -46,11 +46,13 @@ func TestRecoverRepointKeepsAChangedSource(t *testing.T) {
 		withManifest bool
 		wantTarget   bool
 		wantTerminal bool
+		noTarget     bool
 	}{
-		{"game", "", true, false, true},
-		{"screenshots", itemScreenshots, true, false, true},
-		{"downloads without a manifest", itemDownloads, false, true, true},
-		{"settings", itemSettings, false, true, false},
+		{"game", "", true, false, true, false},
+		{"screenshots", itemScreenshots, true, false, true, false},
+		{"downloads without a manifest", itemDownloads, false, true, true, false},
+		{"downloads without a manifest or a copy", itemDownloads, false, false, true, true},
+		{"settings", itemSettings, false, true, false, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,9 +69,11 @@ func TestRecoverRepointKeepsAChangedSource(t *testing.T) {
 			} else {
 				mustMkdirFile(t, src, "data.bin", "original")
 			}
-			if tc.item == "" {
+			switch {
+			case tc.noTarget:
+			case tc.item == "":
 				mustMkdirFile(t, target, "game.exe", "stub")
-			} else {
+			default:
 				mustMkdirFile(t, target, "data.bin", "original")
 			}
 			manifest, err := hashdir.Build(context.Background(), src, nil)
@@ -99,7 +103,10 @@ func TestRecoverRepointKeepsAChangedSource(t *testing.T) {
 				s.settings = set
 			}
 			before := snapshotTree(t, src)
-			targetBefore := snapshotTree(t, target)
+			var targetBefore map[string]string
+			if !tc.noTarget {
+				targetBefore = snapshotTree(t, target)
+			}
 
 			s.recoverJob(context.Background(), job)
 
@@ -182,7 +189,7 @@ func TestRecoveryReservesTheGame(t *testing.T) {
 			if !tc.corrupt && !errors.Is(playErr, library.ErrGameRelocating) {
 				t.Fatalf("PlayGame during recovery = %v, want ErrGameRelocating", playErr)
 			}
-			release, err := lib.BeginRelocate(game.ID)
+			release, err := lib.BeginRecovery(game.ID, src, target)
 			if err != nil {
 				t.Fatalf("reservation leaked past recovery: %v", err)
 			}

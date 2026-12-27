@@ -1,39 +1,42 @@
 :root {
   --ui-scale: 1;
 
-  --bg: #090d17;
-  --bg-sidebar: #090d17;
-  --surface: #0f1522;
-  --surface-2: #131a29;
-  --surface-3: #1a2233;
-  --surface-4: #222b3f;
+  --bg: #0e0f11;
+  --bg-sidebar: #0b0c0e;
+  --island-fill: rgba(11, 12, 14, 0.88);
+  --surface: #16181b;
+  --surface-2: #1e2024;
+  --surface-3: #25282c;
+  --surface-4: #2c2f34;
   --border: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.13);
   --hover: rgba(255, 255, 255, 0.045);
-  --hover-strong: rgba(255, 255, 255, 0.075);
+  --hover-strong: rgba(255, 255, 255, 0.08);
 
-  --text: #eef2f6;
-  --text-2: #9aa5b8;
-  --text-3: #647089;
+  --text: #edeef0;
+  --text-2: #b6b9bf;
+  --text-3: #93979e;
 
-  --accent: #4f6bff;
-  --accent-hover: #6480ff;
-  --accent-subtle: rgba(79, 107, 255, 0.16);
-  --accent-text: #93a4ff;
-  --accent-ring: rgba(79, 107, 255, 0.5);
+  --accent: #465ba1;
+  --accent-hover: #526abb;
+  --accent-subtle: rgba(121, 157, 249, 0.16);
+  --accent-text: #b7cbff;
+  --accent-ring: rgba(121, 157, 249, 0.75);
+  --accent-bright: #799df9;
 
-  --success: #65b883;
-  --success-subtle: rgba(101, 184, 131, 0.13);
-  --warning: #d8a45d;
-  --warning-subtle: rgba(216, 164, 93, 0.13);
-  --danger: #d96969;
-  --danger-subtle: rgba(217, 105, 105, 0.12);
+  --success: #55cf8d;
+  --success-subtle: rgba(85, 207, 141, 0.14);
+  --warning: #e0a85a;
+  --warning-subtle: rgba(224, 168, 90, 0.14);
+  --danger: #ef7070;
+  --danger-subtle: rgba(239, 112, 112, 0.13);
 
   --radius-xs: 0.4rem;
-  --radius-sm: 0.6rem;
-  --radius-md: 0.8rem;
-  --radius-lg: 1.2rem;
-  --radius-xl: 1.6rem;
+  --radius-sm: 0.8rem;
+  --radius-md: 1.2rem;
+  --radius-lg: 1.8rem;
+  --radius-xl: 2.4rem;
+  --radius-control: 1.2rem;
   --cut: 0.2rem;
 
   --space-1: 0.4rem;
@@ -46,37 +49,60 @@
   --space-10: 4rem;
   --space-12: 4.8rem;
 
-  --page-x: 3.6rem;
-  --page-max: 232rem;
-  --prose-max: 76rem;
+  --page-x: 3.2rem;
+  --page-max: 192rem;
+  --prose-max: 72rem;
   --sidebar-w: 23.2rem;
-  --topbar-h: 5.6rem;
+  --island-gap: 0.8rem;
+  --topbar-h: 6.4rem;
 
-  --font-xs: 1.3rem;
-  --font-sm: 1.4rem;
-  --font-md: 1.5rem;
-  --font-lg: 1.7rem;
-  --font-xl: 1.9rem;
-  --font-title: 3.2rem;
-  --font-hero: clamp(3.6rem, 2.6vw, 4.4rem);
+  --font-xs: 1.2rem;
+  --font-sm: 1.3rem;
+  --font-md: 1.4rem;
+  --font-lg: 1.6rem;
+  --font-xl: 2rem;
+  --font-title: 2.8rem;
+  --font-hero: clamp(2.4rem, 2.2vw, 3.6rem);
 
-  --tracking-title: -0.024em;
-  --tracking-heading: -0.012em;
+  --tracking-title: -0.02em;
+  --tracking-heading: -0.01em;
 
   --control-sm: 3.2rem;
-  --control-md: 3.8rem;
+  --control-md: 3.6rem;
   --control-lg: 4.4rem;
 
-  --font-sans: Inter Tight Variable, Inter, Segoe UI, system-ui, sans-serif;
+  --font-sans: Onest Variable, Onest, Segoe UI, system-ui, sans-serif;
+  --font-mono: JetBrains Mono Variable, JetBrains Mono, ui-monospace, SF Mono, Consolas, monospace;
 
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --dur: 160ms;
-  --dur-fast: 120ms;
-  --dur-panel: 180ms;
-  --dur-slow: 320ms;
-  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur: 150ms;
+  --dur-fast: 150ms;
+  --dur-panel: 200ms;
+  --dur-slow: 450ms;
+  --motion-backdrop: 600ms;
+  --ambient-dim: 0.6;
+  --scrim-copy: rgba(8, 9, 10, 0.66);
+  --copy-fade-x: 24rem;
+  --copy-fade-y: 8rem;
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
 
-  --shadow-pop: 0 0.8rem 2.8rem rgba(0, 0, 0, 0.45), 0 2px 0.8rem rgba(0, 0, 0, 0.3);
-  --shadow-modal: 0 2rem 6rem rgba(0, 0, 0, 0.55);
-  --shadow-lift: 0 1.2rem 2.8rem -0.8rem rgba(0, 0, 0, 0.6);
+  --shadow-pop: 0 0.8rem 2.4rem rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-modal: 0 2.4rem 6rem rgba(0, 0, 0, 0.6);
+  --shadow-lift: 0 1.2rem 2.8rem -0.8rem rgba(0, 0, 0, 0.65);
+}
+
+/* What the page reads: the defaults above times the density factors the player's density choice sets
+   on the root (stores/ui.ts; 1 while none is set). A theme's own values are scaled the same way where
+   it writes them (theme/apply.ts). styles/density.test.ts keeps this block in step with the one above. */
+:root {
+  --space-1: calc(0.4rem * var(--density-space, 1));
+  --space-2: calc(0.8rem * var(--density-space, 1));
+  --space-3: calc(1.2rem * var(--density-space, 1));
+  --space-4: calc(1.6rem * var(--density-space, 1));
+  --space-5: calc(2rem * var(--density-space, 1));
+  --space-6: calc(2.4rem * var(--density-space, 1));
+  --space-8: calc(3.2rem * var(--density-space, 1));
+  --space-10: calc(4rem * var(--density-space, 1));
+  --space-12: calc(4.8rem * var(--density-space, 1));
+  --page-x: calc(3.2rem * var(--density-page, 1));
 }

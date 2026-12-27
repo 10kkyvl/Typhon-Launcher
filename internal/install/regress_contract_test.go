@@ -180,24 +180,25 @@ func TestFrontendReadsOnlyFieldsTheGoStructsSerialize(t *testing.T) {
 
 func TestFrontendListensToEventsTheServiceEmits(t *testing.T) {
 	emitted := map[string]bool{}
-	for _, name := range goConsts(t, "service.go", withPrefix("event")) {
+	for _, name := range goConsts(t, "service.go", withPrefix("Event")) {
 		emitted[name] = true
 	}
 	if len(emitted) < 6 {
 		t.Fatalf("в сервисе найдено %d событий, ожидалось 6", len(emitted))
 	}
 	store := readFrontend(t, "stores/install.ts")
-	// Сторы подписываются либо напрямую через Events.On, либо через хелпер
-	// listenFirst (`on(...)`); у обоих имя события — первый строковый аргумент.
-	heard := regexp.MustCompile(`(?:Events\.On|\bon)\('(install:[a-z]+)'`).FindAllStringSubmatch(store, -1)
+	// Wails превращает install:started в AppEvents.InstallStarted. Берём
+	// только первый аргумент подписки, чтобы ссылка на тип не прошла за неё.
+	heard := regexp.MustCompile(`(?:Events\.On|\bon)\(AppEvents\.Install([A-Z][a-z]+),`).FindAllStringSubmatch(store, -1)
 	if len(heard) == 0 {
 		t.Fatal("stores/install.ts не слушает ни одного события установки")
 	}
 	for _, m := range heard {
-		if !emitted[m[1]] {
-			t.Errorf("интерфейс слушает %q, а сервис его не отправляет", m[1])
+		name := "install:" + strings.ToLower(m[1])
+		if !emitted[name] {
+			t.Errorf("интерфейс слушает %q, а сервис его не отправляет", name)
 		}
-		delete(emitted, m[1])
+		delete(emitted, name)
 	}
 	for name := range emitted {
 		t.Errorf("сервис отправляет %q, а stores/install.ts его не слушает", name)

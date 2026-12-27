@@ -49,7 +49,7 @@ func (*inProcessWorkerHandle) terminate() error {
 // package-level pollInterval vars it reads) running past the end of the test
 // — a real, race-detector-visible hazard against the next test in the
 // process, not just a hypothetical one.
-func startInProcessWorker(t *testing.T) func(runSpec) (workerHandle, error) {
+func startInProcessWorker(t *testing.T, worker workerProcess) func(runSpec) (workerHandle, error) {
 	t.Helper()
 	var wg sync.WaitGroup
 	t.Cleanup(wg.Wait)
@@ -58,7 +58,7 @@ func startInProcessWorker(t *testing.T) func(runSpec) (workerHandle, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			done <- RunWorker(ParseWorkerArgs(launchSpec.Args[1:]))
+			done <- worker.run(ParseWorkerArgs(launchSpec.Args[1:]))
 		}()
 		return &inProcessWorkerHandle{done: done}, nil
 	}
@@ -85,9 +85,9 @@ func TestElevatedWorkerEndToEndInProcess(t *testing.T) {
 		InfPath:    filepath.Join(dir, "discover.ini"),
 	}
 
-	withWorkerSeams(t, startInProcessWorker(t))
+	elev := testElevatedRunner(startInProcessWorker(t, newWorkerProcess()))
 
-	code, err := runElevated(context.Background(), spec)
+	code, err := elev.run(context.Background(), spec)
 	if err != nil {
 		t.Fatalf("runElevated: %v", err)
 	}
@@ -131,11 +131,10 @@ func TestElevatedWorkerEndToEndInProcessCancel(t *testing.T) {
 		InfPath:    filepath.Join(dir, "discover.ini"),
 	}
 
-	restorePoll := workerCancelPollInterval
-	workerCancelPollInterval = 10 * time.Millisecond
-	t.Cleanup(func() { workerCancelPollInterval = restorePoll })
+	worker := newWorkerProcess()
+	worker.cancelPoll = 10 * time.Millisecond
 
-	withWorkerSeams(t, startInProcessWorker(t))
+	elev := testElevatedRunner(startInProcessWorker(t, worker))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
@@ -143,7 +142,7 @@ func TestElevatedWorkerEndToEndInProcessCancel(t *testing.T) {
 		cancel()
 	}()
 
-	_, err := runElevated(ctx, spec)
+	_, err := elev.run(ctx, spec)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("runElevated error = %v, want errors.Is(err, context.Canceled)", err)
 	}

@@ -37,7 +37,10 @@ type gameResponse struct {
 	ParentID    string            `json:"parentId"`
 	StoreLinks  map[string]string `json:"storeLinks"`
 	Cover       *imagePayload     `json:"cover"`
+	LibraryHero *imagePayload     `json:"libraryHero,omitempty"`
+	Logo        *imagePayload     `json:"logo,omitempty"`
 	Screenshots []imagePayload    `json:"screenshots"`
+	Artworks    []imagePayload    `json:"artworks"`
 	Steam       *steamPayload     `json:"steam"`
 	// DetailsPending: the server answered from its bulk import and is
 	// fetching the per-game details (developer, publisher) behind it.

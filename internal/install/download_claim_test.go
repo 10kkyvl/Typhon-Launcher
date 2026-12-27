@@ -75,7 +75,8 @@ func TestCheckDownloadDeletableFlatDownload(t *testing.T) {
 
 func TestInstallRefusesADownloadThatIsBeingDeleted(t *testing.T) {
 	s, downloads, _ := newTestService(t)
-	downloads.add("d1", "Pack", t.TempDir())
+	dir := t.TempDir()
+	downloads.add("d1", "Pack", dir)
 	downloads.mu.Lock()
 	downloads.items["d1"] = downloads.items["d1"].WithDeleting(true)
 	downloads.mu.Unlock()
@@ -90,11 +91,12 @@ func TestInstallRefusesADownloadThatIsBeingDeleted(t *testing.T) {
 
 func TestClaimLockedSeesAClaimMadeAfterTheCheck(t *testing.T) {
 	s, downloads, _ := newTestService(t)
-	downloads.add("d1", "Pack", t.TempDir())
+	dir := t.TempDir()
+	downloads.add("d1", "Pack", dir)
 	item := &Installation{ID: "i", DownloadID: "d1", Status: StatusPending}
 
 	s.mu.Lock()
-	err := s.claimLocked(item)
+	err := s.claimLocked(item, dir)
 	s.mu.Unlock()
 	if err != nil {
 		t.Fatalf("claimLocked on a free download = %v", err)
@@ -103,7 +105,7 @@ func TestClaimLockedSeesAClaimMadeAfterTheCheck(t *testing.T) {
 	downloads.items["d1"] = downloads.items["d1"].WithDeleting(true)
 	downloads.mu.Unlock()
 	s.mu.Lock()
-	err = s.claimLocked(item)
+	err = s.claimLocked(item, dir)
 	s.mu.Unlock()
 	if !errors.Is(err, errDownloadDeleting) {
 		t.Fatalf("claimLocked on a claimed download = %v, want errDownloadDeleting", err)
@@ -144,7 +146,8 @@ func TestInstallAndDeleteNeverBothWin(t *testing.T) {
 		s.mu.Lock()
 		s.items = nil
 		s.mu.Unlock()
-		downloads.add("d1", "Pack", t.TempDir())
+		dir := t.TempDir()
+		downloads.add("d1", "Pack", dir)
 		item := &Installation{ID: "i", DownloadID: "d1", Status: StatusPending, Destination: filepath.Join(t.TempDir(), "G")}
 
 		var installed, deleted bool
@@ -155,7 +158,7 @@ func TestInstallAndDeleteNeverBothWin(t *testing.T) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.items = append(s.items, item)
-			if err := s.claimLocked(item); err != nil {
+			if err := s.claimLocked(item, dir); err != nil {
 				s.items = s.items[:len(s.items)-1]
 				return
 			}
@@ -191,7 +194,8 @@ func TestReservePartial(t *testing.T) {
 	})
 	t.Run("blocks a new job on the same destination until released", func(t *testing.T) {
 		s, downloads, _ := newTestService(t)
-		downloads.add("d1", "Pack", t.TempDir())
+		dir := t.TempDir()
+		downloads.add("d1", "Pack", dir)
 		s.mu.Lock()
 		s.items = append(s.items, failed())
 		s.mu.Unlock()
@@ -201,14 +205,14 @@ func TestReservePartial(t *testing.T) {
 		}
 		next := &Installation{ID: "n", DownloadID: "d1", Status: StatusPending, Destination: dest}
 		s.mu.Lock()
-		blocked := s.claimLocked(next)
+		blocked := s.claimLocked(next, dir)
 		s.mu.Unlock()
 		if !errors.Is(blocked, errPartialReserved) {
 			t.Fatalf("claimLocked while reserved = %v, want errPartialReserved", blocked)
 		}
 		release()
 		s.mu.Lock()
-		free := s.claimLocked(next)
+		free := s.claimLocked(next, dir)
 		s.mu.Unlock()
 		if free != nil {
 			t.Fatalf("claimLocked after release = %v", free)
@@ -225,4 +229,86 @@ func TestReservePartial(t *testing.T) {
 			t.Fatalf("ReservePartial = %v, want errPartialRefused", err)
 		}
 	})
+}
+
+func TestMoveAndInstallProtectOverlappingFolders(t *testing.T) {
+	s, downloads, _ := newTestService(t)
+	root := t.TempDir()
+	source := portableSource(t, root, "Game")
+	downloads.add("d1", "Game", root)
+	parent := t.TempDir()
+	dest := filepath.Join(parent, "Game")
+	opts := StartOptions{Destination: dest, Mode: ModeCopy}
+	for _, path := range []string{source, parent, dest, filepath.Join(dest, "nested"), dest + partialSuffix} {
+		release, err := s.ReserveMove(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.Start("d1", opts)
+		release()
+		if !errors.Is(err, library.ErrGameMoving) || len(s.List()) != 0 {
+			t.Fatalf("Start over move of %s: %v", path, err)
+		}
+	}
+	release, err := s.ReserveMove(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	item, err := s.Start("d1", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.waitStatus(t, item.ID, StatusCompleted)
+}
+
+func TestMoveGuardCoversInstallCleanupRetryAndPreparation(t *testing.T) {
+	s, downloads, _ := newTestService(t)
+	root, dest := t.TempDir(), filepath.Join(t.TempDir(), "Game")
+	downloads.add("d1", "Pack", root)
+	item := &Installation{ID: "i", DownloadID: "d1", Type: TypePortable, Status: StatusFailed, Destination: dest, Mode: ModeCopy}
+	s.mu.Lock()
+	s.items = append(s.items, item)
+	s.mu.Unlock()
+	release, err := s.holdWork(*item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ReserveMove(dest); !errors.Is(err, errBusy) {
+		t.Fatalf("move while preparing: %v", err)
+	}
+	release()
+	partial := dest + partialSuffix
+	release, err = s.ReservePartial(partial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ReserveMove(dest); !errors.Is(err, errBusy) {
+		t.Fatalf("move while cleaning: %v", err)
+	}
+	release()
+	release, err = s.ReserveMove(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Retry(item.ID); !errors.Is(err, library.ErrGameMoving) {
+		t.Fatalf("retry: %v", err)
+	}
+	if _, err = s.ReservePartial(partial); !errors.Is(err, errPartialRefused) {
+		t.Fatalf("cleanup: %v", err)
+	}
+	release()
+	s.mu.Lock()
+	err = s.claimLocked(item, t.TempDir())
+	item.Status = StatusPreparing
+	s.mu.Unlock()
+	if !errors.Is(err, library.ErrGameMoving) {
+		t.Fatalf("stale download root: %v", err)
+	}
+	if _, err = s.ReserveMove(filepath.Dir(dest)); !errors.Is(err, errBusy) {
+		t.Fatalf("move over an install with no card: %v", err)
+	}
+	if _, err = s.ReserveMove(); !errors.Is(err, errBusy) {
+		t.Fatalf("move library over an install with no card: %v", err)
+	}
 }

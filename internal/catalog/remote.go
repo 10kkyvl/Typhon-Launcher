@@ -228,7 +228,7 @@ func (s *Service) commitPage(page GamePage, path, key, snapshot string, timing *
 		} else {
 			// A page item that matches nothing already saved is a preview, exactly
 			// like a discovery candidate: shown to the user, but committed to
-			// catalog.json only by GetGame (the first durable interaction). Adding
+			// catalog.json only by Promote (the first durable interaction). Adding
 			// it here unconditionally is the bug this rewrite fixes — every page
 			// scrolled past used to grow the catalog forever.
 			g.Genres = canonicalGenres(g.Genres)

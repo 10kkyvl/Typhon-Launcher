@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"typhon/internal/account"
 )
@@ -344,6 +345,10 @@ func TestClient_RetryAfterHeaderDoesNotHideCode(t *testing.T) {
 		}
 	})
 	err := c.delete(t.Context(), "1942")
+	var failure *account.StatusError
+	if !errors.As(err, &failure) || failure.RetryAfter != 42*time.Second {
+		t.Errorf("review cooldown missing: %v", err)
+	}
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Code != "review_post_cooldown" || apiErr.Status != http.StatusTooManyRequests {
 		t.Fatalf("error = %v (%T), want APIError review_post_cooldown/429", err, err)
@@ -358,7 +363,7 @@ func TestClient_Unauthorized(t *testing.T) {
 				t.Errorf("write response: %v", err)
 			}
 		})
-		if err := c.delete(t.Context(), "1942"); !errors.Is(err, ErrUnauthorized) {
+		if err := c.delete(t.Context(), "1942"); !errors.Is(err, ErrUnauthorized) || !errors.Is(err, account.ErrUnauthorized) {
 			t.Fatalf("error = %v, want ErrUnauthorized", err)
 		}
 	})
@@ -596,6 +601,29 @@ func TestModel_ReviewJSONTags(t *testing.T) {
 	for _, key := range []string{`"id"`, `"gameId"`, `"recommended"`, `"body"`, `"playtimeSeconds"`, `"helpful"`, `"unhelpful"`, `"myVote"`, `"mine"`, `"hidden"`, `"createdAt"`, `"updatedAt"`} {
 		if !strings.Contains(string(encoded), key) {
 			t.Errorf("Review json %s misses %s", encoded, key)
+		}
+	}
+}
+
+func TestListOnlyRejectsAnAuthenticatedSession(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	for _, tok := range []string{"", "signed-in"} {
+		var rejected []string
+		s, err := NewService(srv.URL, account.SessionAccess{
+			Token:    staticToken(tok),
+			Rejected: func(token string) { rejected = append(rejected, token) },
+		}, testResolver(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.client.list(t.Context(), "1942", "", "", ""); !errors.Is(err, account.ErrUnauthorized) {
+			t.Fatalf("list = %v", err)
+		}
+		if tok == "" && len(rejected) != 0 || tok != "" && (len(rejected) != 1 || rejected[0] != tok) {
+			t.Fatalf("wrong session notified for list, guest = %t", tok == "")
 		}
 	}
 }

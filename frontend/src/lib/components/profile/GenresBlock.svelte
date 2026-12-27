@@ -1,5 +1,6 @@
 <script lang="ts">
   import Card from '../Card.svelte';
+  import EmptyState from '../EmptyState.svelte';
   import { msg } from '../../i18n';
   import type { GenreBreakdown } from '../../services/social';
 
@@ -32,7 +33,9 @@
 
 <Card title={msg('profile.blockGenres')}>
   {#if segments.length === 0}
-    <p class="empty">{msg('profile.genresEmpty')}</p>
+    <div class="none">
+      <EmptyState size="inline" title={msg('profile.genresEmpty')} />
+    </div>
   {:else}
     <div class="bar" role="img" aria-label={segments.map((item) => `${item.name} ${percent(item.share)}`).join(', ')}>
       {#each segments as item (item.id)}
@@ -52,10 +55,8 @@
 </Card>
 
 <style>
-  .empty {
+  .none {
     padding: var(--space-4) 0;
-    font-size: var(--font-sm);
-    color: var(--text-3);
   }
 
   .bar {
@@ -70,11 +71,11 @@
     min-width: 2px;
   }
 
-  .tone-0 { background: var(--accent); }
-  .tone-1 { background: color-mix(in srgb, var(--accent) 80%, var(--surface-3)); }
-  .tone-2 { background: color-mix(in srgb, var(--accent) 62%, var(--surface-3)); }
-  .tone-3 { background: color-mix(in srgb, var(--accent) 46%, var(--surface-3)); }
-  .tone-4 { background: color-mix(in srgb, var(--accent) 32%, var(--surface-3)); }
+  .tone-0 { background: var(--accent-bright); }
+  .tone-1 { background: color-mix(in srgb, var(--accent-bright) 80%, var(--surface-3)); }
+  .tone-2 { background: color-mix(in srgb, var(--accent-bright) 62%, var(--surface-3)); }
+  .tone-3 { background: color-mix(in srgb, var(--accent-bright) 46%, var(--surface-3)); }
+  .tone-4 { background: color-mix(in srgb, var(--accent-bright) 32%, var(--surface-3)); }
   .tone-other { background: var(--text-3); }
   .tone-unknown {
     background: repeating-linear-gradient(135deg, var(--surface-4) 0 0.4rem, var(--surface-3) 0.4rem 0.8rem);
@@ -86,7 +87,7 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.8rem;
+    gap: var(--space-2);
   }
 
   .legend li {

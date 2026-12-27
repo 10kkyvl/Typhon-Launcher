@@ -1,10 +1,12 @@
+import { AppEvents, on } from '../events';
 import { derived, get, writable } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { inWails } from '../services/backend';
+import { subscriptions } from './listenFirst';
 import { needsSocialConsent } from './social';
 import { authState, currentUser } from './user';
 import { presenceStatus } from './presence';
 import { msg } from '../i18n';
+import { newChatId } from '../social/chatId';
 import { attachmentsOf, messagePreview, type ChatAttachmentDraft } from '../social/chatImage';
 import {
   HISTORY_DAYS,
@@ -49,6 +51,81 @@ export const failedMessages = writable<Set<string>>(new Set());
 export const editingMessageId = writable<string | null>(null);
 export const attachmentDrafts = writable<Record<string, ChatAttachmentDraft[]>>({});
 
+export interface ChatSend {
+  /** Images uploaded so far for the message, of how many (none: 0 of 0). */
+  current: number;
+  total: number;
+}
+
+// Sends in flight, by conversation. They belong to the session, not to the panel that started them:
+// the panel is drawn again on a language change and around Big Picture, and must still refuse a second
+// Send of the same images.
+export const chatSends = writable<Record<string, ChatSend>>({});
+// The last send that went through, for the panel showing its conversation to empty the field of what
+// was sent: the panel that started it may be gone by then.
+export const chatSent = writable<{ id: number; peerId: string; text: string } | null>(null);
+let sendTokens = new Map<string, number>();
+let sendSerial = 0;
+
+// What went wrong in a conversation (a send, an edit, a reaction), by conversation: it shows while
+// that conversation is open and again when it is reopened, never in another one.
+export const chatErrors = writable<Record<string, string>>({});
+
+/** Sets what went wrong in the conversation with `peerId`; '' clears it. */
+export function setChatError(peerId: string, text: string): void {
+  chatErrors.update((all) => {
+    if ((all[peerId] ?? '') === text) return all;
+    const { [peerId]: _cleared, ...rest } = all;
+    return text ? { ...rest, [peerId]: text } : rest;
+  });
+}
+
+/** Marks a send to `peerId` as in flight and answers its token; null when one already is. */
+export function beginSend(peerId: string): number | null {
+  if (sendTokens.has(peerId)) return null;
+  const token = ++sendSerial;
+  sendTokens.set(peerId, token);
+  chatSends.update((all) => ({ ...all, [peerId]: { current: 0, total: 0 } }));
+  return token;
+}
+
+/**
+ * Whether the send `token` began is still the one in flight to `peerId`. It is not once its session
+ * has ended: what it awaited then answers into another account's session, where it must send nothing
+ * and write nothing.
+ */
+export function sendLive(peerId: string, token: number): boolean {
+  return sendTokens.get(peerId) === token;
+}
+
+/**
+ * For work that awaits and then writes into the session (an edit, a retry, a reaction): call it
+ * before, ask it after. It answers whether the session it was called in is still the one running.
+ */
+export function sessionWatch(): () => boolean {
+  const at = generation;
+  return () => at === generation;
+}
+
+export function sendProgress(peerId: string, token: number, current: number, total: number): void {
+  if (sendTokens.get(peerId) !== token) return;
+  chatSends.update((all) => ({ ...all, [peerId]: { current, total } }));
+}
+
+/**
+ * Ends the send `token` began; `sent` is the text that went through, when it did. A send of a session
+ * that has gone ends nothing of the next one.
+ */
+export function endSend(peerId: string, token: number, sent?: string): void {
+  if (sendTokens.get(peerId) !== token) return;
+  sendTokens.delete(peerId);
+  if (sent !== undefined) chatSent.set({ id: token, peerId, text: sent });
+  chatSends.update((all) => {
+    const { [peerId]: _ended, ...rest } = all;
+    return rest;
+  });
+}
+
 export const unreadCount = derived(conversations, ($conversations) =>
   $conversations.reduce((sum, item) => sum + Math.max(0, item.unread), 0),
 );
@@ -63,16 +140,17 @@ let authKey = '';
 let toastId = 0;
 let panelVisible = false;
 let typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
-let typingSentAt = new Map<string, number>();
+const outgoingTyping = new Map<string, { sentAt: number; active: boolean }>();
 let notifyIds = new Set<string>();
 let messageLoad = new Map<string, number>();
 let reactionChanges = new Map<string, { mine: boolean; tail: Promise<void> }>();
 let knownPeers = new Map<string, ChatPeer>();
 let loadingMorePeer = '';
-let expiryTimer: ReturnType<typeof setInterval> | null = null;
-let conversationRefreshTimer: ReturnType<typeof setInterval> | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let startRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let unreadMessageIds = new Map<string, Set<string>>();
+// The last incoming message acknowledged by this account, or currently being marked read.
+const readThrough = new Map<string, string>();
 let messageRevisions = new Map<string, number>();
 let sessionQueue = Promise.resolve();
 let sessionSerial = 0;
@@ -232,11 +310,6 @@ function clearTyping(peerId: string): void {
   });
 }
 
-function stopTyping(peerId: string): void {
-  clearTyping(peerId);
-  void typingCall(peerId, false).catch(() => undefined);
-}
-
 function scheduleStartRetry(expectedGeneration: number): void {
   if (startRetryTimer || !authKey) return;
   startRetryTimer = setTimeout(() => {
@@ -307,7 +380,10 @@ async function reloadConversations(expected = generation): Promise<void> {
     const loaded = (await fetchConversations()).filter((conversation) => !conversation.lastMessage || isMessageAlive(conversation.lastMessage));
     if (expected === generation) {
       conversations.set(loaded);
-      for (const conversation of loaded) knownPeers.set(conversation.peer.id, conversation.peer);
+      for (const { peer, lastMessage, unread } of loaded) {
+        knownPeers.set(peer.id, peer);
+        if (!unread && lastMessage?.senderId === peer.id) readThrough.set(peer.id, lastMessage.id);
+      }
       chatConversationsError.set('');
     }
   } catch (err) {
@@ -413,7 +489,11 @@ export function openChatById(peerId: string): void {
 
 export function closeChat(): void {
   const peer = get(activePeer);
-  if (peer) stopTyping(peer.id);
+  if (peer) void setTyping(peer.id, false);
+  resetPanel();
+}
+
+function resetPanel() {
   activePeer.set(null);
   chatOpen.set(false);
   chatHistoryError.set('');
@@ -439,14 +519,21 @@ export async function markPeerRead(peerId: string): Promise<void> {
   const list = get(messagesByPeer)[peerId] ?? [];
   const ownId = get(currentUser)?.id;
   const last = [...list].reverse().find((message) => message.senderId !== ownId && !message.id.startsWith('local:'));
-  if (!last) return;
+  if (!last || readThrough.get(peerId) === last.id) return;
   const expectedGeneration = generation;
+  readThrough.set(peerId, last.id);
+  const current = () => expectedGeneration === generation && readThrough.get(peerId) === last.id;
   try {
     await read(peerId, last.id);
-    if (expectedGeneration !== generation || !visibleOpenPeer(peerId)) return;
+    if (!current()) return;
+    if (!visibleOpenPeer(peerId)) {
+      readThrough.delete(peerId);
+      return;
+    }
     unreadMessageIds.delete(peerId);
     updateConversation(peerId, (conversation) => ({ ...conversation, unread: 0 }));
   } catch (err) {
+    if (current()) readThrough.delete(peerId);
     console.warn('messaging read failed', err);
   }
 }
@@ -454,7 +541,7 @@ export async function markPeerRead(peerId: string): Promise<void> {
 export async function sendMessage(
   peerId: string,
   text: string,
-  clientId: string = crypto.randomUUID(),
+  clientId: string = newChatId(),
   attachments: Attachment[] = [],
 ): Promise<Message> {
   const value = text.trim();
@@ -467,7 +554,7 @@ export async function sendMessage(
   setMessage(peerId, optimistic);
   markPending(clientId, true);
   markFailed(clientId, false);
-  stopTyping(peerId);
+  void setTyping(peerId, false);
   try {
     const sent = await sendMessageCall(peerId, clientId, value, attachments.map((item) => item.id));
     if (expectedGeneration !== generation) throw new Error('session_changed');
@@ -556,21 +643,24 @@ export async function toggleReaction(peerId: string, message: Message, emoji: Re
 }
 
 export async function setTyping(peerId: string, value: boolean): Promise<void> {
-  if (!value) {
-    clearTyping(peerId);
-    await typingCall(peerId, false).catch(() => undefined);
-    return;
+  const previous = outgoingTyping.get(peerId);
+  if (value) {
+    const now = Date.now();
+    if (previous && now - previous.sentAt < TYPING_THROTTLE_MS) return;
+    outgoingTyping.set(peerId, { sentAt: now, active: true });
+  } else {
+    // Clearing the draft, sending and closing can all stop the same burst.
+    if (!previous?.active) return;
+    previous.active = false;
   }
-  const now = Date.now();
-  if (now - (typingSentAt.get(peerId) ?? 0) < TYPING_THROTTLE_MS) return;
-  typingSentAt.set(peerId, now);
-  await typingCall(peerId, true).catch(() => undefined);
+  await typingCall(peerId, value).catch(() => undefined);
 }
 
 function showChatToast(peer: ChatPeer, message: Message): void {
   const id = ++toastId;
   chatToast.set({ id, peer, message });
-  setTimeout(() => chatToast.update((current) => (current?.id === id ? null : current)), 5000);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => chatToast.update((current) => (current?.id === id ? null : current)), 5000);
 }
 
 async function incomingMessage(peerId: string, message: Message, expectedGeneration: number): Promise<void> {
@@ -639,14 +729,23 @@ async function handleEvent(event: ChatEvent): Promise<void> {
     return;
   }
   if (event.kind === 'sync') {
-    await reloadConversations();
+    await reloadConversations(expectedGeneration);
+    if (expectedGeneration !== generation) return;
     const peer = get(activePeer);
     if (peer) await loadMessages(peer.id).catch(() => undefined);
     return;
   }
-  if (event.kind === 'updated' && event.message) setMessage(event.peerId, event.message);
-  if (event.kind === 'updated' || event.kind === 'read') {
-    await reloadConversations();
+  if (event.kind === 'read') {
+    // The server only notifies the reader's sessions. Receipts can lower an unread
+    // count on another device, but never change the history or add unread items.
+    const conversation = get(conversations).find((item) => item.peer.id === event.peerId);
+    if (conversation?.unread !== 0) await reloadConversations(expectedGeneration);
+    return;
+  }
+  if (event.kind === 'updated') {
+    if (event.message) setMessage(event.peerId, event.message);
+    await reloadConversations(expectedGeneration);
+    if (expectedGeneration !== generation) return;
     const peer = get(activePeer);
     if (peer && peer.id === event.peerId) await loadMessages(peer.id).catch(() => undefined);
   }
@@ -658,17 +757,18 @@ function setSession(nextKey: string): Promise<void> {
   return sessionQueue;
 }
 
-async function runSession(nextKey: string, serial: number): Promise<void> {
-  if (serial !== sessionSerial) return;
-  if (nextKey === authKey) return;
+function resetSession(nextKey: string) {
   authKey = nextKey;
   generation += 1;
+  clearTimeout(toastTimer);
+  outgoingTyping.clear();
   if (startRetryTimer) {
     clearTimeout(startRetryTimer);
     startRetryTimer = null;
   }
   notifyIds = new Set();
   unreadMessageIds = new Map();
+  readThrough.clear();
   knownPeers = new Map();
   loadingMorePeer = '';
   chatLoading.set(false);
@@ -689,6 +789,16 @@ async function runSession(nextKey: string, serial: number): Promise<void> {
   chatTyping.set({});
   editingMessageId.set(null);
   attachmentDrafts.set({});
+  sendTokens = new Map();
+  chatSends.set({});
+  chatSent.set(null);
+  chatErrors.set({});
+}
+
+async function runSession(nextKey: string, serial: number): Promise<void> {
+  if (serial !== sessionSerial) return;
+  if (nextKey === authKey) return;
+  resetSession(nextKey);
   closeChat();
   if (!nextKey) {
     chatConnected.set(false);
@@ -723,6 +833,7 @@ export async function retryMessaging(): Promise<void> {
     if (expectedGeneration !== generation) return;
     chatConnected.set(true);
     await reloadConversations(expectedGeneration);
+    if (expectedGeneration !== generation) return;
     const peer = get(activePeer);
     if (peer) await loadMessages(peer.id).catch(() => undefined);
   } catch (err) {
@@ -733,29 +844,45 @@ export async function retryMessaging(): Promise<void> {
   }
 }
 
-function listenChatEvents(): void {
-  if (!inWails) return;
-  Events.On('chat:event', (event) => {
-    void handleEvent(event.data as ChatEvent);
+function listenChatEvents() {
+  if (!inWails) return () => {};
+  const offEvent = on(AppEvents.ChatEvent, (event) => {
+    const { kind, message } = event.data;
+    switch (kind) {
+      case 'sync':
+      case 'message':
+      case 'updated':
+      case 'read':
+      case 'typing':
+      case 'connection':
+        void handleEvent({ ...event.data, kind, message: message ? normalizeMessage(message) : undefined });
+    }
   });
-  Events.On('chat:open', (event) => {
-    const data = event.data as { ownerId?: string; peerId?: string } | null;
+  const offOpen = on(AppEvents.ChatOpen, (event) => {
+    const data = event.data;
     if (!data || data.ownerId !== get(currentUser)?.id || !data.peerId) return;
     openChatById(data.peerId);
   });
+  return () => {
+    offEvent();
+    offOpen();
+  };
 }
 
-export function initMessaging(options: { passive?: boolean } = {}): void {
-  if (started) return;
+export function initMessaging(options: { passive?: boolean } = {}) {
+  if (started) return () => {};
   started = true;
+  const { track, dispose } = subscriptions();
   passive = options.passive === true;
   if (!passive) {
-    if (!expiryTimer) expiryTimer = setInterval(pruneExpired, 1000);
-    if (!conversationRefreshTimer) conversationRefreshTimer = setInterval(() => {
+    const expiry = setInterval(pruneExpired, 1000);
+    const refresh = setInterval(() => {
       if (authKey) void reloadConversations(generation);
     }, 60000);
+    track(() => clearInterval(expiry));
+    track(() => clearInterval(refresh));
   }
-  listenChatEvents();
+  track(listenChatEvents());
   let authStateValue = '';
   let consent = false;
   const kick = () => {
@@ -769,7 +896,18 @@ export function initMessaging(options: { passive?: boolean } = {}): void {
       authStateValue = next as string;
     }
   };
-  authState.subscribe(kick);
-  currentUser.subscribe(kick);
-  needsSocialConsent.subscribe(kick);
+  track(authState.subscribe(kick));
+  track(currentUser.subscribe(kick));
+  track(needsSocialConsent.subscribe(kick));
+  track(() => {
+    const ownsStream = !passive && !!authKey;
+    sessionSerial += 1;
+    resetSession('');
+    resetPanel();
+    chatConnected.set(false);
+    // Only the main window owns the stream. A new start waits for its stop.
+    if (ownsStream) sessionQueue = stop().catch((err) => console.warn('messaging stop failed', err));
+    started = false;
+  });
+  return dispose;
 }

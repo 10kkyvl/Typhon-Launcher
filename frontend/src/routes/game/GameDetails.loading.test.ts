@@ -1,41 +1,67 @@
 import { describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
-import source from './GameDetails.svelte?raw';
+import source from './gamePageData.svelte.ts?raw';
+import { getReleasesForGame, type ReleaseGroup } from '../../lib/services/sources';
+import { useReleases } from './useReleases.svelte';
 
-// Execute the component's real asynchronous loader with deferred service calls.
-// This catches stale data while a second request is pending as well as on failure.
+vi.mock('../../lib/services/sources', () => ({
+  getReleasesForGame: vi.fn(),
+  getReleasesForTitle: vi.fn(),
+  getRelatedReleases: vi.fn(),
+}));
+
 function releasesHarness(load: (id: string) => Promise<unknown[]>) {
-  const start = source.indexOf('  async function loadReleases(');
-  const end = source.indexOf('\n  $effect', start);
-  const js = ts.transpile(source.slice(start, end), { target: ts.ScriptTarget.ES2022 });
-  return new Function('getReleasesForGame', 'getReleasesForTitle', `
-    let releaseToken = 0, releasesLoading = false, releasesFailed = false, releaseGroups = [];
-    ${js}
-    return { loadReleases, state: () => ({ releasesLoading, releasesFailed, releaseGroups }) };
-  `)(load, load) as { loadReleases: (id: string) => Promise<void>; state: () => { releasesLoading: boolean; releasesFailed: boolean; releaseGroups: unknown[] } };
+  vi.mocked(getReleasesForGame).mockImplementation(load as (id: string) => Promise<ReleaseGroup[]>);
+  const data = useReleases({
+    canonicalId: 'A', releaseKey: 'A', sources: [], releaseTitle: undefined, external: false, sideloaded: false,
+  });
+  const state = () => ({
+    releasesLoading: data.loading, releasesFailed: data.failed, releaseGroups: data.groups,
+  });
+  return { loadReleases: data.load, state };
 }
+
+describe('game releases asked again because the sources changed', () => {
+  it('keep the shown list, never loading, until the answer replaces it', async () => {
+    let resolveAgain!: (value: unknown[]) => void;
+    const h = releasesHarness(vi.fn().mockResolvedValueOnce(['A1']).mockImplementationOnce(() => new Promise((resolve) => { resolveAgain = resolve; })));
+    await h.loadReleases('A', undefined);
+    const pending = h.loadReleases('A', undefined, true);
+    expect(h.state()).toEqual({ releaseGroups: ['A1'], releasesLoading: false, releasesFailed: false });
+    resolveAgain(['A1', 'A2']);
+    await pending;
+    expect(h.state()).toEqual({ releaseGroups: ['A1', 'A2'], releasesLoading: false, releasesFailed: false });
+  });
+
+  it('keep the last answer when the refresh fails', async () => {
+    const h = releasesHarness(vi.fn().mockResolvedValueOnce(['A1']).mockRejectedValueOnce(new Error('offline')));
+    await h.loadReleases('A', undefined);
+    await h.loadReleases('A', undefined, true);
+    expect(h.state()).toEqual({ releaseGroups: ['A1'], releasesLoading: false, releasesFailed: false });
+  });
+});
 
 describe('game releases navigation', () => {
   it('removes A downloads immediately and keeps them absent when B fails, then permits retry', async () => {
     let rejectB!: (err: Error) => void;
     const load = vi.fn().mockResolvedValueOnce(['A']).mockImplementationOnce(() => new Promise((_, reject) => { rejectB = reject; })).mockResolvedValueOnce(['B']);
     const h = releasesHarness(load);
-    await h.loadReleases('A');
+    await h.loadReleases('A', undefined);
     expect(h.state().releaseGroups).toEqual(['A']);
-    const pending = h.loadReleases('B');
+    const pending = h.loadReleases('B', undefined);
     expect(h.state()).toEqual({ releaseGroups: [], releasesLoading: true, releasesFailed: false });
     rejectB(new Error('offline'));
     await pending;
     expect(h.state()).toEqual({ releaseGroups: [], releasesLoading: false, releasesFailed: true });
-    await h.loadReleases('B');
+    await h.loadReleases('B', undefined);
     expect(h.state()).toEqual({ releaseGroups: ['B'], releasesLoading: false, releasesFailed: false });
   });
 
   it('ignores an A response arriving after B', async () => {
     let resolveA!: (value: unknown[]) => void;
     const h = releasesHarness(vi.fn().mockImplementationOnce(() => new Promise(resolve => { resolveA = resolve; })).mockResolvedValueOnce(['B']));
-    const a = h.loadReleases('A');
-    await h.loadReleases('B');
+    const a = h.loadReleases('A', undefined);
+    await h.loadReleases('B', undefined);
     resolveA(['A']);
     await a;
     expect(h.state().releaseGroups).toEqual(['B']);
@@ -49,18 +75,24 @@ function metaHarness(deps: { getMetadataView: () => Promise<unknown>; ensureMeta
   const toast = vi.fn();
   const run = new Function('deps', 'toast', `
     const { getMetadataView, ensureMetadataFresh } = deps;
+    const page = { canonicalId: 'g1' };
     const metadataErrorText = (err, fallback) => fallback;
     const msg = (key) => key;
     const preferView = (current, next) => next;
     let metaToken = 0, metaEventVersion = 0, metaReading = false, metaView = null, metaSearching = false;
+    let metaReadFailed = false, metaFailure = '';
     ${js}
-    return { loadMetaView, state: () => ({ metaReading, metaView, metaSearching }) };
-  `)(deps, toast) as { loadMetaView: (id: string) => Promise<void>; state: () => { metaReading: boolean; metaView: unknown; metaSearching: boolean } };
+    return { loadMetaView, state: () => ({ metaReading, metaView, metaSearching, metaReadFailed, metaFailure }) };
+  `)(deps, toast) as {
+    loadMetaView: (id: string) => Promise<void>;
+    state: () => { metaReading: boolean; metaView: unknown; metaSearching: boolean; metaReadFailed: boolean; metaFailure: string };
+  };
   return { ...run, toast };
 }
 
 describe('game metadata loading', () => {
-  it('tells the user when the metadata view could not be read, and stops the spinner', async () => {
+  // Said once, in the page's failed notice with its Retry, not in a toast as well.
+  it('keeps the failure to read the metadata view for the notice, and stops the spinner', async () => {
     const h = metaHarness({
       getMetadataView: () => Promise.reject(new Error('disk offline')),
       ensureMetadataFresh: () => Promise.resolve(false),
@@ -68,8 +100,8 @@ describe('game metadata loading', () => {
 
     await expect(h.loadMetaView('g1')).resolves.toBeUndefined();
 
-    expect(h.toast).toHaveBeenCalledWith('games.detailMetaLoadError', 'danger');
-    expect(h.state()).toMatchObject({ metaReading: false, metaView: null });
+    expect(h.toast).not.toHaveBeenCalled();
+    expect(h.state()).toMatchObject({ metaReading: false, metaView: null, metaReadFailed: true, metaFailure: 'games.detailMetaLoadError' });
   });
 
   it('tells the user when the freshness check could not start', async () => {

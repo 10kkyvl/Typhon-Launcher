@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { locale, msg } from '../i18n';
 import { canRetryInstall, installErrorText, needsInteractiveInstall } from './installErrors';
 
 describe('installer refusals', () => {
@@ -12,6 +13,17 @@ describe('installer refusals', () => {
     expect(needsInteractiveInstall('typhon:install.installer_failed: установщик завершился с ошибкой: код 4')).toBe(false);
     expect(needsInteractiveInstall('')).toBe(false);
     expect(needsInteractiveInstall(undefined)).toBe(false);
+  });
+
+  it('explains why a download cannot start during a library move', () => {
+    const err = 'typhon:download.library_moving: the library is moving';
+    expect(installErrorText(err)).toBe('дождитесь окончания переноса библиотеки и попробуйте ещё раз');
+    locale.set('en');
+    try {
+      expect(installErrorText(err)).toBe('Wait for the library to finish moving, then try again');
+    } finally {
+      locale.set('ru');
+    }
   });
 
   it('maps both seeding stop failures to the same text', () => {
@@ -30,16 +42,50 @@ describe('installer refusals', () => {
     );
   });
 
-  it('carries the suggested subfolder from a busy install folder into the text', () => {
-    const err = 'typhon:install.dest_not_empty: папка установки уже существует и не пуста: выберите подпапку, например E:\\Games\\Doom 2';
-    expect(installErrorText(err)).toBe(
-      'папка установки уже существует и не пуста, выберите подпапку, например E:\\Games\\Doom 2',
+  // The detail of install.dest_not_empty is the bare folder Go suggests (internal/install/discard.go).
+  it.each([
+    ['a colon', '/Games/Doom: Eternal'],
+    ['spaces', '/Games/Doom 2'],
+    ['Cyrillic', '/Игры/Дум'],
+    ['a trailing separator', 'E:\\Games\\Doom\\'],
+    ['a drive root', 'C:\\'],
+    ['a UNC path', '\\\\server\\share\\Games\\Doom (2)'],
+  ])('says the suggested folder with %s as Go sent it', (_, path) => {
+    expect(installErrorText(`typhon:install.dest_not_empty: ${path}`)).toBe(msg('errInstall.installDestNotEmptyAt', { path }));
+  });
+
+  it('says the folder of a refusal joined with another error, without the other one', () => {
+    expect(installErrorText('typhon:install.dest_not_empty: /games/Doom (2)\nsource folder gone')).toBe(
+      msg('errInstall.installDestNotEmptyAt', { path: '/games/Doom (2)' }),
     );
   });
 
-  it('falls back to the fixed text when the busy folder error has no suggestion', () => {
-    expect(installErrorText('typhon:install.dest_not_empty: папка установки уже существует и не пуста')).toBe(
-      'папка установки уже существует и не пуста',
+  it('says the plain words when the busy folder error has no suggestion', () => {
+    expect(installErrorText('typhon:install.dest_not_empty: ')).toBe(msg('errInstall.installDestNotEmpty'));
+  });
+
+  it('says the plain words, not a sentence as a folder, for a record saved by an older launcher', () => {
+    const saved = 'typhon:install.dest_not_empty: папка установки уже существует и не пуста: выберите подпапку, например E:\\Games\\Doom 2';
+    expect(installErrorText(saved)).toBe(msg('errInstall.installDestNotEmpty'));
+  });
+});
+
+describe('a removal that went through with something left behind', () => {
+  it('says the removal with leftovers for a cause with no words of its own', () => {
+    expect(installErrorText('typhon:install.removed_with_leftovers: delete download d1: disk busy')).toBe(
+      msg('errInstall.installRemovedWithLeftovers'),
+    );
+    expect(installErrorText('typhon:install.removed_with_leftovers: delete download d1: typhon:nope.unknown: x')).toBe(
+      msg('errInstall.installRemovedWithLeftovers'),
+    );
+  });
+
+  it('says what was left by the cause when the cause has words, as before the outer code', () => {
+    expect(installErrorText(new Error('typhon:install.removed_with_leftovers: delete download d1: disk busy\ntyphon:download.cleanup_in_use: x'))).toBe(
+      msg('errInstall.downloadCleanupInUse'),
+    );
+    expect(installErrorText('typhon:install.removed_with_leftovers: delete download d1: typhon:download.cleanup_in_use: x')).toBe(
+      msg('errInstall.downloadCleanupInUse'),
     );
   });
 });
@@ -72,6 +118,22 @@ describe('image install records', () => {
     const err = 'typhon:install.image_unreadable: x';
     expect(canRetryInstall(err)).toBe(true);
     expect(installErrorText(err)).toBe('не удалось прочитать список файлов образа игры (.cue или .m3u), файл повреждён');
+  });
+
+  it('names a release of another game and the way to add a downloaded image, without a retry', () => {
+    const err = 'typhon:install.image_release_mismatch: release r-b is of game game-b, the request names game-a';
+    expect(canRetryInstall(err)).toBe(false);
+    try {
+      for (const language of ['ru', 'en'] as const) {
+        locale.set(language);
+        const text = installErrorText(err);
+        expect(text).toBe(msg('errInstall.installImageReleaseMismatch'));
+        expect(text).toContain(msg('ui.installed'));
+        expect(text).toContain(msg('emul.addButton'));
+      }
+    } finally {
+      locale.set('ru');
+    }
   });
 
   it('keeps the retry for ordinary failures', () => {

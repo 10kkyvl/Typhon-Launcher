@@ -1,16 +1,15 @@
 <script lang="ts">
   import { CircleAlert, CircleCheck, CircleHelp } from '@lucide/svelte';
   import { locale, msg, type MessageKey } from '../i18n';
-  import { CONTRAST_TOKENS, contrastReport, formatRatio, type ContrastRow } from '../theme/contrastReport';
+  import { CONTRAST_TOKENS, contrastReport, formatRatio, measuredVars, surfaceLabelKey, type ContrastRow } from '../theme/contrastReport';
   import { resolveColors } from '../theme/resolveColors';
-  import { tokenLabelKey } from '../theme/tokens';
 
   let { vars }: { vars: Record<string, string> } = $props();
 
   let rows = $state<ContrastRow[]>([]);
 
   $effect(() => {
-    rows = contrastReport(resolveColors(vars, CONTRAST_TOKENS));
+    rows = contrastReport(resolveColors(measuredVars(vars), CONTRAST_TOKENS));
   });
 
   const warnings = $derived(rows.filter((row) => row.ok === false).length);
@@ -28,14 +27,14 @@
   <ul>
     {#each rows as row (row.id)}
       <li class:bad={row.ok === false}>
-        <span class="icon" aria-hidden="true">
+        <span class="icon" class:unknown={row.ok === null} aria-hidden="true">
           {#if row.ok === true}<CircleCheck size={16} />{:else if row.ok === false}<CircleAlert size={16} />{:else}<CircleHelp size={16} />{/if}
         </span>
         <span class="text">
           <span class="label">{msg(labelKey(row.id))}</span>
           <span class="sub">
             {#if row.ok === false && row.against}
-              {msg('settings.themeContrast.lowOn', { surface: msg(tokenLabelKey(row.against)), min: formatRatio(row.min, $locale) })}
+              {msg('settings.themeContrast.lowOn', { surface: msg(surfaceLabelKey(row.against)), min: formatRatio(row.min, $locale) })}
             {:else if row.ok === null}
               {msg('settings.themeContrast.unknown')}
             {:else}
@@ -99,7 +98,7 @@
   li.bad .icon {
     color: var(--warning);
   }
-  li:not(.bad) .icon:has(:global(.lucide-circle-help)) {
+  .icon.unknown {
     color: var(--text-3);
   }
   .text {

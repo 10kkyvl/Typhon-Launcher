@@ -10,7 +10,7 @@ import type {
   VoteResult,
 } from '../../../bindings/typhon/internal/reviews';
 import { AccountError, toAccountError } from './account';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export type { Author, Eligibility, Limits, Mine, Review, Summary, VoteResult };
 
@@ -58,7 +58,7 @@ function toMine(value: unknown): Mine {
 }
 
 export async function limits(): Promise<Limits> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return await ReviewsService.Limits();
   } catch (err) {
@@ -66,31 +66,39 @@ export async function limits(): Promise<Limits> {
   }
 }
 
-export async function list(
+export function list(
   canonicalGameId: string,
   sort: ReviewSort,
   filter: ReviewFilter,
   cursor = '',
 ): Promise<Page> {
-  if (!inWails) return emptyPage();
-  try {
-    return toPage(await ReviewsService.List(canonicalGameId, sort, filter, cursor));
-  } catch (err) {
-    throw toAccountError(err);
-  }
+  return desktopCall(
+    async () => {
+      try {
+        return toPage(await ReviewsService.List(canonicalGameId, sort, filter, cursor));
+      } catch (err) {
+        throw toAccountError(err);
+      }
+    },
+    async () => emptyPage(),
+  );
 }
 
-export async function mine(canonicalGameId: string): Promise<Mine> {
-  if (!inWails) return emptyMine();
-  try {
-    return toMine(await ReviewsService.Mine(canonicalGameId));
-  } catch (err) {
-    throw toAccountError(err);
-  }
+export function mine(canonicalGameId: string): Promise<Mine> {
+  return desktopCall(
+    async () => {
+      try {
+        return toMine(await ReviewsService.Mine(canonicalGameId));
+      } catch (err) {
+        throw toAccountError(err);
+      }
+    },
+    async () => emptyMine(),
+  );
 }
 
 export async function save(canonicalGameId: string, recommended: boolean, body: string): Promise<Review> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return await ReviewsService.Save(canonicalGameId, recommended, body);
   } catch (err) {
@@ -99,7 +107,7 @@ export async function save(canonicalGameId: string, recommended: boolean, body: 
 }
 
 export async function remove(canonicalGameId: string): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await ReviewsService.Delete(canonicalGameId);
   } catch (err) {
@@ -108,7 +116,7 @@ export async function remove(canonicalGameId: string): Promise<void> {
 }
 
 export async function vote(reviewId: number, value: ReviewVote): Promise<VoteResult> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return await ReviewsService.Vote(reviewId, value);
   } catch (err) {
@@ -117,7 +125,7 @@ export async function vote(reviewId: number, value: ReviewVote): Promise<VoteRes
 }
 
 export async function report(reviewId: number, reason: ReportReason): Promise<void> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     await ReviewsService.Report(reviewId, reason);
   } catch (err) {

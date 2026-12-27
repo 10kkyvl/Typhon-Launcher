@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"typhon/internal/account"
+	"typhon/internal/netguard"
 )
 
 func encodePNG(t *testing.T, w, h int) []byte {
@@ -60,7 +64,7 @@ func TestFetchImageSuccess(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			img, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+			img, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 			if err != nil {
 				t.Fatalf("fetchImage: %v", err)
 			}
@@ -95,7 +99,7 @@ func TestFetchImageNotImage(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+			_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 			if !errors.Is(err, errImageFormat) {
 				t.Fatalf("err = %v, want errImageFormat", err)
 			}
@@ -109,7 +113,7 @@ func TestFetchImageEmptyBody(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+	_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 	if !errors.Is(err, errImageFormat) {
 		t.Fatalf("err = %v, want errImageFormat", err)
 	}
@@ -124,7 +128,7 @@ func TestFetchImageStatus(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+			_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 			if !errors.Is(err, errImageStatus) {
 				t.Fatalf("err = %v, want errImageStatus", err)
 			}
@@ -143,7 +147,7 @@ func TestFetchImageTooLarge(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+		_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 		if !errors.Is(err, errImageTooLarge) {
 			t.Fatalf("err = %v, want errImageTooLarge", err)
 		}
@@ -158,7 +162,7 @@ func TestFetchImageTooLarge(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
+		_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
 		if !errors.Is(err, errImageTooLarge) {
 			t.Fatalf("err = %v, want errImageTooLarge", err)
 		}
@@ -189,9 +193,54 @@ func TestFetchImageContextCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := fetchImage(ctx, newImageClient(), srv.URL+"/img")
+	_, err := fetchImage(ctx, fixtureImageClient(t), srv.URL+"/img")
 	if err == nil {
 		t.Fatal("expected error for cancelled context")
+	}
+}
+
+func fixtureImageClient(t testing.TB) *http.Client {
+	t.Helper()
+	return imageClientAllowing(t, func(addr string) bool {
+		host, _, err := net.SplitHostPort(addr)
+		return err == nil && net.ParseIP(host).IsLoopback()
+	})
+}
+
+func imageClientAllowing(t testing.TB, allowed func(string) bool) *http.Client {
+	t.Helper()
+	client := newImageClient()
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("unexpected image transport %T", client.Transport)
+	}
+	dial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if allowed(addr) {
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		}
+		return dial(ctx, network, addr)
+	}
+	return client
+}
+
+func TestImageClientBlocksLocalTargetsAtEveryHop(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected image request to %s", r.URL.Path)
+		http.Error(w, "unexpected request", http.StatusForbidden)
+	}))
+	defer target.Close()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/redirected", http.StatusFound)
+	}))
+	defer origin.Close()
+
+	client := imageClientAllowing(t, func(addr string) bool { return addr == origin.Listener.Addr().String() })
+	defer client.CloseIdleConnections()
+	for _, url := range []string{target.URL + "/direct", origin.URL} {
+		if _, err := fetchImage(t.Context(), client, url); !errors.Is(err, netguard.ErrBlocked) {
+			t.Errorf("fetchImage(%s) = %v, want a blocked destination", url, err)
+		}
 	}
 }
 
@@ -211,9 +260,9 @@ func TestFetchImageRedirectRejectsUnsafeScheme(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			_, err := fetchImage(context.Background(), newImageClient(), srv.URL+"/img")
-			if !errors.Is(err, errImageURL) {
-				t.Fatalf("err = %v, want errImageURL", err)
+			_, err := fetchImage(context.Background(), fixtureImageClient(t), srv.URL+"/img")
+			if !errors.Is(err, errImageURL) || !errors.Is(err, account.ErrInsecureBaseURL) {
+				t.Fatalf("err = %v, want both the image and scheme errors", err)
 			}
 		})
 	}
@@ -233,7 +282,7 @@ func TestFetchImageRedirectFollowsLoopback(t *testing.T) {
 	}))
 	defer origin.Close()
 
-	img, err := fetchImage(context.Background(), newImageClient(), origin.URL+"/img")
+	img, err := fetchImage(context.Background(), fixtureImageClient(t), origin.URL+"/img")
 	if err != nil {
 		t.Fatalf("fetchImage: %v", err)
 	}
@@ -375,5 +424,33 @@ func TestAssetPathInvalid(t *testing.T) {
 				t.Fatalf("err = %v, want errAssetPath", err)
 			}
 		})
+	}
+}
+
+func TestImageClientAppliesRedirectPolicyWithoutOpeningAConnection(t *testing.T) {
+	client := newImageClient()
+	request := func(raw string) *http.Request {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "fixture")
+		return req
+	}
+	origin := request("https://covers.example/a")
+	next := request("https://cdn.example/b")
+	if err := client.CheckRedirect(next, []*http.Request{origin}); err != nil {
+		t.Fatal(err)
+	}
+	if next.Header.Get("Authorization") != "" {
+		t.Fatal("authorization crossed hosts")
+	}
+	via := []*http.Request{origin, origin, origin, origin, origin}
+	if err := client.CheckRedirect(next, via); !errors.Is(err, errImageURL) {
+		t.Fatalf("redirect limit returned %v", err)
+	}
+	if _, err := validateImageURL("http://covers.example/first"); !errors.Is(err, errImageURL) || !errors.Is(err, account.ErrInsecureBaseURL) {
+		t.Fatalf("initial scheme error lost: %v", err)
 	}
 }

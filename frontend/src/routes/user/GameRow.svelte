@@ -7,8 +7,8 @@
 </script>
 
 <button class="row" type="button" onclick={() => openGameByIGDB(game.igdbId, game.title)}>
-  <span class="thumb">
-    <Artwork src={game.coverUrl} alt={game.title} ratio="3 / 4" />
+  <span class="thumb" aria-hidden="true">
+    <Artwork src={game.coverUrl} alt="" label={game.title} ratio="3 / 4" width={32} />
   </span>
   <span class="text">
     <span class="title">{game.title}</span>
@@ -24,7 +24,7 @@
     align-items: center;
     gap: var(--space-4);
     width: 100%;
-    padding: 0.8rem;
+    padding: var(--space-2);
     border: 0;
     border-radius: var(--radius-md);
     background: none;
@@ -63,7 +63,7 @@
 
   .tag {
     font-size: var(--font-xs);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .title {

@@ -13,6 +13,7 @@ export const install = {
   'release.new': 'Новое',
   'release.newRelease': 'Новый релиз',
   'release.unavailable': 'Недоступно',
+  'release.removedFromSource': 'Этого релиза больше нет в источнике',
   'release.consoleHeading': 'Образы для консолей',
   'verify.missingFiles': { one: '{count} файл', few: '{count} файла', many: '{count} файлов' },
   'verify.corruptedBlocks': { one: '{count} блок', few: '{count} блока', many: '{count} блоков' },
@@ -42,7 +43,11 @@ export const install = {
     'Проверка сверяет файлы на диске с торрентом релиза или с сохранённым манифестом. Результат относится к текущей версии и каталогу установки.',
   'verify.verifyFiles': 'Проверить файлы',
   'verify.repair': 'Восстановить',
+  'verify.stopVerify': 'Остановить проверку',
+  'verify.stopRepair': 'Остановить восстановление',
   'verify.gameRunningVerify': 'Игра запущена. Закройте её перед проверкой файлов.',
+  'verify.gameRunningRepair': 'Игра запущена. Закройте её перед восстановлением файлов.',
+  'verify.stateReadFailed': 'Не удалось узнать, чем закончилась последняя проверка файлов',
 } as const;
 
 export type InstallKey = keyof typeof install;

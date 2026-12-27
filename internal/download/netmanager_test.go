@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"typhon/internal/account"
+	"typhon/internal/download/torrentpath"
 	"typhon/internal/settings"
 	"typhon/internal/uierr"
 
@@ -59,7 +60,7 @@ func (l *emitLog) networks() []NetworkState {
 	defer l.mu.Unlock()
 	var out []NetworkState
 	for _, e := range l.events {
-		if st, ok := e.data.(NetworkState); ok && e.name == eventNetwork {
+		if st, ok := e.data.(NetworkState); ok && e.name == EventNetwork {
 			out = append(out, st)
 		}
 	}
@@ -518,7 +519,7 @@ func TestLostInterfaceParksDownloadsInsteadOfFailingThem(t *testing.T) {
 	}()
 	fetchCancelled := make(chan struct{})
 	r.m.mu.Lock()
-	r.m.fetching["magnet:x"] = fetchEntry{id: 1, cancel: func() { close(fetchCancelled) }}
+	r.m.fetching[&fetchEntry{source: "magnet:x", done: fetchCancelled, cancel: func() { close(fetchCancelled) }}] = struct{}{}
 	r.m.mu.Unlock()
 
 	r.net.set()
@@ -572,7 +573,7 @@ func TestLostInterfaceParksDownloadsInsteadOfFailingThem(t *testing.T) {
 	if dl.Downloaded != 40 || dl.DownloadSpeed != 0 || dl.Peers != 0 || dl.Seeders != 0 || dl.Error != "" {
 		t.Fatalf("a parked download keeps its progress and drops the live numbers: %+v", dl)
 	}
-	if log.count(eventFailed) != 0 {
+	if log.count(EventFailed) != 0 {
 		t.Fatal("a lost route must not emit download:failed")
 	}
 	downs := 0
@@ -610,7 +611,7 @@ func TestParkingSurvivesAFailingPersist(t *testing.T) {
 		t.Fatalf("state = %+v", st)
 	}
 	assertStatuses(t, r.m, map[string]Status{"dl": StatusQueued})
-	if st := r.m.degradedStatus(); !st.Degraded {
+	if st := r.m.DegradedStatus(); !st.Degraded {
 		t.Fatal("a store that cannot be written must surface as degraded")
 	}
 }
@@ -796,7 +797,7 @@ func TestStartInDownIsNotAFailure(t *testing.T) {
 		t.Fatal("a client was built with no adapter to bind to")
 	}
 	assertStatuses(t, m, map[string]Status{"dl": StatusQueued, "seed": StatusCompleted})
-	if log.count(eventFailed) != 0 {
+	if log.count(EventFailed) != 0 {
 		t.Fatal("a start without the network must not fail any download")
 	}
 	m.mu.Lock()
@@ -1354,7 +1355,7 @@ func TestWorkOfAReplacedClientDoesNotTouchTheNewState(t *testing.T) {
 		r.m.mu.Lock()
 		gen := r.m.gen
 		r.m.mu.Unlock()
-		r.m.onWriteError("dl", gen)(errStorageClosed)
+		r.m.onWriteError("dl", gen)(torrentpath.ErrStorageClosed)
 		r.m.wg.Wait()
 		if st := r.m.statusOf(t, "dl"); st == StatusFailed {
 			t.Fatal("a late write of a dropped torrent failed the download")
@@ -1714,7 +1715,7 @@ func TestShutdownDoesNotSitOutARestoreOnTheReplacementClient(t *testing.T) {
 	dir := t.TempDir()
 	first := mustManagerAt(t, dir)
 	d := first.addTestItem("m", StatusQueued)
-	first.mu.Lock()
+	first.lockQueue()
 	d.Source = "magnet:?xt=urn:btih:a748597437835a2fd0d2e06f8edd86fee316a84d"
 	d.InfoHash = "a748597437835a2fd0d2e06f8edd86fee316a84d"
 	if err := first.persistLocked(); err != nil {

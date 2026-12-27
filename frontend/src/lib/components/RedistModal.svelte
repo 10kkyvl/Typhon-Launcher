@@ -1,7 +1,12 @@
 <script lang="ts">
+  import { createDialogLifetime } from './dialogLifetime';
   import { untrack } from 'svelte';
   import Button from './Button.svelte';
+  import EmptyState from './EmptyState.svelte';
   import Modal from './Modal.svelte';
+  import Notice from './Notice.svelte';
+  import Spinner from './Spinner.svelte';
+  import TextLink from './TextLink.svelte';
   import { msg } from '../i18n';
   import { isUnsupported, kindLabel, redistErrorText, resultText } from '../redist/messages';
   import { missingVcArches } from '../redist/runtimes';
@@ -15,6 +20,7 @@
     type RedistRuntime,
   } from '../services/redist';
   import { closeRedist, redistTarget } from '../stores/redist';
+  import { toast } from '../stores/toasts';
   import { bytesSize } from '../utils/format';
 
   interface Outcome {
@@ -34,10 +40,19 @@
   let systemError = $state('');
   let linksError = $state('');
   let unsupported = $state(false);
-  let installingPath = $state('');
+  // The installer Go is running. Go runs one at a time for the whole launcher and goes on with the
+  // dialog closed (its context is the app's), so this outlives an opening: a dialog opened again
+  // shows it running and holds every other Install. The component stays mounted (App).
+  let running = $state<{ gameId: string; path: string } | null>(null);
   let outcomes = $state<Record<string, Outcome>>({});
 
   let seq = 0;
+  // One per read of the installed runtimes: the first read of an opening and a re-read after an
+  // installer answered can run together, and only the newest one's answer is shown.
+  let runtimesRead = 0;
+  // One per opening of the dialog: a retry or an installer that answers after its opening has
+  // passed paints nothing; an installer's answer is then said once in a toast naming the package.
+  const lifetime = createDialogLifetime();
 
   const vcRuntimes = $derived(runtimes.filter((runtime) => runtime.name.includes('Visual C++')));
   const missing = $derived(systemLoading || systemError ? [] : missingVcArches(vcRuntimes));
@@ -49,6 +64,9 @@
   $effect(() => {
     const current = $redistTarget;
     untrack(() => {
+      // A retry still running when the dialog closes belongs to that opening: the next starts clean.
+      lifetime.advance();
+      scanRetrying = false;
       if (current) void load(current.gameId);
       else reset();
     });
@@ -65,12 +83,14 @@
     systemError = '';
     linksError = '';
     unsupported = false;
-    installingPath = '';
     outcomes = {};
   }
 
-  async function load(gameId: string) {
+  // A retry keeps the failed scan on screen, its Retry busy, until the answer replaces it.
+  async function load(gameId: string, retrying = false) {
+    const failed = retrying ? scanError : '';
     reset();
+    scanError = failed;
     const id = seq;
     scanning = true;
     systemLoading = true;
@@ -82,26 +102,32 @@
       const found = await scanRedist(gameId);
       if (id !== seq) return;
       packages = found;
+      scanError = '';
     } catch (err) {
       if (id !== seq) return;
-      if (isUnsupported(err)) unsupported = true;
-      else scanError = redistErrorText(err);
+      if (isUnsupported(err)) {
+        unsupported = true;
+        scanError = '';
+      } else scanError = redistErrorText(err);
     } finally {
       if (id === seq) scanning = false;
     }
   }
 
   async function loadSystem(id: number) {
+    const read = ++runtimesRead;
     try {
       const found = await installedRuntimes();
       if (id !== seq) return;
-      runtimes = found;
+      if (read === runtimesRead) runtimes = found;
     } catch (err) {
       if (id !== seq) return;
-      if (isUnsupported(err)) unsupported = true;
-      else systemError = redistErrorText(err);
-      systemLoading = false;
-      return;
+      if (read === runtimesRead) {
+        if (isUnsupported(err)) unsupported = true;
+        else systemError = redistErrorText(err);
+        systemLoading = false;
+        return;
+      }
     }
     try {
       const found = await officialLinks();
@@ -115,33 +141,56 @@
   }
 
   async function refreshRuntimes(id: number) {
+    const read = ++runtimesRead;
     try {
       const found = await installedRuntimes();
-      if (id === seq) runtimes = found;
+      if (id === seq && read === runtimesRead) runtimes = found;
     } catch (err) {
-      if (id === seq) systemError = redistErrorText(err);
+      if (id === seq && read === runtimesRead) systemError = redistErrorText(err);
     }
   }
 
   async function install(pkg: RedistPackage) {
-    if (!target || installingPath) return;
-    const id = seq;
-    installingPath = pkg.path;
+    if (!target || running) return;
+    const heard = lifetime.capture();
+    const gameId = target.gameId;
+    // An opening of the same game since then shows what was read before the installer was done: it
+    // reads the runtimes again once the answer is said.
+    const later = () => lifetime.alive && target?.gameId === gameId;
+    running = { gameId, path: pkg.path };
     try {
-      const result = await installRedist(target.gameId, pkg.path);
-      if (id !== seq) return;
+      const result = await installRedist(gameId, pkg.path);
+      if (!heard()) {
+        toast(resultText(result, pkg.name), 'success');
+        if (later()) await refreshRuntimes(seq);
+        return;
+      }
       outcomes = { ...outcomes, [pkg.path]: { text: resultText(result, pkg.name), failed: false } };
-      await refreshRuntimes(id);
+      await refreshRuntimes(seq);
     } catch (err) {
-      if (id !== seq) return;
+      if (!heard()) {
+        toast(msg('redist.lateFailed', { name: pkg.name, reason: redistErrorText(err) }), 'danger');
+        if (later()) await refreshRuntimes(seq);
+        return;
+      }
       outcomes = { ...outcomes, [pkg.path]: { text: redistErrorText(err), failed: true } };
     } finally {
-      if (id === seq) installingPath = '';
+      running = null;
     }
   }
 
-  function retry() {
-    if (target) void load(target.gameId);
+  const runs = (pkg: RedistPackage) => running !== null && running.gameId === target?.gameId && running.path === pkg.path;
+
+  let scanRetrying = $state(false);
+  let bundled = $state<HTMLElement>();
+
+  // The notice's retry scans again; the failure stays on screen until the answer. On success the
+  // focus goes to the first package it found, else to the dialog.
+  async function retryScan(): Promise<boolean | undefined> {
+    if (!target) return false;
+    const mine = lifetime.revision;
+    await load(target.gameId, true);
+    return mine === lifetime.revision ? scanError === '' : undefined;
   }
 
   function meta(pkg: RedistPackage): string {
@@ -157,19 +206,18 @@
   {#if target}
     <div class="redist">
       {#if unsupported}
-        <p class="hint">{msg('redist.unsupported')}</p>
+        <Notice compact announce={false}>{msg('redist.unsupported')}</Notice>
       {:else}
-        <section class="block">
+        <section class="block" bind:this={bundled}>
           <h4>{msg('redist.bundledHeading')}</h4>
-          {#if scanning}
-            <p class="hint">{msg('redist.scanning')}</p>
-          {:else if scanError}
-            <p class="failure">{scanError}</p>
-            <div class="actions">
-              <Button size="sm" onclick={retry}>{msg('redist.retry')}</Button>
-            </div>
+          {#if scanError || scanRetrying}
+            <Notice tone="danger" compact bind:retrying={scanRetrying} retry={{ label: msg('redist.retry'), run: retryScan, within: () => bundled }}>
+              {scanError}
+            </Notice>
+          {:else if scanning}
+            <Spinner size="sm" label={msg('redist.scanning')} />
           {:else if packages.length === 0}
-            <p class="hint">{msg('redist.bundledEmpty')}</p>
+            <EmptyState size="inline" title={msg('redist.bundledEmpty')} />
           {:else}
             <ul class="rows">
               {#each packages as pkg (pkg.path)}
@@ -178,13 +226,24 @@
                     <span class="row-name">{pkg.name}</span>
                     <span class="row-meta">{meta(pkg)}</span>
                     {#if outcomes[pkg.path]}
-                      <span class:failure={outcomes[pkg.path].failed} class:ok={!outcomes[pkg.path].failed} class="row-result">
+                      <span
+                        class:failure={outcomes[pkg.path].failed}
+                        class:ok={!outcomes[pkg.path].failed}
+                        class="row-result"
+                        role={outcomes[pkg.path].failed ? 'alert' : 'status'}
+                      >
                         {outcomes[pkg.path].text}
                       </span>
                     {/if}
                   </div>
-                  <Button size="sm" disabled={installingPath !== ''} onclick={() => install(pkg)}>
-                    {installingPath === pkg.path ? msg('redist.installing') : msg('redist.install')}
+                  <Button
+                    size="sm"
+                    disabled={running !== null && !runs(pkg)}
+                    reason={running !== null && !runs(pkg) ? msg('redist.busy') : ''}
+                    busy={runs(pkg)}
+                    onclick={() => install(pkg)}
+                  >
+                    {runs(pkg) ? msg('redist.installing') : msg('redist.install')}
                   </Button>
                 </li>
               {/each}
@@ -195,12 +254,12 @@
         <section class="block">
           <h4>{msg('redist.systemHeading')}</h4>
           {#if systemLoading}
-            <p class="hint">{msg('redist.systemLoading')}</p>
+            <Spinner size="sm" label={msg('redist.systemLoading')} />
           {:else if systemError}
-            <p class="failure">{systemError}</p>
+            <Notice tone="danger" compact>{systemError}</Notice>
           {:else}
             {#if vcRuntimes.length === 0}
-              <p class="hint">{msg('redist.systemEmpty')}</p>
+              <EmptyState size="inline" title={msg('redist.systemEmpty')} />
             {:else}
               <ul class="rows">
                 {#each vcRuntimes as runtime (runtime.name + runtime.arch + runtime.version)}
@@ -215,14 +274,19 @@
             {/if}
             {#each missing as arch (arch)}
               {@const link = linkFor(arch)}
-              <div class="missing">
-                <p class="warning">{msg('redist.missing', { arch })}</p>
-                {#if link}
-                  <a class="download" href={link.url} target="_blank" rel="noopener noreferrer">{msg('redist.download')}</a>
-                {:else}
-                  <p class="failure">{linksError || msg('redist.noLink')}</p>
-                {/if}
-              </div>
+              {#if link}
+                <Notice tone="warning" compact announce={false}>
+                  {msg('redist.missing', { arch })}
+                  {#snippet action()}
+                    <TextLink href={link.url} target="_blank" rel="noopener noreferrer">{msg('redist.download')}</TextLink>
+                  {/snippet}
+                </Notice>
+              {:else}
+                <Notice tone="warning" compact announce={false}>
+                  {msg('redist.missing', { arch })}
+                  <span class="no-link">{linksError || msg('redist.noLink')}</span>
+                </Notice>
+              {/if}
             {/each}
           {/if}
         </section>
@@ -255,33 +319,15 @@
     color: var(--text-3);
   }
 
-  .hint {
-    margin: 0;
-    font-size: var(--font-sm);
-    color: var(--text-2);
-  }
-
   .failure {
     margin: 0;
     font-size: var(--font-xs);
     color: var(--danger);
   }
 
-  .warning {
-    margin: 0;
-    font-size: var(--font-xs);
-    color: var(--warning);
-  }
-
   .ok {
     font-size: var(--font-xs);
     color: var(--success);
-  }
-
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
   }
 
   .rows {
@@ -321,15 +367,7 @@
     color: var(--text-3);
   }
 
-  .missing {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-2);
-  }
-
-  .download {
-    font-size: var(--font-sm);
-    color: var(--accent);
+  .no-link {
+    display: block;
   }
 </style>

@@ -37,7 +37,7 @@ LAUNCHER FRONTEND CRITERIA (the number goes into the report):
    duplicate.
 3. Counters, percentages, sizes: division by zero, outside 0–100, computed over one array and shown
    for another; parts sum to the whole.
-4. i18n and texts: the key exists in both catalogs, numbers and plurals via translate, Go error codes
+4. i18n and texts: the key exists in all three catalogs, numbers and plurals via translate, Go error codes
    (`typhon:…`) are parsed and never shown raw.
 5. UI races: two fast clicks → two requests; an old response overwrites a new one; async in `$effect`
    without cancellation; a loading flag not reset in `finally`.

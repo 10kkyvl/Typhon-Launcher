@@ -1,4 +1,5 @@
 export const saves = {
+  'saves.backupActionFailed': 'Не удалось выполнить действие с резервной копией',
   'saves.title': 'Сохранения — {title}',
   'saves.folderLabel': 'Папка сохранений',
   'saves.folderLoading': 'Ищем папку сохранений…',
@@ -10,6 +11,7 @@ export const saves = {
   'saves.change': 'Изменить',
   'saves.pickFolder': 'Выбрать папку',
   'saves.createBackup': 'Сделать копию',
+  'saves.createNoFolder': 'Папка сохранений не задана',
   'saves.creating': 'Копирование…',
   'saves.listTitle': 'Резервные копии',
   'saves.empty': 'Копий пока нет',
@@ -44,6 +46,11 @@ export const saves = {
   'saves.playedAfterNone': 'После этого не играл',
   'saves.largeWarning': 'Большие сохранения: каждый снимок занимает много места и времени при запуске игры.',
   'saves.launchFailed': 'Игра «{title}» запущена без копии сохранений. {reason}',
+  // The saves view of the game page and the "Saves…" dialog.
+  'saves.folderFailed': 'Не удалось найти папку сохранений',
+  'saves.openFailed': 'Не удалось открыть папку сохранений',
+  'saves.folderNotSet': 'Не удалось сменить папку сохранений',
+  'saves.failedFor': 'Сохранения «{title}»: {reason}',
 } as const;
 
 export type SavesKey = keyof typeof saves;

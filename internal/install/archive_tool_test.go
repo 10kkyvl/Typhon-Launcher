@@ -603,12 +603,12 @@ func TestDiskWriteErrorIsNotDecodeError(t *testing.T) {
 func TestReporterRestartAndPercent(t *testing.T) {
 	var got []int64
 	rep := newReporter(func(p Progress) { got = append(got, p.BytesDone) }, 200)
-	rep.add(150)
-	rep.restart()
-	rep.setPercent(50)
-	rep.setPercent(40)
-	rep.setPercent(150)
-	rep.flush()
+	rep.Add(150)
+	rep.Restart()
+	rep.SetPercent(50)
+	rep.SetPercent(40)
+	rep.SetPercent(150)
+	rep.Flush()
 	if got[len(got)-1] != 200 {
 		t.Fatalf("progress = %v, want to end at total", got)
 	}

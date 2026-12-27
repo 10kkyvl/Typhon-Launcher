@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"typhon/internal/account"
 	"typhon/internal/catalog"
 )
 
@@ -31,7 +32,7 @@ func TestMatchReleasesReportsRulesVersion(t *testing.T) {
 				call++
 			}))
 			defer server.Close()
-			client, err := New(server.URL, func() (string, error) { return "", nil })
+			client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 			if err != nil {
 				t.Fatal(err)
 			}

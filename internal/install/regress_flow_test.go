@@ -532,9 +532,8 @@ func elevatedFlowCases() []flowCase {
 				mkFile(t, filepath.Join(installed, "MyGame.exe"), 512<<10)
 				return workerState{}
 			}}
-			worker.install()
 			return flowPlan{
-				runner: elevatingRunner{}, status: StatusWaitingForUser, typ: TypeExeInstaller, dest: installed, owned: true,
+				runner: worker.runner(), status: StatusWaitingForUser, typ: TypeExeInstaller, dest: installed, owned: true,
 				exe: filepath.Join(installed, "MyGame.exe"), confirm: filepath.Join(installed, "MyGame.exe"),
 				inspect: func(t *testing.T, _ *rig, it Installation) {
 					specs := worker.all()
@@ -550,9 +549,8 @@ func elevatedFlowCases() []flowCase {
 				mkFile(t, filepath.Join(dest, "Game.exe"), 8192)
 				return workerState{}
 			}}
-			worker.install()
 			return flowPlan{
-				opts: StartOptions{Destination: dest}, runner: elevatingRunner{}, status: StatusCompleted, typ: TypeExeInstaller,
+				opts: StartOptions{Destination: dest}, runner: worker.runner(), status: StatusCompleted, typ: TypeExeInstaller,
 				engine: EngineInno, silent: true, dest: dest, exe: filepath.Join(dest, "Game.exe"), owned: true, games: 1,
 				inspect: func(t *testing.T, _ *rig, it Installation) {
 					specs := worker.all()
@@ -572,9 +570,8 @@ func elevatedFlowCases() []flowCase {
 				mkFile(t, filepath.Join(dest, "half.bin"), 1024)
 				return workerState{Code: 1}
 			}}
-			worker.install()
 			return flowPlan{
-				opts: StartOptions{Destination: dest}, runner: elevatingRunner{}, status: StatusFailed, errCode: "install.installer_failed",
+				opts: StartOptions{Destination: dest}, runner: worker.runner(), status: StatusFailed, errCode: "install.installer_failed",
 				typ: TypeExeInstaller, engine: EngineInno, silent: true, dest: dest,
 				inspect: func(t *testing.T, _ *rig, _ Installation) {
 					if exists(dest) {
@@ -586,9 +583,8 @@ func elevatedFlowCases() []flowCase {
 		{"elevated worker reports an error text", func(t *testing.T, r *rig) flowPlan {
 			dest := silentSource(t, r, rgInnoMarker)
 			worker := &rgWorker{t: t, act: func(workerSpec) workerState { return workerState{Error: "installer job could not start"} }}
-			worker.install()
 			return flowPlan{
-				opts: StartOptions{Destination: dest}, runner: elevatingRunner{}, status: StatusFailed, errText: "installer job could not start",
+				opts: StartOptions{Destination: dest}, runner: worker.runner(), status: StatusFailed, errText: "installer job could not start",
 				typ: TypeExeInstaller, engine: EngineInno, silent: true, dest: dest,
 			}
 		}},
@@ -598,9 +594,8 @@ func elevatedFlowCases() []flowCase {
 				mkFile(t, filepath.Join(dest, "half.bin"), 1024)
 				return workerState{}
 			}}
-			worker.install()
 			return flowPlan{
-				opts: StartOptions{Destination: dest}, runner: elevatingRunner{}, status: StatusFailed,
+				opts: StartOptions{Destination: dest}, runner: worker.runner(), status: StatusFailed,
 				errCode: "install.installer_not_confirmed_stopped", typ: TypeExeInstaller, engine: EngineInno, silent: true,
 				dest: dest,
 				inspect: func(t *testing.T, _ *rig, _ Installation) {

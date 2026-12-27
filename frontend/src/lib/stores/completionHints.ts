@@ -1,12 +1,12 @@
+import { AppEvents, on } from '../events';
 import { get } from 'svelte/store';
-import { Events } from '@wailsio/runtime';
 import { hintKey, shouldSuggestMastered, shouldSuggestPlaying } from '../game/hints';
 import { msg } from '../i18n';
 import { fetchAchievements, onAchievementsUnlocked } from '../services/achievements';
 import { inWails } from '../services/backend';
-import { setStatus, type CrashEvent, type SessionEvent } from '../services/library';
-import { libraryErrorText } from '../library/errors';
-import { libraryGames } from './library';
+import { setStatus } from '../services/library';
+import { lateGameErrorText } from '../library/errors';
+import { libraryGamesById } from './library';
 import { toast } from './toasts';
 
 const shown = new Set<string>();
@@ -15,14 +15,15 @@ export const PLAYING_HINT_DELAY_MS = 60_000;
 const pending = new Map<string, ReturnType<typeof setTimeout>>();
 
 function find(gameId: string) {
-  return get(libraryGames).find((game) => game.id === gameId);
+  return get(libraryGamesById).get(gameId);
 }
 
 async function mark(gameId: string, status: 'playing' | 'mastered') {
+  const title = find(gameId)?.title;
   try {
     await setStatus(gameId, status);
   } catch (err) {
-    toast(libraryErrorText(err, msg('modals.gameStatusUpdateFailed')), 'danger');
+    toast(lateGameErrorText(err, title, 'modals.gameStatusFailedFor', 'modals.gameStatusUpdateFailed'), 'danger');
   }
 }
 
@@ -72,8 +73,8 @@ async function suggestMastered(gameId: string) {
 
 export function initCompletionHints(): () => void {
   if (!inWails) return () => {};
-  const offStarted = Events.On('game:started', (event) => {
-    const { gameId } = event.data as SessionEvent;
+  const offStarted = on(AppEvents.GameStarted, (event) => {
+    const { gameId } = event.data;
     suggestPlaying(gameId);
   });
   const offUnlocked = onAchievementsUnlocked((event) => {

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"typhon/internal/catalog"
-	"typhon/internal/install"
+	"typhon/internal/exepicker"
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/titles"
@@ -74,7 +74,7 @@ func (s *Service) run(ctx context.Context) (Result, error) {
 	result.Candidates = len(candidates)
 
 	slog.Info("discovery started", "roots", result.Roots, "candidates", result.Candidates)
-	emit(eventStarted, Progress{Total: result.Candidates})
+	platform.Emit(EventStarted, Progress{Total: result.Candidates})
 
 	provisioned := make([]string, 0, len(candidates))
 	last := time.Now()
@@ -99,14 +99,14 @@ func (s *Service) run(ctx context.Context) (Result, error) {
 		}
 		if now := time.Now(); now.Sub(last) >= progressInterval || i+1 == len(candidates) {
 			last = now
-			emit(eventProgress, Progress{Processed: i + 1, Total: len(candidates)})
+			platform.Emit(EventProgress, Progress{Processed: i + 1, Total: len(candidates)})
 		}
 	}
 
 	s.resolveMetadata(provisioned, &result)
 	slog.Info("discovery finished", "added", result.Added, "updated", result.Updated,
 		"known", result.Known, "skipped", result.Skipped, "errors", result.Errors, "cancelled", result.Cancelled)
-	emit(eventCompleted, result)
+	platform.Emit(EventCompleted, result)
 	return result, nil
 }
 
@@ -167,7 +167,9 @@ func listCandidates(root string, result *Result) ([]candidate, error) {
 		if !entry.IsDir() {
 			continue
 		}
-		if strings.HasSuffix(strings.ToLower(name), ".partial") || strings.EqualFold(name, install.ConsolesFolder) {
+		lower := strings.ToLower(name)
+		if strings.HasSuffix(lower, ".partial") || strings.HasSuffix(lower, ".staging") ||
+			library.IsRemovalStagingName(lower) || strings.EqualFold(name, library.ConsolesFolder) {
 			continue
 		}
 		out = append(out, candidate{path: path, name: name})
@@ -229,7 +231,7 @@ func (s *Service) adopt(ctx context.Context, c candidate, marker library.Marker)
 	if err != nil {
 		return step{}, err
 	}
-	size, err := install.DirSize(ctx, c.path)
+	size, err := platform.DirSize(ctx, c.path)
 	if err != nil {
 		return step{}, err
 	}
@@ -262,7 +264,7 @@ func (s *Service) discover(ctx context.Context, c candidate) (step, error) {
 	if title == "" {
 		title = titleOf(c.name)
 	}
-	candidates, installed, err := install.LooksInstalled(ctx, c.path, title)
+	candidates, installed, err := exepicker.LooksInstalled(ctx, c.path, title)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return step{kind: stepSkipped, reason: "папка исчезла во время поиска"}, nil
@@ -273,10 +275,10 @@ func (s *Service) discover(ctx context.Context, c candidate) (step, error) {
 		return step{kind: stepSkipped, reason: "не похоже на установленную игру"}, nil
 	}
 	executable := ""
-	if install.HighConfidence(candidates) {
+	if exepicker.HighConfidence(candidates) {
 		executable = candidates[0].Path
 	}
-	size, err := install.DirSize(ctx, c.path)
+	size, err := platform.DirSize(ctx, c.path)
 	if err != nil {
 		return step{}, err
 	}
@@ -328,11 +330,11 @@ func (s *Service) executableFor(ctx context.Context, c candidate, current string
 }
 
 func (s *Service) detect(ctx context.Context, dir, title string) (string, error) {
-	candidates, err := install.FindExecutables(ctx, dir, title)
+	candidates, err := exepicker.FindExecutables(ctx, dir, title)
 	if err != nil {
 		return "", err
 	}
-	if !install.HighConfidence(candidates) {
+	if !exepicker.HighConfidence(candidates) {
 		return "", nil
 	}
 	return candidates[0].Path, nil

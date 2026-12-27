@@ -1,6 +1,8 @@
 <script lang="ts">
   import { Flag, ThumbsDown, ThumbsUp } from '@lucide/svelte';
   import Avatar from '../../lib/components/Avatar.svelte';
+  import Button from '../../lib/components/Button.svelte';
+  import Chip from '../../lib/components/Chip.svelte';
   import { fieldsFrame } from '../../lib/profile/frameLook';
   import { AccountError } from '../../lib/services/account';
   import { vote as voteReview, type Review, type ReviewVote } from '../../lib/services/reviews';
@@ -13,6 +15,8 @@
 
   let { review, guest }: { review: Review; guest: boolean } = $props();
 
+  const uid = $props.id();
+
   const BODY_COLLAPSE_LENGTH = 700;
 
   interface VoteState {
@@ -22,7 +26,8 @@
   }
 
   let optimistic = $state<VoteState | null>(null);
-  let voting = $state(false);
+  // The chip whose vote is being sent: it is busy; the other refuses presses but keeps its count shown.
+  let voting = $state<ReviewVote>('');
   let expanded = $state(false);
   let reportOpen = $state(false);
 
@@ -56,7 +61,7 @@
     if (next === 'unhelpful') unhelpfulDelta += 1;
 
     optimistic = { helpful: prevHelpful + helpfulDelta, unhelpful: prevUnhelpful + unhelpfulDelta, myVote: next };
-    voting = true;
+    voting = value;
     try {
       const result = await voteReview(review.id, next);
       optimistic = { helpful: result.helpful, unhelpful: result.unhelpful, myVote: (result.myVote as ReviewVote) || '' };
@@ -65,7 +70,7 @@
       const code = err instanceof AccountError ? err.code : '';
       toast(reviewToastMessage(code, msg('reviews.voteFailed')), 'danger');
     } finally {
-      voting = false;
+      voting = '';
     }
   }
 </script>
@@ -96,45 +101,45 @@
 
   <p class="playtime">{msg('reviews.playtimeAtReview', { time: playtime(review.playtimeSeconds) })}</p>
 
-  <p class="body">{bodyText}</p>
+  <p class="body" id="{uid}-body">{bodyText}</p>
   {#if long}
-    <button class="more" type="button" onclick={() => (expanded = !expanded)}>
-      {expanded ? msg('reviews.readLess') : msg('reviews.readMore')}
-    </button>
+    <div class="more">
+      <Button variant="ghost" size="sm" aria-expanded={expanded} aria-controls="{uid}-body" onclick={() => (expanded = !expanded)}>
+        {expanded ? msg('reviews.readLess') : msg('reviews.readMore')}
+      </Button>
+    </div>
   {/if}
 
   <footer class="foot">
     <div class="helpful">
       <span class="helpful-label">{msg('reviews.helpfulQuestion')}</span>
       {#if showActions}
-        <button
-          class="vote"
-          class:active={myVote === 'helpful'}
-          type="button"
-          disabled={voting}
+        <Chip
+          selected={myVote === 'helpful'}
+          busy={voting === 'helpful'}
+          aria-disabled={voting === 'unhelpful' ? 'true' : undefined}
           onclick={() => castVote('helpful')}
         >
           {msg('reviews.helpfulYes')} ({helpful})
-        </button>
-        <button
-          class="vote"
-          class:active={myVote === 'unhelpful'}
-          type="button"
-          disabled={voting}
+        </Chip>
+        <Chip
+          selected={myVote === 'unhelpful'}
+          busy={voting === 'unhelpful'}
+          aria-disabled={voting === 'helpful' ? 'true' : undefined}
           onclick={() => castVote('unhelpful')}
         >
           {msg('reviews.helpfulNo')} ({unhelpful})
-        </button>
+        </Chip>
       {:else}
         <span class="vote-readonly">{msg('reviews.helpfulYes')} ({helpful})</span>
         <span class="vote-readonly">{msg('reviews.helpfulNo')} ({unhelpful})</span>
       {/if}
     </div>
     {#if showActions}
-      <button class="report" type="button" onclick={() => (reportOpen = true)}>
+      <Button variant="ghost" size="sm" onclick={() => (reportOpen = true)}>
         <Flag size="1.4rem" strokeWidth={1.8} />
         {msg('reviews.report')}
-      </button>
+      </Button>
     {/if}
   </footer>
 </article>
@@ -199,6 +204,9 @@
   }
 
   .recommend.negative {
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-xs);
+    background: var(--surface-2);
     color: var(--danger);
   }
 
@@ -218,13 +226,6 @@
 
   .more {
     margin-top: 0.6rem;
-    font-size: var(--font-xs);
-    font-weight: 500;
-    color: var(--accent-text);
-  }
-
-  .more:hover {
-    text-decoration: underline;
   }
 
   .foot {
@@ -248,7 +249,6 @@
     color: var(--text-3);
   }
 
-  .vote,
   .vote-readonly {
     display: inline-flex;
     align-items: center;
@@ -258,32 +258,5 @@
     border: 1px solid var(--border-strong);
     font-size: var(--font-xs);
     color: var(--text-2);
-  }
-
-  .vote:hover:not(:disabled) {
-    background: var(--hover-strong);
-  }
-
-  .vote.active {
-    background: var(--accent-subtle);
-    border-color: var(--accent);
-    color: var(--accent-text);
-  }
-
-  .vote:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-
-  .report {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-size: var(--font-xs);
-    color: var(--text-3);
-  }
-
-  .report:hover {
-    color: var(--text);
   }
 </style>

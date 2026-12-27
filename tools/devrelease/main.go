@@ -3,15 +3,18 @@
 // (or takes) a launcher artifact, signs a manifest for it with a one-off
 // ed25519 key, and serves both over 127.0.0.1 so a devmock launcher can point
 // TYPHON_DEVMOCK_MANIFEST_URL and TYPHON_DEVMOCK_RELEASE_PUBKEY at it.
+//
+// With -windows it serves the same chain to a portable qa typhon.exe
+// instead: each version is a qa build zipped as the portable update, and the
+// launcher reads TYPHON_QA_MANIFEST_URL and TYPHON_QA_RELEASE_PUBKEY. On a
+// Windows host, where devmock does not compile, -windows is the only mode.
 package main
 
 import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,15 +23,12 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
-
-	"typhon/internal/selfupdate"
 )
 
 const (
@@ -43,14 +43,27 @@ const (
 var (
 	errMissingVersion = errors.New("devrelease: -version is required")
 	errNotRepoRoot    = errors.New("devrelease: go.mod not found in the current directory; run from the repository root, or pass -artifact")
+	errBadSeconds     = errors.New("devrelease: -seconds must not be negative")
 	errBadSeed        = errors.New("devrelease: -seed must be a base64-encoded 32-byte ed25519 seed")
+
+	errDevmockOnWindows = errors.New("devrelease: the devmock launcher does not compile on Windows; pass -windows to serve a chain of qa typhon.exe builds (wails3 task devrelease does)")
 )
 
+// hostOS is the OS the tool runs on, a variable so that a test on macOS can
+// see what a Windows host gets.
+var hostOS = runtime.GOOS
+
 type config struct {
-	version  string
-	artifact string
-	port     int
-	seed     string
+	version   string
+	artifact  string
+	port      int
+	seed      string
+	state     string
+	count     int
+	notes     string
+	seconds   int
+	windows   bool
+	buildOnly bool
 }
 
 func parseFlags(args []string, stderr io.Writer) (config, error) {
@@ -58,59 +71,45 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.SetOutput(stderr)
 	var cfg config
 	fs.StringVar(&cfg.version, "version", "", "version to publish in the manifest (required)")
-	fs.StringVar(&cfg.artifact, "artifact", "", "path to a pre-built launcher artifact (default: build one with -tags devmock)")
+	fs.StringVar(&cfg.artifact, "artifact", "", "path to a pre-built launcher artifact (default: build one with -tags devmock, or a qa typhon.exe with -windows)")
 	fs.IntVar(&cfg.port, "port", 8099, "port to bind on 127.0.0.1")
-	fs.StringVar(&cfg.seed, "seed", "", "base64-encoded ed25519 seed, 32 bytes (default: generate one)")
+	fs.StringVar(&cfg.seed, "seed", "", "base64-encoded ed25519 seed, 32 bytes (default: the -state key, else a one-off key)")
+	fs.IntVar(&cfg.count, "count", 3, "how many consecutive patch versions to build from -version and offer one after another (1 with -artifact)")
+	fs.StringVar(&cfg.notes, "notes", "", "JSON array of {summary, changes:[{kind,text}]} release notes, entry i for version i (default: a built-in sample)")
+	fs.IntVar(&cfg.seconds, "seconds", 20, "about how long one whole artifact download takes, so progress, cancel and resume can be watched (0: full speed)")
+	fs.StringVar(&cfg.state, "state", "", "directory that keeps the signing key between runs and receives update.env for a wrapper to source (and update.ps1 with -windows)")
+	fs.BoolVar(&cfg.windows, "windows", false, "serve a windows/amd64 chain of qa typhon.exe builds as portable zips, for a qa launcher in portable mode (required on a Windows host)")
+	fs.BoolVar(&cfg.buildOnly, "build-only", false, "with -windows and -version, build bin/typhon.exe and exit without starting a release source")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
 	if cfg.version == "" {
 		return config{}, errMissingVersion
 	}
-	return cfg, nil
-}
-
-// resolveArtifact returns the path to the launcher binary to serve. Building
-// one is the common path during development; -artifact exists so CI or a
-// script that already produced a devmock build does not pay for a second one.
-func resolveArtifact(ctx context.Context, cfg config, stdout, stderr io.Writer) (path string, cleanup func(), err error) {
+	if cfg.buildOnly {
+		valid := cfg.windows && fs.NArg() == 0
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name != "build-only" && f.Name != "windows" && f.Name != "version" {
+				valid = false
+			}
+		})
+		if !valid {
+			return config{}, errors.New("devrelease: use -build-only with only -windows and -version")
+		}
+	}
+	if cfg.seconds < 0 {
+		return config{}, errBadSeconds
+	}
 	if cfg.artifact != "" {
-		abs, err := filepath.Abs(cfg.artifact)
-		if err != nil {
-			return "", nil, fmt.Errorf("resolve artifact path: %w", err)
-		}
-		if _, err := os.Stat(abs); err != nil {
-			return "", nil, fmt.Errorf("stat artifact: %w", err)
-		}
-		return abs, func() {}, nil
-	}
-
-	if _, err := os.Stat("go.mod"); err != nil {
-		return "", nil, errNotRepoRoot
-	}
-	tmpDir, err := os.MkdirTemp("", "typhon-devrelease-")
-	if err != nil {
-		return "", nil, fmt.Errorf("create build dir: %w", err)
-	}
-	cleanup = func() {
-		if rerr := os.RemoveAll(tmpDir); rerr != nil {
-			slog.Warn("remove devrelease build dir", "dir", tmpDir, "error", rerr)
+		countSet := false
+		fs.Visit(func(f *flag.Flag) { countSet = countSet || f.Name == "count" })
+		if !countSet {
+			cfg.count = 1
+		} else if cfg.count != 1 {
+			return config{}, errArtifactWithCount
 		}
 	}
-
-	out := filepath.Join(tmpDir, "typhon")
-	buildCtx, cancel := context.WithTimeout(ctx, buildTimeout)
-	defer cancel()
-	ldflags := "-X typhon/internal/app.Version=" + cfg.version
-	//nolint:gosec // G204: fixed argv (go build ...), cfg.version only appears inside a fixed -ldflags template, not as a shell string (invariant 33)
-	cmd := exec.CommandContext(buildCtx, "go", "build", "-tags", "devmock", "-ldflags", ldflags, "-o", out, ".")
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
-		cleanup()
-		return "", nil, fmt.Errorf("build devmock launcher artifact: %w", err)
-	}
-	return out, cleanup, nil
+	return cfg, nil
 }
 
 func resolveKeyPair(encodedSeed string) (ed25519.PrivateKey, ed25519.PublicKey, error) {
@@ -136,112 +135,39 @@ func resolveKeyPair(encodedSeed string) (ed25519.PrivateKey, ed25519.PublicKey, 
 	return priv, pub, nil
 }
 
-func hashFile(path string) (size int64, sum string, err error) {
-	//nolint:gosec // G703: path is either our own build output in a temp dir or the developer's own -artifact flag to this local dev tool, not external input
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, "", fmt.Errorf("open artifact %q: %w", path, err)
+// keyPairFor prefers an explicit -seed, then the key kept in -state, and
+// only then a one-off key that dies with the process.
+func keyPairFor(cfg config) (ed25519.PrivateKey, ed25519.PublicKey, error) {
+	if cfg.seed != "" || cfg.state == "" {
+		return resolveKeyPair(cfg.seed)
 	}
-	defer func() {
-		if cerr := f.Close(); cerr != nil && err == nil {
-			err = fmt.Errorf("close artifact %q: %w", path, cerr)
-		}
-	}()
-
-	h := sha256.New()
-	size, err = io.Copy(h, f)
-	if err != nil {
-		return 0, "", fmt.Errorf("hash artifact %q: %w", path, err)
-	}
-	return size, hex.EncodeToString(h.Sum(nil)), nil
+	return stateKeyPair(cfg.state)
 }
 
-func artifactName() string {
-	return fmt.Sprintf("typhon-%s-%s", runtime.GOOS, runtime.GOARCH)
+func closeListener(l net.Listener, cause error) error {
+	if err := l.Close(); err != nil {
+		return errors.Join(cause, fmt.Errorf("close listener: %w", err))
+	}
+	return cause
 }
 
-func buildSignedManifest(version string, artifactPath string, port int, priv ed25519.PrivateKey) ([]byte, selfupdate.Artifact, error) {
-	size, sum, err := hashFile(artifactPath)
+// prepareFor signs the chain of the mode; the Windows one also writes its
+// zips and placeholders into a directory the returned func removes.
+func prepareFor(cfg config, versions, paths []string, port int, templates []noteTemplate, published time.Time, priv ed25519.PrivateKey) ([]release, func(), error) {
+	if !cfg.windows {
+		releases, err := prepareReleases(versions, paths, port, templates, published, priv)
+		return releases, func() {}, err
+	}
+	dir, drop, err := windowsWorkDir()
 	if err != nil {
-		return nil, selfupdate.Artifact{}, err
+		return nil, nil, err
 	}
-	name := artifactName()
-	art := selfupdate.Artifact{
-		OS:     runtime.GOOS,
-		Arch:   runtime.GOARCH,
-		Kind:   selfupdate.KindInstaller,
-		Name:   name,
-		URL:    fmt.Sprintf("http://127.0.0.1:%d/launcher/download/%s/%s", port, version, name),
-		Size:   size,
-		SHA256: sum,
-	}
-	if err := art.Validate(); err != nil {
-		return nil, selfupdate.Artifact{}, fmt.Errorf("build artifact: %w", err)
-	}
-	m := selfupdate.Manifest{
-		Version:     version,
-		PublishedAt: time.Now().UTC(),
-		Notes:       "Local devrelease build.",
-		Artifacts:   []selfupdate.Artifact{art},
-	}
-	signed, err := selfupdate.SignManifest(m, priv)
+	releases, err := prepareWindowsReleases(versions, paths, dir, port, templates, published, priv)
 	if err != nil {
-		return nil, selfupdate.Artifact{}, fmt.Errorf("sign manifest: %w", err)
+		drop()
+		return nil, nil, err
 	}
-	return signed, art, nil
-}
-
-type releaseServer struct {
-	signed       []byte
-	version      string
-	artifactName string
-	artifactPath string
-}
-
-func (s *releaseServer) handleManifest(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	if _, err := w.Write(s.signed); err != nil {
-		slog.Warn("devrelease: write manifest response", "error", err)
-	}
-}
-
-func (s *releaseServer) handleDownload(w http.ResponseWriter, r *http.Request) {
-	version := r.PathValue("version")
-	name := r.PathValue("name")
-	if version != s.version || name != s.artifactName {
-		http.NotFound(w, r)
-		return
-	}
-
-	f, err := os.Open(s.artifactPath)
-	if err != nil {
-		slog.Error("devrelease: open artifact for download", "error", err)
-		http.Error(w, "artifact unavailable", http.StatusInternalServerError)
-		return
-	}
-	defer func() {
-		if cerr := f.Close(); cerr != nil {
-			slog.Warn("devrelease: close artifact file", "error", cerr)
-		}
-	}()
-
-	info, err := f.Stat()
-	if err != nil {
-		slog.Error("devrelease: stat artifact for download", "error", err)
-		http.Error(w, "artifact unavailable", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/octet-stream")
-	http.ServeContent(w, r, "", info.ModTime(), f)
-}
-
-func newMux(s *releaseServer) *http.ServeMux {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /launcher/manifest", s.handleManifest)
-	mux.HandleFunc("GET /launcher/download/{version}/{name}", s.handleDownload)
-	return mux
+	return releases, drop, nil
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -249,24 +175,49 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if hostOS == "windows" && !cfg.windows {
+		return errDevmockOnWindows
+	}
 
-	artifactPath, cleanup, err := resolveArtifact(ctx, cfg, stdout, stderr)
+	if cfg.buildOnly {
+		return buildWindowsSeed(ctx, cfg.version, stdout, stderr)
+	}
+
+	versions, err := versionChain(cfg.version, cfg.count)
+	if err != nil {
+		return err
+	}
+	templates, err := loadNotes(cfg.notes)
+	if err != nil {
+		return err
+	}
+	paths, cleanup, err := buildLaunchers(ctx, cfg, versions, launcherBuild(cfg, stdout, stderr), stdout, stderr)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 
-	priv, pub, err := resolveKeyPair(cfg.seed)
+	priv, pub, err := keyPairFor(cfg)
 	if err != nil {
 		return err
 	}
 
-	signed, art, err := buildSignedManifest(cfg.version, artifactPath, cfg.port, priv)
+	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.port)))
 	if err != nil {
-		return err
+		return fmt.Errorf("listen on 127.0.0.1:%d: %w", cfg.port, err)
+	}
+	port := cfg.port
+	if addr, ok := listener.Addr().(*net.TCPAddr); ok {
+		port = addr.Port
 	}
 
-	srv := &releaseServer{signed: signed, version: cfg.version, artifactName: art.Name, artifactPath: artifactPath}
+	releases, dropReleases, err := prepareFor(cfg, versions, paths, port, templates, time.Now().UTC(), priv)
+	if err != nil {
+		return closeListener(listener, err)
+	}
+	defer dropReleases()
+
+	srv := newReleaseServer(releases, cfg.seconds, sleepCtx)
 	httpServer := &http.Server{
 		Handler:           newMux(srv),
 		ReadHeaderTimeout: readHeaderTimeout,
@@ -275,19 +226,29 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		IdleTimeout:       idleTimeout,
 	}
 
-	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.port)))
-	if err != nil {
-		return fmt.Errorf("listen on 127.0.0.1:%d: %w", cfg.port, err)
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+	lines := envLines(cfg.windows, baseURL, pub)
+	for _, line := range lines {
+		if _, err := io.WriteString(stdout, line+"\n"); err != nil {
+			return closeListener(listener, fmt.Errorf("print env line: %w", err))
+		}
 	}
-
-	baseURL := fmt.Sprintf("http://127.0.0.1:%d", cfg.port)
-	if _, err := os.Stdout.WriteString("TYPHON_DEVMOCK_MANIFEST_URL=" + baseURL + "\n"); err != nil {
-		return fmt.Errorf("print manifest url: %w", err)
+	if cfg.state != "" {
+		if err := writeEnvFile(cfg.state, lines); err != nil {
+			return closeListener(listener, err)
+		}
+		if cfg.windows {
+			if err := writePowerShellEnv(cfg.state, lines); err != nil {
+				return closeListener(listener, err)
+			}
+		}
 	}
-	if _, err := os.Stdout.WriteString("TYPHON_DEVMOCK_RELEASE_PUBKEY=" + base64.StdEncoding.EncodeToString(pub) + "\n"); err != nil {
-		return fmt.Errorf("print release pubkey: %w", err)
+	if cfg.windows {
+		if err := say(stdout, windowsChainNote); err != nil {
+			return closeListener(listener, err)
+		}
 	}
-	slog.Info("devrelease: serving", "url", baseURL, "version", cfg.version, "artifact", artifactPath)
+	slog.Info("devrelease: serving", "url", baseURL, "versions", strings.Join(versions, ","))
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- httpServer.Serve(listener) }()

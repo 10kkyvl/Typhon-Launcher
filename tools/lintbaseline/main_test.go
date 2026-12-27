@@ -66,6 +66,16 @@ func TestReadBaselineUnreadable(t *testing.T) {
 	}
 }
 
+func TestWriteBaselineRequiresExistingOutputFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "missing")
+	if err := writeBaseline(filepath.Join(dir, "baseline.txt"), map[string]int{"darwin": 0}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("write into a missing folder: %v", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("output directory was created: %v", err)
+	}
+}
+
 func TestWriteBaselineRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "baseline.txt")
 	in := map[string]int{"windows": 84, "darwin": 105, "darwin+devmock": 107}

@@ -18,9 +18,9 @@ import (
 	"typhon/internal/platform"
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
+
+const EventUpdated = "settings:updated"
 
 const (
 	CleanupKeep   = "keep"
@@ -36,6 +36,7 @@ const (
 	LanguageSystem = "system"
 	LanguageRU     = "ru"
 	LanguageEN     = "en"
+	LanguagePTBR   = "pt-BR"
 
 	PresenceOnline    = "online"
 	PresenceAway      = "away"
@@ -406,7 +407,7 @@ func applyStoredConsent(s Settings, p consentProbe) Settings {
 
 func ValidLanguage(lang string) bool {
 	switch lang {
-	case LanguageSystem, LanguageRU, LanguageEN:
+	case LanguageSystem, LanguageRU, LanguageEN, LanguagePTBR:
 		return true
 	default:
 		return false
@@ -882,9 +883,7 @@ func (s *Service) publish(prev, next Settings, base *uint64) (saved Settings, st
 	if err != nil {
 		return Settings{}, false, undoAppliers(err, appliers, prev, next)
 	}
-	if app := application.Get(); app != nil {
-		app.Event.Emit("settings:updated", saved)
-	}
+	platform.Emit(EventUpdated, saved)
 	for _, notify := range subs {
 		notify(saved)
 	}

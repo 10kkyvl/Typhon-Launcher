@@ -64,7 +64,7 @@ func (f *fakeShortcuts) Create(path string, link shortcut.Link) error {
 	return nil
 }
 
-func (f *fakeShortcuts) SetAppID(path, launcher, appID string) error {
+func (f *fakeShortcuts) SetAppID(path string, link shortcut.Link) error {
 	if f.appIDErr != nil {
 		return f.appIDErr
 	}
@@ -77,11 +77,14 @@ func (f *fakeShortcuts) SetAppID(path, launcher, appID string) error {
 	if f.appIDs == nil {
 		f.appIDs = map[string]string{}
 	}
-	f.appIDs[path] = appID
+	f.appIDs[path] = link.AppUserModelID
 	return nil
 }
 
-func (f *fakeShortcuts) Remove(path string) error {
+func (f *fakeShortcuts) Remove(path string, link shortcut.Link) error {
+	if existing, ok := f.created[path]; ok && existing.Args != "" && existing.Args != link.Args {
+		return shortcut.ErrOccupied
+	}
 	if f.removeErr != nil {
 		return f.removeErr
 	}

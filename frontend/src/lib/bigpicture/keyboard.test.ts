@@ -20,3 +20,8 @@ describe('Big Picture keyboard text', () => {
     expect(appendText('', 'new', 3)).toBe('new');
   });
 });
+
+it('can enter Portuguese game titles with accents in Big Picture', () => {
+  const letters = keyboardRows['pt-BR'].join('');
+  expect([...'açãoportuguêsáéíóú'].every((letter) => letters.includes(letter))).toBe(true);
+});

@@ -4,7 +4,7 @@
   "sidebar": {
     "sides": ["left", "right"],
     "items": ["library", "catalog", "installed", "diskusage", "downloads", "sources", "friends", "activity", "stats", "history", "lan"],
-    "defaultOrder": ["library", "catalog", "installed", "diskusage", "-", "downloads", "sources", "friends", "activity", "stats", "history", "-", "lan"],
+    "defaultOrder": ["library", "catalog", "downloads", "friends", "activity", "stats", "-", "installed", "diskusage", "lan", "sources", "history"],
     "hideable": ["library", "catalog", "installed", "diskusage", "downloads", "sources", "friends", "activity", "stats", "history", "lan", "support"]
   },
   "topbar": {
@@ -22,12 +22,13 @@
     "sidebar-item",
     "sidebar-separator",
     "sidebar-bottom",
-    "sidebar-account",
+    "sidebar-activity",
     "topbar",
     "topbar-history",
     "topbar-search",
     "topbar-actions",
     "topbar-action",
+    "topbar-account",
     "window-controls",
     "main",
     "page",
@@ -36,7 +37,15 @@
     "game-tabs",
     "game-main",
     "game-side",
-    "game-section"
+    "game-section",
+    "dialog",
+    "menu",
+    "listbox",
+    "tooltip",
+    "popover",
+    "toast",
+    "count-badge",
+    "live-island"
   ],
-  "partsWithId": ["sidebar-item", "topbar-action", "game-section"]
+  "partsWithId": ["sidebar-item", "topbar-action", "game-section", "popover"]
 }

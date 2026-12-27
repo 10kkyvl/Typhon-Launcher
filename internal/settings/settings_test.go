@@ -789,3 +789,17 @@ func TestUpdateBetaChannelMissingInOldConfig(t *testing.T) {
 		t.Fatal("legacy config must stay on the stable channel")
 	}
 }
+
+func TestBrazilianPortugueseSurvivesRestartAndSync(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s := mustServiceAt(t, path)
+	next := s.GetSettings()
+	next.Language = "pt-BR"
+	if err := s.SaveSettings(next); err != nil {
+		t.Fatal(err)
+	}
+	got := mustServiceAt(t, path).GetSettings()
+	if got.Language != next.Language || ApplyPortable(Defaults(), PortableOf(got)).Language != next.Language {
+		t.Fatalf("language after reload and sync: %q", got.Language)
+	}
+}

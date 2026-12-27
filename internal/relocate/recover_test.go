@@ -10,6 +10,14 @@ import (
 	"typhon/internal/hashdir"
 )
 
+func exists(path string) bool {
+	if path == "" {
+		return false
+	}
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 func newRecoverTestService(t *testing.T, job Job) *Service {
 	t.Helper()
 	dir := t.TempDir()

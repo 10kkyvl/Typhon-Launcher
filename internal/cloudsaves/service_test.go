@@ -1,9 +1,11 @@
 package cloudsaves
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -448,7 +450,7 @@ func TestEmptyTokenMakesNoCalls(t *testing.T) {
 func TestTokenErrorIsNotTreatedAsSignedOut(t *testing.T) {
 	h := newHarness(t)
 	svc, err := NewService(h.dir, h.config, func() (string, error) { return "", errors.New("keychain locked") },
-		func(string) (string, error) { return ownerID, nil }, h.client, h.lib, h.backups)
+		func(string) (string, error) { return ownerID, nil }, h.storedFn, h.client, h.lib, h.backups)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,8 +476,13 @@ func TestArchiveOverTheLimitIsNotUploaded(t *testing.T) {
 		t.Fatalf("%d uploads of an archive over the limit", len(h.client.uploads))
 	}
 	got := h.status(gameLocal)
-	if got.State != StateFailed || got.Code != codeTooLarge {
-		t.Fatalf("status = %+v, want failed %s", got, codeTooLarge)
+	if got.State != StateSkipped || got.Code != codeTooLarge {
+		t.Fatalf("status = %+v, want skipped %s", got, codeTooLarge)
+	}
+	for _, ev := range h.drain() {
+		if ev.Status == StateFailed {
+			t.Fatalf("event %+v: saves over the limit are a skip, not a failure", ev)
+		}
 	}
 	if st := h.recorded(gameCloud); st != (gameState{}) {
 		t.Fatalf("state touched: %+v", st)
@@ -488,17 +495,18 @@ func TestArchiveOverTheLimitIsNotUploaded(t *testing.T) {
 
 func TestServerErrorCodesMapToStatusCodes(t *testing.T) {
 	cases := []struct {
-		name string
-		err  error
-		code string
+		name  string
+		err   error
+		code  string
+		state State
 	}{
-		{"quota", &account.Error{Code: account.CodeSaveQuota, Status: 413}, codeQuota},
-		{"too large", &account.Error{Code: account.CodeSaveTooLarge, Status: 413}, codeTooLarge},
-		{"invalid", &account.Error{Code: account.CodeSaveInvalid, Status: 422}, codeInvalid},
-		{"unauthenticated", &account.Error{Code: account.CodeUnauthenticated, Status: 401}, codeUnauthorized},
-		{"rate limited", &account.Error{Code: account.CodeRateLimited, Status: 429}, codeRateLimited},
-		{"network", &account.Error{Code: account.CodeNetwork}, codeNetwork},
-		{"server", &account.Error{Code: account.CodeServer, Status: 500}, codeServer},
+		{"quota", &account.Error{Code: account.CodeSaveQuota, Status: 413}, codeQuota, StateFailed},
+		{"too large", &account.Error{Code: account.CodeSaveTooLarge, Status: 413}, codeTooLarge, StateSkipped},
+		{"invalid", &account.Error{Code: account.CodeSaveInvalid, Status: 422}, codeInvalid, StateFailed},
+		{"unauthenticated", &account.Error{Code: account.CodeUnauthenticated, Status: 401}, codeUnauthorized, StateFailed},
+		{"rate limited", &account.Error{Code: account.CodeRateLimited, Status: 429}, codeRateLimited, StateFailed},
+		{"network", &account.Error{Code: account.CodeNetwork}, codeNetwork, StateFailed},
+		{"server", &account.Error{Code: account.CodeServer, Status: 500}, codeServer, StateFailed},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -509,8 +517,8 @@ func TestServerErrorCodesMapToStatusCodes(t *testing.T) {
 			h.pass()
 
 			got := h.status(gameLocal)
-			if got.State != StateFailed || got.Code != tc.code {
-				t.Fatalf("status = %+v, want failed %s", got, tc.code)
+			if got.State != tc.state || got.Code != tc.code {
+				t.Fatalf("status = %+v, want %s %s", got, tc.state, tc.code)
 			}
 			if st := h.recorded(gameCloud); st != (gameState{}) {
 				t.Fatalf("a failed upload changed the record: %+v", st)
@@ -1018,34 +1026,38 @@ func TestNewServiceRejectsMissingPieces(t *testing.T) {
 	h := newHarness(t)
 	ok := func(string) (string, error) { return ownerID, nil }
 	tok := func() (string, error) { return "t", nil }
+	stored := func(string) string { return ownerID }
 	cases := []struct {
 		name string
 		dir  string
 		call func(dir string) (*Service, error)
 	}{
 		{"empty dir", "", func(d string) (*Service, error) {
-			return NewService(d, h.config, tok, ok, h.client, h.lib, h.backups)
+			return NewService(d, h.config, tok, ok, stored, h.client, h.lib, h.backups)
 		}},
 		{"relative dir", "relative", func(d string) (*Service, error) {
-			return NewService(d, h.config, tok, ok, h.client, h.lib, h.backups)
+			return NewService(d, h.config, tok, ok, stored, h.client, h.lib, h.backups)
 		}},
 		{"no settings", h.dir, func(d string) (*Service, error) {
-			return NewService(d, nil, tok, ok, h.client, h.lib, h.backups)
+			return NewService(d, nil, tok, ok, stored, h.client, h.lib, h.backups)
 		}},
 		{"no token", h.dir, func(d string) (*Service, error) {
-			return NewService(d, h.config, nil, ok, h.client, h.lib, h.backups)
+			return NewService(d, h.config, nil, ok, stored, h.client, h.lib, h.backups)
 		}},
 		{"no account", h.dir, func(d string) (*Service, error) {
-			return NewService(d, h.config, tok, nil, h.client, h.lib, h.backups)
+			return NewService(d, h.config, tok, nil, stored, h.client, h.lib, h.backups)
+		}},
+		{"no stored account", h.dir, func(d string) (*Service, error) {
+			return NewService(d, h.config, tok, ok, nil, h.client, h.lib, h.backups)
 		}},
 		{"no client", h.dir, func(d string) (*Service, error) {
-			return NewService(d, h.config, tok, ok, nil, h.lib, h.backups)
+			return NewService(d, h.config, tok, ok, stored, nil, h.lib, h.backups)
 		}},
 		{"no library", h.dir, func(d string) (*Service, error) {
-			return NewService(d, h.config, tok, ok, h.client, nil, h.backups)
+			return NewService(d, h.config, tok, ok, stored, h.client, nil, h.backups)
 		}},
 		{"no backups", h.dir, func(d string) (*Service, error) {
-			return NewService(d, h.config, tok, ok, h.client, h.lib, nil)
+			return NewService(d, h.config, tok, ok, stored, h.client, h.lib, nil)
 		}},
 	}
 	for _, tc := range cases {
@@ -1458,6 +1470,26 @@ func TestEnablingTheSettingSyncsWithoutWaitingForTheTimer(t *testing.T) {
 	}
 }
 
+func TestAccountRecoveryEmitsOnceWithoutAGameToSync(t *testing.T) {
+	h := newHarness(t)
+	h.markGame(gameLocal, true, false)
+	h.client.listErr = &account.Error{Code: account.CodeNetwork}
+	h.pass()
+	if got := h.drain(); len(got) != 1 || got[0].Status != StateFailed {
+		t.Fatalf("failed list events = %+v", got)
+	}
+	h.client.listErr = nil
+	h.pass()
+	h.pass()
+	got := h.drain()
+	if len(got) != 1 || got[0].GameID != "" || got[0].Status != StateSynced || got[0].Code != "" {
+		t.Fatalf("want one account recovery, got %+v", got)
+	}
+	if st := h.svc.Status(); st.Error != "" || st.Pending || st.QuotaBytes != got[0].QuotaBytes {
+		t.Fatalf("recovered status = %+v, event = %+v", st, got[0])
+	}
+}
+
 func TestUnknownAccountIsPendingAndRetriedWithoutAGlobalError(t *testing.T) {
 	h := newHarness(t)
 	h.setAccountErr(errors.New("not bound yet"))
@@ -1486,6 +1518,9 @@ func TestUnknownAccountIsPendingAndRetriedWithoutAGlobalError(t *testing.T) {
 	}
 
 	h.setAccountErr(nil)
+	if ready := waitEvent(t, h.events); ready.Status != StateSynced || ready.GameID != "" {
+		t.Fatalf("want account recovery before the next game, got %+v", ready)
+	}
 	next := waitEvent(t, h.events)
 	if next.Status != StateSynced || next.GameID != gameLocal {
 		t.Fatalf("next event = %+v, want the retry to sync the game (a repeated pending event means no dedupe)", next)
@@ -1557,8 +1592,8 @@ func TestRefusedArchiveIsNotRebuiltUntilFilesChange(t *testing.T) {
 				t.Fatalf("archives built = %d, want %d", *builds, tt.wantBuilds)
 			}
 			got := h.status(gameLocal)
-			if got.State != StateFailed || got.Code != codeTooLarge || got.Message == "" {
-				t.Fatalf("status = %+v, want failed %s with a message", got, codeTooLarge)
+			if got.State != StateSkipped || got.Code != codeTooLarge || got.Message == "" {
+				t.Fatalf("status = %+v, want skipped %s with a message", got, codeTooLarge)
 			}
 		})
 	}
@@ -1593,8 +1628,98 @@ func TestSavesOverTheUnpackedCapAreRefusedWithoutArchiving(t *testing.T) {
 
 	out := h.svc.upload(context.Background(), r, gameCloud, tree{size: maxUnpackedBytes + 1, sig: "s"}, action{kind: actUpload})
 
-	if *builds != 0 || out.state != StateFailed || out.codeOf() != codeTooLarge {
-		t.Fatalf("builds = %d, outcome = %+v, want no build and failed %s", *builds, out, codeTooLarge)
+	if *builds != 0 || out.state != StateSkipped || out.codeOf() != codeTooLarge {
+		t.Fatalf("builds = %d, outcome = %+v, want no build and skipped %s", *builds, out, codeTooLarge)
+	}
+}
+
+// Saves over the cloud limit are left out, not broken: the player cannot fix
+// them from the launcher, so the status must not show an error for ever. The
+// refusal memo still spares the rebuild, and saves that fit again sync.
+func TestTooLargeSavesAreSkippedUntilTheyFit(t *testing.T) {
+	h := newHarness(t)
+	h.client.maxBytes = 1024
+	builds := countBuilds(h)
+	noise := make([]byte, 8192)
+	seed := uint32(1)
+	for i := range noise {
+		seed = seed*1664525 + 1013904223
+		noise[i] = byte(seed >> 24)
+	}
+	writeTree(t, h.saves(), map[string]string{"big.sav": string(noise)})
+	h.open()
+
+	h.pass()
+	h.pass()
+
+	if *builds != 1 || len(h.client.uploads) != 0 {
+		t.Fatalf("builds = %d, uploads = %d, want one build and no upload", *builds, len(h.client.uploads))
+	}
+	if got := h.status(gameLocal); got.State != StateSkipped || got.Code != codeTooLarge {
+		t.Fatalf("status = %+v, want skipped %s", got, codeTooLarge)
+	}
+	for _, ev := range h.drain() {
+		if ev.Status == StateFailed {
+			t.Fatalf("event %+v: saves over the limit are a skip, not a failure", ev)
+		}
+	}
+	if err := h.svc.SyncNow(gameLocal); uierr.Code(err) != codeTooLarge {
+		t.Fatalf("SyncNow err = %v, want %s for the player who asked", err, codeTooLarge)
+	}
+
+	if err := os.Remove(filepath.Join(h.saves(), "big.sav")); err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, h.saves(), map[string]string{"s.sav": "x"})
+	h.pass()
+
+	if len(h.client.uploads) != 1 {
+		t.Fatalf("%d uploads, want the saves that fit uploaded", len(h.client.uploads))
+	}
+	if got := h.status(gameLocal); got.State != StateSynced {
+		t.Fatalf("status = %+v, want synced", got)
+	}
+}
+
+// A cloud copy too large to take, by the listed size or by the server's own
+// answer to the download, is a skip as well.
+func TestTooLargeCloudCopyIsSkipped(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(h *harness)
+	}{
+		{"listed over the unpacked cap", func(h *harness) {
+			h.seedRemote(baseFiles, "other")
+			h.client.mu.Lock()
+			r := h.client.remote[gameCloud]
+			r.save.SizeBytes = maxUnpackedBytes + 1
+			h.client.remote[gameCloud] = r
+			h.client.mu.Unlock()
+		}},
+		{"server answers too large", func(h *harness) {
+			h.seedRemote(baseFiles, "other")
+			h.client.downloadErr = &account.Error{Code: account.CodeSaveTooLarge, Status: 413}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			tc.setup(h)
+
+			h.pass()
+
+			if got := h.status(gameLocal); got.State != StateSkipped || got.Code != codeTooLarge {
+				t.Fatalf("status = %+v, want skipped %s", got, codeTooLarge)
+			}
+			if h.backups.restoreCount() != 0 || len(readTree(t, h.saves())) != 0 {
+				t.Fatal("the local saves were touched")
+			}
+			for _, ev := range h.drain() {
+				if ev.Status == StateFailed {
+					t.Fatalf("event %+v: a cloud copy over the limit is a skip, not a failure", ev)
+				}
+			}
+		})
 	}
 }
 
@@ -1616,5 +1741,52 @@ func TestUnreadableSavesStayVisibleWithoutRepeatedLogs(t *testing.T) {
 	got := h.status(gameLocal)
 	if got.State != StateFailed || got.Code != codeSavesUnread || got.Message == "" {
 		t.Fatalf("status = %+v, want failed %s with a message", got, codeSavesUnread)
+	}
+}
+
+// No client of this version uploads an archive past the extraction caps, so
+// one that arrives is damaged or hostile: a failure the player sees as a bad
+// archive and the log records once, not a size-limit skip.
+func TestDownloadedArchivePastTheExtractionCapsFails(t *testing.T) {
+	h := newHarness(t)
+	files := make(map[string]string, maxEntries+1)
+	for i := range maxEntries + 1 {
+		files[fmt.Sprintf("slot%05d.sav", i)] = "x"
+	}
+	h.seedRemote(files, "other-device")
+	logs := captureLogs(t)
+
+	h.pass()
+	h.pass()
+
+	got := h.status(gameLocal)
+	if got.State != StateFailed || got.Code != codeInvalid {
+		t.Fatalf("status = %+v, want failed %s", got, codeInvalid)
+	}
+	if n := strings.Count(logs.String(), "code="+codeInvalid); n != 1 {
+		t.Fatalf("logged %d times, want once:\n%s", n, logs.String())
+	}
+	if h.backups.restoreCount() != 0 || len(readTree(t, h.saves())) != 0 {
+		t.Fatal("the local saves were touched")
+	}
+	if st := h.recorded(gameCloud); st != (gameState{}) {
+		t.Fatalf("state touched: %+v", st)
+	}
+}
+
+// The unpacked-size cap is 1 GiB; the same rule is proven on the per-file
+// budget the extraction gives each entry.
+func TestEntryPastTheUnpackedBudgetFailsAsABadArchive(t *testing.T) {
+	data := zipOf(t, map[string]string{"big.sav": strings.Repeat("x", 64)})
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatalf("open the archive: %v", err)
+	}
+
+	_, err = extractFile(context.Background(), zr.File[0], filepath.Join(t.TempDir(), "big.sav"), 10)
+
+	out := fail(err)
+	if out.state != StateFailed || out.codeOf() != codeInvalid {
+		t.Fatalf("outcome = %+v (err %v), want failed %s", out, err, codeInvalid)
 	}
 }

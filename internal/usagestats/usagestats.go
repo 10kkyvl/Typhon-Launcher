@@ -11,6 +11,7 @@ import (
 	"typhon/internal/account"
 	"typhon/internal/app"
 	"typhon/internal/clientid"
+	"typhon/internal/handoffgate"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -37,8 +38,11 @@ type Service struct {
 	mu           sync.Mutex
 	queue        []Event
 	disabled     bool
+	consentEpoch uint64
 	droppedTotal int64
 	sessionStart time.Time
+
+	backoff account.PollBackoff
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -76,7 +80,13 @@ func NewService(
 	}, nil
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "usagestats", func() error { return s.startService(ctx, opts) })
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	s.mu.Lock()
 	s.cancel = cancel
@@ -91,6 +101,9 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("usagestats") {
+		return nil
+	}
 	s.mu.Lock()
 	started := s.sessionStart
 	cancel := s.cancel
@@ -114,6 +127,11 @@ func (s *Service) ServiceShutdown() error {
 	fctx, fcancel := context.WithTimeout(context.Background(), s.flushTimeout) //nolint:forbidigo // инвариант 20: сервисный ctx уже отменён, финальный флаш — best-effort хвост завершения
 	defer fcancel()
 	s.flush(fctx)
+	// A server delay can leave events queued even after the final flush.
+	s.mu.Lock()
+	s.queue = nil
+	s.consentEpoch++
+	s.mu.Unlock()
 	return nil
 }
 
@@ -122,6 +140,7 @@ func (s *Service) SetEnabled(on bool) {
 	s.mu.Lock()
 	s.disabled = !on
 	if !on {
+		s.consentEpoch++
 		s.queue = nil
 	}
 	s.mu.Unlock()
@@ -129,13 +148,10 @@ func (s *Service) SetEnabled(on bool) {
 
 //wails:ignore
 func (s *Service) Record(ev Event) {
-	if !s.enabled() {
-		return
-	}
 	s.mu.Lock()
-	disabled := s.disabled
+	disabled, epoch := s.disabled, s.consentEpoch
 	s.mu.Unlock()
-	if disabled {
+	if disabled || !s.enabled() {
 		return
 	}
 
@@ -146,11 +162,16 @@ func (s *Service) Record(ev Event) {
 		slog.Warn("usage stats event rejected", "type", ev.Type, "error", err)
 		return
 	}
-	s.enqueue(ev)
+	s.enqueue(ev, epoch)
 }
 
-func (s *Service) enqueue(ev Event) {
+func (s *Service) enqueue(ev Event, epoch uint64) {
 	s.mu.Lock()
+	// A resolver may finish after opt-out, even after a subsequent opt-in.
+	if s.disabled || s.consentEpoch != epoch {
+		s.mu.Unlock()
+		return
+	}
 	if len(s.queue) >= s.maxQueue {
 		s.queue = s.queue[1:]
 		s.droppedTotal++
@@ -163,36 +184,19 @@ func (s *Service) enqueue(ev Event) {
 	s.mu.Unlock()
 
 	if shouldKick {
-		s.poke()
-	}
-}
-
-func (s *Service) poke() {
-	select {
-	case s.kick <- struct{}{}:
-	default:
+		account.WakePoll(s.kick)
 	}
 }
 
 func (s *Service) loop(ctx context.Context) {
 	defer s.wg.Done()
-	ticker := time.NewTicker(s.flushInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.flush(ctx)
-		case <-s.kick:
-			s.flush(ctx)
-		}
-	}
+	loop := account.PollLoop{Interval: s.flushInterval, Kick: s.kick}
+	loop.Run(ctx, s.flush)
 }
 
 func (s *Service) flush(ctx context.Context) {
 	s.mu.Lock()
-	if s.disabled || len(s.queue) == 0 {
+	if s.disabled || len(s.queue) == 0 || !s.backoff.Ready(time.Now()) {
 		s.mu.Unlock()
 		return
 	}
@@ -208,7 +212,11 @@ func (s *Service) flush(ctx context.Context) {
 		Arch:           runtime.GOARCH,
 		Events:         toEventPayloads(batch),
 	}
-	if err := s.client.send(ctx, payload); err != nil {
+	err := s.client.send(ctx, payload)
+	s.mu.Lock()
+	s.backoff.Record(time.Now(), s.flushInterval, err)
+	s.mu.Unlock()
+	if err != nil {
 		// Батч не возвращается в очередь: иначе при недоступном бэкенде
 		// очередь росла бы вечно и пережила бы последующий opt-out.
 		slog.Debug("usage stats flush failed", "count", len(batch), "error", err)

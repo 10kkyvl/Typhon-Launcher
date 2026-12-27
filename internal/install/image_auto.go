@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"typhon/internal/download"
+	"typhon/internal/platform"
 )
 
 func imageOptions(origin download.Origin) StartOptions {
@@ -42,6 +43,77 @@ func checkImageOrigin(origin download.Origin) error {
 		return fmt.Errorf("%w: образ не обновляется и не чинится загрузкой", errImageOptions)
 	}
 	return checkImageOptions(imageOptions(origin))
+}
+
+// ReleaseIdentity is what the sources hold about a release on their own
+// authority, as opposed to what a page sent along with it.
+type ReleaseIdentity struct {
+	SourceID string
+	GameID   string // empty for a release matched to no game
+	Platform string // empty for a PC release
+}
+
+// SetReleaseIdentity names who answers what a release is and which catalog ids
+// are one game. Until it is called nothing is known about any release.
+//
+//wails:ignore
+func (s *Service) SetReleaseIdentity(find func(releaseID string) (ReleaseIdentity, bool), sameGame func(a, b string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.release, s.sameGame = find, sameGame
+}
+
+// CheckDownloadOrigin rejects invalid console images before the manager
+// accepts a download or consumes its pending metadata.
+//
+//wails:ignore
+func (s *Service) CheckDownloadOrigin(origin download.Origin) error {
+	if err := checkImageOrigin(origin); err != nil {
+		return err
+	}
+	return s.checkImageRelease(origin)
+}
+
+// checkImageRelease refuses a console image that a request puts under a game or
+// console its release does not belong to: the page fills those in, and the card
+// would carry them. A release the sources do not list, or list under another
+// source, is not known here, and neither is the game of an unmatched release:
+// those requests go through as they came.
+func (s *Service) checkImageRelease(origin download.Origin) error {
+	if origin.Platform == "" || origin.ReleaseID == "" {
+		return nil
+	}
+	s.mu.Lock()
+	find, same := s.release, s.sameGame
+	s.mu.Unlock()
+	if find == nil {
+		return nil
+	}
+	known, ok := find(origin.ReleaseID)
+	if !ok || known.SourceID != origin.SourceID {
+		return nil
+	}
+	if known.Platform != origin.Platform {
+		return fmt.Errorf("%w: release %s is for %q, the request names %q", errImageReleaseMismatch, origin.ReleaseID, known.Platform, origin.Platform)
+	}
+	if known.GameID == "" || origin.GameID == "" || known.GameID == origin.GameID {
+		return nil
+	}
+	if same != nil && same(known.GameID, origin.GameID) {
+		return nil
+	}
+	return fmt.Errorf("%w: release %s is of game %s, the request names %s", errImageReleaseMismatch, origin.ReleaseID, known.GameID, origin.GameID)
+}
+
+// checkImageInstall is checkImageRelease for an install of a finished download:
+// the download may have started before anything checked it, and the console is
+// the one the install will use.
+func (s *Service) checkImageInstall(origin download.Origin, platform string) error {
+	if platform == "" {
+		return nil
+	}
+	origin.Platform = platform
+	return s.checkImageRelease(origin)
 }
 
 // Startup recovery and the completion callback can both hold the same
@@ -141,11 +213,16 @@ func (s *Service) markImageAttempted(downloadID string) {
 }
 
 // recordImageRefusal leaves the record empty of a destination: nothing was
-// chosen yet, and Retry chooses it.
+// chosen yet, and Retry chooses it. A release sent under another game is shown
+// by the download's own name: the title and cover of the request are that
+// other game's.
 func (s *Service) recordImageRefusal(d download.Download, cause error) error {
 	name, cover := strings.TrimSpace(d.Origin.Title), d.Origin.Cover
 	if checkImageOptions(imageOptions(d.Origin)) != nil {
 		name, cover = "", ""
+	}
+	if errors.Is(cause, errImageReleaseMismatch) {
+		name, cover = gameTitle(d.Name), ""
 	}
 	if name == "" {
 		name = s.nameFor(d)
@@ -182,8 +259,8 @@ func (s *Service) recordImageRefusal(d download.Download, cause error) error {
 	s.mu.Unlock()
 
 	slog.Warn("image install refused", "id", snap.ID, "download", d.ID, "error", cause)
-	emit(eventFailed, snap)
-	emit(eventUpdated, snap)
+	platform.Emit(EventFailed, snap)
+	platform.Emit(EventUpdated, snap)
 	return nil
 }
 

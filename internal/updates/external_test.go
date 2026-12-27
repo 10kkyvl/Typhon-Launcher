@@ -20,8 +20,7 @@ func externalUpdatesService(t *testing.T) *Service {
 			ID:         "ext",
 			Title:      "Steam Game",
 			InstallDir: t.TempDir(),
-			SourceID:   "src",
-			ReleaseID:  "rel",
+			Provenance: library.Provenance{SourceID: "src", ReleaseID: "rel"},
 			External:   &library.External{Provider: library.ProviderSteam, AppID: "42", LaunchURI: "steam://rungameid/42"},
 		},
 	}}

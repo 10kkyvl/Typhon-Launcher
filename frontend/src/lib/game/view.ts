@@ -11,18 +11,13 @@ export function clean(value: unknown): string {
   return blanks.has(text.toLowerCase()) ? '' : text;
 }
 
-export function landscape(asset: Pick<MediaAsset, 'width' | 'height'>): boolean {
-  return asset.width > 0 && asset.height > 0 && asset.width > asset.height;
-}
-
-export function pickHero(hero: string, screenshots: MediaAsset[]): string {
-  const direct = clean(hero);
-  if (direct) return direct;
-  for (const shot of screenshots) {
-    const url = clean(shot.url);
-    if (url && landscape(shot)) return url;
-  }
-  return '';
+/**
+ * The wide picture for a game page's hero band: Go's choice, or nothing. A poster (the tall cover
+ * standing in for a missing wide picture) is not a wide hero; the page draws its own fallback.
+ */
+export function pickHero(view: Pick<MetadataView, 'hero' | 'heroIsPoster'> | null | undefined): string {
+  if (!view || view.heroIsPoster) return '';
+  return clean(view.hero);
 }
 
 export function galleryShots(screenshots: MediaAsset[], heroSrc: string): MediaAsset[] {
@@ -39,7 +34,8 @@ function hasContent(view: MetadataView): boolean {
       clean(view.game.summary) ||
       clean(view.cover) ||
       clean(view.hero) ||
-      view.screenshots.length > 0,
+      clean(view.logo) ||
+      (view.screenshots?.length ?? 0) > 0,
   );
 }
 
@@ -176,7 +172,8 @@ export type PrimaryKind =
   | 'other-versions'
   | 'not-on-pc'
   | 'retry-download'
-  | 'install-download';
+  | 'install-download'
+  | 'choose-executable';
 
 export interface PrimaryAction {
   kind: PrimaryKind;
@@ -202,6 +199,8 @@ export interface GameStatus {
   relatedWithReleases?: boolean;
   notOnPc?: boolean;
   busy?: BusyState | null;
+  /** Whether an installed game has something to start (`lib/library/launch.ts::canPlay`); unset means yes. */
+  launchable?: boolean;
 }
 
 export function primaryAction(status: GameStatus): PrimaryAction {
@@ -210,7 +209,10 @@ export function primaryAction(status: GameStatus): PrimaryAction {
   }
   if (status.running) return { kind: 'stop', label: msg('games.stop'), disabled: false };
   if (status.installed) {
-    if (status.updateAvailable) return { kind: 'update', label: msg('common.refresh'), disabled: false };
+    if (status.launchable === false) {
+      return { kind: 'choose-executable', label: msg('games.mainActionChooseExecutable'), disabled: false };
+    }
+    if (status.updateAvailable) return { kind: 'update', label: msg('games.mainActionUpdate'), disabled: false };
     return { kind: 'play', label: msg('games.play'), disabled: false };
   }
   if (status.releaseCount > 0) return { kind: 'download', label: msg('games.primaryDownload'), disabled: false };

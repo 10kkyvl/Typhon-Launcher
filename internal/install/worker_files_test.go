@@ -65,8 +65,7 @@ func TestElevatedInstallLeavesNoWorkerFilesBehind(t *testing.T) {
 			r := newRig(t)
 			dest := silentSource(t, r, rgInnoMarker)
 			worker := &rgWorker{t: t, silent: tc.silent, act: func(ws workerSpec) workerState { return tc.act(t, dest, ws) }}
-			worker.install()
-			r.setRunner(elevatingRunner{})
+			r.setRunner(worker.runner())
 			item, err := r.s.Start("d1", StartOptions{Destination: dest})
 			if err != nil {
 				t.Fatal(err)

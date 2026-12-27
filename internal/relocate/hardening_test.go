@@ -15,13 +15,28 @@ import (
 
 func TestRepointFailureFailsTheJob(t *testing.T) {
 	forceCopyPath(t)
-	lib := newTestLibrary(t)
+	libPath := filepath.Join(t.TempDir(), "library.json")
+	lib, err := library.NewServiceAt(libPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := lib.ServiceShutdown(); err != nil {
+			t.Errorf("library shutdown: %v", err)
+		}
+	})
 	s := newTestService(t, nil, lib, nil, nil, nil)
 	game, src := addTestGame(t, lib)
 	target := filepath.Join(t.TempDir(), "target")
 
+	// The repoint fails because the library cannot save: a folder in place of
+	// library.json refuses the write on every platform, and the move's hold on
+	// the game keeps it in the library meanwhile.
 	afterCopyBeforeVerify = func(string) {
-		if err := lib.RemoveGame(game.ID); err != nil {
+		if err := os.Remove(libPath); err != nil {
+			t.Error(err)
+		}
+		if err := os.MkdirAll(filepath.Join(libPath, "keep"), 0o700); err != nil {
 			t.Error(err)
 		}
 	}
@@ -53,6 +68,41 @@ func TestRepointFailureFailsTheJob(t *testing.T) {
 	}
 	if err := s.Cancel(job.ID); !errors.Is(err, ErrJobNotFound) {
 		t.Fatalf("cancel of a finished job = %v, want ErrJobNotFound", err)
+	}
+}
+
+// A move whose copy is gone by the repoint never points the card at it: the
+// job fails at the repoint by relocate.verify_failed, the card keeps its
+// folder, and no empty folder is made where the copy was.
+func TestRepointRefusesACopyThatIsGone(t *testing.T) {
+	lib := newTestLibrary(t)
+	s := newTestService(t, nil, lib, nil, nil, nil)
+	game, src := addTestGame(t, lib)
+	parent := t.TempDir()
+	target := filepath.Join(parent, "Game")
+	prev := renameDir
+	renameDir = func(oldpath, newpath string) error {
+		if err := prev(oldpath, newpath); err != nil {
+			return err
+		}
+		return os.RemoveAll(newpath)
+	}
+	t.Cleanup(func() { renameDir = prev })
+
+	job, err := s.MoveGame(game.ID, parent)
+	if err != nil {
+		t.Fatalf("MoveGame = %v", err)
+	}
+	final := s.wait(job.ID)
+
+	if final.Stage != StageFailed || final.FailedAt != StageRepoint || !strings.Contains(final.Error, "relocate.verify_failed") {
+		t.Fatalf("job = %s/%q %q, want it failed at the repoint by relocate.verify_failed", final.Stage, final.FailedAt, final.Error)
+	}
+	if card, err := lib.Find(game.ID); err != nil || !samePathT(card.InstallDir, src) {
+		t.Fatalf("card = %+v, %v; want it left at %s", card, err, src)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("folder where the copy was: %v, want none", err)
 	}
 }
 
@@ -103,7 +153,7 @@ func TestRecoverFailedJobAfterRepoint(t *testing.T) {
 		wantJobGone  bool
 	}{
 		{"cleanup failed, new copy registered", StageCleanup, true, false, true, true, true},
-		{"cleanup failed, library still at old copy", StageCleanup, false, false, false, false, true},
+		{"cleanup failed, library still at old copy", StageCleanup, false, false, false, false, false},
 		{"cleanup failed, new copy corrupt", StageCleanup, true, true, false, true, false},
 		{"repoint failed, library still at old copy", StageRepoint, false, false, true, true, true},
 		{"repoint failed, new copy corrupt", StageRepoint, false, true, false, false, false},
@@ -291,7 +341,7 @@ func TestMoveGameRefusesAGameLockedForAMove(t *testing.T) {
 	s := newTestService(t, nil, lib, nil, nil, nil)
 	game, src := addTestGame(t, lib)
 
-	release, err := lib.BeginRelocate(game.ID)
+	release, err := lib.BeginMove(game.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

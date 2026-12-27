@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/app"
 	"typhon/internal/library"
 	"typhon/internal/settings"
@@ -29,6 +30,7 @@ type request struct {
 }
 
 type harness struct {
+	rejected atomic.Bool
 	t        *testing.T
 	svc      *Service
 	settings *settings.Service
@@ -97,7 +99,14 @@ func newSyncedHarness(t *testing.T, token func() (string, error), status int, re
 	if resolve == nil {
 		resolve = func(string) string { return "" }
 	}
-	svc, err := NewService(srv.URL, token, resolve, set)
+	svc, err := NewService(srv.URL, account.SessionAccess{
+		Token: token,
+		Rejected: func(token string) {
+			if token == "tok" {
+				h.rejected.Store(true)
+			}
+		},
+	}, resolve, set)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -223,13 +232,17 @@ func TestNewServiceValidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("settings service: %v", err)
 	}
-	if _, err := NewService("https://api.example.com", staticToken("tok"), nil, set); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, nil, set); err == nil {
 		t.Fatal("expected an error for a nil resolveIGDBID")
 	}
-	if _, err := NewService("https://api.example.com", staticToken("tok"), func(string) string { return "" }, nil); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, func(string) string { return "" }, nil); err == nil {
 		t.Fatal("expected an error for a nil settings service")
 	}
-	if _, err := NewService("https://api.example.com", nil, func(string) string { return "" }, set); err == nil {
+	var missing *settings.Service
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, func(string) string { return "" }, missing); err == nil {
+		t.Fatal("expected an error for a typed nil settings service")
+	}
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: nil}, func(string) string { return "" }, set); err == nil {
 		t.Fatal("expected an error for a nil token resolver")
 	}
 }
@@ -420,6 +433,9 @@ func TestUnauthorizedIsLoggedOnceAndRetried(t *testing.T) {
 	h.start()
 	for range 3 {
 		h.awaitSend()
+		if !h.rejected.Load() {
+			t.Fatal("401 did not identify the rejected session")
+		}
 		if req := h.nextRequest(); req.method != http.MethodPut {
 			t.Fatalf("got %s, want PUT", req.method)
 		}
@@ -565,7 +581,7 @@ func newFlakyHarness(t *testing.T, status *atomic.Int32, resolve func(string) st
 	if resolve == nil {
 		resolve = func(string) string { return "" }
 	}
-	svc, err := NewService(srv.URL, staticToken("tok"), resolve, set)
+	svc, err := NewService(srv.URL, account.SessionAccess{Token: staticToken("tok")}, resolve, set)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -641,6 +657,11 @@ func TestUnsupportedRetriesLessOftenAndLogsOnce(t *testing.T) {
 
 func newRateLimitedHarness(t *testing.T, resolve func(string) string) *harness {
 	t.Helper()
+	return newBackoffHarness(t, resolve, http.StatusTooManyRequests, "")
+}
+
+func newBackoffHarness(t *testing.T, resolve func(string) string, status int, retryAfter string) *harness {
+	t.Helper()
 	h := &harness{
 		t:     t,
 		clock: &fakeClock{at: time.Date(2025, 3, 10, 12, 0, 0, 0, time.UTC)},
@@ -658,7 +679,8 @@ func newRateLimitedHarness(t *testing.T, resolve func(string) string) *harness {
 		default:
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusTooManyRequests)
+		w.Header().Set("Retry-After", retryAfter)
+		w.WriteHeader(status)
 		if _, err := w.Write([]byte(`{"error":{"code":"rate_limited"}}`)); err != nil {
 			t.Errorf("write body: %v", err)
 		}
@@ -675,7 +697,7 @@ func newRateLimitedHarness(t *testing.T, resolve func(string) string) *harness {
 	if resolve == nil {
 		resolve = func(string) string { return "" }
 	}
-	svc, err := NewService(srv.URL, staticToken("tok"), resolve, set)
+	svc, err := NewService(srv.URL, account.SessionAccess{Token: staticToken("tok")}, resolve, set)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -685,6 +707,32 @@ func newRateLimitedHarness(t *testing.T, resolve func(string) string) *harness {
 	h.svc = svc
 	h.idleFor(0)
 	return h
+}
+
+func TestPresenceHonorsRetryAfterForTicksAndKicks(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			h := newBackoffHarness(t, nil, status, "133")
+			h.start()
+			h.awaitSend()
+			h.nextRequest()
+			h.clock.advance(132 * time.Second)
+			h.tickNow()
+			h.awaitSend()
+			h.noRequest()
+			if err := h.svc.SetStatus(settings.PresenceAway); err != nil {
+				t.Fatal(err)
+			}
+			h.awaitSend()
+			h.noRequest()
+			h.clock.advance(time.Second)
+			h.tickNow()
+			h.awaitSend()
+			if p := decodeBody(t, h.nextRequest()); p.Status != settings.PresenceAway {
+				t.Fatalf("sent stale status: %q", p.Status)
+			}
+		})
+	}
 }
 
 func TestRateLimitedDefersUntilTheDeadline(t *testing.T) {
@@ -706,7 +754,7 @@ func TestRateLimitedDefersUntilTheDeadline(t *testing.T) {
 	h.awaitSend()
 	h.noRequest()
 
-	h.clock.advance(rateLimitBackoff)
+	h.clock.advance(2 * defaultInterval)
 	h.tickNow()
 	h.awaitSend()
 	if p := decodeBody(t, h.nextRequest()); p.GameID != "111" {
@@ -726,7 +774,7 @@ func TestRateLimitedSendsAfterADeadlinePoke(t *testing.T) {
 	h.awaitSend()
 	h.noRequest()
 
-	h.clock.advance(rateLimitBackoff)
+	h.clock.advance(2 * defaultInterval)
 	if err := h.svc.SetStatus(settings.PresenceBusy); err != nil {
 		t.Fatalf("SetStatus: %v", err)
 	}
@@ -993,5 +1041,42 @@ func TestSetStatusKeepsASettingSavedWhileItWasInFlight(t *testing.T) {
 	}
 	if got.Theme != "light" || got.MaxActiveDownloads != 7 {
 		t.Errorf("theme %q, downloads %d: SetStatus wrote a stale copy over a newer save", got.Theme, got.MaxActiveDownloads)
+	}
+}
+
+func TestReportAndClearPreserveServerErrors(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Retry-After", "73")
+				if r.Method == http.MethodDelete && (r.ContentLength != 0 || r.Header.Get("Content-Type") != "") {
+					t.Errorf("clear sent a body or a content type")
+				}
+				w.WriteHeader(status)
+				if r.Method != http.MethodDelete {
+					if _, err := io.WriteString(w, `{"error":{"code":"internal"}}`); err != nil {
+						t.Errorf("write error response: %v", err)
+					}
+				}
+			}))
+			defer srv.Close()
+			c, err := newClient(srv.URL, staticToken("tok"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for action, err := range map[string]error{
+				"report": c.report(t.Context(), payload{Status: "online"}),
+				"clear":  c.clear(t.Context()),
+			} {
+				var reply *account.StatusError
+				if !errors.As(err, &reply) || reply.Status != status || reply.RetryAfter != 73*time.Second {
+					t.Errorf("%s: lost Retry-After for status %d: %v", action, status, err)
+				}
+				var serverErr *ServerError
+				if !errors.As(err, &serverErr) || serverErr.Status != status {
+					t.Errorf("%s: got %v, want ServerError with status %d", action, err, status)
+				}
+			}
+		})
 	}
 }

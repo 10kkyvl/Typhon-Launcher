@@ -7,7 +7,8 @@
 
   let { request, ondone }: { request: TextRequest; ondone: (value: string | null) => void } = $props();
   let value = $state(untrack(() => request.initialValue ?? ''));
-  let language = $state<'en' | 'ru'>($locale);
+  const nextLayout = { en: 'ru', ru: 'pt-BR', 'pt-BR': 'en' } as const;
+  let language = $state<keyof typeof keyboardRows>($locale);
   let upper = $state(false);
   let root: HTMLElement;
   let input: HTMLInputElement;
@@ -56,7 +57,7 @@
       {/each}
     </div>
     <div class="bp-actions tools">
-      <button class="bp-button" data-bp-focus="key-language" onclick={() => language = language === 'en' ? 'ru' : 'en'}>EN / РУ</button>
+      <button class="bp-button" data-bp-focus="key-language" onclick={() => language = nextLayout[language]}>EN / РУ / PT</button>
       <button class="bp-button" data-bp-focus="key-shift" aria-pressed={upper} onclick={() => upper = !upper}>⇧ {$t('bp.uppercase')}</button>
       <button class="bp-button space" data-bp-focus="key-space" onclick={() => write(' ')}>{$t('bp.space')}</button>
       <button class="bp-button" data-bp-focus="key-erase" onclick={() => value = eraseCharacter(value)}>⌫</button>
@@ -70,11 +71,11 @@
 </div>
 
 <style>
-  .keyboard-veil { position: absolute; inset: 0 0 68px; z-index: 4; display: flex; align-items: flex-start; justify-content: center; padding: 24px; background: #050910dd; backdrop-filter: blur(12px); overflow: auto; }
+  .keyboard-veil { position: absolute; inset: 0 0 68px; z-index: var(--z-bp-keyboard); display: flex; align-items: flex-start; justify-content: center; padding: 24px; background: #050910dd; backdrop-filter: blur(12px); overflow: auto; }
   .keyboard { width: min(920px, 100%); flex-shrink: 0; margin-block: auto; padding: 28px; border: 1px solid var(--border-strong); border-radius: 20px; background: var(--surface-3); }
   h2 { font-size: 1.4em; margin-bottom: 16px; }
   input { width: 100%; padding: 14px 18px; background: var(--bg); border: 1px solid var(--border-strong); border-radius: 10px; color: var(--text); font: inherit; }
-  input:focus { outline: 3px solid var(--accent); }
+  input:focus { outline: 3px solid var(--accent-ring); }
   p { margin: 10px 0 20px; color: var(--text-2); font-size: .8em; }
   .keys { display: grid; gap: 10px; }
   .key-row { display: flex; gap: 10px; justify-content: center; }

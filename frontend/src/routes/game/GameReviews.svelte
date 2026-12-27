@@ -1,10 +1,13 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
+  import Spinner from '../../lib/components/Spinner.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
-  import Tabs from '../../lib/components/Tabs.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
+  import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
   import { AccountError } from '../../lib/services/account';
   import { list as listReviews, type Review, type ReviewFilter, type ReviewSort } from '../../lib/services/reviews';
+  import { firstReviewsPage } from '../../lib/game/reviewsFeed';
   import { reviewsChanged } from '../../lib/game/reviewsRefresh';
   import { msg } from '../../lib/i18n';
   import { measureScrollFloor } from '../../lib/utils/scrollFloor';
@@ -25,8 +28,19 @@
   let unsupported = $state(false);
   let moreFailed = $state(false);
   let results = $state<HTMLElement>();
+  let heading = $state<HTMLElement>();
   let floor = $state(0);
   let heldFor = '';
+  // The list `cursor` continues: a page further is asked only for the game, order and filter it came from.
+  let cursorKey = '';
+
+  const listKey = (id: string, currentSort: string, currentFilter: string) => `${id}\n${currentSort}\n${currentFilter}`;
+
+  // A page further may repeat a review the list holds already (one posted meanwhile shifts the pages).
+  function appendNew(held: Review[], page: Review[]): Review[] {
+    const seen = new Set(held.map((item) => item.id));
+    return [...held, ...page.filter((item) => !seen.has(item.id) && seen.add(item.id))];
+  }
 
   const guest = $derived($authState !== 'authenticated');
 
@@ -42,40 +56,55 @@
 
   let requestToken = 0;
 
-  async function loadFirst(id: string, currentSort: string, currentFilter: string) {
+  // A retry keeps the failure on screen until its answer: the notice and its focused button stay.
+  async function loadFirst(id: string, currentSort: string, currentFilter: string, retry = false) {
     const token = ++requestToken;
     loading = true;
-    failed = false;
+    loadingMore = false;
+    if (!retry) failed = false;
     moreFailed = false;
     try {
-      const page = await listReviews(id, currentSort as ReviewSort, currentFilter as ReviewFilter, '');
+      const page = await firstReviewsPage(id, currentSort as ReviewSort, currentFilter as ReviewFilter);
       if (token !== requestToken) return;
-      items = page.reviews;
+      items = appendNew([], page.reviews);
       cursor = page.next;
+      cursorKey = listKey(id, currentSort, currentFilter);
       loaded = true;
+      failed = false;
       unsupported = false;
     } catch (err) {
       if (token !== requestToken) return;
       items = [];
       cursor = '';
+      cursorKey = '';
       loaded = false;
-      if (err instanceof AccountError && err.code === 'unknown_game') unsupported = true;
-      else failed = true;
+      if (err instanceof AccountError && err.code === 'unknown_game') {
+        unsupported = true;
+        failed = false;
+      } else failed = true;
     } finally {
       if (token === requestToken) loading = false;
     }
   }
 
+  let retrying = $state(false);
+
+  async function retry(): Promise<boolean> {
+    await loadFirst(canonicalGameId, sort, filter, true);
+    return !failed;
+  }
+
   async function loadMore() {
-    if (!cursor || loadingMore) return;
+    if (!cursor || loadingMore || loading) return;
     const id = canonicalGameId;
+    if (cursorKey !== listKey(id, sort, filter)) return;
     const token = requestToken;
     loadingMore = true;
     moreFailed = false;
     try {
       const page = await listReviews(id, sort as ReviewSort, filter as ReviewFilter, cursor);
       if (token !== requestToken) return;
-      items = [...items, ...page.reviews];
+      items = appendNew(items, page.reviews);
       cursor = page.next;
     } catch {
       if (token !== requestToken) return;
@@ -94,6 +123,7 @@
       requestToken += 1;
       items = [];
       cursor = '';
+      cursorKey = '';
       loaded = false;
       loading = false;
       failed = false;
@@ -102,6 +132,17 @@
       floor = 0;
       heldFor = '';
       return;
+    }
+    // Another game: its reviews and what was said of the previous one are not this one's, so the
+    // list goes and its load shows instead.
+    if (heldFor !== id) {
+      items = [];
+      cursor = '';
+      cursorKey = '';
+      loaded = false;
+      failed = false;
+      unsupported = false;
+      moreFailed = false;
     }
     const node = untrack(() => results);
     floor = heldFor === id && node ? measureScrollFloor(node) : 0;
@@ -113,30 +154,31 @@
 {#if canonicalGameId && !unsupported}
   <section class="section" id="reviews">
     <div class="header">
-      <h2 class="heading">{msg('reviews.sectionTitle')}</h2>
+      <h2 class="heading" tabindex="-1" bind:this={heading}>{msg('reviews.sectionTitle')}</h2>
       <div class="controls">
-        <Tabs tabs={sortTabs} bind:value={sort} variant="pill" />
-        <Tabs tabs={filterTabs} bind:value={filter} variant="pill" />
+        <SegmentedControl options={sortTabs} label={msg('reviews.sortLabel')} variant="pill" bind:value={sort} />
+        <SegmentedControl options={filterTabs} label={msg('reviews.filterLabel')} variant="pill" bind:value={filter} />
       </div>
     </div>
 
     <div class="composer">
-      <ReviewComposer {canonicalGameId} />
+      <ReviewComposer {canonicalGameId} home={() => heading} />
     </div>
 
     <div class="results" bind:this={results} style:min-height={floor > 0 ? `${floor}px` : undefined}>
-    {#if loading && items.length === 0}
+    {#if (failed || retrying) && items.length === 0}
       <div class="state">
-        <span class="spinner"></span>
+        <Notice tone="danger" bind:retrying retry={{ label: msg('common.retry'), run: retry, within: () => results }}>
+          {msg('reviews.loadError')}
+        </Notice>
+      </div>
+    {:else if loading && items.length === 0}
+      <div class="state" role="status">
+        <Spinner />
         <p class="muted">{msg('reviews.loading')}</p>
       </div>
-    {:else if failed && items.length === 0}
-      <div class="state">
-        <p class="muted error">{msg('reviews.loadError')}</p>
-        <Button size="sm" onclick={() => loadFirst(canonicalGameId, sort, filter)}>{msg('common.retry')}</Button>
-      </div>
     {:else if loaded && items.length === 0}
-      <EmptyState title={msg('reviews.emptyTitle')} description={msg('reviews.emptyDescription')} />
+      <EmptyState level={3} title={msg('reviews.emptyTitle')} description={msg('reviews.emptyDescription')} />
     {:else if items.length > 0}
       <div class="list">
         {#each items as review (review.id)}
@@ -144,11 +186,11 @@
         {/each}
       </div>
       {#if moreFailed}
-        <p class="muted error">{msg('reviews.loadError')}</p>
+        <Notice tone="danger" compact>{msg('reviews.loadError')}</Notice>
       {/if}
       {#if cursor}
         <div class="more">
-          <Button disabled={loadingMore} onclick={loadMore}>
+          <Button busy={loadingMore || loading} onclick={loadMore}>
             {loadingMore ? msg('reviews.loadingMore') : msg('reviews.loadMore')}
           </Button>
         </div>
@@ -218,29 +260,9 @@
     color: var(--text-3);
   }
 
-  .error {
-    color: var(--danger);
-  }
-
   .more {
     display: flex;
     justify-content: center;
     padding-top: var(--space-2);
-  }
-
-  .spinner {
-    width: 2rem;
-    height: 2rem;
-    flex-shrink: 0;
-    border-radius: 50%;
-    border: 2px solid var(--border);
-    border-top-color: var(--accent);
-    animation: spin 0.8s linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 </style>

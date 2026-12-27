@@ -18,17 +18,16 @@ export const SIDEBAR_ITEMS = [
 export const SIDEBAR_DEFAULT_ORDER: readonly string[] = [
   'library',
   'catalog',
-  'installed',
-  'diskusage',
-  SEPARATOR,
   'downloads',
-  'sources',
   'friends',
   'activity',
   'stats',
-  'history',
   SEPARATOR,
+  'installed',
+  'diskusage',
   'lan',
+  'sources',
+  'history',
 ];
 export const SIDEBAR_HIDEABLE: readonly string[] = [...SIDEBAR_ITEMS, 'support'];
 
@@ -58,12 +57,13 @@ export const LAYOUT_PARTS = [
   'sidebar-item',
   'sidebar-separator',
   'sidebar-bottom',
-  'sidebar-account',
+  'sidebar-activity',
   'topbar',
   'topbar-history',
   'topbar-search',
   'topbar-actions',
   'topbar-action',
+  'topbar-account',
   'window-controls',
   'main',
   'page',
@@ -73,8 +73,16 @@ export const LAYOUT_PARTS = [
   'game-main',
   'game-side',
   'game-section',
+  'dialog',
+  'menu',
+  'listbox',
+  'tooltip',
+  'popover',
+  'toast',
+  'count-badge',
+  'live-island',
 ] as const;
-export const PARTS_WITH_ID = ['sidebar-item', 'topbar-action', 'game-section'] as const;
+export const PARTS_WITH_ID = ['sidebar-item', 'topbar-action', 'game-section', 'popover'] as const;
 
 export type SidebarSide = (typeof SIDEBAR_SIDES)[number];
 export type SidebarItem = (typeof SIDEBAR_ITEMS)[number];
@@ -106,8 +114,8 @@ export function supportHidden(layout: ThemeLayout | null | undefined): boolean {
 }
 
 // Items a theme leaves out of its order keep working: they are appended in
-// their default order, so a theme written before a new item existed still
-// shows it.
+// the order of SIDEBAR_ITEMS (not of the default order), so a theme written
+// before a new item existed still shows it.
 export function sidebarEntries(layout: ThemeLayout | null | undefined): SidebarEntry[] {
   const custom = layout?.sidebar?.order;
   const source = custom && custom.length > 0 ? custom : SIDEBAR_DEFAULT_ORDER;

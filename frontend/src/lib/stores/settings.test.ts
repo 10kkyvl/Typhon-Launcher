@@ -1,21 +1,37 @@
 import { msg } from '../i18n';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 import type { Settings } from '../services/settings';
 
+const setProperty = vi.fn();
 globalThis.document = {
   documentElement: {
-    style: { setProperty: () => {}, removeProperty: () => {} },
+    style: { setProperty, removeProperty: () => {} },
     classList: { toggle: () => {} },
   },
 } as unknown as Document;
 
-const listeners: ((event: { data: unknown }) => void)[] = [];
-vi.mock('@wailsio/runtime', () => ({
-  Events: { On: (_name: string, fn: (event: { data: unknown }) => void) => { listeners.push(fn); } },
+const listeners: { name: string; fn: (event: { data: unknown }) => void }[] = [];
+vi.mock('@wailsio/runtime', async () => ({
+  Events: {
+    Types: (await import('../testing/windowEventTypes')).Types,
+    On: (name: string, fn: (event: { data: unknown }) => void) => {
+      const listener = { name, fn };
+      listeners.push(listener);
+      return () => {
+        const index = listeners.indexOf(listener);
+        if (index !== -1) listeners.splice(index, 1);
+      };
+    },
+  },
 }));
 vi.mock('../services/backend', () => ({ inWails: true }));
 vi.mock('./toasts', () => ({ toast: vi.fn() }));
+vi.mock('../services/window', () => ({
+  setWindowMinSize: vi.fn(async () => {}),
+  isWindowFullSize: vi.fn(async () => false),
+  windowWorkArea: vi.fn(async () => undefined),
+}));
 vi.mock('../services/settings', () => ({
   getSettings: vi.fn(),
   saveSettingsPatch: vi.fn(),
@@ -25,6 +41,7 @@ vi.mock('../services/settings', () => ({
 }));
 
 const { getSettings, saveSettingsPatch } = await import('../services/settings');
+const { setWindowMinSize, isWindowFullSize, windowWorkArea } = await import('../services/window');
 const { settings, initSettings, updateSettings, updateSettingsResult, updateSettingsReporting } = await import('./settings');
 
 function makeSettings(): Settings {
@@ -61,12 +78,82 @@ beforeEach(async () => {
   vi.mocked(saveSettingsPatch).mockReset();
   vi.mocked(saveSettingsPatch).mockImplementation(applyPatch);
   listeners.length = 0;
-  await initSettings();
+  await initSettings({ windowFloor: true });
 });
 
-function emitUpdated(data: Settings) {
-  for (const fn of listeners) fn({ data });
+function emitUpdated(data: unknown) {
+  for (const { name, fn } of listeners) if (name === 'settings:updated') fn({ data });
 }
+
+function emitWindow(name: string) {
+  for (const listener of listeners) if (listener.name === name) listener.fn({ data: null });
+}
+
+it('releases every native window listener on disposal and ignores an earlier pending load', async () => {
+  listeners.length = 0;
+  const old = deferred<Settings>();
+  vi.mocked(getSettings).mockReturnValueOnce(old.promise);
+  const owner = new AbortController();
+  const pending = initSettings({ windowFloor: true, signal: owner.signal });
+  expect(listeners).toHaveLength(9);
+  owner.abort();
+  expect(listeners).toHaveLength(0);
+  const dispose = await initSettings({ windowFloor: false });
+  expect(listeners).toHaveLength(1);
+  old.resolve({ ...stored, uiScale: 1.25 });
+  (await pending)();
+  expect(get(settings)?.uiScale).toBe(stored.uiScale);
+  dispose();
+  expect(listeners).toHaveLength(0);
+});
+
+describe('confirmed account sync', () => {
+  it('does not grant consent from an optimistic patch or a settings event ahead of the reply', async () => {
+    settings.set({ ...stored, accountSync: false });
+    const answer = deferred<Settings>();
+    vi.mocked(saveSettingsPatch).mockReturnValueOnce(answer.promise);
+    const writing = updateSettingsResult({ accountSync: true });
+    const initial = get(settings)?.accountSync;
+    emitUpdated({ ...stored, accountSync: true, uiScale: 1.25 });
+    const early = get(settings);
+    answer.resolve({ ...stored, accountSync: true });
+    expect(await writing).toBe(true);
+    expect(initial).toBe(false);
+    expect(early).toMatchObject({ accountSync: false, uiScale: 1.25 });
+    expect(get(settings)).toMatchObject({ accountSync: true, uiScale: 1.25 });
+  });
+
+  it('keeps a later refusal visible when the earlier consent succeeds', async () => {
+    settings.set({ ...stored, accountSync: false });
+    const enabling = deferred<Settings>();
+    const disabling = deferred<Settings>();
+    vi.mocked(saveSettingsPatch).mockReturnValueOnce(enabling.promise).mockReturnValueOnce(disabling.promise);
+    const seen: boolean[] = [];
+    const stop = settings.subscribe((s) => seen.push(Boolean(s?.accountSync)));
+    const first = updateSettingsResult({ accountSync: true });
+    const last = updateSettingsResult({ accountSync: false });
+    enabling.resolve({ ...stored, accountSync: true });
+    await first;
+    emitUpdated({ ...stored, accountSync: true });
+    disabling.resolve({ ...stored, accountSync: false });
+    expect(await last).toBe(true);
+    stop();
+    expect(seen).not.toContain(true);
+    expect(get(settings)?.accountSync).toBe(false);
+  });
+
+  it('keeps revocation immediate and restores the confirmed choice if saving it fails', async () => {
+    settings.set({ ...stored, accountSync: true });
+    const failure = new Error('disk');
+    const report = vi.fn();
+    vi.mocked(saveSettingsPatch).mockRejectedValueOnce(failure);
+    const writing = updateSettingsReporting({ accountSync: false }, report);
+    expect(get(settings)?.accountSync).toBe(false);
+    expect(await writing).toBe(false);
+    expect(report).toHaveBeenCalledWith(failure);
+    expect(get(settings)?.accountSync).toBe(true);
+  });
+});
 
 describe('confirmed accent', () => {
   it('follows a personal accent only after the backend saved it', async () => {
@@ -88,11 +175,11 @@ describe('confirmed accent', () => {
     const { confirmedAccent } = await import('./confirmedAccent');
     confirmedAccent.set('');
     stored = makeSettings();
-    await initSettings();
+    await initSettings({ windowFloor: true });
     expect(get(confirmedAccent)).toBe('');
 
     stored = { ...makeSettings(), accentColor: '#ABCDEF' } as Settings;
-    await initSettings();
+    await initSettings({ windowFloor: true });
     expect(get(confirmedAccent)).toBe('#ABCDEF');
   });
 
@@ -225,6 +312,20 @@ it('rolls back personal accent and icon after a failed save and shows a translat
   expect(toast).toHaveBeenLastCalledWith(msg('state.settingsSaveFailed'), 'danger');
 });
 
+it('normalizes nil collections on an external settings change', () => {
+  emitUpdated({
+    ...stored,
+    extraLibraryPaths: null,
+    downloadSchedule: [{ days: null, start: 0, end: 60 }],
+    emulatorPaths: { ps1: 'app', ps2: undefined },
+  });
+  expect(get(settings)).toMatchObject({
+    extraLibraryPaths: [],
+    downloadSchedule: [{ days: [], start: 0, end: 60 }],
+    emulatorPaths: { ps1: 'app' },
+  });
+});
+
 describe('settings:updated while saves are pending', () => {
   it('rolls a failed save back to the value Go changed meanwhile, not the stale baseline', async () => {
     const write = deferred<Settings>();
@@ -292,5 +393,156 @@ describe('error callback', () => {
     await updateSettingsReporting({ uiScale: 1.9 }, () => { seen = get(settings)!.uiScale; });
 
     expect(seen).toBe(1);
+  });
+});
+
+describe('the window’s least size', () => {
+  const minSize = () => vi.mocked(setWindowMinSize);
+
+  beforeEach(async () => {
+    // The outer setup's own request is still on its way through the queue.
+    await new Promise((settle) => setTimeout(settle, 0));
+    minSize().mockReset();
+    minSize().mockImplementation(async () => {});
+  });
+
+  it('follows the interface scale, once per scale: the shell’s 96 × 60rem floor in px', async () => {
+    const steps: [number, [number, number]][] = [
+      [1.25, [1200, 750]],
+      [1.1, [1056, 660]],
+      [0.9, [864, 540]],
+      [1, [960, 600]],
+    ];
+    for (const [scale, size] of steps) {
+      await updateSettings({ uiScale: scale });
+      expect(minSize().mock.calls.at(-1), `scale ${scale}`).toEqual(size);
+    }
+    await updateSettings({ animationsEnabled: false });
+    await updateSettings({ uiScale: 1 });
+    expect(minSize()).toHaveBeenCalledTimes(steps.length);
+  });
+
+  it('applies the scale even when the window refuses its new minimum, logs the refusal and asks again on the next change', async () => {
+    const refused = new Error('no window');
+    minSize().mockRejectedValueOnce(refused);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await updateSettings({ uiScale: 1.25 });
+      await vi.waitFor(() => expect(logged).toHaveBeenCalledWith('window minimum size', refused));
+      expect(setProperty).toHaveBeenLastCalledWith('--ui-scale', '1.25');
+      expect(get(settings)!.uiScale).toBe(1.25);
+
+      await updateSettings({ animationsEnabled: false });
+      expect(minSize()).toHaveBeenCalledTimes(2);
+      expect(minSize().mock.calls[1]).toEqual([1200, 750]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('sends one minimum at a time, so the window ends at the last scale’s', async () => {
+    const first = deferred<void>();
+    minSize().mockImplementationOnce(() => first.promise);
+
+    await updateSettings({ uiScale: 1.25 });
+    await updateSettings({ uiScale: 1.1 });
+    expect(minSize().mock.calls).toEqual([[1200, 750]]);
+
+    first.resolve();
+    await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 750], [1056, 660]]));
+  });
+
+  // Wails lifts the minimum on maximise and fullscreen and puts back the one it saved on the way out.
+  it.each([
+    ['maximise', 'common:WindowMaximise', 'common:WindowUnMaximise'],
+    ['fullscreen', 'common:WindowFullscreen', 'common:WindowUnFullscreen'],
+    ['a maximised window dragged out (Windows sends a restore only)', 'common:WindowMaximise', 'common:WindowRestore'],
+  ])('asks the current scale’s floor again when the window leaves %s', async (_case, enter, leave) => {
+    emitWindow(enter);
+    await updateSettings({ uiScale: 1.25 });
+    await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 750]]));
+
+    emitWindow(leave);
+    await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 750], [1200, 750]]));
+  });
+
+  it('asks once per leave: a restore on every step of a live resize sends nothing', async () => {
+    emitWindow('common:WindowMaximise');
+    emitWindow('common:WindowRestore');
+    emitWindow('common:WindowUnMaximise');
+    for (let step = 0; step < 5; step++) emitWindow('common:WindowRestore');
+    await new Promise((settle) => setTimeout(settle, 0));
+
+    expect(minSize().mock.calls).toEqual([[960, 600]]);
+  });
+
+  describe('on a small screen', () => {
+    const workArea = () => vi.mocked(windowWorkArea);
+    afterEach(() => {
+      workArea().mockReset();
+      workArea().mockImplementation(async () => undefined);
+    });
+
+    it('is capped by the work area of the window’s screen', async () => {
+      workArea().mockResolvedValue({ width: 1366, height: 728 });
+      await updateSettings({ uiScale: 1.25 });
+      await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 728]]));
+    });
+
+    it('falls back to the whole floor when the screen cannot be read, and logs it', async () => {
+      const failed = new Error('no screen');
+      workArea().mockRejectedValue(failed);
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await updateSettings({ uiScale: 1.25 });
+        await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 750]]));
+        expect(logged).toHaveBeenCalledWith('window screen', failed);
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it.each(['mac:WindowDidChangeScreen', 'common:WindowDPIChanged', 'windows:WindowDidMove'])(
+      'is asked again after %s only when the work area gives another minimum',
+      async (event) => {
+        workArea().mockResolvedValue({ width: 1366, height: 728 });
+        await updateSettings({ uiScale: 1.25 });
+        await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 728]]));
+
+        emitWindow(event);
+        emitWindow(event);
+        await new Promise((settle) => setTimeout(settle, 0));
+        expect(minSize().mock.calls).toEqual([[1200, 728]]);
+
+        workArea().mockResolvedValue({ width: 2560, height: 1400 });
+        emitWindow(event);
+        await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[1200, 728], [1200, 750]]));
+      },
+    );
+  });
+
+  it('is not asked by the overlay window, which loads the same settings', async () => {
+    stored = { ...makeSettings(), uiScale: 1.25 };
+    listeners.length = 0;
+    await initSettings({ windowFloor: false });
+    emitWindow('common:WindowMaximise');
+    emitWindow('common:WindowUnMaximise');
+    await updateSettings({ uiScale: 1.1 });
+    await new Promise((settle) => setTimeout(settle, 0));
+
+    expect(minSize()).not.toHaveBeenCalled();
+    expect(listeners.map(({ name }) => name)).toEqual(['settings:updated']);
+  });
+
+  it('asks again on the first leave of a window that started maximised', async () => {
+    vi.mocked(isWindowFullSize).mockResolvedValueOnce(true);
+    listeners.length = 0;
+    await initSettings({ windowFloor: true });
+    await vi.waitFor(() => expect(isWindowFullSize).toHaveBeenCalled());
+    await new Promise((settle) => setTimeout(settle, 0));
+    minSize().mockClear();
+
+    emitWindow('common:WindowUnMaximise');
+    await vi.waitFor(() => expect(minSize().mock.calls).toEqual([[960, 600]]));
   });
 });

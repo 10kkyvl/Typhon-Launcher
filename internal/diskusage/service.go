@@ -18,6 +18,8 @@ import (
 
 type libraryPort interface {
 	GetGames() []library.Game
+	GetHistoryGames() []library.Game
+	FolderHeld(dir string) bool
 	IsRunning(id string) bool
 	UpdateMeasuredSize(id, installDir string, size int64, unknown bool) (bool, error)
 }
@@ -40,11 +42,16 @@ type installPort interface {
 	ReservePartial(path string) (func(), error)
 	GameBusy(game library.Game) bool
 	CheckDownloadDeletable(d download.Download) error
+	PendingRemovals() ([]string, error)
 }
 
 type relocatePort interface {
 	Stagings() ([]relocate.Staging, error)
 	ReserveStaging(path string) (func(), error)
+	OrphanedCopies() ([]relocate.OrphanedCopy, error)
+	CopyRemovalAvailable(relocate.OrphanedCopy) bool
+	RemoveOrphanedCopy(context.Context, relocate.OrphanedCopy) error
+	List() []relocate.Job
 }
 
 type updatesPort interface {
@@ -82,7 +89,9 @@ type entry struct {
 	root    string
 	check   func() (bool, string, string)
 	reserve func() (func(), error)
-	remove  func() error
+	remove  func(context.Context) error
+	// gameID and title name the game a move's copy is of.
+	gameID, title string
 }
 
 type Service struct {
@@ -95,7 +104,11 @@ type Service struct {
 	wg      sync.WaitGroup
 	report  *Report
 	entries map[string]entry
+	sets    map[groupKey][]string
+	walk    *walk
 
+	// opMu orders the deletes among themselves; a walk waits for the one
+	// under way before it starts and is stopped by any that starts after.
 	opMu sync.Mutex
 }
 
@@ -108,7 +121,7 @@ func NewService(deps Deps) (*Service, error) {
 		deps.Relocations == nil || deps.Updates == nil || deps.Screenshots == nil || deps.Snapshots == nil {
 		return nil, errMissingPort
 	}
-	return &Service{deps: deps, entries: map[string]entry{}}, nil
+	return &Service{deps: deps, entries: map[string]entry{}, sets: map[groupKey][]string{}}, nil
 }
 
 func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {

@@ -201,7 +201,11 @@ func TestRetryOfARefusedImageChecksWhatStartChecks(t *testing.T) {
 		r.freeSpace(16, nil)
 		r.s.HandleDownloadCompleted(r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin()))
 		item := r.s.List()[0]
-		r.reg.put(library.Game{ID: "g1", Title: "Console Game", ReleaseID: "r1", SourceID: "s1", Emulation: &library.Emulation{Platform: emulators.PS2}})
+		r.reg.put(library.Game{
+			ID: "g1", Title: "Console Game",
+			Provenance: library.Provenance{ReleaseID: "r1", SourceID: "s1"},
+			Emulation:  &library.Emulation{Platform: emulators.PS2},
+		})
 		if err := r.s.Retry(item.ID); !errors.Is(err, library.ErrAlreadyAdded) {
 			t.Fatalf("retry = %v", err)
 		}
@@ -210,7 +214,11 @@ func TestRetryOfARefusedImageChecksWhatStartChecks(t *testing.T) {
 
 func TestSecondDownloadOfAnInstalledImageIsAVisibleRefusal(t *testing.T) {
 	r := newRig(t)
-	r.reg.put(library.Game{ID: "g1", Title: "Console Game", ReleaseID: "r1", SourceID: "s1", Emulation: &library.Emulation{Platform: emulators.PS2}})
+	r.reg.put(library.Game{
+		ID: "g1", Title: "Console Game",
+		Provenance: library.Provenance{ReleaseID: "r1", SourceID: "s1"},
+		Emulation:  &library.Emulation{Platform: emulators.PS2},
+	})
 
 	r.s.HandleDownloadCompleted(r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin()))
 
@@ -234,37 +242,81 @@ func TestSecondDownloadOfAnInstalledImageIsAVisibleRefusal(t *testing.T) {
 	}
 }
 
+// The folder an image install proposes is free when it is proposed and taken
+// when the install is about to use it: nobody is there to choose another, so
+// the refusal has to reach the list of installs with the code the page reads.
+func TestImageWhoseFolderGotTakenIsAVisibleRefusal(t *testing.T) {
+	r := newRig(t)
+	calls := 0
+	r.s.checkDest = func(p string) (destStatus, error) {
+		calls++
+		if calls > 1 && filepath.Base(p) == "Console Game" {
+			return destNotEmpty, nil
+		}
+		return destMissing, nil
+	}
+
+	r.s.HandleDownloadCompleted(r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin()))
+
+	items := r.s.List()
+	if len(items) != 1 {
+		t.Fatalf("records = %+v after %d folder checks, want the one refusal", items, calls)
+	}
+	item := items[0]
+	if item.Status != StatusFailed || !strings.Contains(item.Error, "install.dest_not_empty") {
+		t.Fatalf("record = %+v after %d folder checks", item, calls)
+	}
+	if !strings.HasPrefix(item.Error, "typhon:install.dest_not_empty") {
+		t.Fatalf("the page reads the code at the start of %q", item.Error)
+	}
+	if !r.current("d1").ImageAttempted {
+		t.Fatal("the refusal would repeat at every start")
+	}
+}
+
 func TestImageRecoveryAndCompletionShareOneAttempt(t *testing.T) {
 	r := newRig(t)
+	// Pause the startup pass before it chooses a folder, while the
+	// completion callback gets a chance to record a refusal.
 	d := r.imageDownload("d1", imageTree{"Game/game.iso": "big"}, imageOrigin())
-	// Hold the startup request in the space check while a completion
-	// notification for the same image arrives.
-	checking, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	var checks atomic.Int32
-	r.onSpaceCheck(16, func() {
-		if checks.Add(1) == 1 {
-			close(checking)
+	choosing, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	r.s.SetReleaseIdentity(func(string) (ReleaseIdentity, bool) {
+		if !first.Swap(true) {
+			close(choosing)
 			<-resume
 		}
-	})
+		return ReleaseIdentity{}, false
+	}, nil)
+	calls := 0
+	r.s.checkDest = func(path string) (destStatus, error) {
+		calls++
+		if calls > 1 && filepath.Base(path) == "Console Game" {
+			return destNotEmpty, nil
+		}
+		return destMissing, nil
+	}
 	go func() {
 		defer close(done)
 		r.s.resumeImageInstalls(t.Context())
 	}()
 	select {
-	case <-checking:
+	case <-choosing:
 	case <-done:
 		t.Fatal("recovery never considered the download")
 	case <-time.After(5 * time.Second):
 		close(resume)
-		t.Fatal("recovery never reached the space check")
+		t.Fatal("recovery stuck before the first folder check")
 	}
 	r.s.HandleDownloadCompleted(d)
 	close(resume)
 	<-done
 	items := r.s.List()
-	if checks.Load() != 1 || len(items) != 1 || items[0].Status != StatusFailed || !r.triedImage(d.ID) {
-		t.Fatalf("space checks = %d, records = %d, want one of each", checks.Load(), len(items))
+	if len(items) != 1 || items[0].Status != StatusFailed || !strings.HasPrefix(items[0].Error, "typhon:install.dest_not_empty") {
+		t.Fatalf("got %d installs after %d checks, want one visible refusal", len(items), calls)
+	}
+	if !r.triedImage(d.ID) {
+		t.Fatal("attempt not saved")
 	}
 }
 
@@ -473,14 +525,31 @@ func TestRefusalThatCouldNotBeSavedIsNotMarkedAsTried(t *testing.T) {
 	}
 	unblock()
 	r.s.HandleDownloadCompleted(r.current("d1"))
-	if items := r.s.List(); len(items) != 1 || items[0].Status != StatusFailed {
+	items := r.s.List()
+	if len(items) != 1 || items[0].Status != StatusFailed {
 		t.Fatalf("records = %+v", items)
+	}
+	if r.diskItem(items[0].ID).Status != StatusFailed || !r.current("d1").ImageAttempted {
+		t.Fatal("the retry did not persist both the refusal and the attempt")
 	}
 }
 
-func TestNewServiceMakesTheManagerCheckOrigins(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+func TestNewServiceLeavesDownloadChecksToTheCaller(t *testing.T) {
+	for _, key := range []string{"APPDATA", "HOME", "XDG_CONFIG_HOME", "TYPHON_TEST_DATA_DIR"} {
+		t.Setenv(key, t.TempDir())
+	}
+	manager := new(download.Manager)
+	guard := errors.New("origin check owned by caller")
+	manager.SetOriginCheck(func(download.Origin) error { return guard })
+	if _, err := NewService(nil, manager, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.AddTask(t.Context(), download.AddRequest{}); !errors.Is(err, guard) {
+		t.Fatalf("origin check after constructing installer = %v, want %v", err, guard)
+	}
+}
+
+func TestManagerChecksImageOriginsBeforeAcceptingDownloads(t *testing.T) {
 	valid := imageOrigin()
 	overlong := imageOrigin()
 	overlong.Title = strings.Repeat("a", maxImageTitle+1)
@@ -513,9 +582,7 @@ func TestNewServiceMakesTheManagerCheckOrigins(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			manager := new(download.Manager)
-			if _, err := NewService(nil, manager, nil); err != nil {
-				t.Fatal(err)
-			}
+			manager.SetOriginCheck(new(Service).CheckDownloadOrigin)
 			_, started := manager.StartDownloadFrom("hash", t.TempDir(), nil, tc.origin)
 			_, added := manager.AddTask(t.Context(), download.AddRequest{Origin: tc.origin})
 			for name, err := range map[string]error{"start": started, "add task": added} {

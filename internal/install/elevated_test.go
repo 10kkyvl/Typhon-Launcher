@@ -63,7 +63,7 @@ func TestRunElevatedIgnoresTheStateOfThePreviousRun(t *testing.T) {
 	}
 	spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "t10", StatePath: statePath, CancelPath: filepath.Join(dir, "cancel")}
 
-	withWorkerSeams(t, func(launch runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(launch runSpec) (workerHandle, error) {
 		if len(launch.Args) < 2 {
 			t.Fatalf("воркер запущен без пути спеки: %v", launch.Args)
 		}
@@ -80,7 +80,7 @@ func TestRunElevatedIgnoresTheStateOfThePreviousRun(t *testing.T) {
 		return longRunningProcess(t, 10), nil
 	})
 
-	code, err := runElevated(context.Background(), spec)
+	code, err := elev.run(context.Background(), spec)
 	if err != nil {
 		t.Fatalf("runElevated: %v", err)
 	}
@@ -189,19 +189,8 @@ func longRunningProcess(t *testing.T, seconds int) workerHandle {
 	return startStandInProcess(t, "/bin/sleep", strconv.Itoa(seconds))
 }
 
-func withWorkerSeams(t *testing.T, launcher func(runSpec) (workerHandle, error)) {
-	t.Helper()
-	restoreLauncher := startElevatedWorker
-	restorePoll := workerPollInterval
-	restoreWait := workerCancelWait
-	startElevatedWorker = launcher
-	workerPollInterval = 20 * time.Millisecond
-	workerCancelWait = 300 * time.Millisecond
-	t.Cleanup(func() {
-		startElevatedWorker = restoreLauncher
-		workerPollInterval = restorePoll
-		workerCancelWait = restoreWait
-	})
+func testElevatedRunner(launch func(runSpec) (workerHandle, error)) elevatedRunner {
+	return elevatedRunner{start: launch, pollInterval: 20 * time.Millisecond, cancelWait: 300 * time.Millisecond}
 }
 
 // echoRun повторяет то, что делает настоящий воркер: состояние помечается
@@ -245,11 +234,11 @@ func TestRunElevatedReturnsErrorWhenStateStaysUnfinished(t *testing.T) {
 		Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "t1",
 		StatePath: filepath.Join(dir, "state.json"), CancelPath: filepath.Join(dir, "cancel"),
 	}
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return quickExitProcess(t), nil
 	})
 
-	code, err := runElevated(context.Background(), spec)
+	code, err := elev.run(context.Background(), spec)
 	if !errors.Is(err, errWorkerNotFinished) {
 		t.Fatalf("runElevated error = %v, want errWorkerNotFinished", err)
 	}
@@ -274,7 +263,7 @@ func TestRunElevatedPicksUpStateThroughPolling(t *testing.T) {
 
 	// Keeps the stand-in process alive well past the poll interval, so a
 	// success here proves the state-file poll fired, not the process-exit path.
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return longRunningProcess(t, 10), nil
 	})
 
@@ -286,7 +275,7 @@ func TestRunElevatedPicksUpStateThroughPolling(t *testing.T) {
 	}()
 
 	start := time.Now()
-	code, err := runElevated(context.Background(), spec)
+	code, err := elev.run(context.Background(), spec)
 	if err != nil {
 		t.Fatalf("runElevated error = %v", err)
 	}
@@ -303,7 +292,7 @@ func TestRunElevatedPropagatesWorkerError(t *testing.T) {
 	statePath := filepath.Join(dir, "state.json")
 	spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "t3", StatePath: statePath, CancelPath: filepath.Join(dir, "cancel")}
 
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return longRunningProcess(t, 10), nil
 	})
 
@@ -314,7 +303,7 @@ func TestRunElevatedPropagatesWorkerError(t *testing.T) {
 		}
 	}()
 
-	code, err := runElevated(context.Background(), spec)
+	code, err := elev.run(context.Background(), spec)
 	if err == nil || err.Error() != "установщик упал" {
 		t.Fatalf("runElevated error = %v, want \"установщик упал\"", err)
 	}
@@ -329,7 +318,7 @@ func TestRunElevatedCancellationWritesMarkerAndWaitsForWorker(t *testing.T) {
 	cancelPath := filepath.Join(dir, "cancel")
 	spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "t4", StatePath: statePath, CancelPath: cancelPath}
 
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return longRunningProcess(t, 30), nil
 	})
 
@@ -356,7 +345,7 @@ func TestRunElevatedCancellationWritesMarkerAndWaitsForWorker(t *testing.T) {
 	}()
 
 	start := time.Now()
-	_, err := runElevated(ctx, spec)
+	_, err := elev.run(ctx, spec)
 	if err == nil {
 		t.Fatal("runElevated returned nil error after cancellation")
 	}
@@ -378,7 +367,7 @@ func TestRunElevatedCancellationTimesOutWhenWorkerNeverResponds(t *testing.T) {
 		StatePath: filepath.Join(dir, "state.json"), CancelPath: filepath.Join(dir, "cancel"),
 	}
 
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return longRunningProcess(t, 30), nil
 	})
 
@@ -389,16 +378,16 @@ func TestRunElevatedCancellationTimesOutWhenWorkerNeverResponds(t *testing.T) {
 	}()
 
 	start := time.Now()
-	_, err := runElevated(ctx, spec)
+	_, err := elev.run(ctx, spec)
 	if err == nil {
 		t.Fatal("runElevated returned nil error though the worker never responded")
 	}
 	elapsed := time.Since(start)
-	if elapsed < workerCancelWait {
-		t.Fatalf("runElevated returned after %v, before the cancel wait deadline of %v", elapsed, workerCancelWait)
+	if elapsed < elev.cancelWait {
+		t.Fatalf("runElevated returned after %v, before the cancel wait deadline of %v", elapsed, elev.cancelWait)
 	}
-	if elapsed > workerCancelWait+3*time.Second {
-		t.Fatalf("runElevated took %v, far past the cancel wait deadline of %v", elapsed, workerCancelWait)
+	if elapsed > elev.cancelWait+3*time.Second {
+		t.Fatalf("runElevated took %v, far past the cancel wait deadline of %v", elapsed, elev.cancelWait)
 	}
 }
 
@@ -416,7 +405,7 @@ func TestRunElevatedSurvivesTransientStateReadFailure(t *testing.T) {
 	}
 	spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "t9", StatePath: statePath, CancelPath: filepath.Join(dir, "cancel")}
 
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return longRunningProcess(t, 10), nil
 	})
 
@@ -435,7 +424,7 @@ func TestRunElevatedSurvivesTransientStateReadFailure(t *testing.T) {
 		}
 	}()
 
-	code, err := runElevated(context.Background(), spec)
+	code, err := elev.run(context.Background(), spec)
 	if err != nil {
 		t.Fatalf("runElevated error = %v, want the transient read to be retried", err)
 	}
@@ -454,11 +443,11 @@ func TestRunElevatedReportsPersistentStateReadFailure(t *testing.T) {
 	}
 	spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "t10", StatePath: statePath, CancelPath: filepath.Join(dir, "cancel")}
 
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return longRunningProcess(t, 10), nil
 	})
 
-	if _, err := runElevated(context.Background(), spec); err == nil {
+	if _, err := elev.run(context.Background(), spec); err == nil {
 		t.Fatal("runElevated returned nil for a state file that never became readable")
 	}
 }
@@ -491,7 +480,7 @@ func isProcessAlive(pid int) bool {
 // TestRunElevatedKillsWorkerAfterCancelTimeout закрывает находку 1 (КРИТ):
 // до фикса runElevated ни разу не звал proc.terminate() — elevatedProc.terminate
 // (elevate_windows.go) существовал, но единственным вызывающим был его
-// собственный тест. Воркер, не подтвердивший остановку к workerCancelWait,
+// собственный тест. Воркер, не подтвердивший остановку к elev.cancelWait,
 // оставался жить с правами администратора и после того, как runElevated
 // сдавался и возвращал ошибку.
 func TestRunElevatedKillsWorkerAfterCancelTimeout(t *testing.T) {
@@ -503,7 +492,7 @@ func TestRunElevatedKillsWorkerAfterCancelTimeout(t *testing.T) {
 
 	var proc *testProcHandle
 	started := make(chan struct{})
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		h := longRunningProcess(t, 30)
 		ok := false
 		proc, ok = h.(*testProcHandle)
@@ -529,10 +518,10 @@ func TestRunElevatedKillsWorkerAfterCancelTimeout(t *testing.T) {
 		}
 	}()
 	// Воркер никогда не отвечает на маркер отмены: единственный способ узнать,
-	// что процесс остановлен, — дедлайн workerCancelWait и принудительное
+	// что процесс остановлен, — дедлайн elev.cancelWait и принудительное
 	// завершение.
 
-	if _, err := runElevated(ctx, spec); err == nil {
+	if _, err := elev.run(ctx, spec); err == nil {
 		t.Fatal("runElevated returned nil error though the worker never confirmed stopping")
 	}
 	if proc == nil {
@@ -569,7 +558,7 @@ func TestRunElevatedKeepsNotConfirmedStoppedEvenAfterConfirmedWorkerKill(t *test
 		StatePath: filepath.Join(dir, "state.json"), CancelPath: filepath.Join(dir, "cancel"),
 	}
 
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return longRunningProcess(t, 30), nil
 	})
 
@@ -579,7 +568,7 @@ func TestRunElevatedKeepsNotConfirmedStoppedEvenAfterConfirmedWorkerKill(t *test
 		cancel()
 	}()
 
-	_, err := runElevated(ctx, spec)
+	_, err := elev.run(ctx, spec)
 	if !errors.Is(err, errInstallerNotConfirmedStopped) {
 		t.Fatalf("runElevated error = %v, want errInstallerNotConfirmedStopped even though the worker itself was confirmed killed", err)
 	}
@@ -614,7 +603,7 @@ func TestRunElevatedKeepsNotConfirmedStoppedWhenKillFails(t *testing.T) {
 		StatePath: filepath.Join(dir, "state.json"), CancelPath: filepath.Join(dir, "cancel"),
 	}
 
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return newUnkillableHandle(t), nil
 	})
 
@@ -624,7 +613,7 @@ func TestRunElevatedKeepsNotConfirmedStoppedWhenKillFails(t *testing.T) {
 		cancel()
 	}()
 
-	_, err := runElevated(ctx, spec)
+	_, err := elev.run(ctx, spec)
 	if !errors.Is(err, errInstallerNotConfirmedStopped) {
 		t.Fatalf("runElevated error = %v, want errInstallerNotConfirmedStopped when the kill itself fails", err)
 	}
@@ -663,7 +652,7 @@ func TestRunElevatedNeverClosesTheHandleFromItsOwnGoroutine(t *testing.T) {
 	}
 
 	handle := newCloseDisciplineHandle()
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		return handle, nil
 	})
 
@@ -673,7 +662,7 @@ func TestRunElevatedNeverClosesTheHandleFromItsOwnGoroutine(t *testing.T) {
 		cancel()
 	}()
 
-	if _, err := runElevated(ctx, spec); err == nil {
+	if _, err := elev.run(ctx, spec); err == nil {
 		t.Fatal("runElevated returned nil error though the worker never confirmed stopping")
 	}
 
@@ -714,7 +703,7 @@ func TestRunElevatedRetriesCancelDeliveryOnTransientFailure(t *testing.T) {
 	// гарантированно упирается в каталог. Таймеры здесь не годились: на
 	// медленной машине отмена успевала раньше каталога, и горутины теста
 	// доживали до его конца.
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		proc := longRunningProcess(t, 30)
 		if err := os.Mkdir(cancelPath, 0o755); err != nil {
 			return nil, err
@@ -737,7 +726,7 @@ func TestRunElevatedRetriesCancelDeliveryOnTransientFailure(t *testing.T) {
 	// Дедлайн с запасом: проверяется не скорость, а то, что повтор дошёл до
 	// воркера. Если повтора нет, runElevated уходит в ветку дедлайна и
 	// возвращает errInstallerNotConfirmedStopped, это и ловит проверка ниже.
-	workerCancelWait = 5 * time.Second
+	elev.cancelWait = 5 * time.Second
 
 	// Имитирует реального воркера: как только маркер отмены появился на
 	// диске КАК ФАЙЛ (блокирующий каталог с тем же именем — не он, воркер
@@ -759,7 +748,7 @@ func TestRunElevatedRetriesCancelDeliveryOnTransientFailure(t *testing.T) {
 		t.Error("cancel marker never appeared despite the retry")
 	}()
 
-	_, err := runElevated(ctx, spec)
+	_, err := elev.run(ctx, spec)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("runElevated error = %v, want errors.Is(err, context.Canceled)", err)
 	}

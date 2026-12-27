@@ -1,21 +1,27 @@
 <script lang="ts">
+  import Page from '../../lib/components/Page.svelte';
   import { onMount } from 'svelte';
   import { ChartColumn } from '@lucide/svelte';
   import Artwork from '../../lib/components/Artwork.svelte';
-  import Button from '../../lib/components/Button.svelte';
-  import Card from '../../lib/components/Card.svelte';
-  import Chip from '../../lib/components/Chip.svelte';
+  import BarChart from '../../lib/components/BarChart.svelte';
+  import { secondsScale, type ChartBucket as Bar } from '../../lib/components/barChart';
   import EmptyState from '../../lib/components/EmptyState.svelte';
+  import GameLink from '../../lib/components/GameLink.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
+  import ProgressBar from '../../lib/components/ProgressBar.svelte';
+  import SectionHeader from '../../lib/components/SectionHeader.svelte';
+  import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
+  import Spinner from '../../lib/components/Spinner.svelte';
   import StatTile from '../../lib/components/StatTile.svelte';
+  import StatsSessions from './StatsSessions.svelte';
+  import StatsUnlocks from './StatsUnlocks.svelte';
   import { coverOf } from '../../lib/profile/view';
   import { getStats, onPlaylogRecorded, STATS_PERIODS, type Stats, type StatsPeriod } from '../../lib/services/playlog';
-  import { barHeight, bestSeconds, chartBuckets, labelEvery, type ChartBucket } from '../../lib/stats/buckets';
+  import { bestSeconds, chartBuckets, currentKey, labelEvery, type ChartBucket } from '../../lib/stats/buckets';
   import { gameTitle, summarize } from '../../lib/stats/summary';
   import { libraryGames } from '../../lib/stores/library';
   import { gameArt, loadArt } from '../../lib/stores/metadata';
-  import { navigate } from '../../lib/stores/router';
-  import { toast } from '../../lib/stores/toasts';
   import { playtime, shortDate, weekday } from '../../lib/utils/format';
   import { errorCode, hasMessage, locale, msg } from '../../lib/i18n';
 
@@ -25,11 +31,20 @@
     year: () => msg('stats.periodYear'),
   };
 
+  const uid = $props.id();
+
+  const periodOptions = STATS_PERIODS.map((value) => ({ id: value, label: periodLabels[value]() }));
+
   let period = $state<StatsPeriod>('week');
   let data = $state<Stats | null>(null);
   let loading = $state(true);
   let failed = $state(false);
+  let failure = $state('');
   let requestId = 0;
+  // Counts the sessions recorded while the page is open: the sessions section reads its list again.
+  let recorded = $state(0);
+  // The chart's chosen bar, by its key: none at first and after a change of period.
+  let chosenBar = $state<string | null>(null);
 
   const summary = $derived(data ? summarize(data) : null);
   const buckets = $derived(data ? chartBuckets(data.period, data.days ?? []) : []);
@@ -37,6 +52,16 @@
   const step = $derived(labelEvery(data?.period ?? period));
   const monthShort = $derived(new Intl.DateTimeFormat($locale, { month: 'short' }));
   const monthLong = $derived(new Intl.DateTimeFormat($locale, { month: 'long', year: 'numeric' }));
+  const current = $derived(data ? currentKey(data.period, data.to) : '');
+  const bars = $derived<Bar[]>(
+    buckets.map((bucket, index) => ({
+      key: bucket.key,
+      label: bucket.unit === 'month' ? monthLong.format(bucket.at) : shortDate(bucket.at),
+      tick: barTick(bucket, index),
+      value: bucket.seconds,
+      current: bucket.key === current,
+    })),
+  );
   const libraryById = $derived(new Map($libraryGames.map((game) => [game.id, game])));
 
   function failureText(err: unknown): string {
@@ -56,31 +81,39 @@
     } catch (err) {
       if (id !== requestId) return;
       failed = true;
-      toast(failureText(err), 'danger');
+      failure = failureText(err);
     } finally {
       if (id === requestId) loading = false;
     }
   }
 
+  let retrying = $state(false);
+  let topList = $state<HTMLElement>();
+
+  // The notice's retry: it worked when the statistics came. On success the focus goes to the first
+  // most-played game, else to the page's heading.
+  async function retry(): Promise<boolean> {
+    await load(period);
+    return !failed;
+  }
+
   function pick(next: StatsPeriod) {
     if (next === period) return;
     period = next;
+    chosenBar = null;
     data = null;
     failed = false;
     void load(next);
   }
 
-  function barLabel(bucket: ChartBucket, index: number): string {
+  function barTick(bucket: ChartBucket, index: number): string {
     if (bucket.unit === 'month') return monthShort.format(bucket.at);
     if (step === 1) return weekday(bucket.at);
     return index % step === 0 ? `${bucket.at.getDate()}` : '';
   }
 
-  function barTitle(bucket: ChartBucket): string {
-    const value = bucket.seconds > 0 ? playtime(bucket.seconds) : msg('stats.chartIdle');
-    const when = bucket.unit === 'month' ? monthLong.format(bucket.at) : shortDate(bucket.at);
-    return `${when} · ${value}`;
-  }
+  // A day or a month without play is said as such in the labels and the table; the axis keeps its bare 0.
+  const playedWords = (seconds: number) => (seconds > 0 ? playtime(seconds) : msg('stats.chartIdle'));
 
   function titleOf(gameId: string, title: string): string {
     return gameTitle(title, libraryById.get(gameId)?.title, msg('stats.deletedGame'));
@@ -95,35 +128,37 @@
 
   onMount(() => {
     void load(period);
-    return onPlaylogRecorded(() => void load(period));
+    return onPlaylogRecorded(() => {
+      recorded += 1;
+      void load(period);
+    });
   });
 </script>
 
-<Card surface="panel">
+<Page>
   <PageHeader title={msg('stats.title')} subtitle={msg('stats.subtitle')}>
     {#snippet actions()}
-      <div class="periods" role="group" aria-label={msg('stats.periodLabel')}>
-        {#each STATS_PERIODS as value (value)}
-          <Chip selected={period === value} onclick={() => pick(value)}>{periodLabels[value]()}</Chip>
-        {/each}
-      </div>
+      <SegmentedControl
+        options={periodOptions}
+        label={msg('stats.periodLabel')}
+        variant="pill"
+        bind:value={() => period, (next) => pick(next as StatsPeriod)}
+      />
     {/snippet}
   </PageHeader>
 
-  {#if failed && !data}
-    <EmptyState title={msg('stats.loadError')}>
-      {#snippet actions()}
-        <Button onclick={() => load(period)}>{msg('stats.retry')}</Button>
-      {/snippet}
-    </EmptyState>
+  {#if (failed || retrying) && !data}
+    <Notice tone="danger" bind:retrying retry={{ label: msg('stats.retry'), run: retry, within: () => topList }}>
+      {failure || msg('stats.loadError')}
+    </Notice>
   {:else if !data && loading}
-    <p class="muted" role="status">{msg('stats.loading')}</p>
+    <Spinner label={msg('stats.loading')} />
   {:else if summary && data}
     {#if failed}
-      <p class="muted danger" role="alert">{msg('stats.loadError')}</p>
+      <div class="load-error"><Notice tone="danger">{failure || msg('stats.loadError')}</Notice></div>
     {/if}
     {#if summary.empty}
-      <EmptyState title={msg('stats.title')} description={msg('stats.empty')}>
+      <EmptyState level={2} title={msg('stats.empty')}>
         {#snippet icon()}<ChartColumn size="3.2rem" strokeWidth={1.6} />{/snippet}
       </EmptyState>
     {:else}
@@ -131,69 +166,71 @@
         <div class="tiles">
           <StatTile value={playtime(summary.totalSeconds)} label={msg('stats.totalLabel')} />
           <StatTile value={summary.sessions} label={msg('stats.sessionsLabel')} />
-          <div class="longest">
-            <span class="longest-value">{summary.longest ? playtime(summary.longest.seconds) : msg('stats.longestNone')}</span>
-            <span class="longest-label">{msg('stats.longestLabel')}</span>
-            {#if summary.longest}
-              <span class="longest-sub">
-                {msg('stats.longestSub', {
+          <StatTile
+            label={msg('stats.longestLabel')}
+            value={summary.longest ? playtime(summary.longest.seconds) : msg('stats.longestNone')}
+            sub={summary.longest
+              ? msg('stats.longestSub', {
                   game: titleOf(summary.longest.gameId, summary.longest.title),
                   date: summary.longest.at ? shortDate(summary.longest.at) : '',
-                })}
-              </span>
-            {/if}
-          </div>
+                })
+              : undefined}
+          />
         </div>
 
-        <section class="section">
-          <h2>{data.period === 'year' ? msg('stats.chartTitleYear') : msg('stats.chartTitle')}</h2>
-          <div class="chart" style:--count={buckets.length}>
-            {#each buckets as bucket, index (bucket.key)}
-              <span class="col" title={barTitle(bucket)}>
-                <span class="track">
-                  <span class="fill" style:height="{barHeight(bucket.seconds, best)}%"></span>
-                </span>
-                <span class="tick">{barLabel(bucket, index)}</span>
-              </span>
-            {/each}
-          </div>
+        <section aria-labelledby="{uid}-chart">
+          <SectionHeader id="{uid}-chart" title={data.period === 'year' ? msg('stats.chartTitleYear') : msg('stats.chartTitle')} />
+          <!-- Each bar is a choice named by its date and value, shown in a hint on hover and focus. Thirty
+               days leave no room for a value over each bar: a month labels the chosen one only. -->
+          <BarChart
+            label={data.period === 'year' ? msg('stats.chartTitleYear') : msg('stats.chartTitle')}
+            buckets={bars}
+            format={playedWords}
+            scale={secondsScale(best)}
+            selectable
+            bind:selected={chosenBar}
+            values={data.period === 'month' ? 'selected' : 'all'}
+          />
         </section>
 
         {#if summary.top.length > 0}
-          <section class="section">
-            <h2>{msg('stats.topTitle')}</h2>
-            <div class="top">
+          <section aria-labelledby="{uid}-top">
+            <SectionHeader id="{uid}-top" title={msg('stats.topTitle')} count={summary.top.length} />
+            <!-- A game gone from the library has no page: its title is plain text and its cover blank. -->
+            <ol class="top" bind:this={topList}>
               {#each summary.top as item (item.gameId)}
                 {@const game = libraryById.get(item.gameId)}
-                <button class="row" type="button" disabled={!game} onclick={() => navigate('game', { id: item.gameId })}>
+                {@const title = titleOf(item.gameId, item.title)}
+                <li class="row">
                   <span class="cover">
                     {#if game}
-                      <Artwork src={coverOf({ ...game, status: game.status ?? '' }, $gameArt)} alt="" ratio="3 / 4" radius="var(--radius-sm)" />
+                      <GameLink id={game.id} name={title} repeat>
+                        <Artwork src={coverOf({ ...game, status: game.status ?? '' }, $gameArt)} alt="" label={game.title} ratio="3 / 4" radius="var(--radius-sm)" width={40} />
+                      </GameLink>
                     {/if}
                   </span>
                   <span class="text">
-                    <span class="title">{titleOf(item.gameId, item.title)}</span>
-                    <span class="sub">
-                      {playtime(item.seconds)} · {msg('stats.topSessions', { count: item.sessions })}
-                    </span>
-                    <span class="share"><span class="share-fill" style:width="{Math.round(item.share * 100)}%"></span></span>
+                    <span class="title"><GameLink id={game ? game.id : null} name={title} truncate /></span>
+                    <span class="sub">{msg('stats.topLine', { time: playtime(item.seconds), count: item.sessions })}</span>
+                    <ProgressBar value={Math.round(item.share * 100)} label={title} valueText={msg('stats.topShare', { share: Math.round(item.share * 100) })} />
                   </span>
-                </button>
+                </li>
               {/each}
-            </div>
+            </ol>
           </section>
         {/if}
       </div>
     {/if}
   {/if}
-</Card>
+
+  <!-- Each section loads, fails and retries on its own: neither depends on the figures above. -->
+  <div class="lists">
+    <StatsSessions {period} {recorded} />
+    <StatsUnlocks />
+  </div>
+</Page>
 
 <style>
-  .periods {
-    display: flex;
-    gap: var(--space-2);
-  }
-
   .body {
     display: flex;
     flex-direction: column;
@@ -212,100 +249,19 @@
     gap: var(--space-6);
   }
 
-  .longest {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.8rem;
-    min-width: 0;
-  }
-
-  .longest-value {
-    font-size: var(--font-title);
-    font-weight: 600;
-    letter-spacing: var(--tracking-title);
-    line-height: 1.1;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .longest-label {
-    font-size: var(--font-sm);
-    color: var(--text-3);
-  }
-
-  .longest-sub {
-    max-width: 100%;
-    font-size: 1.2rem;
-    color: var(--text-2);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .section h2 {
-    margin-bottom: var(--space-4);
-    font-size: var(--font-md);
-    font-weight: 600;
-    letter-spacing: var(--tracking-heading);
-  }
-
-  .chart {
-    display: grid;
-    grid-template-columns: repeat(var(--count, 7), minmax(0, 1fr));
-    gap: var(--space-1);
-  }
-
-  .col {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.6rem;
-    min-width: 0;
-  }
-
-  .track {
-    display: flex;
-    align-items: flex-end;
-    width: 100%;
-    height: 12rem;
-    border-radius: var(--radius-sm);
-    background: var(--surface-3);
-    overflow: hidden;
-  }
-
-  .fill {
-    display: block;
-    width: 100%;
-    border-radius: var(--radius-sm);
-    background: var(--accent);
-    transition: height var(--dur-panel) var(--ease);
-  }
-
-  .tick {
-    height: 1.6rem;
-    font-size: 1.2rem;
-    color: var(--text-3);
-    white-space: nowrap;
-  }
-
   .top {
     display: flex;
     flex-direction: column;
+    gap: var(--space-1);
+    padding: 0;
+    list-style: none;
   }
 
   .row {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    width: 100%;
-    padding: 0.6rem var(--space-3);
-    border-radius: var(--radius-md);
-    text-align: left;
-    transition: background var(--dur) var(--ease);
-  }
-
-  .row:not(:disabled):hover {
-    background: var(--hover);
+    padding: var(--space-1) var(--space-3);
   }
 
   .cover {
@@ -322,7 +278,7 @@
     display: flex;
     flex-direction: column;
     flex: 1;
-    gap: 0.4rem;
+    gap: var(--space-1);
     min-width: 0;
   }
 
@@ -335,37 +291,20 @@
   }
 
   .sub {
-    font-size: 1.2rem;
+    font-size: var(--font-xs);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
 
-  .share {
-    display: block;
-    height: 0.4rem;
-    border-radius: var(--radius-sm);
-    background: var(--surface-3);
-    overflow: hidden;
+  .lists {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    max-width: 110rem;
+    margin-top: var(--space-8);
   }
 
-  .share-fill {
-    display: block;
-    height: 100%;
-    background: var(--accent);
-  }
-
-  .muted {
-    font-size: var(--font-sm);
-    color: var(--text-3);
-  }
-
-  .danger {
-    color: var(--danger);
-  }
-
-  @media (max-width: 720px) {
-    .tiles {
-      grid-template-columns: 1fr;
-    }
+  .load-error {
+    margin-bottom: var(--space-4);
   }
 </style>

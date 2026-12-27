@@ -14,6 +14,8 @@ import (
 	"testing/iotest"
 	"time"
 
+	"typhon/internal/account"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -60,6 +62,7 @@ func (f *fakeSettings) set(on bool) {
 }
 
 type harness struct {
+	rejected atomic.Bool
 	t        *testing.T
 	svc      *Service
 	settings *fakeSettings
@@ -91,7 +94,14 @@ func newHarness(t *testing.T, resolve func(string) string, handler func(h *harne
 	}))
 	t.Cleanup(srv.Close)
 
-	svc, err := NewService(srv.URL, staticToken("tok"), h.settings, resolve)
+	svc, err := NewService(srv.URL, account.SessionAccess{
+		Token: staticToken("tok"),
+		Rejected: func(token string) {
+			if token == "tok" {
+				h.rejected.Store(true)
+			}
+		},
+	}, h.settings, resolve)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -251,6 +261,26 @@ func TestService_KickTriggersPoll(t *testing.T) {
 	}
 }
 
+func TestBackgroundRefreshDefersTicksAndKicksOnServerFailure(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			h := newHarness(t, func(string) string { return "1942" }, func(_ *harness, w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "180")
+				w.WriteHeader(status)
+			})
+			h.start()
+			h.awaitPoll()
+			h.sendTick()
+			h.awaitPoll()
+			h.svc.Kick()
+			h.awaitPoll()
+			if got := h.reqs.Load(); got != 1 {
+				t.Fatalf("requests during Retry-After = %d, want 1", got)
+			}
+		})
+	}
+}
+
 func TestService_PausesOnUnauthorizedUntilKick(t *testing.T) {
 	h := newHarness(t, func(string) string { return "1942" }, func(h *harness, w http.ResponseWriter, _ *http.Request) {
 		if h.reqs.Load() == 1 {
@@ -263,6 +293,9 @@ func TestService_PausesOnUnauthorizedUntilKick(t *testing.T) {
 
 	h.start()
 	h.awaitPoll()
+	if !h.rejected.Load() {
+		t.Fatal("401 did not identify the rejected session")
+	}
 	if got := h.reqs.Load(); got != 1 {
 		t.Fatalf("requests = %d, want 1", got)
 	}
@@ -342,7 +375,7 @@ func TestDecodeErrorSeparatesAMissingRouteFromAMissingRecord(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := decodeError(tt.status, strings.NewReader(tt.body))
+			err := decodeError(&account.StatusError{Status: tt.status}, strings.NewReader(tt.body))
 			if !tt.check(err) {
 				t.Fatalf("decodeError(%d, %q) = %v", tt.status, tt.body, err)
 			}
@@ -350,7 +383,7 @@ func TestDecodeErrorSeparatesAMissingRouteFromAMissingRecord(t *testing.T) {
 	}
 
 	t.Run("unreadable body", func(t *testing.T) {
-		err := decodeError(http.StatusNotFound, iotest.ErrReader(errors.New("boom")))
+		err := decodeError(&account.StatusError{Status: http.StatusNotFound}, iotest.ErrReader(errors.New("boom")))
 		var srv *ServerError
 		if !errors.As(err, &srv) || srv.Status != http.StatusNotFound {
 			t.Fatalf("decodeError with an unreadable body = %v, want a ServerError: an unread body is not evidence of a missing route", err)
@@ -661,22 +694,22 @@ func TestService_ShutdownStopsTheLoop(t *testing.T) {
 func TestNewService_Validates(t *testing.T) {
 	resolve := func(string) string { return "1942" }
 	set := &fakeSettings{on: true}
-	if _, err := NewService("", staticToken("tok"), set, resolve); err == nil {
+	if _, err := NewService("", account.SessionAccess{Token: staticToken("tok")}, set, resolve); err == nil {
 		t.Error("want an error for an empty base url")
 	}
-	if _, err := NewService("http://example.com", staticToken("tok"), set, resolve); err == nil {
+	if _, err := NewService("http://example.com", account.SessionAccess{Token: staticToken("tok")}, set, resolve); err == nil {
 		t.Error("want an error for a plain http non-loopback base url")
 	}
-	if _, err := NewService("https://api.example.com", nil, set, resolve); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: nil}, set, resolve); err == nil {
 		t.Error("want an error for a nil token resolver")
 	}
-	if _, err := NewService("https://api.example.com", staticToken("tok"), set, nil); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, set, nil); err == nil {
 		t.Error("want an error for a nil resolveIGDBID callback")
 	}
-	if _, err := NewService("https://api.example.com", staticToken("tok"), nil, resolve); err == nil {
+	if _, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, nil, resolve); err == nil {
 		t.Error("want an error for a nil settings port")
 	}
-	svc, err := NewService("https://api.example.com", staticToken("tok"), set, resolve)
+	svc, err := NewService("https://api.example.com", account.SessionAccess{Token: staticToken("tok")}, set, resolve)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}

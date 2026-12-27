@@ -1,13 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ExternalLink, FolderOpen, RefreshCw, Search } from '@lucide/svelte';
+  import { ExternalLink, FolderOpen, Search } from '@lucide/svelte';
   import Button from '../../lib/components/Button.svelte';
   import Card from '../../lib/components/Card.svelte';
+  import Checkbox from '../../lib/components/Checkbox.svelte';
   import Modal from '../../lib/components/Modal.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
+  import SettingsRow from '../../lib/components/SettingsRow.svelte';
+  import Spinner from '../../lib/components/Spinner.svelte';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
-  import Toggle from '../../lib/components/Toggle.svelte';
   import { hasMessage, msg } from '../../lib/i18n';
-  import { libraryErrorText } from '../../lib/library/errors';
+  import { actionErrorText } from '../../lib/library/errors';
   import { inWails } from '../../lib/services/backend';
   import {
     detectEmulators,
@@ -20,28 +23,48 @@
   } from '../../lib/services/emulators';
   import { toast } from '../../lib/stores/toasts';
 
+  let { onMac = false }: { onMac?: boolean } = $props();
+
   let rows = $state<PlatformStatus[]>([]);
   let loading = $state(true);
   let loadFailed = $state(false);
   let busy = $state('');
   let detecting = $state(false);
+  let retrying = $state(false);
+  let list = $state<HTMLElement>();
 
   let found = $state<DetectResult | null>(null);
   let foundOpen = $state(false);
   let picked = $state<Record<string, boolean>>({});
   let applying = $state(false);
+  // The ticked paths the last Apply could not save, in the launcher's words.
+  let applyFailures = $state<string[]>([]);
+  const foundUid = $props.id();
+  const applyFailureId = `${foundUid}-apply-failure`;
+
+  async function fetchRows() {
+    try {
+      rows = await listPlatforms();
+      loadFailed = false;
+    } catch (err) {
+      console.error('list emulators', err);
+      loadFailed = true;
+    }
+  }
 
   async function load() {
     loading = true;
     loadFailed = false;
     try {
-      rows = await listPlatforms();
-    } catch (err) {
-      console.error('list emulators', err);
-      loadFailed = true;
+      await fetchRows();
     } finally {
       loading = false;
     }
+  }
+
+  async function retry(): Promise<boolean> {
+    await fetchRows();
+    return !loadFailed;
   }
 
   onMount(() => {
@@ -91,7 +114,7 @@
     try {
       await openOfficialPage(row.id);
     } catch (err) {
-      toast(libraryErrorText(err, msg('emul.openSiteFailed')), 'danger');
+      toast(actionErrorText(err, msg('emul.openSiteFailed')), 'danger');
     }
   }
 
@@ -101,7 +124,7 @@
     try {
       path = await selectEmulatorFile(msg('emul.pickDialog', { emulator: row.emulator }));
     } catch (err) {
-      toast(libraryErrorText(err, msg('emul.openDialogFailed')), 'danger');
+      toast(actionErrorText(err, msg('emul.openDialogFailed')), 'danger');
       return;
     }
     if (!path) return;
@@ -119,7 +142,7 @@
       replace(await setEmulatorPath(row.id, path));
       toast(done, 'success');
     } catch (err) {
-      toast(libraryErrorText(err, msg('emul.saveFailed')), 'danger');
+      toast(actionErrorText(err, msg('emul.saveFailed')), 'danger');
     } finally {
       busy = '';
     }
@@ -140,118 +163,128 @@
       }
       found = result;
       picked = Object.fromEntries(result.found.map((item) => [item.platform, true]));
+      applyFailures = [];
       foundOpen = true;
     } catch (err) {
-      toast(libraryErrorText(err, msg('emul.detectFailed')), 'danger');
+      toast(actionErrorText(err, msg('emul.detectFailed')), 'danger');
     } finally {
       detecting = false;
     }
   }
 
+  // Saves each ticked path once. A path that is saved leaves the list; one that is not stays ticked
+  // and is said in the dialog, which stays open for another Apply.
   async function applyFound() {
-    if (!found || applying) return;
+    if (!found || applying || !anyPicked) return;
     applying = true;
-    let failed = false;
+    applyFailures = [];
+    const failures: string[] = [];
+    const saved = new Set<string>();
     try {
       for (const item of found.found) {
         if (!picked[item.platform]) continue;
         try {
           replace(await setEmulatorPath(item.platform, item.path));
+          saved.add(item.platform);
         } catch (err) {
-          failed = true;
-          toast(
-            msg('emul.detectApplyFailed', {
-              emulator: nameOf(item.platform),
-              reason: libraryErrorText(err, msg('emul.saveFailed')),
-            }),
-            'danger',
-          );
+          failures.push(actionErrorText(err, msg('emul.saveFailedFor', { emulator: nameOf(item.platform) })));
         }
       }
     } finally {
       applying = false;
     }
-    if (!failed) toast(msg('emul.detectApplied'), 'success');
-    foundOpen = false;
+    if (failures.length === 0) {
+      toast(msg('emul.detectApplied'), 'success');
+      foundOpen = false;
+      return;
+    }
+    found = { ...found, found: found.found.filter((item) => !saved.has(item.platform)) };
+    applyFailures = failures;
   }
 
-  const anyPicked = $derived(Object.values(picked).some(Boolean));
+  // Only the rows still listed: a saved path leaves the list but keeps its tick in `picked`.
+  const anyPicked = $derived(found?.found.some((item) => picked[item.platform]) ?? false);
+  const heldReason = $derived(applying ? msg('emul.detectApplying') : '');
+  const rowReason = $derived(busy ? msg('modals.actionRunning') : '');
 </script>
 
 <Card title={msg('emul.cardTitle')}>
   {#snippet action()}
-    <Button size="sm" disabled={detecting || loading} onclick={detect}>
+    <Button size="sm" busy={detecting} disabled={loading || retrying} reason={loading || retrying ? msg('modals.actionRunning') : ''} onclick={detect}>
       <Search size="1.4rem" strokeWidth={1.8} />
       {detecting ? msg('emul.detecting') : msg('emul.detect')}
     </Button>
   {/snippet}
   <p class="hint">{msg('emul.cardHint')}</p>
   {#if loading}
-    <p class="hint">{msg('emul.loading')}</p>
+    <Spinner label={msg('emul.loading')} />
   {:else if loadFailed}
-    <div class="row">
-      <span class="failure">{msg('emul.loadFailed')}</span>
-      <Button size="sm" onclick={load}>
-        <RefreshCw size="1.4rem" strokeWidth={1.8} />
-        {msg('common.retry')}
-      </Button>
-    </div>
+    <Notice tone="danger" compact bind:retrying retry={{ label: msg('common.retry'), run: retry, within: () => list }}>
+      {msg('emul.loadFailed')}
+    </Notice>
   {:else}
-    <div class="rows">
+    <div bind:this={list}>
       {#each rows as row (row.id)}
-        {@const reason = reasonText(row)}
-        <div class="row">
-          <div class="row-text">
-            <span class="row-label">{row.name} · {row.emulator}</span>
-            <span class="row-sub path" title={row.path}>{row.path}</span>
-            {#if reason}<span class="row-sub">{reason}</span>{/if}
-            {#if row.warnings.includes('discord_exit_hang')}
-              <span class="row-sub warning">{msg('emul.discordExitHang')}</span>
-            {/if}
-          </div>
-          <div class="controls">
+        <SettingsRow label={msg('settings.emulatorsRowLabel', { platform: row.name, emulator: row.emulator })} hint={row.path || undefined} note={reasonText(row) || undefined}>
+          {#snippet children()}
             <StatusBadge kind={statusKind(row)} label={statusLabel(row)} />
-            <Button size="sm" onclick={() => openSite(row)}>
+            <Button size="sm" aria-label={msg('settings.emulatorsOfficialFor', { platform: row.name })} onclick={() => openSite(row)}>
               <ExternalLink size="1.3rem" strokeWidth={1.8} />
               {msg('emul.official')}
             </Button>
-            <Button size="sm" disabled={busy !== ''} onclick={() => choose(row)}>
+            <Button size="sm" aria-label={msg('settings.emulatorsChooseFor', { platform: row.name })} disabled={busy !== ''} reason={rowReason} onclick={() => choose(row)}>
               <FolderOpen size="1.3rem" strokeWidth={1.8} />
               {msg('emul.choose')}
             </Button>
             {#if row.status !== 'not_set'}
-              <Button size="sm" variant="ghost" disabled={busy !== ''} onclick={() => reset(row)}>
+              <Button once size="sm" variant="ghost" aria-label={msg('settings.emulatorsResetFor', { platform: row.name })} disabled={busy !== ''} reason={rowReason} onclick={() => reset(row)}>
                 {msg('emul.reset')}
               </Button>
             {/if}
-          </div>
-        </div>
+          {/snippet}
+          {#snippet below()}
+            {#if onMac && row.id === 'ps3' && row.status === 'ready'}
+              <p class="hint">{msg('emul.rpcs3Exit')}</p>
+            {/if}
+            {#if row.warnings.includes('discord_exit_hang')}
+              <Notice tone="warning" compact announce={false}>{msg('emul.discordExitHang')}</Notice>
+            {/if}
+          {/snippet}
+        </SettingsRow>
       {/each}
     </div>
   {/if}
 </Card>
 
-<Modal bind:open={foundOpen} title={msg('emul.detectTitle')}>
+<Modal dismissible={!applying} busy={applying} bind:open={foundOpen} title={msg('emul.detectTitle')}>
   {#if found}
     <p class="hint">{msg('emul.detectIntro')}</p>
     <div class="found">
       {#each found.found as item (item.platform)}
         <div class="found-row">
-          <div class="row-text">
-            <span class="row-label">{nameOf(item.platform)}</span>
-            <span class="row-sub path" title={item.path}>{item.path}</span>
-          </div>
-          <Toggle bind:checked={picked[item.platform]} label={nameOf(item.platform)} />
+          <Checkbox bind:checked={picked[item.platform]} label={nameOf(item.platform)} description={item.path} disabled={applying} reason={heldReason} />
         </div>
       {/each}
     </div>
     {#if found.unreadable > 0}
       <p class="hint">{msg('emul.detectPartial')}</p>
     {/if}
+    {#if applyFailures.length > 0}
+      <Notice tone="danger" compact id={applyFailureId} title={msg('emul.detectApplyPartly')}>
+        {#each applyFailures as failure (failure)}<p class="failure">{failure}</p>{/each}
+      </Notice>
+    {/if}
   {/if}
   {#snippet footer()}
-    <Button onclick={() => (foundOpen = false)}>{msg('common.cancel')}</Button>
-    <Button variant="primary" disabled={!anyPicked || applying} onclick={applyFound}>
+    <Button disabled={applying} reason={heldReason} onclick={() => (foundOpen = false)}>{msg('common.cancel')}</Button>
+    <Button
+      variant="primary"
+      disabled={!applying && !anyPicked}
+      reason={!applying && !anyPicked ? msg('emul.detectPickOne') : ''}
+      busy={applying}
+      aria-describedby={applyFailures.length > 0 ? applyFailureId : undefined}
+      onclick={applyFound}
+    >
       {msg('emul.detectApply')}
     </Button>
   {/snippet}
@@ -265,81 +298,20 @@
     line-height: 1.5;
   }
 
-  .rows {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-6);
-    padding: 1.3rem 0;
-  }
-
-  .row + .row {
-    border-top: 1px solid var(--border);
-  }
-
-  .row-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .row-label {
-    font-size: var(--font-md);
-    font-weight: 500;
-  }
-
-  .row-sub {
-    font-size: var(--font-xs);
-    color: var(--text-3);
-  }
-
-  .path {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .path:empty {
-    display: none;
-  }
-
-  .controls {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--space-2);
-  }
-
-  .warning {
-    color: var(--warning);
-  }
-
-  .failure {
-    font-size: var(--font-sm);
-    color: var(--danger);
-  }
-
   .found {
     display: flex;
     flex-direction: column;
   }
 
   .found-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-6);
     padding: 1.1rem 0;
   }
 
   .found-row + .found-row {
     border-top: 1px solid var(--border);
+  }
+
+  .failure {
+    margin: 0;
   }
 </style>

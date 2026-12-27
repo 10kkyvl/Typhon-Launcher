@@ -12,9 +12,12 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"typhon/internal/app"
+	"typhon/internal/handoffgate"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/uierr"
 	"typhon/internal/version"
@@ -23,9 +26,9 @@ import (
 )
 
 const (
-	eventStatus       = "launcher:update_status"
-	eventProgress     = "launcher:update_progress"
-	eventReleaseNotes = "launcher:release_notes"
+	EventStatus       = "launcher:update_status"
+	EventProgress     = "launcher:update_progress"
+	EventReleaseNotes = "launcher:release_notes"
 )
 
 // checkInterval is how often a running launcher asks whether a release went
@@ -94,6 +97,32 @@ type Service struct {
 	beta          BetaAccess
 	offerArtifact *Artifact
 	offerVersion  string
+
+	// Seamless update (see handoff_old.go and handoff_new.go).
+	handoffRunning    atomic.Bool
+	handoffWindow     *application.WebviewWindow
+	handoffBackground func() string
+	handoffBlocker    func() bool
+	beforeGateOpens   []func(context.Context) error
+	handoffSpec       *HandoffSpec // set only in a successor launcher
+	handoffFinished   bool
+	handoffOldGone    bool // the old process exited; the held-back cleanup may run
+	handoffPainting   bool // WebKit is drawing the hidden window
+	handoffRevealed   bool // the successor's window is on screen
+	handoffSettled    bool // the successor has become an ordinary application
+	handoffRevealedAt time.Time
+	handoffWaiting    bool // the old process is slow to exit; the update screen says so
+	successorQuit     func()
+	successorQuitting bool // QuitWaitingSuccessor has asked to quit
+	// owedUndo puts the previous launcher back after a failed hand-off whose
+	// own undo failed; nil when nothing is owed.
+	owedUndo func() error
+	// heldLaunch is the last second launch set aside during a hand-over;
+	// launchReplay handles it if the hand-over fails.
+	heldLaunch   []string
+	launchReplay func(args []string)
+	renderOnce   sync.Once
+	renderErr    error
 }
 
 func NewService() (*Service, error) {
@@ -108,6 +137,10 @@ func NewService() (*Service, error) {
 	base, err := manifestBaseURL()
 	if err != nil {
 		return nil, fmt.Errorf("selfupdate: resolve manifest url: %w", err)
+	}
+	updatePortable, err := updatesPortable(portable)
+	if err != nil {
+		return nil, fmt.Errorf("selfupdate: resolve update mode: %w", err)
 	}
 	client, err := NewClient(base)
 	if err != nil {
@@ -126,7 +159,7 @@ func NewService() (*Service, error) {
 		client:         client,
 		store:          store,
 		notes:          notes,
-		portable:       portable,
+		portable:       updatePortable,
 		currentVersion: app.Version,
 	}, nil
 }
@@ -138,11 +171,8 @@ func (s *Service) SetBetaAccess(access BetaAccess) {
 	s.mu.Unlock()
 }
 
-func emit(name string, data any) {
-	if a := application.Get(); a != nil {
-		a.Event.Emit(name, data)
-	}
-}
+// Observable in tests without constructing a native application.
+var emit = platform.Emit
 
 func deriveState(v stored) State {
 	if v.Artifact != nil && v.ReadyPath != "" {
@@ -229,10 +259,16 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	if err != nil {
 		return err
 	}
+	successor := s.successorPending()
 	if stale {
 		v = stored{CheckedAt: v.CheckedAt, SkippedVersion: v.SkippedVersion}
-		if serr := s.store.Save(v); serr != nil {
-			return fmt.Errorf("selfupdate: persist cleared state: %w", serr)
+		// A successor of a seamless update keeps the record on disk until the
+		// old launcher is gone: if the hand-off is rolled back, the old one
+		// still needs the downloaded update it offers again.
+		if !successor {
+			if serr := s.store.Save(v); serr != nil {
+				return fmt.Errorf("selfupdate: persist cleared state: %w", serr)
+			}
 		}
 	}
 
@@ -255,14 +291,16 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	}
 	s.mu.Unlock()
 
-	if err := s.cleanupCache(startupCtx, keepVersion); err != nil {
-		if ctxErr := startupCtx.Err(); ctxErr != nil {
-			return fmt.Errorf("selfupdate: clean cache: %w", ctxErr)
+	if !successor {
+		if err := s.cleanupCache(startupCtx, keepVersion); err != nil {
+			if ctxErr := startupCtx.Err(); ctxErr != nil {
+				return fmt.Errorf("selfupdate: clean cache: %w", ctxErr)
+			}
+			// The cache is disposable and the state it must not lose is already
+			// loaded: a scanner holding a file without FILE_SHARE_DELETE is no
+			// reason to refuse to start, and the next start sweeps again.
+			slog.Warn("selfupdate: clean cache", "error", err)
 		}
-		// The cache is disposable and the state it must not lose is already
-		// loaded: a scanner holding a file without FILE_SHARE_DELETE is no
-		// reason to refuse to start, and the next start sweeps again.
-		slog.Warn("selfupdate: clean cache", "error", err)
 	}
 
 	s.wg.Add(1)
@@ -287,6 +325,11 @@ func (s *Service) ServiceShutdown() error {
 		s.wg.Done()
 	}
 	s.wg.Wait()
+	// The last chance in this process: a launcher left parked with its name
+	// empty cannot be started again to recover itself.
+	if err := s.payOwedUndo(); err != nil {
+		slog.Error("selfupdate: the previous launcher is still parked, the next start puts it back", "error", err)
+	}
 	return nil
 }
 
@@ -381,6 +424,9 @@ func (s *Service) recoverPortable() error {
 // record for the version that is running now, which would offer to "go back"
 // to itself. None of it blocks the start: all of it is retried on the next one.
 func (s *Service) recoverRollback() {
+	if s.successorPending() {
+		return // the old launcher is still settling the snapshot; finishHandoff repeats this
+	}
 	if exe, err := currentExecutable(); err != nil {
 		slog.Warn("selfupdate: resolve executable for swap recovery", "error", err)
 	} else {
@@ -492,7 +538,7 @@ func (s *Service) cleanupCache(ctx context.Context, keepVersion string) error {
 			if d.Name() == workerDirName {
 				return fs.SkipDir
 			}
-			if d.Name() == previousDirName || d.Name() == stagingDirName {
+			if d.Name() == previousDirName || d.Name() == stagingDirName || d.Name() == handoffDirName {
 				return fs.SkipDir
 			}
 			if keepVersion != "" && d.Name() == keepVersion {
@@ -501,7 +547,7 @@ func (s *Service) cleanupCache(ctx context.Context, keepVersion string) error {
 			remove(relPath, root.RemoveAll)
 			return fs.SkipDir
 		case depth == 1:
-			if d.Name() == "state.json" || d.Name() == outcomeName || d.Name() == notesName || d.Name() == previousRecordName || d.Name() == stagingRecordName || d.Name() == snapshotFailedName || d.Name() == startupMarkerName {
+			if d.Name() == "state.json" || d.Name() == outcomeName || d.Name() == notesName || d.Name() == previousRecordName || d.Name() == stagingRecordName || d.Name() == snapshotFailedName || d.Name() == startupMarkerName || d.Name() == handoffJournalName {
 				return nil
 			}
 			remove(relPath, root.Remove)
@@ -532,6 +578,9 @@ func nextCheckDelay(failures int) time.Duration {
 
 func (s *Service) periodicCheck() {
 	defer s.wg.Done()
+	if !handoffgate.Wait(s.ctx) {
+		return
+	}
 	failures := 0
 	for {
 		if s.checkQuiet() {
@@ -571,7 +620,7 @@ func (s *Service) commitStatus(status Status) {
 	s.mu.Lock()
 	s.status = status
 	s.mu.Unlock()
-	emit(eventStatus, status)
+	emit(EventStatus, status)
 }
 
 func (s *Service) setError(code string, cause error) Status {
@@ -822,7 +871,7 @@ func (s *Service) doCheck(ctx context.Context, call *checkCall) (Status, error) 
 		s.readyArtifact = nil
 	}
 	s.mu.Unlock()
-	emit(eventStatus, status)
+	emit(EventStatus, status)
 
 	if err := s.storeReleaseNotes(m.Releases); err != nil {
 		return status, err
@@ -853,6 +902,12 @@ func (s *Service) InstallStable(ctx context.Context, language string) (Status, e
 	if offer == nil {
 		s.release()
 		return s.GetStatus(), ErrNoStableOffer
+	}
+	// Asked before the download: applyReady would refuse only after the whole
+	// release came down, and backToOffer would then show it as a failed install.
+	if err := s.askHandoffBlocker(); err != nil {
+		s.release()
+		return s.GetStatus(), err
 	}
 
 	if rec, err := checkRollback(s.dir, s.currentVersion); err == nil &&
@@ -901,12 +956,12 @@ func (s *Service) backToOffer(cause error) Status {
 	s.status.Notes = ""
 	s.status.PublishedAt = time.Time{}
 	s.status.TotalBytes, s.status.DownloadedBytes, s.status.Delta = 0, 0, false
-	if s.status.Error == "" && !errors.Is(cause, context.Canceled) {
+	if s.status.Error == "" && !errors.Is(cause, context.Canceled) && !errors.Is(cause, ErrWorkRunning) {
 		s.status = errorStatus(s.status, "install", cause)
 	}
 	status := s.status
 	s.mu.Unlock()
-	emit(eventStatus, status)
+	emit(EventStatus, status)
 	return status
 }
 
@@ -921,7 +976,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 		s.status = status
 		s.mu.Unlock()
 		if changed {
-			emit(eventStatus, status)
+			emit(EventStatus, status)
 		}
 		return status, nil
 	}
@@ -929,7 +984,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 		status := errorStatus(s.status, "not-checked", errNoUpdateChecked)
 		s.status = status
 		s.mu.Unlock()
-		emit(eventStatus, status)
+		emit(EventStatus, status)
 		return status, errNoUpdateChecked
 	}
 	art := *s.pendingArtifact
@@ -965,7 +1020,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 	case dlCtx.Err() == nil:
 		slog.Info("selfupdate: downloading the full file instead of a patch", "reason", planErr)
 	}
-	emit(eventStatus, downloading)
+	emit(EventStatus, downloading)
 
 	failed := func(err error) (Status, error) {
 		// Cancelled by the user, by shutdown or by the caller going away:
@@ -989,7 +1044,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 
 	progressFor := func(total int64) func(int64) {
 		return func(downloaded int64) {
-			emit(eventProgress, Progress{Version: version, TotalBytes: total, DownloadedBytes: downloaded})
+			emit(EventProgress, Progress{Version: version, TotalBytes: total, DownloadedBytes: downloaded})
 		}
 	}
 
@@ -1009,7 +1064,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 			s.mu.Lock()
 			s.status = downloading
 			s.mu.Unlock()
-			emit(eventStatus, downloading)
+			emit(EventStatus, downloading)
 		}
 	}
 	plan.base = nil
@@ -1043,7 +1098,7 @@ func (s *Service) downloadPending(ctx context.Context) (Status, error) {
 	s.readyPath = path
 	s.readyArtifact = &readyArt
 	s.mu.Unlock()
-	emit(eventStatus, ready)
+	emit(EventStatus, ready)
 	return ready, nil
 }
 
@@ -1072,6 +1127,28 @@ func (s *Service) applyReady(language string, downgrade bool) error {
 		s.mu.Unlock()
 		return ErrNotReady
 	}
+	blocked := s.handoffBlocker
+	s.mu.Unlock()
+	if err := refuseWhileWorkRuns(blocked); err != nil {
+		s.mu.Lock()
+		s.busy = false
+		s.mu.Unlock()
+		return err
+	}
+	// The worker snapshots whatever sits at the launcher's name as this
+	// version; with a hand-over unsettled that may be another build.
+	if err := s.refuseUnsettledHandoff(); err != nil {
+		s.mu.Lock()
+		s.busy = false
+		s.mu.Unlock()
+		return err
+	}
+	s.mu.Lock()
+	if s.status.State != StateReady {
+		s.busy = false
+		s.mu.Unlock()
+		return ErrNotReady
+	}
 	readyPath := s.readyPath
 	readyArtifact := s.readyArtifact
 	version := s.status.AvailableVersion
@@ -1079,7 +1156,7 @@ func (s *Service) applyReady(language string, downgrade bool) error {
 	s.status.State = StateApplying
 	applying := s.status
 	s.mu.Unlock()
-	emit(eventStatus, applying)
+	emit(EventStatus, applying)
 
 	rollback := func(cause error) error {
 		s.mu.Lock()
@@ -1087,7 +1164,7 @@ func (s *Service) applyReady(language string, downgrade bool) error {
 		s.status.State = StateReady
 		status := s.status
 		s.mu.Unlock()
-		emit(eventStatus, status)
+		emit(EventStatus, status)
 		return cause
 	}
 
@@ -1178,7 +1255,7 @@ func (s *Service) restartMissed() {
 		s.status = status
 		hook := s.onRestartMissed
 		s.mu.Unlock()
-		emit(eventStatus, status)
+		emit(EventStatus, status)
 		if hook != nil {
 			hook()
 		}
@@ -1194,7 +1271,7 @@ func (s *Service) restartMissed() {
 	s.status = status
 	hook := s.onRestartMissed
 	s.mu.Unlock()
-	emit(eventStatus, status)
+	emit(EventStatus, status)
 	if hook != nil {
 		hook()
 	}
@@ -1239,7 +1316,7 @@ func (s *Service) DismissUpdate() error {
 	s.readyArtifact = nil
 	status := s.status
 	s.mu.Unlock()
-	emit(eventStatus, status)
+	emit(EventStatus, status)
 
 	err := removeCached(s.dir, readyPath)
 	switch {
@@ -1317,7 +1394,7 @@ func (s *Service) emitReleaseNotes() {
 		slog.Warn("selfupdate: release notes event", "error", err)
 		return
 	}
-	emit(eventReleaseNotes, view)
+	emit(EventReleaseNotes, view)
 }
 
 func (s *Service) GetReleaseNotes() (ReleaseNotes, error) {

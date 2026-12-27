@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -42,10 +43,11 @@ type Platform struct {
 	// mean this console.
 	CatalogPlatforms []string
 
-	dirs        []string
-	windowsExes []string
-	macBundles  []string
-	macBinaries []string
+	dirs          []string
+	windowsExes   []string
+	macBundles    []string
+	macBinaries   []string
+	macStandalone []string
 
 	// game describes the unpacked form of a console, on top of Extensions.
 	game gameFile
@@ -73,6 +75,16 @@ type Platform struct {
 	// them over and later starts the game from hddRoots.
 	packages []string
 	hddRoots func(program, goos string, env BIOSEnv) []string
+}
+
+// In RPCS3's game-only window Escape leaves fullscreen and Stop has no
+// default shortcut. Let macOS players choose a window in RPCS3. An explicit
+// --fullscreen or RPCS3's own settings can still request fullscreen.
+func rpcs3Args(goos string) []string {
+	if goos == "darwin" {
+		return []string{"--no-gui", ImageArg}
+	}
+	return []string{"--no-gui", "--fullscreen", ImageArg}
 }
 
 var platforms = []Platform{
@@ -147,7 +159,7 @@ var platforms = []Platform{
 		Emulator:   "RPCS3",
 		Homepage:   "https://rpcs3.net/",
 		Extensions: []string{},
-		Args:       []string{"--no-gui", "--fullscreen", ImageArg},
+		Args:       rpcs3Args(runtime.GOOS),
 
 		CatalogPlatforms: []string{"PlayStation 3"},
 
@@ -202,6 +214,8 @@ var platforms = []Platform{
 
 		dirs:        []string{"shadPS4"},
 		windowsExes: []string{"shadPS4.exe"},
+		// The macOS SDL release ships a loose executable next to its Vulkan libraries.
+		macStandalone: []string{filepath.Join("shadPS4", "shadps4")},
 
 		game:             gameFile{name: "eboot.bin", proof: []string{"sce_sys", "param.sfo"}},
 		manualForms:      []string{".iso", ".pkg"},

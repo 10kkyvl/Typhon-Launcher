@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"typhon/internal/download"
+	"typhon/internal/exepicker"
 	"typhon/internal/uierr"
 )
 
@@ -140,16 +141,12 @@ func Inspect(ctx context.Context, dir string) (Plan, error) {
 	}
 
 	title := filepath.Base(dir)
-	candidates, err := FindExecutables(ctx, root, title)
-	if err != nil {
-		return Plan{}, err
-	}
-	assets, err := hasAssets(root)
+	candidates, installed, err := exepicker.InspectLayout(ctx, root, title, dirCount)
 	if err != nil {
 		return Plan{}, err
 	}
 	plan.Candidates = candidates
-	if installedLayout(candidates, dirCount, assets) {
+	if installed {
 		plan.Type = TypePortable
 		plan.CanAutoInstall = true
 		return plan, nil

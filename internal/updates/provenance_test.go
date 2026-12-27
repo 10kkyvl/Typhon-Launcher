@@ -74,16 +74,18 @@ func TestInstalledDistributionFlowImportsRegistersAndSelectsExactLine(t *testing
 		t.Fatal(err)
 	}
 	game, err := lib.RegisterInstalled(t.Context(), library.InstalledGame{
-		Title:             "Flow Game",
-		Executable:        executable,
-		InstallDir:        installDir,
-		Version:           request.Version,
-		VersionSource:     string(VersionSourceRelease),
-		ReleaseID:         request.ReleaseID,
-		SourceID:          request.SourceID,
-		DistributionID:    request.DistributionID,
-		ReleaseUploadedAt: request.ReleaseUploadedAt,
-		CanonicalGameID:   request.GameID,
+		Title:         "Flow Game",
+		Executable:    executable,
+		InstallDir:    installDir,
+		Version:       request.Version,
+		VersionSource: string(VersionSourceRelease),
+		Provenance: library.Provenance{
+			ReleaseID:         request.ReleaseID,
+			SourceID:          request.SourceID,
+			DistributionID:    request.DistributionID,
+			ReleaseUploadedAt: request.ReleaseUploadedAt,
+		},
+		CanonicalGameID: request.GameID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -173,6 +175,25 @@ func TestInstalledDistributionFlowImportsRegistersAndSelectsExactLine(t *testing
 	}
 	if got := releaseSource.QueryReleases(sources.ReleaseQuery{SourceID: source.ID, Status: "all", PageSize: 100}).Total; got != 2 {
 		t.Fatalf("catalog alternatives = %d, want 2", got)
+	}
+
+	// Re-adding the same feed rebuilds the release records. A fresh plan
+	// must follow distribution A to its new record, never the newer B.
+	if err := releaseSource.RemoveSource(source.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := releaseSource.AddSourceFile(feedPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateService.check(game); err != nil {
+		t.Fatal(err)
+	}
+	rebuilt, err := updateService.buildPlan(t.Context(), game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rebuilt.SourceID != source.ID || rebuilt.DistributionID != "distribution-a" || rebuilt.TargetReleaseID == plan.TargetReleaseID {
+		t.Fatalf("re-added source lost the installed distribution: %+v", rebuilt)
 	}
 }
 
@@ -348,7 +369,7 @@ func TestTargetRevisionDateChangeInvalidatesReadyPlan(t *testing.T) {
 	h.releases.edit(func(list []sources.Release) []sources.Release { return []sources.Release{target} })
 
 	plan := h.plan(t)
-	h.service.mutate("local-1", func(u *Update) {
+	h.service.mustMutate(t, "local-1", func(u *Update) {
 		u.Plan = &plan
 		u.State = StateReady
 		u.DownloadID = "old-download"
@@ -377,7 +398,7 @@ func TestSameReleaseIDVersionChangeInvalidatesReadyPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.service.mutate("local-1", func(u *Update) {
+	h.service.mustMutate(t, "local-1", func(u *Update) {
 		u.Plan = plan
 		u.State = StateReady
 		u.DownloadID = "old-download"
@@ -400,8 +421,11 @@ func TestServiceStartupDoesNotExposePersistedOfferOrPlan(t *testing.T) {
 	}
 	stored := Update{
 		GameID: "local-1", Title: "Game", State: StateReady,
-		Availability: UpdateAvailability{Available: true, Kind: KindUpdate, GameID: "local-1", TargetReleaseID: "foreign"},
-		Plan:         &UpdatePlan{ID: "stale", GameID: "local-1", TargetReleaseID: "foreign"},
+		Availability: UpdateAvailability{
+			Available: true, Kind: KindUpdate, GameID: "local-1",
+			TargetReleaseID: "foreign", Reason: "edition: legacy edition",
+		},
+		Plan: &UpdatePlan{ID: "stale", GameID: "local-1", TargetReleaseID: "foreign"},
 	}
 	if err := svc.store.saveUpdates([]Update{stored}); err != nil {
 		t.Fatal(err)
@@ -418,7 +442,7 @@ func TestServiceStartupDoesNotExposePersistedOfferOrPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.State != StateIdle || got.Availability.Available || got.Plan != nil {
+	if got.State != StateIdle || got.Availability.Available || got.Availability.Reason != "" || got.Plan != nil {
 		t.Fatalf("persisted offer survived restart: %+v", got)
 	}
 }

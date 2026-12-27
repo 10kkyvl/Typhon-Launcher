@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 import type { ProfileSettings } from '../services/account';
 
+const rejection = vi.hoisted(() => ({
+  fire: undefined as (() => void) | undefined,
+  off: vi.fn(),
+}));
+
 vi.mock('../services/account', () => {
   class AccountError extends Error {
     code: string;
@@ -16,6 +21,10 @@ vi.mock('../services/account', () => {
   return {
     AccountError,
     bootstrapSession: vi.fn(),
+    onSessionRejected: (handler: () => void) => {
+      rejection.fire = handler;
+      return rejection.off;
+    },
     continueAsGuest: vi.fn(),
     register: vi.fn(),
     login: vi.fn(),
@@ -77,6 +86,97 @@ async function loadModules() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  rejection.fire = undefined;
+});
+
+describe('session rejected by another service', () => {
+  async function signedIn() {
+    const m = await loadModules();
+    vi.mocked(m.accountMock.bootstrapSession).mockResolvedValue({
+      status: 'authenticated', user: makeUser(), reason: '',
+    } as never);
+    const controller = new AbortController();
+    await m.userStore.initAuth(controller.signal);
+    expect(rejection.fire).toBeTypeOf('function');
+    return { ...m, controller };
+  }
+
+  it('opens login once and clears the profile without logging out a replacement session', async () => {
+    const { accountMock, userStore, controller } = await signedIn();
+    userStore.authView.set('register');
+    vi.mocked(accountMock.bootstrapSession).mockResolvedValue({ status: 'unauthenticated' } as never);
+    rejection.fire?.();
+    await vi.waitFor(() => expect(get(userStore.authState)).toBe('unauthenticated'));
+    const generation = get(userStore.userSession);
+    rejection.fire?.();
+    await Promise.resolve();
+    expect(get(userStore.currentUser)).toBeNull();
+    expect(get(userStore.authView)).toBe('login');
+    expect(get(userStore.userSession)).toBe(generation);
+    expect(accountMock.logout).not.toHaveBeenCalled();
+    controller.abort();
+    expect(rejection.off).toHaveBeenCalledOnce();
+  });
+
+  it('ignores an old notification when the current credential is already valid', async () => {
+    const { userStore, controller } = await signedIn();
+    const generation = get(userStore.userSession);
+    rejection.fire?.();
+    await Promise.resolve();
+    expect(get(userStore.userSession)).toBe(generation);
+    expect(get(userStore.authState)).toBe('authenticated');
+    controller.abort();
+  });
+
+  it('does not sign out on a failed recheck', async () => {
+    const { userStore, accountMock, controller } = await signedIn();
+    vi.mocked(accountMock.bootstrapSession).mockRejectedValueOnce(new accountMock.AccountError('network_error'));
+    rejection.fire?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(get(userStore.authState)).toBe('authenticated');
+    expect(get(userStore.currentUser)?.id).toBe('u1');
+    controller.abort();
+  });
+
+  it('rechecks after a stale profile arrives during startup', async () => {
+    const { userStore, accountMock } = await loadModules();
+    let finish!: () => void;
+    vi.mocked(accountMock.bootstrapSession)
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finish = () => resolve({ status: 'authenticated', user: makeUser() } as never);
+      }))
+      .mockResolvedValue({ status: 'unauthenticated' } as never);
+    const starting = userStore.initAuth();
+    rejection.fire?.();
+    finish();
+    const dispose = await starting;
+    await vi.waitFor(() => expect(get(userStore.authState)).toBe('unauthenticated'));
+    expect(get(userStore.currentUser)).toBeNull();
+    dispose();
+  });
+
+  it.each(['relogin', 'abort'])('discards a late signed-out result after %s', async (action) => {
+    const { accountMock, userStore, controller } = await signedIn();
+    let finish!: () => void;
+    vi.mocked(accountMock.bootstrapSession).mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ status: 'unauthenticated' } as never);
+    }));
+    rejection.fire?.();
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    if (action === 'relogin') {
+      vi.mocked(accountMock.login).mockResolvedValue(makeUser() as never);
+      await userStore.signIn({ emailOrUsername: 'user@example.com', password: 'test' });
+    } else {
+      controller.abort();
+    }
+    finish();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(get(userStore.authState)).toBe('authenticated');
+    expect(get(userStore.currentUser)?.id).toBe('u1');
+    controller.abort();
+  });
 });
 
 describe('initAuth', () => {
@@ -172,6 +272,47 @@ describe('initAuth', () => {
 
     expect(accountMock.bootstrapSession).toHaveBeenCalledTimes(2);
     expect(get(userStore.authState)).toBe('authenticated');
+  });
+});
+
+describe('the boot splash', () => {
+  it('covers the first sign-in check', async () => {
+    const { accountMock, userStore } = await loadModules();
+    let answer!: (state: unknown) => void;
+    vi.mocked(accountMock.bootstrapSession).mockReturnValue(new Promise((resolve) => (answer = resolve)) as never);
+
+    const started = userStore.initAuth();
+    expect(get(userStore.bootSplash)).toBe(true);
+
+    answer({ status: 'unavailable', user: emptyUser(), reason: 'network_error' });
+    await started;
+    expect(get(userStore.bootSplash)).toBe(false);
+  });
+
+  it('does not come back while an out-of-reach sign-in is asked again: the screen with Retry stays', async () => {
+    const { accountMock, userStore } = await loadModules();
+    vi.mocked(accountMock.bootstrapSession).mockResolvedValueOnce({ status: 'unavailable', user: emptyUser(), reason: 'network_error' } as never);
+    await userStore.initAuth();
+    let answer!: (state: unknown) => void;
+    vi.mocked(accountMock.bootstrapSession).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)) as never);
+
+    const retried = userStore.retryBootstrap();
+    expect(get(userStore.authState)).toBe('bootstrapping');
+    expect(get(userStore.bootSplash)).toBe(false);
+
+    answer({ status: 'unavailable', user: emptyUser(), reason: 'network_error' });
+    await retried;
+    expect(get(userStore.authState)).toBe('unavailable');
+    expect(get(userStore.bootSplash)).toBe(false);
+
+    // The next cold check after that (a sign-out and a fresh start) is covered again.
+    let again!: (state: unknown) => void;
+    vi.mocked(accountMock.bootstrapSession).mockReturnValueOnce(new Promise((resolve) => (again = resolve)) as never);
+    userStore.authState.set('bootstrapping');
+    const cold = userStore.initAuth();
+    expect(get(userStore.bootSplash)).toBe(true);
+    again({ status: 'unauthenticated', user: emptyUser(), reason: '' });
+    await cold;
   });
 });
 
@@ -323,6 +464,20 @@ describe('deleteAccount', () => {
     return mods;
   }
 
+  it('keeps the replacement session when deletion finishes after a new login', async () => {
+    const { accountMock, userStore } = await signedIn();
+    let finish!: () => void;
+    vi.mocked(accountMock.deleteAccount).mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+    const pending = userStore.deleteAccount('password');
+    const next = makeUser({ id: 'u2', username: 'new' });
+    vi.mocked(accountMock.login).mockResolvedValue(next);
+    await userStore.signIn({ emailOrUsername: 'new', password: 'password' });
+    finish();
+    await pending;
+    expect(get(userStore.currentUser)).toEqual(next);
+    expect(get(userStore.authState)).toBe('authenticated');
+  });
+
   it('signs the user out locally after the account is deleted', async () => {
     const { accountMock, userStore } = await signedIn();
     vi.mocked(accountMock.deleteAccount).mockResolvedValue(undefined);
@@ -376,12 +531,12 @@ describe('deleteAccount', () => {
     }
   });
 
-  it('signs out after a generic failure when the session no longer exists on the server', async () => {
+  it('takes the account as deleted when a generic failure leaves no session on the server', async () => {
     const { accountMock, userStore } = await signedIn();
     vi.mocked(accountMock.deleteAccount).mockRejectedValue(new accountMock.AccountError('server_error'));
     vi.mocked(accountMock.fetchCurrentUser).mockRejectedValue(new accountMock.AccountError('unauthenticated'));
 
-    await expect(userStore.deleteAccount('password')).rejects.toMatchObject({ code: 'server_error' });
+    await expect(userStore.deleteAccount('password')).resolves.toBeUndefined();
 
     expect(get(userStore.authState)).toBe('unauthenticated');
     expect(get(userStore.currentUser)).toBeNull();
@@ -591,6 +746,22 @@ describe('offline mode and reconnect', () => {
     return { status: 'offline', user: makeUser({ avatarUrl: 'data:image/webp;base64,AAAA' }), reason: 'network_error' };
   }
 
+  it('stops the offline retry loop after a background request loses this session', async () => {
+    const { accountMock, userStore } = await loadModules();
+    vi.mocked(accountMock.bootstrapSession)
+      .mockResolvedValueOnce(offlineState() as never)
+      .mockResolvedValue({ status: 'unauthenticated' } as never);
+    const dispose = await userStore.initAuth();
+    expect(win.listenerCount('online')).toBe(1);
+    rejection.fire?.();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(get(userStore.currentUser)).toBeNull();
+    expect(get(userStore.authState)).toBe('unauthenticated');
+    expect(win.listenerCount('online')).toBe(0);
+    expect(accountMock.bootstrapSession).toHaveBeenCalledTimes(2);
+    dispose();
+  });
+
   it('enters offline mode with the cached profile when the server cannot be reached', async () => {
     const { accountMock, userStore } = await loadModules();
     vi.mocked(accountMock.bootstrapSession).mockResolvedValue(offlineState() as never);
@@ -603,6 +774,32 @@ describe('offline mode and reconnect', () => {
     expect(get(userStore.currentUser)?.avatarUrl).toBe('data:image/webp;base64,AAAA');
     expect(get(userStore.authReason)).toBe('network_error');
     expect(win.listenerCount('online')).toBe(1);
+  });
+
+  it('stops reconnecting after teardown even when an offline reply arrives late', async () => {
+    const { accountMock, userStore } = await loadModules();
+    let finish!: (value: ReturnType<typeof offlineState>) => void;
+    vi.mocked(accountMock.bootstrapSession)
+      .mockResolvedValueOnce(offlineState() as never)
+      .mockReturnValueOnce(new Promise((resolve) => {
+        finish = resolve as typeof finish;
+      }) as never)
+      .mockResolvedValue(offlineState() as never);
+    const owner = new AbortController();
+    const release = await userStore.initAuth(owner.signal);
+    expect(win.listenerCount('online')).toBe(1);
+    await vi.advanceTimersByTimeAsync(15000);
+    owner.abort();
+    expect(win.listenerCount('online')).toBe(0);
+    finish(offlineState());
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(accountMock.bootstrapSession).toHaveBeenCalledTimes(2);
+    const close = await userStore.initAuth();
+    release();
+    expect(win.listenerCount('online')).toBe(1);
+    close();
+    expect(win.listenerCount('online')).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('retries bootstrap once the first backoff delay elapses while still offline', async () => {
@@ -696,6 +893,46 @@ describe('offline mode and reconnect', () => {
 
 
 describe('profile customization session ownership', () => {
+  it('keeps a new profile save busy until its own reply arrives', async () => {
+    const { accountMock, userStore } = await loadModules();
+    userStore.currentUser.set(makeUser());
+    type User = ReturnType<typeof makeUser>;
+    let old!: (user: User) => void;
+    let fresh!: (user: User) => void;
+    vi.mocked(accountMock.updateProfile)
+      .mockReturnValueOnce(new Promise((resolve) => { old = resolve; }))
+      .mockReturnValueOnce(new Promise((resolve) => { fresh = resolve; }));
+    const previous = userStore.saveProfile({ bio: 'old reply' });
+    const next = makeUser({ id: 'u2', username: 'next' });
+    userStore.currentUser.set(next);
+    const current = userStore.saveProfile({ bio: 'new reply' });
+    old(makeUser());
+    await expect(previous).rejects.toMatchObject({ code: 'unauthenticated' });
+    expect(get(userStore.savingProfile)).toBe(true);
+    fresh({ ...next, bio: 'new reply' });
+    expect(await current).toBe(true);
+    expect(get(userStore.savingProfile)).toBe(false);
+    expect(get(userStore.currentUser)?.bio).toBe('new reply');
+  });
+
+  it('ignores a saved profile from an earlier login of the same account', async () => {
+    const { accountMock, userStore } = await loadModules();
+    const user = makeUser();
+    userStore.currentUser.set(user);
+    userStore.authState.set('authenticated');
+    let finish!: (user: ReturnType<typeof makeUser>) => void;
+    vi.mocked(accountMock.updateProfile).mockReset().mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const pending = userStore.saveProfile({ bio: 'old reply' });
+    vi.mocked(accountMock.logout).mockResolvedValueOnce(undefined);
+    await userStore.signOut();
+    vi.mocked(accountMock.login).mockResolvedValue(user);
+    await userStore.signIn({ emailOrUsername: user.username, password: 'password' });
+    finish({ ...user, bio: 'old reply' });
+    await expect(pending).rejects.toMatchObject({ code: 'unauthenticated' });
+    expect(get(userStore.currentUser)).toEqual(user);
+    expect(get(userStore.authState)).toBe('authenticated');
+  });
+
   it('does not restore the previous account when saving finishes after an account switch', async () => {
     const { accountMock, userStore } = await loadModules();
     const first = makeUser();
@@ -710,4 +947,87 @@ describe('profile customization session ownership', () => {
     expect(get(userStore.currentUser)).toEqual(second);
     expect(get(userStore.savingProfile)).toBe(false);
   });
+});
+
+describe('avatar session ownership', () => {
+  type Change = 'a sign-out' | 'another account signing in';
+  const CHANGES: Change[] = ['a sign-out', 'another account signing in'];
+  const second = makeUser({ id: 'u2', username: 'other' });
+  type Modules = Awaited<ReturnType<typeof loadModules>>;
+
+  async function inFlight(which: 'upload' | 'removal') {
+    const mods = await loadModules();
+    const { accountMock, userStore } = mods;
+    userStore.currentUser.set(makeUser({ avatarUrl: 'https://cdn/old.png' }));
+    userStore.authState.set('authenticated');
+    let answer!: { resolve: (user: ReturnType<typeof makeUser>) => void; reject: (err: unknown) => void };
+    const call = new Promise<ReturnType<typeof makeUser>>((resolve, reject) => (answer = { resolve, reject }));
+    if (which === 'upload') vi.mocked(accountMock.uploadAvatar).mockReturnValue(call as never);
+    else vi.mocked(accountMock.removeAvatar).mockReturnValue(call as never);
+    const pending = which === 'upload' ? userStore.saveAvatar('QUJD', { x: 0, y: 0, size: 240 }) : userStore.deleteAvatar();
+    return { ...mods, answer, pending };
+  }
+
+  function change(userStore: Modules['userStore'], how: Change) {
+    if (how === 'a sign-out') {
+      userStore.currentUser.set(null);
+      userStore.authState.set('unauthenticated');
+    } else {
+      userStore.currentUser.set(second);
+      userStore.authState.set('authenticated');
+    }
+  }
+
+  for (const which of ['upload', 'removal'] as const) {
+    const flag = which === 'upload' ? 'uploadingAvatar' : 'removingAvatar';
+    const call = which === 'upload' ? 'an upload' : 'a removal';
+
+    for (const how of CHANGES) {
+      it(`${call} answered after ${how} leaves the new session's user untouched`, async () => {
+        const { userStore, answer, pending } = await inFlight(which);
+        change(userStore, how);
+        const before = get(userStore.currentUser);
+
+        answer.resolve(makeUser({ avatarUrl: which === 'upload' ? 'https://cdn/new.webp' : '' }));
+
+        await expect(pending).rejects.toMatchObject({ code: 'unauthenticated' });
+        expect(get(userStore.currentUser)).toEqual(before);
+        expect(get(userStore[flag])).toBe(false);
+      });
+    }
+
+    it(`ignores a late ${which} refusal after signing in again to the same user`, async () => {
+      const { accountMock, userStore, answer, pending } = await inFlight(which);
+      change(userStore, 'a sign-out');
+      const replacement = makeUser();
+      userStore.currentUser.set(replacement);
+      userStore.authState.set('authenticated');
+      answer.reject(new accountMock.AccountError('unauthenticated'));
+      await expect(pending).rejects.toMatchObject({ code: 'unauthenticated' });
+      expect(get(userStore.authState)).toBe('authenticated');
+      expect(get(userStore.currentUser)).toEqual(replacement);
+    });
+
+    it(`the old session's failed ${which} does not sign the new account out`, async () => {
+      const { accountMock, userStore, answer, pending } = await inFlight(which);
+      change(userStore, 'another account signing in');
+
+      answer.reject(new accountMock.AccountError('unauthenticated'));
+
+      await expect(pending).rejects.toMatchObject({ code: 'unauthenticated' });
+      expect(get(userStore.currentUser)).toEqual(second);
+      expect(get(userStore.authState)).toBe('authenticated');
+      expect(get(userStore[flag])).toBe(false);
+    });
+
+    it(`a failed ${which} that found the same account's session gone still signs it out`, async () => {
+      const { accountMock, userStore, answer, pending } = await inFlight(which);
+
+      answer.reject(new accountMock.AccountError('unauthenticated'));
+
+      await expect(pending).rejects.toMatchObject({ code: 'unauthenticated' });
+      expect(get(userStore.currentUser)).toBeNull();
+      expect(get(userStore.authState)).toBe('unauthenticated');
+    });
+  }
 });

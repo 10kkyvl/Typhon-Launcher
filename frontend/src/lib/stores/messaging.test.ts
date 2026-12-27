@@ -164,6 +164,85 @@ describe('messaging store session and event races', () => {
     expect(get(messaging.conversations)[0].unread).toBe(0);
   });
 
+  it('does not fetch history or conversations again for receipts in a read dialog', async () => {
+    const { messaging } = await load();
+    api.messages.mockResolvedValue({ messages: [message()], next: '', canSend: true });
+    messaging.openChat(peer);
+    await flush();
+    expect(api.read).toHaveBeenCalledWith(peer.id, 'message-1');
+    const calls = api.conversations.mock.calls.length;
+    for (let i = 0; i < 3; i++) await emit('chat:event', { ownerId: 'me', kind: 'read', peerId: peer.id });
+    expect(api.messages).toHaveBeenCalledTimes(1);
+    expect(api.conversations).toHaveBeenCalledTimes(calls);
+    expect(get(messaging.chatHistoryError)).toBe('');
+  });
+
+  it('refreshes the unread count from a second session without touching the history', async () => {
+    const { messaging } = await load();
+    messaging.openChat(peer);
+    await flush();
+    messaging.setPanelVisible(false);
+    const conversation = { peer, lastMessage: message(), unread: 3, canSend: true };
+    messaging.conversations.set([conversation]);
+    api.conversations.mockResolvedValueOnce([{ ...conversation, unread: 1 }]);
+    await emit('chat:event', { ownerId: 'me', kind: 'read', peerId: peer.id });
+    expect(get(messaging.conversations)[0].unread).toBe(1);
+    expect(api.messages).toHaveBeenCalledTimes(1);
+    expect(api.read).not.toHaveBeenCalled();
+  });
+
+  it('shares a receipt across focus, panel and history changes, including while the call is pending', async () => {
+    const { messaging } = await load();
+    let finish!: () => void;
+    api.read.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    api.messages.mockResolvedValue({ messages: [message()], next: '', canSend: true });
+    messaging.openChat(peer);
+    await flush();
+    messaging.setPanelVisible(true);
+    await flush();
+    expect(api.read).toHaveBeenCalledTimes(1);
+    finish();
+    await flush();
+    messaging.closeChat();
+    messaging.openChat(peer);
+    await flush();
+    expect(api.read).toHaveBeenCalledTimes(1);
+    const next = message({ id: 'message-2', clientId: 'client-2', createdAt: new Date(Date.now() + 10).toISOString() });
+    await emit('chat:event', { ownerId: 'me', kind: 'message', peerId: peer.id, message: next });
+    expect(api.read.mock.calls).toEqual([[peer.id, 'message-1'], [peer.id, 'message-2']]);
+  });
+
+  it('ignores a late receipt for an older message when the latest call failed', async () => {
+    const { messaging } = await load();
+    let finish!: () => void;
+    api.read.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; })).mockRejectedValueOnce(new Error('offline'));
+    api.messages.mockResolvedValue({ messages: [message()], next: '', canSend: true });
+    messaging.conversations.set([{ peer, lastMessage: message(), unread: 1, canSend: true }]);
+    messaging.openChat(peer);
+    await flush();
+    const next = message({ id: 'message-2', clientId: 'client-2', createdAt: new Date(Date.now() + 10).toISOString() });
+    await emit('chat:event', { ownerId: 'me', kind: 'message', peerId: peer.id, message: next });
+    finish();
+    await flush();
+    expect(get(messaging.conversations)[0].unread).toBe(1);
+    await messaging.markPeerRead(peer.id);
+    expect(api.read.mock.calls).toEqual([[peer.id, 'message-1'], [peer.id, 'message-2'], [peer.id, 'message-2']]);
+    expect(get(messaging.conversations)[0].unread).toBe(0);
+  });
+
+  it('does not post a receipt for a message another session has already read', async () => {
+    const { messaging } = await load();
+    const lastMessage = message();
+    messaging.conversations.set([{ peer, lastMessage, unread: 1, canSend: true }]);
+    api.conversations.mockResolvedValueOnce([{ peer, lastMessage, unread: 0, canSend: true }]);
+    await emit('chat:event', { ownerId: 'me', kind: 'read', peerId: peer.id });
+    api.messages.mockResolvedValue({ messages: [lastMessage], next: '', canSend: true });
+    messaging.openChat(peer);
+    await flush();
+    expect(get(messaging.conversations)[0].unread).toBe(0);
+    expect(api.read).not.toHaveBeenCalled();
+  });
+
   it('deduplicates incoming events and increments unread once', async () => {
     const { messaging } = await load();
     const incoming = message({ id: 'incoming-1', clientId: 'incoming-client' });
@@ -195,6 +274,24 @@ describe('messaging store session and event races', () => {
 
     expect(get(messaging.conversations)).toEqual([{ peer, lastMessage: own, unread: 0, canSend: true }]);
     expect(get(messaging.messagesByPeer)[peer.id]).toEqual([own]);
+  });
+
+  it('sends a valid clientId and reuses it after a failure on WebKit without randomUUID', async () => {
+    const { messaging } = await load();
+    const clientId = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
+    const sent = message({ senderId: 'me', recipientId: peer.id, clientId });
+    api.send.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(sent);
+    const fill = vi.fn((bytes: Uint8Array) => bytes.fill(255));
+    vi.stubGlobal('crypto', { getRandomValues: fill });
+    try {
+      await expect(messaging.sendMessage(peer.id, 'hello')).rejects.toThrow('network');
+      await messaging.retryMessage(peer.id, clientId);
+      expect(fill).toHaveBeenCalledTimes(1);
+      expect(api.send).toHaveBeenNthCalledWith(1, peer.id, clientId, 'hello', []);
+      expect(api.send).toHaveBeenNthCalledWith(2, peer.id, clientId, 'hello', []);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('retries a failed send with the same clientId', async () => {
@@ -499,6 +596,28 @@ describe('messaging store session and event races', () => {
     expect(get(messaging.messagesByPeer)).toEqual({});
   });
 
+  it('only stops a typing notification it actually sent, once per burst', async () => {
+    const { messaging } = await load();
+    messaging.openChat(peer);
+    await messaging.setTyping(peer.id, false);
+    await messaging.setTyping(peer.id, true);
+    await messaging.setTyping(peer.id, false);
+    await messaging.setTyping(peer.id, true);
+    messaging.closeChat();
+    expect(api.typing.mock.calls).toEqual([[peer.id, true], [peer.id, false]]);
+  });
+
+  it('does not clear the other person’s typing indicator when clearing the draft', async () => {
+    const { messaging } = await load();
+    messaging.openChat(peer);
+    await emit('chat:event', { ownerId: 'me', kind: 'typing', peerId: peer.id, typing: true });
+    await messaging.setTyping(peer.id, true);
+    await messaging.setTyping(peer.id, false);
+    expect(get(messaging.chatTyping)[peer.id]).toBe(true);
+    await emit('chat:event', { ownerId: 'me', kind: 'typing', peerId: peer.id, typing: false });
+    expect(get(messaging.chatTyping)[peer.id]).toBeUndefined();
+  });
+
   it('sends typing false when a chat closes', async () => {
     const { messaging } = await load();
     await messaging.setTyping(peer.id, true);
@@ -509,6 +628,78 @@ describe('messaging store session and event races', () => {
   });
 });
 
+
+describe('a send in flight', () => {
+  it('is one per conversation, with its progress, until the token that began it ends it', async () => {
+    const { messaging } = await load();
+    const token = messaging.beginSend(peer.id) as number;
+
+    expect(messaging.beginSend(peer.id)).toBeNull();
+    messaging.sendProgress(peer.id, token, 1, 2);
+    expect(get(messaging.chatSends)).toEqual({ [peer.id]: { current: 1, total: 2 } });
+    messaging.endSend(peer.id, token + 1);
+    expect(get(messaging.chatSends)).toEqual({ [peer.id]: { current: 1, total: 2 } });
+
+    messaging.endSend(peer.id, token, 'hello');
+
+    expect(get(messaging.chatSends)).toEqual({});
+    expect(get(messaging.chatSent)).toEqual({ id: token, peerId: peer.id, text: 'hello' });
+    expect(messaging.beginSend(peer.id)).not.toBeNull();
+  });
+
+  it('ends with the session: the next account starts with none, and the old send ends nothing of its own', async () => {
+    const { user, messaging } = await load();
+    const old = messaging.beginSend(peer.id) as number;
+
+    user.currentUser.set(null);
+    user.authState.set('unauthenticated');
+
+    await vi.waitFor(() => expect(get(messaging.chatSends)).toEqual({}));
+    const next = messaging.beginSend(peer.id);
+    expect(next).not.toBeNull();
+    messaging.endSend(peer.id, old, 'late');
+    expect(get(messaging.chatSends)).toEqual({ [peer.id]: { current: 0, total: 0 } });
+    expect(get(messaging.chatSent)).toBeNull();
+  });
+});
+
+describe('work that outlives its session', () => {
+  it('a send is live until it ends or its session does, and a watch answers for the session it was set in', async () => {
+    const { user, messaging } = await load();
+    const token = messaging.beginSend(peer.id) as number;
+    const live = messaging.sessionWatch();
+    expect(messaging.sendLive(peer.id, token)).toBe(true);
+    expect(messaging.sendLive(peer.id, token + 1)).toBe(false);
+    expect(live()).toBe(true);
+
+    user.currentUser.set(null);
+    user.authState.set('unauthenticated');
+    await vi.waitFor(() => expect(live()).toBe(false));
+
+    expect(messaging.sendLive(peer.id, token)).toBe(false);
+    const next = messaging.beginSend(peer.id) as number;
+    expect(messaging.sendLive(peer.id, token)).toBe(false);
+    expect(messaging.sendLive(peer.id, next)).toBe(true);
+    messaging.endSend(peer.id, next);
+    expect(messaging.sendLive(peer.id, next)).toBe(false);
+  });
+});
+
+describe('what went wrong in a conversation', () => {
+  it('is kept per conversation, cleared by an empty text, and goes with the session', async () => {
+    const { user, messaging } = await load();
+    messaging.setChatError(peer.id, 'Could not send.');
+    messaging.setChatError('peer-2', 'Could not edit.');
+    expect(get(messaging.chatErrors)).toEqual({ [peer.id]: 'Could not send.', 'peer-2': 'Could not edit.' });
+
+    messaging.setChatError(peer.id, '');
+    expect(get(messaging.chatErrors)).toEqual({ 'peer-2': 'Could not edit.' });
+
+    user.currentUser.set(null);
+    user.authState.set('unauthenticated');
+    await vi.waitFor(() => expect(get(messaging.chatErrors)).toEqual({}));
+  });
+});
 
 describe('chat recovery regressions', () => {
   it('keeps saved conversations and separates background and history errors', async () => {
@@ -554,7 +745,7 @@ describe('chat recovery regressions', () => {
     expect(api.unreact).toHaveBeenCalledExactlyOnceWith(peer.id, stale.id, 'heart');
   });
 
-  it.each(['read', 'updated', 'sync'])('keeps the older page while %s refreshes the latest messages', async (kind) => {
+  it.each(['read', 'updated', 'sync'])('keeps the older page across a %s event', async (kind) => {
     const { messaging } = await load();
     const latest = message();
     api.messages.mockResolvedValue({ messages: [latest], next: 'older', canSend: true });

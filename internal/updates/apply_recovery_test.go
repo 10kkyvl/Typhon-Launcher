@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/storage"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"typhon/internal/download"
@@ -17,6 +19,15 @@ import (
 	"typhon/internal/settings"
 	"typhon/internal/sources"
 )
+
+func exists(t *testing.T, path string) bool {
+	t.Helper()
+	found, err := storage.Exists(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
 
 func mkTree(t *testing.T, dir, marker string) {
 	t.Helper()
@@ -207,7 +218,7 @@ func (c *crashScenario) assertRolledBack(t *testing.T) {
 		}
 	}
 	u, ok := c.svc.snapshot("g1")
-	if !ok || u.State != StateFailed || u.Error != interruptedUpdateText {
+	if !ok || u.State != StateFailed || !strings.HasPrefix(u.Error, "typhon:updates.interrupted:") {
 		t.Fatalf("update state = %+v", u)
 	}
 	journals, err := c.svc.store.loadJournals()
@@ -298,13 +309,21 @@ func TestRecoverSwapMissingRenamePendingRegistration(t *testing.T) {
 	}
 }
 
-// With the config directory entirely read-only, every persist in the update
-// job fails, including the one that would have recorded "update_failed": an
-// in-memory-only failure status would vanish on the next restart while
-// claiming to be recorded, so the tracked state instead rolls back to the
-// last value that genuinely reached disk (invariant I.4) and the service
-// reports degraded so the failure is not silently lost.
 func TestApplyFullReleaseJournalPersistFailureAbortsBeforeRename(t *testing.T) {
+	h := newHarness(t)
+	h.plan(t)
+	(&persistFixture{svc: h.service}).refuseWrites(t, "journal.json")
+	if err := h.service.StartUpdate("local-1"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitJob(t, "local-1")
+	u, err := h.service.GetUpdate("local-1")
+	if err != nil || u.State != StateFailed || readGameFile(t, h.installDir) != "old executable" {
+		t.Fatalf("journal failure did not stop before rename: %+v, %v", u, err)
+	}
+}
+
+func TestApplyFullReleaseRefusesAnUnwritableStore(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("read-only directory permissions behave differently on windows")
 	}
@@ -319,8 +338,8 @@ func TestApplyFullReleaseJournalPersistFailureAbortsBeforeRename(t *testing.T) {
 		}
 	})
 
-	if err := h.service.StartUpdate("local-1"); err != nil {
-		t.Fatal(err)
+	if err := h.service.StartUpdate("local-1"); err == nil {
+		t.Fatal("started with an unwritable update state")
 	}
 	h.service.wg.Wait()
 
@@ -396,8 +415,7 @@ func TestApplyPatchChainCommitsEachPatchBeforeTheNext(t *testing.T) {
 	lib := &fakeLibrary{games: []library.Game{{
 		ID: "g1", Title: "Game", InstallDir: installDir,
 		Executable: filepath.Join(installDir, "game.exe"), Version: "1.0",
-		ReleaseID: "r1", SourceID: "src", DistributionID: "main",
-	}}}
+		Provenance: library.Provenance{ReleaseID: "r1", SourceID: "src", DistributionID: "main"}}}}
 	downloads := &patchDownloads{fakeDownloads: *newFakeDownloads(), failReleaseID: "p2"}
 	svc, err := newServiceAt(filepath.Join(root, "config"), nil)
 	if err != nil {
@@ -545,11 +563,11 @@ func TestRecoverPatchJournalRestoresBackupAndMarksFailed(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(installDir, "data", "pak2.pak.typhon-tmp")); err == nil {
 		t.Fatal("leftover tmp file must be removed")
 	}
-	if exists(backup) {
+	if exists(t, backup) {
 		t.Fatal("backup directory must be gone")
 	}
 	u, ok := svc.snapshot("g1")
-	if !ok || u.State != StateFailed || !strings.Contains(u.Error, "1.2") {
+	if !ok || u.State != StateFailed || !strings.Contains(u.Error, "1.2") || !strings.HasPrefix(u.Error, "typhon:updates.patch_interrupted:") {
 		t.Fatalf("update state = %+v", u)
 	}
 	journals, err := svc.store.loadJournals()
@@ -574,8 +592,7 @@ func newInPlaceScenario(t *testing.T) (*Service, *fakeLibrary, *fakeDownloads, s
 	lib := &fakeLibrary{games: []library.Game{{
 		ID: "g1", Title: "Game", InstallDir: installDir,
 		Executable: filepath.Join(installDir, "game.exe"), Version: "1.0",
-		ReleaseID: "r1", SourceID: "src", DistributionID: "main",
-	}}}
+		Provenance: library.Provenance{ReleaseID: "r1", SourceID: "src", DistributionID: "main"}}}}
 	downloads := newFakeDownloads()
 	svc, err := newServiceAt(filepath.Join(root, "config"), nil)
 	if err != nil {
@@ -706,11 +723,11 @@ func TestRecoverInplaceJournalRestoresBackup(t *testing.T) {
 	if got := readMarker(t, installDir); got != "old" {
 		t.Fatalf("installDir marker = %q, want old", got)
 	}
-	if exists(previous) {
+	if exists(t, previous) {
 		t.Fatal(".previous must be consumed by the restore")
 	}
 	u, ok := svc.snapshot("g1")
-	if !ok || u.State != StateFailed || u.Error != interruptedUpdateText {
+	if !ok || u.State != StateFailed || !strings.HasPrefix(u.Error, "typhon:updates.interrupted:") {
 		t.Fatalf("update state = %+v", u)
 	}
 	if _, ok := svc.rollbacks["g1"]; ok {

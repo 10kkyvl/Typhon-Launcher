@@ -15,9 +15,12 @@ import (
 )
 
 type fakeLibrary struct {
-	games map[string]library.Game
-	err   error
+	games   map[string]library.Game
+	history []library.Game
+	err     error
 }
+
+func (f fakeLibrary) GetHistoryGames() []library.Game { return f.history }
 
 func (f fakeLibrary) Find(id string) (library.Game, error) {
 	if f.err != nil {
@@ -92,6 +95,25 @@ func TestLookup(t *testing.T) {
 	}
 	if _, err := NewLookup(nil, cat); err == nil {
 		t.Fatal("nil library must be rejected")
+	}
+}
+
+// The library archives a removed game with its title; its unlocks stay in the
+// store, so the title of a removed game is still known.
+func TestLookupTitlesIncludeRemovedGames(t *testing.T) {
+	lib := fakeLibrary{history: []library.Game{
+		{ID: "live", Title: "Portal 2"},
+		{ID: "removed", Title: "Old Game", Archived: true},
+		{ID: "other", Title: "Not Asked"},
+	}}
+	l, err := NewLookup(lib, fakeCatalog{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := l.Titles([]string{"live", "removed", "never"})
+	want := map[string]string{"live": "Portal 2", "removed": "Old Game"}
+	if len(got) != len(want) || got["live"] != want["live"] || got["removed"] != want["removed"] {
+		t.Fatalf("titles %v, want %v", got, want)
 	}
 }
 

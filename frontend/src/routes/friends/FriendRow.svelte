@@ -1,9 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Tooltip from '../../lib/components/Tooltip.svelte';
   import Avatar from '../../lib/components/Avatar.svelte';
   import type { FrameReserve } from '../../lib/profile/frameLook';
   import Card from '../../lib/components/Card.svelte';
   import PlayerCardPopover from '../../lib/components/PlayerCardPopover.svelte';
+  import TextLink from '../../lib/components/TextLink.svelte';
   import { playerCardOf, playerFrame } from '../../lib/profile/appearanceCard';
   import type { FriendView, UserCard } from '../../lib/services/social';
   import { openGameByIGDB } from '../../lib/social/openGame';
@@ -63,19 +65,19 @@
       {@render who()}
     </div>
   {/if}
-  <PlayerCardPopover anchor={whoEl} {user} {presence} />
+  <PlayerCardPopover anchor={whoEl} {user} {presence} beside={variant === 'grid'} />
 {/snippet}
 
 {#snippet metaLine()}
   {#if game}
-    <span class="playing"><span class="playing-label">{msg('social.playingLabel')}</span> <button type="button" class="game-link" title={game.title} onclick={openGame}>{game.title}</button></span>
+    <span class="playing"><span class="playing-label">{msg('social.playingLabel')}</span> <span class="game"><Tooltip text={game.title} describe={false}><TextLink truncate onclick={openGame}>{game.title}</TextLink></Tooltip></span></span>
   {:else}
     <span class="meta">{meta || '—'}</span>
   {/if}
 {/snippet}
 
 {#if variant === 'grid'}
-  <Card padding="var(--space-4)">
+  <Card padding="sm-even">
     <div class="grid-card edged" class:offline={status === 'offline'} style:--edge={edge}>
       {@render identity()}
       <span class="presence">
@@ -88,7 +90,7 @@
     </div>
   </Card>
 {:else if variant === 'card'}
-  <Card padding="var(--space-4)">
+  <Card padding="sm-even">
     <div class="card-row edged" style:--edge={edge}>
       {@render identity()}
       {#if stats && stats.length > 0}
@@ -122,8 +124,8 @@
   .row.compact {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.35rem;
-    padding: 0.8rem 0;
+    gap: var(--space-1);
+    padding: var(--space-2) 0;
   }
 
   .compact .playing,
@@ -136,19 +138,11 @@
   .compact .playing {
     display: flex;
     align-items: baseline;
-    gap: 0.35rem;
+    gap: var(--space-1);
   }
 
   .playing-label {
     flex-shrink: 0;
-  }
-
-  .compact .game-link {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-align: left;
   }
 
   .row {
@@ -156,7 +150,7 @@
     grid-template-columns: minmax(0, 30rem) minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-4);
-    padding: 0.8rem;
+    padding: var(--space-2);
     border-radius: var(--radius-md);
     transition: background var(--dur) var(--ease);
   }
@@ -190,7 +184,7 @@
   .presence {
     display: flex;
     align-items: center;
-    gap: 0.8rem;
+    gap: var(--space-2);
     min-width: 0;
   }
 
@@ -208,15 +202,7 @@
   .presence .playing {
     display: flex;
     align-items: baseline;
-    gap: 0.35rem;
-  }
-
-  .presence .game-link {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-align: left;
+    gap: var(--space-1);
   }
 
   .offline .presence .meta {
@@ -261,7 +247,7 @@
 
   .grid-actions {
     justify-content: space-between;
-    margin: 0 -0.6rem -0.4rem;
+    margin: 0 calc(var(--space-2) * -1) calc(var(--space-1) * -1);
   }
 
   .card-row {
@@ -299,7 +285,7 @@
   .names {
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
+    gap: 0;
     min-width: 0;
   }
 
@@ -328,17 +314,9 @@
   }
 
 
-  .game-link {
-    padding: 0;
-    border: 0;
-    background: none;
-    font: inherit;
-    color: var(--accent-text);
-    cursor: pointer;
-  }
-
-  .game-link:hover {
-    text-decoration: underline;
+  /* The room the title's link may take beside "Playing": the link cuts itself to it. */
+  .game {
+    min-width: 0;
   }
 
   .stats {

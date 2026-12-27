@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
+
+	host "typhon/internal/platform"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"typhon/internal/handoffgate"
 	"typhon/internal/settings"
 	"typhon/internal/uierr"
 )
@@ -33,11 +35,16 @@ const (
 
 var errClosed = errors.New("overlay service is shut down")
 
+// Status is what the settings say about the hotkeys. Error is the overlay
+// key's registration failure; ScreenshotError the screenshot key's, with
+// ScreenshotHotkey naming that key while it is set.
 type Status struct {
-	Supported bool   `json:"supported"`
-	Enabled   bool   `json:"enabled"`
-	Hotkey    string `json:"hotkey"`
-	Error     string `json:"error"`
+	Supported        bool   `json:"supported"`
+	Enabled          bool   `json:"enabled"`
+	Hotkey           string `json:"hotkey"`
+	Error            string `json:"error"`
+	ScreenshotHotkey string `json:"screenshotHotkey"`
+	ScreenshotError  string `json:"screenshotError"`
 }
 
 type Signal struct{}
@@ -113,18 +120,12 @@ type Service struct {
 
 //wails:ignore
 func NewService(enabled bool, hotkeyName string) (*Service, error) {
-	s, err := newService(newPlatform(), application.InvokeAsync, emitToApp, enabled, hotkeyName)
+	s, err := newService(newPlatform(), application.InvokeAsync, host.Emit, enabled, hotkeyName)
 	if err != nil {
 		return nil, err
 	}
 	s.call = application.InvokeSyncWithError
 	return s, nil
-}
-
-func emitToApp(name string, payload any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, payload)
-	}
 }
 
 func newService(plat platform, dispatch func(func()), emit func(string, any), enabled bool, hotkeyName string) (*Service, error) {
@@ -146,17 +147,11 @@ func (s *Service) Status() Status {
 }
 
 func (s *Service) statusLocked() Status {
-	return Status{Supported: s.plat.supported(), Enabled: s.cfg.enabled, Hotkey: s.cfg.hotkey, Error: joinErrors(s.errText, s.shotErr)}
-}
-
-func joinErrors(parts ...string) string {
-	var kept []string
-	for _, part := range parts {
-		if part != "" {
-			kept = append(kept, part)
-		}
+	st := Status{Supported: s.plat.supported(), Enabled: s.cfg.enabled, Hotkey: s.cfg.hotkey, Error: s.errText}
+	if s.shotErr != "" {
+		st.ScreenshotHotkey, st.ScreenshotError = s.cfg.shotKey, s.shotErr
 	}
-	return strings.Join(kept, "; ")
+	return st
 }
 
 //wails:ignore
@@ -196,7 +191,13 @@ func (s *Service) Hide() {
 	s.dispatch(func() { s.hideOnUI(true) })
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "overlay", func() error { return s.startService(ctx, opts) })
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	s.regMu.Lock()
 	s.mu.Lock()
 	s.ctx = ctx
@@ -238,6 +239,9 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("overlay") {
+		return nil
+	}
 	s.regMu.Lock()
 	s.mu.Lock()
 	s.closed = true

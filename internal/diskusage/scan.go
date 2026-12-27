@@ -14,7 +14,6 @@ import (
 	"typhon/internal/diskreason"
 	"typhon/internal/download"
 	"typhon/internal/library"
-	"typhon/internal/platform"
 	"typhon/internal/uierr"
 )
 
@@ -32,24 +31,25 @@ type scanner struct {
 	entries       map[string]entry
 	games         []library.Game
 	gameByID      map[string]library.Game
+	// history is the titles the library keeps of removed games, read once
+	// the first group of a game without a card needs one.
+	history map[string]string
+	sets    map[groupKey][]string
+	// downloads is the download list as the downloads step read it; the
+	// leftover steps judge against the same list.
+	downloads []download.Download
 }
 
-func (sc *scanner) warn(area string, err error) {
-	sc.report.Warnings = append(sc.report.Warnings, Warning{Area: area, Message: err.Error()})
+func (sc *scanner) warn(code string, err error) {
+	sc.report.Warnings = append(sc.report.Warnings, Warning{Area: warningArea[code], Code: code, Message: err.Error()})
 }
 
-// Scan measures everything once and keeps the result for Cached. It is the
-// only place that walks the disk; the deletions work from its report and ask
-// the owners again before they touch anything.
-func (s *Service) Scan(ctx context.Context) (Report, error) {
-	ctx, end, err := s.begin(ctx)
-	if err != nil {
-		return Report{}, err
-	}
-	defer end()
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
-
+// walkDisk measures everything once. It is the only place that walks the
+// disk; the deletions work from its report and ask the owners again before
+// they touch anything. The report is dated when the walk starts: it shows the
+// disk as it was no earlier than that.
+func (s *Service) walkDisk(ctx context.Context) (*scanner, error) {
+	startedAt := time.Now()
 	cfg := s.deps.Settings()
 	games := s.deps.Library.GetGames()
 	sc := &scanner{
@@ -58,6 +58,7 @@ func (s *Service) Scan(ctx context.Context) (Report, error) {
 		gamesRoots:    cfg.GamesRoots(),
 		downloadsPath: cfg.DownloadsPath,
 		entries:       map[string]entry{},
+		sets:          map[groupKey][]string{},
 		games:         games,
 		gameByID:      make(map[string]library.Game, len(games)),
 		report: Report{
@@ -76,22 +77,16 @@ func (s *Service) Scan(ctx context.Context) (Report, error) {
 	steps := []func() error{sc.scanGames, sc.scanDownloads, sc.scanLeftovers, sc.scanScreenshots, sc.scanSnapshots}
 	for _, step := range steps {
 		if err := step(); err != nil {
-			return Report{}, err
+			return nil, err
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return Report{}, err
+		return nil, err
 	}
-	sc.report.ScannedAt = time.Now()
+	sc.report.ScannedAt = startedAt
 	sc.sort()
 	sc.report.recount()
-
-	s.mu.Lock()
-	stored := sc.report.clone()
-	s.report = &stored
-	s.entries = sc.entries
-	s.mu.Unlock()
-	return sc.report.clone(), nil
+	return sc, nil
 }
 
 func (sc *scanner) sort() {
@@ -118,7 +113,10 @@ type measured struct {
 	unknown bool
 	missing bool
 	viaLink bool
-	err     error
+	// rootLink: the path itself is a link, measured through its target, so
+	// no walk of a folder around it counted these bytes.
+	rootLink bool
+	err      error
 }
 
 // measure sizes a file or folder. A missing path is its own answer and any
@@ -140,15 +138,15 @@ func (sc *scanner) measure(path string) measured {
 		// at: measure the target, and say the number came through a link.
 		target, evalErr := filepath.EvalSymlinks(path)
 		if evalErr != nil {
-			return measured{unknown: true, viaLink: true}
+			return measured{unknown: true, viaLink: true, rootLink: true}
 		}
 		if info, err = os.Stat(target); err != nil {
-			return measured{unknown: true, viaLink: true}
+			return measured{unknown: true, viaLink: true, rootLink: true}
 		}
 		path = target
 	}
 	if !info.IsDir() {
-		return measured{size: info.Size(), viaLink: linked}
+		return measured{size: info.Size(), viaLink: linked, rootLink: linked}
 	}
 	if linked {
 		// A trailing separator makes the walk open the folder itself instead
@@ -157,9 +155,18 @@ func (sc *scanner) measure(path string) measured {
 	}
 	size, inner, err := walkSize(sc.ctx, path)
 	if err != nil {
-		return measured{unknown: true, viaLink: linked, err: sc.ctx.Err()}
+		return measured{unknown: true, viaLink: linked, rootLink: linked, err: sc.ctx.Err()}
 	}
-	return measured{size: size, viaLink: linked || inner}
+	return measured{size: size, viaLink: linked || inner, rootLink: linked}
+}
+
+// gameFolder is where a game's measured bytes lie: its folder, or the image
+// of an emulated game.
+func gameFolder(g library.Game) string {
+	if g.Emulation != nil {
+		return g.Executable
+	}
+	return g.InstallDir
 }
 
 // measureGame takes the stored size of an emulated game: its folder is whatever
@@ -173,7 +180,7 @@ func (sc *scanner) measureGame(g library.Game) measured {
 	if image.missing || image.err != nil {
 		return image
 	}
-	return measured{size: g.SizeBytes, unknown: g.SizeUnknown || image.unknown}
+	return measured{size: g.SizeBytes, unknown: g.SizeUnknown || image.unknown, rootLink: image.rootLink}
 }
 
 func (sc *scanner) scanGames() error {
@@ -201,12 +208,13 @@ func (sc *scanner) scanGames() error {
 			InstalledAt: g.InstalledAt,
 			Running:     sc.s.deps.Library.IsRunning(g.ID),
 			Busy:        sc.s.deps.Installs.GameBusy(g),
+			counted:     countedAt(gameFolder(g), m),
 		})
 		if m.unknown || m.missing || m.viaLink {
 			continue
 		}
 		if _, err := sc.s.deps.Library.UpdateMeasuredSize(g.ID, g.InstallDir, m.size, false); err != nil {
-			sc.warn("games", fmt.Errorf("%s: %w", g.Title, err))
+			sc.warn(WarnSizeNotSaved, fmt.Errorf("%s: %w", g.Title, err))
 		}
 	}
 	return nil
@@ -219,7 +227,8 @@ func (sc *scanner) scanDownloads() error {
 			owners[g.SourceDownloadID] = g.ID
 		}
 	}
-	for _, d := range sc.s.deps.Downloads.List() {
+	sc.downloads = sc.s.deps.Downloads.List()
+	for _, d := range sc.downloads {
 		if err := sc.ctx.Err(); err != nil {
 			return err
 		}
@@ -241,6 +250,7 @@ func (sc *scanner) scanDownloads() error {
 			Seeding:     d.Seeding,
 			GameID:      owners[d.ID],
 			Installed:   owners[d.ID] != "",
+			counted:     countedAt(root, m),
 		}
 		switch checkErr := sc.s.deps.Installs.CheckDownloadDeletable(d); {
 		case d.Status != download.StatusCompleted:
@@ -261,6 +271,10 @@ func downloadReasonCode(err error) string {
 		return diskreason.OwnedByInstall
 	case "install.download_is_install":
 		return diskreason.HoldsGame
+	case "install.no_game_list":
+		return reasonGamesUnchecked
+	case "updates.download_in_use":
+		return diskreason.UpdateOwned
 	}
 	return diskreason.Unknown
 }
@@ -271,11 +285,20 @@ func (sc *scanner) scanScreenshots() error {
 		return ctxErr
 	}
 	if err != nil {
-		sc.warn("screenshots", err)
+		if uierr.Code(err) == screenshotsNoLibrary {
+			sc.warn(WarnScreenshotsNoFolder, err)
+		} else {
+			sc.warn(WarnScreenshotsUnreadable, err)
+		}
 		return nil
 	}
 	for _, u := range usage {
-		sc.report.Screenshots = append(sc.report.Screenshots, sc.group(u.GameID, u.Count, u.SizeBytes, u.SizeUnknown))
+		if err := sc.ctx.Err(); err != nil {
+			return err
+		}
+		shots, listErr := sc.s.deps.Screenshots.List(u.GameID)
+		sc.addGroup(groupKey{groupShots, u.GameID}, shotItems(shots), listErr,
+			GroupUsage{Count: u.Count, SizeBytes: u.SizeBytes, SizeUnknown: u.SizeUnknown})
 	}
 	return nil
 }
@@ -286,11 +309,20 @@ func (sc *scanner) scanSnapshots() error {
 		return ctxErr
 	}
 	if err != nil {
-		sc.warn("snapshots", err)
+		if uierr.Code(err) == snapshotsDisabled {
+			sc.warn(WarnSnapshotsDisabled, err)
+		} else {
+			sc.warn(WarnSnapshotsUnreadable, err)
+		}
 		return nil
 	}
 	for _, u := range usage {
-		sc.report.Snapshots = append(sc.report.Snapshots, sc.group(u.GameID, u.Count, u.SizeBytes, u.SizeUnknown))
+		snaps, listErr := sc.s.deps.Snapshots.List(sc.ctx, u.GameID)
+		if err := sc.ctx.Err(); err != nil {
+			return err
+		}
+		sc.addGroup(groupKey{groupSnaps, u.GameID}, snapItems(snaps), listErr,
+			GroupUsage{Count: u.Count, SizeBytes: u.SizeBytes, SizeUnknown: u.SizeUnknown})
 	}
 	return nil
 }
@@ -299,280 +331,17 @@ func (sc *scanner) group(gameID string, count int, size int64, unknown bool) Gro
 	g := GroupUsage{GameID: gameID, Count: count, SizeBytes: size, SizeUnknown: unknown}
 	if game, ok := sc.gameByID[gameID]; ok {
 		g.Title, g.InLibrary = game.Title, true
+		return g
 	}
+	if sc.history == nil {
+		sc.history = map[string]string{}
+		for _, game := range sc.s.deps.Library.GetHistoryGames() {
+			if game.Title != "" {
+				sc.history[game.ID] = game.Title
+			}
+		}
+	}
+	g.Title = sc.history[gameID]
+	g.TitleUnknown = g.Title == ""
 	return g
-}
-
-// scanLeftovers looks only in folders the launcher itself writes to: the
-// games and downloads folders, the parents of known installs and the exact
-// paths the update flow derives from a game.
-func (sc *scanner) scanLeftovers() error {
-	partialRoots := newPathSet()
-	partRoots := newPathSet()
-	for _, root := range sc.gamesRoots {
-		partialRoots.add(root)
-	}
-	partRoots.add(sc.downloadsPath)
-	for _, item := range sc.s.deps.Installs.List() {
-		if item.Destination != "" {
-			partialRoots.add(filepath.Dir(item.Destination))
-		}
-	}
-	for _, g := range sc.games {
-		if g.InstallDir != "" && g.External == nil {
-			partialRoots.add(filepath.Dir(g.InstallDir))
-		}
-	}
-	for _, d := range sc.s.deps.Downloads.List() {
-		partRoots.add(d.Destination)
-	}
-
-	for _, root := range partialRoots.out {
-		err := sc.scanRoot(root, KindInstallPartial,
-			func(e fs.DirEntry) bool { return e.IsDir() && strings.HasSuffix(e.Name(), installPartialSuffix) },
-			func(path string) entry {
-				return entry{
-					check:   func() (bool, string, string) { return sc.s.deps.Installs.PartialVerdict(path) },
-					reserve: func() (func(), error) { return sc.s.deps.Installs.ReservePartial(path) },
-				}
-			})
-		if err != nil {
-			return err
-		}
-	}
-	for _, root := range partRoots.out {
-		err := sc.scanRoot(root, KindDownloadPart,
-			func(e fs.DirEntry) bool { return download.IsPartFile(e.Name()) },
-			func(path string) entry {
-				return entry{check: func() (bool, string, string) { return sc.s.deps.Downloads.PartFileVerdict(path) }}
-			})
-		if err != nil {
-			return err
-		}
-	}
-	if err := sc.scanStagings(); err != nil {
-		return err
-	}
-	if err := sc.scanOrphans(); err != nil {
-		return err
-	}
-	return sc.scanUpdateDirs()
-}
-
-func (sc *scanner) scanRoot(root, kind string, match func(fs.DirEntry) bool, owner func(path string) entry) error {
-	dirEntries, err := os.ReadDir(root)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		sc.warn("leftovers", err)
-		return nil
-	}
-	for _, e := range dirEntries {
-		if err := sc.ctx.Err(); err != nil {
-			return err
-		}
-		if !match(e) {
-			continue
-		}
-		path := filepath.Join(root, e.Name())
-		o := owner(path)
-		o.root = root
-		if err := sc.addLeftover(path, kind, o); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (sc *scanner) scanStagings() error {
-	stagings, err := sc.s.deps.Relocations.Stagings()
-	if err != nil {
-		sc.warn("leftovers", err)
-		return nil
-	}
-	for _, st := range stagings {
-		path := st.Path
-		check := func() (bool, string, string) {
-			if !strings.HasSuffix(filepath.Base(path), stagingSuffix) {
-				return false, diskreason.RelocateJournal, "имя папки не похоже на временную папку переноса"
-			}
-			current, err := sc.s.deps.Relocations.Stagings()
-			if err != nil {
-				return false, diskreason.Unreadable, err.Error()
-			}
-			for _, c := range current {
-				if platform.SamePath(c.Path, path) {
-					return c.Deletable, c.Code, c.Reason
-				}
-			}
-			return false, diskreason.RelocateJournal, "перенос больше не ссылается на эту папку"
-		}
-		o := entry{
-			root:  filepath.Dir(path),
-			check: check,
-			reserve: func() (func(), error) {
-				if ok, _, reason := check(); !ok {
-					return nil, fmt.Errorf("%w: %s", errNotDeletable, reason)
-				}
-				return sc.s.deps.Relocations.ReserveStaging(path)
-			},
-		}
-		if err := sc.addLeftover(path, KindRelocateStaging, o); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// scanOrphans lists the files that a deleted download left on disk; the
-// download manager wrote them down before it dropped the record.
-func (sc *scanner) scanOrphans() error {
-	for _, c := range sc.s.deps.Downloads.PendingCleanups() {
-		if err := sc.ctx.Err(); err != nil {
-			return err
-		}
-		path := c.Path
-		check := func() (bool, string, string) { return sc.orphanVerdict(path) }
-		o := entry{
-			root:  filepath.Dir(path),
-			check: check,
-			// The claim bars new downloads, the second check closes the gap
-			// between the first one and the claim for everything else.
-			reserve: func() (func(), error) {
-				if ok, _, reason := check(); !ok {
-					return nil, fmt.Errorf("%w: %s", errNotDeletable, reason)
-				}
-				release, err := sc.s.deps.Downloads.ReserveCleanup(path)
-				if err != nil {
-					return nil, err
-				}
-				if ok, _, reason := check(); !ok {
-					release()
-					return nil, fmt.Errorf("%w: %s", errNotDeletable, reason)
-				}
-				return release, nil
-			},
-			remove: func() error { return sc.s.deps.Downloads.RemoveCleanup(path) },
-		}
-		if err := sc.addLeftover(path, KindDownloadOrphan, o); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// orphanVerdict is the full ownership check for files a deleted download left
-// behind. The list only says they were once a download's; since then a game
-// may have been installed there, or an install or update started to use them.
-func (sc *scanner) orphanVerdict(path string) (bool, string, string) {
-	if ok, code, reason := sc.s.deps.Downloads.CleanupVerdict(path); !ok {
-		return false, code, reason
-	}
-	for _, g := range sc.s.deps.Library.GetGames() {
-		if slices.ContainsFunc(g.Footprint(), func(root string) bool { return overlaps(root, path) }) {
-			return false, diskreason.HoldsGame, "в этой папке лежит игра из библиотеки"
-		}
-	}
-	if sc.s.deps.Installs.PathInUse(path) {
-		return false, diskreason.OwnedByInstall, "в этой папке работает установка"
-	}
-	if sc.s.deps.Updates.PathInUse(path) {
-		return false, diskreason.UpdateOwned, "в этой папке работает обновление"
-	}
-	return true, "", ""
-}
-
-func overlaps(a, b string) bool {
-	return platform.SamePath(a, b) || platform.Inside(a, b) || platform.Inside(b, a)
-}
-
-// scanUpdateDirs reports the folders an update leaves next to a game. They
-// belong to the update and rollback machinery, which is not asked here, so
-// none of them is offered for deletion.
-func (sc *scanner) scanUpdateDirs() error {
-	for _, g := range sc.games {
-		if g.InstallDir == "" || g.External != nil {
-			continue
-		}
-		paths := []struct{ path, kind string }{
-			{filepath.Join(filepath.Dir(g.InstallDir), ".staging", g.ID), KindUpdateStaging},
-			{g.InstallDir + ".previous", KindUpdatePrevious},
-			{g.InstallDir + ".replaced", KindUpdateReplaced},
-		}
-		for _, p := range paths {
-			if _, err := os.Lstat(p.path); err != nil {
-				if !errors.Is(err, fs.ErrNotExist) {
-					sc.warn("leftovers", err)
-				}
-				continue
-			}
-			o := entry{
-				root: filepath.Dir(p.path),
-				check: func() (bool, string, string) {
-					return false, diskreason.UpdateOwned, "управляется обновлением игры"
-				},
-			}
-			if err := sc.addLeftover(p.path, p.kind, o); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (sc *scanner) addLeftover(path, kind string, o entry) error {
-	key, err := platform.PathKey(path)
-	if err != nil {
-		sc.warn("leftovers", err)
-		return nil
-	}
-	if _, dup := sc.entries[key]; dup {
-		return nil
-	}
-	l := Leftover{Path: path, Kind: kind}
-	info, err := os.Lstat(path)
-	switch {
-	case err != nil && errors.Is(err, fs.ErrNotExist):
-		return nil
-	case err != nil:
-		l.SizeUnknown = true
-		l.Reason, l.ReasonCode = "не удалось прочитать: "+err.Error(), diskreason.Unreadable
-	case info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0:
-		l.Reason, l.ReasonCode = "ссылка, а не папка с данными", diskreason.Symlink
-	default:
-		m := sc.measure(path)
-		if m.err != nil {
-			return m.err
-		}
-		l.SizeBytes, l.SizeUnknown = m.size, m.unknown || m.viaLink
-		l.Deletable, l.ReasonCode, l.Reason = o.check()
-		if l.Deletable {
-			l.ReasonCode, l.Reason = "", ""
-		} else if l.ReasonCode == "" {
-			l.ReasonCode = diskreason.Unknown
-		}
-	}
-	sc.entries[key] = o
-	sc.report.Leftovers = append(sc.report.Leftovers, l)
-	return nil
-}
-
-type pathSet struct {
-	seen map[string]bool
-	out  []string
-}
-
-func newPathSet() *pathSet { return &pathSet{seen: map[string]bool{}} }
-
-func (p *pathSet) add(path string) {
-	if path == "" || !filepath.IsAbs(path) {
-		return
-	}
-	key, err := platform.PathKey(path)
-	if err != nil || p.seen[key] {
-		return
-	}
-	p.seen[key] = true
-	p.out = append(p.out, filepath.Clean(path))
 }

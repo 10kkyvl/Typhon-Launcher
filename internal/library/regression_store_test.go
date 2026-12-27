@@ -210,7 +210,7 @@ func newSaveFixture(t *testing.T) *saveFixture {
 	exeA := tempGameExe(t)
 	a, err := s.RegisterInstalled(t.Context(), InstalledGame{
 		Title: "A", Executable: exeA, InstallDir: filepath.Dir(exeA), Version: "1.0",
-		SourceID: "src", ReleaseID: "rel", CanonicalGameID: "canon-a",
+		Provenance: Provenance{SourceID: "src", ReleaseID: "rel"}, CanonicalGameID: "canon-a",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -259,12 +259,16 @@ func TestMutationsRollBackMemoryWhenTheSaveFails(t *testing.T) {
 		}},
 		{"RegisterInstalled existing game", func(f *saveFixture) error {
 			_, err := f.s.RegisterInstalled(t.Context(), InstalledGame{
-				Title: "Renamed", Executable: f.a.Executable, InstallDir: f.a.InstallDir, Version: "9.9", ReleaseID: "other",
+				Title: "Renamed", Executable: f.a.Executable, InstallDir: f.a.InstallDir, Version: "9.9", Provenance: Provenance{ReleaseID: "other"},
 			})
 			return err
 		}},
 		{"ApplyInstalledUpdate", func(f *saveFixture) error {
-			_, err := f.s.ApplyInstalledUpdate(t.Context(), InstalledUpdate{ID: f.a.ID, Version: "2.0", ReleaseID: "rel-2", SourceID: "src", DistributionID: "d"})
+			_, err := f.s.ApplyInstalledUpdate(t.Context(), InstalledUpdate{
+				ID:         f.a.ID,
+				Version:    "2.0",
+				Provenance: Provenance{ReleaseID: "rel-2", SourceID: "src", DistributionID: "d"},
+			})
 			return err
 		}},
 		{"BindDistribution", func(f *saveFixture) error {

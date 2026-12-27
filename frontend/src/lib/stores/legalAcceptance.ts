@@ -16,19 +16,27 @@ export const showLegalAcceptance: Readable<boolean> = derived(
   },
 );
 
-export async function loadLegalVersion(): Promise<void> {
+export function loadLegalVersion(): Promise<void> {
+  return readLegalVersion();
+}
+
+async function readLegalVersion(signal?: AbortSignal): Promise<void> {
   legalVersionFailed.set(false);
   try {
-    currentLegalVersion.set(await legalVersion());
+    const version = await legalVersion();
+    if (!signal?.aborted) currentLegalVersion.set(version);
   } catch {
+    if (signal?.aborted) return;
     currentLegalVersion.set(null);
     legalVersionFailed.set(true);
   }
 }
 
-export function initLegalAcceptance(): void {
-  if (!inWails) return;
-  void loadLegalVersion();
+export function initLegalAcceptance() {
+  if (!inWails) return () => {};
+  const owner = new AbortController();
+  void readLegalVersion(owner.signal);
+  return () => owner.abort();
 }
 
 export async function respondLegalAcceptance(): Promise<void> {

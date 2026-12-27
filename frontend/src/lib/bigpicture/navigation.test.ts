@@ -97,6 +97,23 @@ describe('moveFocus', () => {
     expect(moveFocus(rootFor(document, [child, dialog]), 'left')).toBe(false);
     expect(document.activeElement).toBe(dialog);
   });
+  it('takes a link only when it has an address and is marked for Big Picture', () => {
+    const document: FakeDocument = { activeElement: null, defaultView: null };
+    const store = Object.assign(element(document, 0, 0, 'game:store:steam'), { tagName: 'A' });
+    store.attrs.set('href', 'https://store.steampowered.com/app/1');
+    const unmarked = Object.assign(element(document, 100, 0, 'plain'), { tagName: 'A' });
+    unmarked.attrs.set('href', 'https://example.com');
+    unmarked.attrs.delete('data-bp-focus');
+    const bare = Object.assign(element(document, 200, 0, 'bare'), { tagName: 'A' });
+
+    focusControl(unmarked as unknown as HTMLElement);
+    expect(document.activeElement).toBeNull();
+    focusControl(bare as unknown as HTMLElement);
+    expect(document.activeElement).toBeNull();
+    focusControl(store as unknown as HTMLElement);
+    expect(document.activeElement).toBe(store);
+  });
+
   it('chooses the nearest button in the aligned row or column and scrolls it into view', () => {
     const document: FakeDocument = { activeElement: null, defaultView: null };
     const left = element(document, 0, 0, 'left');
@@ -143,6 +160,30 @@ describe('moveFocus', () => {
     expect(document.activeElement).toBe(top);
     expect(move(document, root, 'down')).toBe(true);
     expect(document.activeElement).toBe(bottom);
+  });
+
+  it('moves through an explained hold under a boxless tooltip, skipping plain aria-disabled buttons', () => {
+    const document: FakeDocument = { activeElement: null, defaultView: null };
+    const current = element(document, 0, 0, 'current');
+    const unavailable = element(document, 100, 0, 'previous-page');
+    unavailable.attrs.set('aria-disabled', 'true');
+    const wrapper = element(document, 200, 0, 'tooltip');
+    wrapper.style.display = 'contents';
+    wrapper.getClientRects = () => [];
+    const held = element(document, 200, 0, 'start');
+    held.parentElement = wrapper;
+    held.attrs.set('aria-disabled', 'true');
+    held.attrs.set('data-bp-held', 'true');
+    const root = rootFor(document, [current, unavailable, held]);
+    current.focus();
+    expect(move(document, root, 'right')).toBe(true);
+    expect(document.activeElement).toBe(held);
+    expect(move(document, root, 'left')).toBe(true);
+    expect(document.activeElement).toBe(current);
+    held.attrs.delete('data-bp-held');
+    held.attrs.delete('aria-disabled');
+    expect(move(document, root, 'right')).toBe(true);
+    expect(document.activeElement).toBe(held);
   });
 
   it('excludes controls hidden by an ancestor, display:none, or empty client rectangles', () => {

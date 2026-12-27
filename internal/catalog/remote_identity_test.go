@@ -23,7 +23,7 @@ func TestIncompleteIndexAcceptsExplicitNewLink(t *testing.T) {
 	}
 	// "igdb-card" matches nothing saved, so the browse above only previewed
 	// it; open the card so the second browse below updates a durable record.
-	if _, err = svc.GetGame("igdb-card"); err != nil {
+	if _, err = svc.Promote("igdb-card"); err != nil {
 		t.Fatal(err)
 	}
 	remote.page.Items = []Game{{ID: "igdb-card", Title: "0xFF", ExternalIDs: ExternalIDs{IGDB: "242303", Steam: "2218760"}, ProviderLinks: map[string][]string{"igdb": {"242303"}, "steam": {"2218760"}}}}
@@ -70,7 +70,7 @@ func TestIncompleteIndexCorrectionRemovesStaleClaim(t *testing.T) {
 	// "right" matches nothing saved, so the browse above only previewed it and
 	// could not yet resolve it against "steam"; open the card, then browse
 	// again so the now-durable record picks up its confirmed alias.
-	if _, err = svc.GetGame("right"); err != nil {
+	if _, err = svc.Promote("right"); err != nil {
 		t.Fatal(err)
 	}
 	if !svc.SameGame("right", "steam") {
@@ -105,7 +105,7 @@ func TestOfflinePageFoldsLearnedProviderPairAndPreservesHomonym(t *testing.T) {
 	// previewed them; open all three so the durable-linking below (and the
 	// offline fold after restart) has something to work with.
 	for _, id := range []string{"steam", "igdb", "homonym"} {
-		if _, err = svc.GetGame(id); err != nil {
+		if _, err = svc.Promote(id); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -131,8 +131,8 @@ func TestOfflinePageFoldsLearnedProviderPairAndPreservesHomonym(t *testing.T) {
 	if page.Items[1].ID != "homonym" {
 		t.Fatal("same title incorrectly merged")
 	}
-	if _, err = svc.GetGame("steam"); err != nil {
-		t.Fatal("personal reference deleted", err)
+	if !svc.HasGame("steam") {
+		t.Fatal("personal reference deleted")
 	}
 }
 
@@ -148,7 +148,7 @@ func TestBrowseDeveloperOverridesOldEmptyDetails(t *testing.T) {
 	}
 	// "game" matches nothing saved, so the browse above only previewed it;
 	// ApplyMetadata only ever operates on durable records.
-	if _, err = svc.GetGame("game"); err != nil {
+	if _, err = svc.Promote("game"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = svc.ApplyMetadata("game", MetadataPatch{IGDBID: "2", UpdatedAt: time.Now()}); err != nil {

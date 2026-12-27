@@ -2,6 +2,9 @@ package library
 
 import "slices"
 
+// ReferencedCatalogIDs lists the catalog ids the cards need a record of: the
+// game of a PC card and the link of a console card.
+//
 //wails:ignore
 func (s *Service) ReferencedCatalogIDs() []string {
 	s.mu.Lock()
@@ -11,6 +14,9 @@ func (s *Service) ReferencedCatalogIDs() []string {
 		for _, g := range list {
 			if g.CanonicalGameID != "" {
 				seen[g.CanonicalGameID] = true
+			}
+			if g.Emulation != nil && g.Emulation.CatalogGameID != "" {
+				seen[g.Emulation.CatalogGameID] = true
 			}
 		}
 	}

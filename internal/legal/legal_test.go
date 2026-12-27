@@ -243,6 +243,10 @@ func TestService_GetLocales(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Get(%q, en): unexpected error: %v", meta.ID, err)
 			}
+			pt, err := svc.Get(meta.ID, "pt-BR")
+			if err != nil || pt != en {
+				t.Fatalf("Get(%q, pt-BR): expected English document, got %+v, %v", meta.ID, pt, err)
+			}
 			if en.Locale != LocaleEN || ru.Locale != LocaleRU {
 				t.Fatalf("Get(%q): locales = %q and %q", meta.ID, ru.Locale, en.Locale)
 			}

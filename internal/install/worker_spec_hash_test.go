@@ -26,19 +26,19 @@ func fileDigest(t *testing.T, path string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func countWorkerInstalls(t *testing.T) *int {
+func countWorkerInstalls(t *testing.T) (workerProcess, *int) {
 	t.Helper()
 	calls := new(int)
-	previous := workerInstall
-	workerInstall = func(context.Context, workerSpec, []string) (int, error) {
+	worker := newWorkerProcess()
+	worker.install = func(context.Context, workerSpec, []string) (int, error) {
 		*calls++
 		return 0, nil
 	}
-	t.Cleanup(func() { workerInstall = previous })
-	return calls
+	return worker, calls
 }
 
 func TestRunWorkerRejectsUnverifiedSpec(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		setup  func(t *testing.T, dir, specPath string) string
@@ -117,9 +117,9 @@ func TestRunWorkerRejectsUnverifiedSpec(t *testing.T) {
 			dir := t.TempDir()
 			specPath := filepath.Join(dir, "spec.json")
 			digest := tc.setup(t, dir, specPath)
-			calls := countWorkerInstalls(t)
+			worker, calls := countWorkerInstalls(t)
 
-			err := RunWorker(specPath, digest)
+			err := worker.run(specPath, digest)
 
 			if !errors.Is(err, ErrWorkerSpecRejected) {
 				t.Fatalf("RunWorker = %v, want ErrWorkerSpecRejected", err)
@@ -143,6 +143,7 @@ func TestRunWorkerRejectsUnverifiedSpec(t *testing.T) {
 }
 
 func TestRunWorkerRunsSpecWithMatchingDigest(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	specPath := filepath.Join(dir, "spec.json")
 	statePath := filepath.Join(dir, "state.json")
@@ -165,15 +166,14 @@ func TestRunWorkerRunsSpecWithMatchingDigest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var got workerSpec
 			calls := 0
-			previous := workerInstall
-			workerInstall = func(_ context.Context, spec workerSpec, _ []string) (int, error) {
+			worker := newWorkerProcess()
+			worker.install = func(_ context.Context, spec workerSpec, _ []string) (int, error) {
 				calls++
 				got = spec
 				return 0, nil
 			}
-			t.Cleanup(func() { workerInstall = previous })
 
-			if err := RunWorker(specPath, tc.digest); err != nil {
+			if err := worker.run(specPath, tc.digest); err != nil {
 				t.Fatalf("RunWorker: %v", err)
 			}
 			if calls != 1 || got.InstallerPath != resolved {
@@ -214,7 +214,7 @@ func TestRunElevatedPassesDigestOfTheWrittenSpec(t *testing.T) {
 	statePath := filepath.Join(dir, "state.json")
 	spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "dg1", StatePath: statePath, CancelPath: filepath.Join(dir, "cancel")}
 
-	withWorkerSeams(t, func(launch runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(launch runSpec) (workerHandle, error) {
 		if len(launch.Args) != 4 || launch.Args[0] != installWorkerFlag {
 			t.Fatalf("launch args = %v, want [%s <spec> %s <sha256>]", launch.Args, installWorkerFlag, workerSpecHashFlag)
 		}
@@ -229,7 +229,7 @@ func TestRunElevatedPassesDigestOfTheWrittenSpec(t *testing.T) {
 		return quickExitProcess(t), nil
 	})
 
-	if _, err := runElevated(context.Background(), spec); err != nil {
+	if _, err := elev.run(context.Background(), spec); err != nil {
 		t.Fatalf("runElevated: %v", err)
 	}
 }
@@ -238,7 +238,7 @@ func TestRunElevatedReportsRejectedWorker(t *testing.T) {
 	dir := t.TempDir()
 	spec := runSpec{Path: `C:\fake\installer.exe`, InstallerPath: installerFixture(t, dir), ID: "rj1", StatePath: filepath.Join(dir, "state.json"), CancelPath: filepath.Join(dir, "cancel")}
 
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		if runtime.GOOS == "windows" {
 			cmdExe := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
 			return startStandInProcess(t, cmdExe, "/C", "exit", strconv.Itoa(WorkerSpecRejectedExit)), nil
@@ -246,7 +246,7 @@ func TestRunElevatedReportsRejectedWorker(t *testing.T) {
 		return startStandInProcess(t, "/bin/sh", "-c", "exit "+strconv.Itoa(WorkerSpecRejectedExit)), nil
 	})
 
-	_, err := runElevated(context.Background(), spec)
+	_, err := elev.run(context.Background(), spec)
 	if !errors.Is(err, ErrWorkerSpecRejected) {
 		t.Fatalf("runElevated = %v, want ErrWorkerSpecRejected", err)
 	}

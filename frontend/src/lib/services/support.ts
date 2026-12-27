@@ -2,7 +2,7 @@ import { Service as SupportService } from '../../../bindings/typhon/internal/sup
 import type { Limits, Message, Ticket } from '../../../bindings/typhon/internal/support';
 import { errorCode } from '../i18n';
 import { AccountError, toAccountError } from './account';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export type { Limits, Message, Ticket };
 
@@ -41,7 +41,7 @@ export function emptyTicketPage(): TicketPage {
 }
 
 export async function ticketLimits(): Promise<Limits> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return await SupportService.Limits();
   } catch (err) {
@@ -49,18 +49,22 @@ export async function ticketLimits(): Promise<Limits> {
   }
 }
 
-export async function listTickets(cursor = ''): Promise<TicketPage> {
-  if (!inWails) return emptyTicketPage();
-  try {
-    const page = await SupportService.List(cursor);
-    return { tickets: page?.tickets ?? [], next: page?.next ?? '' };
-  } catch (err) {
-    throw failure(err);
-  }
+export function listTickets(cursor = ''): Promise<TicketPage> {
+  return desktopCall(
+    async () => {
+      try {
+        const page = await SupportService.List(cursor);
+        return { tickets: page?.tickets ?? [], next: page?.next ?? '' };
+      } catch (err) {
+        throw failure(err);
+      }
+    },
+    async () => emptyTicketPage(),
+  );
 }
 
 export async function getTicket(number: number): Promise<TicketThread> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     const detail = await SupportService.Get(number);
     return { ticket: detail.ticket, messages: detail.messages ?? [] };
@@ -70,7 +74,7 @@ export async function getTicket(number: number): Promise<TicketThread> {
 }
 
 export async function createTicket(input: NewTicket): Promise<Ticket> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return await SupportService.Create(input);
   } catch (err) {
@@ -79,7 +83,7 @@ export async function createTicket(input: NewTicket): Promise<Ticket> {
 }
 
 export async function replyTicket(number: number, body: string, attachLogs: boolean): Promise<Message> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return await SupportService.Reply(number, body, attachLogs);
   } catch (err) {
@@ -88,7 +92,7 @@ export async function replyTicket(number: number, body: string, attachLogs: bool
 }
 
 export async function resolveTicket(number: number): Promise<Ticket> {
-  if (!inWails) throw unauthenticated();
+  requireDesktop(unauthenticated);
   try {
     return await SupportService.Resolve(number);
   } catch (err) {
@@ -96,11 +100,15 @@ export async function resolveTicket(number: number): Promise<Ticket> {
   }
 }
 
-export async function unreadTickets(): Promise<number> {
-  if (!inWails) return 0;
-  try {
-    return await SupportService.Unread();
-  } catch (err) {
-    throw failure(err);
-  }
+export function unreadTickets(): Promise<number> {
+  return desktopCall(
+    async () => {
+      try {
+        return await SupportService.Unread();
+      } catch (err) {
+        throw failure(err);
+      }
+    },
+    async () => 0,
+  );
 }

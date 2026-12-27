@@ -15,6 +15,10 @@ const bindings = {
   GetOutcome: vi.fn(),
   GetReleaseNotes: vi.fn(),
   AcknowledgeReleaseNotes: vi.fn(),
+  BeginHandoff: vi.fn(),
+  HandoffInfo: vi.fn(),
+  HandoffRendered: vi.fn(),
+  PaintHiddenHandoff: vi.fn(),
 };
 
 vi.mock('../../../bindings/typhon/internal/selfupdate', () => ({ Service: bindings }));
@@ -191,6 +195,64 @@ describe('selfupdate service errors', () => {
   });
 });
 
+describe('the seamless restart calls', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('hands Go the moment the show began, with the selected language', async () => {
+    const { beginHandoff } = await import('./selfupdate');
+    applyLanguage('en');
+    bindings.BeginHandoff.mockResolvedValueOnce(undefined);
+
+    await expect(beginHandoff(1_700_000_000_123)).resolves.toBeUndefined();
+    expect(bindings.BeginHandoff).toHaveBeenCalledExactlyOnceWith(1_700_000_000_123);
+  });
+
+  it('passes a refused hand-over on as an error, so the caller can restart instead', async () => {
+    const { beginHandoff, SelfUpdateError } = await import('./selfupdate');
+    bindings.BeginHandoff.mockRejectedValueOnce(new Error('selfupdate: updating without a restart is not available here'));
+
+    await expect(beginHandoff(1)).rejects.toBeInstanceOf(SelfUpdateError);
+  });
+
+  it('reads what a successor is handed, and nothing in an ordinary start', async () => {
+    const { getHandoffInfo } = await import('./selfupdate');
+    bindings.HandoffInfo.mockResolvedValueOnce({ active: true, phaseStart: 42, version: '1.5.0', background: '#101418' });
+    await expect(getHandoffInfo()).resolves.toEqual({ active: true, phaseStart: 42, version: '1.5.0', background: '#101418', waiting: false });
+
+    bindings.HandoffInfo.mockResolvedValueOnce({ active: false, phaseStart: 0, version: '', background: '' });
+    await expect(getHandoffInfo()).resolves.toMatchObject({ active: false });
+  });
+
+  it('reads that Go is still waiting for the old launcher, and only a true as such', async () => {
+    const { getHandoffInfo } = await import('./selfupdate');
+    bindings.HandoffInfo.mockResolvedValueOnce({ active: true, phaseStart: 42, version: '1.5.0', background: '#101418', waiting: true });
+    await expect(getHandoffInfo()).resolves.toMatchObject({ active: true, waiting: true });
+
+    bindings.HandoffInfo.mockResolvedValueOnce({ active: true, phaseStart: 42, version: '1.5.0', background: '#101418', waiting: 'yes' });
+    await expect(getHandoffInfo()).resolves.toMatchObject({ active: true, waiting: false });
+  });
+
+  it('requires an explicit successful paint from the hidden window', async () => {
+    const { paintHiddenHandoff } = await import('./selfupdate');
+    bindings.PaintHiddenHandoff.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValueOnce('true');
+    await expect(paintHiddenHandoff()).resolves.toBe(true);
+    await expect(paintHiddenHandoff()).resolves.toBe(false);
+    await expect(paintHiddenHandoff()).resolves.toBe(false);
+  });
+
+  it('tells Go the successor has drawn its first frame, and reports a failure', async () => {
+    const { handoffRendered } = await import('./selfupdate');
+    bindings.HandoffRendered.mockResolvedValueOnce(undefined);
+    await expect(handoffRendered()).resolves.toBeUndefined();
+    expect(bindings.HandoffRendered).toHaveBeenCalledTimes(1);
+
+    bindings.HandoffRendered.mockRejectedValueOnce(new Error('selfupdate: no window to reveal'));
+    await expect(handoffRendered()).rejects.toThrow('no window to reveal');
+  });
+});
+
 describe('getOutcome', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -234,6 +296,19 @@ describe('release notes calls', () => {
     bindings.GetReleaseNotes.mockResolvedValueOnce({ currentVersion: '1.0.0', unseen: null, history: null });
 
     await expect(getReleaseNotes()).resolves.toEqual({ currentVersion: '1.0.0', unseen: [], history: [] });
+  });
+
+  it('normalizes missing change lists for both the RPC and the event without mutating Wails data', async () => {
+    const { getReleaseNotes, toReleaseNotes } = await import('./selfupdate');
+    const entry = { version: '2.0', publishedAt: '2026-12-20' };
+    const populated = { ...entry, changes: [{ kind: 'added', text: 'A feature' }] };
+    const empty = { ...entry, changes: [] };
+    const raw = { currentVersion: '2.0', history: [populated, { ...entry, changes: null }], unseen: [entry] };
+    const expected = { currentVersion: '2.0', history: [populated, empty], unseen: [empty] };
+    bindings.GetReleaseNotes.mockResolvedValueOnce(raw);
+    await expect(getReleaseNotes()).resolves.toEqual(expected);
+    expect(toReleaseNotes(raw)).toEqual(expected);
+    expect(raw.history[1].changes).toBeNull();
   });
 
   it('reports a failed GetReleaseNotes instead of returning empty notes', async () => {

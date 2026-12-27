@@ -17,6 +17,7 @@
       <span class="side-item">{msg('settings.themePreviewSidebarCatalog')}</span>
       <span class="side-item hovered">{msg('settings.themePreviewHover')}</span>
       <span class="side-item pressed">{msg('settings.themePreviewPressed')}</span>
+      <span class="side-avatar"></span>
     </div>
 
     <div class="main">
@@ -42,6 +43,12 @@
             <span class="badge success">{msg('settings.themePreviewSuccess')}</span>
             <span class="badge warning">{msg('settings.themePreviewWarning')}</span>
             <span class="badge danger">{msg('settings.themePreviewDanger')}</span>
+          </div>
+          <!-- The tinted status fills, as the release notes and the dialogs use them on a surface. -->
+          <div class="badges">
+            <span class="tag added">{msg('ui.changeAdded')}</span>
+            <span class="tag fixed">{msg('ui.changeFixed')}</span>
+            <span class="tag removed">{msg('ui.changeRemoved')}</span>
           </div>
         </div>
 
@@ -156,9 +163,20 @@
     gap: var(--space-1);
     flex: 0 0 16rem;
     min-width: 0;
+    margin: var(--island-gap) 0 var(--island-gap) var(--island-gap);
     padding: var(--space-4) var(--space-3);
-    background: var(--bg-sidebar);
-    border-right: 1px solid var(--border);
+    background: var(--island-fill);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+
+  .side-avatar {
+    width: 2rem;
+    height: 2rem;
+    margin: auto 0 0 var(--space-3);
+    border-radius: 50%;
+    background: var(--surface-3);
+    box-shadow: 0 0 0 2px var(--bg-sidebar);
   }
 
   .side-item {
@@ -267,14 +285,14 @@
 
   .btn {
     padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-control);
     font-size: var(--font-xs);
-    font-weight: 500;
+    font-weight: 550;
   }
 
   .btn.primary {
     background: var(--accent);
-    color: var(--accent-on, #fff);
+    color: var(--accent-on, var(--accent-on-default));
   }
 
   .btn.primary.hover {
@@ -296,8 +314,12 @@
     font-size: var(--font-xs);
   }
 
+  .field.topbar-field {
+    border-radius: var(--radius-control);
+  }
+
   .field.focused {
-    border-color: var(--accent);
+    border-color: var(--accent-ring);
     box-shadow: 0 0 0 var(--space-1) var(--accent-ring);
     color: var(--text);
   }
@@ -309,38 +331,65 @@
   }
 
   .badge {
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-xs);
+    padding: calc(var(--space-1) - 1px) calc(var(--space-2) - 1px);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
     font-size: var(--font-xs);
     font-weight: 500;
   }
 
   .badge.success {
-    background: var(--success-subtle);
+    background: color-mix(in srgb, var(--success) 8%, var(--surface-2));
+    border-color: color-mix(in srgb, var(--success) 40%, var(--surface-2));
     color: var(--success);
   }
 
   .badge.warning {
-    background: var(--warning-subtle);
+    background: color-mix(in srgb, var(--warning) 8%, var(--surface-2));
+    border-color: color-mix(in srgb, var(--warning) 40%, var(--surface-2));
     color: var(--warning);
   }
 
   .badge.danger {
+    background: color-mix(in srgb, var(--danger) 8%, var(--surface-2));
+    border-color: color-mix(in srgb, var(--danger) 40%, var(--surface-2));
+    color: var(--danger);
+  }
+
+  .tag {
+    padding: 0.1rem var(--space-2);
+    border-radius: var(--radius-xs);
+    font-size: var(--font-xs);
+    font-weight: 500;
+  }
+
+  .tag.added {
+    background: var(--success-subtle);
+    color: var(--success);
+  }
+
+  .tag.fixed {
+    background: var(--warning-subtle);
+    color: var(--warning);
+  }
+
+  .tag.removed {
     background: var(--danger-subtle);
     color: var(--danger);
   }
 
   .progress {
     height: var(--space-2);
-    background: var(--surface-3);
-    border-radius: var(--radius-xs);
+    background: var(--hover-strong);
+    border-radius: var(--radius-bar);
     overflow: hidden;
   }
 
   .progress-fill {
     width: 64%;
     height: 100%;
-    background: var(--accent);
+    border-radius: var(--radius-bar);
+    background: var(--accent-bright);
   }
 
   .checks {
@@ -365,15 +414,15 @@
     width: calc(var(--space-5) * 1.8);
     height: var(--space-5);
     padding: var(--space-1);
-    background: var(--accent);
-    border-radius: var(--space-5);
+    background: var(--accent-bright);
+    border-radius: var(--radius-sm);
   }
 
   .knob {
     width: calc(var(--space-5) - var(--space-2));
     height: calc(var(--space-5) - var(--space-2));
-    background: var(--accent-on, #fff);
-    border-radius: 50%;
+    background: var(--accent-on, var(--bg));
+    border-radius: calc(var(--radius-sm) - var(--space-1));
   }
 
   .box {
@@ -465,8 +514,11 @@
       flex: 0 0 auto;
       flex-direction: row;
       flex-wrap: wrap;
-      border-right: 0;
-      border-bottom: 1px solid var(--border);
+      margin: var(--island-gap) var(--island-gap) 0;
+    }
+
+    .side-avatar {
+      display: none;
     }
   }
 </style>

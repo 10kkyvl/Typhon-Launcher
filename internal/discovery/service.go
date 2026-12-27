@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	eventStarted   = "discovery:started"
-	eventProgress  = "discovery:progress"
-	eventCompleted = "discovery:completed"
+	EventStarted   = "discovery:started"
+	EventProgress  = "discovery:progress"
+	EventCompleted = "discovery:completed"
 )
 
 var (
@@ -69,12 +69,6 @@ func NewService(settingsService *settings.Service, lib gameLibrary, cat gameCata
 		return nil, errors.New("каталог игр недоступен")
 	}
 	return &Service{settings: settingsService, library: lib, catalog: cat, metadata: meta}, nil
-}
-
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
 }
 
 func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {

@@ -1,5 +1,5 @@
 import { Service as OnlineService } from '../../../bindings/typhon/internal/online';
-import { inWails } from './backend';
+import { desktopCall, desktopEffect } from './bridge';
 
 export const PRESENCE_STATUSES = ['online', 'away', 'busy', 'invisible'] as const;
 
@@ -11,17 +11,14 @@ export function toPresenceStatus(value: string): PresenceStatus {
   return (PRESENCE_STATUSES as readonly string[]).includes(value) ? (value as PresenceStatus) : DEFAULT_PRESENCE;
 }
 
-export async function status(): Promise<PresenceStatus> {
-  if (!inWails) return DEFAULT_PRESENCE;
-  return toPresenceStatus(await OnlineService.Status());
+export function status(): Promise<PresenceStatus> {
+  return desktopCall(async () => toPresenceStatus(await OnlineService.Status()), async () => DEFAULT_PRESENCE);
 }
 
-export async function setStatus(next: PresenceStatus): Promise<void> {
-  if (!inWails) return;
-  await OnlineService.SetStatus(next);
+export function setStatus(next: PresenceStatus): Promise<void> {
+  return desktopEffect(() => OnlineService.SetStatus(next));
 }
 
-export async function kick(): Promise<void> {
-  if (!inWails) return;
-  await OnlineService.Kick();
+export function kick(): Promise<void> {
+  return desktopEffect(() => OnlineService.Kick());
 }

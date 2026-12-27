@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/catalog"
 )
 
@@ -44,7 +45,7 @@ func TestSourceMatcherBatchesAndRejectsPartialResponse(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client, err := New(server.URL, func() (string, error) { return "", nil })
+	client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestSourceMatcherRunsOneBatchAtATimeAndPreservesOrder(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client, err := New(server.URL, func() (string, error) { return "", nil })
+	client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestSourceMatcherKeepsOtherBatchesOnTransientFailure(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client, err := New(server.URL, func() (string, error) { return "", nil })
+	client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +197,7 @@ func TestSourceMatcherKeepsOtherBatchesOnTransientFailure(t *testing.T) {
 func TestSourceMatcherRequiresUpdatedBackend(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	defer server.Close()
-	client, err := New(server.URL, func() (string, error) { return "", nil })
+	client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

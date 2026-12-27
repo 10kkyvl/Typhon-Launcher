@@ -467,7 +467,7 @@ func run() error {
 		return nil
 	}
 
-	if err := storage.WriteAtomic(*out, content); err != nil {
+	if err := storage.WriteAtomicInExistingDir(*out, content); err != nil {
 		return fmt.Errorf("write %s: %w", *out, err)
 	}
 	return nil

@@ -109,7 +109,7 @@ func (m *Manager) offlineErrLocked() error {
 }
 
 func (m *Manager) setSwitching(on bool) {
-	m.mu.Lock()
+	m.lockQueue()
 	m.switching = on
 	m.mu.Unlock()
 }
@@ -522,7 +522,7 @@ func (m *Manager) reconcileNetwork(ctx context.Context) {
 	}
 	cfg := m.config()
 
-	m.mu.Lock()
+	m.lockQueue()
 	if m.closing {
 		m.mu.Unlock()
 		return
@@ -567,7 +567,7 @@ func (m *Manager) reconcileNetwork(ctx context.Context) {
 }
 
 func (m *Manager) enterChecking(mode string) {
-	m.mu.Lock()
+	m.lockQueue()
 	m.netActive = nil
 	m.setNetStateLocked(checkingState(mode))
 	m.mu.Unlock()
@@ -576,7 +576,7 @@ func (m *Manager) enterChecking(mode string) {
 func (m *Manager) enterDown(mode string, cause error) {
 	m.teardownClient()
 	code, reason := reasonOf(cause)
-	m.mu.Lock()
+	m.lockQueue()
 	m.netActive = nil
 	// The state says "down" from here on, which is what keeps requests out;
 	// leaving switching set past this point would only be a second answer to
@@ -597,12 +597,12 @@ func (m *Manager) setNetStateLocked(next NetworkState) bool {
 	if prev.Mode == next.Mode && prev.State == next.State && prev.Code == next.Code && prev.Address == next.Address && prev.Warning == next.Warning {
 		return false
 	}
-	emit(eventNetwork, next)
+	emit(EventNetwork, next)
 	return true
 }
 
 func (m *Manager) bringUp(ctx context.Context, cfg settings.Settings, plan netPlan) {
-	m.mu.Lock()
+	m.lockQueue()
 	completion := m.pieceCompletion
 	build := m.buildClient
 	m.mu.Unlock()
@@ -615,14 +615,14 @@ func (m *Manager) bringUp(ctx context.Context, cfg settings.Settings, plan netPl
 	cl, err := build(clientCtx, cfg, m.metaDir, completion, plan)
 	if err != nil {
 		cancelClient()
-		m.mu.Lock()
+		m.lockQueue()
 		m.startErr = err
 		m.mu.Unlock()
 		m.enterDown(cfg.NetworkMode, buildFailure(err))
 		return
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	if m.closing || ctx.Err() != nil {
 		m.mu.Unlock()
 		cancelClient()
@@ -656,7 +656,7 @@ func (m *Manager) bringUp(ctx context.Context, cfg settings.Settings, plan netPl
 // sit on a disk or a scanner, and the wait for jobs, which can be in the middle
 // of a recheck. Until the very last step the client stays open for them.
 func (m *Manager) teardownClient() {
-	m.mu.Lock()
+	m.lockQueue()
 	cl := m.client
 	if cl == nil {
 		m.mu.Unlock()
@@ -694,9 +694,9 @@ func (m *Manager) teardownClient() {
 		pendings = append(pendings, p)
 		delete(m.pending, hash)
 	}
-	fetches := make([]context.CancelFunc, 0, len(m.fetching))
-	for _, e := range m.fetching {
-		fetches = append(fetches, e.cancel)
+	fetches := make([]*fetchEntry, 0, len(m.fetching))
+	for e := range m.fetching {
+		fetches = append(fetches, e)
 	}
 	jobs := make([]*jobState, 0, len(m.jobs))
 	for _, j := range m.jobs {
@@ -709,15 +709,15 @@ func (m *Manager) teardownClient() {
 	if cancelClient != nil {
 		cancelClient()
 	}
-	for _, cancel := range fetches {
-		cancel()
+	for _, fetch := range fetches {
+		fetch.cancel()
 	}
 	for _, j := range jobs {
 		j.cancel()
 	}
 	cl.halt()
 
-	m.mu.Lock()
+	m.lockQueue()
 	persist := false
 	for _, d := range m.items {
 		delete(m.rates, d.ID)
@@ -731,7 +731,7 @@ func (m *Manager) teardownClient() {
 		}
 		d.Seeders, d.Peers = 0, 0
 		persist = true
-		emit(eventUpdated, snapshot(d))
+		emit(EventUpdated, snapshot(d))
 	}
 	if persist {
 		if err := m.persistLocked(); err != nil {
@@ -745,6 +745,9 @@ func (m *Manager) teardownClient() {
 
 	for _, j := range jobs {
 		<-j.done
+	}
+	for _, fetch := range fetches {
+		<-fetch.done
 	}
 	for _, p := range pendings {
 		p.torrent.drop()
@@ -767,7 +770,7 @@ func (m *Manager) restorePass(ctx context.Context, cl *client, jobs []restoreJob
 		m.restoreOne(ctx, cl, j)
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	if err := m.persistLocked(); err != nil {
 		// Same reasoning as applySettings: this is the end-of-pass flush for
 		// Seeding flips made by setSeeding during the loop above, with no
@@ -779,15 +782,13 @@ func (m *Manager) restorePass(ctx context.Context, cl *client, jobs []restoreJob
 }
 
 func (m *Manager) queueWhileDownLocked(d *Download, what string, force bool) error {
-	before := *d
-	d.Status = StatusQueued
-	d.Error = ""
-	if err := m.persistLocked(); err != nil {
-		*d = before
-		emit(eventUpdated, snapshot(d))
-		return fmt.Errorf("%s: %w", what, err)
+	if err := m.mutateAndPersistLocked(d, what, func(d *Download) {
+		d.Status = StatusQueued
+		d.Error = ""
+	}); err != nil {
+		return err
 	}
 	m.markResumeLocked(d.ID, false, force)
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	return nil
 }

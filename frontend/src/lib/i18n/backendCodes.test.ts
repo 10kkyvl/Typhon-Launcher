@@ -7,6 +7,7 @@ import { ru } from './catalog/ru';
 import { en } from './catalog/en';
 import { accountMessage } from '../services/accountMessages';
 import { frontendSources, goSources } from '../testing/sources';
+import registry from '../../../../internal/uierr/codes.txt?raw';
 
 const CODE = String.raw`[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+`;
 
@@ -14,7 +15,9 @@ function goErrorCodes(): Map<string, string> {
   const found = new Map<string, string>();
   const patterns = [
     new RegExp(String.raw`uierr\.(?:New|Wrap)\(\s*"(${CODE})"`, 'g'),
-    new RegExp(String.raw`\b(?:ErrCode|code)[A-Za-z0-9]*\s*(?::=|=)\s*"(${CODE})"`, 'g'),
+    // Constants are named ErrCode…, code… and Code… (gamemode, autostart); a launch failure's code is passed as an argument.
+    new RegExp(String.raw`\b(?:ErrCode|[Cc]ode)[A-Za-z0-9]*\s*(?::=|=)\s*"(${CODE})"`, 'g'),
+    new RegExp(String.raw`noteLaunchFailureLocked\([^,]+,\s*"(${CODE})"`, 'g'),
   ];
   for (const [path, text] of Object.entries(goSources)) {
     for (const pattern of patterns) {
@@ -55,8 +58,28 @@ afterEach(() => locale.set('ru'));
 describe('backend error codes', () => {
   const codes = goErrorCodes();
 
+  it('checks the complete wire registry against the frontend readers', () => {
+    expect(registry.trim().split(/\s+/)).toEqual([...codes.keys()].sort());
+  });
+
   it('finds the codes the backend attaches to user-facing errors', () => {
     expect(codes.size).toBeGreaterThan(300);
+  });
+
+  it('only uses codes Go defines as direct translation keys in error tables', () => {
+    // Keys like errSources.invalidTitle are UI copy. Lowercase dotted keys in
+    // these tables are looked up directly with the code from the backend.
+    const tables = import.meta.glob<Record<string, object>>('./catalog/{ru,en}/err*.ts', { eager: true });
+    const codeKey = new RegExp('^' + CODE + '$');
+    const direct = Object.entries(tables).flatMap(([file, module]) =>
+      Object.values(module).flatMap((messages) =>
+        Object.keys(messages).filter((key) => codeKey.test(key)).map((key) => ({ file, key })),
+      ),
+    );
+    for (const language of ['ru', 'en']) {
+      expect(direct.some(({ file, key }) => file.startsWith('./catalog/' + language + '/') && key === 'playlog.bad_period')).toBe(true);
+    }
+    expect(direct.filter(({ key }) => !codes.has(key))).toEqual([]);
   });
 
   it('has a place in the frontend for every one of them', () => {

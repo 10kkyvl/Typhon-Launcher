@@ -38,6 +38,11 @@ func loadState(path string) (state, error) {
 
 func (s *Service) setGuest(guest bool) error {
 	s.mu.Lock()
+	if s.stateErr != nil {
+		err := s.stateErr
+		s.mu.Unlock()
+		return err
+	}
 	previous := s.guest
 	s.guest = guest
 	path := s.statePath

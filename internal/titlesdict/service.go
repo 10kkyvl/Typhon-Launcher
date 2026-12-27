@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"typhon/internal/account"
+	"typhon/internal/handoffgate"
 	"typhon/internal/redact"
 	"typhon/internal/settings"
 	"typhon/internal/storage"
@@ -56,19 +56,12 @@ type Service struct {
 	wg      sync.WaitGroup
 }
 
-// Словарь приезжает с нашего же API, а не из пользовательского фида, поэтому
-// он ходит клиентом типа typhonapi, а не guard-клиентом фидов: тот намеренно
-// режет loopback и приватные сети, и на локальном бэкенде словарь бы не
-// загрузился ни разу. Токен не отправляется, редиректы запрещены.
+// The dictionary uses the configured API, including local development
+// backends. No account token is sent.
 func newClient() *http.Client {
 	return &http.Client{
-		Timeout: refreshTimeout,
-		Transport: &http.Transport{
-			DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ResponseHeaderTimeout: 20 * time.Second,
-			ExpectContinueTimeout: 5 * time.Second,
-		},
+		Timeout:       refreshTimeout,
+		Transport:     account.NewTransport(),
 		CheckRedirect: account.CheckRedirect,
 	}
 }
@@ -170,7 +163,13 @@ func (s *Service) Status() Status {
 	return s.status
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "titlesdict", func() error { return s.startService(ctx, opts) })
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	startupCtx, cancel := context.WithCancel(ctx)
 	s.mu.Lock()
 	s.cancel = cancel
@@ -181,6 +180,9 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("titlesdict") {
+		return nil
+	}
 	s.mu.Lock()
 	s.closing = true
 	cancel := s.cancel

@@ -10,7 +10,7 @@ import logsConfirm from './LogsConfirm.svelte?raw';
 import app from '../../App.svelte?raw';
 import sidebar from '../../lib/components/Sidebar.svelte?raw';
 import auth from '../auth/AuthScreen.svelte?raw';
-import settings from '../settings/Settings.svelte?raw';
+import settings from '../settings/AboutTab.svelte?raw';
 import moveModal from '../../lib/components/MoveGameModal.svelte?raw';
 import notifications from '../../lib/stores/notifications.ts?raw';
 
@@ -28,8 +28,8 @@ describe('support screens render user text as text', () => {
   });
 
   it('gives the subject the same direction handling in the list and the header', () => {
-    expect(ticketList).toMatch(/<span class="subject" dir="auto">\{item\.subject\}<\/span>/);
-    expect(ticketView).toMatch(/<h1 dir="auto">\{ticket\.subject\}<\/h1>/);
+    expect(ticketList).toMatch(/<span class="subject-text" dir="auto">\{item\.subject\}<\/span>/);
+    expect(ticketView).toMatch(/<h1 dir="auto" tabindex="-1">\{ticket\.subject\}<\/h1>/);
   });
 
   it('marks a message that carries a log bundle', () => {
@@ -120,7 +120,7 @@ describe('where the section is reachable from', () => {
 
   it('offers a forgot-password link on the sign-in form only', () => {
     expect(auth).toContain('openForgotPassword');
-    expect(auth).toMatch(/\{#if !isRegister\}\s*<button class="link forgot"/);
+    expect(auth).toMatch(/\{#if !isRegister\}\s*<div class="forgot">\s*<TextLink disabled=\{busy\} onclick=\{onForgot\}>/);
   });
 
   it('offers the site support page to a guest and on the sign-in form, and tells the user when it cannot open', () => {
@@ -129,8 +129,11 @@ describe('where the section is reachable from', () => {
     expect(support).toMatch(/catch \(err\) \{[^}]*toast\(msg\('tickets\.siteOpenFailed'\), 'danger'\)/);
     expect(auth).toContain('openSupportSite');
     expect(auth).toMatch(/onclick=\{onCantSignIn\}>\{msg\('tickets\.cantSignIn'\)\}/);
-    expect(auth).toMatch(/catch \(err\) \{[^}]*toast\(msg\('tickets\.siteOpenFailed'\), 'danger'\)/);
-    expect(auth).toMatch(/catch \(err\) \{[^}]*toast\(msg\('tickets\.forgotOpenFailed'\), 'danger'\)/);
+    // The sign-in screen has no toast stack (the shell holds it): it says the failure in its form.
+    // AuthScreen.flow.dom.test.ts proves it on screen.
+    expect(auth).toMatch(/catch \(err\) \{[^}]*errors = \{ general: msg\('tickets\.siteOpenFailed'\) \}/);
+    expect(auth).toMatch(/catch \(err\) \{[^}]*errors = \{ general: msg\('tickets\.forgotOpenFailed'\) \}/);
+    expect(auth).not.toMatch(/\btoast\(/);
   });
 
   it('offers a support button next to the logs in the settings, with the launcher topic', () => {
@@ -164,6 +167,9 @@ describe('where the section is reachable from', () => {
       'routes/support/Support.svelte',
       'routes/support/TicketList.svelte',
       'routes/support/TicketView.svelte',
+      'routes/support/drafts.ts',
+      'routes/support/messageTime.ts',
+      'routes/support/sending.ts',
     ]);
   });
 });

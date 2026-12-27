@@ -1,5 +1,5 @@
 import { Service as AccountSyncService } from '../../../bindings/typhon/internal/accountsync';
-import { inWails } from './backend';
+import { requireDesktop } from './bridge';
 
 export class AccountSyncError extends Error {
   constructor(message: string) {
@@ -16,7 +16,7 @@ function toAccountSyncError(err: unknown): AccountSyncError {
 const unavailable = () => new AccountSyncError('unavailable in browser');
 
 export async function syncNow(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     await AccountSyncService.SyncNow();
   } catch (err) {
@@ -25,7 +25,7 @@ export async function syncNow(): Promise<void> {
 }
 
 export async function forgetRemote(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop(unavailable);
   try {
     await AccountSyncService.ForgetRemote();
   } catch (err) {

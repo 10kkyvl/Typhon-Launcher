@@ -2,14 +2,10 @@ package download
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"math"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,66 +13,55 @@ import (
 	"time"
 
 	"typhon/internal/account"
-	"typhon/internal/dialogtext"
+	"typhon/internal/download/torrentpath"
+	"typhon/internal/handoffgate"
+	"typhon/internal/platform"
+	"typhon/internal/storage"
 
 	// classicio must be initialized before anacrolix storage reads
 	// TORRENT_STORAGE_DEFAULT_FILE_IO: mmap file IO never releases mappings,
 	// which keeps files locked on Windows.
 	_ "typhon/internal/download/classicio"
 	"typhon/internal/history"
-	"typhon/internal/platform"
-	"typhon/internal/redact"
 	"typhon/internal/settings"
 	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
 
-	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
-	"github.com/anacrolix/torrent/storage"
+	tstorage "github.com/anacrolix/torrent/storage"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
-	eventAdded     = "download:added"
-	eventUpdated   = "download:updated"
-	eventProgress  = "download:progress"
-	eventCompleted = "download:completed"
-	eventFailed    = "download:failed"
-	eventRemoved   = "download:removed"
-	eventDegraded  = "download:degraded"
+	EventAdded     = "download:added"
+	EventUpdated   = "download:updated"
+	EventProgress  = "download:progress"
+	EventCompleted = "download:completed"
+	EventFailed    = "download:failed"
+	EventRemoved   = "download:removed"
+	EventDegraded  = "download:degraded"
+	EventReordered = "download:reordered"
 
 	tickInterval    = 250 * time.Millisecond
 	persistInterval = 5 * time.Second
 )
 
-// metadataTimeout is a var so tests can shrink the wait instead of sleeping
-// through it.
-var metadataTimeout = 90 * time.Second
-
-// degradedStatus mirrors history.Status: it is not exported so that fixing
-// manager.go:persistLocked's swallowed error does not add a new wails
-// binding. The frontend learns about it only through eventDegraded.
-type degradedStatus struct {
-	Degraded bool   `json:"degraded"`
-	Message  string `json:"message"`
-}
+// DegradedStatus is the EventDegraded payload, the same shape as the other
+// services' degraded events: the frontend learns about a refused or failed
+// write of the list only through it. Code is the uierr code the window words
+// the notice by; Message is the technical cause.
+type DegradedStatus = storage.DegradedStatus
 
 // stallAfter is a var so tests can shrink the grace period instead of
 // sleeping for it.
 var stallAfter = 2 * time.Minute
 
-const restoreFailedMessage = "не удалось восстановить загрузку"
-
 var ErrNotFound = uierr.New("download.not_found", "загрузка не найдена")
 
 var (
-	errStateUnread      = errors.New("список загрузок не прочитан, запись отменена, чтобы не затереть файл")
-	errSelectionLost    = errors.New("выбор файлов потерян: без него нельзя понять, что скачивать")
-	errMetainfoNotSaved = errors.New("не удалось сохранить torrent-файл: загрузку нельзя будет восстановить после перезапуска")
-	errRootUnknown      = errors.New("не удалось определить папку загрузки, данные не удалены")
-)
-
-var (
+	errSelectionLost     = uierr.New("download.selection_lost", "выбор файлов потерян: без него нельзя понять, что скачивать")
+	errMetainfoNotSaved  = uierr.New("download.metainfo_not_saved", "не удалось сохранить torrent-файл: загрузку нельзя будет восстановить после перезапуска")
+	errRootUnknown       = uierr.New("download.root_unknown", "не удалось определить папку загрузки, данные не удалены")
 	errNotFound          = ErrNotFound
 	errUnavailable       = uierr.New("download.unavailable", "недоступно для этой загрузки")
 	errNoClient          = uierr.New("download.no_client", "торрент-клиент недоступен")
@@ -99,37 +84,31 @@ var (
 	errAddTorrentFailed  = uierr.New("download.add_torrent_failed", "не удалось добавить торрент")
 	errDeleting          = uierr.New("download.deleting", "данные этой загрузки уже удаляются")
 	errDataLeft          = uierr.New("download.data_left", "запись удалена, но файлы остались на диске")
+	errSaveFailed        = uierr.New("download.save_failed", "не удалось сохранить список загрузок")
+	errStateUnread       = uierr.New("download.state_unread", "список загрузок не прочитан, запись отменена, чтобы не затереть файл")
 )
-
-type pending struct {
-	torrent *liveTorrent
-	source  string
-}
 
 type jobState struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
-// fetchEntry tracks the cancel func for one in-flight FetchMetadata call,
-// keyed by the source string the frontend already has (see fetching on
-// Manager). id disambiguates two overlapping calls for the same exact source
-// string, since context.CancelFunc values cannot be compared for equality:
-// a call's own cleanup must remove only its own entry, never a newer one
-// that a second, unrelated call for the same source has since registered.
-type fetchEntry struct {
-	id     int64
-	cancel context.CancelFunc
+type settingsSource interface {
+	GetSettings() settings.Settings
+	Subscribe(func(settings.Settings)) func()
 }
 
 type Manager struct {
-	teardowns map[string]chan struct{}
+	teardowns map[string]teardown
 
+	// Queue mutations take lockQueue. Plain mu readers can inspect the
+	// published items while downloads.json is being written.
 	mu              sync.Mutex
-	settings        *settings.Service
+	saving          chan struct{}
+	settings        settingsSource
 	store           *store
 	metaDir         string
-	pieceCompletion storage.PieceCompletion
+	pieceCompletion tstorage.PieceCompletion
 
 	// loadErr is the reason the stored list could not be read. While it is set
 	// the in-memory list is not the user's list, so nothing may be written over
@@ -141,9 +120,8 @@ type Manager struct {
 	rates    map[string]*rateState
 	pending  map[string]*pending
 	jobs     map[string]*jobState
-	reserved map[string]bool
-	fetching map[string]fetchEntry
-	fetchSeq int64
+	reserved map[string]reservation
+	fetching map[*fetchEntry]struct{}
 	promoter *partPromoter
 
 	client          *client
@@ -162,6 +140,9 @@ type Manager struct {
 	cleanups        []Cleanup
 	cleanupErr      error
 	claims          []string
+	libraryMoving   bool
+	repointing      bool
+	admitting       int
 
 	// scheduleBlocked is true while the download schedule has no open window;
 	// scheduleMinute is the minute it was last judged at. clock replaces the
@@ -176,7 +157,7 @@ type Manager struct {
 	wg          sync.WaitGroup
 	unsubscribe func()
 	lastPersist time.Time
-	degraded    degradedStatus
+	degraded    DegradedStatus
 
 	// netMu serializes the changes of the client; it is taken before mu and
 	// never while holding it. Everything below except the hooks is guarded by
@@ -207,7 +188,7 @@ type Manager struct {
 	clientCancel context.CancelFunc
 }
 
-func NewManager(settingsService *settings.Service) (*Manager, error) {
+func NewManager(settingsService settingsSource) (*Manager, error) {
 	dir, err := settings.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
@@ -238,19 +219,39 @@ func (m *Manager) closePieceCompletion() error {
 	return pc.Close()
 }
 
-func newManagerAt(dir string, settingsService *settings.Service) (*Manager, error) {
+// reopenPieceCompletion reads the record of finished pieces again before any
+// torrent client uses it. The constructor opened it, and in a successor of a
+// seamless update that was while the old launcher still downloaded and later
+// flushed its own record on the way out; the copy read back then would be
+// written over that one. Nothing has marked a piece since the constructor (no
+// client exists yet), so closing the first copy writes nothing.
+func (m *Manager) reopenPieceCompletion() error {
+	if err := m.closePieceCompletion(); err != nil {
+		return fmt.Errorf("close piece completion db: %w", err)
+	}
+	completion, err := openPieceCompletion(m.metaDir)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.pieceCompletion = completion
+	m.mu.Unlock()
+	return nil
+}
+
+func newManagerAt(dir string, settingsService settingsSource) (*Manager, error) {
 	if dir == "" {
 		return nil, errors.New("downloads path unavailable")
 	}
 	m := &Manager{
-		settings: settingsService,
+		settings: platform.OptionalService(settingsService),
 		store:    newStore(dir),
 		engines:  map[string]engineTorrent{},
 		rates:    map[string]*rateState{},
 		pending:  map[string]*pending{},
 		jobs:     map[string]*jobState{},
-		reserved: map[string]bool{},
-		fetching: map[string]fetchEntry{},
+		reserved: map[string]reservation{},
+		fetching: map[*fetchEntry]struct{}{},
 		promoter: newPartPromoter(),
 
 		netKick:     make(chan struct{}, 1),
@@ -286,9 +287,18 @@ func maxActive(cfg settings.Settings) int {
 	return cfg.MaxActiveDownloads
 }
 
-func (m *Manager) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (m *Manager) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "download", func() error { return m.startService(ctx, opts) })
+}
+
+func (m *Manager) startService(ctx context.Context, _ application.ServiceOptions) error {
+	if err := m.reopenPieceCompletion(); err != nil {
+		return err
+	}
 	runCtx, cancelRun := context.WithCancel(ctx)
-	m.mu.Lock()
+	m.lockQueue()
 	m.ctx, m.cancel = runCtx, cancelRun
 	cfg := m.config()
 	m.max = maxActive(cfg)
@@ -319,7 +329,7 @@ func (m *Manager) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	m.reconcileNetwork(startCtx)
 	cancelStart()
 
-	m.mu.Lock()
+	m.lockQueue()
 	started := m.client != nil
 	if !started {
 		m.resume = &resumeSet{all: true, ids: map[string]resumeEntry{}}
@@ -343,7 +353,10 @@ func (m *Manager) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 func (m *Manager) ServiceShutdown() error {
-	m.mu.Lock()
+	if !handoffgate.Stopping("download") {
+		return nil
+	}
+	m.lockQueue()
 	m.closing = true
 	cancel := m.cancel
 	cancelClient := m.clientCancel
@@ -364,8 +377,13 @@ func (m *Manager) ServiceShutdown() error {
 	}
 	m.wg.Wait()
 
-	m.mu.Lock()
-	persistErr := m.persistLocked()
+	m.lockQueue()
+	var persistErr error
+	// Without a start the list was never read (startService sets ctx before
+	// it loads), and saving the empty one would replace the user's.
+	if m.ctx != nil {
+		persistErr = m.persistLocked()
+	}
 	cl := m.client
 	m.client = nil
 	m.clientCtx, m.clientCancel = nil, nil
@@ -400,33 +418,8 @@ func (m *Manager) loadLocked() error {
 		slog.Error("read download cleanup list, deletions of download data are refused", "error", cleanupErr)
 	}
 	for _, r := range records {
-		d := &Download{
-			ID:          r.ID,
-			Name:        r.Name,
-			Type:        r.Type,
-			Source:      r.Source,
-			InfoHash:    r.InfoHash,
-			Destination: r.Destination,
-			Status:      r.Status,
-			Downloaded:  r.Downloaded,
-			Total:       r.Total,
-			ETASeconds:  -1,
-			Seeding:     r.Seeding,
-			Flat:        r.Flat,
-			InPlace:     r.InPlace,
-			root:        r.Root,
-			Origin:      r.Origin,
-			AddedAt:     r.AddedAt,
-			CompletedAt: r.CompletedAt,
-			Error:       r.Error,
-
-			IgnoreSchedule: r.IgnoreSchedule,
-			ImageAttempted: r.ImageAttempted,
-		}
-		if d.Type == "" {
-			d.Type = TypeTorrent
-		}
-		m.loadFilesLocked(d, r.Selected)
+		d := fromRecord(r)
+		m.loadFilesLocked(d)
 		if occupiesSlot(d.Status) {
 			d.Status = StatusQueued
 		}
@@ -441,8 +434,7 @@ func (m *Manager) loadLocked() error {
 // selection, the list stays empty and the selection is held as recorded: the
 // file list and the total are filled in from the torrent by settleRestored
 // once its metadata is known, and nothing is widened in the meantime.
-func (m *Manager) loadFilesLocked(d *Download, selected []int) {
-	d.heldSelection = slices.Clone(selected)
+func (m *Manager) loadFilesLocked(d *Download) {
 	mi, err := m.store.loadMetainfo(d.InfoHash)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -458,7 +450,7 @@ func (m *Manager) loadFilesLocked(d *Download, selected []int) {
 	if d.root == "" {
 		d.root = info.BestName()
 	}
-	files, err := applySelection(&info, selected)
+	files, err := applySelection(&info, d.heldSelection)
 	if err != nil {
 		slog.Warn("apply stored selection", "download_id", d.ID, "error", err)
 		return
@@ -488,52 +480,94 @@ func applySelection(info *metainfo.Info, selected []int) ([]FileState, error) {
 	return fileStates(info, selected), nil
 }
 
-// persistLocked writes the current in-memory queue to disk. On failure it
-// flips the manager into a degraded state and emits eventDegraded so the
-// frontend learns about it even from call sites that have no error to return
-// to (see the callers below); on success it clears that state, mirroring
-// history.Service.Record. The caller decides, based on what it just mutated,
-// whether to also roll that change back — persistLocked only knows about
-// records, not about which Download field motivated this call.
+// lockQueue returns with mu held and no queue write in flight. Writers
+// wait without mu and recheck on wakeup, before inspecting any state
+// used in a decision. The caller releases mu as usual.
+func (m *Manager) lockQueue() {
+	m.mu.Lock()
+	for m.saving != nil {
+		done := m.saving
+		m.mu.Unlock()
+		<-done
+		m.mu.Lock()
+	}
+}
+
+// The returned function restores the critical section. Waiting writers
+// cannot run until the caller has applied the result and released mu.
+func (m *Manager) beginQueueSaveLocked() func() {
+	m.saving = make(chan struct{})
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		close(m.saving)
+		m.saving = nil
+	}
+}
+
+// Background progress, completed transfers and other irreversible changes
+// stay in memory on failure. Reversible operations save a proposed queue
+// first, leaving the live items, engine gates and rate samplers untouched.
 func (m *Manager) persistLocked() error {
-	if m.loadErr != nil {
-		err := fmt.Errorf("%w: %w", errStateUnread, m.loadErr)
-		m.degraded = degradedStatus{Degraded: true, Message: err.Error()}
-		emit(eventDegraded, m.degraded)
+	return m.persistItemsLocked(m.items)
+}
+
+func (m *Manager) commitQueueLocked(next []*Download) error {
+	if err := m.persistItemsLocked(next); err != nil {
 		return err
 	}
-	records := make([]record, 0, len(m.items))
-	for _, d := range m.items {
-		records = append(records, record{
-			ID:          d.ID,
-			Name:        d.Name,
-			Type:        d.Type,
-			Source:      d.Source,
-			InfoHash:    d.InfoHash,
-			Destination: d.Destination,
-			Status:      d.Status,
-			Selected:    selectionRecord(d),
-			Downloaded:  d.Downloaded,
-			Total:       d.Total,
-			Seeding:     d.Seeding,
-			Flat:        d.Flat,
-			InPlace:     d.InPlace,
-			Root:        d.root,
-			Origin:      d.Origin,
-			AddedAt:     d.AddedAt,
-			CompletedAt: d.CompletedAt,
-			Error:       d.Error,
+	m.items = next
+	return nil
+}
 
-			IgnoreSchedule: d.IgnoreSchedule,
-			ImageAttempted: d.ImageAttempted,
-		})
+func (m *Manager) appendAndPersistLocked(d *Download) error {
+	next := make([]*Download, len(m.items), len(m.items)+1)
+	copy(next, m.items)
+	return m.commitQueueLocked(append(next, d))
+}
+
+func (m *Manager) replaceAndPersistLocked(d *Download, next Download) error {
+	i := slices.Index(m.items, d)
+	if i < 0 {
+		return errNotFound
 	}
-	if err := m.store.save(records); err != nil {
-		m.degraded = degradedStatus{Degraded: true, Message: err.Error()}
-		emit(eventDegraded, m.degraded)
-		return fmt.Errorf("persist downloads: %w", err)
+	items := slices.Clone(m.items)
+	items[i] = &next
+	if err := m.persistItemsLocked(items); err != nil {
+		return err
 	}
-	m.degraded = degradedStatus{}
+	*d = next
+	return nil
+}
+
+// Report even failures without a waiting caller. The next successful
+// save clears the degraded state.
+func (m *Manager) persistItemsLocked(items []*Download) error {
+	if m.ctx == nil {
+		// Not started (a successor's start held back): the list was never
+		// read, so whatever is in memory is not the user's list.
+		return errNoClient
+	}
+	if m.loadErr != nil {
+		m.degraded.MarkAs(m.loadErr, uierr.Code(errStateUnread))
+		emit(EventDegraded, m.degraded)
+		return fmt.Errorf("%w: %w", errStateUnread, m.loadErr)
+	}
+	records := make([]record, 0, len(items))
+	for _, d := range items {
+		records = append(records, toRecord(d))
+	}
+	finish := m.beginQueueSaveLocked()
+	err := m.store.save(records)
+	finish()
+	if err != nil {
+		m.degraded.MarkAs(err, uierr.Code(errSaveFailed))
+		emit(EventDegraded, m.degraded)
+		return fmt.Errorf("%w: persist downloads: %w", errSaveFailed, err)
+	}
+	if m.degraded.Clear() {
+		emit(EventDegraded, m.degraded)
+	}
 	return nil
 }
 
@@ -542,11 +576,7 @@ func (m *Manager) persistLocked() error {
 // otherwise make every payload the manager sends to the window
 // unobservable from a unit test (in particular, that a periodic tick
 // never carries Files).
-var emit = func(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
+var emit = platform.Emit
 
 func (m *Manager) findLocked(id string) *Download {
 	for _, d := range m.items {
@@ -586,414 +616,6 @@ func (m *Manager) Get(id string) (Download, error) {
 	return snapshot(d), nil
 }
 
-func (m *Manager) AddTorrentSelectFile(language string) (string, error) {
-	labels := dialogtext.For(language)
-	dialog := application.Get().Dialog.OpenFile().
-		SetTitle(labels.TorrentTitle).
-		SetMessage(labels.TorrentTitle).
-		CanChooseFiles(true).
-		AddFilter(labels.Torrents, "*.torrent").
-		AddFilter(labels.AllFiles, "*.*")
-	path, err := dialogtext.Selection(dialog.PromptForSingleSelection())
-	if err != nil {
-		slog.Warn("select torrent file", "error", err)
-		return "", err
-	}
-	return path, nil
-}
-
-func (m *Manager) FetchMetadata(source string) (TorrentInfo, error) {
-	source = strings.TrimSpace(source)
-	if source == "" {
-		return TorrentInfo{}, errEmptySource
-	}
-
-	m.mu.Lock()
-	cl := m.client
-	parent := m.ctx
-	noClient := m.noClientLocked()
-	m.mu.Unlock()
-	if cl == nil || parent == nil {
-		return TorrentInfo{}, noClient
-	}
-
-	// ctx is derived per call, not m.ctx (the manager's whole-lifetime
-	// context), so CancelFetchMetadata can end this one fetch without
-	// touching any other in-flight call or waiting for the app to shut down.
-	// See CancelFetchMetadata: the frontend calls it when the add-download
-	// window closes before metadata arrives, which otherwise left the
-	// torrent added and the infohash reserved for the full metadataTimeout.
-	ctx, cancel := context.WithCancel(parent)
-	m.mu.Lock()
-	m.fetchSeq++
-	fetchID := m.fetchSeq
-	m.fetching[source] = fetchEntry{id: fetchID, cancel: cancel}
-	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		if e, ok := m.fetching[source]; ok && e.id == fetchID {
-			delete(m.fetching, source)
-		}
-		m.mu.Unlock()
-		cancel()
-	}()
-
-	spec, err := buildSpec(source)
-	if err != nil {
-		slog.Error("parse torrent source", "operation", "fetch_metadata", "source", redact.Source(source), "error", err)
-		return TorrentInfo{}, err
-	}
-	infoHash := spec.InfoHash.HexString()
-
-	// The busy check and the reservation that closes the gap until
-	// m.pending[infoHash] is set below happen under the same lock
-	// (invariant 17): a second FetchMetadata for the same hash must see
-	// either the duplicate-download, the already-pending, or the reserved
-	// outcome, never a false "free" in between.
-	m.mu.Lock()
-	if m.findByHashLocked(infoHash) != nil {
-		m.mu.Unlock()
-		return TorrentInfo{}, errDuplicateDownload
-	}
-	if existing, ok := m.pending[infoHash]; ok {
-		m.mu.Unlock()
-		info := existing.torrent.t.Info()
-		if info != nil {
-			return torrentInfoOf(infoHash, info), nil
-		}
-		return TorrentInfo{}, errNoMetadata
-	}
-	if m.hashBusyLocked(infoHash) {
-		m.mu.Unlock()
-		return TorrentInfo{}, errHashBusy
-	}
-	m.reserved[infoHash] = true
-	m.mu.Unlock()
-	reserved := true
-	defer func() {
-		if reserved {
-			m.releaseHash(infoHash)
-		}
-	}()
-
-	lt, err := cl.add(spec, cl.metaDir, storageOpts{})
-	if err != nil {
-		slog.Error("add torrent for metadata", "operation", "fetch_metadata", "source", redact.Source(source), "error", err)
-		return TorrentInfo{}, fmt.Errorf("%w: %w", errAddTorrentFailed, err)
-	}
-
-	select {
-	case <-lt.t.GotInfo():
-	case <-ctx.Done():
-		lt.drop()
-		return TorrentInfo{}, m.fetchCancelled(cl)
-	case <-time.After(metadataTimeout):
-		lt.drop()
-		slog.Warn("metadata timeout", "operation", "fetch_metadata", "source", redact.Source(source))
-		if cl.httpTrackersOnly {
-			return TorrentInfo{}, errNoMetadataProxy
-		}
-		return TorrentInfo{}, errNoMetadata
-	}
-
-	info := lt.t.Info()
-	if err := validateInfo(info); err != nil {
-		lt.drop()
-		slog.Warn("unsafe torrent paths", "operation", "fetch_metadata")
-		return TorrentInfo{}, err
-	}
-
-	mi := lt.metainfo()
-	if err := m.store.saveMetainfo(infoHash, &mi); err != nil {
-		slog.Warn("save metainfo", "operation", "fetch_metadata", "error", err)
-	}
-
-	m.mu.Lock()
-	if m.client != cl {
-		m.mu.Unlock()
-		lt.drop()
-		return TorrentInfo{}, errNetworkDown
-	}
-	m.pending[infoHash] = &pending{torrent: lt, source: source}
-	delete(m.reserved, infoHash)
-	m.mu.Unlock()
-	reserved = false
-
-	return torrentInfoOf(infoHash, info), nil
-}
-
-func (m *Manager) fetchCancelled(cl *client) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.client != cl {
-		if m.offlineLocked() {
-			return m.offlineErrLocked()
-		}
-		return errNetworkDown
-	}
-	return errNoMetadata
-}
-
-func buildSpec(source string) (*torrent.TorrentSpec, error) {
-	if strings.HasPrefix(source, "magnet:") {
-		spec, err := magnetSpec(source)
-		if err != nil {
-			return nil, errInvalidMagnet
-		}
-		return spec, nil
-	}
-	mi, err := loadMetainfoFile(source)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errTorrentReadFailed, err)
-	}
-	spec, err := torrent.TorrentSpecFromMetaInfoErr(mi)
-	if err != nil || spec.InfoHash.IsZero() {
-		return nil, errTorrentReadFailed
-	}
-	return spec, nil
-}
-
-func torrentInfoOf(infoHash string, info *metainfo.Info) TorrentInfo {
-	files := fileStates(info, nil)
-	return TorrentInfo{
-		InfoHash:   infoHash,
-		Name:       info.BestName(),
-		TotalBytes: selectedTotal(files),
-		Files:      files,
-	}
-}
-
-func fileStates(info *metainfo.Info, selected []int) []FileState {
-	all := selected == nil
-	chosen := make(map[int]bool, len(selected))
-	for _, i := range selected {
-		chosen[i] = true
-	}
-	upverted := info.UpvertedFiles()
-	states := make([]FileState, 0, len(upverted))
-	for i := range upverted {
-		fi := upverted[i]
-		states = append(states, FileState{
-			Path:     fi.DisplayPath(info),
-			Size:     fi.Length,
-			Selected: all || chosen[i],
-		})
-	}
-	return states
-}
-
-// CancelFetchMetadata abandons an in-flight FetchMetadata call for source,
-// so the frontend can call it when the add-download window closes before
-// metadata has arrived instead of leaving the call to run until
-// metadataTimeout. FetchMetadata's own deferred cleanup — not this method —
-// releases the infohash reservation and drops the added torrent under m.mu,
-// once the cancelled select actually returns (invariant 17: the same lock
-// that made the reservation also releases it, no unlocked gap in between).
-// A source with nothing in flight is a no-op.
-func (m *Manager) CancelFetchMetadata(source string) {
-	source = strings.TrimSpace(source)
-	m.mu.Lock()
-	e, ok := m.fetching[source]
-	m.mu.Unlock()
-	if ok {
-		e.cancel()
-	}
-}
-
-func (m *Manager) DiscardMetadata(infoHash string) {
-	m.mu.Lock()
-	p := m.pending[infoHash]
-	delete(m.pending, infoHash)
-	m.mu.Unlock()
-	if p != nil {
-		p.torrent.drop()
-	}
-	m.discardMetainfo(infoHash)
-}
-
-func (m *Manager) discardMetainfo(infoHash string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.findByHashLocked(infoHash) != nil || m.pending[infoHash] != nil {
-		return
-	}
-	m.store.removeMetainfo(infoHash)
-}
-
-// returnPending hands a fetched-metadata torrent back to m.pending after a
-// failed StartDownloadFrom attempt, so the caller can retry without
-// re-fetching. It also releases the infohash reservation that
-// StartDownloadFrom took when it pulled p out of m.pending: once p is back in
-// m.pending (or dropped because someone else raced in and left a different
-// entry there), hashBusyLocked's own pending check covers the hash again.
-func (m *Manager) returnPending(infoHash string, p *pending) {
-	m.mu.Lock()
-	delete(m.reserved, infoHash)
-	if _, taken := m.pending[infoHash]; !taken {
-		m.pending[infoHash] = p
-		m.mu.Unlock()
-		return
-	}
-	m.mu.Unlock()
-	p.torrent.drop()
-}
-
-func (m *Manager) StartDownload(infoHash, destination string, selectedIndices []int) (Download, error) {
-	return m.StartDownloadFrom(infoHash, destination, selectedIndices, Origin{})
-}
-
-// StartDownloadFrom takes over a torrent that FetchMetadata already fetched
-// and turns it into a live download. Taking p out of m.pending removes the
-// signal hashBusyLocked used to see this hash as busy, so the window until
-// the new download is either committed to m.items/m.engines or handed back
-// through returnPending is covered by reserving the hash here (invariant 17:
-// this is not one of the four windows the audit named, but the same TOCTOU
-// applies to it and anacrolix/torrent's own dedup cannot be relied on either).
-func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndices []int, origin Origin) (Download, error) {
-	if err := m.checkOrigin(origin); err != nil {
-		return Download{}, err
-	}
-	m.mu.Lock()
-	if m.offlineLocked() {
-		err := m.offlineErrLocked()
-		m.mu.Unlock()
-		return Download{}, err
-	}
-	p := m.pending[infoHash]
-	if p != nil {
-		delete(m.pending, infoHash)
-		m.reserved[infoHash] = true
-	}
-	cl := m.client
-	m.mu.Unlock()
-	if p == nil {
-		return Download{}, errMetadataRequired
-	}
-	if cl == nil {
-		m.returnPending(infoHash, p)
-		return Download{}, errNoClient
-	}
-
-	destination = strings.TrimSpace(destination)
-	if destination == "" {
-		m.returnPending(infoHash, p)
-		return Download{}, errEmptyDestination
-	}
-	if err := os.MkdirAll(destination, 0o755); err != nil {
-		m.returnPending(infoHash, p)
-		slog.Error("create destination", "path", destination, "error", err)
-		if errors.Is(err, fs.ErrPermission) {
-			return Download{}, errDestPermission
-		}
-		return Download{}, errDestUnavailable
-	}
-
-	info := p.torrent.t.Info()
-	files := fileStates(info, selectedIndices)
-	needed, err := requiredBytes(files)
-	if err != nil {
-		m.returnPending(infoHash, p)
-		return Download{}, err
-	}
-	if needed == 0 {
-		m.returnPending(infoHash, p)
-		return Download{}, errNoFilesSelected
-	}
-	if err := checkFreeSpace(destination, needed); err != nil {
-		m.returnPending(infoHash, p)
-		return Download{}, err
-	}
-
-	mi := p.torrent.metainfo()
-	p.torrent.drop()
-
-	lt, err := cl.addMetainfo(&mi, destination, storageOpts{})
-	if err != nil {
-		// p.torrent is already gone, so there is nothing left to hand back
-		// through returnPending; release the reservation directly.
-		m.releaseHash(infoHash)
-		slog.Error("add torrent", "operation", "start_download", "error", err)
-		return Download{}, fmt.Errorf("%w: %w", errAddTorrentFailed, err)
-	}
-
-	d := &Download{
-		ID:          newID(),
-		Name:        info.BestName(),
-		Type:        TypeTorrent,
-		Source:      p.source,
-		InfoHash:    infoHash,
-		Destination: destination,
-		Status:      StatusQueued,
-		Total:       needed,
-		ETASeconds:  -1,
-		Files:       files,
-		root:        info.BestName(),
-		Origin:      origin,
-		AddedAt:     time.Now(),
-	}
-	lt.setPriorities(selectionOf(d))
-	m.watchWriteErrors(d.ID, lt)
-
-	m.mu.Lock()
-	if m.client != cl {
-		delete(m.reserved, infoHash)
-		m.mu.Unlock()
-		lt.drop()
-		return Download{}, errNetworkDown
-	}
-	if err := m.keepMetainfo(infoHash, &mi, p.source, d.ID); err != nil {
-		delete(m.reserved, infoHash)
-		m.mu.Unlock()
-		lt.drop()
-		return Download{}, err
-	}
-	m.items = append(m.items, d)
-	m.engines[d.ID] = lt
-	m.markVerifiedLocked(d.ID)
-	if err := m.persistLocked(); err != nil {
-		m.items = m.items[:len(m.items)-1]
-		delete(m.engines, d.ID)
-		delete(m.reserved, infoHash)
-		m.mu.Unlock()
-		lt.drop()
-		return Download{}, fmt.Errorf("добавить загрузку: %w", err)
-	}
-	delete(m.reserved, infoHash)
-	slog.Info("download added", "download_id", d.ID, "name", d.Name)
-	emit(eventAdded, snapshot(d))
-	if m.onStarted != nil {
-		notify, started := m.onStarted, snapshot(d)
-		m.spawnTrackedLocked(func() { notify(started) })
-	}
-	m.recordUsage(usagestats.Event{
-		Type:      usagestats.TypeDownloadStarted,
-		Timestamp: time.Now(),
-		Properties: usagestats.Properties{
-			GameID: origin.GameID,
-		},
-	})
-	m.schedule()
-	m.mu.Unlock()
-	return snapshot(d), nil
-}
-
-// keepMetainfo caches the torrent for the restore after a restart. A magnet
-// link can be resolved again from the swarm and the selection no longer depends
-// on the cache, so for it a failed write costs only a wait and is logged. A
-// torrent file is never read again after it is added: without the cache the
-// download could not be restored, so the add is refused. The caller holds m.mu.
-func (m *Manager) keepMetainfo(infoHash string, mi *metainfo.MetaInfo, source, id string) error {
-	err := m.store.saveMetainfo(infoHash, mi)
-	if err == nil {
-		return nil
-	}
-	if strings.HasPrefix(source, "magnet:") {
-		slog.Warn("save metainfo", "download_id", id, "error", err)
-		return nil
-	}
-	return fmt.Errorf("%w: %w", errMetainfoNotSaved, err)
-}
-
 // spawnTrackedLocked starts fn in a goroutine registered with m.wg, unless
 // the manager is already closing (invariant 19): every goroutine
 // ServiceShutdown might need to wait for is counted before it starts, never
@@ -1019,7 +641,7 @@ func (m *Manager) onWriteError(id string, gen uint64) func(error) {
 	return func(err error) {
 		// A chunk that arrives after drop is refused by the closed storage; the
 		// torrent is gone, so its download has nothing to fail.
-		if errors.Is(err, errStorageClosed) {
+		if errors.Is(err, torrentpath.ErrStorageClosed) {
 			return
 		}
 		slog.Error("torrent write error", "download_id", id, "error", err)
@@ -1045,8 +667,22 @@ func (m *Manager) onWriteError(id string, gen uint64) func(error) {
 	}
 }
 
+// mutateAndPersistLocked is for reversible changes to one Download. The
+// mutation may replace fields, but must not edit slices or pointers in
+// place. Keep success events with the caller so engine gating, scheduling
+// and restore jobs still happen in the right order.
+func (m *Manager) mutateAndPersistLocked(d *Download, what string, change func(*Download)) error {
+	next := *d
+	change(&next)
+	if err := m.replaceAndPersistLocked(d, next); err != nil {
+		emit(EventUpdated, snapshot(d))
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return nil
+}
+
 func (m *Manager) Pause(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(id)
 	if d == nil {
@@ -1055,13 +691,12 @@ func (m *Manager) Pause(id string) error {
 	if d.Status != StatusDownloading && d.Status != StatusQueued {
 		return errUnavailable
 	}
-	before := *d
-	m.idleLocked(d, StatusPaused)
-	if err := m.persistLocked(); err != nil {
-		*d = before
-		emit(eventUpdated, snapshot(d))
-		return fmt.Errorf("поставить загрузку на паузу: %w", err)
+	if err := m.mutateAndPersistLocked(d, "поставить загрузку на паузу", func(d *Download) {
+		prepareIdle(d, StatusPaused)
+	}); err != nil {
+		return err
 	}
+	delete(m.rates, d.ID)
 	// Gating the engine only after a successful persist keeps the two in
 	// sync: if the write had failed, the download would still be
 	// downloading on disk, and nothing here would have told the engine
@@ -1070,14 +705,17 @@ func (m *Manager) Pause(id string) error {
 		eng.disallowDownload()
 		eng.disallowUpload()
 	}
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	m.schedule()
 	return nil
 }
 
 func (m *Manager) Resume(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
+	if m.movingLocked() {
+		return errLibraryMoving
+	}
 	d := m.findLocked(id)
 	if d == nil {
 		return errNotFound
@@ -1091,22 +729,23 @@ func (m *Manager) Resume(id string) error {
 		}
 		return m.reattachLocked(d, false)
 	}
-	before := *d
-	d.Status = StatusQueued
-	d.Error = ""
-	if err := m.persistLocked(); err != nil {
-		*d = before
-		emit(eventUpdated, snapshot(d))
-		return fmt.Errorf("возобновить загрузку: %w", err)
+	if err := m.mutateAndPersistLocked(d, "возобновить загрузку", func(d *Download) {
+		d.Status = StatusQueued
+		d.Error = ""
+	}); err != nil {
+		return err
 	}
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	m.schedule()
 	return nil
 }
 
 func (m *Manager) ForceStart(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
+	if m.movingLocked() {
+		return errLibraryMoving
+	}
 	d := m.findLocked(id)
 	if d == nil {
 		return errNotFound
@@ -1114,75 +753,20 @@ func (m *Manager) ForceStart(id string) error {
 	if d.Status != StatusQueued && d.Status != StatusPaused && d.Status != StatusFailed {
 		return errUnavailable
 	}
-	if m.engines[id] == nil {
+	eng := m.engines[id]
+	if eng == nil {
 		if m.offlineLocked() {
 			return m.queueWhileDownLocked(d, "запустить загрузку", true)
 		}
 		return m.reattachLocked(d, true)
 	}
-	before := *d
-	d.Status = StatusQueued
-	d.Error = ""
-	started := m.startLocked(d)
-	if err := m.persistLocked(); err != nil {
-		// startLocked may have already gated the engine on and emitted an
-		// optimistic eventUpdated; there is no clean way to un-gate it from
-		// here (schedule() shares startLocked without persisting at all), so
-		// the best this can do is restore the Download record and correct
-		// the frontend with a second, accurate event.
-		*d = before
-		emit(eventUpdated, snapshot(d))
-		return fmt.Errorf("запустить загрузку: %w", err)
+	// A failed save must leave the engine idle as well as restoring the
+	// queue. Otherwise a paused item can silently start transferring.
+	if err := m.mutateAndPersistLocked(d, "запустить загрузку", prepareDownload); err != nil {
+		return err
 	}
-	if !started {
-		emit(eventUpdated, snapshot(d))
-	}
+	m.activateLocked(d, eng)
 	return nil
-}
-
-func (m *Manager) reattachLocked(d *Download, force bool) error {
-	if m.jobs[d.ID] != nil {
-		return errUnavailable
-	}
-	if !m.store.hasMetainfo(d.InfoHash) && !strings.HasPrefix(d.Source, "magnet:") {
-		slog.Warn("cannot reattach download", "download_id", d.ID)
-		return errNoRestore
-	}
-	if m.client == nil || m.ctx == nil || m.closing {
-		return m.noClientLocked()
-	}
-
-	job := restoreJob{
-		id:       d.ID,
-		infoHash: d.InfoHash,
-		source:   d.Source,
-		dest:     d.Destination,
-		flat:     d.Flat,
-		inPlace:  d.InPlace,
-		force:    force,
-	}
-	before := *d
-	d.Status = StatusVerifying
-	d.Error = ""
-	if err := m.persistLocked(); err != nil {
-		*d = before
-		emit(eventUpdated, snapshot(d))
-		return fmt.Errorf("восстановить загрузку: %w", err)
-	}
-	emit(eventUpdated, snapshot(d))
-
-	m.spawnRestoreLocked(job)
-	return nil
-}
-
-func (m *Manager) spawnRestoreLocked(job restoreJob) {
-	cl, ctx := m.client, m.ctx
-	job.gen = m.gen
-	m.wg.Add(1)
-	go func() {
-		defer m.wg.Done()
-		m.restoreOne(ctx, cl, job)
-	}()
 }
 
 //wails:ignore
@@ -1224,7 +808,7 @@ func (m *Manager) checkOrigin(origin Origin) error {
 //
 //wails:ignore
 func (m *Manager) MarkImageAttempted(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(id)
 	if d == nil {
@@ -1233,12 +817,9 @@ func (m *Manager) MarkImageAttempted(id string) error {
 	if d.ImageAttempted {
 		return nil
 	}
-	d.ImageAttempted = true
-	if err := m.persistLocked(); err != nil {
-		d.ImageAttempted = false
-		return err
-	}
-	return nil
+	next := *d
+	next.ImageAttempted = true
+	return m.replaceAndPersistLocked(d, next)
 }
 
 // SetOnOutcome reports every download that completed or failed, after its
@@ -1282,343 +863,8 @@ func (m *Manager) notifyGoneLocked(id string) {
 	m.spawnTrackedLocked(func() { notify(id) })
 }
 
-//wails:ignore
-func (m *Manager) SetUsageRecorder(rec func(usagestats.Event)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.usageRecorder = rec
-}
-
-// recordUsage assumes the caller already holds m.mu, same as the other
-// *Locked helpers; every call site below records the event before
-// releasing the lock it took for the surrounding state change.
-func (m *Manager) recordUsage(ev usagestats.Event) {
-	if m.usageRecorder == nil {
-		return
-	}
-	m.usageRecorder(ev)
-}
-
-func (m *Manager) Cancel(id string) error { return m.discard(id, true) }
-
-func (m *Manager) Remove(id string) error { return m.discard(id, false) }
-
-// SetDeleteGuard installs the check DeleteData runs before it touches
-// anything: the owner of the installations knows which download folders are
-// in use, the manager does not.
-//
-//wails:ignore
-func (m *Manager) SetDeleteGuard(fn func(Download) error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.deleteGuard = fn
-}
-
-// WithRoot returns the download with the folder name its torrent writes into,
-// for values built outside the manager.
-func (d Download) WithRoot(root string) Download {
-	d.root = root
-	return d
-}
-
-// WithDeleting returns the download marked as claimed by DeleteData, for
-// values built outside the manager.
-func (d Download) WithDeleting(deleting bool) Download {
-	d.deleting = deleting
-	return d
-}
-
-// DataRoot is the folder the download's files live in. A flat or in-place
-// download writes into a folder that is not its own, so it has none.
-func (d Download) DataRoot() (string, bool) {
-	root, ok := removalRoot(&d)
-	if !ok || d.Destination == "" || d.InPlace {
-		return "", false
-	}
-	return filepath.Join(d.Destination, root), true
-}
-
-// Deleting reports that DeleteData has claimed the download's data. Whoever
-// is about to start using the download (an install job) must refuse it.
-func (d Download) Deleting() bool { return d.deleting }
-
-func deleteChecks(d *Download, id string) error {
-	switch {
-	case d == nil:
-		return errNotFound
-	case d.Status != StatusCompleted:
-		return errUnavailable
-	case d.InPlace || (d.Flat && len(d.Files) == 0):
-		return errUnavailable
-	}
-	if _, haveRoot := removalRoot(d); !d.Flat && !haveRoot {
-		slog.Warn("download folder unknown, data kept", "download_id", id, "root", d.root)
-		return errRootUnknown
-	}
-	return nil
-}
-
-func (m *Manager) clearDeleting(id string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if d := m.findLocked(id); d != nil {
-		d.deleting = false
-	}
-}
-
-func (m *Manager) DeleteData(id string) error {
-	// The claim is made under mu before the guard runs: an install that
-	// registers itself afterwards sees the claim, one that registered before
-	// is seen by the guard.
-	m.mu.Lock()
-	d := m.findLocked(id)
-	if err := deleteChecks(d, id); err != nil {
-		m.mu.Unlock()
-		return err
-	}
-	if d.deleting {
-		m.mu.Unlock()
-		return errDeleting
-	}
-	guard := m.deleteGuard
-	d.deleting = true
-	snap := snapshot(d)
-	var closing <-chan struct{}
-	if m.ctx != nil {
-		closing = m.ctx.Done()
-	}
-	m.mu.Unlock()
-	// Whatever way this function ends, the claim goes with it; once the
-	// record is dropped there is nothing left to clear.
-	defer m.clearDeleting(id)
-	if guard != nil {
-		if err := guard(snap); err != nil {
-			return err
-		}
-	}
-
-	m.mu.Lock()
-	d = m.findLocked(id)
-	if err := deleteChecks(d, id); err != nil {
-		m.mu.Unlock()
-		return err
-	}
-	root, _ := removalRoot(d)
-	infoHash := d.InfoHash
-	destination, name := d.Destination, d.Name
-	flat := d.Flat
-	files := append([]FileState(nil), d.Files...)
-	paths := cleanupPaths(destination, root, flat, files)
-
-	// The paths are written down before the record goes: a record that is
-	// gone while its files are not would leave them untracked for good.
-	// A seeding download is stopped by this very removal: once the record is
-	// durably gone the engine is silenced and dropped below, and nothing can
-	// seed it again because every restore path looks the record up first.
-	seeding := d.Seeding || m.engines[id] != nil
-	failed := func(err error) error {
-		if seeding {
-			return fmt.Errorf("%w: %w", errSeeding, err)
-		}
-		return fmt.Errorf("удалить данные загрузки: %w", err)
-	}
-	if err := m.addCleanupLocked(id, paths); err != nil {
-		m.mu.Unlock()
-		return failed(err)
-	}
-	if err := m.dropLocked(id); err != nil {
-		rollback := m.removeCleanupLocked(paths)
-		m.mu.Unlock()
-		return errors.Join(failed(err), rollback)
-	}
-
-	eng := m.engines[id]
-	delete(m.engines, id)
-	if eng != nil {
-		eng.disallowUpload()
-	}
-	job := m.jobs[id]
-	if job != nil {
-		job.cancel()
-	}
-
-	slog.Info("download data deleted", "download_id", id, "name", name)
-	emit(eventRemoved, RemovedEvent{ID: id})
-	m.schedule()
-	// With a job still winding down the teardown finishes after DeleteData
-	// returns, so its failure can only be logged; without one it is the engine
-	// drop and a file removal, and the result is the caller's.
-	waitable := job == nil
-	result := make(chan error, 1)
-	started := m.startTeardownLocked(id, job, eng, infoHash, func() {
-		remove := func() error {
-			if flat {
-				return removeFlatFiles(destination, files)
-			}
-			return deleteContent(destination, root)
-		}
-		var err error
-		if eng != nil {
-			// Windows keeps a dropped torrent's files busy for a moment.
-			err = retryBusy(closing, remove)
-		} else {
-			err = remove()
-		}
-		if err == nil {
-			err = m.dropCleanup(paths)
-		}
-		if err != nil && !waitable {
-			slog.Warn("download data left on disk", "download_id", id, "error", err)
-		}
-		result <- err
-	})
-	m.mu.Unlock()
-	if !started {
-		slog.Warn("skipped download data teardown, manager is shutting down", "download_id", id)
-		return nil
-	}
-	if waitable {
-		var err error
-		select {
-		case err = <-result:
-		case <-closing:
-			select {
-			case err = <-result:
-			default:
-				slog.Warn("download data removal continues in the background, manager is shutting down", "download_id", id)
-				return fmt.Errorf("лаунчер закрывается, удаление не завершено: %w", errUnavailable)
-			}
-		}
-		if err != nil {
-			slog.Warn("download data left on disk", "download_id", id, "error", err)
-			return fmt.Errorf("%w: %w", errDataLeft, err)
-		}
-	}
-	return nil
-}
-
-func removeFlatFiles(destination string, files []FileState) error {
-	root, err := os.OpenRoot(destination)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("open flat download: %w", err)
-	}
-	var errs []error
-	for _, file := range files {
-		if !isSafeTorrentPath(file.Path) {
-			continue
-		}
-		if err := root.Remove(filepath.FromSlash(file.Path)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			errs = append(errs, err)
-		}
-	}
-	if err := root.Close(); err != nil {
-		errs = append(errs, fmt.Errorf("close flat download: %w", err))
-	}
-	return errors.Join(errs...)
-}
-
-func (m *Manager) discard(id string, deleteData bool) error {
-	m.mu.Lock()
-	d := m.findLocked(id)
-	if d == nil {
-		m.mu.Unlock()
-		return errNotFound
-	}
-	infoHash := d.InfoHash
-	destination, name := d.Destination, d.Name
-	purge := deleteData && d.Status != StatusCompleted && !d.InPlace
-	root, haveRoot := removalRoot(d)
-	flat := d.Flat
-
-	// What an interrupted DeleteData wrote down for this record must not
-	// outlive it: the user keeps the files, so they are not leftovers.
-	if err := m.pruneCleanupIDLocked(id); err != nil {
-		m.mu.Unlock()
-		return fmt.Errorf("удалить загрузку: %w", err)
-	}
-	if err := m.dropLocked(id); err != nil {
-		m.mu.Unlock()
-		return fmt.Errorf("удалить загрузку: %w", err)
-	}
-
-	eng := m.engines[id]
-	delete(m.engines, id)
-	job := m.jobs[id]
-	if job != nil {
-		job.cancel()
-	}
-
-	// Cancelling a finished download only deletes its data: it already reported
-	// download_completed, and a second terminal event would double-count it.
-	if purge {
-		m.recordUsage(usagestats.Event{
-			Type:      usagestats.TypeDownloadCancelled,
-			Timestamp: time.Now(),
-			Properties: usagestats.Properties{
-				GameID:          d.Origin.GameID,
-				DurationSeconds: int64(time.Since(d.AddedAt).Seconds()),
-				BytesTotal:      d.Total,
-			},
-		})
-	}
-
-	if deleteData {
-		slog.Info("download cancelled", "download_id", id, "name", name)
-	} else {
-		slog.Info("download removed", "download_id", id, "name", name)
-	}
-	emit(eventRemoved, RemovedEvent{ID: id})
-	m.schedule()
-	started := m.startTeardownLocked(id, job, eng, infoHash, func() {
-		switch {
-		case !purge:
-		case haveRoot:
-			removeContent(destination, root)
-		default:
-			// Cancel has to stop the download whatever it finds; what it cannot
-			// do is guess which folder is the download's, so the data stays.
-			slog.Warn("download folder unknown, data kept", "download_id", id, "flat", flat)
-		}
-	})
-	m.mu.Unlock()
-	if !started {
-		slog.Warn("skipped download teardown, manager is shutting down", "download_id", id)
-	}
-	return nil
-}
-
-// startTeardownLocked runs the disk/engine cleanup that follows a removal in
-// a tracked goroutine, so ServiceShutdown's wg.Wait sees it (invariant 19).
-// It refuses to start once the manager is closing: a teardown that outlives
-// Shutdown could still be deleting a game's files, or dropping a torrent,
-// after the process has decided to exit, and on Windows a half-finished
-// RemoveAll leaves a locked directory behind that blocks reinstalling.
-// Skipping it here is safe because dropLocked already removed the record
-// from m.items before this is reached; nothing keeps referring to the
-// engine or the files that would otherwise be cleaned up.
-func (m *Manager) startTeardownLocked(id string, job *jobState, eng engineTorrent, infoHash string, cleanup func()) bool {
-	if m.closing {
-		return false
-	}
-	done := m.trackTeardownLocked(id)
-	return m.spawnTrackedLocked(func() {
-		defer m.finishTeardown(id, done)
-		if job != nil {
-			<-job.done
-		}
-		if eng != nil {
-			eng.drop()
-		}
-		m.discardMetainfo(infoHash)
-		cleanup()
-	})
-}
-
 func (m *Manager) beginJob(ctx context.Context, id string) (context.Context, bool) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	return m.beginJobLocked(ctx, id)
 }
@@ -1627,13 +873,24 @@ func (m *Manager) beginJob(ctx context.Context, id string) (context.Context, boo
 // registration are one step under mu, the same lock teardownClient takes to
 // bump the generation and collect the running jobs, so a job either is seen
 // and cancelled by the teardown or sees the new generation and never starts.
-func (m *Manager) beginRestoreJob(ctx context.Context, id string, gen uint64) (context.Context, bool) {
-	m.mu.Lock()
+func (m *Manager) beginRestoreJob(ctx context.Context, j restoreJob) (context.Context, bool) {
+	m.lockQueue()
+	for m.teardowns[j.id].done != nil {
+		done := m.teardowns[j.id].done
+		m.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, false
+		case <-done:
+		}
+		m.lockQueue()
+	}
 	defer m.mu.Unlock()
-	if gen != m.gen {
+	d := m.findLocked(j.id)
+	if j.gen != m.gen || m.repointing || d == nil || d.Destination != j.dest {
 		return nil, false
 	}
-	return m.beginJobLocked(ctx, id)
+	return m.beginJobLocked(ctx, j.id)
 }
 
 func (m *Manager) beginJobLocked(ctx context.Context, id string) (context.Context, bool) {
@@ -1646,7 +903,7 @@ func (m *Manager) beginJobLocked(ctx context.Context, id string) (context.Contex
 }
 
 func (m *Manager) endJob(id string) {
-	m.mu.Lock()
+	m.lockQueue()
 	job := m.jobs[id]
 	delete(m.jobs, id)
 	m.mu.Unlock()
@@ -1657,59 +914,11 @@ func (m *Manager) endJob(id string) {
 	close(job.done)
 }
 
-// detachEngineLocked gates a torrent off and removes it from the client
-// altogether. Leaving it attached with upload merely disallowed would send no
-// data, but the torrent keeps announcing itself to the tracker (wantPeers
-// counts peers, not seeding), so the user stays listed in the swarm of
-// something they turned off. Dropping is the only way out of the swarm.
-// detachEngineLocked отпускает движок завершённой загрузки. Дроп идёт
-// отдельной горутиной (он ждёт остановки торрента), но учтённой в m.wg:
-// иначе ServiceShutdown вернулся бы раньше, чем закрылось хранилище торрента,
-// и на Windows остался бы заблокированный каталог. При закрытии менеджера
-// дроп не запускается — движок всё равно закроется через cl.close().
-func (m *Manager) detachEngineLocked(id string, eng engineTorrent) {
-	eng.disallowUpload()
-	delete(m.engines, id)
-	delete(m.rates, id)
-	m.spawnTrackedLocked(eng.drop)
-}
-
-// dropLocked removes id from the queue and persists that. On a persist
-// failure it re-inserts the item at its original index and returns the
-// error, so the caller can decide whether to still tear down the engine/job
-// side effects that go with a removal (it must not: those are irreversible).
-func (m *Manager) dropLocked(id string) error {
-	index := -1
-	var removed *Download
-	for i, d := range m.items {
-		if d.ID == id {
-			index, removed = i, d
-			break
-		}
-	}
-	if index < 0 {
-		return nil
-	}
-	m.items = append(m.items[:index], m.items[index+1:]...)
-	delete(m.rates, id)
-	delete(m.verified, id)
-	if err := m.persistLocked(); err != nil {
-		restored := make([]*Download, 0, len(m.items)+1)
-		restored = append(restored, m.items[:index]...)
-		restored = append(restored, removed)
-		restored = append(restored, m.items[index:]...)
-		m.items = restored
-		return err
-	}
-	m.notifyGoneLocked(id)
-	return nil
-}
-
 func (m *Manager) MoveUp(id string) error   { return m.move(id, -1) }
 func (m *Manager) MoveDown(id string) error { return m.move(id, 1) }
 
 func (m *Manager) move(id string, step int) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	index := -1
 	for i, d := range m.items {
@@ -1731,14 +940,71 @@ func (m *Manager) move(id string, step int) error {
 	if target < 0 || target >= len(m.items) {
 		return nil
 	}
-	m.items[index], m.items[target] = m.items[target], m.items[index]
-	if err := m.persistLocked(); err != nil {
-		m.items[index], m.items[target] = m.items[target], m.items[index]
+	next := slices.Clone(m.items)
+	next[index], next[target] = next[target], next[index]
+	if err := m.commitQueueLocked(next); err != nil {
 		return fmt.Errorf("изменить порядок загрузок: %w", err)
 	}
-	emit(eventUpdated, snapshot(m.items[index]))
-	emit(eventUpdated, snapshot(m.items[target]))
+	emit(EventUpdated, snapshot(m.items[index]))
+	emit(EventUpdated, snapshot(m.items[target]))
+	// Under m.mu for the same reason as in MoveTo: the last order event to
+	// leave carries the final order.
+	emit(EventReordered, m.orderLocked())
 	return nil
+}
+
+// MoveTo puts a queued download at position among the queued downloads in one
+// write. Downloads in other states keep their places in the list: the queue is
+// the order of the queued ones among themselves, which MoveUp and MoveDown step
+// through as well. A position past either end goes to that end, and a move to
+// the place the download already holds writes and emits nothing.
+func (m *Manager) MoveTo(id string, position int) error {
+	m.lockQueue()
+	defer m.mu.Unlock()
+	d := m.findLocked(id)
+	if d == nil {
+		return errNotFound
+	}
+	if d.Status != StatusQueued {
+		return errUnavailable
+	}
+	var slots []int
+	var queued []*Download
+	from := 0
+	for i, item := range m.items {
+		if item.Status != StatusQueued {
+			continue
+		}
+		if item == d {
+			from = len(queued)
+		}
+		slots = append(slots, i)
+		queued = append(queued, item)
+	}
+	to := min(max(position, 0), len(queued)-1)
+	if to == from {
+		return nil
+	}
+	next := slices.Clone(m.items)
+	queued = slices.Insert(slices.Delete(queued, from, from+1), to, d)
+	for k, i := range slots {
+		next[i] = queued[k]
+	}
+	if err := m.commitQueueLocked(next); err != nil {
+		return fmt.Errorf("изменить порядок загрузок: %w", err)
+	}
+	// Emitted under m.mu: the hold orders two concurrent reorders, so the last
+	// event to leave carries the final order.
+	emit(EventReordered, m.orderLocked())
+	return nil
+}
+
+func (m *Manager) orderLocked() ReorderedEvent {
+	ids := make([]string, len(m.items))
+	for i, d := range m.items {
+		ids[i] = d.ID
+	}
+	return ReorderedEvent{IDs: ids}
 }
 
 func (m *Manager) schedule() {
@@ -1768,18 +1034,26 @@ func (m *Manager) startLocked(d *Download) bool {
 	if eng == nil {
 		return false
 	}
-	eng.setPriorities(selectionOf(d))
-	m.allowDownloadLocked(d, eng)
-	m.applyUploadLocked(d, eng, m.config().UploadWhileDownloading)
+	prepareDownload(d)
+	m.activateLocked(d, eng)
+	return true
+}
+
+func prepareDownload(d *Download) {
 	d.Status = StatusDownloading
 	d.Error = ""
 	d.ETASeconds = -1
 	d.Stalled = false
 	d.StalledSince = nil
+}
+
+func (m *Manager) activateLocked(d *Download, eng engineTorrent) {
+	eng.setPriorities(selectionOf(d))
+	m.allowDownloadLocked(d, eng)
+	m.applyUploadLocked(d, eng, m.config().UploadWhileDownloading)
 	m.rates[d.ID] = newRateState()
 	slog.Info("download started", "download_id", d.ID, "name", d.Name)
-	emit(eventUpdated, snapshot(d))
-	return true
+	emit(EventUpdated, snapshot(d))
 }
 
 func applyUpload(eng engineTorrent, allow bool) {
@@ -1790,18 +1064,33 @@ func applyUpload(eng engineTorrent, allow bool) {
 	eng.disallowUpload()
 }
 
-func (m *Manager) idleLocked(d *Download, status Status) {
+func prepareIdle(d *Download, status Status) {
 	d.Status = status
 	d.DownloadSpeed = 0
 	d.UploadSpeed = 0
 	d.ETASeconds = -1
 	d.Stalled = false
 	d.StalledSince = nil
+}
+
+func (m *Manager) idleLocked(d *Download, status Status) {
+	prepareIdle(d, status)
+	delete(m.rates, d.ID)
+}
+
+// Completion and failure are real even when their journal write fails.
+// Keep the old queue readable during the write. Publish the outcome and
+// schedule its successor in the same lock hold on both paths.
+func (m *Manager) publishOutcomeLocked(d *Download, next Download) {
+	if err := m.replaceAndPersistLocked(d, next); err != nil {
+		*d = next
+		slog.Error("persist download outcome", "download_id", d.ID, "status", d.Status, "error", err)
+	}
 	delete(m.rates, d.ID)
 }
 
 func (m *Manager) markFailed(id, message string, cause error) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(id)
 	if d == nil || d.Status == StatusFailed {
@@ -1814,18 +1103,11 @@ func (m *Manager) markFailed(id, message string, cause error) {
 		// from a torrent the user sees as stopped.
 		eng.disallowUpload()
 	}
-	m.idleLocked(d, StatusFailed)
-	d.Error = message
+	next := *d
+	prepareIdle(&next, StatusFailed)
+	next.Error = message
+	m.publishOutcomeLocked(d, next)
 	m.notifyGoneLocked(id)
-	if err := m.persistLocked(); err != nil {
-		// Failed is itself the durable, user-actionable landing state (both
-		// Resume and ForceStart accept it); markFailed is reached from
-		// several backgrounds paths with no caller of its own, so there is
-		// nothing to roll this back to that would be safer than Failed, and
-		// persistLocked has already surfaced the write failure through the
-		// degraded state and eventDegraded.
-		slog.Error("persist failed download", "download_id", id, "error", err)
-	}
 	errorCode := usagestats.Classify(cause)
 	if cause == nil {
 		errorCode = usagestats.CodeUnknown
@@ -1840,8 +1122,8 @@ func (m *Manager) markFailed(id, message string, cause error) {
 			ErrorCode:       errorCode,
 		},
 	})
-	emit(eventFailed, snapshot(d))
-	emit(eventUpdated, snapshot(d))
+	emit(EventFailed, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	m.notifyOutcomeLocked(d)
 	m.schedule()
 }
@@ -1862,7 +1144,7 @@ func (m *Manager) tick() {
 }
 
 func (m *Manager) sample(ctx context.Context, now time.Time) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	m.sampleScheduleLocked(now)
 	changed := false
@@ -1877,16 +1159,16 @@ func (m *Manager) sample(ctx context.Context, now time.Time) {
 		before := *d
 		m.updateLocked(d, eng, now)
 		if d.Status == StatusDownloading && d.Total > 0 && d.Downloaded >= d.Total && m.jobs[d.ID] == nil && selectedHashed(d, eng) {
-			d.Status = StatusVerifying
+			m.idleLocked(d, StatusVerifying)
 			id, dest := d.ID, d.Destination
 			files := append([]FileState(nil), d.Files...)
-			emit(eventUpdated, snapshot(d))
+			emit(EventUpdated, snapshot(d))
 			m.spawnVerifyLocked(ctx, id, eng, dest, files)
 			changed = true
 			continue
 		}
 		if differs(&before, d) {
-			emit(eventProgress, progressOf(d))
+			emit(EventProgress, progressOf(d))
 			changed = true
 		}
 	}
@@ -1897,7 +1179,7 @@ func (m *Manager) sample(ctx context.Context, now time.Time) {
 			// re-derived from the live engines on the very next tick, 250ms
 			// later, regardless of whether this write lands, so there is
 			// nothing meaningful to roll back; persistLocked has already
-			// raised eventDegraded for the frontend to act on.
+			// raised EventDegraded for the frontend to act on.
 			slog.Error("persist download progress", "error", err)
 		}
 	}
@@ -1948,7 +1230,7 @@ func (m *Manager) verifyCompletion(ctx context.Context, id string, eng engineTor
 		return
 	}
 
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(id)
 	if d == nil {
@@ -2006,33 +1288,22 @@ func updateStallLocked(d *Download, r *rateState, done int64, now time.Time, gat
 
 func (m *Manager) completeLocked(d *Download) {
 	now := time.Now()
+	next := *d
+	prepareIdle(&next, StatusCompleted)
+	next.IgnoreSchedule = false
+	next.CompletedAt = &now
+	next.Progress = 1
+	next.ETASeconds = 0
+	next.Seeding = m.config().SeedAfterDownload
+	m.publishOutcomeLocked(d, next)
 	m.markVerifiedLocked(d.ID)
-	m.idleLocked(d, StatusCompleted)
-	d.IgnoreSchedule = false
-	d.CompletedAt = &now
-	d.Progress = 1
-	d.ETASeconds = 0
-
-	seed := m.config().SeedAfterDownload
-	d.Seeding = seed
 	if eng := m.engines[d.ID]; eng != nil {
 		eng.disallowDownload()
-		if seed {
+		if d.Seeding {
 			m.allowUploadLocked(d, eng)
 		} else {
 			m.detachEngineLocked(d.ID, eng)
 		}
-	}
-	if err := m.persistLocked(); err != nil {
-		// The files are genuinely downloaded and verified by the time this
-		// runs (verifyCompletion only calls completeLocked after a clean
-		// verify), and the engine above may already have been irreversibly
-		// dropped (detachEngineLocked), so rolling d back to Verifying would
-		// describe a torrent that no longer exists and strand it with no
-		// job left to move it forward. Recording the real outcome and
-		// relying on persistLocked's degraded state/event is the honest
-		// choice here.
-		slog.Error("persist completed download", "download_id", d.ID, "error", err)
 	}
 	slog.Info("download completed", "download_id", d.ID, "name", d.Name)
 	duration := int64(now.Sub(d.AddedAt).Seconds())
@@ -2050,8 +1321,8 @@ func (m *Manager) completeLocked(d *Download) {
 			AverageSpeedBytes: avgSpeed,
 		},
 	})
-	emit(eventCompleted, snapshot(d))
-	emit(eventUpdated, snapshot(d))
+	emit(EventCompleted, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	if m.historyRecorder != nil {
 		if err := m.historyRecorder(history.Record{
 			Kind:       history.KindDownloaded,
@@ -2096,7 +1367,7 @@ func (m *Manager) applySettings(next settings.Settings) {
 		slog.Error("store the proxy password", "error", err)
 		m.kickNetwork()
 	}
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if key := netKeyOf(next); key != m.netKey {
 		m.netKey = key
@@ -2127,7 +1398,7 @@ func (m *Manager) applySettings(next settings.Settings) {
 		case !next.SeedAfterDownload:
 			if d.Seeding {
 				d.Seeding = false
-				emit(eventUpdated, snapshot(d))
+				emit(EventUpdated, snapshot(d))
 			}
 			if eng == nil {
 				continue
@@ -2144,7 +1415,7 @@ func (m *Manager) applySettings(next settings.Settings) {
 			if !d.Seeding {
 				d.Seeding = true
 				m.allowUploadLocked(d, eng)
-				emit(eventUpdated, snapshot(d))
+				emit(EventUpdated, snapshot(d))
 			}
 		default:
 			if m.client == nil && m.offlineLocked() {
@@ -2152,14 +1423,14 @@ func (m *Manager) applySettings(next settings.Settings) {
 				// keeps the wish and is restored with the client.
 				if !d.Seeding {
 					d.Seeding = true
-					emit(eventUpdated, snapshot(d))
+					emit(EventUpdated, snapshot(d))
 				}
 				m.markResumeLocked(d.ID, false, false)
 				continue
 			}
 			if d.Seeding {
 				d.Seeding = false
-				emit(eventUpdated, snapshot(d))
+				emit(EventUpdated, snapshot(d))
 			}
 			m.reseedLocked(d)
 		}
@@ -2169,317 +1440,16 @@ func (m *Manager) applySettings(next settings.Settings) {
 		// above (and already emitted individually); a settings change has
 		// no caller to report a persist failure to, and re-deriving which
 		// of possibly many items to roll back is not worth it when
-		// persistLocked already raised eventDegraded.
+		// persistLocked already raised EventDegraded.
 		slog.Error("persist settings-driven seeding change", "error", err)
 	}
 	m.schedule()
 }
 
-func (m *Manager) reseedLocked(d *Download) {
-	if m.client == nil || m.ctx == nil || m.closing || m.jobs[d.ID] != nil {
-		return
-	}
-	if !m.store.hasMetainfo(d.InfoHash) && !strings.HasPrefix(d.Source, "magnet:") {
-		slog.Warn("cannot reseed download", "download_id", d.ID)
-		return
-	}
-	m.spawnRestoreLocked(restoreJob{
-		id:       d.ID,
-		infoHash: d.InfoHash,
-		source:   d.Source,
-		dest:     d.Destination,
-		flat:     d.Flat,
-		inPlace:  d.InPlace,
-		complete: true,
-	})
-}
-
-type restoreJob struct {
-	id       string
-	infoHash string
-	source   string
-	dest     string
-	flat     bool
-	inPlace  bool
-	paused   bool
-	complete bool
-	seeding  bool
-	force    bool
-	// gen is the client generation the job was made for; trusted says its data
-	// was checked in this process, so the full recheck can be skipped.
-	gen     uint64
-	trusted bool
-}
-
-func keepsSeeding(j restoreJob, seed bool) bool {
-	return j.seeding && seed
-}
-
-func (m *Manager) restore() {
-	defer m.wg.Done()
-	m.restoreNow()
-}
-
-// restoreNow is the restore pass without the WaitGroup bookkeeping, for
-// callers that already run inside a tracked goroutine (spawnTrackedLocked).
-func (m *Manager) restoreNow() {
-	m.mu.Lock()
-	ctx := m.ctx
-	cl := m.client
-	seed := m.config().SeedAfterDownload
-	jobs := m.jobsLocked(nil)
-	if cl == nil && m.offlineLocked() {
-		m.resume = &resumeSet{all: true, ids: map[string]resumeEntry{}}
-		m.mu.Unlock()
-		return
-	}
-	m.mu.Unlock()
-	if cl == nil {
-		m.failWithoutClient()
-		return
-	}
-	m.restorePass(ctx, cl, jobs, seed)
-}
-
-func (m *Manager) failWithoutClient() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, d := range m.items {
-		if d.Status == StatusCompleted {
-			if d.Seeding {
-				d.Seeding = false
-				emit(eventUpdated, snapshot(d))
-			}
-			continue
-		}
-		if d.Status == StatusFailed || d.Status == StatusPaused {
-			continue
-		}
-		m.idleLocked(d, StatusFailed)
-		d.Error = errNoClient.Error()
-		m.recordUsage(usagestats.Event{
-			Type:      usagestats.TypeDownloadFailed,
-			Timestamp: time.Now(),
-			Properties: usagestats.Properties{
-				GameID:          d.Origin.GameID,
-				DurationSeconds: int64(time.Since(d.AddedAt).Seconds()),
-				BytesTotal:      d.Total,
-				ErrorCode:       usagestats.Classify(errNoClient),
-			},
-		})
-		emit(eventFailed, snapshot(d))
-		emit(eventUpdated, snapshot(d))
-	}
-	if err := m.persistLocked(); err != nil {
-		// Same reasoning as markFailed: Failed is the safe landing state for
-		// every item this loop touched, and this runs once at startup with
-		// no caller to hand the error to.
-		slog.Error("persist no-client failure pass", "error", err)
-	}
-}
-
-func (m *Manager) restoreOne(ctx context.Context, cl *client, j restoreJob) {
-	if ctx.Err() != nil {
-		return
-	}
-	jobCtx, started := m.beginRestoreJob(ctx, j.id, j.gen)
-	if !started {
-		return
-	}
-	defer m.endJob(j.id)
-
-	if !m.reserveHashExcept(j.infoHash, j.id) {
-		slog.Warn("torrent already attached elsewhere", "download_id", j.id)
-		if j.complete {
-			m.setSeeding(j.id, false)
-			return
-		}
-		m.markFailed(j.id, errHashBusy.Error(), errHashBusy)
-		return
-	}
-	// settleRestored releases this once it records the engine in m.engines;
-	// this defer is only a safety net for the early-return paths below.
-	defer m.releaseHash(j.infoHash)
-
-	lt, err := m.reattach(jobCtx, cl, j)
-	if err != nil {
-		if jobCtx.Err() != nil || m.replaced(j.gen) {
-			return
-		}
-		slog.Error("restore download", "download_id", j.id, "error", err)
-		if j.complete {
-			m.setSeeding(j.id, false)
-			return
-		}
-		m.markFailed(j.id, errNoRestore.Error(), err)
-		return
-	}
-	m.watchWriteErrors(j.id, lt)
-	m.settleRestored(jobCtx, j, lt, lt.t.Info())
-}
-
-func (m *Manager) replaced(gen uint64) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return gen != m.gen
-}
-
-func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTorrent, info *metainfo.Info) {
-	m.mu.Lock()
-	d := m.findLocked(j.id)
-	if d == nil || j.gen != m.gen {
-		m.mu.Unlock()
-		eng.drop()
-		return
-	}
-	if d.root == "" && info != nil {
-		d.root = info.BestName()
-	}
-	if len(d.Files) == 0 && info != nil {
-		files, err := applySelection(info, d.heldSelection)
-		switch {
-		case err == nil:
-			d.Files = files
-			d.Total = selectedTotal(files)
-			d.heldSelection = nil
-		case j.complete:
-			// The data is all there; only its list of files is unusable, which
-			// is no reason to fail a finished download.
-			slog.Warn("stored selection does not apply to a finished download", "download_id", j.id, "error", err)
-		default:
-			m.mu.Unlock()
-			eng.drop()
-			m.markFailed(j.id, err.Error(), err)
-			return
-		}
-	}
-	m.engines[j.id] = eng
-	// The engine is now recorded, which is itself enough for
-	// hashBusyLocked/hashInUseLocked to see this hash as taken, so the
-	// reservation restoreOne (or AddTask's spawnSettleLocked) took can be
-	// released here; j.infoHash is empty for the AddTask path, and deleting
-	// an absent map key is a no-op.
-	m.releaseHashLocked(j.infoHash)
-	eng.setPriorities(selectionOf(d))
-	if j.complete {
-		m.markVerifiedLocked(j.id)
-		// The setting can have been turned off while this job was running,
-		// which is exactly the window applySettings hands over to us.
-		seed := m.config().SeedAfterDownload
-		d.Seeding = seed
-		if seed {
-			m.allowUploadLocked(d, eng)
-		} else {
-			m.detachEngineLocked(j.id, eng)
-		}
-		emit(eventUpdated, snapshot(d))
-		if err := m.persistLocked(); err != nil {
-			// This branch only flips the Seeding flag to match the engine
-			// state and config that were already applied above; there is no
-			// earlier, still-actionable status to roll back to, and no
-			// caller to return the error to. persistLocked already flipped
-			// the manager into a degraded state and emitted eventDegraded.
-			slog.Error("persist restored seeding state", "download_id", j.id, "error", err)
-		}
-		m.mu.Unlock()
-		return
-	}
-	if !j.trusted {
-		d.Status = StatusVerifying
-		emit(eventUpdated, snapshot(d))
-		m.mu.Unlock()
-
-		if err := eng.verify(ctx); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			slog.Warn("verify download", "download_id", j.id, "error", err)
-		}
-		m.mu.Lock()
-	}
-	defer m.mu.Unlock()
-	d = m.findLocked(j.id)
-	if d == nil || j.gen != m.gen {
-		return
-	}
-	m.markVerifiedLocked(j.id)
-	m.updateLocked(d, eng, time.Now())
-	switch {
-	case j.paused:
-		eng.disallowDownload()
-		eng.disallowUpload()
-		m.idleLocked(d, StatusPaused)
-		emit(eventUpdated, snapshot(d))
-	case j.force:
-		d.Status = StatusQueued
-		if !m.startLocked(d) {
-			emit(eventUpdated, snapshot(d))
-		}
-	default:
-		d.Status = StatusQueued
-		emit(eventUpdated, snapshot(d))
-	}
-	if err := m.persistLocked(); err != nil {
-		// Paused/Queued/Downloading are all stable, user-actionable states,
-		// unlike the StatusVerifying this job started from; rolling back to
-		// Verifying here would strand the download in a status neither
-		// Resume nor ForceStart accept, with no job left to move it forward
-		// until the next restart. persistLocked has already surfaced the
-		// failure via the degraded state and eventDegraded.
-		slog.Error("persist restored download", "download_id", j.id, "error", err)
-	}
-	m.schedule()
-}
-
-func (m *Manager) reattach(ctx context.Context, cl *client, j restoreJob) (*liveTorrent, error) {
-	opts := storageOpts{flat: j.flat, inPlace: j.inPlace}
-	if mi, err := m.store.loadMetainfo(j.infoHash); err == nil {
-		return cl.addMetainfo(mi, j.dest, opts)
-	}
-	if !strings.HasPrefix(j.source, "magnet:") {
-		return nil, errors.New("metainfo unavailable")
-	}
-
-	if !m.setStatus(j.id, StatusMetadata, j.gen) {
-		return nil, errClientGone
-	}
-	lt, err := cl.addMagnet(j.source, j.dest, opts)
-	if err != nil {
-		return nil, err
-	}
-	select {
-	case <-lt.t.GotInfo():
-	case <-ctx.Done():
-		lt.drop()
-		return nil, ctx.Err()
-	case <-time.After(metadataTimeout):
-		lt.drop()
-		return nil, errNoMetadata
-	}
-	if err := validateInfo(lt.t.Info()); err != nil {
-		lt.drop()
-		return nil, err
-	}
-
-	m.mu.Lock()
-	stillTracked := m.findLocked(j.id) != nil
-	m.mu.Unlock()
-	if !stillTracked {
-		lt.drop()
-		return nil, errNotFound
-	}
-
-	mi := lt.metainfo()
-	if err := m.store.saveMetainfo(j.infoHash, &mi); err != nil {
-		slog.Warn("save metainfo", "download_id", j.id, "error", err)
-	}
-	return lt, nil
-}
-
 // setStatus is false when the client the caller works for is gone: the
 // teardown has parked the download by then, and a status set now would stay.
 func (m *Manager) setStatus(id string, status Status, gen uint64) bool {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if gen != m.gen {
 		return false
@@ -2489,145 +1459,44 @@ func (m *Manager) setStatus(id string, status Status, gen uint64) bool {
 		return true
 	}
 	d.Status = status
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	return true
 }
 
 func (m *Manager) setSeeding(id string, seeding bool) {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	d := m.findLocked(id)
 	if d == nil || d.Seeding == seeding {
 		return
 	}
 	d.Seeding = seeding
-	emit(eventUpdated, snapshot(d))
-}
-
-// removalRoot is the folder a download's files are deleted from: the name the
-// torrent carries, recorded when its metadata became known, never the title
-// the download is shown under. A flat download writes into the destination
-// itself and has no folder of its own to delete, and a stored value that is
-// not a plain name is not trusted.
-func removalRoot(d *Download) (string, bool) {
-	if d.Flat || !isSafeTorrentPath(d.root) {
-		return "", false
-	}
-	return d.root, true
-}
-
-func removeContent(destination, name string) {
-	if err := deleteContent(destination, name); err != nil {
-		slog.Warn("remove download data", "error", err)
-	}
-}
-
-var removeAll = os.RemoveAll
-
-var (
-	busyRetryDelays = promoteDelays
-	fileBusy        = isSharingViolation
-)
-
-func retryBusy(done <-chan struct{}, remove func() error) error {
-	err := remove()
-	for _, delay := range busyRetryDelays {
-		if err == nil || !fileBusy(err) {
-			return err
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-done:
-			timer.Stop()
-			return err
-		case <-timer.C:
-		}
-		err = remove()
-	}
-	return err
-}
-
-func deleteContent(destination, name string) error {
-	if destination == "" || !isSafeTorrentPath(name) {
-		return nil
-	}
-	root := filepath.Join(destination, name)
-	var errs []error
-	for _, path := range []string{root, root + PartFileSuffix} {
-		if err := removeAll(path); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func requiredBytes(files []FileState) (int64, error) {
-	var total int64
-	for _, f := range files {
-		if !f.Selected {
-			continue
-		}
-		if f.Size < 0 || total > math.MaxInt64-f.Size {
-			return 0, errBadSizes
-		}
-		total += f.Size
-	}
-	return total, nil
-}
-
-func checkFreeSpace(destination string, needed int64) error {
-	if needed < 0 {
-		return errBadSizes
-	}
-	st, err := platform.GetStorageInfo(destination)
-	if err != nil {
-		slog.Error("storage info", "path", destination, "error", err)
-		return fmt.Errorf("%w: %w", errNoFreeSpace, err)
-	}
-	//nolint:gosec // G115: needed >= 0 проверено выше, конверсия int64 -> uint64 точная
-	if st.FreeBytes >= uint64(needed) {
-		return nil
-	}
-	//nolint:gosec // G115: в этой ветке FreeBytes < needed <= MaxInt64
-	return fmt.Errorf("%w: нужно %s, свободно %s",
-		errNotEnoughSpace, humanSize(needed), humanSize(int64(st.FreeBytes)))
-}
-
-func humanSize(bytes int64) string {
-	switch {
-	case bytes >= 1<<30:
-		return fmt.Sprintf("%.1f ГБ", float64(bytes)/(1<<30))
-	case bytes >= 1<<20:
-		return fmt.Sprintf("%.1f МБ", float64(bytes)/(1<<20))
-	case bytes >= 1<<10:
-		return fmt.Sprintf("%.1f КБ", float64(bytes)/(1<<10))
-	default:
-		return fmt.Sprintf("%d Б", bytes)
-	}
+	emit(EventUpdated, snapshot(d))
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("d%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("d")
 }
 
 // StopAndWait stops an in-place writer before its caller restores a backup.
 //
 //wails:ignore
 func (m *Manager) StopAndWait(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
+	if m.movingLocked() {
+		m.mu.Unlock()
+		return errLibraryMoving
+	}
 	if m.closing {
 		m.mu.Unlock()
 		return errUnavailable
 	}
-	if m.findLocked(id) == nil {
-		done := m.teardowns[id]
+	d := m.findLocked(id)
+	previous := m.teardowns[id].done
+	if d == nil {
 		m.mu.Unlock()
-		if done != nil {
-			<-done
+		if previous != nil {
+			<-previous
 		}
 		return nil
 	}
@@ -2641,18 +1510,21 @@ func (m *Manager) StopAndWait(id string) error {
 	}
 	eng := m.engines[id]
 	delete(m.engines, id)
-	done := m.trackTeardownLocked(id)
+	done := m.trackTeardownLocked(d)
 	m.wg.Add(1)
 	m.mu.Unlock()
 	defer m.wg.Done()
 	defer m.finishTeardown(id, done)
+	if previous != nil {
+		<-previous
+	}
 	if job != nil {
 		<-job.done
 	}
 	if eng != nil {
 		eng.drop()
 	}
-	emit(eventRemoved, RemovedEvent{ID: id})
+	emit(EventRemoved, RemovedEvent{ID: id})
 	return nil
 }
 
@@ -2663,7 +1535,7 @@ func (m *Manager) StopAndWait(id string) error {
 //
 //wails:ignore
 func (m *Manager) StopSeeding(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	var d *Download
 	for {
 		if m.closing {
@@ -2679,6 +1551,12 @@ func (m *Manager) StopSeeding(id string) error {
 			m.mu.Unlock()
 			return nil
 		}
+		if done := m.teardowns[id].done; done != nil {
+			m.mu.Unlock()
+			<-done
+			m.lockQueue()
+			continue
+		}
 		// A restore job in flight attaches its engine when it lands, whatever
 		// it was cancelled for, so the stop is decided only after it is gone.
 		job := m.jobs[id]
@@ -2688,50 +1566,33 @@ func (m *Manager) StopSeeding(id string) error {
 		job.cancel()
 		m.mu.Unlock()
 		<-job.done
-		m.mu.Lock()
+		m.lockQueue()
 	}
 	eng := m.engines[id]
 	if !d.Seeding && eng == nil {
 		m.mu.Unlock()
 		return nil
 	}
-	was := d.Seeding
-	d.Seeding = false
-	if err := m.persistLocked(); err != nil {
-		d.Seeding = was
+	next := *d
+	next.Seeding = false
+	if err := m.replaceAndPersistLocked(d, next); err != nil {
 		m.mu.Unlock()
 		return fmt.Errorf("остановить раздачу: %w", err)
 	}
-	snap := snapshot(d)
+	// Publish before unlocking: a removal during the drop must stay final.
+	emit(EventUpdated, snapshot(d))
 	if eng == nil {
 		m.mu.Unlock()
-		emit(eventUpdated, snap)
 		return nil
 	}
 	eng.disallowUpload()
 	delete(m.engines, id)
 	delete(m.rates, id)
-	done := m.trackTeardownLocked(id)
+	done := m.trackTeardownLocked(d)
 	m.wg.Add(1)
 	m.mu.Unlock()
 	defer m.wg.Done()
 	defer m.finishTeardown(id, done)
 	eng.drop()
-	emit(eventUpdated, snap)
 	return nil
-}
-
-func (m *Manager) trackTeardownLocked(id string) chan struct{} {
-	if m.teardowns == nil {
-		m.teardowns = map[string]chan struct{}{}
-	}
-	done := make(chan struct{})
-	m.teardowns[id] = done
-	return done
-}
-func (m *Manager) finishTeardown(id string, done chan struct{}) {
-	m.mu.Lock()
-	delete(m.teardowns, id)
-	close(done)
-	m.mu.Unlock()
 }

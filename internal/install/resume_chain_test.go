@@ -61,9 +61,7 @@ func newChainResume(t *testing.T, extras, step int, state workerState, codes ...
 		t.Fatalf("write worker state: %v", err)
 	}
 
-	restore := resumeWatchPollInterval
-	resumeWatchPollInterval = 20 * time.Millisecond
-	t.Cleanup(func() { resumeWatchPollInterval = restore })
+	s.hooks.resumeInterval = 20 * time.Millisecond
 
 	return &chainResume{s: s, runner: runner, reg: reg, installer: chain, id: id}
 }

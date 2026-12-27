@@ -8,6 +8,22 @@ type workerLabels struct {
 }
 
 func workerText(language string) workerLabels {
+	if language == "pt-BR" {
+		return workerLabels{
+			baseTitle: "Atualizando o Typhon", versionPrefix: "Atualizando o Typhon para a versão ",
+			waiting:    "Aguardando o fechamento do launcher…",
+			installing: "Instalando a nova versão. O launcher será reiniciado automaticamente.",
+			restarting: "Atualização instalada. Iniciando o Typhon…",
+			failed:     "Não foi possível atualizar o Typhon", parentRunning: "O launcher não fechou. A atualização foi cancelada.",
+			restoring:    "Restaurando a versão anterior. Veja os detalhes no launcher.",
+			launchFailed: "Não foi possível iniciar o Typhon", openManually: "O launcher não reiniciou automaticamente. Abra o Typhon manualmente.",
+			rollbackPrefix:     "Restaurando o Typhon para a versão ",
+			rollingBack:        "Restaurando a versão anterior e seus dados. O launcher será reiniciado automaticamente.",
+			rollbackRestarting: "Versão restaurada. Iniciando o Typhon…",
+			rollbackFailed:     "Não foi possível restaurar a versão anterior do Typhon",
+			rollbackKept:       "A versão não foi alterada. Veja os detalhes no launcher.",
+		}
+	}
 	// Older persisted specs have no language and were presented in Russian.
 	if language == "ru" || language == "" {
 		return workerLabels{

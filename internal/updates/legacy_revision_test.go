@@ -13,7 +13,11 @@ func TestLegacyInstallFindsRevisionPublishedAfterInstallation(t *testing.T) {
 			uploaded := time.Unix(200, 0)
 			candidate := release("r1", version, 100)
 			candidate.UploadedAt = &uploaded
-			game := library.Game{ID: "g", CanonicalGameID: canonical, SourceID: "src", DistributionID: "main", ReleaseID: "r1", Version: version, VersionSource: string(VersionSourceRelease), InstalledAt: time.Unix(100, 0)}
+			game := library.Game{
+				ID: "g", CanonicalGameID: canonical,
+				Provenance: library.Provenance{SourceID: "src", DistributionID: "main", ReleaseID: "r1"},
+				Version:    version, VersionSource: string(VersionSourceRelease), InstalledAt: time.Unix(100, 0),
+			}
 			svc, err := newServiceAt(t.TempDir(), nil)
 			if err != nil {
 				t.Fatal(err)

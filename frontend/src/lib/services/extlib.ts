@@ -1,5 +1,5 @@
 import { Service as ExtlibService } from '../../../bindings/typhon/internal/extlib';
-import { inWails } from './backend';
+import { requireDesktop } from './bridge';
 
 export interface ExtlibSkipped {
   title: string;
@@ -23,9 +23,7 @@ export interface ExtlibSummary {
   metadataErrors: string[] | null;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
 export async function importExternalGames(): Promise<ExtlibSummary> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await ExtlibService.Import()) as unknown as ExtlibSummary;
 }

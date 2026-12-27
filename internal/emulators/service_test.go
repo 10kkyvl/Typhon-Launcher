@@ -3,10 +3,12 @@ package emulators
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -55,6 +57,9 @@ func TestTableIsTheSingleSourceOfTruth(t *testing.T) {
 		PS3:  {"--no-gui", "--fullscreen", "image"},
 		Vita: {"--frontend", "sdl", "-F", "image"},
 		PS4:  {"-f", "true", "-g", "image"},
+	}
+	if runtime.GOOS == "darwin" {
+		want[PS3] = []string{"--no-gui", "image"}
 	}
 	for _, p := range Platforms() {
 		page, err := url.Parse(p.Homepage)
@@ -302,6 +307,43 @@ func TestSetPathReportsAFailedSaveAndKeepsMemory(t *testing.T) {
 	}
 }
 
+// refusingSettings answers every update with err, as the settings refuse a
+// value their mutator or sanitize does not accept.
+type refusingSettings struct {
+	settingsStore
+	err error
+}
+
+func (r refusingSettings) Update(func(*settings.Settings) error) (settings.Settings, error) {
+	return settings.Settings{}, r.err
+}
+
+// A refusal that carries its own code keeps it: only a save that failed
+// without one is said as "could not save".
+func TestSetPathKeepsTheCodeOfARefusal(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"coded refusal", fmt.Errorf("sanitize: %w", settings.ErrScheduleInvalid), uierr.Code(settings.ErrScheduleInvalid)},
+		{"uncoded failure", errors.New("disk full"), uierr.Code(ErrSaveFailed)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, store := newTestService(t, "windows")
+			s.settings = refusingSettings{settingsStore: store, err: c.err}
+			_, err := s.SetPath(PS1, touch(t, filepath.Join(t.TempDir(), "a.exe")))
+			if got := uierr.Code(err); got != c.want {
+				t.Fatalf("SetPath = %v (code %q), want code %q", err, got, c.want)
+			}
+			if !errors.Is(err, c.err) {
+				t.Fatalf("SetPath = %v, lost its cause %v", err, c.err)
+			}
+		})
+	}
+}
+
 func TestListTellsTheStatesApart(t *testing.T) {
 	s, _ := newTestService(t, "windows")
 	ready := touch(t, filepath.Join(t.TempDir(), "a.exe"))
@@ -474,6 +516,29 @@ func TestDetectFindsNextGenMacBundles(t *testing.T) {
 	want := []Found{{Platform: PS3, Path: rpcs3}, {Platform: Vita, Path: vita3k}}
 	if !slices.Equal(got.Found, want) {
 		t.Fatalf("Detect = %+v, want %+v", got.Found, want)
+	}
+}
+
+func TestDetectFindsStandaloneShadPS4OnMac(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "shadPS4")
+	mac := touch(t, filepath.Join(dir, "shadps4"))
+	win := touch(t, filepath.Join(dir, "shadPS4.exe"))
+	touch(t, filepath.Join(dir, "libvulkan.dylib"))
+	touch(t, filepath.Join(root, "unrelated", "shadps4"))
+	for _, tc := range []struct{ os, path string }{{"darwin", mac}, {"windows", win}} {
+		s, store := newTestService(t, tc.os)
+		s.roots = func() ([]string, error) { return []string{root}, nil }
+		got, err := s.Detect(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Found, []Found{{Platform: PS4, Path: tc.path}}) || got.Unreadable != 0 {
+			t.Errorf("%s: Detect = %+v, want just %q", tc.os, got, tc.path)
+		}
+		if len(store.GetSettings().EmulatorPaths) != 0 {
+			t.Fatal("discovery saved a path")
+		}
 	}
 }
 

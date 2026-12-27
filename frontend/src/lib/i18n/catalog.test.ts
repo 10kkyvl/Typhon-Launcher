@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ru } from './catalog/ru';
 import { en } from './catalog/en';
+import { ptBR } from './catalog/pt-BR';
 import * as ruNamespaces from './catalog/ru';
+import * as ptNamespaces from './catalog/pt-BR';
 import * as enNamespaces from './catalog/en';
 import type { Message } from './types';
 
@@ -26,7 +28,7 @@ function duplicates(namespaces: Record<string, unknown>) {
   const seen = new Map<string, string>();
   const clashes: string[] = [];
   for (const [name, value] of Object.entries(namespaces)) {
-    if (name === 'ru' || name === 'en' || typeof value !== 'object' || value === null) continue;
+    if (name === 'ru' || name === 'en' || name === 'ptBR' || typeof value !== 'object' || value === null) continue;
     for (const key of Object.keys(value)) {
       const owner = seen.get(key);
       if (owner) clashes.push(`${key}: ${owner} and ${name}`);
@@ -40,6 +42,24 @@ describe('catalog', () => {
   it('defines every key in exactly one namespace', () => {
     expect(duplicates(ruNamespaces)).toEqual([]);
     expect(duplicates(enNamespaces)).toEqual([]);
+    expect(duplicates(ptNamespaces)).toEqual([]);
+  });
+
+  it('keeps Brazilian Portuguese complete, including parameters in each plural form', () => {
+    expect(Object.keys(ptBR).sort()).toEqual([...keys].sort());
+    const broken = keys.filter((key) => {
+      const message = ptBR[key];
+      const reference = en[key];
+      if (texts(message).some((text) => cyrillic.test(text))) return true;
+      if (typeof message === 'string' || typeof reference === 'string') {
+        return typeof message !== typeof reference || placeholders(message).join() !== placeholders(reference).join();
+      }
+      return (['one', 'other'] as const).some((form) => {
+        const value = message[form];
+        return !value || placeholders(value).join() !== placeholders(reference[form] ?? '').join();
+      });
+    });
+    expect(broken).toEqual([]);
   });
 
   it('covers every russian key in english', () => {

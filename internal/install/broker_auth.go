@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"typhon/internal/platform"
 	"typhon/internal/uierr"
 )
 
@@ -67,7 +68,7 @@ func installerDigest(ctx context.Context, path string) (string, error) {
 // Bound each read so cancellation does not wait for hashing the entire installer.
 func hashBrokerInstaller(ctx context.Context, src io.Reader) (string, error) {
 	sum := sha256.New()
-	if err := copyStream(ctx, sum, src, &reporter{}, make([]byte, 128*1024)); err != nil {
+	if err := platform.CopyStream(ctx, sum, src, &reporter{}, make([]byte, 128*1024)); err != nil {
 		return "", err
 	}
 	if err := ctx.Err(); err != nil {
@@ -99,8 +100,8 @@ func verifyBrokerSignature(spec workerSpec, keys []string) error {
 	return nil
 }
 
-func runSignedBrokerSpec(spec workerSpec) error {
-	err := runWorkerSpec(spec)
+func (w workerProcess) runSignedBrokerSpec(spec workerSpec) error {
+	err := w.runWorkerSpec(spec)
 	if errors.Is(err, errInstallerChanged) {
 		return fmt.Errorf("%w: %w", errBrokerOutsidePin, err)
 	}

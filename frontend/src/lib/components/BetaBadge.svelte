@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Chip from './Chip.svelte';
   import DropdownMenu from './DropdownMenu.svelte';
-  import type { MenuItem } from './DropdownMenu.svelte';
+  import type { MenuItem } from './menu';
   import { inWails } from '../services/backend';
   import { betaReportRoute, isBeta } from '../services/selfupdateChannel';
   import { logsReason } from '../services/logsMessages';
@@ -45,21 +46,8 @@
 
 {#if isBeta(channel)}
   <DropdownMenu {items} align="left" onselect={report}>
-    {#snippet trigger({ toggle })}
-      <button class="badge" title={msg('ui.betaBadgeTitle', { version })} onclick={toggle}>{msg('ui.betaBadge')}</button>
+    {#snippet trigger({ props })}
+      <Chip {...props} size="compact" variant="accent" aria-label={msg('ui.betaBadgeTitle', { version })}>{msg('ui.betaBadge')}</Chip>
     {/snippet}
   </DropdownMenu>
 {/if}
-
-<style>
-  .badge {
-    padding: 0 0.6rem;
-    border-radius: var(--radius-sm);
-    background: var(--accent);
-    color: var(--accent-on, #fff);
-    font-size: 1rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    line-height: 1.8rem;
-  }
-</style>

@@ -5,11 +5,10 @@ import (
 	"errors"
 	"fmt"
 
-	"typhon/internal/metadata"
 	"typhon/internal/uierr"
 )
 
-// CoverSource is metadata.Service.FindCover.
+// CoverSource returns ErrCoverNotFound when the provider finds no match.
 type CoverSource func(ctx context.Context, title string, accept func(platforms []string) bool) (string, error)
 
 // FindCover takes a catalog cover only when the title and the console agree: a
@@ -23,7 +22,7 @@ func FindCover(ctx context.Context, source CoverSource, title, platformID string
 	switch {
 	case err == nil:
 		return cover, nil
-	case errors.Is(err, metadata.ErrNoMatch):
+	case errors.Is(err, ErrCoverNotFound):
 		return "", ErrCoverNotFound
 	case ctx.Err() != nil:
 		return "", ctx.Err()

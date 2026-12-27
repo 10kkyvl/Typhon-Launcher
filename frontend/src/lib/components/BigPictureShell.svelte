@@ -1,17 +1,25 @@
 <script lang="ts">
+  import { bpAction } from '../bigpicture/button';
   import { onMount, tick, untrack } from 'svelte';
-  import { ArrowLeft, Download, Gamepad2, House, Library, Menu, Monitor, Search, Settings, User, Users, WifiOff } from '@lucide/svelte';
+  import { on } from 'svelte/events';
+  import { ArrowLeft, Download, Gamepad2, House, Library, Menu, Monitor, Search, Settings, TriangleAlert, User, Users, WifiOff } from '@lucide/svelte';
   import { startBigPictureInput, type BigPictureCommand, type BigPictureDevice } from '../bigpicture/input';
+  import { watchPageToasts } from '../bigpicture/pageToasts';
+  import { watchPageFocus } from '../bigpicture/pageFocus';
   import { focusControl, moveFocus } from '../bigpicture/navigation';
+  import { layerCommand, layerTakesInput } from '../bigpicture/layers';
   import { exitBigPicture, restoreBigPictureWindow } from '../bigpicture/mode';
   import { createBigPictureSession } from '../bigpicture/session';
+  import { createItemFocus, type ItemPlace } from '../bigpicture/itemFocus';
   import { entry, popPage, pushPage, type Page, type Section } from '../bigpicture/router';
   import type { BigPicturePageHandle, RequestText, TextRequest } from '../bigpicture/contracts';
+  import { bindPendingLaunchSession } from '../stores/pendingLaunch';
   import { launchGame } from '../services/library';
-  import { runningGames } from '../stores/library';
+  import { conflictedGames, openCloudConflict } from '../stores/cloudsaves';
+  import { libraryGamesById, runningGames } from '../stores/library';
   import { downloads } from '../stores/downloads';
   import { authState, isOffline, leaveGuest } from '../stores/user';
-  import { selfUpdateStatus } from '../stores/selfupdate';
+  import { selfUpdateApplying } from '../stores/selfupdate';
   import { t, locale } from '../i18n';
   import HomePage from '../bigpicture/components/HomePage.svelte';
   import LibraryPage from '../bigpicture/components/LibraryPage.svelte';
@@ -23,8 +31,15 @@
   import SocialPage from '../bigpicture/components/SocialPage.svelte';
   import ScreenKeyboard from '../bigpicture/components/ScreenKeyboard.svelte';
   import Toasts from './Toasts.svelte';
+  import { topModal } from '../layers';
+  import { watchToastRegion } from './toastRegion';
+  import type { ToastEnd } from './toastSpot';
   import { bigPictureGame, bigPictureSearch, cancelPendingLink } from '../stores/launchNavigation';
   import { bigPictureStyle } from '../bigpicture/palette';
+  import { displayedAccent } from '../theme/apply';
+  import { activeTheme } from '../stores/theme';
+  import { settings } from '../stores/settings';
+  import { initConflictToasts } from '../stores/liveIslandFeed';
   import '../bigpicture/styles.css';
 
   let shell: HTMLElement;
@@ -39,12 +54,23 @@
   let overlayFocus = '';
   let textFocus = '';
   let resolveText: ((value: string | null) => void) | undefined;
-  let lastFocused: HTMLButtonElement | undefined;
+  let lastFocused: HTMLElement | undefined;
   let lastFocusKey = '';
-  const handles: Record<number, unknown> = {};
+  const handles = $state<Record<number, unknown>>({});
   const launchPlaces = new Map<string, { key: number; focus: string }>();
   const active = $derived(pages[pages.length - 1]);
-  const applyingUpdate = $derived($selfUpdateStatus.state === 'applying');
+  let toastRegion = $state<HTMLElement>();
+  let toastsAt = $state<ToastEnd>('bottom');
+  $effect(() => {
+    const place = (end: ToastEnd) => (toastsAt = end);
+    return $topModal ? watchToastRegion(toastRegion, $topModal, place) : watchPageToasts(shell, toastRegion, place);
+  });
+
+  const palette = $derived(bigPictureStyle({ shown: $displayedAccent, theme: $activeTheme, personal: $settings?.accentColor ?? '' }));
+  const applyingUpdate = $derived($selfUpdateApplying);
+  // A warning toast can expire before the player reaches it. Keep its
+  // action in the controller menu while these copies are still unsettled.
+  const conflicts = $derived([...$conflictedGames].flatMap((id) => $libraryGamesById.get(id) ?? []));
   const currentDownloads = $derived($downloads.filter((item) => item.status !== 'completed'));
   function activeHandle() { return handles[active.key] as BigPicturePageHandle | undefined; }
   const sections = $derived.by(() => {
@@ -60,13 +86,27 @@
     ];
   });
 
-  function controls(root: HTMLElement | undefined): HTMLButtonElement[] {
-    return root ? [...root.querySelectorAll<HTMLButtonElement>('button[data-bp-focus]:not(:disabled)')]
+  // Buttons, and links with an address (a store page) that A opens through the same click.
+  function controls(root: HTMLElement | undefined, pending = false): HTMLElement[] {
+    const buttons = pending ? 'button[data-bp-focus]' : 'button[data-bp-focus]:not(:disabled)';
+    return root ? [...root.querySelectorAll<HTMLElement>(`${buttons}, a[href][data-bp-focus]`)]
       .filter((node) => node.getClientRects().length > 0 && !node.closest('[inert], [hidden], [aria-hidden="true"]')) : [];
   }
   function scope(): HTMLElement | undefined {
     return [...shell.querySelectorAll<HTMLElement>('[data-bp-scope]')]
       .filter((node) => node.getClientRects().length > 0 && !node.closest('[hidden], [inert]')).at(-1) ?? stage;
+  }
+  function activePage(root = scope()): HTMLElement | undefined {
+    return root === stage ? stage?.querySelector<HTMLElement>(`[data-bp-page="${active.key}"]`) ?? stage : root;
+  }
+  // Where focus stood in a list, per part of the screen (the stage, each dialog): a dialog that closes
+  // after taking an item away hands focus on from the item the page had focused before it opened.
+  const items = createItemFocus(() => activePage(), (row) => controls(row.parentElement ?? row, true).filter((node) => row.contains(node)));
+  const places = new WeakMap<Element, ItemPlace | null>();
+  function remember(node: HTMLElement) {
+    lastFocused = node; lastFocusKey = node.dataset.bpFocus ?? '';
+    const part = node.closest('[data-bp-scope]') ?? stage;
+    if (part) places.set(part, items.placeOf(node));
   }
   function currentFocus(): string { return (document.activeElement as HTMLElement)?.dataset?.bpFocus ?? ''; }
   function focusKey(key: string, root = scope()): boolean {
@@ -74,13 +114,14 @@
     if (!target) return false;
     focusControl(target); return true;
   }
-  async function focusPage(key = active.focus) {
+  async function focusPage(key = active.focus, recoveryRoot?: HTMLElement) {
     await tick();
     if (disposed || applyingUpdate) return;
     const root = scope();
+    // A dialog or the on-screen keyboard may already have handed focus on during the tick.
+    if (recoveryRoot && (root !== recoveryRoot || controls(root).includes(document.activeElement as HTMLElement))) return;
     if (key && focusKey(key, root)) return;
-    const page = root === stage ? stage?.querySelector<HTMLElement>(`[data-bp-page="${active.key}"]`) : root;
-    const buttons = controls(page ?? root);
+    const buttons = controls(activePage(root) ?? root);
     focusControl(buttons.find((node) => node.hasAttribute('data-bp-default')) ?? buttons[0] ?? controls(root)[0]);
   }
   async function navigate(page: Page) {
@@ -135,7 +176,18 @@
   }
 
   const session = createBigPictureSession({
-    launch: launchGame,
+    async launch(id, resume) {
+      // Only the call that owns the launch may record or clear its return
+      // point. A second press joins the wait without moving that point.
+      launchPlaces.set(id, { key: active.key, focus: currentFocus() });
+      let accepted = false;
+      try {
+        accepted = await (resume ? resume() : launchGame(id));
+        return accepted;
+      } finally {
+        if (!accepted) launchPlaces.delete(id);
+      }
+    },
     async onReturn(id) {
       if (disposed) return;
       const place = launchPlaces.get(id); launchPlaces.delete(id);
@@ -148,11 +200,7 @@
     },
     onReturnError() { failure = $t('bp.returnError'); },
   });
-  async function play(id: string): Promise<boolean> {
-    launchPlaces.set(id, { key: active.key, focus: currentFocus() });
-    try { const launched = await session.launch(id); if (!launched) launchPlaces.delete(id); return launched; }
-    catch (error) { launchPlaces.delete(id); throw error; }
-  }
+  const play = session.launch;
   async function leave(account = false) {
     if (exiting) return;
     exiting = true; failure = '';
@@ -163,7 +211,7 @@
     finally { exiting = false; }
   }
   function command(command: BigPictureCommand) {
-    if (!shell) return;
+    if (!shell || layerCommand(command)) return;
     if (command === 'confirm' || command === 'back' || command === 'menu') cancelPendingLink();
     if (command === 'back') { back(); return; }
     const root = scope();
@@ -181,7 +229,7 @@
     }
     if (command === 'confirm') {
       const element = document.activeElement;
-      if (element instanceof HTMLButtonElement && controls(root).includes(element)) element.click();
+      if (element instanceof HTMLElement && controls(root).includes(element)) element.click();
       else void focusPage();
       return;
     }
@@ -196,37 +244,60 @@
     moveFocus(root, command);
   }
   function trapTab(event: KeyboardEvent) {
-    if (event.key !== 'Tab' || event.metaKey || event.ctrlKey || event.altKey || applyingUpdate) return;
+    if (event.key !== 'Tab' || event.metaKey || event.ctrlKey || event.altKey || applyingUpdate || layerTakesInput()) return;
     const nodes = controls(scope());
     if (!nodes.length) return;
     event.preventDefault();
-    const index = nodes.indexOf(document.activeElement as HTMLButtonElement);
+    const index = nodes.indexOf(document.activeElement as HTMLElement);
     focusControl(nodes[(index + (event.shiftKey ? -1 : 1) + nodes.length) % nodes.length]);
   }
+  // Big Picture has no live island: a save conflict is said in its toast corner.
+  $effect(() => initConflictToasts());
   onMount(() => {
+    // Dialogs are portalled to body. Older WebKit cannot select html from its descendants.
+    document.documentElement.classList.add('big-picture-window');
+    return () => document.documentElement.classList.remove('big-picture-window');
+  });
+  onMount(() => {
+    const unbindPending = bindPendingLaunchSession(play);
     const unsubscribe = runningGames.subscribe((ids) => session.observe(ids));
     const stopInput = startBigPictureInput({ onCommand: command, isEnabled: () => !applyingUpdate && !exiting, onDevice: (next) => device = next });
     const rememberFocus = (event: FocusEvent) => {
-      if (event.target instanceof HTMLButtonElement && event.target.dataset.bpFocus) {
-        lastFocused = event.target; lastFocusKey = event.target.dataset.bpFocus;
-      }
+      if (event.target instanceof HTMLElement && event.target.dataset.bpFocus) remember(event.target);
+    };
+    // WKWebView can leave focus on the previous control after a pointer click.
+    // Page and dialog openers save currentFocus() synchronously in their handlers.
+    const focusPressed = (event: MouseEvent) => {
+      const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-bp-focus]') : null;
+      if (!button || button === document.activeElement || button.disabled || button.closest('[hidden], [inert]')) return;
+      button.focus({ preventScroll: true });
     };
     shell.addEventListener('focusin', rememberFocus);
+    const stopPress = on(shell, 'click', focusPressed, { capture: true });
     void focusPage();
     // A completed request can remove/disable the focused button. Recover only
     // when focus is actually lost, never when live progress changes elsewhere.
     const observer = new MutationObserver(() => {
-      if (disposed || applyingUpdate || !document.hasFocus() || textRequest) return;
-      const buttons = controls(scope());
-      if (buttons.includes(document.activeElement as HTMLButtonElement)) return;
+      if (disposed || applyingUpdate || !document.hasFocus() || textRequest || layerTakesInput()) return;
+      const root = scope();
+      const focused = document.activeElement as HTMLElement;
+      if (controls(root).includes(focused)) { remember(focused); return; }
       // Pending controls are often disabled for one RPC. Wait for that same
       // control to return instead of moving the user back to the page header.
-      if (lastFocused?.isConnected && lastFocused.disabled && !lastFocused.closest('[hidden], [inert]')) return;
-      if (!focusKey(lastFocusKey)) void focusPage();
+      if (lastFocused instanceof HTMLButtonElement && lastFocused.isConnected && lastFocused.disabled && !lastFocused.closest('[hidden], [inert]')) return;
+      if (focusKey(lastFocusKey, root)) return;
+      const place = root ? places.get(root) : null;
+      const next = place ? items.target(place) : null;
+      if (next instanceof HTMLButtonElement && next.disabled) { lastFocused = next; lastFocusKey = next.dataset.bpFocus ?? ''; return; }
+      if (next) focusControl(next);
+      else void focusPage(active.focus, root);
     });
     observer.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'inert'] });
     return () => {
-      disposed = true; observer.disconnect(); shell.removeEventListener('focusin', rememberFocus); unsubscribe(); stopInput(); session.dispose();
+      disposed = true; observer.disconnect();
+      stopPress();
+      shell.removeEventListener('focusin', rememberFocus);
+      unsubscribe(); unbindPending(); stopInput(); session.dispose();
       resolveText?.(null); resolveText = undefined;
       for (const key of Object.keys(handles)) delete handles[Number(key)];
     };
@@ -234,7 +305,7 @@
 </script>
 
 <svelte:window onkeydown={trapTab} />
-<div class="big-picture" data-big-picture style={bigPictureStyle} bind:this={shell}>
+<div class="big-picture" data-big-picture style={palette} bind:this={shell} {@attach watchPageFocus}>
   <div class="stage" bind:this={stage} inert={menu || !!textRequest || applyingUpdate}>
     <header>
       <div class="brand"><img src="/typhon.png" alt="Typhon" /><span>Big Picture</span></div>
@@ -245,7 +316,10 @@
       </nav>
       <div class="header-actions">
         {#if $isOffline}<span title={$t('bp.offline')}><WifiOff size="22" /></span>{/if}
-        <button class="utility" data-bp-focus="menu" data-bp-row="header" onclick={() => showMenu()} aria-label={$t('bp.menu')}><Menu size="26" /></button>
+        <button class="utility" data-bp-focus="menu" data-bp-row="header" onclick={() => showMenu()} aria-label={$t('bp.menu')} aria-describedby={conflicts.length ? 'bp-conflict-count' : undefined}>
+          <Menu size="26" />
+          {#if conflicts.length}<span id="bp-conflict-count" class="conflict-count" title={$t('ui.liveIslandSaveConflict')}><span class="sr-only">{$t('ui.liveIslandSaveConflict')} </span>{conflicts.length}</span>{/if}
+        </button>
       </div>
     </header>
     <main>
@@ -287,9 +361,16 @@
       <div class="bp-dialog menu-dialog" role="dialog" aria-modal="true" aria-labelledby="bp-menu-title" tabindex="-1" data-bp-scope inert={!!textRequest || applyingUpdate}>
         <h2 id="bp-menu-title">{$t('bp.menu')}</h2>
         <div class="menu-items">
+          {#each conflicts as game (game.id)}
+            <button class="bp-button menu-conflict" data-bp-focus={`menu-conflict:${encodeURIComponent(game.id)}`} onclick={() => openCloudConflict(game.id)}>
+              <TriangleAlert aria-hidden="true" />
+              <span>{$t('ui.liveIslandSaveConflict')} · {game.title}</span>
+              <strong>{$t('ui.liveIslandChooseVersion')}</strong>
+            </button>
+          {/each}
           <button class="bp-button" data-bp-focus="menu-resume" data-bp-default onclick={() => showMenu(false)}><ArrowLeft />{$t('bp.resume')}</button>
           {#each sections as item}<button class="bp-button" data-bp-focus={`menu-${item.name}`} onclick={() => section(item.name)}><item.icon />{item.title}</button>{/each}
-          <button class="bp-button" data-bp-focus="menu-exit" disabled={exiting} onclick={() => leave()}><Monitor />{$t('bp.exit')}</button>
+          <button class="bp-button" data-bp-focus="menu-exit" {...bpAction(exiting, () => leave())}><Monitor />{$t('bp.exit')}</button>
         </div>
         {#if failure}<p class="bp-error" role="alert">{failure}</p>{/if}
       </div>
@@ -297,21 +378,41 @@
   {/if}
   {#if textRequest}<ScreenKeyboard request={textRequest} ondone={finishText} />{/if}
   {#if failure && !menu}<p class="bp-error floating" role="alert">{failure}</p>{/if}
-  <div class="toast-corner"><Toasts /></div>
+</div>
+<!-- Outside the shell, which goes inert under a shared dialog: toasts stay above such a dialog and usable. -->
+<div class="toast-corner" class:at-top={toastsAt === 'top'} style={palette} data-layer-keep bind:this={toastRegion}>
+  <Toasts />
 </div>
 
 <style>
-  .big-picture { --bp-unit: clamp(16px, 1.25vw, 28px); position: fixed; inset: 0; z-index: 130; overflow: hidden; background: var(--bg); color: var(--text); font-size: var(--bp-unit); line-height: 1.45; }
+  .big-picture { --bp-unit: clamp(16px, 1.25vw, 28px); position: fixed; inset: 0; z-index: var(--z-bigpicture); overflow: hidden; background: var(--bg); color: var(--text); font-size: var(--bp-unit); line-height: 1.45; }
   .stage { position: relative; height: calc(100% - 68px); display: flex; flex-direction: column; }
   header { padding: 18px 3vw 12px; display: flex; gap: 20px; justify-content: space-between; align-items: center; flex: none; border-bottom: 1px solid var(--border); }
   .brand { display: flex; align-items: center; gap: 12px; font-size: 16px; white-space: nowrap; letter-spacing: .04em; }.brand img { width: 34px; height: 34px; }
-  nav, .header-actions { display: flex; align-items: center; gap: 12px; }nav button { padding: 10px 14px; display: flex; align-items: center; gap: 9px; font-size: .83em; }.active { background: var(--hover-strong); }nav b { font-size: .75em; padding: 1px 6px; background: var(--accent); border-radius: 4px; }
-  .utility { display: grid; place-items: center; min-width: 46px; min-height: 46px; }
+  nav, .header-actions { display: flex; align-items: center; gap: 12px; }nav button { padding: 10px 14px; display: flex; align-items: center; gap: 9px; font-size: .83em; }.active { background: var(--hover-strong); }nav b { font-size: .75em; padding: 1px 6px; background: var(--accent); color: var(--accent-on); border-radius: 4px; }
+  .conflict-count { position: absolute; inset: -4px 0 auto auto; padding: 2px 6px; font-size: .75em; background: var(--accent); color: var(--accent-on); border-radius: 6px; }
+  .menu-conflict { grid-column: 1 / -1; overflow-wrap: anywhere; flex-wrap: wrap; }
+  .menu-conflict span { flex: 1 1 12em; min-width: 0; }
+  .menu-conflict strong { font-weight: 500; }
+  .utility { position: relative; display: grid; place-items: center; min-width: 46px; min-height: 46px; }
   main { flex: 1; min-height: 0; position: relative; }.page-slot { height: 100%; overflow-y: auto; overflow-anchor: none; scrollbar-width: thin; scroll-padding: 22px; scroll-behavior: smooth; }.page-slot[hidden] { display: none; }
   footer { position: absolute; bottom: 0; inset-inline: 0; height: 68px; padding: 0 3vw; display: flex; justify-content: space-between; gap: 24px; align-items: center; background: color-mix(in srgb, var(--bg) 96%, transparent); border-top: 1px solid var(--border); font-size: clamp(13px, .86vw, 20px); }
-  .hints, .hints > span, .input-device { display: flex; align-items: center; gap: 9px; }.hints { gap: 20px; color: var(--text-2); }kbd { display: inline-flex; justify-content: center; align-items: center; min-width: 26px; padding: 3px 6px; font: inherit; font-weight: 600; border: 1px solid var(--border-strong); border-radius: 6px; color: var(--text); }.input-device { color: var(--text-3); font-size: .9em; max-width: 230px; }
+  .hints, .hints > span, .input-device { display: flex; align-items: center; gap: 9px; }.hints { gap: 20px; color: var(--text-2); }kbd { display: inline-flex; justify-content: center; align-items: center; min-width: 26px; padding: 3px 6px; font: inherit; font-weight: 600; border: 1px solid var(--border-strong); border-radius: 6px; color: var(--text); }.input-device { color: var(--text-3); font-size: .9em; max-width: 250px; }.input-device :global(svg) { flex: none; }
   .menu-dialog { width: min(760px, 95vw); }.menu-items { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 20px; }.menu-items button { justify-content: flex-start; text-align: left; }.floating { position: absolute; bottom: 85px; left: 4vw; right: 4vw; }
-  .toast-corner { position: absolute; z-index: 10; right: 3vw; bottom: 85px; pointer-events: none; }.toast-corner > :global(*) { pointer-events: auto; }
+  .toast-corner {
+    position: fixed;
+    z-index: var(--z-toast);
+    right: 3vw;
+    top: var(--space-2);
+    bottom: 85px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+  .toast-corner.at-top { justify-content: flex-start; }
+  .toast-corner > :global(*) { pointer-events: auto; }
   @media (max-width: 1150px) { .input-device { display: none; }.brand span { display: none; } }
   @media (max-width: 700px) { nav button span { display: none; }.extra-hint { display: none !important; }.menu-items { grid-template-columns: 1fr; } }
   @media (prefers-reduced-motion: reduce) { .page-slot { scroll-behavior: auto; } }

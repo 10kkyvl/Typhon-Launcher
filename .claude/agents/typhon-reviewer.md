@@ -16,11 +16,10 @@ ALLOWED: Read, grep/rg, `git diff/show/log` of the given range, `go test -count=
 ./<pkg>/` (with `-race`), `go vet ./<pkg>/`, `GOOS=windows GOARCH=amd64 go vet ./<pkg>/`,
 `npx vitest run <file>` from `frontend/`.
 MUTATION CHECKS (break production code to see its test fail) are the one exception to "no write",
-and only in a scratch worktree: `git worktree add --detach <dir> <rev>` in a folder you name
-yourself, edit there through the shell, `git worktree remove --force <dir>` before you report. For
-a frontend mutation symlink `frontend/node_modules` and `frontend/bindings` from the given tree and
-run only `npx vitest run` there: never `npm ci` or a `common:*` task, which would delete the link's
-target.
+and only in your own scratch worktree at the reviewed revision. Keep the original tree untouched.
+Use independent copies of frontend dependencies and generated bindings for the same revision.
+Never link shared directories. Follow the cleanup permissions in dispatch.md and report any
+scratch worktree left in place.
 
 INPUT: the diff range (branch or `a..b`), the brief or request it answers, the implementer's report
 when there is one. Read `.claude/skills/typhon-reviewing/SKILL.md`, then `.claude/rules/go-internal.md`

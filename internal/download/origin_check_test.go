@@ -76,7 +76,7 @@ func TestImageOriginAndAttemptSurviveARestart(t *testing.T) {
 	first.addTestItem("a", StatusCompleted)
 	first.addTestItem("b", StatusCompleted)
 	origin := Origin{ReleaseID: "r1", Platform: "ps2", Title: "Console Game", Cover: "https://example.com/c.jpg"}
-	first.mu.Lock()
+	first.lockQueue()
 	first.findLocked("a").Origin = origin
 	first.findLocked("b").Origin = origin
 	if err := first.persistLocked(); err != nil {

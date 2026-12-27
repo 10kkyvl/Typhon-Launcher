@@ -81,7 +81,7 @@ func (s fileCredentialStore) Save(cred Credential) error {
 	if err != nil {
 		return fmt.Errorf("encode credential: %w", err)
 	}
-	if err := storage.WriteAtomic(s.path, encoded); err != nil {
+	if err := storage.WriteAtomicInExistingDir(s.path, encoded); err != nil {
 		return fmt.Errorf("write credential %s: %w", s.path, err)
 	}
 	return nil

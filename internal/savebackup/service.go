@@ -12,8 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/handoffgate"
 	"typhon/internal/hashdir"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/uierr"
 
@@ -51,6 +53,7 @@ type games interface {
 	Find(id string) (library.Game, error)
 	LocateSaves(ctx context.Context, id string) (library.SavesResult, error)
 	GetRunningGames() []string
+	ProcessRunning(id string) bool
 }
 
 type Service struct {
@@ -87,7 +90,15 @@ func NewService(settingsService *settings.Service, lib *library.Service) (*Servi
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
 	}
-	s, err := newServiceAt(dir, settingsService.GetSettings, lib)
+	return NewServiceAt(dir, settingsService.GetSettings, lib)
+}
+
+// NewServiceAt keeps the backups under dir instead of the config directory.
+func NewServiceAt(dir string, config func() settings.Settings, lib *library.Service) (*Service, error) {
+	if lib == nil {
+		return nil, errors.New("savebackup: library service is required")
+	}
+	s, err := newServiceAt(dir, config, lib)
 	if err != nil {
 		return nil, err
 	}
@@ -134,12 +145,16 @@ func (s *Service) Enabled() bool {
 }
 
 func emitEvent(ev Event) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(EventName, ev)
-	}
+	platform.Emit(EventName, ev)
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "savebackup", func() error { return s.startService(ctx, opts) })
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	if s.ctx != nil {
 		s.mu.Unlock()
@@ -166,6 +181,9 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("savebackup") {
+		return nil
+	}
 	s.mu.Lock()
 	s.closing = true
 	cancel := s.cancel
@@ -388,14 +406,6 @@ func (s *Service) Delete(gameID, snapshotID string) error {
 	return nil
 }
 
-// SessionStarted and SessionStopped make the service a library session
-// watcher. The library calls them under its own lock, so nothing here may call
-// back into it synchronously: the copy runs in a goroutine owned by the
-// service.
-//
-//wails:ignore
-func (s *Service) SessionStarted(library.Game) {}
-
 //wails:ignore
 func (s *Service) SessionStopped(gameID string) {
 	if !s.enabled || !s.config().SaveBackupAfterSession {
@@ -416,7 +426,8 @@ func (s *Service) SessionStopped(gameID string) {
 	}()
 }
 
-// SessionStarting takes the copy before the game process starts. It is a
+// SessionStarting settles interrupted restores even when the player opted
+// out of taking a new snapshot before the game process starts. It is a
 // library.LaunchHook: the game launches whatever this returns, except for a
 // library.LaunchBlockedError, which means an interrupted rollback is still
 // unresolved and launching could cost the player's saves. The copy runs in a
@@ -427,9 +438,7 @@ func (s *Service) SessionStopped(gameID string) {
 //
 //wails:ignore
 func (s *Service) SessionStarting(ctx context.Context, game library.Game) error {
-	if !s.enabled || !s.config().SaveBackupBeforeLaunch {
-		return nil
-	}
+	takeCopy := s.enabled && s.config().SaveBackupBeforeLaunch
 	ctx, end, err := s.begin(ctx)
 	if err != nil {
 		return err
@@ -442,7 +451,7 @@ func (s *Service) SessionStarting(ctx context.Context, game library.Game) error 
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		snap, created, err := s.launchCapture(capCtx, game.ID)
+		snap, created, err := s.launchCapture(capCtx, game.ID, takeCopy)
 		done <- launchResult{snap, created, err}
 	}()
 	select {
@@ -469,8 +478,8 @@ type launchResult struct {
 
 func (s *Service) launchTimedOut(gameID string) error {
 	if _, err := os.Lstat(s.journalPath(gameID)); !errors.Is(err, fs.ErrNotExist) {
-		s.emit(Event{GameID: gameID, Kind: KindLaunch, Status: StatusFailed, Code: uierr.Code(errRecoveryPending), Error: errRecoveryPending.Error()})
-		return &library.LaunchBlockedError{Err: errRecoveryPending}
+		s.emit(Event{GameID: gameID, Kind: KindLaunch, Status: StatusFailed, Code: uierr.Code(ErrRecoveryPending), Error: ErrRecoveryPending.Error()})
+		return &library.LaunchBlockedError{Err: ErrRecoveryPending}
 	}
 	s.emit(Event{GameID: gameID, Kind: KindLaunch, Status: StatusFailed, Code: uierr.Code(errLaunchTimeout), Error: errLaunchTimeout.Error()})
 	return errLaunchTimeout
@@ -483,8 +492,7 @@ func (s *Service) finishLaunch(ctx, capCtx context.Context, gameID string, r lau
 	}
 	var blocked *library.LaunchBlockedError
 	switch {
-	case r.err == nil && r.created:
-		s.emit(createdEvent(r.snap, nil))
+	case r.err == nil && !r.created:
 		return nil
 	case r.created:
 		s.emit(createdEvent(r.snap, r.err))
@@ -520,7 +528,7 @@ func (s *Service) warnOnce(gameID, code string, err error) {
 	}
 }
 
-func (s *Service) launchCapture(ctx context.Context, gameID string) (Snapshot, bool, error) {
+func (s *Service) launchCapture(ctx context.Context, gameID string, takeCopy bool) (Snapshot, bool, error) {
 	if !validName(gameID) {
 		return Snapshot{}, false, errInvalidID
 	}
@@ -530,7 +538,10 @@ func (s *Service) launchCapture(ctx context.Context, gameID string) (Snapshot, b
 	}
 	defer unlock()
 	if err := s.recoverJournal(gameID); err != nil {
-		return Snapshot{}, false, &library.LaunchBlockedError{Err: fmt.Errorf("%w: %w", errRecoveryPending, err)}
+		return Snapshot{}, false, &library.LaunchBlockedError{Err: fmt.Errorf("%w: %w", ErrRecoveryPending, err)}
+	}
+	if !takeCopy {
+		return Snapshot{}, false, nil
 	}
 	if err := s.recoverGame(ctx, gameID); err != nil {
 		return Snapshot{}, false, err

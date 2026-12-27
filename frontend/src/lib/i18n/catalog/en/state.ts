@@ -3,6 +3,7 @@ import type { StateKey } from '../ru/state';
 
 export const state: Record<StateKey, Message> = {
   'state.downloadsStatusQueued': 'Queued',
+  'state.downloadsStatusDownloading': 'Downloading',
   'state.downloadsStatusMetadata': 'Fetching metadata',
   'state.downloadsStatusPaused': 'Paused',
   'state.downloadsStatusVerifying': 'Verifying files',
@@ -104,6 +105,8 @@ export const state: Record<StateKey, Message> = {
   'state.updatesRollbackToast': 'Restored previous version of "{title}"',
   'state.updatesRepairIncomplete': 'Repair incomplete: {error}',
   'state.updatesRepairComplete': 'Game files repaired',
+  'state.updatesRepairStopped': 'Repair stopped; the game files are as they were before it',
+  'state.updatesVerifyStopped': 'File check stopped',
 
   'state.accountErrorInvalidCredentials': 'Wrong email, username, or password',
   'state.accountErrorUsernameTaken': 'This username is already taken',
@@ -205,8 +208,18 @@ export const state: Record<StateKey, Message> = {
   'state.selfupdateCodeCheckFailed': 'Failed to check for updates.',
   'state.selfupdateCodeDownloadFailed': 'Failed to download the update.',
   'state.selfupdateCodeApplyFailed': 'Failed to install the update.',
+  'state.selfupdateHandoffFailed': 'The launcher stayed on the previous version; the update is still ready.',
+  'state.selfupdateReasonHandoffUnsupported': 'Updating without a restart is not available here.',
+  'state.selfupdateReasonHandoffPending': 'The previous update has not finished. Restart the launcher to complete it, then update again.',
+  'state.selfupdateReasonNotWaiting': 'The launcher is no longer waiting for the previous version: there is no need to close it.',
+  'state.selfupdateReasonWorkRunning':
+    'The launcher is installing, removing, moving or updating a game. Wait for it to finish; an install, a move and an update can be cancelled.',
+  'state.selfupdateHandoffUndoFailed': 'The update could not be finished without a restart. Close the launcher and start it again: it will settle the update.',
 
   'state.stateSaveFailed': 'Could not save state to disk: {message}',
+  'state.downloadsListUnread':
+    'Could not read the list of downloads. So as not to overwrite the file, the launcher saves no changes to downloads until it restarts.',
+  'state.downloadsListSaveFailed': 'Could not save the list of downloads: {message}. Until a save goes through, changes to downloads are not kept.',
 
   'state.themeFallbackName': 'Dark',
   'state.uiLoadFailed': 'Could not load the interface. Restart Typhon.',

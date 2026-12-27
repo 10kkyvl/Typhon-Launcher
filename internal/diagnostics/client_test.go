@@ -13,6 +13,26 @@ import (
 	"typhon/internal/telemetrylog"
 )
 
+func TestDiagnosticsHeaderDeadlinesStayIndependent(t *testing.T) {
+	reports, err := newClient("https://api.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploads, err := newClientWithTimeout("https://api.example.com", logUploadHTTPTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for c, timeout := range map[*client]time.Duration{reports: requestTimeout, uploads: logUploadHTTPTimeout} {
+		tr, ok := c.httpClient.Transport.(*http.Transport)
+		if !ok {
+			t.Fatalf("unexpected transport %T", c.httpClient.Transport)
+		}
+		if tr.ResponseHeaderTimeout != timeout || c.httpClient.Timeout != timeout {
+			t.Errorf("header timeout %v, client timeout %v, want %v", tr.ResponseHeaderTimeout, c.httpClient.Timeout, timeout)
+		}
+	}
+}
+
 func TestNewClientRejectsInvalidBaseURL(t *testing.T) {
 	if _, err := newClient(""); err == nil {
 		t.Fatal("expected error for empty base url")

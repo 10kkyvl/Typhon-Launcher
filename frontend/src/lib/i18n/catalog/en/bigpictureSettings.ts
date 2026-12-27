@@ -30,6 +30,7 @@ export const bigpictureSettings = {
   'bp.settings.languageSystem': 'System',
   'bp.settings.languageRussian': 'Russian',
   'bp.settings.languageEnglish': 'English',
+  'bp.settings.languagePortuguese': 'Português (Brasil)',
   'bp.settings.enabled': 'On',
   'bp.settings.disabled': 'Off',
   'bp.settings.saving': 'Saving…',

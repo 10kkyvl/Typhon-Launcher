@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -36,31 +37,59 @@ func codesIn(t *testing.T, pattern *regexp.Regexp, paths ...string) []string {
 // Коды ошибок — контракт между Go и интерфейсом: переименование с одной
 // стороны не ломает сборку, а тихо возвращает пользователю запасной текст.
 func TestErrorCodesMatchTheFrontendTable(t *testing.T) {
-	goCodes := codesIn(t, goCodePattern, "model.go", "service.go")
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatalf("glob: %v", err)
+	}
+	var sources []string
+	for _, file := range files {
+		if !strings.HasSuffix(file, "_test.go") {
+			sources = append(sources, file)
+		}
+	}
+	goCodes := codesIn(t, goCodePattern, sources...)
 	if len(goCodes) < 15 {
 		t.Fatalf("в пакете найдено %d кодов, ожидалось не меньше 15", len(goCodes))
 	}
 
-	tsPath := filepath.Join("..", "..", "frontend", "src", "lib", "relocate", "moveMessages.ts")
-	tsCodes := codesIn(t, tsCodePattern, tsPath)
-
-	inTS := map[string]bool{}
-	for _, code := range tsCodes {
-		inTS[code] = true
+	// The Disk usage screen shows a refusal over the move's temporary folders and
+	// reads the install table; every other code reaches the move's own screens.
+	// Each code is held to the table of its screen, not to either of the two.
+	lib := filepath.Join("..", "..", "frontend", "src", "lib")
+	tables := map[string]string{
+		"moveMessages.ts":  filepath.Join(lib, "relocate", "moveMessages.ts"),
+		"installErrors.ts": filepath.Join(lib, "install", "installErrors.ts"),
 	}
-	for _, code := range goCodes {
-		if !inTS[code] {
-			t.Errorf("код %q возвращается из Go, но не переводится в moveMessages.ts", code)
+	tableOf := func(code string) string {
+		if code == "relocate.staging_refused" || code == "relocate.staging_reserved" {
+			return "installErrors.ts"
+		}
+		return "moveMessages.ts"
+	}
+	inTable := map[string]map[string]bool{}
+	for name, path := range tables {
+		inTable[name] = map[string]bool{}
+		for _, code := range codesIn(t, tsCodePattern, path) {
+			inTable[name][code] = true
 		}
 	}
 
 	inGo := map[string]bool{}
 	for _, code := range goCodes {
 		inGo[code] = true
+		if table := tableOf(code); !inTable[table][code] {
+			t.Errorf("код %q возвращается из Go, но не переводится в %s", code, table)
+		}
 	}
-	for _, code := range tsCodes {
-		if !inGo[code] {
-			t.Errorf("код %q переводится в moveMessages.ts, но Go его не возвращает", code)
+	for name, codes := range inTable {
+		for code := range codes {
+			if !inGo[code] {
+				t.Errorf("код %q переводится в %s, но Go его не возвращает", code, name)
+				continue
+			}
+			if table := tableOf(code); table != name {
+				t.Errorf("код %q записан в %s, а его экран читает %s", code, name, table)
+			}
 		}
 	}
 }

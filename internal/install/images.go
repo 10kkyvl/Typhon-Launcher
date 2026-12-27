@@ -17,13 +17,14 @@ import (
 	"typhon/internal/emulators"
 	"typhon/internal/hashdir"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/uierr"
 )
 
 const (
 	// ConsolesFolder lies in a games folder and holds images, not a game.
-	ConsolesFolder = "Consoles"
+	ConsolesFolder = library.ConsolesFolder
 	maxImageDepth  = 5
 	maxImageTitle  = 200
 )
@@ -36,6 +37,9 @@ var (
 	errImageDestination = uierr.New("install.image_destination", "образ игры ставится только в папку Consoles каталога игр")
 	errImageUpdateOnly  = uierr.New("install.image_update_only", "в загрузке только обновление игры, самой игры нет")
 	errImageAddonOnly   = uierr.New("install.image_addon_only", "в загрузке только дополнение к игре, самой игры нет")
+	// errImageReleaseMismatch is a request that names a game or console its
+	// release does not belong to: the card would be recorded under that game.
+	errImageReleaseMismatch = uierr.New("install.image_release_mismatch", "the release belongs to another game or console")
 )
 
 // Seams: a mismatch of two hashes and a refused rename of one file cannot be
@@ -597,6 +601,12 @@ func (s *Service) registerImage(ctx context.Context, item Installation, version 
 	if item.Destination == "" {
 		return library.Game{}, errEmptyDestination
 	}
+	// Recovery can arrive here with files a previous launcher already
+	// committed, without passing through Start or planning a new copy.
+	// Refuse a known mismatch before it can change the library card.
+	if err := s.checkImageInstall(item.Origin, item.Platform); err != nil {
+		return library.Game{}, err
+	}
 	return s.library.RegisterEmulated(ctx, library.InstalledImage{
 		Title:            item.Name,
 		Cover:            item.Cover,
@@ -605,8 +615,7 @@ func (s *Service) registerImage(ctx context.Context, item Installation, version 
 		Image:            item.Executable,
 		InstallDir:       item.Destination,
 		Owned:            item.Owned,
-		ReleaseID:        item.Origin.ReleaseID,
-		SourceID:         item.Origin.SourceID,
+		Provenance:       item.provenance(),
 		SourceDownloadID: item.DownloadID,
 		Version:          version,
 	})
@@ -623,19 +632,19 @@ func copyImageSource(ctx context.Context, src, partial string, report func(Progr
 		return CopyDirVerified(ctx, src, partial, report)
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%w: %s", errNonRegular, src)
+		return fmt.Errorf("%w: %s", platform.ErrNonRegular, src)
 	}
-	if !destAvailable(partial) {
-		return errDestExists
+	if !platform.DestinationAvailable(partial) {
+		return platform.ErrDestExists
 	}
 	if err := os.MkdirAll(partial, 0o755); err != nil {
 		return err
 	}
 	target := filepath.Join(partial, filepath.Base(src))
 	rep := newReporter(report, info.Size())
-	rep.setFile(filepath.Base(src))
+	rep.SetFile(filepath.Base(src))
 	buf := make([]byte, copyBufferSize)
-	if err := copyFile(ctx, src, target, info.Mode(), rep, buf); err != nil {
+	if err := platform.CopyFile(ctx, src, target, info.Mode(), rep, buf); err != nil {
 		return err
 	}
 	want, _, err := hashImageFile(ctx, src, buf)
@@ -647,7 +656,7 @@ func copyImageSource(ctx context.Context, src, partial string, report func(Progr
 		return err
 	}
 	if want != got {
-		return fmt.Errorf("%w: %s", errCopyVerify, filepath.Base(src))
+		return fmt.Errorf("%w: %s", platform.ErrCopyVerify, filepath.Base(src))
 	}
 	return nil
 }

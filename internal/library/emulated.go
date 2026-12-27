@@ -165,6 +165,11 @@ func (s *Service) AddEmulatedGame(ctx context.Context, romPath, platformID, titl
 	if err != nil {
 		return Game{}, err
 	}
+	release, err := s.holdForAdding("", title, dir)
+	if err != nil {
+		return Game{}, err
+	}
+	defer release()
 	facts, err := readImage(rom, ctx.Err)
 	if err != nil {
 		return Game{}, err
@@ -209,15 +214,14 @@ func (s *Service) AddEmulatedGame(ctx context.Context, romPath, platformID, titl
 // stays out on purpose: the catalog id belongs to the PC game, and carrying it
 // would attach the card to that game's page, sync and cloud saves.
 type InstalledImage struct {
-	Title            string `json:"title"`
-	Cover            string `json:"cover"`
-	CatalogGameID    string `json:"catalogGameId"`
-	Platform         string `json:"platform"`
-	Image            string `json:"image"`
-	InstallDir       string `json:"installDir"`
-	Owned            bool   `json:"owned"`
-	ReleaseID        string `json:"releaseId"`
-	SourceID         string `json:"sourceId"`
+	Title         string `json:"title"`
+	Cover         string `json:"cover"`
+	CatalogGameID string `json:"catalogGameId"`
+	Platform      string `json:"platform"`
+	Image         string `json:"image"`
+	InstallDir    string `json:"installDir"`
+	Owned         bool   `json:"owned"`
+	Provenance
 	SourceDownloadID string `json:"sourceDownloadId"`
 	Version          string `json:"version"`
 }
@@ -251,6 +255,11 @@ func (s *Service) RegisterEmulated(ctx context.Context, g InstalledImage) (Game,
 	if !platform.Inside(dir, rom) {
 		return Game{}, fmt.Errorf("%w: %s", errImageOutside, rom)
 	}
+	release, err := s.holdForAdding("", title, dir)
+	if err != nil {
+		return Game{}, err
+	}
+	defer release()
 	facts, err := readImage(rom, ctx.Err)
 	if err != nil {
 		return Game{}, err
@@ -266,6 +275,9 @@ func (s *Service) RegisterEmulated(ctx context.Context, g InstalledImage) (Game,
 	if err != nil {
 		return Game{}, err
 	}
+	if err := s.removingLocked(pos); err != nil {
+		return Game{}, err
+	}
 	if pos < 0 {
 		s.games = append(s.games, Game{ID: newID(), InstalledAt: time.Now()})
 		pos = len(s.games) - 1
@@ -275,11 +287,10 @@ func (s *Service) RegisterEmulated(ctx context.Context, g InstalledImage) (Game,
 			return Game{}, fmt.Errorf("save library: %w", err)
 		}
 	} else {
-		previous := s.games[pos]
-		fillImageCard(&s.games[pos], g, title, rom, dir, target.ID, facts)
-		if err := s.persist(); err != nil {
-			s.games[pos] = previous
-			return Game{}, fmt.Errorf("save library: %w", err)
+		next := s.games[pos]
+		fillImageCard(&next, g, title, rom, dir, target.ID, facts)
+		if err := s.replaceGameLocked(&s.games[pos], next); err != nil {
+			return Game{}, err
 		}
 	}
 	slog.Info("console image installed", "id", s.games[pos].ID, "title", title, "platform", target.ID)
@@ -301,7 +312,7 @@ func (s *Service) imageCardLocked(g InstalledImage, rom, dir, title, platformID 
 			continue
 		}
 		if game.Uninstalled {
-			if match < 0 && (sameImage || game.HoldsRelease("", "", g.SourceDownloadID) || strings.EqualFold(game.Title, title)) {
+			if match < 0 && (sameImage || game.HoldsRelease("", "", g.SourceDownloadID) || s.sameNameLocked(*game, title, g.CatalogGameID)) {
 				match = i
 			}
 			continue
@@ -316,6 +327,17 @@ func (s *Service) imageCardLocked(g InstalledImage, rom, dir, title, platformID 
 	return match, nil
 }
 
+// sameNameLocked lets an equal title bring a card back only when nothing says it
+// is another game: the title comes with the request, the link is what the card
+// was installed from.
+func (s *Service) sameNameLocked(game Game, title, catalogGameID string) bool {
+	if !strings.EqualFold(game.Title, title) {
+		return false
+	}
+	link := game.Emulation.CatalogGameID
+	return link == "" || catalogGameID == "" || s.sameCanonicalLocked(link, catalogGameID)
+}
+
 func fillImageCard(game *Game, g InstalledImage, title, rom, dir, platformID string, facts imageFacts) {
 	game.Title = title
 	if g.Cover != "" {
@@ -327,8 +349,7 @@ func fillImageCard(game *Game, g InstalledImage, title, rom, dir, platformID str
 	game.Version = g.Version
 	game.SizeBytes, game.SizeUnknown = facts.size, facts.unknown
 	game.SourceDownloadID = g.SourceDownloadID
-	game.ReleaseID = g.ReleaseID
-	game.SourceID = g.SourceID
+	game.Provenance = g.Provenance
 	game.Source = SourceManaged
 	game.Owned = g.Owned
 	game.InstallType = ""
@@ -357,31 +378,30 @@ func ImageMembers(rom string, alive func() error) (files []string, complete bool
 // folder. An empty title keeps the old name. The title id goes with the old image:
 // the emulator installs what the card now points at.
 func (s *Service) bindImageLocked(pos int, title, rom, folder, platformID string, facts imageFacts) (Game, error) {
-	previous := s.games[pos]
-	s.games[pos].Emulation = &Emulation{Platform: platformID, Files: facts.files}
-	if previous.Emulation != nil && previous.Owned && platform.Inside(previous.InstallDir, rom) {
-		s.games[pos].Emulation.CatalogGameID = previous.Emulation.CatalogGameID
+	if err := s.removingLocked(pos); err != nil {
+		return Game{}, err
 	}
-	s.games[pos].Uninstalled = false
-	s.games[pos].Executable = rom
+	previous := s.games[pos]
+	next := previous
+	next.Emulation = &Emulation{Platform: platformID, Files: facts.files}
+	if previous.Emulation != nil && previous.Owned && platform.Inside(previous.InstallDir, rom) {
+		next.Emulation.CatalogGameID = previous.Emulation.CatalogGameID
+	}
+	next.Uninstalled = false
+	next.Executable = rom
 	if !previous.Owned || !platform.Inside(previous.InstallDir, rom) {
 		// A card that followed its file elsewhere must not delete that folder.
-		s.games[pos].InstallDir = folder
-		s.games[pos].Owned = false
-		s.games[pos].InstallType = ""
-		clearInstalledProvenance(&s.games[pos])
-		s.games[pos].SourceDownloadID = ""
+		next.InstallDir = folder
+		next.Owned = false
+		next.InstallType = ""
+		clearInstalledProvenance(&next)
+		next.SourceDownloadID = ""
 	}
-	s.games[pos].SizeBytes, s.games[pos].SizeUnknown = facts.size, facts.unknown
+	next.SizeBytes, next.SizeUnknown = facts.size, facts.unknown
 	if title != "" {
-		s.games[pos].Title = title
+		next.Title = title
 	}
-	if err := s.persist(); err != nil {
-		s.games[pos] = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return s.games[pos], nil
+	return s.updateGameLocked(&s.games[pos], next)
 }
 
 func (s *Service) emulatedPlatform(id string) (string, bool) {
@@ -401,6 +421,15 @@ func (s *Service) rebindImage(id, path, platformID string) (Game, error) {
 	if err != nil {
 		return Game{}, err
 	}
+	card, err := s.Find(id)
+	if err != nil {
+		return Game{}, err
+	}
+	release, err := s.holdForAdding(id, card.Title, folder)
+	if err != nil {
+		return Game{}, err
+	}
+	defer release()
 	facts, err := readImage(rom, func() error { return nil })
 	if err != nil {
 		return Game{}, err
@@ -461,14 +490,9 @@ func (s *Service) FindEmulatedCover(ctx context.Context, id string) (Game, error
 	if game == nil {
 		return Game{}, errNotFound
 	}
-	previous := *game
-	game.Cover = cover
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next := *game
+	next.Cover = cover
+	return s.updateGameLocked(game, next)
 }
 
 // SetCoverSearch wires the catalog lookup behind FindEmulatedCover.

@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"typhon/internal/emulators"
 	"typhon/internal/platform"
@@ -16,6 +16,7 @@ import (
 var (
 	errRelocateEmptyInstallDir    = errors.New("не указан новый каталог установки")
 	errRelocateRelativeInstallDir = errors.New("новый каталог установки должен быть абсолютным путём")
+	errRelocateMissingInstallDir  = errors.New("нового каталога установки нет на диске")
 	ErrExecutableOutside          = uierr.New("library.executable_outside", "исполняемый файл лежит вне каталога установки")
 	ErrGameRelocating             = uierr.New("library.relocating", "игра переносится на другой диск, запуск недоступен")
 	ErrRelocateGameRunning        = errors.New("игра запущена")
@@ -23,7 +24,8 @@ var (
 
 // Relocate rebases a game's on-disk pointers onto a new InstallDir after
 // internal/relocate has already moved its files there. It never moves data
-// itself.
+// itself, and refuses a folder that is not on disk: the copy is gone, and the
+// marker write would make an empty folder for the card to name.
 //
 //wails:ignore
 func (s *Service) Relocate(id, newInstallDir string) (Game, error) {
@@ -35,6 +37,13 @@ func (s *Service) Relocate(id, newInstallDir string) (Game, error) {
 		return Game{}, fmt.Errorf("%w: %s", errRelocateRelativeInstallDir, newInstallDir)
 	}
 	newInstallDir = filepath.Clean(newInstallDir)
+	info, err := os.Stat(newInstallDir)
+	if err != nil {
+		return Game{}, fmt.Errorf("%w: %w", errRelocateMissingInstallDir, err)
+	}
+	if !info.IsDir() {
+		return Game{}, fmt.Errorf("%w: not a directory: %s", errRelocateMissingInstallDir, newInstallDir)
+	}
 
 	s.mu.Lock()
 	game := s.findLocked(id)
@@ -82,11 +91,9 @@ func (s *Service) Relocate(id, newInstallDir string) (Game, error) {
 	next.Uninstall.QuietCommand = rebaseUninstallCommand(next.Uninstall.QuietCommand, oldInstallDir, newInstallDir)
 	next.InstallDir = newInstallDir
 
-	*game = next
-	if err := s.persist(); err != nil {
-		*game = previous
+	if err := s.replaceGameLocked(game, next); err != nil {
 		s.mu.Unlock()
-		return Game{}, fmt.Errorf("save library: %w", err)
+		return Game{}, err
 	}
 	slog.Info("game relocated", "id", id, "title", next.Title, "installDir", newInstallDir)
 	s.emitUpdated()
@@ -152,38 +159,6 @@ func (s *Service) CheckRelocatable(id string) error {
 		return emulators.ErrUnsupported
 	}
 	return checkExecutableInside(*game)
-}
-
-// BeginRelocate reserves the game for a move: it fails while the game runs or
-// starts, and PlayGame refuses the game until release is called. The check and
-// the reservation share one critical section, so a launch cannot slip in
-// between them.
-//
-//wails:ignore
-func (s *Service) BeginRelocate(id string) (func(), error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.findLocked(id) == nil {
-		return nil, errNotFound
-	}
-	if _, ok := s.relocating[id]; ok {
-		return nil, ErrGameRelocating
-	}
-	if _, ok := s.running[id]; ok || s.starting[id] != nil {
-		return nil, ErrRelocateGameRunning
-	}
-	if s.relocating == nil {
-		s.relocating = map[string]struct{}{}
-	}
-	s.relocating[id] = struct{}{}
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			s.mu.Lock()
-			delete(s.relocating, id)
-			s.mu.Unlock()
-		})
-	}, nil
 }
 
 func rebaseUninstallCommand(command, oldRoot, newRoot string) string {

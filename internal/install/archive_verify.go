@@ -168,7 +168,7 @@ func (v *verification) entry(path string, d fs.DirEntry) error {
 	case entry.dir:
 		return fmt.Errorf("%w: %s: на месте каталога файл", errToolOutput, label)
 	}
-	v.rep.setFile(entry.name)
+	v.rep.SetFile(entry.name)
 	links, err := v.sync(path, info.Mode())
 	if err != nil {
 		return verifyFailure(label, err)

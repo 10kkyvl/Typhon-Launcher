@@ -15,3 +15,5 @@ func DesktopDir() (string, error) {
 func Create(path string, link Link) error {
 	return errUnsupported
 }
+
+func matchFile(string, Link) error { return errUnsupported }

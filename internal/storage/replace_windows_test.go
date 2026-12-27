@@ -5,7 +5,18 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
+
+func TestUnsupportedDirectorySyncKeepsIOErrorsVisible(t *testing.T) {
+	if !unsupportedDirSync(&os.PathError{Op: "sync", Path: "state", Err: windows.ERROR_ACCESS_DENIED}) {
+		t.Fatal("ordinary directory flush would log a warning on every write")
+	}
+	if unsupportedDirSync(windows.ERROR_IO_DEVICE) {
+		t.Fatal("silenced device error")
+	}
+}
 
 func TestWriteAtomicSurvivesConcurrentReader(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")

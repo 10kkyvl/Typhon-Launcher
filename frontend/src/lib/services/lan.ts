@@ -1,5 +1,5 @@
 import { Service as LanService } from '../../../bindings/typhon/internal/lan';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export interface Peer {
   id: string;
@@ -70,8 +70,6 @@ export interface HashProgress {
   error?: string;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
 const emptyStats: Stats = {
   announcesSent: 0,
   announcesReceived: 0,
@@ -81,42 +79,38 @@ const emptyStats: Stats = {
   sharesActive: 0,
 };
 
-export async function getPeers(): Promise<Peer[]> {
-  if (!inWails) return [];
-  return ((await LanService.Peers()) ?? []) as unknown as Peer[];
+export function getPeers(): Promise<Peer[]> {
+  return desktopCall(async () => ((await LanService.Peers()) ?? []) as unknown as Peer[], async () => []);
 }
 
-export async function getOffers(): Promise<Offer[]> {
-  if (!inWails) return [];
-  return ((await LanService.Available()) ?? []) as unknown as Offer[];
+export function getOffers(): Promise<Offer[]> {
+  return desktopCall(async () => ((await LanService.Available()) ?? []) as unknown as Offer[], async () => []);
 }
 
-export async function getShares(): Promise<Share[]> {
-  if (!inWails) return [];
-  return ((await LanService.Shares()) ?? []) as unknown as Share[];
+export function getShares(): Promise<Share[]> {
+  return desktopCall(async () => ((await LanService.Shares()) ?? []) as unknown as Share[], async () => []);
 }
 
-export async function getStats(): Promise<Stats> {
-  if (!inWails) return { ...emptyStats };
-  return (await LanService.StatsOf()) as unknown as Stats;
+export function getStats(): Promise<Stats> {
+  return desktopCall(async () => (await LanService.StatsOf()) as unknown as Stats, async () => ({ ...emptyStats }));
 }
 
 export async function share(gameId: string): Promise<Share> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LanService.Share(gameId)) as unknown as Share;
 }
 
 export async function unshare(gameId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LanService.Unshare(gameId);
 }
 
 export async function receive(infoHash: string, peerId: string): Promise<Transfer> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await LanService.Receive(infoHash, peerId)) as unknown as Transfer;
 }
 
 export async function cancel(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await LanService.Cancel(id);
 }

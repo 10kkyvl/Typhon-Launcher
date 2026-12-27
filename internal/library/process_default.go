@@ -1,4 +1,4 @@
-//go:build !devmock && !darwin && !windows
+//go:build !windows && !devmock && !darwin
 
 package library
 

@@ -70,17 +70,46 @@ func TestLoadRejectsCorruptFile(t *testing.T) {
 	}
 }
 
+func TestWriteAtomicInExistingDirKeepsMissingDirectoryAbsent(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "missing")
+	err := WriteAtomicInExistingDir(filepath.Join(dir, "items.json"), []byte("bytes"))
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("write: %v", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("destination recreated: %v", err)
+	}
+}
+
+func TestWriteAtomicCreatesMissingParent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new", "sub", "items.json")
+	if err := WriteAtomic(path, []byte("payload")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Clean(path))
+	if err != nil || string(got) != "payload" {
+		t.Fatalf("read back: %q, %v", got, err)
+	}
+}
+
 func TestWriteAtomicLeavesNoTempOnFailure(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "sub", "items.json")
+	blocker := filepath.Join(dir, "sub")
+	if err := os.WriteFile(blocker, []byte("existing file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(blocker, "items.json")
 	if err := WriteAtomic(path, []byte("payload")); err == nil {
-		t.Fatal("expected error writing into missing directory")
+		t.Fatal("created a directory over an existing file")
+	}
+	if got, err := os.ReadFile(filepath.Clean(blocker)); err != nil || string(got) != "existing file" {
+		t.Fatalf("blocked parent changed: %q, %v", got, err)
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 0 {
+	if len(entries) != 1 || entries[0].Name() != "sub" {
 		t.Fatalf("leftovers: %v", entries)
 	}
 }

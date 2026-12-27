@@ -24,6 +24,39 @@ type fakeLibrary struct {
 	applied  []library.InstalledUpdate
 	saves    string
 	savesErr error
+	// moving refuses BeginUpdate as the library refuses a game held by a
+	// move, running as it refuses a game that runs or starts; held counts
+	// the holds not released yet.
+	moving map[string]bool
+	held   int
+}
+
+func (f *fakeLibrary) SetUpdateRecoveryCheck(func(string) bool) {}
+
+func (f *fakeLibrary) BeginUpdate(id string) (func(), error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.moving[id] {
+		return nil, library.ErrGameRelocating
+	}
+	if slices.Contains(f.running, id) {
+		return nil, library.ErrRelocateGameRunning
+	}
+	f.held++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.held--
+		})
+	}, nil
+}
+
+func (f *fakeLibrary) holdsLeft() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.held
 }
 
 func (f *fakeLibrary) GetInstalledGames() []library.Game {
@@ -45,6 +78,9 @@ func (f *fakeLibrary) ApplyInstalledUpdate(_ context.Context, u library.Installe
 	for i := range f.games {
 		if f.games[i].ID != u.ID {
 			continue
+		}
+		if u.InstallDir != "" && filepath.Clean(u.InstallDir) != filepath.Clean(f.games[i].InstallDir) {
+			return library.Game{}, library.ErrFolderChanged
 		}
 		f.games[i].Version = u.Version
 		f.games[i].Executable = u.Executable
@@ -246,9 +282,7 @@ func newHarness(t *testing.T) *harness {
 		CanonicalGameID: canonical,
 		InstallDir:      installDir,
 		Executable:      filepath.Join(installDir, "game.exe"),
-		ReleaseID:       "r1",
-		SourceID:        "src",
-		DistributionID:  "main",
+		Provenance:      library.Provenance{ReleaseID: "r1", SourceID: "src", DistributionID: "main"},
 		Version:         "1.0",
 		VersionSource:   string(VersionSourceRelease),
 	}
@@ -283,6 +317,12 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
+// useLibrary puts lib in front of the harness's library, for a probe of what
+// the service asks it.
+func (h *harness) useLibrary(lib librarySource) {
+	h.service.library = lib
+}
+
 func (h *harness) plan(t *testing.T) UpdatePlan {
 	t.Helper()
 	if err := h.service.check(h.library.games[0]); err != nil {
@@ -292,7 +332,7 @@ func (h *harness) plan(t *testing.T) UpdatePlan {
 	if err != nil {
 		t.Fatalf("build plan: %v", err)
 	}
-	h.service.mutate("local-1", func(u *Update) { u.Plan = plan })
+	h.service.mustMutate(t, "local-1", func(u *Update) { u.Plan = plan })
 	return *plan
 }
 
@@ -700,5 +740,12 @@ func TestRunManifestReportsFailure(t *testing.T) {
 				t.Fatalf("verify state = %+v (tracked %v)", snap, tracked)
 			}
 		})
+	}
+}
+
+func (s *Service) mustMutate(t *testing.T, gameID string, apply func(*Update)) {
+	t.Helper()
+	if _, err := s.mutate(gameID, apply); err != nil {
+		t.Fatal(err)
 	}
 }

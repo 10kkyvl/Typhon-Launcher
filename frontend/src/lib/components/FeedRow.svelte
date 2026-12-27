@@ -8,10 +8,12 @@
   import { relativeDate } from '../utils/format';
   import { ThumbsDown, ThumbsUp } from '@lucide/svelte';
   import { msg } from '../i18n';
+  import Tooltip from './Tooltip.svelte';
   import Artwork from './Artwork.svelte';
   import Avatar from './Avatar.svelte';
   import { cardFrame } from '../profile/frameLook';
   import FeedNote from './FeedNote.svelte';
+  import TextLink from './TextLink.svelte';
   import ReactionBar from './reactions/ReactionBar.svelte';
 
   let {
@@ -43,23 +45,26 @@
 </script>
 
 <div class="row" class:compact>
-  <button class="who" type="button" aria-label={name} title={name} onclick={openUser}>
-    <Avatar src={event.user.avatarUrl} {name} size="sm" {...cardFrame(event.user.card)} />
-    {#if compact}
-      <span class="name">{name}</span>
-    {/if}
-  </button>
+  <Tooltip text={name} describe={false}>
+    <button class="who" type="button" aria-label={name} onclick={openUser}>
+      <Avatar src={event.user.avatarUrl} {name} size="sm" {...cardFrame(event.user.card)} />
+      {#if compact}
+        <span class="name">{name}</span>
+      {/if}
+    </button>
+  </Tooltip>
 
   <div class="body">
     {#if !compact}
       <div class="head">
-        <button class="name" type="button" onclick={openUser}>{name}</button>
+        <span class="author"><TextLink truncate onclick={openUser}>{name}</TextLink></span>
         <span class="when">{when}</span>
       </div>
       <span class="kind">
         {kind}
         {#if event.kind === 'reviewed' && event.review}
-          <span class="verdict" title={msg(event.review.recommended ? 'social.feedReviewYes' : 'social.feedReviewNo')}>
+          {@const verdict = msg(event.review.recommended ? 'social.feedReviewYes' : 'social.feedReviewNo')}
+          <span class="verdict" role="img" aria-label={verdict}>
             {#if event.review.recommended}
               <ThumbsUp size="1.5rem" strokeWidth={1.8} />
             {:else}
@@ -81,13 +86,13 @@
 
     <button class="game" type="button" onclick={openGame}>
       {#if compact}
-        <span class="thumb">
-          <Artwork src={event.game.coverUrl} alt={event.game.title} ratio="3 / 4" />
+        <span class="thumb" aria-hidden="true">
+          <Artwork src={event.game.coverUrl} alt="" label={event.game.title} ratio="3 / 4" width={26} />
         </span>
         <span class="line">{line}</span>
       {:else}
-        <span class="cover">
-          <Artwork src={wideArt(event.game)} alt={event.game.title} ratio="16 / 9" radius="var(--radius-md)" />
+        <span class="cover" aria-hidden="true">
+          <Artwork src={wideArt(event.game)} alt="" label={event.game.title} ratio="16 / 9" radius="var(--radius-md)" width={400} />
           <span class="fade"></span>
         </span>
         <span class="caption">{event.game.title}</span>
@@ -159,9 +164,14 @@
     transition: color var(--dur) var(--ease);
   }
 
-  .who:hover .name,
-  .name:hover {
+  .who:hover .name {
     color: var(--accent-text);
+  }
+
+  .author {
+    min-width: 0;
+    font-size: var(--font-sm);
+    font-weight: 600;
   }
 
   .when {

@@ -6,7 +6,24 @@ import (
 
 	"typhon/internal/account"
 	"typhon/internal/library"
+	"typhon/internal/uierr"
 )
+
+// coded gives an error of the account client the code a recorded outcome
+// carries for it, so the player who asked reads the launcher's text instead
+// of a fallback; the client's error stays the cause. What is recorded and
+// emitted is left as it is.
+func coded(err error) error {
+	if err == nil || uierr.Code(err) != "" {
+		return err
+	}
+	var api *account.Error
+	var clash *account.ErrSaveConflict
+	if !errors.As(err, &api) && !errors.As(err, &clash) {
+		return err
+	}
+	return uierr.Wrap(classify(err), err)
+}
 
 // gameForOp finds the game a player asked about and refuses one the cloud
 // cannot address, loudly: such a request must not look like a quiet success.
@@ -44,54 +61,62 @@ func (s *Service) gameForSync(id string) (library.Game, error) {
 }
 
 // SyncNow syncs one game right away. It also lifts an exclusion left by
-// DeleteRemote: running it by hand is the player asking for the game back. A game that was skipped (running, saves
-// folder not found) returns the reason as an error: the player asked for it.
+// DeleteRemote and turns sync on for a Steam game that waits for it: running
+// it by hand is the player asking for the game. A game that was skipped
+// (running, saves folder not found) returns the reason as an error: the
+// player asked for it.
 func (s *Service) SyncNow(gameID string) error {
-	ctx, end, err := s.begin()
+	ctx, r, end, err := s.beginManual(true)
 	if err != nil {
 		return err
 	}
 	defer end()
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
 
 	g, err := s.gameForSync(gameID)
 	if err != nil {
 		return err
 	}
-	r, err := s.prepare(ctx, true)
-	if err != nil {
-		return err
+	if err := s.listSaves(ctx, r); err != nil {
+		return coded(err)
 	}
 	s.seedConflicts()
-	if s.gameState(g.CanonicalGameID).Excluded {
-		if err := s.commit(g.CanonicalGameID, func(st *gameState) { st.Excluded = false }); err != nil {
+	if key := g.CanonicalGameID; leftAlone(g, s.gameState(key), s.steamOn(g)) {
+		steam := fromSteam(g)
+		if err := s.commitState(func(st *syncState) bool {
+			record := st.Games[key]
+			record.Excluded = false
+			st.Games[key] = record
+			if steam {
+				st.turnOn(g.ID, key)
+			}
+			return true
+		}); err != nil {
 			return err
 		}
 	}
 	out := s.syncGame(ctx, r, g, modeAuto)
 	s.record(g.ID, out)
-	return out.err
+	return coded(out.err)
 }
 
 // ResolveConflict settles a recorded conflict: keepLocal overwrites the
 // cloud copy with this device's saves, otherwise the cloud copy replaces the
 // local saves after a safety snapshot of them.
 func (s *Service) ResolveConflict(gameID string, keepLocal bool) error {
-	ctx, end, err := s.begin()
+	ctx, r, end, err := s.beginManual(true)
 	if err != nil {
 		return err
 	}
 	defer end()
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
 
 	g, err := s.gameForSync(gameID)
 	if err != nil {
 		return err
 	}
-	r, err := s.prepare(ctx, true)
-	if err != nil {
+	if err := s.listSaves(ctx, r); err != nil {
+		return coded(err)
+	}
+	if err := s.refuseSteamOff(g); err != nil {
 		return err
 	}
 	if s.gameState(g.CanonicalGameID).Conflict == nil {
@@ -103,27 +128,27 @@ func (s *Service) ResolveConflict(gameID string, keepLocal bool) error {
 	}
 	out := s.syncGame(ctx, r, g, m)
 	s.record(g.ID, out)
-	return out.err
+	return coded(out.err)
 }
 
 // PullRemote takes the cloud copy without a recorded conflict: it is
 // downloaded and restored through savebackup, which keeps a pre-restore copy of
 // the current files.
 func (s *Service) PullRemote(gameID string) error {
-	ctx, end, err := s.begin()
+	ctx, r, end, err := s.beginManual(true)
 	if err != nil {
 		return err
 	}
 	defer end()
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
 
 	g, err := s.gameForSync(gameID)
 	if err != nil {
 		return err
 	}
-	r, err := s.prepare(ctx, true)
-	if err != nil {
+	if err := s.listSaves(ctx, r); err != nil {
+		return coded(err)
+	}
+	if err := s.refuseSteamOff(g); err != nil {
 		return err
 	}
 	if _, ok := r.remote[g.CanonicalGameID]; !ok {
@@ -131,39 +156,52 @@ func (s *Service) PullRemote(gameID string) error {
 	}
 	out := s.syncGame(ctx, r, g, modeKeepRemote)
 	s.record(g.ID, out)
-	return out.err
+	return coded(out.err)
+}
+
+// refuseSteamOff keeps the manual transfers off a Steam game that waits for
+// the player: a completed transfer would count as a sync and switch the game
+// on (steamOff) without the player turning it on. An excluded game has no
+// such refusal, its exclusion outlives a transfer.
+func (s *Service) refuseSteamOff(g library.Game) error {
+	if !steamOff(g, s.steamOn(g)) {
+		return nil
+	}
+	s.record(g.ID, fail(errSteamOff))
+	return errSteamOff
 }
 
 // DeleteRemote removes the game's archive from the cloud and excludes the game
-// from passes, otherwise the next one would upload the saves again. It works with the setting off: switching sync off must
-// not leave the player unable to delete what is stored.
+// from passes, otherwise the next one would upload the saves again. The record
+// is replaced and every turn-on given with the catalog id goes with it, so a
+// Steam game is off again. It works with the setting off: switching sync off
+// must not leave the player unable to delete what is stored.
 func (s *Service) DeleteRemote(gameID string) error {
-	ctx, end, err := s.begin()
+	ctx, r, end, err := s.beginManual(false)
 	if err != nil {
 		return err
 	}
 	defer end()
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
 
 	g, err := s.gameForOp(gameID)
-	if err != nil {
-		return err
-	}
-	r, err := s.identify(false)
 	if err != nil {
 		return err
 	}
 	if r.stateErr != nil {
 		return r.stateErr
 	}
-	if err := s.client.DeleteSave(ctx, g.CanonicalGameID); err != nil && !isNotFound(err) {
+	if err := s.client.DeleteSave(account.WithSaveSession(ctx, r.token), g.CanonicalGameID); err != nil && !isNotFound(err) {
+		return coded(err)
+	}
+	gone := gameState{Excluded: true}
+	if err := s.commitState(func(st *syncState) bool {
+		st.Games[g.CanonicalGameID] = gone
+		st.turnOff(g.CanonicalGameID)
+		return true
+	}); err != nil {
 		return err
 	}
-	if err := s.commit(g.CanonicalGameID, func(st *gameState) { *st = gameState{Excluded: true} }); err != nil {
-		return err
-	}
-	s.record(g.ID, outcome{state: StateSkipped, code: codeExcluded})
+	s.record(g.ID, outcome{state: StateSkipped, code: uierr.Code(skipReason(g, gone, false))})
 	return nil
 }
 
@@ -171,21 +209,16 @@ func (s *Service) DeleteRemote(gameID string) error {
 // is for switching the setting off together with removal; it keeps going past
 // a failed delete and returns what failed, leaving those games recorded.
 func (s *Service) Forget() error {
-	ctx, end, err := s.begin()
+	ctx, r, end, err := s.beginManual(false)
 	if err != nil {
 		return err
 	}
 	defer end()
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
 
-	r, err := s.identify(false)
-	if err != nil {
-		return err
-	}
+	ctx = account.WithSaveSession(ctx, r.token)
 	list, err := s.client.ListSaves(ctx)
 	if err != nil {
-		return err
+		return coded(err)
 	}
 	var errs []error
 	failed := map[string]bool{}
@@ -200,11 +233,21 @@ func (s *Service) Forget() error {
 	}
 	if r.stateErr != nil {
 		errs = append(errs, r.stateErr)
-		return errors.Join(errs...)
+		return coded(errors.Join(errs...))
 	}
 	s.mu.Lock()
-	keys := make([]string, 0, len(s.state.Games))
+	known := map[string]bool{}
 	for k := range s.state.Games {
+		known[k] = true
+	}
+	for _, k := range s.state.SteamOn {
+		known[k] = true
+	}
+	for k := range s.state.SteamHandOver {
+		known[k] = true
+	}
+	keys := make([]string, 0, len(known))
+	for k := range known {
 		if !failed[k] {
 			keys = append(keys, k)
 		}
@@ -214,7 +257,7 @@ func (s *Service) Forget() error {
 		errs = append(errs, err)
 	}
 	if len(errs) > 0 {
-		return errors.Join(errs...)
+		return coded(errors.Join(errs...))
 	}
 	s.mu.Lock()
 	s.statuses = map[string]GameStatus{}

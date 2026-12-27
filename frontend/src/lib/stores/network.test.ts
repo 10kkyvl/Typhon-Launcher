@@ -8,7 +8,9 @@ vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: (event: { data: unknown }) => void) => {
       handlers[name] = cb;
-      return vi.fn();
+      return vi.fn(() => {
+        if (handlers[name] === cb) delete handlers[name];
+      });
     }),
   },
 }));
@@ -45,6 +47,17 @@ beforeEach(() => {
 });
 
 describe('network store', () => {
+  it('ignores a late network status after the window closes', async () => {
+    vi.resetModules();
+    const store = await import('./network');
+    const owner = new AbortController();
+    const pending = store.initNetwork(owner.signal);
+    owner.abort();
+    expect(Object.keys(handlers)).toHaveLength(0);
+    (await pending)();
+    expect(get(store.networkState)).toBeNull();
+  });
+
   it('loads the initial state without a toast', async () => {
     initial = makeState({ state: 'down', code: 'download.net_interface_down' });
     const { store, toast } = await load();

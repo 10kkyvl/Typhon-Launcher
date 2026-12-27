@@ -25,8 +25,7 @@ func newPersistFixture(t *testing.T) *persistFixture {
 	game := library.Game{
 		ID: "local-1", Title: "Game", CanonicalGameID: canonical,
 		InstallDir: installDir, Executable: filepath.Join(installDir, "game.exe"),
-		ReleaseID: "r1", SourceID: "src", DistributionID: "main",
-		Version: "1.0", VersionSource: string(VersionSourceRelease),
+		Provenance: library.Provenance{ReleaseID: "r1", SourceID: "src", DistributionID: "main"}, Version: "1.0", VersionSource: string(VersionSourceRelease),
 	}
 	svc, err := newServiceAt(filepath.Join(root, "config"), nil)
 	if err != nil {
@@ -118,9 +117,9 @@ func TestStateChangesRollBackWhenTheStateFileRefusesTheWrite(t *testing.T) {
 			name: "mutate", file: "updates.json", track: true,
 			act: func(t *testing.T, f *persistFixture) {
 				before, _ := f.svc.snapshot(f.game.ID)
-				got, ok := f.svc.mutate(f.game.ID, func(u *Update) { u.Message = "changed" })
-				if !ok || got != before {
-					t.Fatalf("mutate returned %+v (ok=%v), want the unchanged %+v", got, ok, before)
+				got, err := f.svc.mutate(f.game.ID, func(u *Update) { u.Message = "changed" })
+				if err == nil || got != before {
+					t.Fatalf("mutate returned %+v (%v), want a write error and the unchanged %+v", got, err, before)
 				}
 			},
 			check: func(t *testing.T, f *persistFixture, before Update) {
@@ -221,12 +220,12 @@ func TestStateChangesRollBackWhenTheStateFileRefusesTheWrite(t *testing.T) {
 		{
 			name: "verification progress", file: "verify.json",
 			seed: func(t *testing.T, f *persistFixture) {
-				f.svc.emitVerify(f.game.ID, eventVerifyStarted, func(v *VerifyState) {
+				f.svc.emitVerify(f.game.ID, EventVerifyStarted, func(v *VerifyState) {
 					*v = VerifyState{GameID: f.game.ID, Method: MethodManifest, Running: true}
 				})
 			},
 			act: func(t *testing.T, f *persistFixture) {
-				snap := f.svc.emitVerify(f.game.ID, eventVerifyCompleted, func(v *VerifyState) {
+				snap := f.svc.emitVerify(f.game.ID, EventRepairStarted, func(v *VerifyState) {
 					v.Running = false
 					v.Error = "boom"
 				})

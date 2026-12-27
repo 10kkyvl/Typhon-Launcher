@@ -13,11 +13,8 @@ import (
 // Эти тесты берут настоящий процесс (этот же) за живой воркер: workerProcessAlive
 // вне Windows всегда отвечает «нет», и сценарий «воркер жив» там не воспроизвести.
 
-func fastResumePolling(t *testing.T) {
-	t.Helper()
-	previous := resumeWatchPollInterval
-	resumeWatchPollInterval = 10 * time.Millisecond
-	t.Cleanup(func() { resumeWatchPollInterval = previous })
+func (r *rig) fastResumePolling() {
+	r.hooks.resumeInterval = 10 * time.Millisecond
 }
 
 func (r *rig) startWithLiveWorker(id string, state workerState) Installation {
@@ -56,8 +53,8 @@ func TestResumedInstallIsInterruptedWhenTheWorkerGoesAway(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fastResumePolling(t)
 			r := newRig(t)
+			r.fastResumePolling()
 			r.startWithLiveWorker("live1", workerState{PID: os.Getpid()})
 
 			tc.strike(t, r, "live1")
@@ -74,18 +71,15 @@ func TestResumedInstallIsInterruptedWhenTheWorkerGoesAway(t *testing.T) {
 }
 
 func TestResumedInstallGivesUpOnAStateFileThatStaysUnreadable(t *testing.T) {
-	fastResumePolling(t)
+	r := newRig(t)
+	r.fastResumePolling()
 	var broken atomic.Bool
-	previous := readWorkerStateForResume
-	readWorkerStateForResume = func(path string) (workerState, bool, error) {
+	r.hooks.readResumeState = func(path string) (workerState, bool, error) {
 		if broken.Load() {
 			return workerState{}, false, errors.New("state file is locked")
 		}
-		return previous(path)
+		return readWorkerState(path)
 	}
-	t.Cleanup(func() { readWorkerStateForResume = previous })
-
-	r := newRig(t)
 	r.startWithLiveWorker("live2", workerState{PID: os.Getpid()})
 	broken.Store(true)
 
@@ -98,8 +92,8 @@ func TestResumedInstallGivesUpOnAStateFileThatStaysUnreadable(t *testing.T) {
 // Cancel над записью, подхваченной после перезапуска, не врёт «отменено», пока
 // воркер жив: запись остаётся рабочей, а воркеру уходит маркер.
 func TestCancelOfAResumedInstallLeavesItWorkingUntilTheWorkerConfirms(t *testing.T) {
-	fastResumePolling(t)
 	r := newRig(t)
+	r.fastResumePolling()
 	r.startWithLiveWorker("live3", workerState{PID: os.Getpid()})
 
 	if err := r.s.Cancel("live3"); err != nil {

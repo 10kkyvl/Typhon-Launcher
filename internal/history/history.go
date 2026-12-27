@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"typhon/internal/storage"
 )
 
 type Kind string
@@ -41,10 +43,7 @@ type Filter struct {
 	Limit int
 }
 
-type Status struct {
-	Degraded bool   `json:"degraded"`
-	Message  string `json:"message"`
-}
+type Status = storage.FailureStatus
 
 var (
 	ErrBadKind    = errors.New("неизвестный тип записи журнала")

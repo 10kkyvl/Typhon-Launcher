@@ -80,8 +80,8 @@ func TestSampleProgressTickOmitsFiles(t *testing.T) {
 		case Download:
 			t.Fatalf("tick emitted a full snapshot with %d files via %q instead of a lightweight progress update", len(data.Files), ev.name)
 		case ProgressUpdate:
-			if ev.name != eventProgress {
-				t.Fatalf("progress update emitted under event %q, want %q", ev.name, eventProgress)
+			if ev.name != EventProgress {
+				t.Fatalf("progress update emitted under event %q, want %q", ev.name, EventProgress)
 			}
 			p := data
 			progress = &p
@@ -134,7 +134,7 @@ func TestSampleFullSnapshotStillReachesVerifyingTransition(t *testing.T) {
 	// on-disk file of the right size lets the spawned verify goroutine
 	// succeed instead of failing, so the only two full snapshots that
 	// follow are the verifying transition and the completion — no
-	// unrelated eventFailed noise to filter out below.
+	// unrelated EventFailed noise to filter out below.
 	eng := &fakeTorrent{size: total}
 	eng.finish()
 	eng.mu.Lock()
@@ -163,8 +163,8 @@ func TestSampleFullSnapshotStillReachesVerifyingTransition(t *testing.T) {
 	// before the verify goroutine is even started, so it is deterministically
 	// the first event regardless of how fast that goroutine runs afterwards.
 	first := (*captured)[0]
-	if first.name != eventUpdated {
-		t.Fatalf("verifying transition emitted under event %q, want %q", first.name, eventUpdated)
+	if first.name != EventUpdated {
+		t.Fatalf("verifying transition emitted under event %q, want %q", first.name, EventUpdated)
 	}
 	snap, ok := first.data.(Download)
 	if !ok {

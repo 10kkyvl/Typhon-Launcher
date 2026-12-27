@@ -2,6 +2,7 @@ import type { Message } from '../../types';
 import type { SavesKey } from '../ru/saves';
 
 export const saves: Record<SavesKey, Message> = {
+  'saves.backupActionFailed': 'Could not complete the backup action',
   'saves.title': 'Saves — {title}',
   'saves.folderLabel': 'Save folder',
   'saves.folderLoading': 'Looking for the save folder…',
@@ -13,6 +14,7 @@ export const saves: Record<SavesKey, Message> = {
   'saves.change': 'Change',
   'saves.pickFolder': 'Choose folder',
   'saves.createBackup': 'Back up now',
+  'saves.createNoFolder': 'The save folder is not set',
   'saves.creating': 'Copying…',
   'saves.listTitle': 'Backups',
   'saves.empty': 'No backups yet',
@@ -46,4 +48,9 @@ export const saves: Record<SavesKey, Message> = {
   'saves.playedAfterNone': 'Not played since',
   'saves.largeWarning': 'Large saves: every snapshot takes a lot of disk space and time before the game starts.',
   'saves.launchFailed': '“{title}” was launched without a saves backup. {reason}',
+  // The saves view of the game page and the "Saves…" dialog.
+  'saves.folderFailed': 'Could not find the save folder',
+  'saves.openFailed': 'Could not open the save folder',
+  'saves.folderNotSet': 'Could not change the save folder',
+  'saves.failedFor': 'Saves of “{title}”: {reason}',
 };

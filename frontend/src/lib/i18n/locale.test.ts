@@ -1,7 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { resolveLocale } from './locale';
+import { translator } from './index';
 
 describe('resolveLocale', () => {
+  it('selects Brazilian Portuguese explicitly or via the OS', () => {
+    expect(resolveLocale('pt-BR', 'ru-RU')).toBe('pt-BR');
+    expect(resolveLocale('system', 'pt-BR')).toBe('pt-BR');
+    expect(resolveLocale('system', 'pt-br')).toBe('pt-BR');
+    expect(resolveLocale('system', 'pt')).toBe('pt-BR');
+    expect(resolveLocale('en', 'pt-BR')).toBe('en');
+  });
+
+  it('renders Portuguese in desktop, Big Picture, and count labels', () => {
+    const t = translator('pt-BR');
+    expect(t('ui.library')).toBe('Biblioteca');
+    expect(t('bp.settings.title')).toBe('Configurações');
+    expect(t('profile.monthGames', { count: 1 })).toBe('1 jogo');
+    expect(t('profile.monthGames', { count: 1234 })).toBe('1.234 jogos');
+  });
+
   it('honours an explicit choice regardless of the system language', () => {
     expect(resolveLocale('ru', 'en-US')).toBe('ru');
     expect(resolveLocale('en', 'ru-RU')).toBe('en');

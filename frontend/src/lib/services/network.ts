@@ -1,5 +1,5 @@
 import { Manager } from '../../../bindings/typhon/internal/download';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export type NetworkMode = 'direct' | 'interface' | 'proxy';
 
@@ -20,30 +20,33 @@ export interface NetInterface {
   vpnLike: boolean;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
-export async function getNetworkStatus(): Promise<NetworkState> {
-  if (!inWails) return { mode: 'direct', state: 'ok', code: '', reason: '', address: '', warning: '' };
-  return (await Manager.NetworkStatus()) as NetworkState;
+export function getNetworkStatus(): Promise<NetworkState> {
+  return desktopCall(
+    async () => (await Manager.NetworkStatus()) as NetworkState,
+    async () => ({ mode: 'direct', state: 'ok', code: '', reason: '', address: '', warning: '' }),
+  );
 }
 
-export async function listNetworkInterfaces(): Promise<NetInterface[]> {
-  if (!inWails) return [];
-  const list = await Manager.ListNetworkInterfaces();
-  return (list ?? []).map((item) => ({ ...item, addresses: item.addresses ?? [] }));
+export function listNetworkInterfaces(): Promise<NetInterface[]> {
+  return desktopCall(
+    async () => {
+      const list = await Manager.ListNetworkInterfaces();
+      return (list ?? []).map((item) => ({ ...item, addresses: item.addresses ?? [] }));
+    },
+    async () => [],
+  );
 }
 
-export async function hasProxyPassword(): Promise<boolean> {
-  if (!inWails) return false;
-  return await Manager.HasProxyPassword();
+export function hasProxyPassword(): Promise<boolean> {
+  return desktopCall(async () => await Manager.HasProxyPassword(), async () => false);
 }
 
 export async function setProxyPassword(username: string, password: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.SetProxyPassword(username, password);
 }
 
 export async function testProxy(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Manager.TestProxy();
 }

@@ -8,7 +8,9 @@ import (
 	"os"
 	"slices"
 
+	"typhon/internal/library"
 	"typhon/internal/platform"
+	"typhon/internal/uierr"
 )
 
 var (
@@ -39,13 +41,9 @@ func (s *Service) rememberCreatedDestination(id, destination string) error {
 	if item == nil || item.OwnedDestination == destination {
 		return nil
 	}
-	prev := item.OwnedDestination
-	item.OwnedDestination = destination
-	if err := s.persistLocked(); err != nil {
-		item.OwnedDestination = prev
-		return wrapPersistError(err)
-	}
-	return nil
+	next := *item
+	next.OwnedDestination = destination
+	return s.replaceAndPersistLocked(item, next)
 }
 
 func (s *Service) usedByOtherLocked(item *Installation) *Installation {
@@ -76,6 +74,9 @@ func (s *Service) holdDiscardLocked(item *Installation) func() {
 }
 
 func (s *Service) holdLocked(item *Installation) func() {
+	if s.moveBlocksLocked(item) {
+		return nil
+	}
 	if !controlled(item.Type) || item.Destination == "" || !samePath(item.OwnedDestination, item.Destination) {
 		return nil
 	}
@@ -219,7 +220,7 @@ func (s *Service) reclaimLeftover(dest string) (bool, error) {
 		return false, err
 	}
 	slog.Info("removed the leftover of a failed install before a new one", "id", snap.ID, "destination", dest)
-	emit(eventRemoved, RemovedEvent{ID: snap.ID})
+	platform.Emit(EventRemoved, RemovedEvent{ID: snap.ID})
 	return true, nil
 }
 
@@ -262,7 +263,23 @@ func (s *Service) prepareDestination(dest, name string) error {
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: выберите подпапку, например %s", errDestNotEmpty, suggested)
+	return destNotEmptyAt(suggested)
+}
+
+// suggestedFolder is the folder the player is offered instead of a busy one.
+// It is the whole detail of install.dest_not_empty, so the frontend reads it
+// as a path; the words around it are the frontend's.
+type suggestedFolder string
+
+func (f suggestedFolder) Error() string { return string(f) }
+
+func (suggestedFolder) Is(target error) bool { return target == errDestNotEmpty }
+
+func destNotEmptyAt(suggested string) error {
+	if suggested == "" {
+		return errDestNotEmpty
+	}
+	return uierr.Wrap("install.dest_not_empty", suggestedFolder(suggested))
 }
 
 func (s *Service) destinationAdvice(info *SpaceInfo, dest, name string) error {
@@ -300,11 +317,110 @@ func (s *Service) forgetCreatedDestination(id, destination string) error {
 	if item == nil || !samePath(item.OwnedDestination, destination) {
 		return nil
 	}
-	prev := item.OwnedDestination
-	item.OwnedDestination = ""
-	if err := s.persistLocked(); err != nil {
-		item.OwnedDestination = prev
-		return wrapPersistError(err)
+	next := *item
+	next.OwnedDestination = ""
+	return s.replaceAndPersistLocked(item, next)
+}
+
+// An incoming installation must never be its own proof of ownership for
+// files already in .partial. Decide and reserve before adding the record.
+func (s *Service) reclaimPartial(item Installation) error {
+	partial := partialPath(&item)
+	if partial == "" {
+		return nil
+	}
+	if missing, err := dirMissing(partial); err != nil || missing {
+		return err
+	}
+	release, err := s.ReservePartial(partial)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return s.removeScratch(item, partial)
+}
+
+// Start and Retry finish cleanup before running the job. A folder that
+// appeared in between is not part of that cleanup.
+func requireFreePartial(path string) error {
+	missing, err := dirMissing(path)
+	if err != nil {
+		return err
+	}
+	if !missing {
+		return fmt.Errorf("%w: %s", errPartialRefused, path)
 	}
 	return nil
+}
+
+func (s *Service) checkScratch(item Installation, path string) error {
+	if err := removableDir(path); err != nil {
+		return err
+	}
+	for _, source := range []string{item.ContentRoot, item.InstallerPath, item.ArchivePath, item.SourcePath} {
+		if sharesPath(source, path) {
+			return fmt.Errorf("%w: %s", errDiscardSourceIn, source)
+		}
+	}
+	if s.library != nil {
+		for _, game := range s.library.GetGames() {
+			if sharesFootprint(game, path) {
+				return fmt.Errorf("%w: %s", errDiscardReferenced, game.Title)
+			}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.moveBlocksLocked(&item) {
+		return library.ErrGameMoving
+	}
+	for _, other := range s.items {
+		if other.ID != item.ID && scratchInUse(other, s.jobs[other.ID] != nil, path) {
+			return errBusy
+		}
+	}
+	return nil
+}
+
+// A running external installer may still choose any destination. After
+// it exits, a pending EXE choice only holds the paths it references.
+func scratchInUse(item *Installation, running bool, path string) bool {
+	if running || transient(item.Status) {
+		if installTouches(item, path) {
+			return true
+		}
+	} else {
+		if item.Status != StatusWaitingForUser && item.Status != StatusCompleted {
+			return false
+		}
+		if hasInstallPath(item, path) {
+			return true
+		}
+	}
+	for _, p := range []string{item.InstallerPath, item.ArchivePath, item.Executable, item.OwnedDestination, item.WorkingDir} {
+		if sharesPath(p, path) {
+			return true
+		}
+	}
+	for _, p := range item.ExtraInstallers {
+		if sharesPath(p, path) {
+			return true
+		}
+	}
+	for _, candidate := range item.Candidates {
+		if sharesPath(candidate.Path, path) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) removeScratch(item Installation, path string) error {
+	if missing, err := dirMissing(path); err != nil || missing {
+		return err
+	}
+	if err := s.checkScratch(item, path); err != nil {
+		return err
+	}
+	return s.removeInstallDir(path)
 }

@@ -20,11 +20,20 @@ type Token struct {
 // settingsOwnedTokens are declared in tokens.css but belong to a setting with
 // its own control, not to a theme: letting a theme carry them would give two
 // owners to one value and make the last writer win at random.
-var settingsOwnedTokens = []string{"--ui-scale"}
+// The density factors belong to the density choice (frontend stores/ui.ts) and scale the theme's
+// spaces and page edge; they are not declared in tokens.css.
+var settingsOwnedTokens = []string{"--ui-scale", "--density-space", "--density-page"}
+
+// numberRanges bounds the number tokens that are a share: a value outside is
+// refused like any value of the wrong kind, never clamped behind the user.
+var numberRanges = map[string][2]float64{
+	"--ambient-dim": {0, 1},
+}
 
 var allowedTokens = []Token{
 	{"--bg", KindColor},
 	{"--bg-sidebar", KindColor},
+	{"--island-fill", KindColor},
 	{"--surface", KindColor},
 	{"--surface-2", KindColor},
 	{"--surface-3", KindColor},
@@ -41,6 +50,7 @@ var allowedTokens = []Token{
 	{"--accent-subtle", KindColor},
 	{"--accent-text", KindColor},
 	{"--accent-ring", KindColor},
+	{"--accent-bright", KindColor},
 	{"--success", KindColor},
 	{"--success-subtle", KindColor},
 	{"--warning", KindColor},
@@ -52,6 +62,7 @@ var allowedTokens = []Token{
 	{"--radius-md", KindLength},
 	{"--radius-lg", KindLength},
 	{"--radius-xl", KindLength},
+	{"--radius-control", KindLength},
 	{"--cut", KindLength},
 	{"--space-1", KindLength},
 	{"--space-2", KindLength},
@@ -66,6 +77,7 @@ var allowedTokens = []Token{
 	{"--page-max", KindLength},
 	{"--prose-max", KindLength},
 	{"--sidebar-w", KindLength},
+	{"--island-gap", KindLength},
 	{"--topbar-h", KindLength},
 	{"--font-xs", KindLength},
 	{"--font-sm", KindLength},
@@ -80,12 +92,18 @@ var allowedTokens = []Token{
 	{"--control-md", KindLength},
 	{"--control-lg", KindLength},
 	{"--font-sans", KindFont},
+	{"--font-mono", KindFont},
 	{"--ease", KindEase},
 	{"--ease-spring", KindEase},
 	{"--dur", KindTime},
 	{"--dur-fast", KindTime},
 	{"--dur-panel", KindTime},
 	{"--dur-slow", KindTime},
+	{"--motion-backdrop", KindTime},
+	{"--ambient-dim", KindNumber},
+	{"--scrim-copy", KindColor},
+	{"--copy-fade-x", KindLength},
+	{"--copy-fade-y", KindLength},
 	{"--shadow-pop", KindShadow},
 	{"--shadow-modal", KindShadow},
 	{"--shadow-lift", KindShadow},

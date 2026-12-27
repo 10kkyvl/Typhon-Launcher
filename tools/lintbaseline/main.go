@@ -172,5 +172,5 @@ func writeBaseline(path string, baseline map[string]int) error {
 	for _, k := range keys {
 		fmt.Fprintf(&b, "%s %d\n", k, baseline[k])
 	}
-	return storage.WriteAtomic(path, []byte(b.String()))
+	return storage.WriteAtomicInExistingDir(path, []byte(b.String()))
 }

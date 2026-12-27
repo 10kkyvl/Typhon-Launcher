@@ -7,6 +7,8 @@
   import Toggle from './Toggle.svelte';
   import { msg } from '../i18n';
 
+  const uid = $props.id();
+
   // На свежей установке оба переключателя выключены — их включают отдельным
   // действием. Но этот же экран показывается повторно, когда состав данных
   // расширился, и там предвыбор обязан повторять прошлый ответ: иначе человек,
@@ -106,21 +108,21 @@
       <div class="row">
         <div class="row-text">
           <span class="row-title">{msg('modals.telemetryConsentUsageTitle')}</span>
-          <span class="row-note">
+          <span class="row-note" id="{uid}-telemetry-consent-usage-sub">
             {msg('modals.telemetryConsentUsageNote')}
           </span>
         </div>
-        <Toggle checked={usageStats} label={msg('modals.telemetryConsentUsageToggleLabel')} onchange={(v) => (usageStats = v)} />
+        <Toggle checked={usageStats} label={msg('modals.telemetryConsentUsageToggleLabel')} describedby="{uid}-telemetry-consent-usage-sub" onchange={(v) => (usageStats = v)} />
       </div>
 
       <div class="row">
         <div class="row-text">
-          <span class="row-title">{msg('settings.generalPrivacyDiagLabel')}</span>
-          <span class="row-note">
+          <span class="row-title" id="{uid}-general-privacy-diag-label">{msg('settings.generalPrivacyDiagLabel')}</span>
+          <span class="row-note" id="{uid}-general-privacy-diag-sub">
             {msg('settings.generalPrivacyDiagSub')}
           </span>
         </div>
-        <Toggle checked={diagnostics} label={msg('settings.generalPrivacyDiagLabel')} onchange={(v) => (diagnostics = v)} />
+        <Toggle checked={diagnostics} labelledby="{uid}-general-privacy-diag-label" describedby="{uid}-general-privacy-diag-sub" onchange={(v) => (diagnostics = v)} />
       </div>
 
       <details class="disclosure">
@@ -155,10 +157,10 @@
     </div>
 
     <div class="foot">
-      <Button size="lg" disabled={saving} onclick={() => respond(false, false)}>
+      <Button size="lg" busy={saving} onclick={() => respond(false, false)}>
         {saving ? msg('modals.telemetryConsentSaving') : msg('modals.telemetryConsentDecline')}
       </Button>
-      <Button size="lg" disabled={saving} onclick={() => respond(usageStats, diagnostics)}>
+      <Button size="lg" busy={saving} onclick={() => respond(usageStats, diagnostics)}>
         {saving ? msg('modals.telemetryConsentSaving') : msg('modals.telemetryConsentAccept')}
       </Button>
     </div>
@@ -169,7 +171,8 @@
   .screen {
     position: fixed;
     inset: 0;
-    z-index: 100;
+    z-index: var(--z-gate);
+    padding-top: var(--titlebar-h);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -180,7 +183,7 @@
   .card {
     width: 52rem;
     max-width: calc(100vw - 4.8rem);
-    max-height: calc(100vh - 8rem);
+    max-height: calc(100vh - var(--titlebar-h) - 8rem);
     display: flex;
     flex-direction: column;
     background: var(--surface-2);
@@ -286,7 +289,8 @@
     background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
     font-size: var(--font-xs);
     line-height: 1.5;
     white-space: pre;

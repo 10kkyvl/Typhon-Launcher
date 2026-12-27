@@ -302,14 +302,9 @@ func (s *Service) SetSavesDir(id, dir string) (Game, error) {
 		if s.games[i].SavesDir == normalized {
 			return s.games[i], nil
 		}
-		previous := s.games[i]
-		s.games[i].SavesDir = normalized
-		if err := s.persist(); err != nil {
-			s.games[i] = previous
-			return Game{}, fmt.Errorf("save library: %w", err)
-		}
-		s.emitUpdated()
-		return s.games[i], nil
+		next := s.games[i]
+		next.SavesDir = normalized
+		return s.updateGameLocked(&s.games[i], next)
 	}
 	return Game{}, errNotFound
 }

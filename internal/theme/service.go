@@ -16,11 +16,19 @@ import (
 	"time"
 
 	"typhon/internal/dialogtext"
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+const (
+	EventUpdated      = "theme:updated"
+	EventList         = "theme:list"
+	EventReverted     = "theme:reverted"
+	EventSourceFailed = "theme:source-failed"
 )
 
 const stateVersion = 1
@@ -71,16 +79,17 @@ func NewServiceAt(path string) (*Service, error) {
 		themes:    st.Themes,
 		pending:   st.Pending,
 		confirmed: st.Confirmed,
-		events:    emit,
+		events:    platform.Emit,
 		pollEvery: time.Second,
 		watch:     sourceWatch{seen: map[string]sourceSeen{}},
 	}
+	s.unshadowStored()
 	if s.pending != "" && s.pending != s.confirmed {
 		s.pending = ""
 		if err := s.persist(); err != nil {
 			return nil, fmt.Errorf("revert pending theme: %w", err)
 		}
-		s.events("theme:reverted", defaultTheme())
+		s.events(EventReverted, defaultTheme())
 	}
 	return s, nil
 }
@@ -95,6 +104,9 @@ func loadState(path string) (state, error) {
 		return state{}, fmt.Errorf("load themes: %w", err)
 	}
 	for i := range st.Themes {
+		// Migrated in memory only; the file follows on the next write. At
+		// startup that is only the pending-theme revert in NewServiceAt.
+		st.Themes[i] = toCurrentContract(st.Themes[i])
 		t := &st.Themes[i]
 		cssErr := validateCSS(t.CSS)
 		t.CSSBlocked = cssErr != nil
@@ -103,6 +115,29 @@ func loadState(path string) (state, error) {
 		}
 	}
 	return st, nil
+}
+
+// unshadowStored gives a stored theme whose id a later release made a
+// built-in preset's (blush) a free id, so the preset does not hide it, and
+// moves the selection with it. In memory only, like the contract conversion:
+// the file follows on the next write, and until then every startup derives
+// the same id.
+func (s *Service) unshadowStored() {
+	for i := range s.themes {
+		id := s.themes[i].ID
+		if _, ok := presetByID(id); !ok {
+			continue
+		}
+		free := s.uniqueIDLocked(id)
+		s.themes[i].ID = free
+		if s.pending == id {
+			s.pending = free
+		}
+		if s.confirmed == id {
+			s.confirmed = free
+		}
+		slog.Info("stored theme renamed off a built-in id", "id", id, "now", free)
+	}
 }
 
 // served is the copy of a stored theme handed out of the service. CSS that
@@ -121,12 +156,6 @@ func (s *Service) persist() error {
 		return fmt.Errorf("save themes: %w", err)
 	}
 	return nil
-}
-
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
 }
 
 func (s *Service) listLocked() []Theme {
@@ -213,6 +242,9 @@ func (s *Service) upsertLocked(t Theme) (Theme, error) {
 	t.ID = id
 	t.BuiltIn = false
 	t.UpdatedAt = time.Now().UTC()
+	// Every theme reaching here is on the current contract: imports were
+	// migrated in decodeTheme, and an editor save may drop the field.
+	t.Contract = currentContract
 
 	before := s.themes
 	themes := make([]Theme, len(s.themes))
@@ -233,8 +265,8 @@ func (s *Service) upsertLocked(t Theme) (Theme, error) {
 		s.themes = before
 		return Theme{}, fmt.Errorf("сохранить тему %s: %w", id, err)
 	}
-	s.events("theme:updated", t)
-	s.events("theme:list", s.listLocked())
+	s.events(EventUpdated, t)
+	s.events(EventList, s.listLocked())
 	return t, nil
 }
 
@@ -285,7 +317,7 @@ func (s *Service) Delete(id string) error {
 		s.pending, s.confirmed = beforePending, beforeConfirmed
 		return fmt.Errorf("удалить тему %s: %w", id, err)
 	}
-	s.events("theme:list", s.listLocked())
+	s.events(EventList, s.listLocked())
 	return nil
 }
 
@@ -359,7 +391,7 @@ func (s *Service) Reset() error {
 		s.pending, s.confirmed = beforePending, beforeConfirmed
 		return fmt.Errorf("сбросить темы: %w", err)
 	}
-	s.events("theme:list", s.listLocked())
+	s.events(EventList, s.listLocked())
 	return nil
 }
 
@@ -467,10 +499,15 @@ func decodeTheme(data []byte, name string) (Theme, error) {
 	if payload.Version != 1 {
 		return Theme{}, fmt.Errorf("%d: %w", payload.Version, ErrThemeVersion)
 	}
+	// Values of a newer contract cannot be read correctly here, and storing
+	// the theme would relabel it as contract 2.
+	if payload.Theme.Contract > currentContract {
+		return Theme{}, fmt.Errorf("contract %d: %w", payload.Theme.Contract, ErrThemeVersion)
+	}
 	if name != "" {
 		payload.Theme.Name = name
 	}
-	normalized, err := Validate(payload.Theme)
+	normalized, err := Validate(toCurrentContract(payload.Theme))
 	if err != nil {
 		return Theme{}, err
 	}
@@ -498,12 +535,13 @@ func (s *Service) Export(id, path string) error {
 	t.Tokens = tokens
 	t.Source = ""
 	t.CSSBlocked = false
+	t.Contract = currentContract
 	payload := file{Version: 1, Theme: t}
 	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return fmt.Errorf("сформировать файл темы: %w", err)
 	}
-	if err := storage.WriteAtomic(dst, data); err != nil {
+	if err := storage.WriteAtomicInExistingDir(dst, data); err != nil {
 		return fmt.Errorf("записать файл темы %s: %w", dst, err)
 	}
 	return nil
@@ -545,4 +583,38 @@ func (s *Service) SelectExportPath(language string) (string, error) {
 		return "", fmt.Errorf("выбор пути экспорта темы: %w", err)
 	}
 	return path, nil
+}
+
+// Background is the page colour (#rrggbb) of the active theme: its own --bg,
+// or that of the base palette it builds on. A seamless update hands it to the
+// successor launcher so the window opens in the right colour before any
+// stylesheet loads. It is empty when no colour can be determined.
+//
+//wails:ignore
+func (s *Service) Background() string {
+	t, err := s.Active()
+	if err != nil {
+		return ""
+	}
+	if c := t.Tokens["--bg"]; isHexColour(c) {
+		return c
+	}
+	for _, p := range presets {
+		if p.Base == t.Base && isHexColour(p.Tokens["--bg"]) {
+			return p.Tokens["--bg"]
+		}
+	}
+	return ""
+}
+
+func isHexColour(c string) bool {
+	if len(c) != 7 || c[0] != '#' {
+		return false
+	}
+	for _, r := range c[1:] {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
 }

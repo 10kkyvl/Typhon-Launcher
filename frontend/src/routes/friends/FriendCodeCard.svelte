@@ -3,7 +3,10 @@
   import { Check, Copy } from '@lucide/svelte';
   import Button from '../../lib/components/Button.svelte';
   import Card from '../../lib/components/Card.svelte';
-  import Modal from '../../lib/components/Modal.svelte';
+  import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
+  import Spinner from '../../lib/components/Spinner.svelte';
+  import Tooltip from '../../lib/components/Tooltip.svelte';
   import { accountErrorText } from '../../lib/services/accountMessages';
   import { friendCode, rotateFriendCode } from '../../lib/services/social';
   import { toast } from '../../lib/stores/toasts';
@@ -12,16 +15,21 @@
   let { code = $bindable('') }: { code?: string } = $props();
 
   let loading = $state(!code);
-  let rotating = $state(false);
+  let failure = $state<unknown>(null);
+  let retrying = $state(false);
+  let card = $state<HTMLElement>();
   let confirmOpen = $state(false);
   let copied = $state('');
 
-  async function load() {
-    loading = true;
+  /** Reads the code; answers whether it is there. A failure is said in the card, with Retry. */
+  async function load(): Promise<boolean> {
     try {
       code = await friendCode();
+      failure = null;
+      return true;
     } catch (err) {
-      toast(accountErrorText(err, msg('social.friendsCodeFetchFailed')), 'danger');
+      failure = err;
+      return false;
     } finally {
       loading = false;
     }
@@ -38,18 +46,19 @@
     }
   }
 
+  const missing = $derived(code ? '' : msg('social.friendsCodeNotLoaded'));
+
+  const rotatePrompt = {
+    title: msg('social.friendsChangeCodeTitle'),
+    text: msg('social.friendsChangeCodeWarning'),
+    confirm: msg('social.friendsGenerateNew'),
+    busy: msg('social.friendsRotating'),
+  };
+
+  /** The confirmation runs it: a failure stays in the dialog with its words and Retry. */
   async function rotate() {
-    if (rotating) return;
-    rotating = true;
-    try {
-      code = await rotateFriendCode();
-      confirmOpen = false;
-      toast(msg('social.friendsCodeRotated'), 'success');
-    } catch (err) {
-      toast(accountErrorText(err, msg('social.friendsCodeRotateFailed')), 'danger');
-    } finally {
-      rotating = false;
-    }
+    code = await rotateFriendCode();
+    toast(msg('social.friendsCodeRotated'), 'success');
   }
 
   onMount(() => {
@@ -57,18 +66,27 @@
   });
 </script>
 
-<Card padding="var(--space-4) var(--space-5)">
-  <div class="card">
+<Card padding="sm">
+  <div class="card" bind:this={card}>
     <div class="text">
       <span class="label">{msg('social.friendsYourCode')}</span>
-      {#if loading || !code}
-        <span class="code pending">{loading ? msg('social.loadingEllipsis') : '—'}</span>
+      {#if failure || retrying}
+        <!-- On success focus that was on Retry goes to the code, the card's first control. -->
+        <Notice tone="danger" compact bind:retrying retry={{ label: msg('common.retry'), run: load, within: () => card }}>
+          {accountErrorText(failure, msg('social.friendsCodeFetchFailed'))}
+        </Notice>
+      {:else if loading}
+        <span class="code pending"><Spinner size="sm" label={msg('social.loadingEllipsis')} /></span>
+      {:else if !code}
+        <span class="code pending">—</span>
       {:else}
-        <button class="code copy" type="button" title={msg('social.friendsCopyCode')} onclick={copy}>{code}</button>
+        <Tooltip text={msg('social.friendsCopyCode')}>
+          <button class="code copy" type="button" onclick={copy}>{code}</button>
+        </Tooltip>
       {/if}
     </div>
     <div class="actions">
-      <Button size="sm" disabled={!code} onclick={copy}>
+      <Button size="sm" disabled={!code} reason={missing} onclick={copy}>
         {#if copied === code && code}
           <span class="mark"><Check size="1.5rem" strokeWidth={2} /></span>
           {msg('social.copied')}
@@ -77,24 +95,21 @@
           {msg('social.friendsCopyCode')}
         {/if}
       </Button>
-      <Button variant="ghost" size="sm" disabled={!code || rotating} onclick={() => (confirmOpen = true)}>
+      <Button variant="ghost" size="sm" disabled={!code} reason={missing} onclick={() => (confirmOpen = true)}>
         {msg('social.friendsGenerateNew')}
       </Button>
     </div>
   </div>
 </Card>
 
-<Modal bind:open={confirmOpen} title={msg('social.friendsChangeCodeTitle')} width="42rem">
-  <p class="warn">
-    {msg('social.friendsChangeCodeWarning')}
-  </p>
-  {#snippet footer()}
-    <Button disabled={rotating} onclick={() => (confirmOpen = false)}>{msg('common.cancel')}</Button>
-    <Button variant="danger" disabled={rotating} onclick={rotate}>
-      {rotating ? msg('social.friendsRotating') : msg('social.friendsGenerateNew')}
-    </Button>
-  {/snippet}
-</Modal>
+{#if confirmOpen}
+  <ConfirmModal
+    prompt={rotatePrompt}
+    onconfirm={rotate}
+    onclose={() => (confirmOpen = false)}
+    errorText={(err) => accountErrorText(err, msg('social.friendsCodeRotateFailed'))}
+  />
+{/if}
 
 <style>
   .card {
@@ -108,7 +123,7 @@
   .text {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
+    gap: var(--space-1);
     min-width: 0;
   }
 
@@ -125,8 +140,8 @@
   }
 
   .code.copy {
-    padding: 0.2rem 0.8rem;
-    margin: -0.2rem -0.8rem;
+    padding: var(--space-1) var(--space-2);
+    margin: calc(var(--space-1) * -1) calc(var(--space-2) * -1);
     border-radius: var(--radius-sm);
     color: var(--text);
     text-align: left;
@@ -157,9 +172,4 @@
     gap: var(--space-2);
   }
 
-  .warn {
-    font-size: var(--font-md);
-    line-height: 1.6;
-    color: var(--text-2);
-  }
 </style>

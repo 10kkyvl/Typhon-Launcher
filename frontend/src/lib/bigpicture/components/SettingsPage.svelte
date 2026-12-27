@@ -6,7 +6,7 @@
   import type { Settings } from '../../services/settings';
   import { t } from '../../i18n';
   import { settings } from '../../stores/settings';
-  import { BIG_PICTURE_DOWNLOAD_LIMITS, BIG_PICTURE_LANGUAGES, BIG_PICTURE_UI_SCALES, saveBigPicturePreference, type PreferenceSaveState } from '../preferences';
+  import { bigPictureDownloadChoices, BIG_PICTURE_LANGUAGES, BIG_PICTURE_UI_SCALES, saveBigPicturePreference, type PreferenceSaveState } from '../preferences';
 
   let { onback }: { onback: () => void; requestText: RequestText } = $props();
   let page: HTMLElement;
@@ -40,6 +40,7 @@
   function languageLabel(language: (typeof BIG_PICTURE_LANGUAGES)[number]): string {
     if (language === 'system') return $t('bp.settings.languageSystem');
     if (language === 'ru') return $t('bp.settings.languageRussian');
+    if (language === 'pt-BR') return $t('bp.settings.languagePortuguese');
     return $t('bp.settings.languageEnglish');
   }
 
@@ -113,7 +114,7 @@
         <h2><Download size="1.45em" />{$t('bp.settings.sectionDownloads')}</h2>
         <div class="setting-copy"><p>{$t('bp.settings.downloadsHint')}</p></div>
         <div class="choices download-choices" aria-label={$t('bp.settings.sectionDownloads')}>
-          {#each BIG_PICTURE_DOWNLOAD_LIMITS as count (count)}
+          {#each bigPictureDownloadChoices(current.maxActiveDownloads) as count (count)}
             <button class="bp-button choice" class:selected={current.maxActiveDownloads === count} aria-pressed={current.maxActiveDownloads === count} data-bp-focus={`settings-downloads-${count}`} onclick={() => void save({ maxActiveDownloads: count })}>
               {$t('bp.settings.downloadsValue', { count })}
             </button>
@@ -180,21 +181,21 @@
   .settings-page .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bp-card { padding: var(--setting-pad); }
   .bp-card h2 { display: flex; align-items: center; gap: .75rem; margin: 0 0 1.35rem; font-size: clamp(1.25rem, 1.6vw, 1.8rem); }
-  .bp-card h2 :global(svg) { flex: none; color: var(--accent); }
+  .bp-card h2 :global(svg) { flex: none; color: var(--accent-text); }
   .setting-list { display: flex; flex-direction: column; gap: 1.3rem; }
   .setting-row { display: flex; align-items: center; gap: 1.4rem; justify-content: space-between; min-width: 0; }
   .setting-copy { min-width: 0; }
   .setting-copy h3 { margin: 0 0 .22rem; font-size: 1.08em; line-height: 1.25; }
   .setting-copy p { margin: 0; max-width: 42rem; color: var(--text-2); font-size: .88em; line-height: 1.45; }
-  .switch { position: relative; flex: none; display: inline-flex; justify-content: space-between; align-items: center; gap: .8rem; min-width: 6.5rem; min-height: 3.25rem; padding: .45rem .55rem .45rem .95rem; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); }
-  .switch.on { background: color-mix(in srgb, var(--accent) 34%, var(--surface-2)); border-color: var(--accent); }
+  .switch { position: relative; flex: none; display: inline-flex; justify-content: space-between; align-items: center; gap: .8rem; min-width: 6.5rem; min-height: 3.25rem; padding: .45rem .55rem .45rem 0.95rem; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); }
+  .switch.on { background: color-mix(in srgb, var(--accent) 34%, var(--surface-2)); border-color: var(--accent-bright); }
   .switch-state { min-width: 1.8em; font-size: .8em; font-weight: 700; text-transform: uppercase; }
   .switch-knob { width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--text-3); transition: transform var(--dur) var(--ease), background var(--dur) var(--ease); }
-  .switch.on .switch-knob { background: var(--accent); }
+  .switch.on .switch-knob { background: var(--accent-bright); }
   .choice-block { display: flex; flex-direction: column; gap: .8rem; }
   .choices { display: flex; flex-wrap: wrap; gap: .55rem; }
   .choice { min-width: 5rem; min-height: 3.1rem; padding: .6rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); font-weight: 650; }
-  .choice.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 25%, var(--surface-2)); color: var(--text); }
+  .choice.selected { border-color: var(--accent-bright); background: color-mix(in srgb, var(--accent) 25%, var(--surface-2)); color: var(--text); }
   .download-choices { margin-top: 1rem; }
   .save-status { min-height: 1.6em; margin: 1rem var(--setting-pad) 0; color: var(--text-3); font-size: .9em; }
   .save-status span { display: inline-flex; align-items: center; gap: .4rem; }

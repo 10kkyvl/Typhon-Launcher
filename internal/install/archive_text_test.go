@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+
+	"typhon/internal/platform"
 )
 
 var rightToLeftOverride = string(rune(0x202e))
@@ -35,8 +37,8 @@ func TestSanitizeText(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := sanitizeText(tc.in, tc.max); got != tc.want {
-				t.Fatalf("sanitizeText(%q, %d) = %q, want %q", tc.in, tc.max, got, tc.want)
+			if got := platform.SanitizeDisplayText(tc.in, tc.max); got != tc.want {
+				t.Fatalf("platform.SanitizeDisplayText(%q, %d) = %q, want %q", tc.in, tc.max, got, tc.want)
 			}
 		})
 	}
@@ -45,8 +47,8 @@ func TestSanitizeText(t *testing.T) {
 func TestProgressNamesAreSanitised(t *testing.T) {
 	var got []string
 	rep := newReporter(func(p Progress) { got = append(got, p.CurrentFile) }, 0)
-	rep.setFile("Game/\x1b[2Jevil" + rightToLeftOverride + "txt\nname.bin")
-	rep.flush()
+	rep.SetFile("Game/\x1b[2Jevil" + rightToLeftOverride + "txt\nname.bin")
+	rep.Flush()
 	if len(got) == 0 {
 		t.Fatal("no progress was reported")
 	}

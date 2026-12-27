@@ -57,10 +57,10 @@ func applyPortableZip(ctx context.Context, zipPath, target string) error {
 
 	staged := target + newSuffix
 	previous := target + previousSuffix
-	if err := removeIfExists(staged); err != nil {
+	if err := storage.RemoveIfExists(staged); err != nil {
 		return fmt.Errorf("selfupdate: remove stale %s: %w", staged, err)
 	}
-	if err := removeIfExists(previous); err != nil {
+	if err := storage.RemoveIfExists(previous); err != nil {
 		return fmt.Errorf("selfupdate: remove stale %s: %w", previous, err)
 	}
 	if err := extractPortableExecutable(ctx, entry, staged, current.Mode().Perm()); err != nil {
@@ -77,6 +77,23 @@ func applyPortableZip(ctx context.Context, zipPath, target string) error {
 		return errors.Join(fmt.Errorf("selfupdate: put the new launcher in place: %w", err), restoreErr)
 	}
 	return nil
+}
+
+// CheckPortableZip reports whether applyPortableZip would take typhon.exe
+// from the archive, so release tooling publishes only zips the portable
+// launcher accepts.
+func CheckPortableZip(zipPath string) (err error) {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil && (zr == nil || !errors.Is(err, zip.ErrInsecurePath)) {
+		return fmt.Errorf("selfupdate: open portable archive: %w", err)
+	}
+	defer func() {
+		if cerr := zr.Close(); cerr != nil && err == nil {
+			err = fmt.Errorf("selfupdate: close portable archive: %w", cerr)
+		}
+	}()
+	_, err = portableExecutableEntry(zr)
+	return err
 }
 
 func portableExecutableEntry(zr *zip.ReadCloser) (*zip.File, error) {
@@ -193,22 +210,15 @@ func recoverPortableSwap(exe string) error {
 		}
 	}
 	for _, leftover := range []string{staged, previous} {
-		if err := removeIfExists(leftover); err != nil {
+		if err := storage.RemoveIfExists(leftover); err != nil {
 			slog.Warn("selfupdate: remove portable leftover, will retry on the next start", "path", leftover, "error", err)
 		}
 	}
 	return nil
 }
 
-func removeIfExists(path string) error {
-	if err := storage.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
 func removeQuietly(path string) {
-	if err := removeIfExists(path); err != nil {
+	if err := storage.RemoveIfExists(path); err != nil {
 		slog.Warn("selfupdate: remove portable staging file", "path", path, "error", err)
 	}
 }

@@ -1,6 +1,10 @@
 package catalog
 
-import "time"
+import (
+	"time"
+
+	"typhon/internal/titles"
+)
 
 type ExternalIDs struct {
 	Steam string `json:"steam,omitempty"`
@@ -77,9 +81,9 @@ const (
 )
 
 const (
-	AutoThreshold   = 0.93
+	AutoThreshold   = titles.CatalogAutoThreshold
 	ReviewThreshold = 0.75
-	AmbiguityDelta  = 0.04
+	AmbiguityDelta  = titles.CatalogAmbiguityDelta
 	MaxCandidates   = 6
 
 	scoreExternalID = 1.0
@@ -87,8 +91,6 @@ const (
 	scoreExactTitle = 0.98
 	scoreAlias      = 0.97
 	scoreFuzzyCap   = 0.95
-	yearBonus       = 0.03
-	yearPenalty     = 0.08
 	developerBonus  = 0.02
 
 	candidatePool     = 48

@@ -1,18 +1,6 @@
 package metadata
 
-import (
-	"sort"
-
-	"typhon/internal/titles"
-)
-
-const (
-	autoThreshold  = 0.90
-	ambiguityDelta = 0.05
-	yearBonus      = 0.05
-	yearPenalty    = 0.25
-	yearTolerance  = 1
-)
+import "typhon/internal/titles"
 
 func rank(title string, year int, candidates []Candidate) []Candidate {
 	normalized := titles.Normalize(title)
@@ -21,36 +9,14 @@ func rank(title string, year int, candidates []Candidate) []Candidate {
 		c.Confidence = confidence(normalized, year, c)
 		ranked = append(ranked, c)
 	}
-	sort.SliceStable(ranked, func(a, b int) bool {
-		if ranked[a].Confidence != ranked[b].Confidence {
-			return ranked[a].Confidence > ranked[b].Confidence
-		}
-		return ranked[a].Title < ranked[b].Title
+	titles.RankByConfidence(ranked, func(c *Candidate) (float64, string) {
+		return c.Confidence, c.Title
 	})
 	return ranked
 }
 
 func confidence(normalized string, year int, c Candidate) float64 {
-	if normalized == "" {
-		return 0
-	}
-	score := titles.Similarity(normalized, titles.Normalize(c.Title))
-	if year > 0 && c.ReleaseYear > 0 {
-		switch diff := abs(year - c.ReleaseYear); {
-		case diff == 0:
-			score += yearBonus
-		case diff <= yearTolerance:
-		default:
-			score -= yearPenalty
-		}
-	}
-	if score < 0 {
-		return 0
-	}
-	if score > 1 {
-		return 1
-	}
-	return score
+	return titles.ProviderConfidence(normalized, year, c.Title, c.ReleaseYear)
 }
 
 func pick(title string, year int, candidates []Candidate) (Candidate, error) {
@@ -59,18 +25,12 @@ func pick(title string, year int, candidates []Candidate) (Candidate, error) {
 		return Candidate{}, ErrNoMatch
 	}
 	top := ranked[0]
-	if top.Confidence < autoThreshold {
-		return Candidate{}, ErrAmbiguous
+	rival := -1.0
+	if len(ranked) > 1 {
+		rival = ranked[1].Confidence
 	}
-	if len(ranked) > 1 && top.Confidence-ranked[1].Confidence < ambiguityDelta {
+	if !titles.ProviderProfile().CanPick(top.Confidence, rival) {
 		return Candidate{}, ErrAmbiguous
 	}
 	return top, nil
-}
-
-func abs(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
 }

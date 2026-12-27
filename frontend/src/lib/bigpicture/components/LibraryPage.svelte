@@ -1,15 +1,17 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { ArrowLeft, Dices, Search, Star, SlidersHorizontal } from '@lucide/svelte';
-  import { t } from '../../i18n';
+  import { locale, t } from '../../i18n';
   import { collections } from '../../stores/collections';
   import { libraryGenres, requestLibraryGenres } from '../../stores/genres';
-  import { libraryGames, runningGames } from '../../stores/library';
+  import { libraryGames, runningGames, stoppedSinceList } from '../../stores/library';
   import { gameArt, requestArt } from '../../stores/metadata';
   import { filterLibrary, type LibraryFilter, type LibrarySort } from '../library';
   import type { BigPictureCommand } from '../input';
   import type { RequestText } from '../contracts';
   import { focusControl } from '../navigation';
+  import GenreNotice from '../../components/GenreNotice.svelte';
+  import SaveConflictBadge from '../../components/SaveConflictBadge.svelte';
   import Artwork from '../../components/Artwork.svelte';
   import RandomGamePicker from './RandomGamePicker.svelte';
   let { onback, ongame, oncatalog, onlaunch, requestText }: { onback: () => void; ongame: (id: string) => void; oncatalog: () => void; onlaunch: (id: string) => Promise<boolean>; requestText: RequestText } = $props();
@@ -20,7 +22,9 @@
   let root: HTMLElement;
   const filters = $derived<LibraryFilter[]>(['all', 'installed', 'favorites', 'uninstalled', 'hidden', ...$collections.map((collection): LibraryFilter => `collection:${collection.id}`)]);
   const sorts: LibrarySort[] = ['title', 'recent', 'playtime', 'added'];
-  const games = $derived(filterLibrary($libraryGames, query, filter, sort, { collections: $collections, genres: $libraryGenres }));
+  const games = $derived(filterLibrary($libraryGames, query, filter, sort, {
+    collections: $collections, genres: $libraryGenres, stopped: sort === 'recent' ? $stoppedSinceList : undefined,
+  }, $locale));
   const filterLabels = $derived<Record<string, string>>({ all: $t('bp.allGames'), installed: $t('bp.installed'), favorites: $t('bp.favorites'), uninstalled: $t('bp.notInstalled'), hidden: $t('bp.hidden'), ...Object.fromEntries($collections.map((collection) => [`collection:${collection.id}`, collection.name])) });
   const sortLabels = $derived({ title: $t('bp.sortTitle'), recent: $t('bp.lastPlayed'), playtime: $t('bp.playtime'), added: $t('bp.sortAdded') });
   async function search() {
@@ -38,7 +42,8 @@
     if (command === 'back' && randomOpen) { void closeRandom(); return true; }
     return false;
   }
-  $effect(() => { const ids = $libraryGames.map((game) => game.canonicalGameId ?? ''); untrack(() => void requestLibraryGenres(ids)); });
+  const genreIds = $derived($libraryGames.map((game) => game.canonicalGameId ?? ''));
+  $effect(() => { void requestLibraryGenres(genreIds); });
   $effect(() => { const ids = games.map((game) => game.canonicalGameId ?? ''); untrack(() => requestArt(ids)); });
 </script>
 
@@ -51,11 +56,13 @@
     <button class="bp-button" data-bp-focus="library-sort" onclick={() => sort = sorts[(sorts.indexOf(sort) + 1) % sorts.length]}>{$t('bp.sort')}: {sortLabels[sort]}</button>
     {#if query || filter !== 'all'}<button class="bp-button" data-bp-focus="library-reset" onclick={() => { query = ''; filter = 'all'; }}>{$t('bp.reset')}</button>{/if}
   </div>
+  <GenreNotice ids={genreIds} bpDefault={() => root.querySelector<HTMLElement>('[data-bp-default]')} />
   <div class="library-grid">
     {#each games as game (game.id)}
       <button class="library-card" data-bp-focus={`library-game:${game.id}`} onclick={() => ongame(game.id)}>
-        <Artwork src={(game.canonicalGameId ? $gameArt[game.canonicalGameId]?.cover : '') || game.cover} alt="" label={game.title} ratio="3 / 4" radius="12px" />
+        <Artwork src={(game.canonicalGameId ? $gameArt[game.canonicalGameId]?.cover : '') || game.cover} alt="" label={game.title} ratio="3 / 4" width={320} radius="12px" />
         <strong>{game.title}</strong>
+        <SaveConflictBadge gameId={game.id} wrap />
         <span>{#if game.favorite}<Star size="16" fill="currentColor" />{/if}{game.uninstalled ? $t('bp.notInstalled') : $runningGames.has(game.id) ? $t('bp.running') : $t('bp.installed')}</span>
       </button>
     {:else}

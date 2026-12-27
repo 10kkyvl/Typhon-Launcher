@@ -1,7 +1,10 @@
-import { Events } from '@wailsio/runtime';
+import { AppEvents, on } from '../events';
 import { Service as AchievementsService } from '../../../bindings/typhon/internal/achievements';
+import type { RecentUnlock } from '../../../bindings/typhon/internal/achievements';
 import { msg } from '../i18n';
-import { inWails } from './backend';
+import { desktopListener, requireDesktop } from './bridge';
+
+export type { RecentUnlock };
 
 export type AchievementsSource = 'none' | 'local';
 
@@ -32,30 +35,34 @@ export interface AchievementsUnlocked {
   names: string[];
 }
 
-export const EVENT_UNLOCKED = 'achievements:unlocked';
 export const CODE_NO_STEAM_ID = 'achievements.no_steam_id';
-
-const unavailable = () => new Error('unavailable in browser');
 
 function normalize(raw: AchievementsView): AchievementsView {
   return { ...raw, items: raw.items ?? [] };
 }
 
 export async function fetchAchievements(gameId: string): Promise<AchievementsView> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return normalize((await AchievementsService.GameAchievements(gameId)) as unknown as AchievementsView);
 }
 
 export async function rescanAchievements(gameId: string): Promise<AchievementsView> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return normalize((await AchievementsService.Rescan(gameId)) as unknown as AchievementsView);
 }
 
+/** The latest unlocks across games, newest first; Go holds the limit between 1 and 50. */
+export async function recentUnlocks(limit: number): Promise<RecentUnlock[]> {
+  requireDesktop();
+  return (await AchievementsService.RecentUnlocks(limit)) ?? [];
+}
+
 export function onAchievementsUnlocked(handler: (event: AchievementsUnlocked) => void): () => void {
-  if (!inWails) return () => {};
-  return Events.On(EVENT_UNLOCKED, (event) => {
-    const data = event.data as Partial<AchievementsUnlocked> | null;
-    handler({ gameId: data?.gameId ?? '', keys: data?.keys ?? [], names: data?.names ?? [] });
+  return desktopListener(() => {
+    return on(AppEvents.AchievementsUnlocked, (event) => {
+      const data = event.data;
+      handler({ gameId: data?.gameId ?? '', keys: data?.keys ?? [], names: data?.names ?? [] });
+    });
   });
 }
 

@@ -3,6 +3,8 @@ export const common = {
   'common.cancel': 'Отмена',
   'common.close': 'Закрыть',
   'common.retry': 'Повторить',
+  'common.failedReason': '{action}: {reason}',
+  'common.failedReasonSentence': '{action}. {reason}',
   'common.save': 'Сохранить',
   'common.refresh': 'Обновить',
   'common.add': 'Добавить',
@@ -17,6 +19,29 @@ export const common = {
   'common.select': 'Выбрать',
   'common.loading': 'Загрузка',
   'common.error': 'Ошибка',
+  // 7-A kit
+  'common.meterAlt': '{label}: {details}',
+  'common.meterPart': '{name}: {size}',
+  'common.meterAtLeast': 'не меньше {size}',
+  'common.meterAtMost': 'не больше {size}',
+  'common.meterSizeUnknown': 'размер неизвестен',
+  'common.meterFree': 'Свободно',
+  'common.meterFreeOf': 'Свободно {free} из {total}',
+  'common.meterTotal': 'Всего {total}',
+  'common.meterTotalUnknown': 'Общий объём неизвестен',
+  'common.meterSeparator': '; ',
+  'common.meterOverflow': 'Размеры в сумме больше общего объёма',
+  'common.meterOther': 'Другие файлы',
+  'common.meterRest': 'Другие файлы и свободное место',
+  'common.meterMore': {
+    one: 'Ещё {count} часть',
+    few: 'Ещё {count} части',
+    many: 'Ещё {count} частей',
+  },
+  'common.chartPeriod': 'Период',
+  'common.chartValue': 'Значение',
+  'common.chartBucket': '{label}: {value}',
+  // /7-A kit
 } as const;
 
 export type CommonKey = keyof typeof common;

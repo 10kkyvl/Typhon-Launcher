@@ -2,6 +2,7 @@
   import Button from '../../lib/components/Button.svelte';
   import DeleteAccountModal from '../../lib/components/DeleteAccountModal.svelte';
   import Modal from '../../lib/components/Modal.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
   import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
   import Toggle from '../../lib/components/Toggle.svelte';
   import { VISIBILITIES, type ProfileSettings, type Visibility } from '../../lib/services/account';
@@ -21,6 +22,8 @@
     open?: boolean;
     settings: ProfileSettings;
   } = $props();
+
+  const uid = $props.id();
 
   function toVisibility(value: string): Visibility {
     return VISIBILITIES.includes(value as Visibility) ? (value as Visibility) : 'friends';
@@ -71,7 +74,7 @@
 
 <Modal bind:open title={msg('social.profileSettingsTitle')} width="52rem">
   {#if $isOffline}
-    <p class="hint">{msg('social.settingsRequireConnection')}</p>
+    <div class="offline"><Notice tone="warning" compact>{msg('social.settingsRequireConnection')}</Notice></div>
   {/if}
 
   <div class="group">
@@ -80,18 +83,25 @@
     <div class="rows">
       <div class="row">
         <div class="row-text">
-          <span class="row-label">{msg('social.whoSeesProfile')}</span>
+          <span class="row-label" id="{uid}-visibility-label">{msg('social.whoSeesProfile')}</span>
           <span class="row-sub">{msg('social.friendsSeeMore')}</span>
         </div>
-        <SegmentedControl options={visibilityOptions} bind:value={visibility} disabled={$isOffline} />
+        <SegmentedControl options={visibilityOptions} labelledby="{uid}-visibility-label" bind:value={visibility} disabled={$isOffline} reason={$isOffline ? msg('social.settingsRequireConnection') : ''} />
       </div>
       {#each flags as flag (flag.key)}
         <div class="row">
           <div class="row-text">
-            <span class="row-label">{flag.label}</span>
-            <span class="row-sub">{flag.sub}</span>
+            <span class="row-label" id="{uid}-{flag.key}-label">{flag.label}</span>
+            <span class="row-sub" id="{uid}-{flag.key}-sub">{flag.sub}</span>
           </div>
-          <Toggle checked={draft[flag.key]} label={flag.label} disabled={$isOffline} onchange={(v) => (draft[flag.key] = v)} />
+          <Toggle
+            checked={draft[flag.key]}
+            labelledby="{uid}-{flag.key}-label"
+            describedby="{uid}-{flag.key}-sub"
+            disabled={$isOffline}
+            reason={$isOffline ? msg('social.settingsRequireConnection') : ''}
+            onchange={(v) => (draft[flag.key] = v)}
+          />
         </div>
       {/each}
     </div>
@@ -105,13 +115,15 @@
         {@const label = msg(FEED_KIND_LABELS[kind])}
         <div class="row">
           <div class="row-text">
-            <span class="row-label">{label}</span>
-            {#if kind === 'played'}<span class="row-sub">{msg('social.feedKindPlayedSub')}</span>{/if}
+            <span class="row-label" id="{uid}-feed-{kind}-label">{label}</span>
+            {#if kind === 'played'}<span class="row-sub" id="{uid}-feed-{kind}-sub">{msg('social.feedKindPlayedSub')}</span>{/if}
           </div>
           <Toggle
             checked={!(draft.feedHidden ?? []).includes(kind)}
-            {label}
+            labelledby="{uid}-feed-{kind}-label"
+            describedby={kind === 'played' ? `${uid}-feed-${kind}-sub` : undefined}
             disabled={$isOffline || !draft.showActivity}
+            reason={$isOffline ? msg('social.settingsRequireConnection') : !draft.showActivity ? msg('social.feedPrivacyNeedsActivity') : ''}
             onchange={(v) => {
               draft.feedHidden = withFeedKind(draft.feedHidden, kind, v);
             }}
@@ -124,15 +136,29 @@
   <div class="group danger">
     <h4>{msg('profile.dangerZoneTitle')}</h4>
     <p class="hint">{msg('profile.deleteAccountIntro')}</p>
-    <Button variant="danger" disabled={$isOffline || $savingProfile} onclick={() => (deleting = true)}>
+    <!-- Refused in the Tab order, not disabled: it can hold focus when the connection goes. -->
+    <Button
+      variant="danger"
+      disabled={$isOffline || $savingProfile}
+      reason={$isOffline ? msg('social.settingsRequireConnection') : $savingProfile ? msg('social.saving') : ''}
+      onclick={() => (deleting = true)}
+    >
       {msg('profile.deleteAccountButton')}
     </Button>
   </div>
 
   {#snippet footer()}
-    {#if error}<span class="error">{error}</span>{/if}
-    <Button variant="ghost" disabled={$savingProfile} onclick={() => (open = false)}>{msg('common.cancel')}</Button>
-    <Button variant="primary" disabled={$savingProfile || $isOffline} onclick={save}>
+    {#if error}<div class="failure"><Notice tone="danger" compact>{error}</Notice></div>{/if}
+    <!-- Busy, not disabled, while the save waits: Save keeps the focus it was pressed with, and Cancel,
+         refused meanwhile, stays reachable and says why. Offline, Save is refused the same way. -->
+    <Button variant="ghost" disabled={$savingProfile} reason={$savingProfile ? msg('social.saving') : ''} onclick={() => (open = false)}>{msg('common.cancel')}</Button>
+    <Button
+      variant="primary"
+      busy={$savingProfile}
+      disabled={!$savingProfile && $isOffline}
+      reason={$isOffline ? msg('social.settingsRequireConnection') : ''}
+      onclick={save}
+    >
       {$savingProfile ? msg('social.saving') : msg('common.save')}
     </Button>
   {/snippet}
@@ -178,7 +204,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-6);
-    padding: 1.3rem 0;
+    padding: var(--space-3) 0;
   }
 
   .row + .row {
@@ -188,7 +214,7 @@
   .row-text {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-1);
     min-width: 0;
   }
 
@@ -202,9 +228,13 @@
     color: var(--text-3);
   }
 
-  .error {
-    font-size: var(--font-xs);
-    color: var(--danger);
+  .offline {
+    margin-bottom: var(--space-4);
+  }
+
+  .failure {
+    flex: 1;
+    min-width: 0;
     margin-right: auto;
   }
 </style>

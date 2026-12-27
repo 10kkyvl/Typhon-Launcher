@@ -282,7 +282,7 @@ func TestCurrentUserDecodesTermsAccepted(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			client, err := NewClient(srv.URL, func() (string, error) { return "tok", nil })
+			client, err := NewClient(srv.URL, SessionAccess{Token: func() (string, error) { return "tok", nil }})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -318,7 +318,7 @@ func TestClientAcceptTerms(t *testing.T) {
 			writeJSON(t, w, http.StatusOK, user)
 		}))
 		defer srv.Close()
-		client, err := NewClient(srv.URL, func() (string, error) { return "tok", nil })
+		client, err := NewClient(srv.URL, SessionAccess{Token: func() (string, error) { return "tok", nil }})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -339,7 +339,7 @@ func TestClientAcceptTerms(t *testing.T) {
 			writeJSON(t, w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "terms_required", "field": "termsVersion"}})
 		}))
 		defer srv.Close()
-		client, err := NewClient(srv.URL, func() (string, error) { return "tok", nil })
+		client, err := NewClient(srv.URL, SessionAccess{Token: func() (string, error) { return "tok", nil }})
 		if err != nil {
 			t.Fatal(err)
 		}

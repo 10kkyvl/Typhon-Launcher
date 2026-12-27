@@ -114,15 +114,17 @@ func TestRegisterInstalledAddsGame(t *testing.T) {
 
 	uploadedAt := time.Date(2026, 9, 9, 12, 0, 0, 0, time.UTC)
 	game, err := s.RegisterInstalled(t.Context(), InstalledGame{
-		Title:             "  Space Game  ",
-		Executable:        exe,
-		InstallDir:        filepath.Dir(exe),
-		Version:           "1.2.3",
-		SourceDownloadID:  "d1",
-		ReleaseID:         "release-1",
-		SourceID:          "source-1",
-		DistributionID:    "space-game-main",
-		ReleaseUploadedAt: &uploadedAt,
+		Title:            "  Space Game  ",
+		Executable:       exe,
+		InstallDir:       filepath.Dir(exe),
+		Version:          "1.2.3",
+		SourceDownloadID: "d1",
+		Provenance: Provenance{
+			ReleaseID:         "release-1",
+			SourceID:          "source-1",
+			DistributionID:    "space-game-main",
+			ReleaseUploadedAt: &uploadedAt,
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +192,7 @@ func TestRegisterInstalledKeepsTheBuild(t *testing.T) {
 
 	game, err := s.RegisterInstalled(t.Context(), InstalledGame{
 		Title: "Game", Executable: exe, InstallDir: filepath.Dir(exe),
-		ReleaseID: "rel-1", CanonicalGameID: "canon-1",
+		Provenance: Provenance{ReleaseID: "rel-1"}, CanonicalGameID: "canon-1",
 		Repacker: "fitgirl", ReleaseVersion: "1.0.28518",
 	})
 	if err != nil {
@@ -208,7 +210,7 @@ func TestReinstallReplacesTheBuild(t *testing.T) {
 	exe, _ := testExecutable(t)
 	base := InstalledGame{
 		Title: "Game", Executable: exe, InstallDir: filepath.Dir(exe),
-		ReleaseID: "rel-1", CanonicalGameID: "canon-1",
+		Provenance: Provenance{ReleaseID: "rel-1"}, CanonicalGameID: "canon-1",
 		Repacker: "fitgirl", ReleaseVersion: "1.0",
 	}
 	if _, err := s.RegisterInstalled(t.Context(), base); err != nil {
@@ -233,8 +235,7 @@ func TestReinstallReplacesDistributionBindingAtomically(t *testing.T) {
 	exe, _ := testExecutable(t)
 	base := InstalledGame{
 		Title: "Game", Executable: exe, InstallDir: filepath.Dir(exe),
-		ReleaseID: "rel-a", SourceID: "src", DistributionID: "distribution-a",
-	}
+		Provenance: Provenance{ReleaseID: "rel-a", SourceID: "src", DistributionID: "distribution-a"}}
 	if _, err := s.RegisterInstalled(t.Context(), base); err != nil {
 		t.Fatalf("first install: %v", err)
 	}
@@ -264,8 +265,7 @@ func TestBindDistributionPersistsOnlyExactLegacyRelease(t *testing.T) {
 	path := filepath.Join(root, "library.json")
 	s := mustServiceAt(t, path)
 	game, err := s.RegisterInstalled(t.Context(), InstalledGame{
-		Title: "Game", Executable: executable, InstallDir: dir, ReleaseID: "release-a", SourceID: "source-a",
-	})
+		Title: "Game", Executable: executable, InstallDir: dir, Provenance: Provenance{ReleaseID: "release-a", SourceID: "source-a"}})
 	if err != nil {
 		t.Fatal(err)
 	}

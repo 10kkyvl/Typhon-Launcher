@@ -2,8 +2,6 @@ package watchlist
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,12 +12,11 @@ import (
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/sources"
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const watchlistVersion = 1
@@ -27,9 +24,9 @@ const watchlistVersion = 1
 const maxAlerts = 200
 
 const (
-	eventAlert    = "watchlist:alert"
-	eventUpdated  = "watchlist:updated"
-	eventDegraded = "watchlist:degraded"
+	EventAlert    = "watchlist:alert"
+	EventUpdated  = "watchlist:updated"
+	EventDegraded = "watchlist:degraded"
 )
 
 var (
@@ -65,10 +62,7 @@ type Alert struct {
 	At           time.Time `json:"at"`
 }
 
-type Status struct {
-	Degraded bool   `json:"degraded"`
-	Message  string `json:"message"`
-}
+type Status = storage.FailureStatus
 
 type state struct {
 	Entries []Entry `json:"entries"`
@@ -132,12 +126,6 @@ func (s *Service) persistLocked() error {
 	return storage.Save(s.path, watchlistVersion, s.data)
 }
 
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
-
 func cloneState(d state) state {
 	out := state{
 		Entries: make([]Entry, len(d.Entries)),
@@ -155,8 +143,8 @@ func (s *Service) entriesLocked() []Entry {
 }
 
 func (s *Service) degradeLocked(err error) {
-	s.status = Status{Degraded: true, Message: err.Error()}
-	emit(eventDegraded, s.status)
+	s.status.Mark(err)
+	platform.Emit(EventDegraded, s.status)
 }
 
 // commitLocked persists s.data; on failure it restores previous, enters the
@@ -167,7 +155,7 @@ func (s *Service) commitLocked(previous state) error {
 		s.degradeLocked(err)
 		return fmt.Errorf("save watchlist: %w", err)
 	}
-	s.status = Status{}
+	s.status.Clear()
 	return nil
 }
 
@@ -208,6 +196,25 @@ func (s *Service) Alerts() []Alert {
 	return out
 }
 
+// ReferencedGameIDs lists the catalog ids the watch list needs a record of,
+// sorted and without repeats.
+//
+//wails:ignore
+func (s *Service) ReferencedGameIDs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := make([]string, 0, len(s.data.Entries)+len(s.data.Alerts))
+	for _, e := range s.data.Entries {
+		ids = append(ids, e.GameID)
+	}
+	for _, a := range s.data.Alerts {
+		ids = append(ids, a.GameID)
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
 func (s *Service) StatusOf() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -244,7 +251,7 @@ func (s *Service) Watch(gameID string) (Entry, error) {
 	if err := s.commitLocked(previous); err != nil {
 		return Entry{}, uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(eventUpdated, s.entriesLocked())
+	platform.Emit(EventUpdated, s.entriesLocked())
 	return entry, nil
 }
 
@@ -261,7 +268,7 @@ func (s *Service) Unwatch(gameID string) error {
 	if err := s.commitLocked(previous); err != nil {
 		return uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(eventUpdated, s.entriesLocked())
+	platform.Emit(EventUpdated, s.entriesLocked())
 	return nil
 }
 
@@ -276,7 +283,7 @@ func (s *Service) DismissAlert(id string) error {
 	if err := s.commitLocked(previous); err != nil {
 		return uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(eventUpdated, s.entriesLocked())
+	platform.Emit(EventUpdated, s.entriesLocked())
 	return nil
 }
 
@@ -294,7 +301,7 @@ func (s *Service) DismissAlerts(gameID string) error {
 	if err := s.commitLocked(previous); err != nil {
 		return uierr.Wrap("watchlist.save_failed", err)
 	}
-	emit(eventUpdated, s.entriesLocked())
+	platform.Emit(EventUpdated, s.entriesLocked())
 	return nil
 }
 
@@ -367,14 +374,10 @@ func (s *Service) HandleSourcesRefreshed(ctx context.Context) {
 		slog.Error("watchlist: save new releases", "err", err)
 		return
 	}
-	emit(eventAlert, fresh)
-	emit(eventUpdated, s.entriesLocked())
+	platform.Emit(EventAlert, fresh)
+	platform.Emit(EventUpdated, s.entriesLocked())
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("w%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("w")
 }

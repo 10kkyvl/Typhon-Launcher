@@ -45,9 +45,7 @@ func TestPortableMoveSourceCleanupFailureDoesNotFailTheInstall(t *testing.T) {
 	source := portableSource(t, root, "Game")
 	r.download("d1", "Game", root)
 	dest := filepath.Join(t.TempDir(), "Games", "Game")
-	previous := removeInstalledSource
-	removeInstalledSource = func(string) error { return errors.New("files are locked by the torrent client") }
-	t.Cleanup(func() { removeInstalledSource = previous })
+	r.s.hooks.removeSource = func(string) error { return errors.New("files are locked by the torrent client") }
 
 	item, err := r.s.Start("d1", StartOptions{Destination: dest, Mode: ModeMove})
 	if err != nil {

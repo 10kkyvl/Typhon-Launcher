@@ -17,26 +17,31 @@ import (
 
 const backgroundSchedulingClass = 3
 
-type processRunner struct{}
+type processRunner struct {
+	guard func(context.Context, int, installguard.Options) func()
+}
 
-// startGuard подменяется в тестах: охранника нельзя проверить иначе, чем по
-// тому, с какими параметрами его запустили.
-var startGuard = installguard.Start
+func (r processRunner) startGuard(ctx context.Context, pid int, opts installguard.Options) func() {
+	if r.guard != nil {
+		return r.guard(ctx, pid, opts)
+	}
+	return installguard.Start(ctx, pid, opts)
+}
 
 func newRunner(func() string) runner { return processRunner{} }
 
 // run сначала пытается разведать компоненты Inno (если движок и опции того
 // требуют) под своими текущими правами — так GOG-репаки, которым UAC не
 // нужен, тоже получают /COMPONENTS, а не только установки, ушедшие в
-// runElevated. Требование повышения на разведке значит, что и основной
+// elevatedRunner. Требование повышения на разведке значит, что и основной
 // установщик его потребует: тогда всей установкой целиком занимается воркер.
-func (processRunner) run(ctx context.Context, spec runSpec) (int, error) {
-	outcome, err := attemptDiscovery(ctx, spec.discovery())
+func (r processRunner) run(ctx context.Context, spec runSpec) (int, error) {
+	outcome, err := r.discover(ctx, spec.discovery())
 	if err != nil {
 		return 0, err
 	}
 	if outcome.elevate {
-		return runElevated(ctx, spec)
+		return defaultElevatedRunner().run(ctx, spec)
 	}
 	if outcome.reason != "" {
 		slog.Warn("component discovery skipped", "path", spec.Path, "reason", outcome.reason)
@@ -53,12 +58,12 @@ func (processRunner) run(ctx context.Context, spec runSpec) (int, error) {
 	cmd.SysProcAttr = startupAttr(execSpec)
 	if err := cmd.Start(); err != nil {
 		if needsElevation(err) {
-			return runElevated(ctx, spec)
+			return defaultElevatedRunner().run(ctx, spec)
 		}
 		return 0, err
 	}
 
-	stopGuard := startGuard(ctx, cmd.Process.Pid, installguard.Options{HideProgress: execSpec.Hidden, VerifyRepack: execSpec.Options.VerifyRepack})
+	stopGuard := r.startGuard(ctx, cmd.Process.Pid, installguard.Options{HideProgress: execSpec.Hidden, VerifyRepack: execSpec.Options.VerifyRepack})
 	defer stopGuard()
 
 	// Установщик распаковывает себя во временный каталог и работает уже оттуда:
@@ -205,7 +210,7 @@ func terminateGroup(job windows.Handle, cmd *exec.Cmd, path string) {
 
 const stillActive = 259
 
-// workerProcessAlive отвечает на вопрос "жив ли этот PID" для восстановления
+// workerProcessAlive отвечает на вопрос "жив ли этот воркер" для восстановления
 // после перезапуска лаунчера (ServiceStartup) и для отказа Retry поверх
 // живого воркера: os.FindProcess на Windows всегда успешен вне зависимости
 // от того, жив ли процесс, поэтому единственный надёжный способ —
@@ -213,7 +218,12 @@ const stillActive = 259
 // специально рассчитан на то, чтобы процесс без прав администратора мог
 // опросить процесс с более высоким уровнем целостности (воркер элевирован),
 // в отличие от PROCESS_QUERY_INFORMATION.
-func workerProcessAlive(pid int) (bool, error) {
+//
+// started is the creation time the worker recorded for itself. Windows hands
+// the pid of an exited process to the next one, so a live process under that
+// pid with another creation time is a stranger and the worker is gone. Zero is
+// a state written before the worker recorded it: only the pid can be checked.
+func workerProcessAlive(pid int, started int64) (bool, error) {
 	if pid <= 0 {
 		return false, nil
 	}
@@ -234,7 +244,32 @@ func workerProcessAlive(pid int) (bool, error) {
 	if err := windows.GetExitCodeProcess(handle, &code); err != nil {
 		return false, fmt.Errorf("worker process %d exit code: %w", pid, err)
 	}
-	return code == stillActive, nil
+	if code != stillActive || started == 0 {
+		return code == stillActive, nil
+	}
+	created, err := processCreation(handle)
+	if err != nil {
+		return false, fmt.Errorf("worker process %d start time: %w", pid, err)
+	}
+	if created != started {
+		slog.Info("worker pid now belongs to another process", "pid", pid, "recorded", started, "found", created)
+		return false, nil
+	}
+	return true, nil
+}
+
+// ownStartTime is the creation time of this process, which the worker records
+// next to its pid.
+func ownStartTime() (int64, error) {
+	return processCreation(windows.CurrentProcess())
+}
+
+func processCreation(handle windows.Handle) (int64, error) {
+	var creation, exit, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(handle, &creation, &exit, &kernel, &user); err != nil {
+		return 0, fmt.Errorf("get process times: %w", err)
+	}
+	return creation.Nanoseconds(), nil
 }
 
 func closeGroup(job windows.Handle, path string) {

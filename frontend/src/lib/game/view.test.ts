@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { locale } from "../i18n";
 import type { MediaAsset, MetadataView } from "../services/metadata";
 import {
   busyState,
@@ -30,6 +31,7 @@ function view(patch: Partial<MetadataView> = {}): MetadataView {
     game: { id: "g1", title: "", sortTitle: "", createdAt: "" },
     cover: "",
     hero: "",
+    heroIsPoster: false,
     screenshots: [],
     resolved: false,
     stale: false,
@@ -84,31 +86,28 @@ describe("clean", () => {
 });
 
 describe("pickHero", () => {
-  it("prefers the stored hero", () => {
-    expect(pickHero("http://local/hero.png", [shot()])).toBe(
-      "http://local/hero.png",
-    );
-  });
-
-  it("falls back to a landscape screenshot", () => {
+  it("passes the wide hero Go chose through", () => {
     expect(
-      pickHero("", [
-        shot({ id: "p", width: 600, height: 900 }),
-        shot({ id: "l" }),
-      ]),
-    ).toBe("http://local/s1.png");
+      pickHero(view({ hero: "http://local/hero.png", screenshots: [shot({ url: "http://local/other.png" })] })),
+    ).toBe("http://local/hero.png");
   });
 
-  it("refuses portrait-only artwork", () => {
-    expect(pickHero("", [shot({ width: 600, height: 900 })])).toBe("");
+  it("answers no wide hero when the hero is the poster", () => {
+    expect(
+      pickHero(view({ cover: "http://local/cover.png", hero: "http://local/cover.png", heroIsPoster: true })),
+    ).toBe("");
   });
 
-  it("refuses screenshots without a url", () => {
-    expect(pickHero("", [shot({ url: "" })])).toBe("");
+  it("has no landscape fallback of its own over the screenshots", () => {
+    expect(
+      pickHero(view({ hero: "", screenshots: [shot({ id: "p", width: 600, height: 900 }), shot({ id: "l" })] })),
+    ).toBe("");
   });
 
-  it("has no hero without artwork at all", () => {
-    expect(pickHero("", [])).toBe("");
+  it("has no hero without a view or a blank hero", () => {
+    expect(pickHero(null)).toBe("");
+    expect(pickHero(undefined)).toBe("");
+    expect(pickHero(view({ hero: "  " }))).toBe("");
   });
 });
 
@@ -303,6 +302,13 @@ describe("primaryAction", () => {
       label: "Играть",
       disabled: false,
     });
+  });
+
+  it("offers no Play for an installed game that has nothing to launch, but the choice of an executable", () => {
+    const action = primaryAction(status({ installed: true, launchable: false }));
+    expect(action).toEqual({ kind: "choose-executable", label: "Выбрать исполняемый файл", disabled: false });
+    expect(primaryAction(status({ installed: true, launchable: false, updateAvailable: true })).kind).toBe("choose-executable");
+    expect(primaryAction(status({ installed: true, launchable: false, running: true })).kind).toBe("stop");
   });
 
   it("offers Stop for a running game", () => {
@@ -528,6 +534,23 @@ describe("preferView", () => {
     const fresh = view();
     expect(preferView(null, fresh)).toBe(fresh);
     expect(preferView(view(), fresh)).toBe(fresh);
+  });
+
+  // Go sends null for a game without screenshots (the binding says `MediaAsset[] | null`).
+  it("reads a view whose screenshots are null as one without screenshots", () => {
+    const cached = view({ cover: "c.png" });
+    const bare = view({ screenshots: null as unknown as MediaAsset[] });
+    expect(preferView(cached, bare)).toBe(cached);
+    expect(preferView(bare, view({ cover: "new.png" })).cover).toBe("new.png");
+  });
+});
+
+describe("the main action's words in English", () => {
+  afterEach(() => locale.set("ru"));
+
+  it("says Update for an update, not Refresh", () => {
+    locale.set("en");
+    expect(primaryAction(status({ installed: true, updateAvailable: true })).label).toBe("Update");
   });
 });
 

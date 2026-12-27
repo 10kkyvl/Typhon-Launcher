@@ -10,7 +10,9 @@ import (
 
 // kill(pid, 0) delivers nothing and only reports whether the pid exists:
 // EPERM means it exists but belongs to another user, ESRCH that it is gone.
-func workerProcessAlive(pid int) (bool, error) {
+// The mock worker records no start time (ownStartTime), so only the pid is
+// checked here.
+func workerProcessAlive(pid int, _ int64) (bool, error) {
 	if pid <= 0 {
 		return false, nil
 	}
@@ -23,4 +25,8 @@ func workerProcessAlive(pid int) (bool, error) {
 	default:
 		return false, fmt.Errorf("check worker process %d: %w", pid, err)
 	}
+}
+
+func ownStartTime() (int64, error) {
+	return 0, nil
 }

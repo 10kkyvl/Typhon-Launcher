@@ -1,7 +1,6 @@
 package library
 
 import (
-	"fmt"
 	"log/slog"
 )
 
@@ -25,6 +24,7 @@ func (s *Service) UpdateMeasuredSize(id, installDir string, size int64, unknown 
 		return false, errNotFound
 	}
 	previous := s.games[pos]
+	next := previous
 	// The folder of an image holds whatever else the user keeps there.
 	if previous.InstallDir != installDir || previous.Emulation != nil {
 		return false, nil
@@ -32,11 +32,10 @@ func (s *Service) UpdateMeasuredSize(id, installDir string, size int64, unknown 
 	if previous.SizeBytes == size && previous.SizeUnknown == unknown {
 		return false, nil
 	}
-	s.games[pos].SizeBytes = size
-	s.games[pos].SizeUnknown = unknown
-	if err := s.persist(); err != nil {
-		s.games[pos] = previous
-		return false, fmt.Errorf("save library: %w", err)
+	next.SizeBytes = size
+	next.SizeUnknown = unknown
+	if err := s.replaceGameLocked(&s.games[pos], next); err != nil {
+		return false, err
 	}
 	slog.Info("game size updated", "id", id, "bytes", size, "unknown", unknown)
 	s.emitUpdated()

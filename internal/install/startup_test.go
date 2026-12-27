@@ -61,9 +61,7 @@ func TestServiceStartupResumesWorkerThatFinishedWhileLauncherWasDead(t *testing.
 				}
 			}
 
-			restore := resumeWatchPollInterval
-			resumeWatchPollInterval = 10 * time.Millisecond
-			t.Cleanup(func() { resumeWatchPollInterval = restore })
+			s.hooks.resumeInterval = 10 * time.Millisecond
 
 			if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 				t.Fatalf("startup: %v", err)
@@ -307,7 +305,7 @@ func TestServiceStartupSweepsPartialInCopyModeAsBefore(t *testing.T) {
 // TestRetryFinalizesAlreadyCommittedControlledInstall закрывает finding 4 для
 // Retry: перезапуск того же самого случая (.partial уже нет, Destination
 // заполнен) не должен заново запускать распаковку в занятый каталог
-// (errDestExists), а обязан просто дорегистрировать уже установленную игру.
+// (platform.ErrDestExists), а обязан просто дорегистрировать уже установленную игру.
 func TestRetryFinalizesAlreadyCommittedControlledInstall(t *testing.T) {
 	s, _, registrar := newTestService(t)
 

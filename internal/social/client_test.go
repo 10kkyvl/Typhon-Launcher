@@ -518,6 +518,7 @@ func TestClient_DecodesErrorEnvelope(t *testing.T) {
 		{name: "blocked", status: http.StatusForbidden, body: `{"error":{"code":"friend_blocked"}}`, code: "friend_blocked"},
 		{name: "self with field", status: http.StatusUnprocessableEntity, body: `{"error":{"code":"friend_self","field":"query"}}`, code: "friend_self", field: "query"},
 		{name: "not found", status: http.StatusNotFound, body: `{"error":{"code":"user_not_found"}}`, code: "user_not_found"},
+		{name: "throttled", status: http.StatusTooManyRequests, body: `{"error":{"code":"rate_limited"}}`, code: "rate_limited"},
 		{name: "limit", status: http.StatusRequestEntityTooLarge, body: `{"error":{"code":"friend_limit"}}`, code: "friend_limit"},
 		{name: "activity not found", status: http.StatusNotFound, body: `{"error":{"code":"activity_not_found"}}`, code: "activity_not_found"},
 		{name: "reaction invalid", status: http.StatusUnprocessableEntity, body: `{"error":{"code":"reaction_invalid","field":"emoji"}}`, code: "reaction_invalid", field: "emoji"},
@@ -528,6 +529,7 @@ func TestClient_DecodesErrorEnvelope(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "120")
 				w.WriteHeader(tc.status)
 				if _, err := io.WriteString(w, tc.body); err != nil {
 					t.Errorf("write response: %v", err)
@@ -535,6 +537,10 @@ func TestClient_DecodesErrorEnvelope(t *testing.T) {
 			})
 
 			err := c.accept(t.Context(), "u1")
+			var status *account.StatusError
+			if !errors.As(err, &status) || status.Status != tc.status || status.RetryAfter != 2*time.Minute {
+				t.Fatalf("missing response status or retry delay for %d: %v", tc.status, err)
+			}
 			var apiErr *APIError
 			if !errors.As(err, &apiErr) {
 				t.Fatalf("error = %v (%T), want *APIError", err, err)
@@ -571,7 +577,7 @@ func TestClient_Unauthorized(t *testing.T) {
 				t.Errorf("write response: %v", err)
 			}
 		})
-		if err := c.accept(t.Context(), "u1"); !errors.Is(err, ErrUnauthorized) {
+		if err := c.accept(t.Context(), "u1"); !errors.Is(err, ErrUnauthorized) || !errors.Is(err, account.ErrUnauthorized) {
 			t.Fatalf("error = %v, want ErrUnauthorized", err)
 		}
 	})

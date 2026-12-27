@@ -1,9 +1,12 @@
-import { derived, writable } from 'svelte/store';
+import { toUpdate, toVerifyState } from '../services/updatesWire';
+import { AppEvents } from '../events';
+import { derived, get, writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
 import {
   buildManifest,
   cancelUpdate as cancelRequest,
+  cancelVerify,
   listUpdates,
   prepareUpdatePlan,
   repairGame,
@@ -16,7 +19,8 @@ import {
   type UpdateState,
   type VerifyState,
 } from '../services/updates';
-import { msg } from '../i18n';
+import { errorCode, msg } from '../i18n';
+import { sentence } from '../library/errors';
 import { updateErrorText } from '../updates/updateErrors';
 import { toast } from './toasts';
 
@@ -81,9 +85,26 @@ function upsert(item: Update) {
   });
 }
 
+/**
+ * Games whose check or repair the player asked to stop. A stop ends with the run: on any event that
+ * says the game's run no longer goes, the completed one or another (Go may fail to send the completed
+ * one), or on a refusal.
+ */
+export const stopping = writable<Record<string, true>>({});
+
+function settleStop(gameId: string) {
+  stopping.update((map) => {
+    if (!(gameId in map)) return map;
+    const next = { ...map };
+    delete next[gameId];
+    return next;
+  });
+}
+
 const MAX_VERIFY_ENTRIES = 50;
 
 function upsertVerify(state: VerifyState) {
+  if (!state.running && !state.repairing) settleStop(state.gameId);
   verifications.update((map) => {
     const next = { ...map, [state.gameId]: state };
     for (const key of Object.keys(next)) {
@@ -97,58 +118,64 @@ function upsertVerify(state: VerifyState) {
   });
 }
 
-export async function initUpdates() {
-  const { on, load } = listenFirst();
-  if (!inWails) {
-    updates.set(await listUpdates());
-    return;
-  }
+export async function initUpdates(signal?: AbortSignal) {
+  const { on, loadInto, dispose } = listenFirst(signal);
+  if (inWails) {
+    on(AppEvents.UpdateUpdated, (event) => upsert(toUpdate(event.data)));
+    on(AppEvents.UpdateStarted, (event) => upsert(toUpdate(event.data)));
+    on(AppEvents.UpdateAvailable, (event) => {
+      const item = toUpdate(event.data);
+      upsert(item);
+      toast(
+        msg(
+          item.availability.kind === 'update' ? 'state.updatesUpdateAvailableTitled' : 'state.updatesReleaseAvailableTitled',
+          { title: item.title },
+        ),
+      );
+    });
+    on(AppEvents.UpdateCompleted, (event) => {
+      const item = toUpdate(event.data);
+      upsert(item);
+      toast(msg('state.updatesUpdatedToast', { title: item.title }), 'success');
+    });
+    on(AppEvents.UpdateFailed, (event) => {
+      const item = toUpdate(event.data);
+      upsert(item);
+      toast(msg('state.updatesFailedToast', { title: item.title, error: updateErrorText(item.error) }), 'danger');
+    });
+    on(AppEvents.UpdateRollback, (event) => {
+      const item = toUpdate(event.data);
+      upsert(item);
+      toast(msg('state.updatesRollbackToast', { title: item.title }));
+    });
 
-  on('update:updated', (event) => upsert(event.data as Update));
-  on('update:started', (event) => upsert(event.data as Update));
-  on('update:available', (event) => {
-    const item = event.data as Update;
-    upsert(item);
-    toast(
-      msg(
-        item.availability.kind === 'update' ? 'state.updatesUpdateAvailableTitled' : 'state.updatesReleaseAvailableTitled',
-        { title: item.title },
-      ),
-    );
-  });
-  on('update:completed', (event) => {
-    const item = event.data as Update;
-    upsert(item);
-    toast(msg('state.updatesUpdatedToast', { title: item.title }), 'success');
-  });
-  on('update:failed', (event) => {
-    const item = event.data as Update;
-    upsert(item);
-    toast(msg('state.updatesFailedToast', { title: item.title, error: updateErrorText(item.error) }), 'danger');
-  });
-  on('update:rollback', (event) => {
-    const item = event.data as Update;
-    upsert(item);
-    toast(msg('state.updatesRollbackToast', { title: item.title }));
-  });
-
-  for (const name of ['verify:started', 'verify:updated', 'verify:completed', 'repair:started', 'repair:updated']) {
-    on(name, (event) => upsertVerify(event.data as VerifyState));
+    for (const name of [AppEvents.VerifyStarted, AppEvents.VerifyUpdated, AppEvents.RepairStarted, AppEvents.RepairUpdated] as const) {
+      on(name, (event) => upsertVerify(toVerifyState(event.data)));
+    }
+    on(AppEvents.VerifyCompleted, (event) => {
+      const state = toVerifyState(event.data);
+      upsertVerify(state);
+      if (state.stopped) toast(msg('state.updatesVerifyStopped'));
+    });
+    // A stopped repair carries the verdict from before it, that verdict's error included: stopped is
+    // read first.
+    on(AppEvents.RepairCompleted, (event) => {
+      const state = toVerifyState(event.data);
+      upsertVerify(state);
+      if (state.stopped) toast(msg('state.updatesRepairStopped'));
+      else if (state.error) toast(msg('state.updatesRepairIncomplete', { error: updateErrorText(state.error) }), 'danger');
+      else toast(msg('state.updatesRepairComplete'), 'success');
+    });
   }
-  on('repair:completed', (event) => {
-    const state = event.data as VerifyState;
-    upsertVerify(state);
-    if (state.error) toast(msg('state.updatesRepairIncomplete', { error: updateErrorText(state.error) }), 'danger');
-    else toast(msg('state.updatesRepairComplete'), 'success');
-  });
-  updates.set(await load(listUpdates));
+  await loadInto(listUpdates, updates.set);
+  return dispose;
 }
 
 async function run(action: () => Promise<void>) {
   try {
     await action();
   } catch (err) {
-    toast(updateErrorText(err), 'danger');
+    toast(sentence(updateErrorText(err)), 'danger');
   }
 }
 
@@ -174,6 +201,20 @@ export function verify(gameId: string) {
 
 export function repair(gameId: string) {
   return run(() => repairGame(gameId));
+}
+
+/** A second press while the stop is pending asks nothing; the run's end is drawn by its event. */
+export async function stopVerify(gameId: string): Promise<void> {
+  if (gameId in get(stopping)) return;
+  stopping.update((map) => ({ ...map, [gameId]: true }));
+  try {
+    await cancelVerify(gameId);
+  } catch (err) {
+    settleStop(gameId);
+    // The run ended on its own between the frame and the press; its completed event draws the result.
+    if (errorCode(err) === 'updates.not_tracked') return;
+    toast(sentence(updateErrorText(err)), 'danger');
+  }
 }
 
 export function createManifest(gameId: string) {

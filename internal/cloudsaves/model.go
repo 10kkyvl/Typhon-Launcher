@@ -23,8 +23,9 @@ const (
 )
 
 // Event is the saves:cloud payload. GameID is the library id of the game and
-// is empty for a failure that concerns the whole account.
+// is empty for an account-wide change, including recovery after a failed list.
 type Event struct {
+	AccountID  string `json:"accountId,omitempty"`
 	GameID     string `json:"gameId"`
 	Status     State  `json:"status"`
 	Code       string `json:"code"`
@@ -84,6 +85,7 @@ const (
 	codeDigest        = "cloud.digest_mismatch"
 	codeEmpty         = "cloud.empty"
 	codeExcluded      = "cloud.excluded"
+	codeSteamOff      = "cloud.steam_off"
 	codeDuplicate     = "cloud.duplicate"
 	codeNoRemote      = "cloud.no_remote"
 	codeSavesNotDir   = "cloud.saves_not_a_directory"
@@ -107,6 +109,11 @@ const (
 	codeBackup        = "cloud.backup_failed"
 	codeBusy          = "cloud.busy"
 	codeConflictRetry = "cloud.conflict_retry"
+	// The two launch blocks: a conflict waits for the player's choice, a
+	// transfer of the game's saves waits for its end. cloud.conflict is the
+	// server's 409 and cloud.busy the server's lock, neither says either.
+	codeConflictUnresolved = "cloud.conflict_unresolved"
+	codeSyncing            = "cloud.syncing"
 )
 
 var (
@@ -125,6 +132,7 @@ var (
 	errDigest        = uierr.New(codeDigest, "содержимое архива не совпало с контрольной суммой")
 	errEmpty         = uierr.New(codeEmpty, "в папке сохранений нет файлов")
 	errExcluded      = uierr.New(codeExcluded, "облачная копия удалена, игра исключена из синхронизации до ручного запуска")
+	errSteamOff      = uierr.New(codeSteamOff, "a Steam game: cloud sync is off for it until the player turns it on")
 	errDuplicate     = uierr.New(codeDuplicate, "в библиотеке несколько записей этой игры, синхронизация пропущена")
 	errNoRemote      = uierr.New(codeNoRemote, "в облаке нет сохранений этой игры")
 	errSavesNotDir   = uierr.New(codeSavesNotDir, "путь сохранений не является папкой")
@@ -137,4 +145,10 @@ var (
 	errRemoteMissing = uierr.New(codeRemoteMissing, "в облаке нет сохранений этой игры")
 	errConflictRetry = uierr.New(codeConflictRetry, "сервер отклонил загрузку сохранений дважды, попробуйте позже")
 	errUnknownLimit  = uierr.New(codeUnknownLimit, "сервер не сообщил лимит размера сохранений")
+)
+
+// The errors a launch is held back with, inside a library.LaunchBlockedError.
+var (
+	ErrConflictUnresolved = uierr.New(codeConflictUnresolved, "saves changed on this device and in the cloud, the conflict is unresolved")
+	ErrSyncing            = uierr.New(codeSyncing, "the game's saves are still syncing with the cloud")
 )

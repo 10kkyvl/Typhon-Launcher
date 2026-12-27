@@ -54,6 +54,13 @@ func markInstalled(game Game) {
 	}
 }
 
+//wails:ignore
+func (s *Service) SetMoveCopyCheck(check func(string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.moveCopy = check
+}
+
 func (s *Service) ApplyDiscovered(d Discovered) (Game, Outcome, error) {
 	installDir := strings.TrimSpace(d.InstallDir)
 	if installDir == "" {
@@ -62,6 +69,17 @@ func (s *Service) ApplyDiscovered(d Discovered) (Game, Outcome, error) {
 	key, err := platform.PathKey(installDir)
 	if err != nil {
 		return Game{}, "", fmt.Errorf("normalize %s: %w", installDir, err)
+	}
+	release, err := s.holdForAdding("", d.Title, installDir)
+	if err != nil {
+		return Game{}, "", err
+	}
+	defer release()
+	s.mu.Lock()
+	moveCopy := s.moveCopy
+	s.mu.Unlock()
+	if moveCopy != nil && moveCopy(installDir) {
+		return Game{}, OutcomeIgnored, nil
 	}
 	executable := strings.TrimSpace(d.Executable)
 	if executable != "" {
@@ -94,6 +112,9 @@ func (s *Service) ApplyDiscovered(d Discovered) (Game, Outcome, error) {
 	}
 	if pos < 0 {
 		return s.createDiscoveredLocked(d, installDir, executable)
+	}
+	if err := s.removingLocked(pos); err != nil {
+		return Game{}, "", err
 	}
 	return s.mergeDiscoveredLocked(pos, d, installDir, executable)
 }
@@ -135,6 +156,15 @@ func (s *Service) matchDiscoveredLocked(gameID, key, executable, canonicalGameID
 	}
 }
 
+func (d Discovered) provenance() Provenance {
+	return Provenance{
+		ReleaseID:         d.ReleaseID,
+		SourceID:          d.SourceID,
+		DistributionID:    d.DistributionID,
+		ReleaseUploadedAt: d.ReleaseUploadedAt,
+	}
+}
+
 func (s *Service) createDiscoveredLocked(d Discovered, installDir, executable string) (Game, Outcome, error) {
 	title := strings.TrimSpace(d.Title)
 	if title == "" && executable != "" {
@@ -144,21 +174,18 @@ func (s *Service) createDiscoveredLocked(d Discovered, installDir, executable st
 		return Game{}, "", uierr.New("library.no_discovered_title", "не удалось определить название игры")
 	}
 	game := Game{
-		ID:                newID(),
-		Title:             title,
-		Executable:        executable,
-		InstallDir:        installDir,
-		Version:           d.Version,
-		VersionSource:     d.VersionSource,
-		ReleaseID:         d.ReleaseID,
-		SourceID:          d.SourceID,
-		DistributionID:    d.DistributionID,
-		ReleaseUploadedAt: d.ReleaseUploadedAt,
-		SizeBytes:         d.SizeBytes,
-		SizeUnknown:       d.SizeUnknown,
-		InstalledAt:       time.Now(),
-		CanonicalGameID:   d.CanonicalGameID,
-		Source:            SourceDiscovered,
+		ID:              newID(),
+		Title:           title,
+		Executable:      executable,
+		InstallDir:      installDir,
+		Version:         d.Version,
+		VersionSource:   d.VersionSource,
+		Provenance:      d.provenance(),
+		SizeBytes:       d.SizeBytes,
+		SizeUnknown:     d.SizeUnknown,
+		InstalledAt:     time.Now(),
+		CanonicalGameID: d.CanonicalGameID,
+		Source:          SourceDiscovered,
 	}
 	s.games = append(s.games, game)
 	if err := s.persist(); err != nil {
@@ -197,10 +224,7 @@ func (s *Service) mergeDiscoveredLocked(pos int, d Discovered, installDir, execu
 		changed = true
 	}
 	if next.ReleaseID == "" && d.ReleaseID != "" {
-		next.ReleaseID = d.ReleaseID
-		next.SourceID = d.SourceID
-		next.DistributionID = d.DistributionID
-		next.ReleaseUploadedAt = d.ReleaseUploadedAt
+		next.Provenance = d.provenance()
 		changed = true
 	}
 	if next.Source == "" {
@@ -218,10 +242,8 @@ func (s *Service) mergeDiscoveredLocked(pos int, d Discovered, installDir, execu
 		return previous, OutcomeUnchanged, nil
 	}
 
-	s.games[pos] = next
-	if err := s.persist(); err != nil {
-		s.games[pos] = previous
-		return Game{}, "", fmt.Errorf("save library: %w", err)
+	if err := s.replaceGameLocked(&s.games[pos], next); err != nil {
+		return Game{}, "", err
 	}
 	s.emitUpdated()
 	if !changed {
@@ -256,11 +278,13 @@ func (s *Service) SetExecutable(id, executable string) (Game, error) {
 		if strings.EqualFold(s.games[i].Executable, executable) {
 			return s.games[i], nil
 		}
-		previous := s.games[i]
-		s.games[i].Executable = executable
-		if err := s.persist(); err != nil {
-			s.games[i] = previous
-			return Game{}, fmt.Errorf("save library: %w", err)
+		if s.wrapping[id] {
+			return Game{}, uierr.New("library.compatibility_busy", "compatibility settings are being applied")
+		}
+		next := s.games[i]
+		next.Executable = executable
+		if err := s.replaceGameLocked(&s.games[i], next); err != nil {
+			return Game{}, err
 		}
 		slog.Info("game executable set", "id", id, "executable", executable)
 		s.emitUpdated()

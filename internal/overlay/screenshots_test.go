@@ -1,8 +1,10 @@
 package overlay
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -48,6 +50,12 @@ func TestEverySettingsScreenshotHotkeyParses(t *testing.T) {
 	}
 }
 
+// saysKeyTaken reports a status failure that carries the code the settings
+// word as a key another program holds.
+func saysKeyTaken(text string) bool {
+	return strings.HasPrefix(text, "typhon:"+ErrCodeHotkeyUnavailable+":")
+}
+
 func shotRig(t *testing.T, shots bool, key string) *rig {
 	t.Helper()
 	r := newRig(t, true, settings.OverlayHotkeyAltBacktick)
@@ -83,8 +91,11 @@ func TestScreenshotKeyTakenDoesNotBreakTheOverlayKey(t *testing.T) {
 		t.Fatalf("registered %v, want only the overlay key", got)
 	}
 	st := r.svc.Status()
-	if st.Error == "" {
+	if !saysKeyTaken(st.ScreenshotError) || st.ScreenshotHotkey != settings.ScreenshotHotkeyF12 {
 		t.Fatalf("the failed screenshot key is not in Status: %+v", st)
+	}
+	if st.Error != "" || st.Hotkey != settings.OverlayHotkeyAltBacktick {
+		t.Fatalf("the screenshot key's failure reads as the overlay key's: %+v", st)
 	}
 	if n := r.log.count("emit:" + EventStatus); n != 1 {
 		t.Fatalf("status emitted %d times, want 1", n)
@@ -98,8 +109,35 @@ func TestOverlayKeyTakenDoesNotBreakTheScreenshotKey(t *testing.T) {
 	if got := r.plat.active(); !slices.Equal(got, []string{settings.ScreenshotHotkeyF12}) {
 		t.Fatalf("registered %v, want only the screenshot key", got)
 	}
-	if r.svc.Status().Error == "" {
-		t.Fatal("the failed overlay key is not in Status")
+	st := r.svc.Status()
+	if !saysKeyTaken(st.Error) || st.Hotkey != settings.OverlayHotkeyAltBacktick {
+		t.Fatalf("the failed overlay key is not in Status: %+v", st)
+	}
+	if st.ScreenshotError != "" || st.ScreenshotHotkey != "" {
+		t.Fatalf("the overlay key's failure reads as the screenshot key's: %+v", st)
+	}
+}
+
+func TestBothKeysTakenAreBothInStatus(t *testing.T) {
+	r := shotRig(t, true, settings.ScreenshotHotkeyF12)
+	r.plat.registerErr[settings.OverlayHotkeyAltBacktick] = errors.New("already registered")
+	r.plat.registerErr[settings.ScreenshotHotkeyF12] = errors.New("already registered")
+	r.start(t)
+	st := r.svc.Status()
+	if !saysKeyTaken(st.Error) || st.Hotkey != settings.OverlayHotkeyAltBacktick ||
+		!saysKeyTaken(st.ScreenshotError) || st.ScreenshotHotkey != settings.ScreenshotHotkeyF12 {
+		t.Fatalf("Status = %+v, want both keys and both failures", st)
+	}
+	body, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(body, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields["screenshotHotkey"] != settings.ScreenshotHotkeyF12 || fields["screenshotError"] != st.ScreenshotError || fields["error"] != st.Error {
+		t.Fatalf("Status JSON = %s", body)
 	}
 }
 
@@ -241,14 +279,14 @@ func TestArmedFailureIsReportedInStatus(t *testing.T) {
 	r.plat.registerErr[settings.ScreenshotHotkeyF12] = errors.New("already registered")
 	r.start(t)
 	r.svc.SetScreenshotsArmed(true)
-	if r.svc.Status().Error == "" {
-		t.Fatal("the failed registration is not in Status")
+	if st := r.svc.Status(); st.ScreenshotError == "" || st.ScreenshotHotkey != settings.ScreenshotHotkeyF12 || st.Error != "" {
+		t.Fatalf("the failed registration is not in Status as the screenshot key's: %+v", st)
 	}
 	delete(r.plat.registerErr, settings.ScreenshotHotkeyF12)
 	r.svc.SetScreenshotsArmed(false)
 	r.svc.SetScreenshotsArmed(true)
-	if st := r.svc.Status(); st.Error != "" {
-		t.Fatalf("Status.Error = %q after a successful registration", st.Error)
+	if st := r.svc.Status(); st.Error != "" || st.ScreenshotError != "" || st.ScreenshotHotkey != "" {
+		t.Fatalf("Status = %+v after a successful registration", st)
 	}
 }
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { locale } from '../i18n';
 import { get } from 'svelte/store';
+import { Events } from '@wailsio/runtime';
 import { gameArt, initMetadata, loadArt, metadataAvailable, requestArt } from './metadata';
 
 vi.mock('@wailsio/runtime', () => ({
@@ -126,5 +127,65 @@ describe('metadata availability and art loading errors', () => {
 
     await loadArt(['art-repeat-d']);
     expect(toast).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('metadata:updated into the art store', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isMetadataAvailable.mockResolvedValue(true);
+  });
+
+  it('keeps live logos and clears removed art even if an older GetArt result arrives later', async () => {
+    const dispose = await initMetadata();
+    const call = vi.mocked(Events.On).mock.calls.find(([name]) => name === 'metadata:updated');
+    const updated = call![1] as (event: { data: unknown }) => void;
+    const current = { cover: '', hero: '/media/w.png', logo: '/media/games/live/0123456789abcdef.png', heroIsPoster: false };
+    const stale = { cover: '/old.png', hero: '/old.png', heroIsPoster: true };
+    let finish!: (value: unknown) => void;
+    getGameArt.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const loading = loadArt(['live', 'gone', 'other']);
+    updated({ data: { game: { id: 'live' }, ...current } });
+    updated({ data: { game: { id: 'gone' }, cover: '', hero: '', heroIsPoster: false } });
+    expect(get(gameArt).live).toEqual(current);
+    finish({ live: stale, gone: stale, other: stale });
+    await loading;
+    expect(get(gameArt).live).toEqual(current);
+    expect(get(gameArt).gone).toBeUndefined();
+    expect(get(gameArt).other).toEqual(stale);
+    updated({ data: { game: { id: 'live' }, ...stale } });
+    expect(get(gameArt).live.logo).toBeUndefined();
+    dispose();
+  });
+
+  it('keeps the poster flag of the hero next to its picture', async () => {
+    await initMetadata();
+    const call = vi.mocked(Events.On).mock.calls.find(([name]) => name === 'metadata:updated');
+    expect(call).toBeDefined();
+    const handler = call![1] as (event: { data: unknown }) => void;
+
+    handler({ data: { game: { id: 'poster-game' }, cover: '/c.png', hero: '/c.png', heroIsPoster: true } });
+    handler({ data: { game: { id: 'wide-game' }, cover: '/c2.png', hero: '/w.png', heroIsPoster: false } });
+
+    expect(get(gameArt)['poster-game']).toEqual({ cover: '/c.png', hero: '/c.png', heroIsPoster: true });
+    expect(get(gameArt)['wide-game']).toEqual({ cover: '/c2.png', hero: '/w.png', heroIsPoster: false });
+  });
+});
+
+describe('GetArt into the art store', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('keeps the poster flag of each answer next to its picture', async () => {
+    getGameArt.mockResolvedValueOnce({
+      'art-poster': { cover: '/c.png', hero: '/c.png', heroIsPoster: true },
+      'art-wide': { cover: '/c2.png', hero: '/w.png', heroIsPoster: false },
+    });
+
+    await loadArt(['art-poster', 'art-wide']);
+
+    expect(get(gameArt)['art-poster']).toEqual({ cover: '/c.png', hero: '/c.png', heroIsPoster: true });
+    expect(get(gameArt)['art-wide']).toEqual({ cover: '/c2.png', hero: '/w.png', heroIsPoster: false });
   });
 });

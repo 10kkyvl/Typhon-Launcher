@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,7 +28,7 @@ func newTestClient(t *testing.T, handler http.Handler, token TokenFunc) *Client 
 	if token == nil {
 		token = func() (string, error) { return "", nil }
 	}
-	client, err := New(srv.URL, token)
+	client, err := New(srv.URL, account.SessionAccess{Token: token})
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -55,7 +57,7 @@ func TestNewValidatesInput(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := New(tc.baseURL, tc.token); err == nil {
+			if _, err := New(tc.baseURL, account.SessionAccess{Token: tc.token}); err == nil {
 				t.Fatal("client accepted invalid configuration")
 			}
 		})
@@ -288,6 +290,50 @@ func TestGetMapsGame(t *testing.T) {
 	}
 }
 
+func TestGetMapsArtworksLikeScreenshots(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want []metadata.ImageRef
+	}{
+		{
+			name: "with artworks",
+			body: `{"providerId":"2657","title":"Prey",
+				"artworks":[
+					{"url":"https://typhon.example/api/v1/metadata/images/t_screenshot_huge/ar1.jpg","width":1280,"height":720},
+					{"url":"","width":1920,"height":1080},
+					{"url":"https://typhon.example/api/v1/metadata/images/t_screenshot_huge/ar2.jpg","width":600,"height":900}
+				]}`,
+			want: []metadata.ImageRef{
+				{URL: "https://typhon.example/api/v1/metadata/images/t_screenshot_huge/ar1.jpg", Width: 1280, Height: 720},
+				{URL: "https://typhon.example/api/v1/metadata/images/t_screenshot_huge/ar2.jpg", Width: 600, Height: 900},
+			},
+		},
+		{
+			name: "without artworks",
+			body: `{"providerId":"2657","title":"Prey","screenshots":[{"url":"https://images.igdb.com/1.jpg","width":1280,"height":720}]}`,
+		},
+		{
+			name: "artworks of the wrong shape",
+			body: `{"providerId":"2657","title":"Prey","artworks":[{"width":1280,"height":720}]}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				writeJSON(t, w, http.StatusOK, tc.body)
+			}), nil)
+			meta, err := client.Get(context.Background(), "2657")
+			if err != nil {
+				t.Fatalf("get: %v", err)
+			}
+			if !slices.Equal(meta.Artworks, tc.want) {
+				t.Fatalf("artworks = %+v, want %+v", meta.Artworks, tc.want)
+			}
+		})
+	}
+}
+
 func TestGetWithoutDeveloperStaysEmpty(t *testing.T) {
 	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(t, w, http.StatusOK, `{"providerId":"1","title":"Игра"}`)
@@ -464,6 +510,10 @@ func TestRateLimitCarriesRetryAfter(t *testing.T) {
 	}), nil)
 
 	_, err := client.Get(context.Background(), "1")
+	var reply *account.StatusError
+	if !errors.As(err, &reply) || reply.RetryAfter != 30*time.Second {
+		t.Errorf("lost metadata response: %v", err)
+	}
 	var limit *metadata.RateLimitError
 	if !errors.As(err, &limit) {
 		t.Fatalf("err = %v, want a RateLimitError", err)
@@ -473,33 +523,6 @@ func TestRateLimitCarriesRetryAfter(t *testing.T) {
 	}
 	if !errors.Is(err, metadata.ErrRateLimited) {
 		t.Fatalf("err = %v, does not match the sentinel", err)
-	}
-}
-
-func TestParseRetryAfter(t *testing.T) {
-	now := time.Date(2026, time.August, 22, 12, 0, 0, 0, time.UTC)
-	cases := []struct {
-		name  string
-		value string
-		want  time.Duration
-	}{
-		{"absent", "", 0},
-		{"seconds", "30", 30 * time.Second},
-		{"padded seconds", "  45  ", 45 * time.Second},
-		{"zero", "0", 0},
-		{"negative", "-5", 0},
-		{"garbage", "soon", 0},
-		{"overflowing seconds", "9999999999999999999", maxRetryAfter},
-		{"http date", "Sat, 22 Aug 2026 12:02:00 GMT", 2 * time.Minute},
-		{"past http date", "Sat, 22 Aug 2026 11:00:00 GMT", 0},
-		{"distant http date", "Sun, 30 Aug 2026 12:00:00 GMT", maxRetryAfter},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := parseRetryAfter(tc.value, now); got != tc.want {
-				t.Fatalf("parseRetryAfter(%q) = %v, want %v", tc.value, got, tc.want)
-			}
-		})
 	}
 }
 
@@ -697,5 +720,33 @@ func TestGetCarriesDetailsPending(t *testing.T) {
 		if meta.DetailsPending != want {
 			t.Fatalf("%s: DetailsPending = %v, want %v", body, meta.DetailsPending, want)
 		}
+	}
+}
+
+func TestUnauthorizedReportsOnlyTheSessionUsedForMetadata(t *testing.T) {
+	var switched atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		switched.Store(true)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	var rejected []string
+	c, err := New(srv.URL, account.SessionAccess{
+		Token: func() (string, error) {
+			if switched.Load() {
+				return "new", nil
+			}
+			return "sent", nil
+		},
+		Rejected: func(token string) { rejected = append(rejected, token) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Get(t.Context(), "1"); !errors.Is(err, account.ErrUnauthorized) {
+		t.Fatalf("get = %v", err)
+	}
+	if !slices.Equal(rejected, []string{"sent"}) {
+		t.Fatal("401 did not identify the original session")
 	}
 }

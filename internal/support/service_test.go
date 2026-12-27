@@ -104,7 +104,7 @@ func newRig(t *testing.T, opts rigOptions) *rig {
 			return upload()
 		}
 	}
-	svc, err := NewService(api.server.URL, token, deps)
+	svc, err := NewService(api.server.URL, account.SessionAccess{Token: token}, deps)
 	if err != nil {
 		t.Fatalf("new service: %v", err)
 	}
@@ -566,7 +566,7 @@ func TestShutdownCancelsAPendingCall(t *testing.T) {
 		close(entered)
 		<-r.Context().Done()
 	})
-	svc, err := NewService(api.server.URL, staticToken("tok"), Deps{Language: func() string { return "ru" }})
+	svc, err := NewService(api.server.URL, account.SessionAccess{Token: staticToken("tok")}, Deps{Language: func() string { return "ru" }})
 	if err != nil {
 		t.Fatalf("new service: %v", err)
 	}
@@ -609,7 +609,7 @@ func TestNewServiceRejectsBadSetup(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := NewService(tc.base, tc.token, tc.deps); err == nil {
+			if _, err := NewService(tc.base, account.SessionAccess{Token: tc.token}, tc.deps); err == nil {
 				t.Fatal("NewService accepted it")
 			}
 		})

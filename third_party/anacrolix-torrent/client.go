@@ -360,7 +360,11 @@ func (cl *Client) init(cfg *ClientConfig) {
 		},
 	}
 
+	// The timer's function reads this field under the client lock. Assigning it under the same lock
+	// orders that read after the assignment for a client nobody locks again before the first run.
+	cl.lock()
 	cl.webseedRequestTimer = time.AfterFunc(webseedRequestUpdateTimerInterval, cl.updateWebseedRequestsTimerFunc)
+	cl.unlock()
 }
 
 // Creates a new Client. Takes ownership of the ClientConfig. Create another one if you want another
@@ -537,9 +541,10 @@ func (cl *Client) eachDhtServer(f func(DhtServer)) {
 func (cl *Client) Close() (errs []error) {
 	// Close atomically, allow systems to break early if we're contended on the Client lock.
 	cl.closed.Set()
-	cl.webseedRequestTimer.Stop()
 	var closeGroup sync.WaitGroup // For concurrent cleanup to complete before returning
 	cl.lock()
+	// A callback that already saw an open client has finished resetting the timer.
+	cl.webseedRequestTimer.Stop()
 	for t := range cl.torrents {
 		cl.dropTorrent(t, &closeGroup)
 	}

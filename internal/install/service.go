@@ -2,11 +2,8 @@ package install
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"math"
 	"os"
@@ -14,15 +11,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"typhon/internal/download"
+	"typhon/internal/handoffgate"
 	"typhon/internal/history"
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/settings"
-	"typhon/internal/titles"
 	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
 
@@ -30,12 +26,12 @@ import (
 )
 
 const (
-	eventStarted   = "install:started"
-	eventUpdated   = "install:updated"
-	eventCompleted = "install:completed"
-	eventFailed    = "install:failed"
-	eventCancelled = "install:cancelled"
-	eventRemoved   = "install:removed"
+	EventStarted   = "install:started"
+	EventUpdated   = "install:updated"
+	EventCompleted = "install:completed"
+	EventFailed    = "install:failed"
+	EventCancelled = "install:cancelled"
+	EventRemoved   = "install:removed"
 
 	partialSuffix    = ".partial"
 	progressEpsilon  = 0.002
@@ -49,10 +45,6 @@ const (
 	innoWizardRefusedMarker = "Failed to proceed to next wizard page"
 )
 
-var installPollInterval = 2 * time.Second
-
-var removePartialDir = os.RemoveAll
-
 var (
 	errNotFound         = uierr.New("install.not_found", "установка не найдена")
 	errNoDownloads      = uierr.New("install.no_downloads", "менеджер загрузок недоступен")
@@ -61,7 +53,7 @@ var (
 	errNoDestination    = uierr.New("install.no_destination", "укажите папку установки")
 	errDownloadDeleting = uierr.New("install.download_deleting", "данные этой загрузки сейчас удаляются")
 	errPartialReserved  = uierr.New("install.partial_reserved", "временную папку этой установки сейчас удаляют")
-	errDestNotEmpty     = uierr.New("install.dest_not_empty", "папка установки уже существует и не пуста")
+	errDestNotEmpty     = uierr.New("install.dest_not_empty", "") // the only detail it takes is a suggested folder: destNotEmptyAt
 	errDestUnreadable   = uierr.New("install.dest_unreadable", "не удалось проверить папку установки")
 	errDestNotFolder    = uierr.New("install.dest_not_folder", "по этому пути лежит файл, а не папка")
 	errDestInsideGame   = uierr.New("install.dest_inside_game", "папка внутри другой установленной игры")
@@ -124,6 +116,8 @@ type registrar interface {
 	RemoveGame(id string) error
 	MarkUninstalled(id string) error
 	CreateShortcut(id string) error
+	BeginRemoval(id, dir string) (func(), error)
+	FolderNeighbours(id string) ([]library.FolderNeighbour, error)
 }
 
 type job struct {
@@ -132,13 +126,43 @@ type job struct {
 	external  bool
 }
 
+type settingsSource interface {
+	GetSettings() settings.Settings
+	Update(func(*settings.Settings) error) (settings.Settings, error)
+}
+
+type installHooks struct {
+	broker           brokerHost
+	progressInterval time.Duration
+	resumeInterval   time.Duration
+	readResumeState  func(string) (workerState, bool, error)
+	removeStaged     func(context.Context, string) error
+	removeSource     func(string) error
+	shortcutRoots    func() ([]string, error)
+}
+
+func defaultInstallHooks() installHooks {
+	return installHooks{
+		broker:           brokerHost{available: elevationSupported, start: startElevated, stopWait: 10 * time.Second},
+		progressInterval: 2 * time.Second,
+		resumeInterval:   2 * time.Second,
+		readResumeState:  readWorkerState,
+		removeStaged:     removeStagedTree,
+		removeSource:     os.RemoveAll,
+		shortcutRoots:    shortcutRoots,
+	}
+}
+
 type Service struct {
-	mu sync.Mutex
+	hooks installHooks
+	mu    sync.Mutex
 	// reservedPartials holds the .partial folders that are being deleted from
 	// outside; no job may be registered on top of one of them.
 	reservedPartials map[string]int
+	movePaths        map[string]int
+	fileWork         map[*Installation]struct{}
 	downloadGuards   []func(download.Download) error
-	settings         *settings.Service
+	settings         settingsSource
 	downloads        downloadSource
 	library          registrar
 	store            *store
@@ -162,9 +186,12 @@ type Service struct {
 	jobs          map[string]*job
 	imageAttempts map[string]bool
 	brokers       map[string]*broker
+	removing      int // removals between their reservation and its release
 	onFinished    func(Installation)
 	busy          func(gameID string) bool
 	title         func(origin download.Origin) string
+	release       func(releaseID string) (ReleaseIdentity, bool)
+	sameGame      func(a, b string) bool
 	repacker      func(releaseID string) string
 	usage         func(usagestats.Event)
 
@@ -185,7 +212,7 @@ type Service struct {
 	wg      sync.WaitGroup
 }
 
-func NewService(settingsService *settings.Service, downloads *download.Manager, lib *library.Service) (*Service, error) {
+func NewService(settingsService settingsSource, downloads downloadSource, lib *library.Service) (*Service, error) {
 	dir, err := settings.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
@@ -194,22 +221,20 @@ func NewService(settingsService *settings.Service, downloads *download.Manager, 
 	if err != nil {
 		return nil, err
 	}
-	if downloads != nil {
-		s.downloads = downloads
-		downloads.SetOriginCheck(checkImageOrigin)
-	}
+	s.downloads = platform.OptionalService(downloads)
 	if lib != nil {
 		s.library = lib
 	}
 	return s, nil
 }
 
-func newServiceAt(dir string, settingsService *settings.Service) (*Service, error) {
+func newServiceAt(dir string, settingsService settingsSource) (*Service, error) {
 	if dir == "" {
 		return nil, errors.New("installations path unavailable")
 	}
 	s := &Service{
-		settings:      settingsService,
+		hooks:         defaultInstallHooks(),
+		settings:      platform.OptionalService(settingsService),
 		store:         newStore(dir),
 		removals:      newRemovalStore(dir),
 		jobs:          map[string]*job{},
@@ -252,42 +277,6 @@ func (s *Service) SetRepackerResolver(fn func(releaseID string) string) {
 	s.repacker = fn
 }
 
-//wails:ignore
-func (s *Service) SetUsageRecorder(rec func(usagestats.Event)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.usage = rec
-}
-
-func (s *Service) recordUsage(ev usagestats.Event) {
-	s.mu.Lock()
-	rec := s.usage
-	s.mu.Unlock()
-	if rec == nil {
-		return
-	}
-	rec(ev)
-}
-
-// installerType переводит внутренний Type в строку, ожидаемую usagestats:
-// будущий Type, добавленный в model.go, обязан свестись к "unknown", а не
-// молча провалить валидацию всего события в usagestats.
-func installerType(t Type) string {
-	switch t {
-	case TypePortable, TypeArchiveZip, TypeArchive7z, TypeArchiveRar, TypeExeInstaller, TypeMsiInstaller:
-		return string(t)
-	default:
-		return "unknown"
-	}
-}
-
-func usageDurationSeconds(d time.Duration) int64 {
-	if d < 0 {
-		return 0
-	}
-	return int64(d.Seconds())
-}
-
 func (s *Service) titleOf(origin download.Origin) string {
 	s.mu.Lock()
 	resolve := s.title
@@ -325,13 +314,13 @@ func (s *Service) config() settings.Settings {
 	return s.settings.GetSettings()
 }
 
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "install", func() error { return s.startService(ctx, opts) })
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	staleItems := make([]Installation, 0, 4)
@@ -345,6 +334,13 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 		return err
 	}
 	s.loadErr = nil
+	// The journal is read before any removal can add to it; an unreadable one
+	// stays on disk untouched and every removal that deletes files refuses
+	// with install.removals_unreadable until it can be read.
+	pendingRemovals, err := s.removals.load()
+	if err != nil {
+		slog.Error("pending removals unreadable", "error", err)
+	}
 	resume := make([]string, 0, 2)
 	toFinalize := make([]string, 0, 2)
 	waitingDownloads := make([]string, 0, 2)
@@ -415,7 +411,7 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 			return
 		}
 		s.sweepPartial(base, staleItems)
-		s.sweepRemovals()
+		s.sweepRemovals(base, pendingRemovals)
 		if err := s.releaseOrphanedWaiting(base, waitingDownloads); err != nil && !errors.Is(err, context.Canceled) {
 			slog.Error("release installs of downloads removed earlier", "error", err)
 		}
@@ -432,335 +428,15 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	}
 	for _, id := range toFinalize {
 		//nolint:contextcheck // тот же приём, что и для spawnResumeWatcher выше
-		s.spawnFinalize(base, id, nil)
+		s.spawnFinalize(base, id)
 	}
-	return nil
-}
-
-// crashFinalizable отличает "commit() успел переименовать .partial в
-// Destination до краха" от настоящего прерывания: только у первого
-// Destination существует, непуст и .partial уже нет — тогда установку не
-// нужно переделывать, а нужно только дорегистрировать (finding 4).
-func crashFinalizable(item Installation) bool {
-	if !controlled(item.Type) || item.Destination == "" {
-		return false
-	}
-	if pathExists(item.Destination + partialSuffix) {
-		return false
-	}
-	empty, err := dirEmpty(item.Destination)
-	if err != nil || empty {
-		return false
-	}
-	return true
-}
-
-func pathExists(path string) bool {
-	if path == "" {
-		return false
-	}
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-// spawnFinalize учтён в s.wg и работает по ctx жизни сервиса (инвариант 19),
-// как spawnResumeWatcher: pre, если задан, готовит файловую систему
-// (например, докатывает частично перенесённые файлы) перед тем, как
-// finalize() определит исполняемый файл и зарегистрирует игру.
-func (s *Service) spawnFinalize(ctx context.Context, id string, pre func(context.Context) error) {
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		if pre != nil {
-			if err := pre(ctx); err != nil {
-				s.fail(id, err)
-				return
-			}
-		}
-		if err := s.finalize(ctx, id); err != nil {
-			s.fail(id, err)
-		}
-	}()
-}
-
-// workerLiveness is what the worker's state file and process tell about an
-// elevated installer: dead (no state or an exited process), alive, done, or
-// unknown when the state cannot be read or the process cannot be checked.
-// Unknown is its own answer: a read error must never pass for "no worker",
-// because the cost of being wrong is a second installer writing into the same
-// directory (retry) or the files of a live worker being deleted (dismiss).
-type workerLiveness int
-
-const (
-	workerDead workerLiveness = iota
-	workerAlive
-	workerDone
-	workerUnknown
-)
-
-func (s *Service) workerLiveness(id string) workerLiveness {
-	statePath := s.workerStatePath(id)
-	state, found, err := readWorkerState(statePath)
-	if errors.Is(err, syscall.ENOTDIR) {
-		// A component of the path is not a directory: the state directory
-		// itself is gone or replaced, so there is no state file to read.
-		return workerDead
-	}
-	if err != nil {
-		slog.Error("read worker state", "id", id, "error", err)
-		return workerUnknown
-	}
-	if !found {
-		return workerDead
-	}
-	if state.Done {
-		return workerDone
-	}
-	alive, err := workerProcessAlive(state.PID)
-	if err != nil {
-		slog.Error("check worker process", "id", id, "pid", state.PID, "error", err)
-		return workerUnknown
-	}
-	if alive {
-		return workerAlive
-	}
-	return workerDead
-}
-
-// transientWorkerStatus решает судьбу записи, пережившей перезапуск лаунчера:
-// os.FindProcess на Windows всегда "успешен" вне зависимости от того, жив ли
-// процесс, поэтому единственный источник правды — файл состояния воркера
-// (тот же, что пишет и читает runElevated) и workerProcessAlive по
-// записанному в нём PID. Done=true значит, что воркер уже дописал итог
-// (успех/провал/отмену) в файл до того, как лаунчер успел его прочитать —
-// такую запись нельзя считать "мёртвой без результата" и подменять
-// StatusInterrupted: итог должен дойти до записи так же, как если бы лаунчер
-// был жив всё это время (finishResumed разбирает Done по существу). Ошибка
-// чтения или проверки не превращается в "жив" по умолчанию — только
-// подтверждённая жизнь или подтверждённый Done оставляют запись в работе.
-//
-// transientWorkerStatus keeps the two-flag view for the startup sweep, where an
-// unknown state ends as an interrupted install without touching the files.
-func (s *Service) transientWorkerStatus(id string) (alive, done bool) {
-	l := s.workerLiveness(id)
-	return l == workerAlive, l == workerDone
-}
-
-// var, не const: тесты укорачивают интервал, чтобы не ждать боевые тайминги.
-var resumeWatchPollInterval = 2 * time.Second
-
-// readWorkerStateForResume — шов для тестов: подделать транзиентный сбой
-// чтения state.json другого способа нет, а переживание такого сбоя и есть
-// проверяемое поведение watchResumedInstall.
-var readWorkerStateForResume = readWorkerState
-
-// spawnResumeWatcher принимает ctx от жизни сервиса: s.cancel() при
-// ServiceShutdown останавливает и наблюдателя, без чего s.wg.Wait() ждал бы
-// его вечно (инвариант 19).
-func (s *Service) spawnResumeWatcher(ctx context.Context, id string) {
-	statePath := s.workerStatePath(id)
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		s.watchResumedInstall(ctx, id, statePath)
-	}()
-}
-
-// watchResumedInstall доводит до конца установку, чей воркер пережил
-// перезапуск лаунчера: снимков before/beforeEntries/shell, взятых до старта
-// установщика, восстановить неоткуда, поэтому этот путь не пытается их
-// подделать — только ждёт Done и передаёт результат в finishResumed.
-func (s *Service) watchResumedInstall(ctx context.Context, id, statePath string) {
-	ticker := time.NewTicker(resumeWatchPollInterval)
-	defer ticker.Stop()
-	stateReadFailures := 0
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			state, found, err := readWorkerStateForResume(statePath)
-			if err != nil {
-				// Воркер подменяет state.json переименованием, и на Windows
-				// чтение ровно в этот момент транзиентно падает — то же, что
-				// runElevated уже переживает через workerStateReadRetries.
-				// Здесь цена одной такой ошибки выше: единственное чтение
-				// решало судьбу установки, которую воркер на самом деле довёл
-				// до конца, и пользователь видел «прервана» вместо готовой
-				// игры. Сдаёмся только если чтение не проходит столько тиков
-				// подряд, сколько уже признано не транзиентным сбоем.
-				stateReadFailures++
-				if stateReadFailures < workerStateReadRetries {
-					slog.Warn("read worker state while resuming install, retrying",
-						"id", id, "attempt", stateReadFailures, "error", err)
-					continue
-				}
-				slog.Error("read worker state while resuming install", "id", id, "error", err)
-				s.interruptResumed(id)
-				return
-			}
-			stateReadFailures = 0
-			if found && state.Done {
-				s.finishResumed(ctx, id, state)
-				return
-			}
-			if !found {
-				s.interruptResumed(id)
-				return
-			}
-			alive, err := workerProcessAlive(state.PID)
-			if err != nil {
-				slog.Error("check worker process while resuming install", "id", id, "pid", state.PID, "error", err)
-				s.interruptResumed(id)
-				return
-			}
-			if !alive {
-				s.interruptResumed(id)
-				return
-			}
-		}
-	}
-}
-
-func (s *Service) interruptResumed(id string) {
-	s.mu.Lock()
-	item := s.findLocked(id)
-	if item == nil || !active(item.Status) {
-		s.mu.Unlock()
-		return
-	}
-	item.Status = StatusInterrupted
-	item.Error = errInterrupted.Error()
-	if err := s.persistLocked(); err != nil {
-		snap, wrapped := s.markPersistFailureLocked(item, err)
-		s.mu.Unlock()
-		slog.Error("persist interrupted installation", "id", id, "error", wrapped)
-		emit(eventFailed, snap)
-		emit(eventUpdated, snap)
-		return
-	}
-	snap := snapshotOf(item)
-	s.mu.Unlock()
-	slog.Info("resumed installation interrupted", "id", id, "name", snap.Name)
-	emit(eventUpdated, snap)
-}
-
-// finishResumed завершает установку по итогу воркера, обнаруженного живым на
-// старте: сохранённый OwnedDestination подтверждает происхождение каталога.
-// Без него оставляем Owned=false. Запись деинсталлятора без исходного снимка
-// неизвестна, поэтому UninstallUnknown=true. Своих каталогов лаунчер здесь не
-// чистит: baseline ярлыков снимался до старта установщика и не восстановим.
-// Общие каталоги воркер убрал сам, и итог лежит в его state.Shell.
-func (s *Service) finishResumed(ctx context.Context, id string, state workerState) {
-	logPath := s.installerLogPath(id)
-	defer dropInstallerLog(logPath)
-	var unconfirmed error
-	defer func() { s.releaseWorkerFiles(id, unconfirmed) }()
-	if state.Cancelled {
-		// Cancel записал маркер и оставил статус рабочим именно ради этого
-		// момента: воркер подтвердил отмену через Cancelled, а не через
-		// текст ошибки, и запись должна дойти до "отменено", а не до "провал".
-		s.cancelResumed(ctx, id)
-		return
-	}
-	if state.Error != "" {
-		slog.Warn("resumed installer worker failed", "id", id, "error", state.Error)
-		s.fail(id, errors.New(state.Error))
-		return
-	}
-	if state.Shell != nil {
-		logShellReports(id, []shellReport{*state.Shell})
-	}
-	snap, found := s.snapshot(id)
-	if !found {
-		slog.Warn("resumed installation is gone", "id", id)
-		return
-	}
-	engine := snap.Engine
-	done, logErr := installerFinished(engine, state.Code, logPath)
-	if logErr != nil {
-		slog.Warn("read installer log", "id", id, "path", logPath, "error", logErr)
-	}
-	if !done {
-		failure := installerFailure(engine, state.Code, logPath)
-		tail := installerLogTail(logPath)
-		slog.Error("resumed silent installer failed", "id", id, "engine", string(engine),
-			"code", state.Code, "log", tail, "error", withLogTail(failure, tail))
-		s.fail(id, failure)
-		return
-	}
-	chainCtx, endJob := s.adoptJob(ctx, id)
-	chainErr := s.resumeChain(chainCtx, id, snap, logPath)
-	switch {
-	case chainErr == nil:
-	case errors.Is(chainErr, errResumedCancelled):
-		endJob()
-		s.cancelResumed(ctx, id)
-		return
-	case errors.Is(chainErr, errUnavailable):
-		endJob()
-		slog.Info("resumed installation left the active states while its chain was continuing", "id", id, "error", chainErr)
-		return
-	default:
-		slog.Error("resumed installer chain cannot be continued", "id", id, "error", chainErr)
-		s.fail(id, chainErr)
-		endJob()
-		unconfirmed = chainErr
-		return
-	}
-	endJob()
-	slog.Warn("installation resumed after launcher restart, uninstall origin unknown", "id", id)
-	if err := s.markResumedOwnership(id); err != nil {
-		s.fail(id, err)
-		return
-	}
-	if err := s.finalize(ctx, id); err != nil {
-		s.fail(id, err)
-	}
-}
-
-func (s *Service) cancelResumed(ctx context.Context, id string) {
-	s.mu.Lock()
-	item := s.findLocked(id)
-	if item == nil {
-		s.mu.Unlock()
-		return
-	}
-	err := s.markCancelledLocked(item)
-	snap := snapshotOf(item)
-	s.mu.Unlock()
-	if err != nil {
-		slog.Error("persist cancelled installation", "id", id, "error", err)
-		s.notifyFinished(snap)
-		return
-	}
-	s.spawnSweep(ctx, snap)
-	s.notifyFinished(snap)
-}
-
-func (s *Service) markResumedOwnership(id string) error {
-	s.mu.Lock()
-	item := s.findLocked(id)
-	if item == nil {
-		s.mu.Unlock()
-		return nil
-	}
-	prevOwned, prevUninstall, prevUnknown := item.Owned, item.Uninstall, item.UninstallUnknown
-	item.Owned = item.Destination != "" && samePath(item.OwnedDestination, item.Destination)
-	item.UninstallUnknown = true
-	item.Uninstall = library.Uninstall{}
-	if err := s.persistLocked(); err != nil {
-		item.Owned = prevOwned
-		item.Uninstall = prevUninstall
-		item.UninstallUnknown = prevUnknown
-		s.mu.Unlock()
-		return wrapPersistError(err)
-	}
-	s.mu.Unlock()
 	return nil
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("install") {
+		return nil
+	}
 	s.mu.Lock()
 	s.closing = true
 	cancel := s.cancel
@@ -776,127 +452,13 @@ func (s *Service) ServiceShutdown() error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.loadErr != nil {
-		// ServiceStartup уже вернул эту ошибку; сохранять нечего, а файл на диске
-		// остаётся единственной копией данных пользователя.
+	if s.ctx == nil || s.loadErr != nil {
+		// Без старта список не читался (startService ставит ctx до чтения), а
+		// при ошибке чтения ServiceStartup уже её вернул: сохранять нечего, файл
+		// на диске остаётся единственной копией данных пользователя.
 		return nil
 	}
 	return s.persistLocked()
-}
-
-func (s *Service) sweepPartial(ctx context.Context, items []Installation) {
-	for _, item := range items {
-		s.sweepPartialItem(ctx, item)
-	}
-}
-
-// spawnSweep чистит .partial в фоне, но горутина принадлежит сервису: она учтена
-// в s.wg, поэтому ServiceShutdown дожидается её, и не стартует, если сервис уже
-// закрывается или ctx отменён (инвариант 19).
-func (s *Service) spawnSweep(ctx context.Context, item Installation) {
-	s.spawnCleanup(ctx, item, nil)
-}
-
-// spawnCleanup — spawnSweep плюс уборка Destination, если release не nil:
-// резерв из holdDiscardLocked снимается на любом выходе, в том числе когда
-// горутина не стартует.
-func (s *Service) spawnCleanup(ctx context.Context, item Installation, release func()) {
-	s.mu.Lock()
-	if s.closing {
-		s.mu.Unlock()
-		slog.Info("skip partial sweep, service is closing", "id", item.ID)
-		if release != nil {
-			release()
-		}
-		return
-	}
-	s.wg.Add(1)
-	s.mu.Unlock()
-	go func() {
-		defer s.wg.Done()
-		if ctx.Err() != nil {
-			if release != nil {
-				release()
-			}
-			return
-		}
-		s.sweepPartialItem(ctx, item)
-		s.discardAfter(item, release)
-	}()
-}
-
-// sweepPartialItem решает, можно ли стереть .partial записи, или он —
-// единственная копия данных пользователя (инвариант 9). Прежние версии в
-// ModeMove первым же MoveDir консумировали ContentRoot в .partial: если он уже
-// пропал, а .partial ещё жив, значит крах случился между этим MoveDir и вторым,
-// внутри commit() — стирать в этом случае можно только Destination (недописанный
-// второй перенос), а .partial обязан быть докатан, а не стёрт. Нынешний перенос
-// .partial не создаёт: на одном томе это одно переименование без него, на
-// разных — копия, источник которой цел до регистрации.
-func (s *Service) sweepPartialItem(ctx context.Context, item Installation) {
-	partial := partialPath(&item)
-	if partial == "" {
-		return
-	}
-	if _, err := os.Stat(partial); err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			slog.Warn("stat partial install", "path", partial, "error", err)
-		}
-		return
-	}
-	if item.Mode == ModeMove && !pathExists(item.ContentRoot) {
-		s.recoverMovePartial(ctx, item, partial)
-		return
-	}
-	if err := removePartialDir(partial); err != nil {
-		slog.Warn("remove partial install", "path", partial, "error", err)
-		return
-	}
-	slog.Info("removed partial install", "path", partial)
-}
-
-// recoverMovePartial докатывает Move-режим портативной установки, начатой
-// прежней версией и прерванной между MoveDir(ContentRoot -> partial) и
-// commit(partial -> Destination): ContentRoot уже убран, поэтому partial —
-// единственная копия данных. Destination либо недописан кросс-девайсным commit() (меньше
-// записей верхнего уровня — стираем и переносим заново), либо уже полная
-// копия, после которой процесс умер до RemoveAll(partial) — это проверяется
-// по хешу (инвариант 10), и тогда partial удаляется как дубликат. Любая
-// неясность оставляет оба каталога на месте: commitExtracted откажется
-// писать поверх занятого Destination, и ошибка дойдёт до UI.
-func (s *Service) recoverMovePartial(ctx context.Context, item Installation, partial string) {
-	slog.Info("recovering move-mode install after crash", "id", item.ID, "partial", partial)
-	s.spawnFinalize(ctx, item.ID, func(ctx context.Context) error {
-		if item.Destination != "" && pathExists(item.Destination) {
-			full, err := sameTopLevelCount(partial, item.Destination)
-			if err != nil {
-				return err
-			}
-			if !full {
-				if err := os.RemoveAll(item.Destination); err != nil {
-					return fmt.Errorf("remove half-written destination: %w", err)
-				}
-			} else if verifyErr := verifyCopy(ctx, partial, item.Destination); verifyErr == nil {
-				if err := os.RemoveAll(partial); err != nil {
-					return fmt.Errorf("remove duplicate partial: %w", err)
-				}
-				return nil
-			}
-		}
-		return s.commitExtracted(ctx, partial, item.Destination)
-	})
-}
-
-func sameTopLevelCount(a, b string) (bool, error) {
-	ea, err := os.ReadDir(a)
-	if err != nil {
-		return false, err
-	}
-	eb, err := os.ReadDir(b)
-	if err != nil {
-		return false, err
-	}
-	return len(ea) == len(eb), nil
 }
 
 func (s *Service) findLocked(id string) *Installation {
@@ -925,6 +487,19 @@ func (s *Service) persistLocked() error {
 	return nil
 }
 
+// replaceAndPersistLocked commits a single installation change or
+// restores the previous record. Build next as a value copy, replacing
+// slices and pointers rather than mutating their contents in place.
+func (s *Service) replaceAndPersistLocked(item *Installation, next Installation) error {
+	previous := *item
+	*item = next
+	if err := s.persistLocked(); err != nil {
+		*item = previous
+		return wrapPersistError(err)
+	}
+	return nil
+}
+
 // markPersistFailureLocked переводит запись в StatusFailed с текстом ошибки
 // persist: используется там, где вызывающий код сам не возвращает ошибку
 // наверх (событийные обработчики без родного "return err" — сработавший
@@ -938,6 +513,11 @@ func (s *Service) markPersistFailureLocked(item *Installation, err error) (Insta
 }
 
 func (s *Service) persistNowLocked() error {
+	if s.ctx == nil {
+		// Сервис не стартовал (старт преемника отложен): список не читался, и
+		// то, что в памяти, — не список пользователя.
+		return fmt.Errorf("%w: %w", errStoreNotLoaded, errNotStarted)
+	}
 	if s.loadErr != nil {
 		return fmt.Errorf("%w: %w", errStoreNotLoaded, s.loadErr)
 	}
@@ -1035,6 +615,9 @@ func (s *Service) Start(downloadID string, opts StartOptions) (Installation, err
 func (s *Service) startCompleted(d download.Download, opts StartOptions) (Installation, error) {
 	opts = withImageOrigin(opts, d.Origin)
 	if err := checkImageOptions(opts); err != nil {
+		return Installation{}, err
+	}
+	if err := s.checkImageInstall(d.Origin, opts.Platform); err != nil {
 		return Installation{}, err
 	}
 
@@ -1135,10 +718,15 @@ func (s *Service) startCompleted(d download.Download, opts StartOptions) (Instal
 		if err != nil {
 			return Installation{}, err
 		}
+		item.Destination = dest
+		release, err := s.holdWork(*item)
+		if err != nil {
+			return Installation{}, err
+		}
+		defer release()
 		if s.insideGame(dest) {
 			return Installation{}, fmt.Errorf("%w: %s", errDestInsideGame, dest)
 		}
-		item.Destination = dest
 		item.Owned = controlled(plan.Type)
 		s.mu.Lock()
 		err = s.startBlockedLocked(item, d.ID)
@@ -1148,6 +736,9 @@ func (s *Service) startCompleted(d download.Download, opts StartOptions) (Instal
 		}
 		need := spaceNeeded(plan, mode, s.sameVolume(plan.ContentRoot, dest))
 		if err := s.checkSpace(item.Destination, need); err != nil {
+			return Installation{}, err
+		}
+		if err := s.reclaimPartial(*item); err != nil {
 			return Installation{}, err
 		}
 		if err := s.prepareDestination(dest, item.Name); err != nil {
@@ -1164,7 +755,7 @@ func (s *Service) startCompleted(d download.Download, opts StartOptions) (Instal
 		return Installation{}, err
 	}
 	s.items = append(s.items, item)
-	if err := s.claimLocked(item); err != nil {
+	if err := s.claimLocked(item, d.Destination); err != nil {
 		s.items = s.items[:len(s.items)-1]
 		s.mu.Unlock()
 		return Installation{}, err
@@ -1175,28 +766,25 @@ func (s *Service) startCompleted(d download.Download, opts StartOptions) (Instal
 		return Installation{}, wrapPersistError(err)
 	}
 	snap := snapshotOf(item)
-	if err := s.spawnLocked(item.ID); err != nil {
+	if err := s.spawnLocked(snap.ID); err != nil {
 		// Запись уже записана как Pending: её подхватит Retry или следующий
 		// ServiceStartup — то же состояние, что и после падения процесса
 		// между persistLocked и стартом job.
 		s.mu.Unlock()
-		slog.Error("spawn install job right after starting it", "id", item.ID, "error", err)
+		slog.Error("spawn install job right after starting it", "id", snap.ID, "error", err)
 		return Installation{}, err
 	}
 	s.mu.Unlock()
 
 	s.rememberInstallRoot(snap.Destination)
-	slog.Info("install started", "id", item.ID, "name", item.Name, "type", item.Type, "mode", item.Mode)
-	emit(eventStarted, snap)
+	slog.Info("install started", "id", snap.ID, "name", snap.Name, "type", snap.Type, "mode", snap.Mode)
+	platform.Emit(EventStarted, snap)
 	s.recordUsage(usagestats.Event{
-		Type:      usagestats.TypeInstallStarted,
-		Timestamp: time.Now(),
-		Properties: usagestats.Properties{
-			GameID:        snap.Origin.GameID,
-			InstallerType: installerType(snap.Type),
-		},
+		Type:       usagestats.TypeInstallStarted,
+		Timestamp:  time.Now(),
+		Properties: usageProps(snap),
 	})
-	emit(eventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 	return snap, nil
 }
 
@@ -1322,282 +910,25 @@ func (s *Service) ConfirmExecutable(id, executable string) error {
 		s.mu.Unlock()
 		return errUnavailable
 	}
-	prevStatus, prevExecutable, prevDestination := item.Status, item.Executable, item.Destination
-	item.Status = StatusVerifying
-	item.Executable = executable
-	if item.Destination == "" {
-		item.Destination = filepath.Dir(executable)
+	next := *item
+	next.Status = StatusVerifying
+	next.Executable = executable
+	if next.Destination == "" {
+		next.Destination = filepath.Dir(executable)
 	}
-	if err := s.persistLocked(); err != nil {
-		item.Status = prevStatus
-		item.Executable = prevExecutable
-		item.Destination = prevDestination
+	if err := s.replaceAndPersistLocked(item, next); err != nil {
 		s.mu.Unlock()
-		return wrapPersistError(err)
+		return err
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
 	slog.Info("install executable confirmed", "id", id, "executable", executable)
-	emit(eventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 
 	if err := s.complete(confirmCtx, id); err != nil {
 		s.fail(id, err)
 		return err
 	}
-	return nil
-}
-
-func (s *Service) Retry(id string) error {
-	return s.retry(id, false)
-}
-
-// RetryInteractive повторяет упавшую установку внешним установщиком без ключей
-// тишины: пользователь проходит мастер сам. Выбор запоминается в записи, и
-// обычный Retry или перезапуск лаунчера его не сбрасывают.
-func (s *Service) RetryInteractive(id string) error {
-	return s.retry(id, true)
-}
-
-func (s *Service) retry(id string, forceInteractive bool) error {
-	s.mu.Lock()
-	item := s.findLocked(id)
-	if item == nil {
-		s.mu.Unlock()
-		return errNotFound
-	}
-	if !retryable(item.Status) || s.jobs[id] != nil || s.closing {
-		s.mu.Unlock()
-		return errUnavailable
-	}
-	if s.usedByOtherLocked(item) != nil {
-		s.mu.Unlock()
-		return errBusy
-	}
-	if forceInteractive && (!external(item.Type) || item.Status == StatusCancelled) {
-		s.mu.Unlock()
-		return errUnavailable
-	}
-	interactive := item.Interactive || forceInteractive
-	base, err := s.baseLocked()
-	if err != nil {
-		s.mu.Unlock()
-		return err
-	}
-	// Проверка и решение — под одним и тем же захватом (инвариант 17): статус
-	// мог стать retryable по устаревшему прочтению (воркер, о котором
-	// ServiceStartup не успел узнать, ещё пишет по тем же детерминированным
-	// путям state/spec/cancel), и вызвать retry поверх него — поднять второго
-	// воркера на то же место.
-	switch s.workerLiveness(id) {
-	case workerAlive:
-		s.mu.Unlock()
-		return errInstallerStillRunning
-	case workerUnknown:
-		s.mu.Unlock()
-		return errWorkerStateUnknown
-	}
-	if crashFinalizable(snapshotOf(item)) {
-		// Тот же случай, что и в ServiceStartup (finding 4): .partial уже
-		// нет, Destination заполнен — файлы на месте, не хватает только
-		// регистрации. Запускать распаковку заново означало бы упасть на
-		// errDestExists поверх уже установленной игры.
-		prevStatus, prevError := item.Status, item.Error
-		item.Status = StatusVerifying
-		item.Error = ""
-		if err := s.persistLocked(); err != nil {
-			item.Status = prevStatus
-			item.Error = prevError
-			s.mu.Unlock()
-			return wrapPersistError(err)
-		}
-		snap := snapshotOf(item)
-		s.mu.Unlock()
-		s.spawnFinalize(base, id, nil)
-		slog.Info("install retried, finalizing already-committed install", "id", id, "name", snap.Name)
-		emit(eventUpdated, snap)
-		return nil
-	}
-	downloadID := item.DownloadID
-	kind := item.Type
-	installer := item.InstallerPath
-	manual := item.ManualInstaller
-	destination := item.Destination
-	title := item.Name
-	storedMode := item.Mode
-	console := item.Platform
-	refused := snapshotOf(item)
-	s.mu.Unlock()
-
-	d, err := s.completedDownload(downloadID)
-	if err != nil {
-		return err
-	}
-	source, err := sourceDir(d)
-	if err != nil {
-		return err
-	}
-	plan, err := inspectSource(base, source, console)
-	if err != nil {
-		return err
-	}
-	mode := storedMode
-	switch {
-	case takesSource(kind, plan.ArchivePath):
-		mode, err = resolveMode(storedMode, d, plan.ContentRoot)
-		if err != nil {
-			return err
-		}
-	case kind == TypeImage:
-		mode = ""
-	}
-	placeImage := kind == TypeImage && destination == ""
-	if placeImage {
-		destination, err = s.placeRefusedImage(refused, plan, mode)
-		if err != nil {
-			return err
-		}
-	}
-
-	// Установщик, выбранный пользователем вручную, переживает повтор вместе со
-	// своим движком; автоматический выбор берётся из свежего плана, иначе запись
-	// прошлой версии лаунчера навсегда останется с неверным файлом.
-	engine := plan.Engine
-	extras := plan.ExtraInstallers
-	if external(kind) && manual && installer != "" && !samePath(installer, plan.InstallerPath) {
-		engine, err = DetectEngine(installer)
-		if err != nil {
-			return err
-		}
-		extras = nil
-	} else if external(kind) {
-		installer = plan.InstallerPath
-	}
-	if external(kind) && installer == "" {
-		return errNoExecutable
-	}
-	silent := supportsSilent(engine) && !interactive
-	if external(kind) && silent && destination == "" {
-		destination, err = s.proposeDestinationFor(s.config(), title)
-		if err != nil {
-			return err
-		}
-		if destination == "" {
-			return errNoDestination
-		}
-	}
-
-	// Первая проверка шла до разбора загрузки, и за это время запись мог занять
-	// другой вызов: статус перечитывается и меняется под одним захватом
-	// (инвариант 17), иначе каждый из параллельных повторов запустит установщик.
-	s.mu.Lock()
-	item = s.findLocked(id)
-	if item == nil {
-		s.mu.Unlock()
-		return errNotFound
-	}
-	if !retryable(item.Status) || s.jobs[id] != nil || s.closing {
-		s.mu.Unlock()
-		return errUnavailable
-	}
-	if s.usedByOtherLocked(item) != nil {
-		s.mu.Unlock()
-		return errBusy
-	}
-	if placeImage {
-		if err := s.startBlockedLocked(&Installation{Destination: destination}, downloadID); err != nil {
-			s.mu.Unlock()
-			return err
-		}
-	}
-	switch s.workerLiveness(id) {
-	case workerAlive:
-		s.mu.Unlock()
-		return errInstallerStillRunning
-	case workerUnknown:
-		s.mu.Unlock()
-		return errWorkerStateUnknown
-	}
-	// Итог прошлого прогона убирается до записи Pending: смерть лаунчера между
-	// ними оставила бы запись в работе рядом с чужим Done, который
-	// ServiceStartup принял бы за итог нового воркера.
-	if err := removeWorkerFiles(s.workerFiles(id)...); err != nil {
-		s.mu.Unlock()
-		return fmt.Errorf("не удалось убрать файлы предыдущего запуска установщика: %w", err)
-	}
-	prev := *item
-	item.Status = StatusPending
-	item.Error = ""
-	item.Progress = 0
-	item.BytesDone = 0
-	item.CurrentFile = ""
-	item.Executable = ""
-	item.Candidates = nil
-	item.CompletedAt = nil
-	item.SourcePath = plan.SourcePath
-	if controlled(item.Type) {
-		item.ContentRoot = plan.ContentRoot
-		item.ArchivePath = plan.ArchivePath
-		item.BytesTotal = progressTotal(item.Type, plan)
-		if item.Type == TypePortable || item.Type == TypeImage {
-			item.Mode = mode
-		}
-	}
-	if placeImage {
-		item.Destination = destination
-		item.Owned = true
-	}
-	if external(item.Type) {
-		item.InstallerPath = installer
-		item.ExtraInstallers = extras
-		item.WorkingDir = filepath.Dir(installer)
-		item.Engine = engine
-		item.Silent = silent
-		item.Interactive = interactive
-		item.BytesTotal = progressTotal(item.Type, plan)
-		switch {
-		case item.Silent:
-			item.Destination = destination
-		case interactive:
-			// Мастер сам выбирает папку: каталог тихой попытки не годится.
-			item.Destination = ""
-			item.Unattended = false
-		}
-	}
-	if err := s.claimLocked(item); err != nil {
-		*item = prev
-		s.mu.Unlock()
-		return err
-	}
-	if err := s.persistLocked(); err != nil {
-		*item = prev
-		s.mu.Unlock()
-		return wrapPersistError(err)
-	}
-	snap := snapshotOf(item)
-	s.mu.Unlock()
-
-	s.sweepPartialItem(base, snap)
-
-	s.mu.Lock()
-	claimed := s.findLocked(id)
-	if claimed == nil {
-		s.mu.Unlock()
-		return errNotFound
-	}
-	if claimed.Status != StatusPending || s.closing {
-		// Пока шла уборка, запись отменили или сервис закрылся: запускать нечего.
-		s.mu.Unlock()
-		return errUnavailable
-	}
-	if err := s.spawnLocked(id); err != nil {
-		s.mu.Unlock()
-		slog.Error("spawn install job right after retrying it", "id", id, "error", err)
-		return err
-	}
-	s.mu.Unlock()
-
-	slog.Info("install retried", "id", id, "name", snap.Name)
-	emit(eventUpdated, snap)
 	return nil
 }
 
@@ -1651,7 +982,7 @@ func (s *Service) Dismiss(id string) error {
 		s.spawnCleanup(base, snap, release)
 	}
 	slog.Info("install dismissed", "id", id)
-	emit(eventRemoved, RemovedEvent{ID: id})
+	platform.Emit(EventRemoved, RemovedEvent{ID: id})
 	return nil
 }
 
@@ -1753,7 +1084,10 @@ func (s *Service) completedDownload(id string) (download.Download, error) {
 // claimLocked is the last step of registering a job, taken once the item is
 // visible to s.items: DeleteData claims its download before it asks the guard,
 // so either the guard sees this item or this check sees the claim.
-func (s *Service) claimLocked(item *Installation) error {
+func (s *Service) claimLocked(item *Installation, originalDestination string) error {
+	if s.moveBlocksLocked(item) {
+		return library.ErrGameMoving
+	}
 	if item.Destination != "" && s.partialReservedLocked(item.Destination+partialSuffix) {
 		return errPartialReserved
 	}
@@ -1763,6 +1097,9 @@ func (s *Service) claimLocked(item *Installation) error {
 	}
 	if d.Deleting() {
 		return errDownloadDeleting
+	}
+	if d.Destination != originalDestination {
+		return library.ErrGameMoving
 	}
 	return nil
 }
@@ -1829,16 +1166,15 @@ func (s *Service) setStatus(id string, status Status) error {
 		s.mu.Unlock()
 		return nil
 	}
-	prev := item.Status
-	item.Status = status
-	if err := s.persistLocked(); err != nil {
-		item.Status = prev
+	next := *item
+	next.Status = status
+	if err := s.replaceAndPersistLocked(item, next); err != nil {
 		s.mu.Unlock()
-		return wrapPersistError(err)
+		return err
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
-	emit(eventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 	return nil
 }
 
@@ -1869,135 +1205,7 @@ func (s *Service) updateProgress(id string, p Progress) {
 	item.CurrentFile = p.CurrentFile
 	snap := snapshotOf(item)
 	s.mu.Unlock()
-	emit(eventUpdated, snap)
-}
-
-func (s *Service) markCancelledLocked(item *Installation) error {
-	item.Status = StatusCancelled
-	item.Error = ""
-	item.Progress = 0
-	item.CurrentFile = ""
-	if err := s.persistLocked(); err != nil {
-		snap, wrapped := s.markPersistFailureLocked(item, err)
-		slog.Error("persist cancelled installation", "id", item.ID, "error", err)
-		emit(eventFailed, snap)
-		emit(eventUpdated, snap)
-		return wrapped
-	}
-	snap := snapshotOf(item)
-	slog.Info("install cancelled", "id", item.ID, "name", item.Name)
-	emit(eventCancelled, snap)
-	emit(eventUpdated, snap)
-	return nil
-}
-
-func (s *Service) fail(id string, cause error) {
-	s.mu.Lock()
-	item := s.findLocked(id)
-	if item == nil {
-		s.mu.Unlock()
-		return
-	}
-	j := s.jobs[id]
-	// errInstallerNotConfirmedStopped переживает и j.cancelled, и s.closing:
-	// установщик мог не остановиться именно потому, что пользователь отменил
-	// или лаунчер закрывается, и в обоих случаях запись обязана остаться в
-	// состоянии "каталог занят", а не превратиться в чистое "отменено, ничего
-	// нет" — это и есть тот дефолт, который прячет живой процесс от UI.
-	switch {
-	case errors.Is(cause, errInstallerNotConfirmedStopped):
-		item.Status = StatusFailed
-		item.Error = cause.Error()
-		if err := s.persistLocked(); err != nil {
-			slog.Error("persist failed installation", "id", id, "error", err)
-		}
-		snap := snapshotOf(item)
-		s.mu.Unlock()
-		slog.Error("install failed, installer still running", "id", id, "name", snap.Name, "error", cause)
-		emit(eventFailed, snap)
-		s.recordUsage(usagestats.Event{
-			Type:      usagestats.TypeInstallFailed,
-			Timestamp: time.Now(),
-			Properties: usagestats.Properties{
-				GameID:          snap.Origin.GameID,
-				InstallerType:   installerType(snap.Type),
-				DurationSeconds: usageDurationSeconds(time.Since(snap.StartedAt)),
-				ErrorCode:       usagestats.Classify(cause),
-			},
-		})
-		emit(eventUpdated, snap)
-		s.notifyFinished(snap)
-		s.recordInstallFailure(id, snap, cause)
-	case j != nil && j.cancelled:
-		// пользовательская отмена — не провал, событие install_failed не шлём
-		err := s.markCancelledLocked(item)
-		snap := snapshotOf(item)
-		var release func()
-		if err == nil {
-			release = s.holdDiscardLocked(item)
-		}
-		s.mu.Unlock()
-		if err != nil {
-			slog.Error("persist cancelled installation while failing job", "id", id, "error", err)
-		}
-		s.notifyFinished(snap)
-		s.discardAfter(snap, release)
-	case s.closing || errors.Is(cause, context.Canceled):
-		// лаунчер закрывается — событие всё равно не успеет улететь
-		if err := s.persistLocked(); err != nil {
-			slog.Error("persist interrupted installation", "id", id, "error", err)
-		}
-		s.mu.Unlock()
-		slog.Info("install interrupted", "id", id, "name", item.Name)
-	default:
-		item.Status = StatusFailed
-		item.Error = cause.Error()
-		if err := s.persistLocked(); err != nil {
-			slog.Error("persist failed installation", "id", id, "error", err)
-		}
-		snap := snapshotOf(item)
-		s.mu.Unlock()
-		if expectedImageRefusal(cause) {
-			slog.Warn("install failed", "id", id, "name", snap.Name, "error", cause)
-		} else {
-			slog.Error("install failed", "id", id, "name", snap.Name, "error", cause)
-		}
-		emit(eventFailed, snap)
-		s.recordUsage(usagestats.Event{
-			Type:      usagestats.TypeInstallFailed,
-			Timestamp: time.Now(),
-			Properties: usagestats.Properties{
-				GameID:          snap.Origin.GameID,
-				InstallerType:   installerType(snap.Type),
-				DurationSeconds: usageDurationSeconds(time.Since(snap.StartedAt)),
-				ErrorCode:       usagestats.Classify(cause),
-			},
-		})
-		emit(eventUpdated, snap)
-		s.notifyFinished(snap)
-		s.recordInstallFailure(id, snap, cause)
-	}
-}
-
-// recordInstallFailure writes the terminal install_failed entry. fail() runs
-// at the end of a background job (or of ConfirmExecutable) with no caller
-// left to propagate a journal error to; Record already flipped history into
-// Degraded and emitted history:degraded, so the user learns about the
-// journal problem from the banner instead of a failed install turning into
-// a failed-twice report.
-func (s *Service) recordInstallFailure(id string, snap Installation, cause error) {
-	if s.historyRecorder == nil {
-		return
-	}
-	if err := s.historyRecorder(history.Record{
-		Kind:   history.KindInstallFailed,
-		GameID: snap.Origin.GameID,
-		Title:  snap.Name,
-		Detail: cause.Error(),
-		RefID:  id,
-	}); err != nil {
-		slog.Error("record install history", "id", id, "error", err)
-	}
+	platform.Emit(EventUpdated, snap)
 }
 
 func (s *Service) waitForUser(id string, candidates []Candidate) error {
@@ -2007,201 +1215,22 @@ func (s *Service) waitForUser(id string, candidates []Candidate) error {
 		s.mu.Unlock()
 		return nil
 	}
-	prevStatus, prevCandidates, prevExecutable := item.Status, item.Candidates, item.Executable
-	item.Status = StatusWaitingForUser
-	item.Candidates = candidates
-	if len(candidates) > 0 && item.Executable == "" {
-		item.Executable = candidates[0].Path
+	next := *item
+	next.Status = StatusWaitingForUser
+	next.Candidates = candidates
+	if len(candidates) > 0 && next.Executable == "" {
+		next.Executable = candidates[0].Path
 	}
-	if err := s.persistLocked(); err != nil {
-		item.Status = prevStatus
-		item.Candidates = prevCandidates
-		item.Executable = prevExecutable
+	if err := s.replaceAndPersistLocked(item, next); err != nil {
 		s.mu.Unlock()
-		return wrapPersistError(err)
+		return err
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
 	slog.Info("install waiting for user", "id", id, "candidates", len(candidates),
 		"offered", candidatePaths(candidates))
-	emit(eventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 	return nil
-}
-
-func (s *Service) freeBytes(path string) (int64, error) {
-	if path == "" {
-		return 0, errEmptyDestination
-	}
-	info, err := s.freeSpace(path)
-	if err != nil {
-		return 0, fmt.Errorf("%w: %s: %w", errFreeSpaceUnknown, path, err)
-	}
-	if info.FreeBytes > math.MaxInt64 {
-		return math.MaxInt64, nil
-	}
-	return int64(info.FreeBytes), nil
-}
-
-func (s *Service) checkSpace(destination string, need int64) error {
-	if need <= 0 {
-		return nil
-	}
-	free, err := s.freeBytes(destination)
-	if err != nil {
-		return err
-	}
-	if free >= need {
-		return nil
-	}
-	return fmt.Errorf("%w: нужно %s, свободно %s", errNotEnoughSpace, humanSize(need), humanSize(free))
-}
-
-func (s *Service) installRoots() []string {
-	if len(s.roots) > 0 {
-		return append([]string(nil), s.roots...)
-	}
-	paths := s.config().GamesRoots()
-	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
-		paths = append(paths, os.Getenv(env))
-	}
-	out := make([]string, 0, len(paths))
-	seen := map[string]bool{}
-	for _, path := range paths {
-		if path == "" {
-			continue
-		}
-		key := strings.ToLower(filepath.Clean(path))
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, filepath.Clean(path))
-	}
-	return out
-}
-
-// sourceDir — то, что скачала эта загрузка, а не каталог загрузок целиком:
-// однофайловая раздача лежит файлом рядом с чужими загрузками, и разбор их
-// общего каталога выбрал бы чужой установщик или не нашёл бы архив вовсе.
-// Destination целиком берётся, только когда под именем загрузки на диске
-// ничего нет: так лежат раздачи без своего каталога (flat, inPlace).
-func sourceDir(d download.Download) (string, error) {
-	if d.Destination == "" {
-		return "", fmt.Errorf("%w: у загрузки %s нет каталога назначения", errNoSource, d.ID)
-	}
-	if d.Flat || d.InPlace || d.Name == "" {
-		return d.Destination, nil
-	}
-	nested := filepath.Join(d.Destination, d.Name)
-	_, err := os.Stat(nested)
-	switch {
-	case err == nil:
-		return nested, nil
-	case errors.Is(err, fs.ErrNotExist):
-		return d.Destination, nil
-	default:
-		return "", fmt.Errorf("%w: %w", errNoSource, err)
-	}
-}
-
-func partialPath(item *Installation) string {
-	if item.Destination == "" || !controlled(item.Type) {
-		return ""
-	}
-	return item.Destination + partialSuffix
-}
-
-func volumeTarget(destination, fallback string) string {
-	if destination != "" {
-		return destination
-	}
-	return fallback
-}
-
-// progressTotal — знаменатель прогресса установки. EstimatedSize внешнего
-// установщика — размер раздачи (сжатого репака), а не установленной игры: им
-// нельзя мерить записанное, поэтому для exe/msi знаменатель неизвестен (0), а
-// EstimatedSize остаётся только для проверки места.
-func progressTotal(kind Type, p Plan) int64 {
-	if external(kind) {
-		return 0
-	}
-	return p.EstimatedSize
-}
-
-func requiredBytes(p Plan) int64 {
-	size := p.EstimatedSize
-	if size <= 0 && p.CompressedSize > 0 {
-		size = p.CompressedSize * 3
-	}
-	if size <= 0 {
-		return 0
-	}
-	return size + size/20
-}
-
-func validExecutable(path, destination string, kind Type) error {
-	if path == "" {
-		return errNoExecutable
-	}
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
-		return errNoExecutable
-	}
-	dir := filepath.Dir(path)
-	if dir == filepath.VolumeName(dir)+string(filepath.Separator) {
-		return errOutsideInstall
-	}
-	if controlled(kind) && destination != "" && !inside(destination, path) {
-		return errOutsideInstall
-	}
-	return nil
-}
-
-func gameTitle(raw string) string {
-	if base := titles.Parse(raw).Base; base != "" {
-		return base
-	}
-	return strings.TrimSpace(raw)
-}
-
-func sanitizeName(name string) string {
-	var b strings.Builder
-	for _, r := range name {
-		switch {
-		case r < 0x20, strings.ContainsRune(`<>:"/\|?*`, r):
-			b.WriteRune(' ')
-		default:
-			b.WriteRune(r)
-		}
-	}
-	cleaned := strings.Join(strings.Fields(b.String()), " ")
-	cleaned = strings.TrimRight(cleaned, ". ")
-	if cleaned == "" {
-		return "Game"
-	}
-	return cleaned
-}
-
-func humanSize(bytes int64) string {
-	switch {
-	case bytes >= 1<<30:
-		return fmt.Sprintf("%.1f ГБ", float64(bytes)/(1<<30))
-	case bytes >= 1<<20:
-		return fmt.Sprintf("%.1f МБ", float64(bytes)/(1<<20))
-	case bytes >= 1<<10:
-		return fmt.Sprintf("%.1f КБ", float64(bytes)/(1<<10))
-	default:
-		return fmt.Sprintf("%d Б", bytes)
-	}
-}
-
-func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("i%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
 }
 
 // The external installer monitor must not replace cancellation or EXE selection.
@@ -2212,14 +1241,14 @@ func (s *Service) setInstallerVerifying(id string) error {
 		s.mu.Unlock()
 		return nil
 	}
-	item.Status = StatusVerifying
-	if err := s.persistLocked(); err != nil {
-		item.Status = StatusInstalling
+	next := *item
+	next.Status = StatusVerifying
+	if err := s.replaceAndPersistLocked(item, next); err != nil {
 		s.mu.Unlock()
-		return wrapPersistError(err)
+		return err
 	}
 	snap := snapshotOf(item)
 	s.mu.Unlock()
-	emit(eventUpdated, snap)
+	platform.Emit(EventUpdated, snap)
 	return nil
 }

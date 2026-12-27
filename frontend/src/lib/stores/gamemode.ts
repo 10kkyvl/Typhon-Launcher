@@ -1,4 +1,4 @@
-import { Events } from '@wailsio/runtime';
+import { AppEvents, on } from '../events';
 import { Service as GameModeService } from '../../../bindings/typhon/internal/gamemode';
 import { inWails } from '../services/backend';
 import { gameModeErrorText, type GameModeErrorInfo } from '../gamemode/gamemode';
@@ -24,18 +24,21 @@ export function resetGameModeNotices() {
 export async function reportGameModeStatus(
   load: () => Promise<{ blocked: boolean; code?: string }>,
   now: number = Date.now(),
+  signal?: AbortSignal,
 ) {
   try {
     const status = await load();
-    if (status.blocked) reportGameModeError({ toggle: 'marker', code: status.code ?? '', detail: '' }, now);
+    if (!signal?.aborted && status.blocked) reportGameModeError({ toggle: 'marker', code: status.code ?? '', detail: '' }, now);
   } catch (err) {
+    if (signal?.aborted) return;
     console.error('game mode status', err);
     toast(gameModeErrorText(''), 'danger');
   }
 }
 
-export function initGameModeNotices() {
-  if (!inWails) return;
-  Events.On('gamemode:error', (event) => reportGameModeError(event.data as GameModeErrorInfo));
-  void reportGameModeStatus(() => GameModeService.Status());
+export function initGameModeNotices(signal?: AbortSignal) {
+  if (!inWails) return () => {};
+  const off = on(AppEvents.GamemodeError, (event) => reportGameModeError(event.data));
+  void reportGameModeStatus(() => GameModeService.Status(), Date.now(), signal);
+  return off;
 }

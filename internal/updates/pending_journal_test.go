@@ -40,7 +40,12 @@ func TestFailedRollbackPreservesJournalUntilRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			game, err := lib.RegisterInstalled(t.Context(), library.InstalledGame{Title: "Game", InstallDir: current, Executable: filepath.Join(current, "game.exe"), Version: "2", ReleaseID: "r2", SourceID: "s", DistributionID: "d"})
+			game, err := lib.RegisterInstalled(t.Context(), library.InstalledGame{
+				Title: "Game", InstallDir: current,
+				Executable: filepath.Join(current, "game.exe"),
+				Version:    "2",
+				Provenance: library.Provenance{ReleaseID: "r2", SourceID: "s", DistributionID: "d"},
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +110,7 @@ func TestFailedRollbackPreservesJournalUntilRecovery(t *testing.T) {
 			if _, started := fresh.beginJob(game.ID); !started {
 				t.Error("recovered game still blocked")
 			} else {
-				fresh.endJob(game.ID)
+				fresh.finishJob(game.ID)
 			}
 			if err := fresh.ServiceShutdown(); err != nil {
 				t.Fatal(err)
@@ -118,7 +123,7 @@ func TestFailedRollbackPreservesJournalUntilRecovery(t *testing.T) {
 			if err != nil || restored.Version != "1" || restored.ReleaseID != "r1" || restored.Executable != game.Executable {
 				t.Fatalf("recovered library = %+v, error = %v", restored, err)
 			}
-			if readMarker(t, current) != "old" || exists(replaced) || exists(previous) || fresh.HasRollback(game.ID) {
+			if readMarker(t, current) != "old" || exists(t, replaced) || exists(t, previous) || fresh.HasRollback(game.ID) {
 				t.Fatal("recovery left inconsistent files or metadata")
 			}
 			journals, err := fresh.store.loadJournals()
@@ -141,13 +146,13 @@ func TestPendingJournalBlocksOnlyItsGame(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, started := s.beginJob("pending"); started {
-				s.endJob("pending")
+				s.finishJob("pending")
 				t.Error("job started with pending journal")
 			}
 			if _, started := s.beginJob("other"); !started {
 				t.Error("unrelated game blocked")
 			} else {
-				s.endJob("other")
+				s.finishJob("other")
 			}
 		})
 	}

@@ -35,7 +35,7 @@ func TestPrefetchUpdate(t *testing.T) {
 	t.Run("torrent reuse writes into the installation and cannot be prefetched", func(t *testing.T) {
 		h := newHarness(t)
 		h.plan(t)
-		h.service.mutate("local-1", func(u *Update) {
+		h.service.mustMutate(t, "local-1", func(u *Update) {
 			reuse := *u.Plan
 			reuse.Strategy = StrategyTorrentReuse
 			u.Plan = &reuse
@@ -50,7 +50,7 @@ func TestPrefetchUpdate(t *testing.T) {
 	t.Run("stale plan releases the job slot", func(t *testing.T) {
 		h := newHarness(t)
 		h.plan(t)
-		h.service.mutate("local-1", func(u *Update) {
+		h.service.mustMutate(t, "local-1", func(u *Update) {
 			stale := *u.Plan
 			stale.TargetReleaseID = "other-release"
 			u.Plan = &stale

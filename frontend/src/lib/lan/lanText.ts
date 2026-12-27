@@ -1,7 +1,8 @@
 import { msg } from '../i18n';
 import { sourceErrorText } from '../sources/sourceErrors';
-import { bytesSize, progressPercent } from '../utils/format';
-import type { Offer, Stats, Transfer } from '../services/lan';
+import { progressPercent } from '../utils/format';
+import type { Stats, Transfer } from '../services/lan';
+import type { LibraryGame } from '../services/library';
 import type { MessageKey } from '../i18n';
 
 const REJECT_KEYS: Record<string, MessageKey> = {
@@ -30,6 +31,11 @@ function rejectedLabel(key: string): string | undefined {
   return messageKey ? msg(messageKey) : undefined;
 }
 
+/** The library title of a game being prepared for sharing; one the library no longer lists is "Game". */
+export function sharedGameTitle(gameId: string, games: readonly Pick<LibraryGame, 'id' | 'title'>[]): string {
+  return games.find((game) => game.id === gameId)?.title || msg('ui.game');
+}
+
 export function transferLabel(transfer: Transfer): string {
   switch (transfer.status) {
     case 'receiving': {
@@ -48,14 +54,6 @@ export function transferLabel(transfer: Transfer): string {
     default:
       return '';
   }
-}
-
-export function offerLabel(offer: Offer): string {
-  const parts = [offer.title];
-  if (offer.version) parts.push(offer.version);
-  parts.push(bytesSize(offer.sizeBytes));
-  parts.push(msg('transfers.lanFromHost', { host: offer.host }));
-  return parts.join(' · ');
 }
 
 export function rejectedSummary(stats: Stats): string {

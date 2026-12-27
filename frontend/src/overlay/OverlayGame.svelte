@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { Power } from '@lucide/svelte';
   import Button from '../lib/components/Button.svelte';
   import { msg } from '../lib/i18n';
-  import { libraryErrorText } from '../lib/library/errors';
+  import { actionErrorText } from '../lib/library/errors';
   import { getGames, getRunningGames, stopGame } from '../lib/services/library';
   import { hideOverlay } from '../lib/services/overlay';
+  import { focusHandOff } from '../lib/utils/focusHandOff';
   import { runningRows, type RunningRow } from './data';
 
   let { active }: { active: boolean } = $props();
@@ -14,37 +16,70 @@
   let closing = $state('');
   let failure = $state('');
 
+  const warningId = $props.id();
+  // A stop action has to identify its game even outside the surrounding
+  // region. Distinguish rows with the same title, including missing titles.
+  const games = $derived.by(() => {
+    const names = rows.map((row) => row.title.trim() || msg('overlay.gameUntitled'));
+    const counts = new Map<string, number>();
+    for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return rows.map(({ id }, index) => {
+      const game = names[index];
+      const title = counts.get(game) === 1 ? game : msg('overlay.gamePosition', { game, number: index + 1 });
+      return { id, title };
+    });
+  });
+
+  let visit = 0;
+  let lastRead = 0;
+
   async function refresh(): Promise<void> {
+    const read = ++lastRead;
     try {
       const [ids, games] = await Promise.all([getRunningGames(), getGames()]);
-      rows = runningRows(ids, games);
+      if (read === lastRead) rows = runningRows(ids, games);
     } catch (err) {
       console.error('overlay running games', err);
-      rows = [];
+      if (read === lastRead) rows = [];
     }
   }
 
   $effect(() => {
+    visit += 1;
     if (!active) return;
-    confirming = '';
+    // Returning during a stop must leave its confirmation there for a refusal.
+    confirming = untrack(() => closing);
     failure = '';
     void refresh();
   });
 
+  // Opening a confirmation replaces its trigger. Closing it replaces Cancel.
+  function confirmGame(event: MouseEvent, id: string) {
+    if (closing) return;
+    const row = event.currentTarget instanceof Element ? event.currentTarget.closest('section') : null;
+    const hand = focusHandOff();
+    failure = '';
+    confirming = id;
+    void hand(() => row?.querySelector<HTMLButtonElement>('[data-close-toggle]'));
+  }
+
   async function close(id: string): Promise<void> {
     if (closing) return;
+    const started = visit;
     closing = id;
     failure = '';
     try {
       await stopGame(id);
     } catch (err) {
-      failure = libraryErrorText(err, msg('overlay.closeGameFailed'));
-      return;
-    } finally {
+      failure = actionErrorText(err, msg('overlay.closeGameFailed'));
       closing = '';
+      return;
     }
-    confirming = '';
     await refresh();
+    closing = '';
+    confirming = '';
+    // An answer to a previous visit must not dismiss the one the player just opened.
+    if (started !== visit) return;
     try {
       await hideOverlay();
     } catch (err) {
@@ -55,27 +90,49 @@
   }
 </script>
 
-{#each rows as row (row.id)}
-  <section class="game" aria-label={msg('overlay.gameLabel')}>
+{#each games as row (row.id)}
+  {@const name = (label: string) => msg('overlay.gameControl', { label, game: row.title })}
+  <section class="game" aria-label={name(msg('overlay.gameLabel'))}>
     <div class="line">
       <div class="info">
         <span>{msg('overlay.gameRunning')}</span>
-        <strong title={row.title}>{row.title || msg('overlay.gameUntitled')}</strong>
+        <strong title={row.title}>{row.title}</strong>
       </div>
       {#if confirming !== row.id}
-        <Button size="sm" onclick={() => (confirming = row.id)}>
+        <Button
+          size="sm"
+          data-close-toggle
+          aria-label={name(msg('overlay.closeGame'))}
+          disabled={Boolean(closing)}
+          reason={closing ? msg('modals.actionRunning') : ''}
+          onclick={(event) => confirmGame(event, row.id)}
+        >
           <Power size="1.4rem" strokeWidth={1.8} />
           {msg('overlay.closeGame')}
         </Button>
       {/if}
     </div>
     {#if confirming === row.id}
-      <p class="note">{msg('overlay.closeGameNote')}</p>
+      {@const action = closing === row.id ? msg('overlay.closingGame') : msg('overlay.closeGameConfirm')}
+      <p class="note" id={warningId}>{msg('overlay.closeGameNote')}</p>
       <div class="confirm">
-        <Button size="sm" disabled={closing === row.id} onclick={() => (confirming = '')}>{msg('common.cancel')}</Button>
-        <Button size="sm" variant="danger" disabled={closing === row.id} onclick={() => close(row.id)}>
-          {closing === row.id ? msg('overlay.closingGame') : msg('overlay.closeGameConfirm')}
-        </Button>
+        <Button
+          size="sm"
+          aria-label={name(msg('common.cancel'))}
+          aria-describedby={warningId}
+          disabled={closing === row.id}
+          reason={closing === row.id ? msg('modals.actionRunning') : ''}
+          data-close-toggle
+          onclick={(event) => confirmGame(event, '')}
+        >{msg('common.cancel')}</Button>
+        <Button
+          size="sm"
+          variant="danger"
+          aria-label={name(action)}
+          aria-describedby={warningId}
+          busy={closing === row.id}
+          onclick={() => close(row.id)}
+        >{action}</Button>
       </div>
     {/if}
     {#if failure && confirming === row.id}<p class="error" role="alert">{failure}</p>{/if}

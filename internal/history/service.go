@@ -1,29 +1,28 @@
 package history
 
 import (
-	"crypto/rand"
-	"encoding/hex"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const historyVersion = 1
 
 const (
-	eventRecorded = "history:recorded"
-	eventUpdated  = "history:updated"
-	eventDegraded = "history:degraded"
+	EventRecorded = "history:recorded"
+	EventUpdated  = "history:updated"
+	EventDegraded = "history:degraded"
 )
 
 type Service struct {
@@ -31,6 +30,10 @@ type Service struct {
 	path    string
 	records []Record
 	status  Status
+	// loadErr is set when the file could not be read again before the gate
+	// opened; memory keeps the constructor's copy and nothing is saved over
+	// the file until the next start.
+	loadErr error
 }
 
 func NewService() (*Service, error) {
@@ -50,7 +53,7 @@ func NewServiceAt(path string) (*Service, error) {
 		return nil, errors.New("history path unavailable")
 	}
 	s := &Service{path: path}
-	records, err := s.load()
+	records, err := load(path)
 	if err != nil {
 		return nil, err
 	}
@@ -58,9 +61,43 @@ func NewServiceAt(path string) (*Service, error) {
 	return s, nil
 }
 
-func (s *Service) load() ([]Record, error) {
+// ReloadBeforeGateOpens reads the history again in a successor of a seamless
+// update whose old launcher has exited, before the held-back starts run: the
+// old launcher records the jobs that end in its last moments, and a save from
+// what the constructor read would drop them. A missing file is an empty
+// history. A file that cannot be read leaves the constructor's copy in
+// memory, the service degraded and every later save refused until the next
+// start: the file stays the only copy of the player's history.
+//
+//wails:ignore
+func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
+	s.mu.Lock()
+	path := s.path
+	s.mu.Unlock()
+	records, err := load(path)
+	if err != nil {
+		var status Status
+		status.Mark(err)
+		s.mu.Lock()
+		s.loadErr = err
+		s.status = status
+		s.mu.Unlock()
+		slog.Error("history: read the history again after the hand-over", "path", path, "error", err)
+		platform.Emit(EventDegraded, status)
+		return fmt.Errorf("history: read the history again after the hand-over: %w", err)
+	}
+	s.mu.Lock()
+	s.loadErr = nil
+	s.records = trimRecords(records, time.Now())
+	snapshot := append([]Record(nil), s.records...)
+	s.mu.Unlock()
+	platform.Emit(EventUpdated, snapshot)
+	return nil
+}
+
+func load(path string) ([]Record, error) {
 	var records []Record
-	err := storage.Load(s.path, historyVersion, nil, &records)
+	err := storage.Load(path, historyVersion, nil, &records)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -71,13 +108,10 @@ func (s *Service) load() ([]Record, error) {
 }
 
 func (s *Service) persistLocked() error {
-	return storage.Save(s.path, historyVersion, s.records)
-}
-
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
+	if s.loadErr != nil {
+		return fmt.Errorf("history: the file could not be read, not saving over it: %w", s.loadErr)
 	}
+	return storage.Save(s.path, historyVersion, s.records)
 }
 
 // Record validates and appends r, then persists the journal. On a persist
@@ -108,14 +142,14 @@ func (s *Service) Record(r Record) error {
 	s.records = trimRecords(append(s.records, r), time.Now())
 	if err := s.persistLocked(); err != nil {
 		s.records = previous
-		s.status = Status{Degraded: true, Message: err.Error()}
-		emit(eventDegraded, s.status)
+		s.status.Mark(err)
+		platform.Emit(EventDegraded, s.status)
 		return fmt.Errorf("save history: %w", err)
 	}
-	s.status = Status{}
-	emit(eventRecorded, r)
+	s.status.Clear()
+	platform.Emit(EventRecorded, r)
 	if len(s.records) != len(previous)+1 {
-		emit(eventUpdated, append([]Record(nil), s.records...))
+		platform.Emit(EventUpdated, append([]Record(nil), s.records...))
 	}
 	return nil
 }
@@ -153,19 +187,15 @@ func (s *Service) Clear() error {
 	s.records = nil
 	if err := s.persistLocked(); err != nil {
 		s.records = previous
-		s.status = Status{Degraded: true, Message: err.Error()}
-		emit(eventDegraded, s.status)
+		s.status.Mark(err)
+		platform.Emit(EventDegraded, s.status)
 		return uierr.Wrap("history.clear_failed", fmt.Errorf("clear history: %w", err))
 	}
-	s.status = Status{}
-	emit(eventUpdated, []Record{})
+	s.status.Clear()
+	platform.Emit(EventUpdated, []Record{})
 	return nil
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("h%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("h")
 }

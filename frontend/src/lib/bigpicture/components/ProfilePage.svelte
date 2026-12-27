@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bpAction } from '../button';
   import { onMount, tick } from 'svelte';
   import { ArrowLeft, Clock3, Gamepad2, Pencil, Trophy, UserRound } from '@lucide/svelte';
   import Avatar from '../../components/Avatar.svelte';
@@ -14,6 +15,7 @@
   import { authState, currentUser, saveProfile } from '../../stores/user';
   import { t } from '../../i18n';
   import { playtime } from '../../utils/format';
+  import { statusLabel } from '../../game/status';
 
   let { onback, ongame, onaccount, requestText }: {
     onback: () => void;
@@ -82,8 +84,9 @@
   }
 
   onMount(() => {
-    initProfile();
+    const release = initProfile();
     void focusInitial();
+    return release;
   });
 </script>
 
@@ -119,7 +122,7 @@
       </div>
       <div class="identity-actions">
         {#if isAuthenticated}
-          <button class="bp-button" data-bp-focus="profile-edit-name" disabled={editBusy} onclick={editDisplayName}>
+          <button class="bp-button" data-bp-focus="profile-edit-name" {...bpAction(editBusy, editDisplayName)}>
             <Pencil size="1.05em" />{editBusy ? $t('bp.settings.saving') : $t('bp.profile.editName')}
           </button>
         {:else if isGuest || !isOffline}
@@ -153,7 +156,7 @@
             <button class="game-card bp-card" data-bp-focus={`profile-game-${encodeURIComponent(game.id)}`} onclick={() => ongame(game.id)} aria-label={`${game.title} · ${playtime(game.playtimeSeconds)}`}>
               <span class="cover"><Artwork src={game.cover} alt="" label={game.title} ratio="3 / 4" radius="inherit" /></span>
               <span class="game-name">{game.title}</span>
-              <span class="game-meta">{#if game.playtimeSeconds > 0}{playtime(game.playtimeSeconds)}{:else}{game.status || $t('bp.profile.localLabel')}{/if}</span>
+              <span class="game-meta">{#if game.playtimeSeconds > 0}{playtime(game.playtimeSeconds)}{:else}{game.status ? statusLabel(game.status) : $t('bp.profile.localLabel')}{/if}</span>
             </button>
           {/each}
         </div>
@@ -183,7 +186,7 @@
   .stats-section h2, .section-title h2 { margin: 0; font-size: clamp(1.25rem, 1.8vw, 2rem); }
   .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(.65rem, 1.2vw, 1.2rem); margin-top: .75rem; }
   .stat-card { min-height: 7.5rem; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; align-content: center; align-items: center; column-gap: .7rem; row-gap: .08rem; padding: clamp(1rem, 1.6vw, 1.7rem); }
-  .stat-card :global(svg) { grid-row: span 2; color: var(--accent); }
+  .stat-card :global(svg) { grid-row: span 2; color: var(--accent-text); }
   .stat-card strong { font-size: clamp(1.6rem, 2.4vw, 2.8rem); line-height: 1; font-variant-numeric: tabular-nums; }
   .stat-card span { color: var(--text-3); font-size: .86em; }
   .section-title { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: .8rem; }

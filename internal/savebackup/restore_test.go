@@ -435,3 +435,28 @@ func TestPartialSnapshotsAreNotListedAndAreSweptBeforeNextCreate(t *testing.T) {
 		t.Fatal("partial snapshot survived the next create")
 	}
 }
+
+func TestRecoveryPreservesSavesWhenAFileReplacesTheDestination(t *testing.T) {
+	h := newHarness(t)
+	h.create()
+	dest := filepath.Join(t.TempDir(), "Saves")
+	backup := filepath.Join(dest+previousSuffix, "slot.sav")
+	writeFile(t, backup, "only good copy")
+	writeFile(t, dest, "unexpected file")
+	writeJournal(t, h, dest, true)
+
+	h.restart()
+	if !exists(t, h.svc.journalPath(gameID)) {
+		t.Error("recovery retired an ambiguous journal")
+	}
+	if readFile(t, dest) != "unexpected file" || readFile(t, backup) != "only good copy" {
+		t.Fatal("recovery changed the files")
+	}
+	if err := os.Remove(dest); err != nil {
+		t.Fatal(err)
+	}
+	h.restart()
+	if readFile(t, filepath.Join(dest, "slot.sav")) != "only good copy" || exists(t, h.svc.journalPath(gameID)) {
+		t.Fatal("recovery did not retry after removing the obstruction")
+	}
+}

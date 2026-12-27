@@ -92,11 +92,13 @@ func TestStateIsNotWrittenAfterAFailedStartup(t *testing.T) {
 		"history": func(_ *testing.T, svc *Service) {
 			svc.appendHistory(UpdateHistory{ID: "h1", GameID: "g1", Status: HistoryRunning})
 		},
-		"update": func(_ *testing.T, svc *Service) {
+		"update": func(t *testing.T, svc *Service) {
 			svc.mu.Lock()
 			svc.updates["g1"] = &Update{GameID: "g1"}
 			svc.mu.Unlock()
-			svc.mutate("g1", func(u *Update) { u.Message = "changed" })
+			if _, err := svc.mutate("g1", func(u *Update) { u.Message = "changed" }); err == nil {
+				t.Error("accepted an update with an unreadable store")
+			}
 		},
 	}
 	for name, act := range acts {
@@ -118,7 +120,11 @@ func TestStateIsNotWrittenAfterAFailedStartup(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			svc.library = &fakeLibrary{games: []library.Game{{ID: "g1", Title: "G", Version: "1.0", ReleaseID: "r1", SourceID: "src", DistributionID: "main"}}}
+			svc.library = &fakeLibrary{games: []library.Game{{
+				ID: "g1", Title: "G",
+				Version:    "1.0",
+				Provenance: library.Provenance{ReleaseID: "r1", SourceID: "src", DistributionID: "main"},
+			}}}
 			svc.releases = &fakeReleases{list: []sources.Release{release("r1", "1.0", 10<<20)}}
 			if err := svc.ServiceStartup(context.Background(), application.ServiceOptions{}); err == nil {
 				t.Fatal("ServiceStartup succeeded on a corrupt verify.json")
@@ -266,7 +272,7 @@ func TestSweepPreviousLeavesAGameWithARunningJobAlone(t *testing.T) {
 		t.Fatalf("the copy was deleted while a job of this game runs: %v", err)
 	}
 
-	f.svc.endJob(f.game.ID)
+	f.svc.finishJob(f.game.ID)
 	f.svc.sweepPrevious()
 
 	if _, ok := f.rollbackEntry(f.game.ID); ok {
@@ -327,7 +333,7 @@ func TestHandleSessionEndedLeavesAGameWithARunningJobAlone(t *testing.T) {
 		t.Fatalf("the copy was deleted while a job of this game runs: %v", err)
 	}
 
-	f.svc.endJob(f.game.ID)
+	f.svc.finishJob(f.game.ID)
 	f.svc.HandleSessionEnded(f.game.ID, 600)
 
 	if _, ok := f.rollbackEntry(f.game.ID); ok {

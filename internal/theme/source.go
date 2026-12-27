@@ -181,7 +181,7 @@ func (s *Service) reloadSource(ref sourceRef) error {
 
 func (s *Service) reportSource(ref sourceRef, err error) {
 	slog.Warn("theme source reload failed", "id", ref.id, "source", ref.source, "error", err)
-	s.events("theme:source-failed", SourceFailure{
+	s.events(EventSourceFailed, SourceFailure{
 		ID:      ref.id,
 		Name:    ref.name,
 		Code:    uierr.Code(err),

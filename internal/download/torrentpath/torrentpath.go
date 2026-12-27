@@ -1,4 +1,4 @@
-// Package torrentpath validates the file layout a torrent describes before
+// Package torrentpath guards write lifetimes and checks torrent layouts before
 // any of it is written under a destination directory. The metainfo comes from
 // the network (a feed, a tracker, a LAN peer), so every component is checked
 // for traversal, absolute paths, Windows separators and reserved names.

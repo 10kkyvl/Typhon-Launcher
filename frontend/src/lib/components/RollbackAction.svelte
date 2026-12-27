@@ -3,7 +3,7 @@
   import Button from './Button.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import { rollbackPrompt } from '../confirm/prompts';
-  import { rollbackReason } from '../services/selfupdateMessages';
+  import { rollbackReason, updateReason } from '../services/selfupdateMessages';
   import { rollbackShown } from '../services/selfupdate';
   import { requestRollback, rollbackBusy, rollbackInfo, selfUpdateStatus } from '../stores/selfupdate';
   import { msg } from '../i18n';
@@ -20,20 +20,18 @@
 
 {#if shown}
   {#if info.available}
-    <Button variant={compact ? 'ghost' : 'secondary'} size="sm" disabled={$rollbackBusy} onclick={() => (confirmOpen = true)}>
+    <Button variant={compact ? 'ghost' : 'secondary'} size="sm" busy={$rollbackBusy} onclick={() => (confirmOpen = true)}>
       <Undo2 size="1.5rem" strokeWidth={1.8} />
       {$rollbackBusy ? msg('settings.aboutRollbackBusy') : label}
     </Button>
   {:else}
-    <span title={rollbackReason(info)}>
-      <Button variant={compact ? 'ghost' : 'secondary'} size="sm" disabled>
-        <Undo2 size="1.5rem" strokeWidth={1.8} />
-        {msg('ui.rollbackButtonNone')}
-      </Button>
-    </span>
+    <Button variant={compact ? 'ghost' : 'secondary'} size="sm" disabled reason={rollbackReason(info)}>
+      <Undo2 size="1.5rem" strokeWidth={1.8} />
+      {msg('ui.rollbackButtonNone')}
+    </Button>
   {/if}
 {/if}
 
 {#if confirmOpen}
-  <ConfirmModal {prompt} onconfirm={requestRollback} onclose={() => (confirmOpen = false)} />
+  <ConfirmModal {prompt} onconfirm={requestRollback} onclose={() => (confirmOpen = false)} errorText={updateReason} />
 {/if}

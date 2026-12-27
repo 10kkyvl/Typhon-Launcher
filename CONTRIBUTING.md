@@ -19,8 +19,8 @@ first so the approach can be agreed on before you spend time on it.
 
 ## Branches and commits
 
-`main` is the stable branch, `dev` is where work lands. Branch off `dev` and open the pull
-request against `dev`.
+For the 2.0 line, branch from `2.0` and open the pull request against `2.0`. For other
+changes, branch from and target `dev`. The stable branch is `main`.
 
 Everything that goes to git and GitHub is written in English: commit messages, branch
 names, pull requests, review comments, issues. Russian stays in the interface and in
@@ -54,12 +54,16 @@ mostly about not losing it.
 - No comments except a short "why" for a non-obvious workaround or OS-specific behaviour.
   No `TODO`, commented-out code or new dependencies without discussion.
 
-User-visible strings go through the locale layer (`frontend/src/lib/i18n`) in both
-languages. An error that reaches the interface gets a `uierr` code and an entry in both
-catalogs.
+Use the locale layer (`frontend/src/lib/i18n`) for user-visible strings. Each error
+that reaches the interface needs a `uierr` code and an entry in every catalog.
 
-`CHANGELOG.md` is Russian on purpose: its text goes into the signed update manifest and
-is shown in the launcher under "What's new". `CHANGELOG.en.md` mirrors it.
+For every stable release, write the same player-facing changes in `CHANGELOG.md` (Russian),
+`CHANGELOG.en.md` and `CHANGELOG.pt-BR.md`. Match the version, date, summary, sections
+and bullet order. Use Adicionado, Alterado, Corrigido and Removido for Brazilian Portuguese.
+Run `go generate ./cmd/signrelease` from the repository root, commit the generated catalog
+and run `go test ./cmd/signrelease`. This gives offline upgrades a translation even if a
+previous launcher cached only Russian. The signed manifest carries all languages for the
+new entry. GitHub release bodies include the Russian and English entries.
 
 ## Tests and checks
 
@@ -76,7 +80,7 @@ go build . ./internal/...
 GOOS=windows go build . ./internal/...
 go test ./internal/...
 CGO_ENABLED=1 go test -race ./internal/...
-golangci-lint run --new-from-rev=origin/dev ./...
+golangci-lint run --new-from-rev=origin/2.0 ./...
 ```
 
 and, from `frontend/`, `npm run check`, `npm test` and `npm run build`. `-race` needs cgo

@@ -1,14 +1,11 @@
 package accountsync
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -30,7 +27,7 @@ const (
 )
 
 var (
-	ErrUnauthorized = errors.New("accountsync: not authenticated")
+	ErrUnauthorized = account.ErrUnauthorized
 	ErrConflict     = errors.New("accountsync: settings revision conflict")
 	ErrTooManyGames = errors.New("accountsync: too many games in request")
 	ErrDeviceLimit  = errors.New("accountsync: device limit reached")
@@ -102,9 +99,10 @@ type errorEnvelope struct {
 }
 
 type httpClient struct {
-	baseURL string
-	token   func() (string, error)
-	client  *http.Client
+	rejected account.SessionRejector
+	baseURL  string
+	token    func() (string, error)
+	client   *http.Client
 
 	featMu    sync.Mutex
 	featToken string
@@ -158,13 +156,8 @@ func newHTTPClient(baseURL string, token func() (string, error)) (*httpClient, e
 		baseURL: base,
 		token:   token,
 		client: &http.Client{
-			Timeout: syncRequestTimeout,
-			Transport: &http.Transport{
-				DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-				TLSHandshakeTimeout:   10 * time.Second,
-				ResponseHeaderTimeout: 20 * time.Second,
-				ExpectContinueTimeout: 5 * time.Second,
-			},
+			Timeout:       syncRequestTimeout,
+			Transport:     account.NewTransport(),
 			CheckRedirect: account.CheckRedirect,
 		},
 	}, nil
@@ -202,52 +195,26 @@ func (c *httpClient) do(ctx context.Context, method string, reqBody, out any) er
 		return err
 	}
 
-	var reader io.Reader
-	if reqBody != nil {
-		encoded, err := json.Marshal(reqBody)
-		if err != nil {
-			return fmt.Errorf("encode sync request: %w", err)
-		}
-		reader = bytes.NewReader(encoded)
-	}
-
-	c.forgetFeaturesIfAccountChanged(tok)
-
-	httpReq, err := http.NewRequestWithContext(ctx, method, c.baseURL+syncPath, reader)
+	req, err := account.NewJSONRequest(ctx, method, c.baseURL+syncPath, tok, reqBody)
 	if err != nil {
 		return fmt.Errorf("build sync request: %w", err)
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+tok)
-	httpReq.Header.Set("User-Agent", account.UserAgent)
-	if reqBody != nil {
-		httpReq.Header.Set("Content-Type", "application/json")
+	// Keep version reporting off sync requests.
+	req.Header.Del("X-Typhon-Version")
+	c.forgetFeaturesIfAccountChanged(tok)
+	reply := account.JSONResponse{
+		Rejected: c.rejected,
+		Limit:    maxSyncResponseBytes, DecodeError: decodeSyncError, Out: out,
+		OnSuccess: func(h http.Header) { c.noteFeatures(tok, h) },
 	}
-
-	resp, err := c.client.Do(httpReq)
+	err = reply.Do(c.client, req)
+	if transport, ok := errors.AsType[*account.TransportError](err); ok {
+		return &NetworkError{cause: transport.Unwrap()}
+	}
 	if err != nil {
-		return &NetworkError{cause: err}
-	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.Debug("close sync response body", "error", err)
+		if status, ok := errors.AsType[*account.StatusError](err); ok {
+			return status
 		}
-	}()
-
-	limited := io.LimitReader(resp.Body, maxSyncResponseBytes)
-
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		c.noteFeatures(tok, resp.Header)
-	}
-	if resp.StatusCode == http.StatusNoContent {
-		return nil
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return decodeSyncError(resp.StatusCode, limited)
-	}
-	if out == nil {
-		return nil
-	}
-	if err := json.NewDecoder(limited).Decode(out); err != nil {
 		return fmt.Errorf("decode sync response: %w", err)
 	}
 	return nil
@@ -267,7 +234,8 @@ func (c *httpClient) resolveToken() (string, error) {
 	return tok, nil
 }
 
-func decodeSyncError(status int, body io.Reader) error {
+func decodeSyncError(reply *account.StatusError, body io.Reader) error {
+	status := reply.Status
 	data, err := io.ReadAll(body)
 	if err != nil {
 		return &ServerError{Status: status}
@@ -290,7 +258,7 @@ func decodeSyncError(status int, body io.Reader) error {
 		return ErrDeviceLimit
 	case status == http.StatusUnauthorized:
 		return ErrUnauthorized
-	case status >= 500:
+	case status == http.StatusTooManyRequests || status >= 500:
 		return &ServerError{Status: status}
 	default:
 		return &ValidationError{Code: env.Error.Code, Field: env.Error.Field}

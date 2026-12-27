@@ -48,14 +48,23 @@ func stagingVerdict(job Job, sourceExists bool, games []library.Game) (ok bool, 
 		platform.Inside(job.Source, job.Staging) || platform.Inside(job.Staging, job.Source):
 		return false, diskreason.RelocateJournal, "папка пересекается с исходной"
 	}
+	if holdsGame(job.Staging, games) {
+		return false, diskreason.HoldsGame, "в этой папке лежит игра из библиотеки"
+	}
+	return true, "", ""
+}
+
+// holdsGame says whether a library card's files lie at path, inside it or
+// around it: deleting path would take them along.
+func holdsGame(path string, games []library.Game) bool {
 	for _, g := range games {
 		for _, root := range g.Footprint() {
-			if platform.SamePath(root, job.Staging) || platform.Inside(root, job.Staging) || platform.Inside(job.Staging, root) {
-				return false, diskreason.HoldsGame, "в этой папке лежит игра из библиотеки"
+			if platform.SamePath(root, path) || platform.Inside(root, path) || platform.Inside(path, root) {
+				return true
 			}
 		}
 	}
-	return true, "", ""
+	return false
 }
 
 func (s *Service) stagingFacts() ([]Job, []library.Game, error) {
@@ -66,7 +75,9 @@ func (s *Service) stagingFacts() ([]Job, []library.Game, error) {
 }
 
 // Stagings lists the staging folders of the journaled moves that exist, each
-// with the verdict on whether it may be deleted.
+// with the verdict on whether it may be deleted. An orphaned move's staging
+// folder is not one of them: it is a copy of a game, listed by OrphanedCopies,
+// and so never offered here, nor reserved for deletion by ReserveStaging.
 //
 //wails:ignore
 func (s *Service) Stagings() ([]Staging, error) {
@@ -76,14 +87,15 @@ func (s *Service) Stagings() ([]Staging, error) {
 	}
 	out := make([]Staging, 0, len(jobs))
 	for _, job := range jobs {
-		if job.Staging == "" {
+		if job.Staging == "" || job.Orphaned {
 			continue
 		}
-		if _, err := os.Lstat(job.Staging); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
+		held, err := stagingHeld(job, games)
+		if err != nil {
 			return nil, err
+		}
+		if !held {
+			continue
 		}
 		_, srcErr := os.Lstat(job.Source)
 		if srcErr != nil && !errors.Is(srcErr, fs.ErrNotExist) {
@@ -93,6 +105,29 @@ func (s *Service) Stagings() ([]Staging, error) {
 		out = append(out, Staging{Path: job.Staging, Deletable: ok, Reason: reason, Code: code})
 	}
 	return out, nil
+}
+
+// stagingHeld says whether a job's staging folder is one to list: for a
+// finished job, when heldCopies holds it; for a running one, while it is on
+// disk.
+func stagingHeld(job Job, games []library.Game) (bool, error) {
+	if !terminal(job.Stage) {
+		_, err := os.Lstat(job.Staging)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	held, err := heldCopies(job, games)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range held {
+		if c.Kind == CopyStaging {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // ReserveStaging checks that the staging folder at path may go and, in the

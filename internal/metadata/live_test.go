@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/account"
 	"typhon/internal/catalog"
 	"typhon/internal/metadata"
 	"typhon/internal/metadata/typhonapi"
@@ -20,7 +21,7 @@ func liveService(t *testing.T) (*metadata.Service, *catalog.Service) {
 		t.Skip("set TYPHON_METADATA_API to run against a live typhon-backend")
 	}
 
-	provider, err := typhonapi.New(base, func() (string, error) { return os.Getenv("TYPHON_METADATA_TOKEN"), nil })
+	provider, err := typhonapi.New(base, account.SessionAccess{Token: func() (string, error) { return os.Getenv("TYPHON_METADATA_TOKEN"), nil }})
 	if err != nil {
 		t.Fatalf("provider: %v", err)
 	}

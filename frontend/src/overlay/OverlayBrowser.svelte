@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { AppEvents } from '../lib/events';
   import { ArrowLeft, ArrowRight, RotateCw, X } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import IconButton from '../lib/components/IconButton.svelte';
-  import { errorCode, hasMessage, msg } from '../lib/i18n';
+  import { codeText, msg } from '../lib/i18n';
   import {
     browserArea,
     browserBack,
@@ -18,17 +19,19 @@
 
   let address = $state('');
   let loaded = $state(false);
+  let opening: Promise<void> | undefined;
+  let closing = $state(false);
+  let closeError = $state('');
   let error = $state('');
   let input = $state<HTMLInputElement | undefined>(undefined);
   let viewport = $state<HTMLElement | undefined>(undefined);
 
   function reason(err: unknown): string {
-    const code = errorCode(err);
-    if (code && hasMessage(code)) return msg(code);
-    return err instanceof Error ? err.message : String(err);
+    return codeText(err, msg('overlay.browserFailed'));
   }
 
   async function run(action: () => Promise<void>): Promise<void> {
+    if (closing) return;
     try {
       await action();
       error = '';
@@ -40,12 +43,18 @@
 
   async function go(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (!viewport || !address.trim()) return;
+    if (!viewport || !address.trim() || opening || closing) return;
     const area = browserArea(viewport);
-    await run(async () => {
+    closeError = '';
+    opening = run(async () => {
       address = await openBrowser(address, area);
       loaded = true;
     });
+    try {
+      await opening;
+    } finally {
+      opening = undefined;
+    }
   }
 
   async function place(): Promise<void> {
@@ -54,9 +63,21 @@
     await run(() => placeBrowser(area));
   }
 
-  async function close(): Promise<void> {
-    await run(closeBrowser);
-    onclose();
+  // Both the globe and the pane close the native window. If navigation is
+  // still in flight, closing first could leave the page open behind the game.
+  export async function close(): Promise<void> {
+    if (closing) return;
+    closing = true;
+    try {
+      await opening;
+      await closeBrowser();
+      onclose();
+    } catch (err) {
+      console.error('close overlay browser', err);
+      closeError = msg('overlay.browserError', { reason: reason(err) });
+    } finally {
+      closing = false;
+    }
   }
 
   $effect(() => {
@@ -68,7 +89,7 @@
     input?.focus();
     const observer = new ResizeObserver(() => void place());
     if (viewport) observer.observe(viewport);
-    const offClosed = onOverlayEvent('overlay:browser-closed', () => {
+    const offClosed = onOverlayEvent(AppEvents.OverlayBrowserClosed, () => {
       loaded = false;
     });
     return () => {
@@ -80,13 +101,13 @@
 
 <section class="browser" aria-label={msg('overlay.browserLabel')}>
   <div class="bar">
-    <IconButton label={msg('overlay.browserBack')} size="sm" disabled={!loaded} onclick={() => run(browserBack)}>
+    <IconButton tooltip={false} label={msg('overlay.browserBack')} size="sm" disabled={!loaded} reason={loaded ? '' : msg('overlay.browserNoPage')} onclick={() => run(browserBack)}>
       <ArrowLeft size="1.6rem" strokeWidth={1.8} />
     </IconButton>
-    <IconButton label={msg('overlay.browserForward')} size="sm" disabled={!loaded} onclick={() => run(browserForward)}>
+    <IconButton tooltip={false} label={msg('overlay.browserForward')} size="sm" disabled={!loaded} reason={loaded ? '' : msg('overlay.browserNoPage')} onclick={() => run(browserForward)}>
       <ArrowRight size="1.6rem" strokeWidth={1.8} />
     </IconButton>
-    <IconButton label={msg('overlay.browserReload')} size="sm" disabled={!loaded} onclick={() => run(browserReload)}>
+    <IconButton tooltip={false} label={msg('overlay.browserReload')} size="sm" disabled={!loaded} reason={loaded ? '' : msg('overlay.browserNoPage')} onclick={() => run(browserReload)}>
       <RotateCw size="1.6rem" strokeWidth={1.8} />
     </IconButton>
     <form onsubmit={go}>
@@ -101,12 +122,12 @@
         aria-label={msg('overlay.browserAddress')}
       />
     </form>
-    <IconButton label={msg('overlay.browserClose')} size="sm" onclick={close}>
+    <IconButton tooltip={false} label={msg('overlay.browserClose')} size="sm" busy={closing} onclick={close}>
       <X size="1.6rem" strokeWidth={1.8} />
     </IconButton>
   </div>
-  {#if error}
-    <div class="error">{error}</div>
+  {#if closeError || error}
+    <div class="error" role="alert">{closeError || error}</div>
   {/if}
   <div class="viewport" bind:this={viewport}>
     {#if !loaded}
@@ -160,7 +181,7 @@
 
   .bar input:focus {
     outline: none;
-    border-color: var(--accent);
+    border-color: var(--accent-ring);
   }
 
   .error {

@@ -12,7 +12,7 @@ orchestrator applies, verifies and commits. One agent = one area.
 |---|---|---|
 | `typhon-deps-keeper` | go.mod, npm, the anacrolix fork, Wails, `ci.yml`/`release.yml` supply chain | before every release |
 | `typhon-legal-keeper` | PRIVACY/TERMS/COPYRIGHT/THIRD_PARTY ru+en, `legal.Version`, `CurrentTelemetryConsent`, site copies | before every release; after a feature that sends data out |
-| `typhon-changelog-keeper` | CHANGELOG.md / .en.md in the `signrelease` format, version in all sources | see `dispatch.md` |
+| `typhon-changelog-keeper` | CHANGELOG.md / .en.md / .pt-BR.md in the `signrelease` format, version in all sources | see `dispatch.md` |
 | `typhon-docs-keeper` | `docs/*` against the code | see `dispatch.md` |
 | `typhon-instructions-keeper` | CLAUDE.md, AGENTS.md, rules, skills, agents, hooks | see `dispatch.md` |
 | `typhon-contract-keeper` | events, `uierr` codes ↔ i18n, bindings ↔ TS types, enum labels | see `dispatch.md` |

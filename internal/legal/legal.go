@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const Version = "2026-11-02"
+const Version = "2026-12-12"
 
 type Meta struct {
 	ID    string
@@ -116,6 +116,9 @@ func (s *Service) List() []Meta {
 }
 
 func (s *Service) Get(id string, locale string) (Document, error) {
+	if locale == "pt-BR" {
+		locale = LocaleEN
+	}
 	byID, ok := s.docs[locale]
 	if !ok {
 		return Document{}, fmt.Errorf("%w: %s", ErrUnknownLocale, locale)

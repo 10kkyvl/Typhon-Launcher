@@ -3,8 +3,6 @@ import { readonly, writable, type Readable } from 'svelte/store';
 import { inWails } from '../services/backend';
 
 const WINDOW_TRANSITION_TIMEOUT_MS = 1500;
-const WINDOW_FULLSCREEN_EVENT = 'common:WindowFullscreen';
-const WINDOW_UNFULLSCREEN_EVENT = 'common:WindowUnFullscreen';
 
 /**
  * Whether the shell is currently in Big Picture mode.
@@ -158,7 +156,7 @@ export function enterBigPicture(): Promise<void> {
     if (!wasFullscreen) {
       await runWindowTransition(
         () => Window.Fullscreen(),
-        WINDOW_FULLSCREEN_EVENT,
+        Events.Types.Common.WindowFullscreen,
         true,
       );
     }
@@ -208,7 +206,7 @@ export function exitBigPicture(): Promise<void> {
     if (!state.wasFullscreen && !state.fullscreenRestored) {
       await runWindowTransition(
         () => Window.UnFullscreen(),
-        WINDOW_UNFULLSCREEN_EVENT,
+        Events.Types.Common.WindowUnFullscreen,
         false,
       );
 

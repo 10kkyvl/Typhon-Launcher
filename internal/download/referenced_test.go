@@ -1,8 +1,13 @@
 package download
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 func TestReferencedGameIDs(t *testing.T) {
@@ -35,10 +40,43 @@ func TestReferencedGameIDs(t *testing.T) {
 				d.Origin.GameID = tc.games[id]
 				m.mu.Unlock()
 			}
-			got := m.ReferencedGameIDs()
+			got, err := m.ReferencedGameIDs()
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got == nil || !slices.Equal(got, tc.want) {
 				t.Fatalf("ReferencedGameIDs() = %#v, want %#v", got, tc.want)
 			}
 		})
 	}
+}
+
+// Until the stored list is read the manager holds no downloads, and an empty
+// answer would let the catalog drop the records they need.
+func TestReferencedGameIDsRefuseAListThatWasNotRead(t *testing.T) {
+	t.Run("not started", func(t *testing.T) {
+		m, err := newManagerAt(t.TempDir(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closePieceCompletionOnCleanup(t, m)
+
+		if ids, err := m.ReferencedGameIDs(); !errors.Is(err, errStateUnread) {
+			t.Fatalf("ReferencedGameIDs() = %#v, %v, want errStateUnread", ids, err)
+		}
+	})
+	t.Run("unreadable", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "downloads.json"), []byte("not json at all"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		m := mustManagerAt(t, dir)
+		if err := m.ServiceStartup(t.Context(), application.ServiceOptions{}); err == nil {
+			t.Fatal("an unreadable list must stop the start")
+		}
+
+		if ids, err := m.ReferencedGameIDs(); !errors.Is(err, errStateUnread) {
+			t.Fatalf("ReferencedGameIDs() = %#v, %v, want errStateUnread", ids, err)
+		}
+	})
 }

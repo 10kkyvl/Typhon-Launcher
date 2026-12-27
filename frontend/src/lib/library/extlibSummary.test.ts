@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { locale, msg } from '../i18n';
 import { importErrorText, providerName, summarizeImport } from './extlibSummary';
 import type { ExtlibProviderResult, ExtlibSummary } from '../services/extlib';
 
@@ -96,18 +97,32 @@ describe('summarizeImport', () => {
 });
 
 describe('importErrorText', () => {
-  it('translates a busy code', () => {
-    expect(importErrorText(new Error('typhon:extlib.busy'))).toBe('поиск игр уже идёт');
+  const failed = (reason: string) => msg('common.failedReason', { action: msg('settings.extlibFailed'), reason });
+
+  it('says the busy reason after the import that failed', () => {
+    expect(importErrorText(new Error('typhon:extlib.busy: импорт игр уже выполняется'))).toBe(failed(msg('extlib.busy')));
+    expect(importErrorText(new Error('typhon:extlib.busy'))).toBe('Не удалось найти игры других лаунчеров: поиск игр уже идёт');
   });
 
-  it('explains the non-Windows refusal', () => {
-    expect(importErrorText(new Error('typhon:extlib.unsupported'))).toBe(
-      'импорт игр из других лаунчеров поддерживается только в Windows',
-    );
+  it('says the non-Windows refusal after the import that failed', () => {
+    expect(importErrorText(new Error('typhon:extlib.unsupported: unsupported'))).toBe(failed(msg('extlib.unsupported')));
   });
 
-  it('shows the message of an unknown error', () => {
-    expect(importErrorText(new Error('boom'))).toBe('boom');
+  it("says the library's refusal to add the games after the import that failed", () => {
+    expect(importErrorText(new Error('add games to the library: typhon:library.state_unreadable: read'))).toBe(failed(msg('library.state_unreadable')));
+  });
+
+  it('says the reason as its own sentence where its words open with a capital', () => {
+    locale.set('en');
+    try {
+      expect(importErrorText(new Error('typhon:extlib.busy'))).toBe('Could not find games from other launchers. The game search is already running');
+    } finally {
+      locale.set('ru');
+    }
+  });
+
+  it("says the import alone for an error with no code, never Go's text", () => {
+    expect(importErrorText(new Error('steam: open registry: access denied'))).toBe(msg('settings.extlibFailed'));
   });
 
   it('falls back when there is no message', () => {

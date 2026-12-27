@@ -61,11 +61,11 @@ func (darwinLaunchAgent) Enable() error {
 		return fmt.Errorf("autostart: создание %s: %w", dir, err)
 	}
 	path := launchAgentPath(dir)
-	if err := storage.WriteAtomic(path, []byte(launchAgentPlist(exe))); err != nil {
+	if err := storage.WriteAtomicInExistingDir(path, []byte(launchAgentPlist(exe))); err != nil {
 		return fmt.Errorf("autostart: запись plist автозапуска: %w", err)
 	}
 	// LaunchAgent-plist принято держать читаемым для всех — так лежат
-	// соседние plist в ~/Library/LaunchAgents. storage.WriteAtomic ставит
+	// соседние plist в ~/Library/LaunchAgents. storage.WriteAtomicInExistingDir ставит
 	// 0600 для нового файла и сохраняет прежний режим для существующего.
 	//nolint:gosec // G302: plist без секретов, 0644 — обычный режим LaunchAgent-файлов в ~/Library/LaunchAgents
 	if err := os.Chmod(path, 0o644); err != nil {

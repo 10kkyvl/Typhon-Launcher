@@ -31,7 +31,7 @@ func TestTeardownCutsTheClientOffBeforeItPersists(t *testing.T) {
 	var parked, cutWhenParked bool
 	original := emit
 	emit = func(name string, data any) {
-		if d, ok := data.(Download); ok && name == eventUpdated && d.ID == "dl" && d.Status == StatusQueued {
+		if d, ok := data.(Download); ok && name == EventUpdated && d.ID == "dl" && d.Status == StatusQueued {
 			parked, cutWhenParked = true, old.halted()
 		}
 	}
@@ -90,7 +90,7 @@ func TestTeardownCutsTheClientOffBeforeItWaitsForJobs(t *testing.T) {
 	var cutWhenParked bool
 	original := emit
 	emit = func(name string, data any) {
-		if d, ok := data.(Download); ok && name == eventUpdated && d.ID == "dl" && d.Status == StatusQueued {
+		if d, ok := data.(Download); ok && name == EventUpdated && d.ID == "dl" && d.Status == StatusQueued {
 			park.Do(func() {
 				cutWhenParked = old.halted()
 				close(parked)
@@ -303,12 +303,12 @@ func TestRestoreRefusedByAClientThatIsGoingAwayDoesNotFailTheDownload(t *testing
 	var failed bool
 	original := emit
 	emit = func(name string, data any) {
-		if name == eventFailed {
+		if name == EventFailed {
 			failed = true
 		}
 		// setStatus announces the metadata step with the lock held, which is the
 		// moment the teardown of the test's story replaces the client.
-		if dd, ok := data.(Download); ok && name == eventUpdated && dd.ID == "dl" && dd.Status == StatusMetadata {
+		if dd, ok := data.(Download); ok && name == EventUpdated && dd.ID == "dl" && dd.Status == StatusMetadata {
 			r.m.gen++
 		}
 	}

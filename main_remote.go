@@ -20,7 +20,7 @@ const remoteRegisterTimeout = 15 * time.Second
 
 type remoteControlDeps struct {
 	installationID string
-	token          func() (string, error)
+	access         account.SessionAccess
 	downloads      remote.Downloads
 	manager        *download.Manager
 	releases       remote.Releases
@@ -39,7 +39,7 @@ func startRemoteControl(parent context.Context, d remoteControlDeps) (func(), er
 		slog.Warn("discord remote control unavailable: no installation id", "component", "remote")
 		return func() {}, nil
 	}
-	client, err := account.NewClient(account.BaseURL(), d.token)
+	client, err := account.NewClient(account.BaseURL(), d.access)
 	if err != nil {
 		return nil, err
 	}

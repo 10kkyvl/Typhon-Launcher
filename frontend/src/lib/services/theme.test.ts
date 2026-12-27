@@ -51,6 +51,12 @@ describe('toTheme', () => {
     });
   });
 
+  it('leaves the contract marker to the backend', async () => {
+    const { toTheme } = await load(true);
+
+    expect(toTheme(raw({ contract: 2 }))).not.toHaveProperty('contract');
+  });
+
   it('treats any base but light as dark', async () => {
     const { toTheme } = await load(true);
 
@@ -158,6 +164,15 @@ describe('themeErrorText', () => {
     const { themeErrorText } = await import('../theme/themeErrors');
     const text = themeErrorText(new Error('--font-sans (font), --sidebar-w (length): typhon:theme.token_kind: значение токена не подходит по типу'));
     expect(text).toContain('--font-sans, --sidebar-w');
+  });
+
+  it('names the token and its range for theme.token_range, not a wrong type', async () => {
+    const { REASONS, themeErrorText } = await import('../theme/themeErrors');
+    expect(REASONS['theme.token_range']).toBe('theme.token_range');
+    const text = themeErrorText(new Error('--ambient-dim: typhon:theme.token_range: число вне допустимого для токена диапазона'));
+    expect(text).toContain('--ambient-dim');
+    expect(text).toMatch(/0\D[\s\S]*1/);
+    expect(text).not.toBe(themeErrorText(new Error('--ambient-dim (number): typhon:theme.token_kind: x')));
   });
 
   it('names the tokens of a var() cycle', async () => {

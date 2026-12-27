@@ -170,13 +170,15 @@ func mergeReleases(ctx context.Context, existing, incoming []*Release, now time.
 			ok = current != nil
 		}
 		if !ok {
-			next.ID = catalog.NewID()
-			next.New = !initial
-			if next.New {
+			// A retry must start from the original feed, without computed matches.
+			added := *next
+			added.ID = catalog.NewID()
+			added.New = !initial
+			if added.New {
 				summary.New++
 			}
-			merged = append(merged, next)
-			index[key] = next
+			merged = append(merged, &added)
+			index[key] = &added
 			summary.Added++
 			continue
 		}

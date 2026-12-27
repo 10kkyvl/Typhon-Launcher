@@ -4,7 +4,8 @@ import type { Locale } from './types';
 export const LANGUAGE_SYSTEM = 'system';
 
 export function resolveLocale(setting: string, systemLanguage: string | undefined): Locale {
-  if (setting === 'ru' || setting === 'en') return setting;
+  if (setting === 'ru' || setting === 'en' || setting === 'pt-BR') return setting;
+  if (/^pt(-|$)/i.test(systemLanguage ?? '')) return 'pt-BR';
   return systemLanguage?.toLowerCase().startsWith('ru') ? 'ru' : 'en';
 }
 

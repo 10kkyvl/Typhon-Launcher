@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import Page from '../../lib/components/Page.svelte';
+  import { onMount, untrack } from 'svelte';
   import { LogIn, UserPlus, Users } from '@lucide/svelte';
   import Avatar from '../../lib/components/Avatar.svelte';
   import { ownFrame } from '../../lib/profile/frameSources';
@@ -7,8 +8,11 @@
   import Card from '../../lib/components/Card.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import FeedRow from '../../lib/components/FeedRow.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
+  import SectionHeader from '../../lib/components/SectionHeader.svelte';
   import SocialConsentScreen from '../../lib/components/SocialConsentScreen.svelte';
+  import Spinner from '../../lib/components/Spinner.svelte';
   import StatTile from '../../lib/components/StatTile.svelte';
   import { AccountError } from '../../lib/services/account';
   import { accountErrorText } from '../../lib/services/accountMessages';
@@ -17,7 +21,20 @@
   import { feedDayGroups } from '../../lib/social/feed';
   import { popularGames } from '../../lib/social/popular';
   import { isPlaying, presenceDot, sortFriends, statusDot } from '../../lib/social/presence';
-  import { feedCursor, feedEvents, feedLoading, loadFeed, moreFeed, noteEvent, reactToEvent } from '../../lib/stores/feed';
+  import {
+    feedCursor,
+    feedEvents,
+    feedLoadError,
+    feedLoading,
+    feedMoreError,
+    feedReady,
+    feedResets,
+    loadFeed,
+    moreFeed,
+    noteEvent,
+    reactToEvent,
+    reloadFeed,
+  } from '../../lib/stores/feed';
   import { loadArt } from '../../lib/stores/metadata';
   import { shownPresence } from '../../lib/stores/presence';
   import { initProfile, profileFailed, profileSnapshot } from '../../lib/stores/profile';
@@ -25,6 +42,8 @@
   import { friendsPage, needsSocialConsent } from '../../lib/stores/social';
   import { toast } from '../../lib/stores/toasts';
   import { authState, currentUser, leaveGuest } from '../../lib/stores/user';
+  import { focusableIn } from '../../lib/layers/focus';
+  import { focusHandOff } from '../../lib/utils/focusHandOff';
   import { formatCount } from '../../lib/utils/format';
   import { msg } from '../../lib/i18n';
   import FriendRow from '../friends/FriendRow.svelte';
@@ -35,10 +54,15 @@
 
   const PLAYING_LIMIT = 6;
 
+  const uid = $props.id();
+
   let consentOpen = $state(false);
 
   const isGuest = $derived($authState === 'guest');
   const feedGroups = $derived(feedDayGroups($feedEvents));
+  const feedFailed = $derived(!$feedReady && $feedLoadError != null);
+  let feedRetrying = $state(false);
+  let feedColumn = $state<HTMLElement>();
 
   const user = $derived($currentUser);
   const displayName = $derived(user?.displayName || user?.username || '');
@@ -72,8 +96,21 @@
     return { igdbId: gameId, title: friend.presence?.gameTitle ?? '' };
   }
 
+  const pageHeading = () => document.querySelector<HTMLElement>('h1[tabindex="-1"]');
+
+  // On entry and after every reset under the open screen (a reconnect, another account) the first page
+  // is read again.
   $effect(() => {
+    void $feedResets;
     if (!isGuest && !$needsSocialConsent) void loadFeed(true);
+  });
+
+  // Before the DOM drops what a reset took: focus that was in the column (a Retry whose notice goes)
+  // moves to the column's first control, else to the page heading, not to the body.
+  $effect.pre(() => {
+    void $feedResets;
+    const handOff = untrack(() => (feedColumn?.contains(document.activeElement) ? focusHandOff() : null));
+    void handOff?.(() => (feedColumn ? focusableIn(feedColumn)[0] : undefined) ?? pageHeading());
   });
 
   $effect(() => {
@@ -81,132 +118,145 @@
     if (ids.length > 0) void loadArt(ids);
   });
 
-  onMount(() => {
-    initProfile();
-  });
+  onMount(initProfile);
 </script>
 
-<PageHeader title={msg('transfers.activityTitle')} subtitle={msg('transfers.activitySubtitle')} />
+<Page>
+  <PageHeader title={msg('transfers.activityTitle')} subtitle={msg('transfers.activitySubtitle')} />
 
-{#if $profileFailed}
-  <p class="load-error" role="alert">{msg('profile.loadFailed')}</p>
-{/if}
+  {#if $profileFailed}
+    <div class="load-error"><Notice tone="danger">{msg('profile.loadFailed')}</Notice></div>
+  {/if}
 
-{#if isGuest}
-  <EmptyState
-    title={msg('transfers.activityGuestTitle')}
-    description={msg('transfers.activityGuestDescription')}
-  >
-    {#snippet icon()}
-      <Users size="2.2rem" strokeWidth={1.6} />
-    {/snippet}
-    {#snippet actions()}
-      <Button variant="primary" onclick={() => signIn('login')}>
-        <LogIn size="1.5rem" strokeWidth={1.8} />
-        {msg('transfers.activitySignIn')}
-      </Button>
-      <Button onclick={() => signIn('register')}>{msg('transfers.activityCreateAccount')}</Button>
-    {/snippet}
-  </EmptyState>
-{:else if $needsSocialConsent}
-  <EmptyState
-    title={msg('transfers.activityConsentTitle')}
-    description={msg('transfers.activityConsentDescription')}
-  >
-    {#snippet icon()}
-      <Users size="2.2rem" strokeWidth={1.6} />
-    {/snippet}
-    {#snippet actions()}
-      <Button variant="primary" onclick={() => (consentOpen = true)}>{msg('transfers.activityEnableSync')}</Button>
-    {/snippet}
-  </EmptyState>
-{:else}
-  <div class="layout">
-    <div class="left">
-      <Card>
-        <div class="profile">
-          <Avatar size="lg" name={displayName} src={user?.avatarUrl} status={ownDot} {...ownFrame(user)} />
-          <h3 class="name">{displayName}</h3>
-          {#if user}<span class="handle">@{user.username}</span>{/if}
-          {#if user?.bio}<p class="bio">{user.bio}</p>{/if}
-        </div>
-        <div class="stats">
-          <StatTile value={formatCount(stats.games)} label={msg('transfers.activityStatGames')} />
-          <StatTile value={formatCount(stats.hours)} label={msg('transfers.activityStatHours')} />
-          <StatTile value={formatCount(stats.completed)} label={msg('transfers.activityStatCompleted')} />
-        </div>
-      </Card>
+  {#if isGuest}
+    <EmptyState level={2}
+      title={msg('transfers.activityGuestTitle')}
+      description={msg('transfers.activityGuestDescription')}
+    >
+      {#snippet icon()}
+        <Users size="2.2rem" strokeWidth={1.6} />
+      {/snippet}
+      {#snippet actions()}
+        <Button variant="primary" onclick={() => signIn('login')}>
+          <LogIn size="1.5rem" strokeWidth={1.8} />
+          {msg('transfers.activitySignIn')}
+        </Button>
+        <Button onclick={() => signIn('register')}>{msg('transfers.activityCreateAccount')}</Button>
+      {/snippet}
+    </EmptyState>
+  {:else if $needsSocialConsent}
+    <EmptyState level={2}
+      title={msg('transfers.activityConsentTitle')}
+      description={msg('transfers.activityConsentDescription')}
+    >
+      {#snippet icon()}
+        <Users size="2.2rem" strokeWidth={1.6} />
+      {/snippet}
+      {#snippet actions()}
+        <Button variant="primary" onclick={() => (consentOpen = true)}>{msg('transfers.activityEnableSync')}</Button>
+      {/snippet}
+    </EmptyState>
+  {:else}
+    <div class="layout">
+      <div class="left">
+        <Card>
+          <div class="profile">
+            <Avatar size="lg" name={displayName} src={user?.avatarUrl} status={ownDot} {...ownFrame(user)} />
+            <h3 class="name">{displayName}</h3>
+            {#if user}<span class="handle">@{user.username}</span>{/if}
+            {#if user?.bio}<p class="bio">{user.bio}</p>{/if}
+          </div>
+          <div class="stats">
+            <StatTile align="center" value={formatCount(stats.games)} label={msg('transfers.activityStatGames')} />
+            <StatTile align="center" value={formatCount(stats.hours)} label={msg('transfers.activityStatHours')} />
+            <StatTile align="center" value={formatCount(stats.completed)} label={msg('transfers.activityStatCompleted')} />
+          </div>
+        </Card>
 
-      <WeekActivity {week} />
-    </div>
+        <WeekActivity {week} />
+      </div>
 
-    <div class="center">
-      {#if $feedEvents.length === 0}
-        {#if $feedLoading}
-          <p class="muted">{msg('transfers.activityLoading')}</p>
-        {:else}
-          <EmptyState
-            title={msg('transfers.activityFeedEmptyTitle')}
-            description={msg('transfers.activityFeedEmptyDescription')}
+      <div class="center" bind:this={feedColumn}>
+        {#if feedFailed || feedRetrying}
+          <Notice
+            tone="danger"
+            bind:retrying={feedRetrying}
+            retry={{ label: msg('common.retry'), run: reloadFeed, within: () => feedColumn }}
           >
-            {#snippet icon()}
-              <Users size="2.2rem" strokeWidth={1.6} />
-            {/snippet}
-            {#snippet actions()}
-              <Button variant="primary" onclick={() => navigate('friends')}>
-                <UserPlus size="1.5rem" strokeWidth={1.8} />
-                {msg('social.friendsAddFriend')}
-              </Button>
-            {/snippet}
-          </EmptyState>
-        {/if}
-      {:else}
-        {#each feedGroups as group (group.key)}
-          <h4 class="eyebrow">{group.label}</h4>
-          {#each group.events as event (event.id)}
-            <Card>
-              <FeedRow
-                {event}
-                own={event.user.id === user?.id}
-                onreact={(emoji) => reactToEvent(event.id, emoji)}
-                onnote={(note) => noteEvent(event.id, note)}
-              />
-            </Card>
-          {/each}
-        {/each}
-        {#if $feedCursor > 0}
-          <div class="more">
-            <Button disabled={$feedLoading} onclick={() => moreFeed()}>{msg('transfers.activityShowMore')}</Button>
-          </div>
-        {/if}
-      {/if}
-    </div>
-
-    <div class="right">
-      <Card title={msg('transfers.activityPlayingTitle')}>
-        {#if playingFriends.length === 0}
-          <p class="muted">{msg('transfers.activityNoOnePlaying')}</p>
+            {accountErrorText($feedLoadError, msg('state.feedLoadFailed'))}
+          </Notice>
+        {:else if $feedEvents.length === 0}
+          {#if !$feedReady || $feedLoading}
+            <Spinner label={msg('transfers.activityLoading')} />
+          {:else}
+            <EmptyState level={2}
+              title={msg('transfers.activityFeedEmptyTitle')}
+              description={msg('transfers.activityFeedEmptyDescription')}
+            >
+              {#snippet icon()}
+                <Users size="2.2rem" strokeWidth={1.6} />
+              {/snippet}
+              {#snippet actions()}
+                <Button variant="primary" onclick={() => navigate('friends')}>
+                  <UserPlus size="1.5rem" strokeWidth={1.8} />
+                  {msg('social.friendsAddFriend')}
+                </Button>
+              {/snippet}
+            </EmptyState>
+          {/if}
         {:else}
-          <div class="friends">
-            {#each playingShown as friend (friend.id)}
-              <FriendRow compact user={friend} reserve={playingReserve} status={presenceDot(friend.presence)} game={playingGame(friend)} onopen={() => openUser(friend)} />
-            {/each}
-          </div>
+          {#each feedGroups as group (group.key)}
+            <section class="day" aria-labelledby="{uid}-day-{group.key}">
+              <SectionHeader id="{uid}-day-{group.key}" title={group.label} count={group.events.length} />
+              <div class="events">
+                {#each group.events as event (event.id)}
+                  <Card>
+                    <FeedRow
+                      {event}
+                      own={event.user.id === user?.id}
+                      onreact={(emoji) => reactToEvent(event.id, emoji)}
+                      onnote={(note) => noteEvent(event.id, note)}
+                    />
+                  </Card>
+                {/each}
+              </div>
+            </section>
+          {/each}
+          {#if $feedCursor > 0}
+            <div class="more">
+              {#if $feedMoreError}
+                <Notice tone="danger" compact>{accountErrorText($feedMoreError, msg('transfers.activityMoreFailed'))}</Notice>
+              {/if}
+              <Button busy={$feedLoading} onclick={() => moreFeed()}>{msg('transfers.activityShowMore')}</Button>
+            </div>
+          {/if}
         {/if}
-      </Card>
+      </div>
 
-      <PopularGames games={popular} />
+      <div class="right">
+        <Card title={msg('transfers.activityPlayingTitle')}>
+          {#if playingFriends.length === 0}
+            <EmptyState size="inline" title={msg('transfers.activityNoOnePlaying')} />
+          {:else}
+            <div class="friends">
+              {#each playingShown as friend (friend.id)}
+                <FriendRow compact user={friend} reserve={playingReserve} status={presenceDot(friend.presence)} game={playingGame(friend)} onopen={() => openUser(friend)} />
+              {/each}
+            </div>
+          {/if}
+        </Card>
+
+        <PopularGames games={popular} />
+      </div>
     </div>
-  </div>
-{/if}
+  {/if}
 
-<SocialConsentScreen bind:open={consentOpen} />
+  <SocialConsentScreen bind:open={consentOpen} />
+</Page>
 
 <style>
   .load-error {
     margin: 0 0 var(--space-4);
-    font-size: var(--font-sm);
-    color: var(--danger);
   }
 
   .layout {
@@ -225,7 +275,7 @@
     flex-direction: column;
     gap: var(--space-6);
     min-width: 0;
-    max-height: calc(100vh - var(--topbar-h) - var(--space-8));
+    max-height: calc(100vh - var(--titlebar-h) - var(--topbar-h) - var(--space-8));
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-width: none;
@@ -247,7 +297,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.4rem;
+    gap: var(--space-1);
     text-align: center;
   }
 
@@ -263,7 +313,7 @@
   }
 
   .bio {
-    margin-top: 0.4rem;
+    margin-top: var(--space-1);
     font-size: var(--font-sm);
     line-height: 1.5;
     color: var(--text-2);
@@ -277,11 +327,6 @@
     margin-top: var(--space-5);
     padding-top: var(--space-5);
     border-top: 1px solid var(--border);
-    text-align: center;
-  }
-
-  .stats :global(.tile) {
-    align-items: center;
   }
 
   .friends {
@@ -290,41 +335,23 @@
     min-width: 0;
   }
 
-  .muted {
-    font-size: var(--font-sm);
-    color: var(--text-3);
-  }
-
   .more {
     display: flex;
-    justify-content: center;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
     padding: var(--space-5) 0;
   }
 
-  .eyebrow {
+  .events {
     display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    margin-top: var(--space-2);
-    font-size: 1.2rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--text-3);
+    flex-direction: column;
+    gap: var(--space-4);
   }
 
-  .eyebrow::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: var(--border);
-  }
-
-  .eyebrow:first-child {
-    margin-top: 0;
-  }
-
-  @media (max-width: 1400px) {
+  /* By the page column's width (AppShell.svelte), in rem: at the default scale the right column goes at
+     1400 px and below, the left at 1100 px and below with the rail (1268 px with the full sidebar). */
+  @container page (width <= 116rem) {
     .layout {
       grid-template-columns: 30rem minmax(0, 1fr);
     }
@@ -334,7 +361,7 @@
     }
   }
 
-  @media (max-width: 1100px) {
+  @container page (width <= 102.8rem) {
     .layout {
       grid-template-columns: minmax(0, 1fr);
     }

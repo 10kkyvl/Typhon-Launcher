@@ -61,9 +61,9 @@ func TestRetainedCleanupFailureResumesWithoutRollingBackCommittedInstall(t *test
 				if _, started := s.beginJob("g"); !started {
 					t.Fatal("released backup still requires restart")
 				} else {
-					s.endJob("g")
+					s.finishJob("g")
 				}
-				if exists(retained) || len(s.journals) != 0 {
+				if exists(t, retained) || len(s.journals) != 0 {
 					t.Fatal("beginJob did not finish pending cleanup")
 				}
 			}
@@ -80,7 +80,7 @@ func TestRetainedCleanupFailureResumesWithoutRollingBackCommittedInstall(t *test
 					t.Error(err)
 				}
 			})
-			if exists(retained) || len(fresh.journals) != 0 {
+			if exists(t, retained) || len(fresh.journals) != 0 {
 				t.Fatal("retained cleanup not resumed")
 			}
 			if readMarker(t, current) != "v3" || readMarker(t, previous) != "v2" {
@@ -92,7 +92,7 @@ func TestRetainedCleanupFailureResumesWithoutRollingBackCommittedInstall(t *test
 			if _, started := fresh.beginJob("g"); !started {
 				t.Fatal("cleanup left game blocked")
 			} else {
-				fresh.endJob("g")
+				fresh.finishJob("g")
 			}
 			staging := filepath.Join(root, "staging")
 			mkTree(t, staging, "v4")

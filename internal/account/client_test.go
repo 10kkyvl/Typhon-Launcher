@@ -18,7 +18,7 @@ import (
 
 func newTestClient(t *testing.T, baseURL string, token func() (string, error)) *Client {
 	t.Helper()
-	c, err := NewClient(baseURL, token)
+	c, err := NewClient(baseURL, SessionAccess{Token: token})
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -170,6 +170,12 @@ func TestClientMeUnauthenticated(t *testing.T) {
 
 	c := newTestClient(t, srv.URL, tokenOK("bad-token"))
 	_, err := c.Me(context.Background())
+	if !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("session failure did not match ErrUnauthorized: %v", err)
+	}
+	if errors.Is(&Error{Code: CodeInvalidLogin, Status: http.StatusUnauthorized}, ErrUnauthorized) {
+		t.Error("incorrect password reported as an expired session")
+	}
 	var accErr *Error
 	if !errors.As(err, &accErr) {
 		t.Fatalf("expected *Error, got %v (%T)", err, err)
@@ -769,12 +775,17 @@ func TestClientMeRateLimited(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "90")
 				tc.body(t, w)
 			}))
 			defer srv.Close()
 
 			c := newTestClient(t, srv.URL, tokenOK("t"))
 			_, err := c.Me(context.Background())
+			var reply *StatusError
+			if !errors.As(err, &reply) || reply.RetryAfter != 90*time.Second {
+				t.Errorf("lost account retry delay: %v", err)
+			}
 			var accErr *Error
 			if !errors.As(err, &accErr) {
 				t.Fatalf("expected *Error, got %v (%T)", err, err)

@@ -1,6 +1,9 @@
 package download
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 type Status string
 
@@ -123,6 +126,13 @@ type RemovedEvent struct {
 	ID string `json:"id"`
 }
 
+// ReorderedEvent lists every download in the manager's order after the queue
+// was rearranged, so the window can sort the list it holds without asking for
+// it again.
+type ReorderedEvent struct {
+	IDs []string `json:"ids"`
+}
+
 func occupiesSlot(s Status) bool {
 	return s == StatusDownloading || s == StatusVerifying || s == StatusMetadata
 }
@@ -133,8 +143,8 @@ func occupiesSlot(s Status) bool {
 // of a full snapshot on every ordinary tick so that a torrent with tens of
 // thousands of files does not re-serialize its whole file list four times a
 // second; the full snapshot (with Files) still goes out on add, on file-list
-// changes and on completion through the existing eventUpdated/eventAdded/
-// eventCompleted events.
+// changes and on completion through the existing EventUpdated/EventAdded/
+// EventCompleted events.
 type ProgressUpdate struct {
 	ID            string     `json:"id"`
 	Status        Status     `json:"status"`
@@ -169,18 +179,28 @@ func progressOf(d *Download) ProgressUpdate {
 	return p
 }
 
+func copyPointer[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func snapshotOrigin(origin Origin) Origin {
+	origin.ReleaseUploadedAt = copyPointer(origin.ReleaseUploadedAt)
+	origin.AutoInstall = copyPointer(origin.AutoInstall)
+	return origin
+}
+
 func snapshot(d *Download) Download {
 	out := *d
 	out.Files = make([]FileState, len(d.Files))
 	copy(out.Files, d.Files)
-	if d.CompletedAt != nil {
-		at := *d.CompletedAt
-		out.CompletedAt = &at
-	}
-	if d.StalledSince != nil {
-		at := *d.StalledSince
-		out.StalledSince = &at
-	}
+	out.heldSelection = slices.Clone(d.heldSelection)
+	out.Origin = snapshotOrigin(d.Origin)
+	out.CompletedAt = copyPointer(d.CompletedAt)
+	out.StalledSince = copyPointer(d.StalledSince)
 	return out
 }
 
@@ -207,7 +227,7 @@ func selectedIndices(d *Download) []int {
 // subset into "nothing" on the next load, so the held one is written back.
 func selectionRecord(d *Download) []int {
 	if len(d.Files) == 0 {
-		return d.heldSelection
+		return slices.Clone(d.heldSelection)
 	}
 	return selectedIndices(d)
 }

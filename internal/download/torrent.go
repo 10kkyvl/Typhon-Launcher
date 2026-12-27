@@ -247,7 +247,7 @@ func (c *client) add(spec *torrent.TorrentSpec, destination string, opts storage
 	if len(spec.PieceLayers) == 0 {
 		spec.PieceLayers = nil
 	}
-	st := gateStorage(newStorage(destination, opts, c.completion))
+	st := torrentpath.GateStorage(newStorage(destination, opts, c.completion))
 	spec.Storage = st
 	var announce [][]string
 	var lost []lostTracker

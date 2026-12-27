@@ -15,10 +15,12 @@ describe('revealImage', () => {
     expect(node.dataset.ready).toBe('true');
   });
 
-  it('reveals an already cached image', () => {
+  it('shows an image already complete when attached at once, without the fade, and keeps it so', () => {
     const node = image(true, 300);
     revealImage(node);
-    expect(node.dataset.ready).toBe('true');
+    expect(node.dataset.ready).toBe('cached');
+    node.dispatchEvent(new Event('load'));
+    expect(node.dataset.ready).toBe('cached');
   });
 
   it('does not reveal a failed image or update a removed one', () => {

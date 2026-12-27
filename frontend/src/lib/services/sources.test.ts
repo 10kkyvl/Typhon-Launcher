@@ -1,14 +1,14 @@
 import { CancellablePromise } from '@wailsio/runtime';
 import { describe, expect, it, vi } from 'vitest';
 
-const { browseGames, getGame, getReleaseBinding, similarBinding } = vi.hoisted(() => ({
+const { browseGames, promote, getReleaseBinding, similarBinding } = vi.hoisted(() => ({
   browseGames: vi.fn(),
-  getGame: vi.fn(),
+  promote: vi.fn(),
   getReleaseBinding: vi.fn(),
   similarBinding: vi.fn(),
 }));
 
-vi.mock('../../../bindings/typhon/internal/catalog', () => ({ Service: { BrowseGames: browseGames, GetGame: getGame } }));
+vi.mock('../../../bindings/typhon/internal/catalog', () => ({ Service: { BrowseGames: browseGames, Promote: promote } }));
 vi.mock('../../../bindings/typhon/internal/sources', () => ({ Service: { GetRelease: getReleaseBinding, SimilarReleases: similarBinding } }));
 vi.mock('./backend', () => ({ inWails: true }));
 
@@ -39,6 +39,26 @@ describe('catalog query filtering defaults', () => {
 });
 
 describe('catalog stale pages', () => {
+  it('normalizes a null page and optional fields while preserving provider identity', async () => {
+    const game = {
+      id: 'game', title: 'Game', sortTitle: 'game', createdAt: 'today',
+      externalIds: { igdb: '42', steam: '73' }, aliasIds: null, genres: null, rating: 0,
+      providerLinks: { igdb: ['42'], missing: null },
+    };
+    browseGames.mockResolvedValueOnce({ ...emptyPage, items: [game], providers: [{ provider: 'igdb', links: null }], facets: null });
+    const page = await queryCatalogGames({});
+    expect(page.items[0].externalIds).toEqual(game.externalIds);
+    expect(page.items[0].providerLinks).toEqual({ igdb: ['42'] });
+    expect(page.items[0].aliasIds).toBeUndefined();
+    expect(page.items[0].genres).toBeUndefined();
+    expect(page.items[0].rating).toBe(0);
+    expect(page.providers?.[0].links).toBeUndefined();
+    expect(page.facets).toEqual([]);
+    expect(game.providerLinks.missing).toBeNull();
+    browseGames.mockResolvedValueOnce({ ...emptyPage, items: null, compat: null });
+    expect(await queryCatalogGames({})).toMatchObject({ items: [], compat: {} });
+  });
+
   it('passes stale and key through from the binding', async () => {
     browseGames.mockResolvedValueOnce({ ...emptyPage, stale: true, key: 'cache-key' });
 
@@ -94,14 +114,14 @@ describe('catalog request cancellation', () => {
 
 describe('single record lookups', () => {
   it('returns null for a game the catalog does not have', async () => {
-    getGame.mockRejectedValueOnce(new Error('typhon:catalog.game_not_found'));
+    promote.mockRejectedValueOnce(new Error('typhon:catalog.game_not_found'));
 
     await expect(getCatalogGame('g1')).resolves.toBeNull();
   });
 
   it('lets a catalog failure reach the caller instead of reporting a missing game', async () => {
     const failure = new Error('typhon:catalog.save_failed');
-    getGame.mockRejectedValueOnce(failure);
+    promote.mockRejectedValueOnce(failure);
 
     await expect(getCatalogGame('g1')).rejects.toBe(failure);
   });

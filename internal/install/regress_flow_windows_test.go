@@ -48,17 +48,15 @@ func platformFlowCases() []flowCase {
 		{"interactive installer with the UAC prompt declined", func(t *testing.T, r *rig) flowPlan {
 			interactiveSource(t, r)
 			worker := &rgWorker{t: t, startErr: windows.ERROR_CANCELLED}
-			worker.install()
 			return flowPlan{
-				runner: elevatingRunner{}, status: StatusFailed, errCode: "install.elevation_declined", typ: TypeExeInstaller,
+				runner: worker.runner(), status: StatusFailed, errCode: "install.elevation_declined", typ: TypeExeInstaller,
 			}
 		}},
 		{"silent installer with the UAC prompt declined", func(t *testing.T, r *rig) flowPlan {
 			dest := silentSource(t, r, rgInnoMarker)
 			worker := &rgWorker{t: t, startErr: windows.ERROR_CANCELLED}
-			worker.install()
 			return flowPlan{
-				opts: StartOptions{Destination: dest}, runner: elevatingRunner{}, status: StatusFailed,
+				opts: StartOptions{Destination: dest}, runner: worker.runner(), status: StatusFailed,
 				errCode: "install.elevation_declined", typ: TypeExeInstaller, engine: EngineInno, silent: true, dest: dest,
 				inspect: func(t *testing.T, _ *rig, _ Installation) {
 					if exists(dest) {

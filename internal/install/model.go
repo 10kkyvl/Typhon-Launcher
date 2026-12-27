@@ -4,7 +4,9 @@ import (
 	"time"
 
 	"typhon/internal/download"
+	"typhon/internal/exepicker"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 )
 
 type Type string
@@ -35,10 +37,7 @@ const (
 	StatusInterrupted    Status = "interrupted"
 )
 
-type Candidate struct {
-	Path  string  `json:"path"`
-	Score float64 `json:"score"`
-}
+type Candidate = exepicker.Candidate
 
 type Plan struct {
 	Type                    Type        `json:"type"`
@@ -60,11 +59,7 @@ type Plan struct {
 	ImagePath               string      `json:"imagePath,omitempty"`
 }
 
-type Progress struct {
-	BytesDone   int64
-	BytesTotal  int64
-	CurrentFile string
-}
+type Progress = platform.CopyProgress
 
 const (
 	ModeMove = "move"

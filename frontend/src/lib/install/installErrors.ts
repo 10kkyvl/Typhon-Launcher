@@ -1,4 +1,5 @@
 import { errorCode, msg } from '../i18n';
+import { errorCodes, errorDetail } from '../i18n/errors';
 import type { MessageKey } from '../i18n';
 
 export const REASONS: Record<string, MessageKey> = {
@@ -20,6 +21,7 @@ export const REASONS: Record<string, MessageKey> = {
   'install.dest_not_empty': 'errInstall.installDestNotEmpty',
   'install.dest_not_folder': 'errInstall.installDestNotFolder',
   'install.dest_unreadable': 'errInstall.installDestUnreadable',
+  'install.drive_missing': 'errInstall.installDriveMissing',
   'install.no_free_folder': 'errInstall.installNoFreeFolder',
   'install.broker_outside_pin': 'errInstall.installBrokerOutsidePin',
   'install.elevation_declined': 'errInstall.installElevationDeclined',
@@ -39,6 +41,7 @@ export const REASONS: Record<string, MessageKey> = {
   'install.image_unreadable': 'errInstall.installImageUnreadable',
   'install.image_update_only': 'errInstall.installImageUpdateOnly',
   'install.image_addon_only': 'errInstall.installImageAddonOnly',
+  'install.image_release_mismatch': 'errInstall.installImageReleaseMismatch',
   'install.incomplete_source': 'errInstall.installIncompleteSource',
   'install.installer_busy': 'errInstall.installInstallerBusy',
   'install.installer_changed': 'errInstall.installInstallerChanged',
@@ -49,6 +52,7 @@ export const REASONS: Record<string, MessageKey> = {
   'install.installer_no_output': 'errInstall.installInstallerNoOutput',
   'install.installer_not_confirmed_stopped': 'errInstall.installInstallerNotConfirmedStopped',
   'install.installer_still_running': 'errInstall.installInstallerStillRunning',
+  'install.removed_partially': 'errInstall.installRemovedPartially',
   'install.worker_state_unknown': 'errInstall.installWorkerStateUnknown',
   'install.mixed_installers': 'errInstall.installMixedInstallers',
   'install.mode_invalid': 'errInstall.installModeInvalid',
@@ -73,6 +77,7 @@ export const REASONS: Record<string, MessageKey> = {
   'install.outside_install': 'errInstall.installOutsideInstall',
   'install.relative_destination': 'errInstall.installRelativeDestination',
   'install.remove_seeding': 'errInstall.downloadSeeding',
+  'install.removed_with_leftovers': 'errInstall.installRemovedWithLeftovers',
   'install.symlink_privilege': 'errInstall.installSymlinkPrivilege',
   'install.unavailable': 'errInstall.installUnavailable',
   'install.uninstall_cancelled': 'errInstall.installUninstallCancelled',
@@ -80,11 +85,18 @@ export const REASONS: Record<string, MessageKey> = {
   'install.unknown_type': 'errInstall.installUnknownType',
   'install.unrecognized_source': 'errInstall.installUnrecognizedSource',
   'install.unsafe_removal': 'errInstall.installUnsafeRemoval',
+  'install.folder_shared': 'errInstall.installFolderShared',
+  'install.folder_shared_uninstaller': 'errInstall.installFolderSharedUninstaller',
+  'install.folder_changed': 'errInstall.installFolderChanged',
+  'install.game_moving': 'errInstall.installGameMoving',
+  'install.removals_unreadable': 'errInstall.installRemovalsUnreadable',
   'install.unsupported_archive': 'errInstall.installUnsupportedArchive',
   'install.worker_not_finished': 'errInstall.installWorkerNotFinished',
   'install.worker_state_missing': 'errInstall.installWorkerStateMissing',
   'install.worker_spec_rejected': 'errInstall.installWorkerSpecRejected',
 
+  'download.no_install_dir': 'errInstall.downloadNoInstallDir',
+  'download.install_dir_unavailable': 'errInstall.downloadInstallDirUnavailable',
   'download.add_torrent_failed': 'errInstall.downloadAddTorrentFailed',
   'download.bad_paths': 'errInstall.downloadBadPaths',
   'download.bad_sizes': 'errInstall.downloadBadSizes',
@@ -104,6 +116,7 @@ export const REASONS: Record<string, MessageKey> = {
   'download.hash_busy': 'errInstall.downloadHashBusy',
   'download.invalid_magnet': 'errInstall.downloadInvalidMagnet',
   'download.metadata_required': 'errInstall.downloadMetadataRequired',
+  'download.metainfo_not_saved': 'errInstall.downloadMetainfoNotSaved',
   'download.no_client': 'errInstall.downloadNoClient',
   'download.client_start_failed': 'errInstall.downloadClientStartFailed',
   'download.no_files_selected': 'errInstall.downloadNoFilesSelected',
@@ -112,7 +125,11 @@ export const REASONS: Record<string, MessageKey> = {
   'download.not_enough_space': 'errInstall.downloadNotEnoughSpace',
   'download.not_found': 'errInstall.downloadNotFound',
   'download.restore_failed': 'errInstall.downloadRestoreFailed',
+  'download.save_failed': 'errInstall.downloadSaveFailed',
+  'download.root_unknown': 'errInstall.downloadRootUnknown',
+  'download.selection_lost': 'errInstall.downloadSelectionLost',
   'download.seeding': 'errInstall.downloadSeeding',
+  'download.state_unread': 'errInstall.downloadStateUnread',
   'download.torrent_read_failed': 'errInstall.downloadTorrentReadFailed',
   'download.unavailable': 'errInstall.downloadUnavailable',
   'download.net_interface_down': 'errInstall.downloadNetInterfaceDown',
@@ -139,6 +156,8 @@ export const REASONS: Record<string, MessageKey> = {
   'download.data_left': 'errInstall.downloadDataLeft',
   'download.cleanup_unknown': 'errInstall.downloadCleanupUnknown',
   'download.cleanup_in_use': 'errInstall.downloadCleanupInUse',
+  'download.library_moving': 'errInstall.downloadLibraryMoving',
+  'download.folder_taken': 'errInstall.downloadFolderTaken',
   'download.cleanup_unsafe': 'errInstall.downloadCleanupUnsafe',
   'download.deleting': 'errInstall.downloadDeleting',
   'install.partial_refused': 'errInstall.installPartialRefused',
@@ -169,26 +188,44 @@ export const REASONS: Record<string, MessageKey> = {
   'emulators.unknown_platform': 'emulators.unknown_platform',
   'library.already_added': 'library.already_added',
   'library.cover_invalid': 'library.cover_invalid',
+  'library.folder_busy': 'library.folder_busy',
+  'library.game_not_found': 'library.game_not_found',
   'library.image_outside_dir': 'library.image_outside_dir',
+  'library.moving': 'library.moving',
+  'library.no_executable': 'library.no_executable',
+  'library.state_unreadable': 'library.state_unreadable',
+  'library.removing': 'library.removing',
 };
 
-function suggestedPath(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err ?? '');
-  return /например\s+(.+)$/s.exec(raw)?.[1]?.trim() ?? '';
+// The detail of install.dest_not_empty is the folder Go suggests instead, shown and never used as a
+// path. Only an absolute one is taken: a record saved by an older launcher holds a sentence there.
+function suggestedFolder(err: unknown): string {
+  const detail = errorDetail(err);
+  return /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(detail) ? detail : '';
 }
 
 export function installErrorText(err: unknown, fallback: string = msg('errInstall.fallback')): string {
   const code = errorCode(err);
   if (code === 'install.dest_not_empty') {
-    const path = suggestedPath(err);
+    const path = suggestedFolder(err);
     if (path) return msg('errInstall.installDestNotEmptyAt', { path });
+  }
+  if (code === 'install.removed_with_leftovers') {
+    // Go wraps the cause (internal/install/removal.go); a cause with words of its own says what was left.
+    for (const nested of errorCodes(err).slice(1)) {
+      const cause = REASONS[nested];
+      if (cause) return msg(cause);
+    }
   }
   const key = REASONS[code];
   return key ? msg(key) : fallback;
 }
 
+// A retry of these is refused again for as long as the record lasts.
+const final = new Set(['library.already_added', 'install.image_release_mismatch']);
+
 export function canRetryInstall(err: unknown): boolean {
-  return errorCode(err) !== 'library.already_added';
+  return !final.has(errorCode(err));
 }
 
 export function needsInteractiveInstall(err: unknown): boolean {

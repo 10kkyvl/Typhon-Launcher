@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ru } from './catalog/ru';
 import { en } from './catalog/en';
+import { ptBR } from './catalog/pt-BR';
 import { GAME_STATUSES } from '../game/status';
 import { keyCalls, secondArgument } from '../testing/scan';
 import { frontendSources } from '../testing/sources';
 import type { Message } from './types';
 
-const catalogs = { ru, en } as const;
+const catalogs = { ru, en, 'pt-BR': ptBR } as const;
 const ruKeys = Object.keys(ru);
 const enKeys = Object.keys(en);
 

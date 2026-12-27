@@ -3,9 +3,42 @@ package download
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
+
+func TestDownloadRecordRoundTrip(t *testing.T) {
+	added := time.Unix(1700000000, 0).UTC()
+	completed := added.Add(time.Hour)
+	autoInstall := false
+	want := record{
+		ID: "download", Name: "title", Type: TypeTorrent, Source: "source",
+		InfoHash: "hash", Destination: "dir", Status: StatusCompleted,
+		Downloaded: 1024, Total: 2048, Seeding: true, Flat: true, InPlace: true, Root: "root",
+		Origin:  Origin{ReleaseID: "release", GameID: "game", AutoInstall: &autoInstall, ReleaseUploadedAt: &added},
+		AddedAt: added, CompletedAt: &completed, Error: "message", IgnoreSchedule: true, ImageAttempted: true,
+	}
+	for _, selection := range [][]int{nil, {}, {0, 2}} {
+		want.Selected = selection
+		d := fromRecord(want)
+		if got := toRecord(d); !reflect.DeepEqual(got, want) {
+			t.Fatalf("round trip = %#v, want %#v", got, want)
+		}
+		if d.ETASeconds != -1 {
+			t.Errorf("restored ETA = %d, want unknown", d.ETASeconds)
+		}
+	}
+
+	d := fromRecord(record{Selected: []int{0}})
+	if d.Type != TypeTorrent {
+		t.Errorf("legacy type = %q, want torrent", d.Type)
+	}
+	d.Files = []FileState{{}, {Selected: true}}
+	if got := toRecord(d).Selected; !reflect.DeepEqual(got, []int{1}) {
+		t.Errorf("current selection = %v, want [1]", got)
+	}
+}
 
 func TestStoreRoundTrip(t *testing.T) {
 	s := newStore(t.TempDir())

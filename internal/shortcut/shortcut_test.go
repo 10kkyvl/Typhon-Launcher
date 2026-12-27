@@ -122,77 +122,80 @@ func TestFileNameLongMultibyteTitle(t *testing.T) {
 
 func TestRemoveMissingFileIsNotError(t *testing.T) {
 	dir := t.TempDir()
-	if err := Remove(filepath.Join(dir, "does-not-exist"+shortcutExt)); err != nil {
+	if err := Remove(filepath.Join(dir, "does-not-exist"+shortcutExt), Link{Target: "launcher"}); err != nil {
 		t.Fatalf("Remove of missing file: %v", err)
 	}
 }
 
-func TestRemoveExistingFile(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "existing"+shortcutExt)
-	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+func TestReplacementSurvivesShortcutChanges(t *testing.T) {
+	for _, kind := range []string{"file", "directory", "link"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "Game"+shortcutExt)
+			keep := path
+			if kind != "file" {
+				target := path
+				if kind == "link" {
+					target = filepath.Join(dir, "user folder")
+				}
+				if err := os.Mkdir(target, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if kind == "link" {
+					linkDir(t, target, path)
+				}
+				keep = filepath.Join(target, "keep")
+			}
+			if err := os.WriteFile(keep, []byte("user data"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			link := Link{Target: "launcher", Args: "--play one"}
+			if err := Create(path, link); err == nil {
+				t.Error("overwrote a replacement")
+			}
+			if err := Remove(path, link); err == nil {
+				t.Error("removed a replacement")
+			}
+			if _, err := os.Lstat(path); err != nil {
+				t.Error(err)
+			}
+			if data, err := os.ReadFile(keep); err != nil || string(data) != "user data" {
+				t.Fatalf("user data changed: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestShortcutRequiresSameGameAndProfile(t *testing.T) {
+	if !Supported() {
+		t.Skip("shortcuts unavailable")
+	}
+	exe, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Remove(path); err != nil {
-		t.Fatalf("Remove: %v", err)
+	path := filepath.Join(t.TempDir(), "Game"+shortcutExt)
+	owner := Link{Target: exe, Args: "--play one --profile alpha"}
+	if err := Create(path, owner); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []string{"--play one", "--play one --profile beta", "--play two --profile alpha"} {
+		other := Link{Target: exe, Args: args}
+		if err := Create(path, other); !errors.Is(err, ErrOccupied) {
+			t.Fatalf("Create %q = %v", args, err)
+		}
+		if err := Remove(path, other); !errors.Is(err, ErrOccupied) {
+			t.Fatalf("Remove %q = %v", args, err)
+		}
+	}
+	if err := Create(path, owner); err != nil {
+		t.Fatalf("refresh own: %v", err)
+	}
+	if err := Remove(path, owner); err != nil {
+		t.Fatalf("remove own: %v", err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("stat after Remove: %v, want fs.ErrNotExist", err)
-	}
-}
-
-// TestRemoveDirectoryRemovesRecursively проверяет ветку Remove для
-// каталога-ярлыка (бандл .app на macOS — это каталог, не файл): содержимое
-// внутри не должно мешать удалению, как мешало бы os.Remove на непустом
-// каталоге.
-func TestRemoveDirectoryRemovesRecursively(t *testing.T) {
-	dir := t.TempDir()
-	bundle := filepath.Join(dir, "Game"+shortcutExt)
-	nested := filepath.Join(bundle, "Contents", "MacOS")
-	if err := os.MkdirAll(nested, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(nested, "Game"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := Remove(bundle); err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-	if _, err := os.Stat(bundle); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("stat after Remove: %v, want fs.ErrNotExist", err)
-	}
-}
-
-// TestRemoveSymlinkDoesNotFollowTarget фиксирует, почему Remove использует
-// Lstat, а не Stat: если ярлык на диске оказался символической ссылкой на
-// каталог, Remove должен снять саму ссылку, а не рекурсивно стереть то, на
-// что она указывает.
-func TestRemoveSymlinkDoesNotFollowTarget(t *testing.T) {
-	dir := t.TempDir()
-	victim := filepath.Join(dir, "victim")
-	if err := os.MkdirAll(victim, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	victimFile := filepath.Join(victim, "keep-me")
-	if err := os.WriteFile(victimFile, []byte("important"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	link := filepath.Join(dir, "Game"+shortcutExt)
-	linkDir(t, victim, link)
-	if _, err := os.Stat(filepath.Join(link, "keep-me")); err != nil {
-		t.Fatalf("link does not resolve to its target: %v", err)
-	}
-
-	if err := Remove(link); err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-	if _, err := os.Lstat(link); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("symlink still present: %v", err)
-	}
-	if _, err := os.Stat(victimFile); err != nil {
-		t.Fatalf("Remove followed the symlink and deleted its target: %v", err)
+		t.Fatalf("stat after remove: %v", err)
 	}
 }
 

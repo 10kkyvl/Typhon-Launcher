@@ -85,3 +85,33 @@ func mustGetPtr(m *Manager, id string) *Download {
 	defer m.mu.Unlock()
 	return m.findLocked(id)
 }
+
+func TestRepointRestoresFilesWhenTheQueueCannotBeSaved(t *testing.T) {
+	m := newTestManager(t, 2)
+	parent := t.TempDir()
+	oldRoot, next := filepath.Join(parent, "old"), filepath.Join(parent, "next")
+	dest := filepath.Join(oldRoot, "Game")
+	if err := os.MkdirAll(dest, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload := filepath.Join(dest, "data")
+	if err := os.WriteFile(payload, []byte("game"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.addRepointItem("a", dest, StatusPaused, nil)
+	breakStore(t, m)
+	err := m.Repoint(t.Context(), oldRoot, next)
+	m.wg.Wait()
+	if !errors.Is(err, errSaveFailed) {
+		t.Fatalf("expected queue save failure, got %v", err)
+	}
+	if item := mustGet(t, m, "a"); item.Destination != dest {
+		t.Fatalf("destination after rollback: %q", item.Destination)
+	}
+	if data, err := os.ReadFile(payload); err != nil || string(data) != "game" {
+		t.Fatalf("payload after rollback: %q %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(next, "Game", "data")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("duplicate payload after rollback: %v", err)
+	}
+}

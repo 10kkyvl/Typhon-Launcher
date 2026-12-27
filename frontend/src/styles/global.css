@@ -14,7 +14,45 @@ body {
 }
 
 html {
+  font-size: calc(10px * var(--ui-scale, 1));
+}
+
+/* Big Picture and the overlay keep their original density. Setting the unit on html
+   also scales rem lengths in shared controls. Keep size tokens one level below theme
+   overrides on html so layers portalled to body inherit the same measurements. */
+html:is(.overlay-window, .big-picture-window) {
   font-size: calc(11px * var(--ui-scale, 1));
+}
+
+html:is(.overlay-window, .big-picture-window) body {
+  --radius-xs: 0.4rem;
+  --space-1: 0.4rem;
+  --space-2: 0.8rem;
+  --space-3: 1.2rem;
+  --space-4: 1.6rem;
+  --space-5: 2rem;
+  --space-6: 2.4rem;
+  --space-8: 3.2rem;
+  --space-10: 4rem;
+  --space-12: 4.8rem;
+  --page-x: 3.6rem;
+  --page-max: 232rem;
+  --prose-max: 76rem;
+  --sidebar-w: 23.2rem;
+  --island-gap: 0.8rem;
+  --topbar-h: 5.6rem;
+  --font-xs: 1.3rem;
+  --font-sm: 1.4rem;
+  --font-md: 1.5rem;
+  --font-lg: 1.7rem;
+  --font-xl: 1.9rem;
+  --font-title: 3.2rem;
+  --font-hero: clamp(3.6rem, 2.6vw, 4.4rem);
+  --tracking-title: -0.024em;
+  --tracking-heading: -0.012em;
+  --control-sm: 3.2rem;
+  --control-md: 3.8rem;
+  --control-lg: 4.4rem;
 }
 
 body {
@@ -25,9 +63,47 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  font-feature-settings: "cv05", "ss01";
   overflow: hidden;
+}
+
+/* Text is content: an error, a path, a description, a toast can be selected and copied. The window's
+   own furniture cannot: controls with their labels, popups of choices, navigation, the title bar and
+   the top bar, pictures. Big Picture and the overlay window stay unselectable but for what they mark
+   themselves. Big Picture covers the document while its shell is mounted because shared dialogs
+   are portalled to <body> outside the shell. A text field is always selectable. */
+button,
+a,
+label,
+summary,
+nav,
+img,
+svg,
+[role='button'],
+[role='tab'],
+[role='switch'],
+[role='radio'],
+[role='menu'],
+[role='listbox'],
+[role='grid'],
+[role='tooltip'],
+[data-part='sidebar'],
+[data-part='topbar'],
+.titlebar,
+.big-picture,
+html.overlay-window body,
+html.big-picture-window body {
   user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+/* A message (an error, a status line) is content even inside a label or a control: its role, not the
+   tag around it, decides. Big Picture and the overlay window keep theirs unselectable. */
+html:not(.overlay-window):not(.big-picture-window) :is([role='alert'], [role='status']) {
+  user-select: text;
 }
 
 html.overlay-window,
@@ -35,8 +111,12 @@ html.overlay-window body {
   background: transparent;
 }
 
+/* As large as the window: its steps (the sidebar's rail, a short window) are container queries on it,
+   in rem, so they move with the interface scale; a media query's rem would not. Big Picture queries
+   no `window`. */
 #app {
   height: 100%;
+  container: window / size;
 }
 
 img {
@@ -46,7 +126,8 @@ img {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -78,23 +159,42 @@ h4 {
   height: var(--control-md);
   padding: 0 1.2rem;
   background: var(--surface-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-md);
   font-size: var(--font-md);
   color: var(--text);
-  outline: none;
   transition:
     border-color var(--dur) var(--ease),
     background var(--dur) var(--ease);
 }
 
-.input:hover {
-  border-color: var(--border-strong);
+.input:hover:not(:disabled) {
+  border-color: var(--text-3);
 }
 
+/* Locked: no input taken, so neither the strong edge nor a hover that strengthens it. */
+.input:disabled {
+  border-color: var(--border);
+  background: var(--hover);
+  color: var(--text-3);
+  cursor: default;
+}
+
+/* One ring: the field's own border takes the focus colour, and the outline every other control gets
+   on keyboard focus is drawn over that border, not around it. */
 .input:focus {
   border-color: var(--accent-ring);
   background: var(--surface-3);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: -1px;
+}
+
+/* The ring covers the border, so a field holding a bad value keeps saying so while focused. */
+.input[aria-invalid='true']:focus-visible {
+  outline-color: var(--danger);
 }
 
 .input::placeholder {
@@ -119,17 +219,34 @@ h4 {
   height: 1rem;
 }
 
+/* The thumb is drawn from the theme's quietest text colour, so it shows on a light page as on a dark
+   one (theme-contrast.test.ts holds it at 3:1 on every surface). */
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.09);
-  border-radius: 0.8rem;
+  background: color-mix(in srgb, var(--text-3) 80%, transparent);
+  border-radius: var(--radius-sm);
   border: 0.3rem solid transparent;
   background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--text-3);
   border: 0.3rem solid transparent;
   background-clip: padding-box;
+}
+
+/* Big Picture (with the dialogs it opens, which are portalled out of it) and the overlay window keep
+   the thumb they were drawn with: they sit on their own dark ground, whatever the theme. */
+.big-picture ::-webkit-scrollbar-thumb,
+html.big-picture-window ::-webkit-scrollbar-thumb,
+html.overlay-window ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 0.8rem;
+}
+
+.big-picture ::-webkit-scrollbar-thumb:hover,
+html.big-picture-window ::-webkit-scrollbar-thumb:hover,
+html.overlay-window ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 ::-webkit-scrollbar-corner {
@@ -137,8 +254,54 @@ h4 {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-ring);
   outline-offset: 2px;
+}
+
+.quiet-focus:focus-visible {
+  outline: none;
+}
+
+/* Text for assistive technology only: read in place, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A block of words that stands on the stage (ShellBackdrop) brings its own plate, so the words keep AA
+   wherever they wrap and whatever the picture is. It hugs the block and eases out to the right and below;
+   the rest of the picture stays as it is. The plate is on the backdrop's level and clipped by the page's
+   scroller, so it lies under all of the page's content, the line after the block included, and never
+   under the top bar; the block must not isolate itself, or its plate would cover that line. --copy-lead fades the left side too, for
+   a block that does not start at the page's edge; --copy-rise is how far down the block the plate reaches
+   full strength. On the stage there is one text colour: the quieter one would need a much heavier plate. */
+.stage-copy {
+  --copy-lead: 0rem;
+  --copy-rise: 0rem;
+  --text-2: var(--text);
+  position: relative;
+}
+
+.stage-copy::before {
+  --copy-across: linear-gradient(90deg, transparent 0, var(--mask-solid) var(--copy-lead), var(--mask-solid) calc(100% - var(--copy-fade-x)), var(--mask-most) calc(100% - var(--copy-fade-x) * 0.72), var(--mask-some) calc(100% - var(--copy-fade-x) * 0.36), transparent 100%);
+  --copy-down: linear-gradient(180deg, transparent 0, var(--mask-some) calc(var(--copy-fade-y) * 0.5 + var(--copy-rise) * 0.4), var(--mask-most) calc(var(--copy-fade-y) * 0.8 + var(--copy-rise) * 0.75), var(--mask-solid) calc(var(--copy-fade-y) + var(--copy-rise)), var(--mask-solid) calc(100% - var(--copy-fade-y)), var(--mask-most) calc(100% - var(--copy-fade-y) * 0.7), var(--mask-some) calc(100% - var(--copy-fade-y) * 0.34), transparent 100%);
+  content: '';
+  position: absolute;
+  z-index: var(--z-backdrop);
+  inset: calc(-1 * var(--copy-fade-y)) calc(-1 * var(--copy-fade-x)) calc(-1 * var(--copy-fade-y)) calc(-1 * max(var(--page-x), var(--copy-lead)));
+  background: var(--scrim-copy);
+  -webkit-mask-image: var(--copy-across), var(--copy-down);
+  -webkit-mask-composite: source-in;
+  mask-image: var(--copy-across), var(--copy-down);
+  mask-composite: intersect;
+  pointer-events: none;
 }
 
 ::selection {
@@ -151,6 +314,10 @@ h4 {
 
 .media-reveal[data-ready] {
   opacity: 1;
+}
+
+/* A picture that loaded fades in; one already in memory when drawn (lib/utils/revealImage.ts) does not. */
+.media-reveal[data-ready='true'] {
   animation: media-in var(--dur) var(--ease);
 }
 
@@ -179,6 +346,43 @@ h4 {
   0% { transform: scale(0.6); }
   60% { transform: scale(1.25); }
   100% { transform: scale(1); }
+}
+
+/* Reattaching a closing layer must not replay its entrance. */
+[data-layer-exit],
+[data-layer-exit] [data-part='dialog'] {
+  animation: none !important;
+  pointer-events: none !important;
+}
+
+/* A layer entering: its scrim fades in, a dialog rises into place (Modal, Lightbox). */
+@keyframes scrim-in {
+  from { opacity: 0; }
+}
+
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(0.8rem) scale(0.98); }
+}
+
+/* A popup (menu, listbox, popover) entering: it settles from the side of its anchor. `data-placement`
+   is where utils/position.ts put it: below the anchor it drops from above, above it rises from below,
+   beside it (a context menu next to a control) it slides out from the anchor's side. */
+@keyframes popup-in {
+  from { opacity: 0; transform: translate(var(--popup-from-x, 0), var(--popup-from-y, -0.3rem)); }
+}
+
+[data-placement^='top'] {
+  --popup-from-y: 0.3rem;
+}
+
+[data-placement^='right'] {
+  --popup-from-x: -0.3rem;
+  --popup-from-y: 0;
+}
+
+[data-placement^='left'] {
+  --popup-from-x: 0.3rem;
+  --popup-from-y: 0;
 }
 
 .no-anim *,

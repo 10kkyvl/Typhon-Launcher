@@ -13,7 +13,6 @@ export const screenshots = {
   'screenshots.delete': 'Удалить снимок',
   'screenshots.deleteConfirm': 'Снимок «{name}» будет удалён с диска без возможности восстановления.',
   'screenshots.deleted': 'Снимок удалён',
-  'screenshots.open': 'Открыть снимок {name}',
   'screenshots.hotkeyHint': 'Снимок делается клавишей {hotkey}',
   'screenshots.emptyNoHotkey': 'Снимков пока нет',
   'screenshots.empty': 'Снимков пока нет. Нажмите {hotkey} в игре.',
@@ -21,6 +20,7 @@ export const screenshots = {
   'screenshots.noLibrary': 'Папка снимков недоступна: сначала настройте библиотеку в настройках.',
   'screenshots.loadError': 'Не удалось загрузить снимки',
   'screenshots.actionError': 'Не удалось выполнить действие со снимком',
+  'screenshots.openFolderError': 'Не удалось открыть папку снимков',
   'screenshots.loading': 'Загружаем снимки',
 } as const;
 

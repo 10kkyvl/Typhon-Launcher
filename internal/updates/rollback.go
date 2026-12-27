@@ -2,8 +2,8 @@ package updates
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
 
 	"typhon/internal/library"
 )
@@ -25,31 +25,38 @@ func (s *Service) finishRollback(ctx context.Context, j SwapJournal) error {
 	if r == nil || j.InstallDir == "" || j.Staging == "" || j.Previous == "" {
 		return fmt.Errorf("%w: incomplete rollback journal", errSwapFailed)
 	}
-	if exists(j.Staging) {
-		if exists(j.InstallDir) {
-			if exists(j.Previous) {
-				return fmt.Errorf("%w: ambiguous rollback directories", errSwapFailed)
-			}
-			if err := os.Rename(j.InstallDir, j.Previous); err != nil {
-				return err
-			}
+	state, err := j.directories().Inspect()
+	if err != nil {
+		return err
+	}
+	if state.Staging {
+		if state.Current && state.Previous {
+			return fmt.Errorf("%w: ambiguous rollback directories", errSwapFailed)
 		}
-		if err := os.Rename(j.Staging, j.InstallDir); err != nil {
+		if err := state.Install(); err != nil {
 			return err
 		}
-	} else if !exists(j.InstallDir) {
+	} else if !state.Current {
 		return fmt.Errorf("%w: rollback files missing", errSwapFailed)
 	}
 	if s.library == nil {
 		return errNoLibrary
 	}
-	if _, err := s.library.ApplyInstalledUpdate(ctx, library.InstalledUpdate{
+	// A card that names another folder since is left as it is: the rollback is
+	// finished in its own folder and reported as not applied to the card, so
+	// no start is left holding a journal it can never finish.
+	_, cardErr := s.library.ApplyInstalledUpdate(ctx, library.InstalledUpdate{
 		ID: j.GameID, InstallDir: r.InstallDir, Executable: r.Executable,
 		Version: r.Version, VersionSource: string(VersionSourceRelease),
-		ReleaseID: r.ReleaseID, SourceID: r.SourceID, DistributionID: r.DistributionID,
-		ReleaseUploadedAt: r.ReleaseUploadedAt,
-	}); err != nil {
-		return err
+		Provenance: library.Provenance{
+			ReleaseID:         r.ReleaseID,
+			SourceID:          r.SourceID,
+			DistributionID:    r.DistributionID,
+			ReleaseUploadedAt: r.ReleaseUploadedAt,
+		},
+	})
+	if cardErr != nil && !errors.Is(cardErr, library.ErrFolderChanged) {
+		return cardErr
 	}
 	s.mu.Lock()
 	old, had := s.rollbacks[j.GameID]
@@ -74,7 +81,7 @@ func (s *Service) finishRollback(ctx context.Context, j SwapJournal) error {
 	}
 	s.updateFieldsBestEffort(j.GameID, func(u *Update) { u.CanRollback = false; u.State = StateIdle; u.Plan = nil; u.Error = "" })
 	s.store.removeManifest(j.GameID)
-	return nil
+	return cardErr
 }
 
 func (s *Service) restoreSwapRollbackMetadata(j SwapJournal) error {

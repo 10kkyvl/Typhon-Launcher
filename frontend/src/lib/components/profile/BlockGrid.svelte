@@ -1,9 +1,13 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { ArrowDown, ArrowUp, GripVertical, Settings2, Trash2 } from '@lucide/svelte';
+  import Tooltip from '../Tooltip.svelte';
   import Card from '../Card.svelte';
+  import EmptyState from '../EmptyState.svelte';
   import IconButton from '../IconButton.svelte';
+  import Notice from '../Notice.svelte';
   import SegmentedControl from '../SegmentedControl.svelte';
+  import StatusBadge from '../StatusBadge.svelte';
   import { msg } from '../../i18n';
   import type { BlockWidth } from '../../services/account';
   import type { GridBlock } from '../../profile/layoutView';
@@ -16,27 +20,37 @@
   import TextBlock from './TextBlock.svelte';
   import { blockLabel } from './blockLabels';
   import { pickTarget, type Box } from './reorder';
+  import { blockRows } from './rowFocus';
 
   let {
     blocks,
+    empty,
     external,
     flag,
     masked,
     accent,
     editing = false,
     selectedId = '',
+    held = '',
     onselect,
     onmove,
     onwidth,
     onremove,
   }: {
     blocks: GridBlock[];
+    empty?: Snippet;
     external?: Snippet<[GridBlock]>;
     flag?: Snippet;
     masked?: Snippet;
     accent?: string;
     editing?: boolean;
     selectedId?: string;
+    /**
+     * Why the layout cannot change now (the page's save is on its way); '' while it can. Every control
+     * that changes the layout stays focusable, says the reason and refuses: a control that turned
+     * disabled under the focus it holds would drop it. The settings opener changes nothing and stays.
+     */
+    held?: string;
     onselect?: (id: string) => void;
     onmove?: (from: number, to: number) => void;
     onwidth?: (id: string, width: BlockWidth) => void;
@@ -50,9 +64,21 @@
   ];
   const WIDTH_SHORT: Record<string, string> = { full: '1', half: '1/2', third: '1/3' };
 
+  const holding = $derived(held !== '');
   let grid = $state<HTMLElement>();
   let dragFrom = $state<number | null>(null);
   let dragOver = $state<number | null>(null);
+  // What the polite region says about the last move. It is emptied at a move and filled a while
+  // later, in another task: a reader speaks a change of its text, and one emptied and filled in a
+  // single task never changed for it, so the same words again would go unsaid. The latest move wins.
+  const REFILL_MS = 100;
+  let said = $state('');
+  let refill: ReturnType<typeof setTimeout> | undefined;
+  let alive = true;
+  $effect(() => () => {
+    alive = false;
+    clearTimeout(refill);
+  });
 
   function showable(block: GridBlock): boolean {
     const body = block.body;
@@ -82,14 +108,39 @@
     });
   }
 
-  async function commit(from: number, to: number, id: string) {
+  // A block removed or moved while focus is on one of its controls: focus stays on that control, or
+  // goes to the same control of the block now in its place, else of the one above, else to the
+  // control after the grid (the editor's "add block").
+  $effect.pre(() => {
+    void shown;
+    untrack(blockRows.catchLeaving);
+  });
+
+  // The handle is focused again after a drag and after its own keys: the moved cell is taken out of
+  // the page and put back. A move button keeps its own focus by the rule above.
+  async function commit(from: number, to: number, block: GridBlock, handle: boolean) {
+    const before = shown.findIndex((item) => item.id === block.id);
+    clearTimeout(refill);
+    said = '';
     onmove?.(from, to);
     await tick();
-    grid?.querySelector<HTMLElement>(`[data-handle="${id}"]`)?.focus();
+    if (!alive) return;
+    if (handle) grid?.querySelector<HTMLElement>(`[data-handle="${block.id}"]`)?.focus();
+    const at = shown.findIndex((item) => item.id === block.id);
+    if (at < 0 || at === before) return;
+    const words = msg('profile.blockMoved', { name: blockLabel(block.type), position: at + 1, count: shown.length });
+    refill = setTimeout(() => {
+      said = words;
+    }, REFILL_MS);
   }
 
+  // A drag the hold starts under is let go of: what it would drop is refused.
+  $effect(() => {
+    if (holding) untrack(release);
+  });
+
   function grab(event: PointerEvent, block: GridBlock) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || holding) return;
     event.preventDefault();
     dragFrom = block.index;
     dragOver = block.index;
@@ -106,7 +157,7 @@
     const to = dragOver;
     dragFrom = null;
     dragOver = null;
-    if (from !== null && to !== null && from !== to) void commit(from, to, block.id);
+    if (!holding && from !== null && to !== null && from !== to) void commit(from, to, block, true);
   }
 
   function release() {
@@ -114,10 +165,11 @@
     dragOver = null;
   }
 
-  function shift(block: GridBlock, delta: number) {
+  function shift(block: GridBlock, delta: number, handle: boolean) {
+    if (holding) return;
     const position = shown.findIndex((item) => item.id === block.id);
     const other = shown[position + delta];
-    if (other) void commit(block.index, other.index, block.id);
+    if (other) void commit(block.index, other.index, block, handle);
   }
 
   function key(event: KeyboardEvent, block: GridBlock) {
@@ -128,14 +180,13 @@
     const delta = event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : 0;
     if (delta === 0) return;
     event.preventDefault();
-    shift(block, delta);
+    shift(block, delta, true);
   }
 </script>
 
 {#snippet placeholder(block: GridBlock, hint: string)}
   <div class="placeholder">
-    <span class="ph-title">{blockLabel(block.type)}</span>
-    <span class="ph-hint">{hint}</span>
+    <EmptyState size="inline" lead title={blockLabel(block.type)} description={hint} />
   </div>
 {/snippet}
 
@@ -143,11 +194,11 @@
   {@const body = block.body}
   {#if body.kind === 'error'}
     <Card title={blockLabel(block.type)}>
-      <p class="failed">{msg('profile.blockLoadFailed')}</p>
+      <Notice tone="danger" compact>{msg('profile.blockLoadFailed')}</Notice>
     </Card>
   {:else if body.kind === 'pinned'}
     {#if body.game}
-      <PinnedBlock game={body.game} caption={body.caption} />
+      <PinnedBlock game={body.game} caption={body.caption} third={block.width === 'third'} />
     {:else}
       {@render placeholder(block, msg('profile.blockChooseGame'))}
     {/if}
@@ -174,9 +225,10 @@
   {/if}
 {/snippet}
 
-<div class="grid" class:editing bind:this={grid}>
+<div class="grid" class:editing data-block-grid bind:this={grid}>
   {#each shown as block (block.id)}
     <div
+      data-block={block.id}
       class="cell w-{block.width}"
       class:dragging={dragFrom === block.index}
       class:over={dragFrom !== null && dragOver === block.index && dragFrom !== block.index}
@@ -186,40 +238,61 @@
         {@const name = blockLabel(block.type)}
         <div class="frame" class:selected={selectedId === block.id} class:issue={block.issue}>
           <div class="bar">
-            <button
-              class="handle"
-              type="button"
-              data-handle={block.id}
-              aria-label={msg('profile.dragBlock', { name })}
-              title={msg('profile.dragBlock', { name })}
-              onpointerdown={(event) => grab(event, block)}
-              onpointermove={track}
-              onpointerup={() => drop(block)}
-              onpointercancel={release}
-              onkeydown={(event) => key(event, block)}
-            >
-              <GripVertical size="1.6rem" strokeWidth={1.8} />
-            </button>
+            <Tooltip text={holding ? held : msg('profile.dragBlock', { name })} describe={holding}>
+              <button
+                class="handle"
+                type="button"
+                data-handle={block.id}
+                data-row-control="handle"
+                aria-label={msg('profile.dragBlock', { name })}
+                aria-disabled={holding ? 'true' : undefined}
+                onpointerdown={(event) => grab(event, block)}
+                onpointermove={track}
+                onpointerup={() => drop(block)}
+                onpointercancel={release}
+                onkeydown={(event) => key(event, block)}
+              >
+                <GripVertical size="1.6rem" strokeWidth={1.8} />
+              </button>
+            </Tooltip>
             <span class="name">{name}</span>
-            {#if block.issue}<span class="issue-tag">{msg('profile.blockIncomplete')}</span>{/if}
+            {#if block.issue}<StatusBadge kind="warning" label={msg('profile.blockIncomplete')} />{/if}
             {#if block.hidden && flag}{@render flag()}{/if}
             <span class="spacer"></span>
             <SegmentedControl
               options={WIDTHS}
+              label={msg('profile.blockWidthFor', { name })}
+              disabled={holding}
+              reason={held}
               bind:value={() => block.width, (value) => onwidth?.(block.id, value as BlockWidth)}
             >
               {#snippet item(option)}{WIDTH_SHORT[option.id]}{/snippet}
             </SegmentedControl>
-            <IconButton size="sm" label={msg('social.moveUp', { title: name })} onclick={() => shift(block, -1)}>
+            <IconButton size="sm" label={msg('social.moveUp', { title: name })} data-row-control="up" disabled={holding} reason={held} onclick={() => shift(block, -1, false)}>
               <ArrowUp size="1.5rem" strokeWidth={1.8} />
             </IconButton>
-            <IconButton size="sm" label={msg('social.moveDown', { title: name })} onclick={() => shift(block, 1)}>
+            <IconButton size="sm" label={msg('social.moveDown', { title: name })} data-row-control="down" disabled={holding} reason={held} onclick={() => shift(block, 1, false)}>
               <ArrowDown size="1.5rem" strokeWidth={1.8} />
             </IconButton>
-            <IconButton size="sm" label={msg('profile.blockSettings', { name })} active={selectedId === block.id} onclick={() => onselect?.(block.id)}>
+            <IconButton
+              size="sm"
+              label={msg('profile.blockSettings', { name })}
+              lit={selectedId === block.id}
+              aria-current={selectedId === block.id ? 'true' : undefined}
+              data-row-control="settings"
+              onclick={() => onselect?.(block.id)}
+            >
               <Settings2 size="1.5rem" strokeWidth={1.8} />
             </IconButton>
-            <IconButton size="sm" label={msg('profile.removeBlock', { name })} onclick={() => onremove?.(block.id)}>
+            <IconButton
+              size="sm"
+              label={msg('profile.removeBlock', { name })}
+              data-row-control="remove"
+              disabled={holding}
+              reason={held}
+              once
+              onclick={() => onremove?.(block.id)}
+            >
               <Trash2 size="1.5rem" strokeWidth={1.8} />
             </IconButton>
           </div>
@@ -234,8 +307,13 @@
         {/if}
       {/if}
     </div>
+  {:else}
+    {#if empty}<div class="cell w-full">{@render empty()}</div>{/if}
   {/each}
 </div>
+{#if editing}
+  <span class="sr-only" role="status">{said}</span>
+{/if}
 
 <style>
   .grid {
@@ -273,7 +351,8 @@
     grid-column: span 2;
   }
 
-  @container (max-width: 640px) {
+  /* In rem, so the blocks stand one per line at the same width of the grid at every interface scale. */
+  @container (max-width: 64rem) {
     .cell {
       grid-column: span 6;
     }
@@ -285,31 +364,15 @@
     right: var(--space-3);
   }
 
-  .failed {
-    margin: 0;
-    font-size: var(--font-sm);
-    color: var(--text-3);
-  }
-
   .placeholder {
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 0.4rem;
+    gap: var(--space-1);
     min-height: 9rem;
     padding: var(--space-5) var(--space-6);
     border: 1px dashed var(--border-strong);
     border-radius: var(--radius-lg);
-  }
-
-  .ph-title {
-    font-size: var(--font-md);
-    font-weight: 600;
-  }
-
-  .ph-hint {
-    font-size: var(--font-sm);
-    color: var(--text-3);
   }
 
   .frame {
@@ -326,7 +389,7 @@
   }
 
   .frame.selected {
-    border-color: var(--accent);
+    border-color: var(--accent-bright);
   }
 
   .frame.issue:not(.selected) {
@@ -338,7 +401,7 @@
   }
 
   .cell.over .frame {
-    outline: 2px dashed var(--accent);
+    outline: 2px dashed var(--accent-bright);
     outline-offset: 2px;
   }
 
@@ -361,25 +424,26 @@
     touch-action: none;
   }
 
-  .handle:hover,
+  .handle:hover:not([aria-disabled='true']),
   .handle:focus-visible {
     background: var(--hover-strong);
     color: var(--text);
   }
 
-  .handle:active {
+  .handle:active:not([aria-disabled='true']) {
     cursor: grabbing;
+  }
+
+  /* Held with the move buttons and Remove beside it, in the dimming the kit gives a held icon button. */
+  .handle[aria-disabled='true'] {
+    opacity: 0.35;
+    cursor: default;
   }
 
   .name {
     font-size: var(--font-xs);
     font-weight: 600;
     color: var(--text-2);
-  }
-
-  .issue-tag {
-    font-size: var(--font-xs);
-    color: var(--warning);
   }
 
   .spacer {

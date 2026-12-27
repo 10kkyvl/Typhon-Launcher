@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -18,16 +17,24 @@ import (
 	"sync/atomic"
 	"time"
 
+	"typhon/internal/handoffgate"
 	"typhon/internal/history"
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/settings"
-	"typhon/internal/storage"
 	"typhon/internal/uierr"
 
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+const (
+	EventPeers    = "lan:peers"
+	EventShares   = "lan:shares"
+	EventHashing  = "lan:hashing"
+	EventTransfer = "lan:transfer"
+	EventStats    = "lan:stats"
 )
 
 const transferSampleInterval = 500 * time.Millisecond
@@ -48,7 +55,7 @@ var (
 // transferState is one in-flight or finished Receive, guarded by runState.mu.
 type transferState struct {
 	transfer Transfer
-	t        *torrent.Torrent
+	t        *receivingTorrent
 	cancel   context.CancelFunc
 }
 
@@ -103,6 +110,11 @@ func (r *runState) signalChanged() {
 	}
 }
 
+type settingsSource interface {
+	GetSettings() settings.Settings
+	Subscribe(func(settings.Settings)) func()
+}
+
 // Service is the LAN game-sharing service. It is only ever networked while
 // settings.Settings.LANSharing is true; it otherwise sits idle so that
 // constructing and binding it costs nothing for the vast majority of users
@@ -113,7 +125,7 @@ type Service struct {
 	// run while a stopping instance is still finishing its transfers.
 	enableMu sync.Mutex
 
-	settingsSvc *settings.Service
+	settingsSvc settingsSource
 	lib         *library.Service
 
 	dir   string
@@ -156,7 +168,7 @@ func (s *Service) applyLimits(cfg settings.Settings) {
 	}
 }
 
-func NewService(settingsSvc *settings.Service, lib *library.Service) (*Service, error) {
+func NewService(settingsSvc settingsSource, lib *library.Service) (*Service, error) {
 	dir, err := settings.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
@@ -166,7 +178,7 @@ func NewService(settingsSvc *settings.Service, lib *library.Service) (*Service, 
 
 // NewServiceAt is NewService with an explicit config directory, so tests can
 // point it at a t.TempDir() without a real settings.ConfigDir().
-func NewServiceAt(dir string, settingsSvc *settings.Service, lib *library.Service) (*Service, error) {
+func NewServiceAt(dir string, settingsSvc settingsSource, lib *library.Service) (*Service, error) {
 	store, err := newShareStore(dir)
 	if err != nil {
 		return nil, err
@@ -183,7 +195,7 @@ func NewServiceAt(dir string, settingsSvc *settings.Service, lib *library.Servic
 		hostname = "typhon"
 	}
 	s := &Service{
-		settingsSvc: settingsSvc,
+		settingsSvc: platform.OptionalService(settingsSvc),
 		lib:         lib,
 		dir:         dir,
 		store:       store,
@@ -213,7 +225,13 @@ func netInterfaces() []net.Interface {
 	return ifaces
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "lan", func() error { return s.startService(ctx, opts) })
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	s.rootCtx = ctx
 	s.mu.Unlock()
@@ -230,6 +248,9 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("lan") {
+		return nil
+	}
 	s.mu.Lock()
 	unsubscribe := s.unsubscribe
 	s.mu.Unlock()
@@ -276,10 +297,15 @@ func (s *Service) onSettingsChanged(next settings.Settings) {
 		}
 		if err := s.enable(root); err != nil {
 			slog.Error("enable lan sharing", "error", err)
+			return
 		}
+		// With no shares nothing announces, so nothing else would send the
+		// new session's figures.
+		s.emit(EventStats, s.StatsOf())
 		return
 	}
 	s.disable()
+	s.emit(EventStats, s.StatsOf())
 }
 
 // enable starts the LAN client and its background goroutines. It is a
@@ -384,9 +410,7 @@ func (s *Service) setHook(fn func(name string, data any)) {
 }
 
 func (s *Service) emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
+	platform.Emit(name, data)
 	s.mu.Lock()
 	hook := s.hook
 	s.mu.Unlock()
@@ -396,7 +420,7 @@ func (s *Service) emit(name string, data any) {
 }
 
 func (s *Service) emitHashProgress(gameID string, p Progress, done bool, errMsg string) {
-	s.emit("lan:hashing", HashProgress{
+	s.emit(EventHashing, HashProgress{
 		GameID:         gameID,
 		ProcessedBytes: p.ProcessedBytes,
 		TotalBytes:     p.TotalBytes,
@@ -431,7 +455,7 @@ func (s *Service) persistShare(sh Share) error {
 	if err != nil {
 		return err
 	}
-	s.emit("lan:shares", list)
+	s.emit(EventShares, list)
 	return nil
 }
 
@@ -452,7 +476,7 @@ func (s *Service) undoShare(gameID string, previous Share, had bool, cause error
 	if err != nil {
 		return errors.Join(cause, fmt.Errorf("lan: undo share: %w", err))
 	}
-	s.emit("lan:shares", list)
+	s.emit(EventShares, list)
 	return cause
 }
 
@@ -582,7 +606,7 @@ func (s *Service) Unshare(gameID string) error {
 	list := s.store.list()
 	run := s.run
 	s.mu.Unlock()
-	s.emit("lan:shares", list)
+	s.emit(EventShares, list)
 
 	if run == nil {
 		return nil
@@ -782,11 +806,11 @@ func (s *Service) Receive(infoHash, peerID string) (Transfer, error) {
 	run.wg.Add(1)
 	go s.watchTransfer(run, transferCtx, id, dest, offer, peer)
 
-	s.emit("lan:transfer", tr)
+	s.emit(EventTransfer, tr)
 	return tr, nil
 }
 
-func (s *Service) openTransfer(run *runState, id string, offer Offer, hash metainfo.Hash, gamesPath string) (*torrent.Torrent, string, error) {
+func (s *Service) openTransfer(run *runState, id string, offer Offer, hash metainfo.Hash, gamesPath string) (*receivingTorrent, string, error) {
 	if err := os.MkdirAll(gamesPath, 0o755); err != nil {
 		return nil, "", err
 	}
@@ -803,111 +827,6 @@ func (s *Service) openTransfer(run *runState, id string, offer Offer, hash metai
 		return nil, "", err
 	}
 	return t, dest, nil
-}
-
-// receivingPrefix hides a transfer from "Find games", which skips dot folders:
-// a process killed mid-transfer leaves the sender's marker in there, and a
-// visible folder would be adopted with that marker's uninstall command.
-const receivingPrefix = ".typhon-receiving-"
-
-// removeReceiving refuses anything but a real directory with the prefix, so a
-// wrong path or a planted link cannot turn this into a delete elsewhere.
-func removeReceiving(dir string) error {
-	if !strings.HasPrefix(filepath.Base(dir), receivingPrefix) {
-		return fmt.Errorf("lan: %s is not a receiving folder", dir)
-	}
-	info, err := os.Lstat(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("lan: %s is not a directory", dir)
-	}
-	return os.RemoveAll(dir)
-}
-
-// discardReceiving is for a transfer headed to a failed or cancelled status:
-// that status is what the user must see, and sweepReceiving retries on the next
-// start, so a folder that would not go can only be logged.
-func discardReceiving(dir string) {
-	if err := removeReceiving(dir); err != nil {
-		slog.Warn("remove receiving folder", "dir", dir, "error", err)
-	}
-}
-
-// sweepReceiving deletes what a killed process left behind. Transfers do not
-// resume, so such a folder is garbage. Everything here is logged only: leftovers
-// are hidden from "Find games" and cannot stop sharing from starting.
-func sweepReceiving(ctx context.Context, gamesPath string) {
-	if strings.TrimSpace(gamesPath) == "" {
-		return
-	}
-	entries, err := os.ReadDir(gamesPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return
-	}
-	if err != nil {
-		slog.Warn("scan games folder for receiving leftovers", "dir", gamesPath, "error", err)
-		return
-	}
-	for _, entry := range entries {
-		if ctx.Err() != nil {
-			return
-		}
-		if !strings.HasPrefix(entry.Name(), receivingPrefix) {
-			continue
-		}
-		path := filepath.Join(gamesPath, entry.Name())
-		// Windows reports a junction as irregular, not as a link.
-		if entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 || !entry.IsDir() {
-			slog.Warn("refuse to sweep a receiving leftover that is not a folder", "path", path)
-			continue
-		}
-		discardReceiving(path)
-	}
-}
-
-// placeReceived moves a finished transfer to its visible folder. It never
-// overwrites: a taken name gets the usual numbered fallback.
-func placeReceived(run *runState, staging string, offer Offer) (string, error) {
-	run.placeMu.Lock()
-	defer run.placeMu.Unlock()
-
-	base := filepath.Join(filepath.Dir(staging), sanitizeFolderName(offer.Title, offer.GameID))
-	dest, err := reserveReceiveDirectory(base, offer.InfoHash)
-	if err != nil {
-		return "", err
-	}
-	// Windows refuses to rename onto a directory, even an empty one.
-	if err := storage.Remove(dest); err != nil {
-		return "", fmt.Errorf("lan: release reserved folder: %w", err)
-	}
-	if err := renameReceived(staging, dest); err != nil {
-		return "", fmt.Errorf("lan: move received game: %w", err)
-	}
-	return dest, nil
-}
-
-// renameReceived is a variable so a test can make the final move fail.
-var renameReceived = storage.Rename
-
-func reserveReceiveDirectory(base, infoHash string) (string, error) {
-	dest := base
-	for suffix := 0; ; suffix++ {
-		if suffix > 0 {
-			dest = fmt.Sprintf("%s-%s-%d", base, infoHash[:8], suffix)
-		}
-		if err := os.Mkdir(dest, 0o755); err == nil {
-			break
-		} else if !errors.Is(err, fs.ErrExist) {
-			return "", fmt.Errorf("lan: create destination: %w", err)
-		}
-	}
-
-	return dest, nil
 }
 
 func (s *Service) Cancel(id string) error {
@@ -927,7 +846,7 @@ func (s *Service) Cancel(id string) error {
 	return nil
 }
 
-func (s *Service) transferTorrent(run *runState, id string) *torrent.Torrent {
+func (s *Service) transferTorrent(run *runState, id string) *receivingTorrent {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	ts, ok := run.transfers[id]
@@ -948,7 +867,7 @@ func (s *Service) updateTransfer(run *runState, id string, mutate func(*Transfer
 	ts.transfer.UpdatedAt = time.Now()
 	out := ts.transfer
 	run.mu.Unlock()
-	s.emit("lan:transfer", out)
+	s.emit(EventTransfer, out)
 }
 
 func (s *Service) finishTransfer(run *runState, id string, status TransferStatus, err error) {
@@ -965,7 +884,7 @@ func (s *Service) finishTransfer(run *runState, id string, status TransferStatus
 	}
 	out := ts.transfer
 	run.mu.Unlock()
-	s.emit("lan:transfer", out)
+	s.emit(EventTransfer, out)
 }
 
 // redialIfAlone hands the sender back to the engine: it dials a peer once and
@@ -1012,7 +931,7 @@ func (s *Service) watchTransfer(run *runState, ctx context.Context, id, dest str
 				s.finishTransfer(run, id, TransferFailed, err)
 				return
 			}
-			redialIfAlone(t, peer)
+			redialIfAlone(t.Torrent, peer)
 		}
 	}
 	run.cl.forgetRefusal(dest)
@@ -1026,7 +945,7 @@ func (s *Service) watchTransfer(run *runState, ctx context.Context, id, dest str
 		// A live torrent re-stats its files for piece completion: once the
 		// marker is removed it would mark the piece missing and fetch it back.
 		t.Drop()
-		s.completeTransfer(ctx, run, id, dest, offer, t)
+		s.completeTransfer(ctx, run, id, dest, offer, t.Torrent)
 	}
 
 	for {
@@ -1047,257 +966,9 @@ func (s *Service) watchTransfer(run *runState, ctx context.Context, id, dest str
 			finish()
 			return
 		case <-ticker.C:
-			redialIfAlone(t, peer)
+			redialIfAlone(t.Torrent, peer)
 			completed := t.BytesCompleted()
 			s.updateTransfer(run, id, func(tr *Transfer) { tr.Downloaded = completed })
 		}
-	}
-}
-
-var makeWritable = storage.MakeWritable
-
-// clearReadOnly is a variable so a test can observe what the engine left behind.
-var clearReadOnly = makeWritable
-
-// removeForeignMarker deletes the marker a sender older than this version put
-// into the transfer: its game id and uninstall command describe the sender's
-// install, and "Find games" would adopt the folder by it.
-func removeForeignMarker(dir string) error {
-	if _, err := library.MarkerPath(dir); err != nil {
-		return fmt.Errorf("lan: foreign install marker: %w", err)
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf("lan: read received folder: %w", err)
-	}
-	// A case-insensitive volume finds the marker under any spelling a torrent
-	// carried, and a folder can be moved from a case-sensitive one to such.
-	for _, entry := range entries {
-		if !strings.EqualFold(entry.Name(), library.MarkerName) {
-			continue
-		}
-		path := filepath.Join(dir, entry.Name())
-		if err := storage.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("lan: remove foreign install marker: %w", err)
-		}
-	}
-	return nil
-}
-
-func receivedExecutable(dest, exe string) (string, error) {
-	exePath := filepath.Join(dest, filepath.FromSlash(exe))
-	if !platform.Inside(dest, exePath) {
-		return "", errExeOutsideInstall
-	}
-	info, err := os.Stat(exePath)
-	if err != nil || info.IsDir() {
-		return "", uierr.Wrap("lan.executable_missing", fmt.Errorf("lan: executable missing after transfer: %s", exePath))
-	}
-	return exePath, nil
-}
-
-func (s *Service) completeTransfer(ctx context.Context, run *runState, id, staging string, offer Offer, t *torrent.Torrent) {
-	if _, err := receivedExecutable(staging, offer.Exe); err != nil {
-		discardReceiving(staging)
-		s.finishTransfer(run, id, TransferFailed, err)
-		return
-	}
-	if err := removeForeignMarker(staging); err != nil {
-		s.finishTransfer(run, id, TransferFailed, uierr.Wrap("lan.finish_files_failed", err))
-		return
-	}
-	// Every byte is on disk by now: closing the launcher must not lose a fully
-	// received game. run.wg still holds Shutdown until this returns.
-	if err := clearReadOnly(context.WithoutCancel(ctx), staging); err != nil {
-		s.finishTransfer(run, id, TransferFailed, uierr.Wrap("lan.finish_files_failed", fmt.Errorf("lan: make received files writable: %w", err)))
-		return
-	}
-	dest, err := placeReceived(run, staging, offer)
-	if err != nil {
-		s.finishTransfer(run, id, TransferFailed, uierr.Wrap("lan.finish_files_failed", err))
-		return
-	}
-	exePath, err := receivedExecutable(dest, offer.Exe)
-	if err != nil {
-		s.finishTransfer(run, id, TransferFailed, err)
-		return
-	}
-
-	game, err := s.lib.RegisterInstalled(ctx, library.InstalledGame{
-		Title:         offer.Title,
-		Executable:    exePath,
-		InstallDir:    dest,
-		VersionSource: "lan",
-		InstallType:   "lan",
-	})
-	if err != nil {
-		s.finishTransfer(run, id, TransferFailed, uierr.Wrap("lan.register_game_failed", err))
-		return
-	}
-
-	run.mu.Lock()
-	ts, ok := run.transfers[id]
-	var out Transfer
-	if ok {
-		ts.transfer.Status = TransferCompleted
-		ts.transfer.Downloaded = ts.transfer.Total
-		ts.transfer.UpdatedAt = time.Now()
-		ts.transfer.GameID = game.ID
-		out = ts.transfer
-	}
-	run.mu.Unlock()
-	if ok {
-		s.emit("lan:transfer", out)
-	}
-
-	s.mu.Lock()
-	recorder := s.recorder
-	s.mu.Unlock()
-	if recorder == nil {
-		return
-	}
-	if err := recorder(history.Record{
-		Kind:       history.KindLanReceived,
-		GameID:     game.ID,
-		Title:      game.Title,
-		ToVersion:  game.Version,
-		Bytes:      offer.SizeBytes,
-		BytesKnown: true,
-		Detail:     "lan:" + offer.Host,
-	}); err != nil {
-		slog.Error("record lan transfer history", "error", err)
-	}
-}
-
-func sanitizeFolderName(title, gameID string) string {
-	name := strings.TrimSpace(title)
-	if name == "" {
-		name = gameID
-	}
-	var b strings.Builder
-	for _, r := range name {
-		switch {
-		case r < 0x20:
-			continue
-		case strings.ContainsRune(`<>:"/\|?*`, r):
-			b.WriteRune('_')
-		default:
-			b.WriteRune(r)
-		}
-	}
-	// A leading dot would hide the game from "Find games", and a sender's title
-	// must not be able to pose as a receiving folder the startup sweep deletes.
-	out := strings.Trim(strings.TrimSpace(b.String()), " .")
-	if out == "" {
-		out = "lan-" + gameID
-	}
-	if len(out) > 100 {
-		out = out[:100]
-	}
-	return out
-}
-
-func (s *Service) announceLoop(run *runState) {
-	defer run.wg.Done()
-	s.sendAnnounces(run)
-	ticker := time.NewTicker(announceInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-run.ctx.Done():
-			return
-		case <-ticker.C:
-			s.sendAnnounces(run)
-		case <-run.changed:
-			s.sendAnnounces(run)
-		}
-	}
-}
-
-func (s *Service) sendAnnounces(run *runState) {
-	run.mu.Lock()
-	ids := make([]string, 0, len(run.seeded))
-	for id := range run.seeded {
-		ids = append(ids, id)
-	}
-	run.mu.Unlock()
-	if len(ids) == 0 {
-		return
-	}
-
-	shares := s.Shares()
-	byID := make(map[string]Share, len(shares))
-	for _, sh := range shares {
-		byID[sh.GameID] = sh
-	}
-	port := run.cl.localPort()
-	now := time.Now()
-
-	for _, id := range ids {
-		sh, ok := byID[id]
-		if !ok || !sh.Enabled {
-			continue
-		}
-		payload, err := encodeAnnounce(announceMsg{
-			V:        1,
-			ID:       s.selfID,
-			Host:     s.hostname,
-			Port:     port,
-			GameID:   sh.GameID,
-			Title:    sh.Title,
-			Version:  sh.Version,
-			Exe:      sh.Exe,
-			Size:     sh.SizeBytes,
-			InfoHash: sh.InfoHash,
-			TS:       now.Unix(),
-		})
-		if err != nil {
-			slog.Error("encode lan announce", "gameId", id, "error", err)
-			continue
-		}
-		if err := run.transport.Send(run.ctx, payload); err != nil {
-			if run.ctx.Err() != nil {
-				return
-			}
-			slog.Warn("send lan announce", "error", err)
-			continue
-		}
-		run.stats.addSent(1)
-	}
-	s.emit("lan:stats", s.StatsOf())
-}
-
-func (s *Service) receiveLoop(run *runState) {
-	defer run.wg.Done()
-	for {
-		payload, addr, err := run.transport.Recv(run.ctx)
-		if err != nil {
-			if run.ctx.Err() != nil {
-				return
-			}
-			slog.Warn("receive lan announce", "error", err)
-			continue
-		}
-		now := time.Now()
-		run.limiter.prune(now)
-		if !run.limiter.allow(addr, now) {
-			run.stats.reject("rate_limited")
-			s.emit("lan:stats", s.StatsOf())
-			continue
-		}
-		msg, err := decodeAnnounce(payload, addr, s.selfID, now)
-		if err != nil {
-			run.stats.reject(reasonFor(err))
-			s.emit("lan:stats", s.StatsOf())
-			continue
-		}
-		run.stats.addReceived()
-		if !run.table.observe(msg, addr, now) {
-			run.stats.reject("capacity")
-			s.emit("lan:stats", s.StatsOf())
-			continue
-		}
-		s.emit("lan:peers", run.table.list(now))
-		s.emit("lan:stats", s.StatsOf())
 	}
 }

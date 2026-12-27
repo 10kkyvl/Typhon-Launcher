@@ -49,14 +49,14 @@ func TestCreateAndRemove(t *testing.T) {
 		t.Fatalf("stat overwritten shortcut: %v", err)
 	}
 
-	if err := Remove(path); err != nil {
+	if err := Remove(path, link); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("shortcut still present after Remove: err=%v", err)
 	}
 
-	if err := Remove(path); err != nil {
+	if err := Remove(path, link); err != nil {
 		t.Fatalf("second Remove of already-missing file: %v", err)
 	}
 }

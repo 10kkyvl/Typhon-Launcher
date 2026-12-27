@@ -15,13 +15,30 @@ export const stats = {
   'stats.chartTitleYear': 'По месяцам',
   'stats.chartIdle': 'не играли',
   'stats.topTitle': 'Больше всего времени',
-  'stats.topSessions': { one: '{count} сессия', few: '{count} сессии', many: '{count} сессий', other: '{count} сессии' },
   'stats.deletedGame': 'Удалённая игра',
   'stats.empty': 'За этот период игр не было. Запустите игру, и здесь появится статистика.',
   'stats.loadError': 'Не удалось загрузить статистику',
   'stats.loadErrorReason': 'Не удалось загрузить статистику: {reason}',
   'stats.retry': 'Повторить',
   'stats.loading':'Считаем статистику',
+  // 7-B stats
+  'stats.topLine': { one: '{time} за {count} сессию', few: '{time} за {count} сессии', many: '{time} за {count} сессий', other: '{time} за {count} сессии' },
+  'stats.topShare': '{share}% всего времени за период',
+  // /7-B stats
+  'stats.sessionsTitle': 'Сессии',
+  'stats.sessionsLoading': 'Загружаем сессии',
+  'stats.sessionsEmpty': 'За этот период сессий не было.',
+  'stats.sessionsError': 'Не удалось загрузить сессии',
+  'stats.sessionsOlderNotKept': 'Сессии хранятся 90 дней: более ранние в список не входят.',
+  'stats.sessionsStartedTotal': 'Сессии с началом в этот день · {time}',
+  'stats.sessionTime': '{start}–{end}',
+  'stats.sessionsMore': 'Показать ещё',
+  'stats.unlocksTitle': 'Новые достижения',
+  'stats.unlocksLoading': 'Загружаем достижения',
+  'stats.unlocksEmpty': 'Пока ни одного достижения. Новые появятся здесь.',
+  'stats.unlocksUnreadable': 'Не удалось прочитать файл достижений.',
+  'stats.unlocksError': 'Не удалось загрузить достижения',
+  'stats.unlockUnnamed': 'Название пока не загружено',
 } as const;
 
 export type StatsKey = keyof typeof stats;

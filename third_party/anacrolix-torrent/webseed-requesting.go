@@ -518,13 +518,12 @@ func (cl *Client) scheduleImmediateWebseedRequestUpdate(reason updateRequestReas
 }
 
 func (cl *Client) updateWebseedRequestsTimerFunc() {
+	cl.lock()
+	defer cl.unlock()
 	if cl.closed.IsSet() {
 		return
 	}
-	// This won't get set elsewhere if the timer has fired, which it has for us to be here.
 	cl.webseedUpdateReason = cmp.Or(cl.webseedUpdateReason, "timer")
-	cl.lock()
-	defer cl.unlock()
 	cl.updateWebseedRequestsAndResetTimer()
 }
 

@@ -12,8 +12,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"typhon/internal/account"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -86,13 +90,14 @@ func (s *server) count() int {
 }
 
 type rig struct {
-	svc     *Service
-	srv     *server
-	dir     string
-	consent bool
-	token   string
-	account string
-	now     time.Time
+	rejected atomic.Bool
+	svc      *Service
+	srv      *server
+	dir      string
+	consent  bool
+	token    string
+	account  string
+	now      time.Time
 }
 
 func newRig(t *testing.T) *rig {
@@ -103,7 +108,14 @@ func newRig(t *testing.T) *rig {
 	svc, err := New(Config{
 		ConfigDir: r.dir,
 		BaseURL:   ts.URL,
-		Token:     func() (string, error) { return r.token, nil },
+		Session: account.SessionAccess{
+			Token: func() (string, error) { return r.token, nil },
+			Rejected: func(token string) {
+				if token == "tok" {
+					r.rejected.Store(true)
+				}
+			},
+		},
 		AccountID: func(string) (string, error) { return r.account, nil },
 		Consent:   func() bool { return r.consent },
 		Games: fakeGames{games: map[string]library.Game{
@@ -266,13 +278,20 @@ func TestClientClassifiesFailures(t *testing.T) {
 	}
 	r.srv.status = http.StatusServiceUnavailable
 	err = r.svc.client.report(context.Background(), "tok", request{})
+	var failure *account.StatusError
+	if !errors.As(err, &failure) || failure.Status != http.StatusServiceUnavailable {
+		t.Errorf("report lost HTTP status: %v", err)
+	}
 	if !errors.As(err, &retry) || retry.Stop || retry.Code != "bad_request" {
 		t.Fatalf("503 = %#v", err)
 	}
 	r.srv.status = http.StatusUnauthorized
 	err = r.svc.client.report(context.Background(), "tok", request{})
-	if !errors.As(err, &retry) || !retry.Stop {
+	if !errors.Is(err, account.ErrUnauthorized) || !errors.As(err, &retry) || !retry.Stop {
 		t.Fatalf("401 = %#v", err)
+	}
+	if !r.rejected.Load() {
+		t.Fatal("401 did not identify the rejected session")
 	}
 	if err := r.svc.client.report(context.Background(), "", request{}); !errors.Is(err, ErrNotSignedIn) {
 		t.Fatalf("signed out = %v", err)
@@ -464,7 +483,7 @@ func TestNewValidatesConfig(t *testing.T) {
 	ok := func() Config {
 		return Config{
 			ConfigDir: t.TempDir(), BaseURL: "https://api.test",
-			Token:     func() (string, error) { return "t", nil },
+			Session:   account.SessionAccess{Token: func() (string, error) { return "t", nil }},
 			AccountID: func(string) (string, error) { return "a", nil },
 			Consent:   func() bool { return true }, Games: fakeGames{}, IGDBID: func(string) string { return "" },
 		}
@@ -479,7 +498,7 @@ func TestNewValidatesConfig(t *testing.T) {
 		"no games":      func(c *Config) { c.Games = nil },
 		"no igdb":       func(c *Config) { c.IGDBID = nil },
 		"no account":    func(c *Config) { c.AccountID = nil },
-		"no token":      func(c *Config) { c.Token = nil },
+		"no token":      func(c *Config) { c.Session.Token = nil },
 		"insecure base": func(c *Config) { c.BaseURL = "http://api.example.com" },
 	} {
 		cfg := ok()
@@ -745,4 +764,60 @@ func TestReportSkipsUnlocksWithoutATime(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.dir, storeFile)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("outbox written: %v", err)
 	}
+}
+
+type limitedReports struct {
+	count atomic.Int32
+}
+
+func (s *limitedReports) RoundTrip(r *http.Request) (*http.Response, error) {
+	if err := r.Body.Close(); err != nil {
+		return nil, err
+	}
+	s.count.Add(1)
+	return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"180"}}, Body: http.NoBody, Request: r}, nil
+}
+
+func TestReportBackoffStillClearsOutboxOnOptOut(t *testing.T) {
+	r := newRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		server := &limitedReports{}
+		svc := r.svc
+		var allowed atomic.Bool
+		allowed.Store(true)
+		svc.consent = allowed.Load
+		queued := func() int {
+			svc.mu.Lock()
+			defer svc.mu.Unlock()
+			return len(svc.box.items)
+		}
+		svc.interval = 10 * time.Second
+		svc.client.httpClient.Transport = server
+		svc.kick = make(chan struct{}, 1)
+		if err := svc.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := svc.ServiceShutdown(); err != nil {
+				t.Error(err)
+			}
+		}()
+		for _, key := range []string{"A", "B"} {
+			if err := svc.Report("g1", "620", []achievements.Unlock{unlock(key, t0)}); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		<-time.After(120 * time.Second)
+		synctest.Wait()
+		if server.count.Load() != 1 || queued() != 2 {
+			t.Errorf("report attempts = %d, queued = %d, want 1 and 2", server.count.Load(), queued())
+		}
+		allowed.Store(false)
+		<-time.After(12 * time.Second)
+		synctest.Wait()
+		if server.count.Load() != 1 || queued() != 0 {
+			t.Errorf("after opt-out attempts = %d, queued = %d, want 1 and 0", server.count.Load(), queued())
+		}
+	})
 }

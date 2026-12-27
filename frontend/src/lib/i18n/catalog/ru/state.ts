@@ -1,5 +1,6 @@
 export const state = {
   'state.downloadsStatusQueued': 'В очереди',
+  'state.downloadsStatusDownloading': 'Загрузка',
   'state.downloadsStatusMetadata': 'Получение метаданных',
   'state.downloadsStatusPaused': 'Пауза',
   'state.downloadsStatusVerifying': 'Проверка файлов',
@@ -101,6 +102,8 @@ export const state = {
   'state.updatesRollbackToast': 'Восстановлена предыдущая версия «{title}»',
   'state.updatesRepairIncomplete': 'Восстановление не завершено: {error}',
   'state.updatesRepairComplete': 'Файлы игры восстановлены',
+  'state.updatesRepairStopped': 'Восстановление остановлено, файлы игры остались прежними',
+  'state.updatesVerifyStopped': 'Проверка файлов остановлена',
 
   'state.accountErrorInvalidCredentials': 'Неверный email, имя пользователя или пароль',
   'state.accountErrorUsernameTaken': 'Это имя пользователя уже занято',
@@ -204,8 +207,18 @@ export const state = {
   'state.selfupdateCodeCheckFailed': 'Не удалось проверить обновления.',
   'state.selfupdateCodeDownloadFailed': 'Не удалось загрузить обновление.',
   'state.selfupdateCodeApplyFailed': 'Не удалось установить обновление.',
+  'state.selfupdateHandoffFailed': 'Лаунчер остался на прежней версии, обновление по-прежнему готово.',
+  'state.selfupdateReasonHandoffUnsupported': 'Обновление без перезапуска здесь недоступно.',
+  'state.selfupdateReasonHandoffPending': 'Предыдущее обновление ещё не завершено. Перезапустите лаунчер, чтобы закончить его, и обновитесь снова.',
+  'state.selfupdateReasonNotWaiting': 'Лаунчер уже не ждёт прежнюю версию: закрывать его не нужно.',
+  'state.selfupdateReasonWorkRunning':
+    'Сейчас лаунчер устанавливает, удаляет, переносит или обновляет игру. Дождитесь окончания: установку, перенос и обновление можно отменить.',
+  'state.selfupdateHandoffUndoFailed': 'Обновление не удалось завершить без перезапуска. Закройте лаунчер и запустите его снова: он доведёт дело до конца.',
 
   'state.stateSaveFailed': 'Не удалось сохранить состояние на диск: {message}',
+  'state.downloadsListUnread':
+    'Не удалось прочитать список загрузок. Чтобы не затереть файл, лаунчер не сохраняет изменения в загрузках до перезапуска.',
+  'state.downloadsListSaveFailed': 'Не удалось сохранить список загрузок: {message}. Пока запись не пройдёт, изменения в загрузках не сохраняются.',
 
   'state.themeFallbackName': 'Тёмная',
   'state.uiLoadFailed': 'Не удалось загрузить интерфейс. Перезапустите Typhon.',

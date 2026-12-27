@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"typhon/internal/platform"
 	"typhon/internal/settings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -39,6 +38,7 @@ func errCode(err error) string {
 // restart поднимает новый Service над теми же файлами, как это делает лаунчер.
 // Всё, что трогает Windows (ярлыки), направлено во временные каталоги.
 type rig struct {
+	hooks     installHooks
 	t         *testing.T
 	dir       string
 	cfg       *settings.Service
@@ -69,12 +69,12 @@ func newRig(t *testing.T) *rig {
 	}
 	user, shared := t.TempDir(), t.TempDir()
 	useSharedRoots(t, shared)
-	previous := shortcutRootsFn
-	shortcutRootsFn = func() ([]string, error) { return []string{user, shared}, nil }
-	t.Cleanup(func() { shortcutRootsFn = previous })
+	r.hooks = defaultInstallHooks()
+	r.hooks.shortcutRoots = func() ([]string, error) { return []string{user, shared}, nil }
 	r.boot()
-	// Let the empty startup scan finish before tests add downloads.
-	// A restart still runs recovery asynchronously.
+	// The first boot has no downloads. Finish its recovery scan before a
+	// test adds one and sends its own completion. Restarts still recover
+	// the downloads on disk asynchronously.
 	r.s.wg.Wait()
 	t.Cleanup(r.shutdown)
 	return r
@@ -83,6 +83,7 @@ func newRig(t *testing.T) *rig {
 func (r *rig) boot() {
 	r.t.Helper()
 	s := mustServiceAt(r.t, r.dir)
+	s.hooks = r.hooks
 	s.settings = r.cfg
 	s.downloads = r.downloads
 	if r.source != nil {
@@ -122,13 +123,6 @@ func (r *rig) restart() {
 func (r *rig) setRunner(run runner) {
 	r.runner = run
 	r.s.runner = run
-}
-
-func (r *rig) onSpaceCheck(free uint64, check func()) {
-	r.s.freeSpace = func(string) (platform.StorageInfo, error) {
-		check()
-		return platform.StorageInfo{FreeBytes: free}, nil
-	}
 }
 
 func (r *rig) setCleanup(policy string) {

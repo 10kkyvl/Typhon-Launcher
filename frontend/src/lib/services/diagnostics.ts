@@ -1,6 +1,7 @@
 import { CancelledRejectionError } from '@wailsio/runtime';
 import { Service as DiagnosticsService } from '../../../bindings/typhon/internal/diagnostics';
 import { inWails } from './backend';
+import { desktopEffect } from './bridge';
 
 const MAX_MESSAGE = 2000;
 const MAX_STACK = 8000;
@@ -18,9 +19,9 @@ const MAX_TRACKED_KEYS = 200;
 // pass has already eaten the drive letter its own rules key on. So the
 // patterns run to the end of the line and trimPath gives back the tail.
 //
-// The lookbehind keeps a single drive letter from matching the tail of a URL
-// scheme: without it the "s:/" in "https://" reads as a drive path.
-const WIN_PATH = /(?<![A-Za-z])[A-Za-z]:[\\/][^"'<>|)\r\n]*/g;
+// Keep the prefix so the "s:/" of "https://" is never a drive path.
+// The first WebKit shipped with macOS 12 cannot parse a lookbehind literal.
+const WIN_PATH = /(^|[^A-Za-z])([A-Za-z]:[\\/][^"'<>|)\r\n]*)/g;
 const UNC_PATH = /\\\\[^"'<>|)\r\n]*/g;
 const UNIX_PATH = /(^|[\s"'(\[=,])(\/[^\s"'<>|)\r\n/]+(?:\/[^"'<>|)\r\n]*)?)/g;
 const LOC_SUFFIX = /:\d+(?::\d+)?(?: \+0x[0-9a-f]+)?$/i;
@@ -54,7 +55,7 @@ function trimPath(match: string, skip: number): string {
 function sanitize(text: string): string {
   if (!text) return '';
   return text
-    .replace(WIN_PATH, (m) => trimPath(m, 2))
+    .replace(WIN_PATH, (_m, lead: string, path: string) => lead + trimPath(path, 2))
     .replace(UNC_PATH, (m) => trimPath(m, 2))
     .replace(UNIX_PATH, (_m, lead: string, path: string) => lead + trimPath(path, 1))
     .replace(MAGNET_URI, '<magnet>')
@@ -96,17 +97,18 @@ function shouldReport(key: string): boolean {
   return true;
 }
 
-async function send(component: string, operation: string, message: string, stack: string, fatal: boolean): Promise<void> {
-  try {
-    if (!inWails) return;
-    const sanitizedMessage = sanitize(message).slice(0, MAX_MESSAGE);
-    const sanitizedStack = sanitize(stack).slice(0, MAX_STACK);
-    const key = `${component}|${operation}|${sanitizedMessage.slice(0, 200)}`;
-    if (!shouldReport(key)) return;
-    await DiagnosticsService.ReportClientError(component, operation, sanitizedMessage, sanitizedStack, fatal);
-  } catch {
-    // a failed diagnostics report is silent by design: it never becomes a user-visible error
-  }
+function send(component: string, operation: string, message: string, stack: string, fatal: boolean): Promise<void> {
+  return desktopEffect(async () => {
+    try {
+      const sanitizedMessage = sanitize(message).slice(0, MAX_MESSAGE);
+      const sanitizedStack = sanitize(stack).slice(0, MAX_STACK);
+      const key = `${component}|${operation}|${sanitizedMessage.slice(0, 200)}`;
+      if (!shouldReport(key)) return;
+      await DiagnosticsService.ReportClientError(component, operation, sanitizedMessage, sanitizedStack, fatal);
+    } catch {
+      // a failed diagnostics report is silent by design: it never becomes a user-visible error
+    }
+  });
 }
 
 function handleError(event: ErrorEvent) {

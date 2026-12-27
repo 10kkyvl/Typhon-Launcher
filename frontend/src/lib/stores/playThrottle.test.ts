@@ -20,6 +20,7 @@ vi.mock('../services/playThrottle', () => ({
   idlePlayThrottle: { active: false, mode: 'off', downloadLimit: 0, uploadLimit: 0 },
 }));
 
+import { msg } from '../i18n';
 import { toast } from './toasts';
 import { initPlayThrottle, playThrottle } from './playThrottle';
 
@@ -27,6 +28,15 @@ describe('playThrottle store', () => {
   beforeEach(() => {
     fetchPlayThrottle.mockReset();
     vi.mocked(toast).mockReset();
+  });
+
+  it('does not announce a failed read from a closed window', async () => {
+    fetchPlayThrottle.mockRejectedValue(new Error('offline'));
+    const owner = new AbortController();
+    const pending = initPlayThrottle(owner.signal);
+    owner.abort();
+    await pending;
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it('loads the initial state and follows the event', async () => {
@@ -37,10 +47,10 @@ describe('playThrottle store', () => {
     expect(get(playThrottle).active).toBe(false);
   });
 
-  it('shows a toast when the initial fetch fails', async () => {
+  it("says a failed first read in the catalog's words, never in the error's own text", async () => {
     fetchPlayThrottle.mockRejectedValue(new Error('boom'));
     await initPlayThrottle();
-    expect(toast).toHaveBeenCalledWith(expect.any(String), 'danger');
+    expect(toast).toHaveBeenCalledWith(msg('transfers.playStateUnknown'), 'danger');
   });
 });
 

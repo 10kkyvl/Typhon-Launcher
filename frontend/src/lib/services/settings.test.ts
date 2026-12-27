@@ -114,7 +114,7 @@ describe('settings in the desktop app', () => {
     bindings.GetSettings.mockResolvedValue({ theme: 'light' });
     const settings = await load(true);
 
-    await expect(settings.getSettings()).resolves.toEqual({ theme: 'light', downloadSchedule: [], extraLibraryPaths: [] });
+    await expect(settings.getSettings()).resolves.toEqual({ theme: 'light', downloadSchedule: [], extraLibraryPaths: [], emulatorPaths: {} });
   });
 
   it('turns the nil extra folder list into an empty one and keeps a real one', async () => {
@@ -130,8 +130,8 @@ describe('settings in the desktop app', () => {
     bindings.GetSettings.mockResolvedValueOnce({ downloadSchedule: null }).mockResolvedValueOnce({ downloadSchedule: [window] });
     const settings = await load(true);
 
-    await expect(settings.getSettings()).resolves.toEqual({ downloadSchedule: [], extraLibraryPaths: [] });
-    await expect(settings.getSettings()).resolves.toEqual({ downloadSchedule: [window], extraLibraryPaths: [] });
+    await expect(settings.getSettings()).resolves.toEqual({ downloadSchedule: [], extraLibraryPaths: [], emulatorPaths: {} });
+    await expect(settings.getSettings()).resolves.toEqual({ downloadSchedule: [window], extraLibraryPaths: [], emulatorPaths: {} });
   });
 
   it('sends exactly the patch to the backend, returns what it stored and lets a refusal reach the caller', async () => {
@@ -140,7 +140,7 @@ describe('settings in the desktop app', () => {
     const settings = await load(true);
     const patch = { proxyPort: 1080 };
 
-    await expect(settings.saveSettingsPatch(patch)).resolves.toEqual({ ...stored, downloadSchedule: [], extraLibraryPaths: [] });
+    await expect(settings.saveSettingsPatch(patch)).resolves.toEqual({ ...stored, downloadSchedule: [], extraLibraryPaths: [], emulatorPaths: {} });
     expect(bindings.SaveSettingsPatch).toHaveBeenCalledWith({ proxyPort: 1080 });
 
     await expect(settings.saveSettingsPatch(patch)).rejects.toThrow('network_mode_invalid');
@@ -177,11 +177,13 @@ describe('settings in the desktop app', () => {
       libraryPath: 'D:\\TyphonLibrary',
       downloadSchedule: [],
       extraLibraryPaths: [],
+      emulatorPaths: {},
     });
     await expect(settings.saveConsent(false, true)).resolves.toEqual({
       telemetryConsentVersion: 2,
       downloadSchedule: [],
       extraLibraryPaths: [],
+      emulatorPaths: {},
     });
     expect(bindings.SaveConsent).toHaveBeenCalledWith(false, true);
   });

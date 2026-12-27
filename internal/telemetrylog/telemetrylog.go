@@ -15,6 +15,7 @@ const (
 	KindDiagnostics Kind = "diagnostics"
 	KindUsageStats  Kind = "usagestats"
 	KindCompat      Kind = "compat"
+	KindHeartbeat   Kind = "heartbeat"
 )
 
 const (

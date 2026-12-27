@@ -13,12 +13,6 @@ import (
 	"typhon/internal/uierr"
 )
 
-type elevatingRunner struct{}
-
-func (elevatingRunner) run(ctx context.Context, spec runSpec) (int, error) {
-	return runElevated(ctx, spec)
-}
-
 type workerCapture struct {
 	mu    sync.Mutex
 	specs []workerSpec
@@ -58,9 +52,8 @@ func TestInteractiveInstallThatNeedsElevationRunsThroughTheWorker(t *testing.T) 
 
 	programs := t.TempDir()
 	s.roots = []string{programs}
-	s.runner = elevatingRunner{}
 	capture := &workerCapture{}
-	withWorkerSeams(t, capture.launcher(t, filepath.Join(programs, "MyGame")))
+	s.runner = testElevatedRunner(capture.launcher(t, filepath.Join(programs, "MyGame")))
 
 	item, err := s.Start("d1", StartOptions{})
 	if err != nil {
@@ -193,7 +186,7 @@ func TestWorkerSpecHashCoversInteractive(t *testing.T) {
 }
 
 func TestWorkerStatePathMissingIsCoded(t *testing.T) {
-	_, err := runElevated(context.Background(), runSpec{Path: "setup.exe", InstallerPath: "setup.exe", ID: "x"})
+	_, err := defaultElevatedRunner().run(context.Background(), runSpec{Path: "setup.exe", InstallerPath: "setup.exe", ID: "x"})
 	if got := uierr.Code(err); got != "install.worker_state_missing" {
 		t.Fatalf("runElevated without a state path = %v (code %q), want install.worker_state_missing", err, got)
 	}

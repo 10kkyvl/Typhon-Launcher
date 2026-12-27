@@ -35,7 +35,7 @@ func TestSettleRestoredStaysInAUsableStatusWhenTheRecordsCannotBeSaved(t *testin
 			if !hasEngine(m, "a") {
 				t.Fatal("the restored engine was not kept")
 			}
-			if st := m.degradedStatus(); !st.Degraded {
+			if st := m.DegradedStatus(); !st.Degraded {
 				t.Fatalf("degraded = %+v, want the failed write surfaced", st)
 			}
 		})
@@ -91,7 +91,7 @@ func TestSettleRestoredOfAFinishedDownloadFollowsTheSeedingSettingOfTheMoment(t 
 		if d := mustGet(t, m, "a"); d.Status != StatusCompleted || !d.Seeding {
 			t.Fatalf("download = %s seeding=%v", d.Status, d.Seeding)
 		}
-		if st := m.degradedStatus(); !st.Degraded {
+		if st := m.DegradedStatus(); !st.Degraded {
 			t.Fatalf("degraded = %+v", st)
 		}
 	})
@@ -221,7 +221,7 @@ func TestVerifyCompletionBacksOffInsteadOfFailingTheDownload(t *testing.T) {
 		if got := m.statusOf(t, "a"); got != StatusVerifying {
 			t.Fatalf("status = %s: a check that was interrupted says nothing about the files", got)
 		}
-		if log.count(eventFailed) != 0 {
+		if log.count(EventFailed) != 0 {
 			t.Fatal("download:failed was emitted for an interrupted check")
 		}
 		m.mu.Lock()

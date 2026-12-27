@@ -30,10 +30,28 @@ type fakeAPI struct {
 	sentData   string
 	asked      []string
 	askedTitle string
+	// quitting: window 77 answers that its launcher is quitting.
+	quitting bool
+	// exitsAt: the launcher holding the early mutex is gone from this claim on.
+	exitsAt int
+	claims  int
+	// successorAt: from this lookup on window 78, of a launcher that became
+	// first meanwhile, is the one found.
+	successorAt int
+	sentTo      []uintptr
 }
+
+const (
+	oldWindow       uintptr = 77
+	successorWindow uintptr = 78
+)
 
 func (f *fakeAPI) Claim(name string) (bool, error) {
 	f.asked = append(f.asked, name)
+	f.claims++
+	if f.exitsAt > 0 && f.claims >= f.exitsAt {
+		return true, f.claimErr
+	}
 	return f.first, f.claimErr
 }
 
@@ -49,16 +67,23 @@ func (f *fakeAPI) FindWindow(class, title string) (uintptr, error) {
 	if f.findErr != nil {
 		return 0, f.findErr
 	}
+	if f.successorAt > 0 && f.findCalls >= f.successorAt {
+		return successorWindow, nil
+	}
 	if f.appearsAt > 0 && f.findCalls >= f.appearsAt {
-		return 77, nil
+		return oldWindow, nil
 	}
 	return 0, nil
 }
 
-func (f *fakeAPI) Send(_ uintptr, dataID uintptr, payload string) error {
+func (f *fakeAPI) Send(window uintptr, dataID uintptr, payload string) error {
 	f.sends++
+	f.sentTo = append(f.sentTo, window)
 	if f.sends <= f.timeouts {
 		return ErrSendTimeout
+	}
+	if f.quitting && window == oldWindow {
+		return ErrQuitting
 	}
 	if f.sendErr != nil {
 		return f.sendErr
@@ -107,7 +132,7 @@ func TestForward(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := forward(t.Context(), &tc.api, tc.clock.wait, tc.id, []string{"typhon.exe", "--open", "library"}, `C:work`)
-			if got != tc.want {
+			if got.Delivered != tc.want {
 				t.Fatalf("forwarded = %v, want %v", got, tc.want)
 			}
 			if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
@@ -226,5 +251,90 @@ func TestProtocolMatchesWails(t *testing.T) {
 	}
 	if n != copyDataID {
 		t.Errorf("wails copy data id = %d, internal/instance uses %d", n, copyDataID)
+	}
+}
+
+func TestForwardWaitsForAQuittingLauncherThenStartsFirst(t *testing.T) {
+	api := &fakeAPI{appearsAt: 1, quitting: true, exitsAt: 40}
+	c := &clock{}
+	got, err := forward(t.Context(), api, c.wait, "a", []string{"typhon.exe", "--play", "g1"}, "")
+	if err != nil {
+		t.Fatalf("forward err = %v", err)
+	}
+	if got.Delivered {
+		t.Fatal("a launch refused by a quitting launcher counted as delivered")
+	}
+	if api.delivered != 0 {
+		t.Fatalf("delivered = %d, want 0", api.delivered)
+	}
+	if api.claims != 40 {
+		t.Fatalf("claimed %d times, want to wait until the claim the old launcher released (40)", api.claims)
+	}
+	if got.Waited <= 0 || got.Waited != c.waited {
+		t.Fatalf("Waited = %v, the clock ran %v", got.Waited, c.waited)
+	}
+	for _, w := range api.sentTo[1:] {
+		if w == oldWindow {
+			t.Fatalf("sent again to the window that refused: %v", api.sentTo)
+		}
+	}
+}
+
+func TestForwardGivesUpWhenTheQuittingLauncherNeverExits(t *testing.T) {
+	api := &fakeAPI{appearsAt: 1, quitting: true}
+	c := &clock{}
+	got, err := forward(t.Context(), api, c.wait, "a", []string{"typhon.exe"}, "")
+	if !errors.Is(err, ErrQuitTimeout) {
+		t.Fatalf("err = %v, want ErrQuitTimeout", err)
+	}
+	if got.Delivered || api.delivered != 0 {
+		t.Fatalf("forward = %+v, delivered %d; want nothing delivered", got, api.delivered)
+	}
+	if c.waited < deadline || c.waited > deadline+pollEvery {
+		t.Fatalf("waited %v, want the hand-over deadline %v", c.waited, deadline)
+	}
+	if got.Waited != c.waited || !strings.Contains(err.Error(), c.waited.String()) {
+		t.Fatalf("Waited = %v, err %q; want both to say %v", got.Waited, err, c.waited)
+	}
+}
+
+func TestForwardBehindAnotherWaiterHandsOverToIt(t *testing.T) {
+	api := &fakeAPI{appearsAt: 1, quitting: true, successorAt: 30}
+	c := &clock{}
+	got, err := forward(t.Context(), api, c.wait, "a", []string{"typhon.exe", "typhon://game/g1"}, "")
+	if err != nil {
+		t.Fatalf("forward err = %v", err)
+	}
+	if !got.Delivered || api.delivered != 1 || api.sentTo[len(api.sentTo)-1] != successorWindow {
+		t.Fatalf("forward = %+v, sent to %v; want the launch delivered to the launcher that became first", got, api.sentTo)
+	}
+}
+
+func TestForwardCancelledWhileWaitingForAQuittingLauncher(t *testing.T) {
+	api := &fakeAPI{appearsAt: 1, quitting: true}
+	c := &clock{err: context.Canceled}
+	if _, err := forward(t.Context(), api, c.wait, "a", []string{"typhon.exe"}, ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+func TestQuittingDispatcherRefusesLaunches(t *testing.T) {
+	got := make(chan string, 4)
+	d := newDispatcher(func(args []string) { got <- args[0] })
+	if !d.offer([]string{"before"}) {
+		t.Fatal("a running dispatcher refused a launch")
+	}
+	d.refuse()
+	if d.offer([]string{"after"}) {
+		t.Fatal("a quitting dispatcher took a launch it will never act on")
+	}
+	d.close()
+	close(got)
+	var seen []string
+	for v := range got {
+		seen = append(seen, v)
+	}
+	if strings.Join(seen, ",") != "before" {
+		t.Fatalf("sink got %v, want only the launch offered before quitting", seen)
 	}
 }

@@ -3,8 +3,6 @@ package library
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,9 +24,16 @@ import (
 	"typhon/internal/storage"
 	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
+
+// Provenance identifies a release and its distribution across installs,
+// updates, restores and rediscovery. The fields stay flat in saved cards.
+type Provenance struct {
+	ReleaseID         string     `json:"releaseId,omitempty"`
+	SourceID          string     `json:"sourceId,omitempty"`
+	DistributionID    string     `json:"distributionId,omitempty"`
+	ReleaseUploadedAt *time.Time `json:"releaseUploadedAt,omitempty"`
+}
 
 type Game struct {
 	Archived   bool     `json:"archived,omitempty"`
@@ -41,49 +46,46 @@ type Game struct {
 	// бутыль выбирается, когда он есть, потому что Steam Overlay и Steam API
 	// работают только когда игра и Steam живут в одном wine-префиксе. Явный
 	// false — единственный способ потребовать изолированный бутыль.
-	RequiresSteam     *bool             `json:"requiresSteam,omitempty"`
-	RunAsAdmin        bool              `json:"runAsAdmin,omitempty"`
-	Profiles          []LaunchProfile   `json:"profiles,omitempty"`
-	LastProfile       string            `json:"lastProfile,omitempty"`
-	InstallDir        string            `json:"installDir"`
-	Cover             string            `json:"cover"`
-	Version           string            `json:"version"`
-	VersionSource     string            `json:"versionSource,omitempty"`
-	VersionConfidence float64           `json:"versionConfidence,omitempty"`
-	SizeBytes         int64             `json:"sizeBytes"`
-	SizeUnknown       bool              `json:"sizeUnknown,omitempty"`
-	LastPlayed        *time.Time        `json:"lastPlayed"`
-	PlaytimeSeconds   int64             `json:"playtimeSeconds"`
-	InstalledAt       time.Time         `json:"installedAt"`
-	SourceDownloadID  string            `json:"sourceDownloadId,omitempty"`
-	ReleaseID         string            `json:"releaseId,omitempty"`
-	SourceID          string            `json:"sourceId,omitempty"`
-	DistributionID    string            `json:"distributionId,omitempty"`
-	ReleaseUploadedAt *time.Time        `json:"releaseUploadedAt,omitempty"`
-	CanonicalGameID   string            `json:"canonicalGameId,omitempty"`
-	Repacker          string            `json:"repacker,omitempty"`
-	ReleaseVersion    string            `json:"releaseVersion,omitempty"`
-	Source            string            `json:"source,omitempty"`
-	InstallType       string            `json:"installType,omitempty"`
-	Owned             bool              `json:"owned,omitempty"`
-	Uninstall         Uninstall         `json:"uninstall,omitzero"`
-	UninstallUnknown  bool              `json:"uninstallUnknown,omitempty"`
-	Uninstalled       bool              `json:"uninstalled,omitempty"`
-	ShortcutPath      string            `json:"shortcutPath,omitempty"`
-	SavesDir          string            `json:"savesDir,omitempty"`
-	Favorite          bool              `json:"favorite,omitempty"`
-	FavoriteAt        *time.Time        `json:"favoriteAt,omitempty"`
-	Status            string            `json:"status,omitempty"`
-	StatusAt          *time.Time        `json:"statusAt,omitempty"`
-	CompletedAt       *time.Time        `json:"completedAt,omitempty"`
-	Tags              []string          `json:"tags,omitempty"`
-	Notes             string            `json:"notes,omitempty"`
-	Hidden            bool              `json:"hidden,omitempty"`
-	HiddenAt          *time.Time        `json:"hiddenAt,omitempty"`
-	HidePresence      bool              `json:"hidePresence,omitempty"`
-	GameMode          *GameModeOverride `json:"gameMode,omitempty"`
-	External          *External         `json:"external,omitempty"`
-	Emulation         *Emulation        `json:"emulation,omitempty"`
+	RequiresSteam     *bool           `json:"requiresSteam,omitempty"`
+	RunAsAdmin        bool            `json:"runAsAdmin,omitempty"`
+	Profiles          []LaunchProfile `json:"profiles,omitempty"`
+	LastProfile       string          `json:"lastProfile,omitempty"`
+	InstallDir        string          `json:"installDir"`
+	Cover             string          `json:"cover"`
+	Version           string          `json:"version"`
+	VersionSource     string          `json:"versionSource,omitempty"`
+	VersionConfidence float64         `json:"versionConfidence,omitempty"`
+	SizeBytes         int64           `json:"sizeBytes"`
+	SizeUnknown       bool            `json:"sizeUnknown,omitempty"`
+	LastPlayed        *time.Time      `json:"lastPlayed"`
+	PlaytimeSeconds   int64           `json:"playtimeSeconds"`
+	InstalledAt       time.Time       `json:"installedAt"`
+	SourceDownloadID  string          `json:"sourceDownloadId,omitempty"`
+	Provenance
+	CanonicalGameID  string            `json:"canonicalGameId,omitempty"`
+	Repacker         string            `json:"repacker,omitempty"`
+	ReleaseVersion   string            `json:"releaseVersion,omitempty"`
+	Source           string            `json:"source,omitempty"`
+	InstallType      string            `json:"installType,omitempty"`
+	Owned            bool              `json:"owned,omitempty"`
+	Uninstall        Uninstall         `json:"uninstall,omitzero"`
+	UninstallUnknown bool              `json:"uninstallUnknown,omitempty"`
+	Uninstalled      bool              `json:"uninstalled,omitempty"`
+	ShortcutPath     string            `json:"shortcutPath,omitempty"`
+	SavesDir         string            `json:"savesDir,omitempty"`
+	Favorite         bool              `json:"favorite,omitempty"`
+	FavoriteAt       *time.Time        `json:"favoriteAt,omitempty"`
+	Status           string            `json:"status,omitempty"`
+	StatusAt         *time.Time        `json:"statusAt,omitempty"`
+	CompletedAt      *time.Time        `json:"completedAt,omitempty"`
+	Tags             []string          `json:"tags,omitempty"`
+	Notes            string            `json:"notes,omitempty"`
+	Hidden           bool              `json:"hidden,omitempty"`
+	HiddenAt         *time.Time        `json:"hiddenAt,omitempty"`
+	HidePresence     bool              `json:"hidePresence,omitempty"`
+	GameMode         *GameModeOverride `json:"gameMode,omitempty"`
+	External         *External         `json:"external,omitempty"`
+	Emulation        *Emulation        `json:"emulation,omitempty"`
 }
 
 type External struct {
@@ -121,35 +123,29 @@ const (
 )
 
 type InstalledGame struct {
-	Title             string     `json:"title"`
-	Executable        string     `json:"executable"`
-	InstallDir        string     `json:"installDir"`
-	Version           string     `json:"version"`
-	VersionSource     string     `json:"versionSource"`
-	SourceDownloadID  string     `json:"sourceDownloadId"`
-	ReleaseID         string     `json:"releaseId"`
-	SourceID          string     `json:"sourceId"`
-	DistributionID    string     `json:"distributionId"`
-	ReleaseUploadedAt *time.Time `json:"releaseUploadedAt"`
-	CanonicalGameID   string     `json:"canonicalGameId"`
-	Repacker          string     `json:"repacker"`
-	ReleaseVersion    string     `json:"releaseVersion"`
-	InstallType       string     `json:"installType"`
-	Owned             bool       `json:"owned"`
-	Uninstall         Uninstall  `json:"uninstall,omitzero"`
-	UninstallUnknown  bool       `json:"uninstallUnknown"`
+	Title            string `json:"title"`
+	Executable       string `json:"executable"`
+	InstallDir       string `json:"installDir"`
+	Version          string `json:"version"`
+	VersionSource    string `json:"versionSource"`
+	SourceDownloadID string `json:"sourceDownloadId"`
+	Provenance
+	CanonicalGameID  string    `json:"canonicalGameId"`
+	Repacker         string    `json:"repacker"`
+	ReleaseVersion   string    `json:"releaseVersion"`
+	InstallType      string    `json:"installType"`
+	Owned            bool      `json:"owned"`
+	Uninstall        Uninstall `json:"uninstall,omitzero"`
+	UninstallUnknown bool      `json:"uninstallUnknown"`
 }
 
 type InstalledUpdate struct {
-	ID                string     `json:"id"`
-	Executable        string     `json:"executable"`
-	InstallDir        string     `json:"installDir"`
-	Version           string     `json:"version"`
-	VersionSource     string     `json:"versionSource"`
-	ReleaseID         string     `json:"releaseId"`
-	SourceID          string     `json:"sourceId"`
-	DistributionID    string     `json:"distributionId"`
-	ReleaseUploadedAt *time.Time `json:"releaseUploadedAt"`
+	ID            string `json:"id"`
+	Executable    string `json:"executable"`
+	InstallDir    string `json:"installDir"`
+	Version       string `json:"version"`
+	VersionSource string `json:"versionSource"`
+	Provenance
 }
 
 var (
@@ -159,6 +155,10 @@ var (
 	errEmptyCatalogTitle    = uierr.New("library.no_catalog_title", "не указано название игры")
 	errInstallationChanged  = uierr.New("library.installation_changed", "установка изменилась во время обновления")
 	errAlreadyAdded         = uierr.New("library.already_added", "эта игра уже добавлена")
+	// errStateUnreadable refuses every save after the library's files could
+	// not be read again when a successor's old launcher had gone: the files
+	// on disk stay the only copy until the next start reads them.
+	errStateUnreadable = uierr.New("library.state_unreadable", "library not saved, its files could not be read")
 )
 
 func IsGameNotFound(err error) bool {
@@ -191,6 +191,12 @@ var ErrInvalidStatus = uierr.New("library.invalid_status", "invalid game status"
 type Service struct {
 	starting        map[string]context.CancelFunc
 	relocating      map[string]struct{}
+	removing        map[string]struct{}
+	updating        map[string]int
+	wrapping        map[string]bool
+	recoveryPending func(string) bool
+	moveCopy        func(string) bool
+	holds           []*folderHold
 	sameCanonical   func(string, string) bool
 	onUpdated       func([]Game)
 	mu              sync.Mutex
@@ -201,15 +207,23 @@ type Service struct {
 	games           []Game
 	archived        []Game
 	excluded        []string
-	running         map[string]*session
-	onSession       func(gameID string, seconds int64)
+	// loadErr is set when the files could not be read again at a held-back
+	// start; the snapshot stays and nothing is saved over them.
+	loadErr error
+	// rereadBeforeGate says ReloadBeforeGateOpens has read the files again in
+	// a successor, so its held-back start does not.
+	rereadBeforeGate bool
+	running          map[string]*session
+	confirming       map[string]folderCandidate
+	onSession        func(gameID string, seconds int64)
 	// onOutcome получает исход запуска: сколько играли и закрыли ли игру
 	// сами. Отдельно от onSession, потому что у того другой смысл — учёт
 	// наигранного времени.
 	onOutcome     func(gameID string, played time.Duration, stoppedByUser bool)
 	onLaunchFail  func(gameID, code, reason string)
 	playRecord    func(gameID string, startedAt, endedAt time.Time)
-	watchers      []SessionWatcher
+	watchers      []SessionStopWatcher
+	notices       sessionNotices
 	launchHooks   []LaunchHook
 	usageRecord   func(ev usagestats.Event)
 	historyRecord func(r history.Record) error
@@ -217,6 +231,7 @@ type Service struct {
 	sessionWG     sync.WaitGroup
 	scan          func(context.Context) ([]procs.Process, bool, error)
 	watchInterval time.Duration
+	watchWake     chan struct{}
 	now           func() time.Time
 	crash         crashHooks
 	ctx           context.Context
@@ -269,11 +284,6 @@ type Service struct {
 	savedEmulated []byte
 }
 
-type SessionWatcher interface {
-	SessionStarted(game Game)
-	SessionStopped(gameID string)
-}
-
 // LaunchHook вызывается синхронно после подготовки окружения и до старта
 // процесса, без блокировки библиотеки. Ошибка хука запуск не отменяет:
 // библиотека пишет её в журнал и стартует игру; отмену запуска хук видит по ctx.
@@ -290,10 +300,6 @@ func (e *LaunchBlockedError) Error() string { return e.Err.Error() }
 
 func (e *LaunchBlockedError) Unwrap() error { return e.Err }
 
-type SessionChangeWatcher interface {
-	SessionChanged(game Game, startedAt time.Time)
-}
-
 type session struct {
 	process   gameProcess // nil у сессии, обнаруженной в системе, а не запущенной нами
 	pid       uint32
@@ -309,6 +315,7 @@ type session struct {
 	stoppedByUser bool
 	exit          *exitInfo
 	closeDeferred bool
+	releaseScan   context.CancelFunc
 	emulator      emulatorRun
 }
 
@@ -344,6 +351,7 @@ func NewServiceAt(path string) (*Service, error) {
 		running:          map[string]*session{},
 		scan:             procs.List,
 		watchInterval:    defaultWatchInterval,
+		watchWake:        make(chan struct{}, 1),
 		now:              time.Now,
 		crash:            defaultCrashHooks(),
 		shortcuts:        systemShortcuts{},
@@ -466,9 +474,36 @@ func (s *Service) load() ([]Game, error) {
 	return games, nil
 }
 
+// replaceGameLocked saves one card and restores it on error. Build
+// next without mutating shared slices or pointers. Callers with extra
+// bookkeeping publish only once those changes are ready too.
+func (s *Service) replaceGameLocked(game *Game, next Game) error {
+	previous := *game
+	*game = next
+	if err := s.persist(); err != nil {
+		*game = previous
+		return fmt.Errorf("save library: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) updateGameLocked(game *Game, next Game) (Game, error) {
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return Game{}, err
+	}
+	s.emitUpdated()
+	return *game, nil
+}
+
 func (s *Service) persist() error {
 	if s.path == "" {
 		return errors.New("library path unavailable")
+	}
+	if s.loadErr != nil {
+		return fmt.Errorf("%w: %w", errStateUnreadable, s.loadErr)
+	}
+	if err := s.checkHoldsLocked(); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return err
@@ -508,15 +543,9 @@ func (s *Service) persist() error {
 
 const EventUpdated = "library:updated"
 
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
-
 func (s *Service) emitUpdated() {
 	payload := s.updatedPayload()
-	emit(EventUpdated, payload)
+	platform.Emit(EventUpdated, payload)
 	if s.onUpdated != nil {
 		s.onUpdated(payload)
 	}
@@ -564,23 +593,31 @@ func (s *Service) GetRunningGames() []string {
 }
 
 func (s *Service) AddGame(ctx context.Context, executable, title string) (Game, error) {
-	info, err := os.Stat(executable)
-	if err != nil || info.IsDir() {
-		return Game{}, uierr.New("library.no_executable", "исполняемый файл не найден")
-	}
 	provided := strings.TrimSpace(title)
 	title = provided
 	if title == "" {
 		title = TitleFromExecutable(executable)
 	}
-
 	installDir := strings.TrimSpace(filepath.Dir(executable))
 	if installDir == "" {
 		return Game{}, errEmptyInstallDir
 	}
+	id := newID()
+	// The folder is held before the executable is looked at: a removal that
+	// decided on this folder earlier has either deleted it by now or still
+	// holds it, and a removal deciding later sees this card coming.
+	release, err := s.holdForAdding(id, title, installDir)
+	if err != nil {
+		return Game{}, err
+	}
+	defer release()
+	info, err := os.Stat(executable)
+	if err != nil || info.IsDir() {
+		return Game{}, uierr.New("library.no_executable", "исполняемый файл не найден")
+	}
 	size, unknown := measureInstall(ctx, "", installDir)
 	game := Game{
-		ID:          newID(),
+		ID:          id,
 		Title:       title,
 		Executable:  executable,
 		InstallDir:  installDir,
@@ -629,40 +666,74 @@ func (s *Service) matchRegisteredLocked(g InstalledGame) int {
 }
 
 func (s *Service) reviveLocked(pos int, title, installDir string, size int64, unknown bool) (Game, error) {
-	previous := s.games[pos]
-	clearInstalledProvenance(&s.games[pos])
-	s.games[pos].Owned = false
-	s.games[pos].InstallType = ""
-	s.games[pos].Uninstalled = false
-	s.games[pos].InstallDir = installDir
-	s.games[pos].SizeBytes = size
-	s.games[pos].SizeUnknown = unknown
-	if title != "" {
-		s.games[pos].Title = title
+	if err := s.removingLocked(pos); err != nil {
+		return Game{}, err
 	}
-	if err := s.persist(); err != nil {
-		s.games[pos] = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
+	next := s.games[pos]
+	clearInstalledProvenance(&next)
+	next.Owned = false
+	next.InstallType = ""
+	next.Uninstalled = false
+	next.InstallDir = installDir
+	next.SizeBytes = size
+	next.SizeUnknown = unknown
+	if title != "" {
+		next.Title = title
+	}
+	if err := s.replaceGameLocked(&s.games[pos], next); err != nil {
+		return Game{}, err
 	}
 	slog.Info("game reinstalled", "id", s.games[pos].ID, "title", s.games[pos].Title)
 	s.emitUpdated()
 	return s.games[pos], nil
 }
 
-func (s *Service) RegisterInstalled(ctx context.Context, g InstalledGame) (Game, error) {
-	info, err := os.Stat(g.Executable)
-	if err != nil || info.IsDir() {
-		return Game{}, uierr.New("library.no_executable", "исполняемый файл не найден")
+func applyInstalled(game *Game, g InstalledGame, size int64, unknown bool) {
+	if g.Title != "" {
+		game.Title = g.Title
 	}
+	if g.CanonicalGameID != "" {
+		game.CanonicalGameID = g.CanonicalGameID
+	}
+	game.Executable = g.Executable
+	game.InstallDir = g.InstallDir
+	game.Uninstalled = false
+	game.Version = g.Version
+	game.VersionSource = g.VersionSource
+	game.SizeBytes, game.SizeUnknown = size, unknown
+	game.SourceDownloadID = g.SourceDownloadID
+	game.Provenance = g.Provenance
+	game.Repacker = g.Repacker
+	game.ReleaseVersion = g.ReleaseVersion
+	game.Source = SourceManaged
+	game.InstallType = g.InstallType
+	game.Owned = g.Owned
+	game.Uninstall = g.Uninstall
+	game.UninstallUnknown = g.UninstallUnknown
+}
+
+func (s *Service) RegisterInstalled(ctx context.Context, g InstalledGame) (Game, error) {
 	installDir := strings.TrimSpace(g.InstallDir)
 	if installDir == "" {
 		return Game{}, errEmptyInstallDir
 	}
 	title := strings.TrimSpace(g.Title)
+	release, err := s.holdForAdding("", title, installDir)
+	if err != nil {
+		return Game{}, err
+	}
+	defer release()
+	info, err := os.Stat(g.Executable)
+	if err != nil || info.IsDir() {
+		return Game{}, uierr.New("library.no_executable", "исполняемый файл не найден")
+	}
 	size, unknown := measureInstall(ctx, "", installDir)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.removingLocked(s.matchRegisteredLocked(g)); err != nil {
+		return Game{}, err
+	}
 	previousExcluded := s.excluded
 	if err := s.allowLocked(installDir); err != nil {
 		return Game{}, err
@@ -674,34 +745,10 @@ func (s *Service) RegisterInstalled(ctx context.Context, g InstalledGame) (Game,
 		}
 		return err
 	}
+	g.Title, g.InstallDir = title, installDir
 	if i := s.matchRegisteredLocked(g); i >= 0 {
 		previous := s.games[i]
-		if title != "" {
-			s.games[i].Title = title
-		}
-		s.games[i].Executable = g.Executable
-		s.games[i].Uninstalled = false
-		s.games[i].InstallDir = installDir
-		s.games[i].Version = g.Version
-		s.games[i].VersionSource = g.VersionSource
-		s.games[i].SizeBytes, s.games[i].SizeUnknown = size, unknown
-		s.games[i].SourceDownloadID = g.SourceDownloadID
-		s.games[i].ReleaseID = g.ReleaseID
-		s.games[i].SourceID = g.SourceID
-		s.games[i].DistributionID = g.DistributionID
-		s.games[i].ReleaseUploadedAt = g.ReleaseUploadedAt
-		if g.CanonicalGameID != "" {
-			s.games[i].CanonicalGameID = g.CanonicalGameID
-		}
-		// Переустановка может принести другую сборку, и тогда прошлая больше
-		// не описывает то, что лежит на диске.
-		s.games[i].Repacker = g.Repacker
-		s.games[i].ReleaseVersion = g.ReleaseVersion
-		s.games[i].Source = SourceManaged
-		s.games[i].InstallType = g.InstallType
-		s.games[i].Owned = g.Owned
-		s.games[i].Uninstall = g.Uninstall
-		s.games[i].UninstallUnknown = g.UninstallUnknown
+		applyInstalled(&s.games[i], g, size, unknown)
 		if err := s.persist(); err != nil {
 			s.games[i] = previous
 			return Game{}, saveFailed(err)
@@ -712,33 +759,11 @@ func (s *Service) RegisterInstalled(ctx context.Context, g InstalledGame) (Game,
 		return s.games[i], nil
 	}
 
-	if title == "" {
-		title = TitleFromExecutable(g.Executable)
+	if g.Title == "" {
+		g.Title = TitleFromExecutable(g.Executable)
 	}
-	game := Game{
-		ID:                newID(),
-		Title:             title,
-		Executable:        g.Executable,
-		InstallDir:        installDir,
-		Version:           g.Version,
-		VersionSource:     g.VersionSource,
-		SizeBytes:         size,
-		SizeUnknown:       unknown,
-		InstalledAt:       time.Now(),
-		SourceDownloadID:  g.SourceDownloadID,
-		ReleaseID:         g.ReleaseID,
-		SourceID:          g.SourceID,
-		DistributionID:    g.DistributionID,
-		ReleaseUploadedAt: g.ReleaseUploadedAt,
-		CanonicalGameID:   g.CanonicalGameID,
-		Repacker:          g.Repacker,
-		ReleaseVersion:    g.ReleaseVersion,
-		Source:            SourceManaged,
-		InstallType:       g.InstallType,
-		Owned:             g.Owned,
-		Uninstall:         g.Uninstall,
-		UninstallUnknown:  g.UninstallUnknown,
-	}
+	game := Game{ID: newID(), InstalledAt: time.Now()}
+	applyInstalled(&game, g, size, unknown)
 	s.games = append(s.games, game)
 	if err := s.persist(); err != nil {
 		s.games = s.games[:len(s.games)-1]
@@ -748,6 +773,13 @@ func (s *Service) RegisterInstalled(ctx context.Context, g InstalledGame) (Game,
 	slog.Info("game installed", "id", game.ID, "title", game.Title)
 	s.emitUpdated()
 	return game, nil
+}
+
+//wails:ignore
+func (s *Service) SetUpdateRecoveryCheck(pending func(string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.recoveryPending = pending
 }
 
 //wails:ignore
@@ -779,16 +811,6 @@ func (s *Service) SetPlayRecorder(fn func(gameID string, startedAt, endedAt time
 }
 
 //wails:ignore
-func (s *Service) AddSessionWatcher(w SessionWatcher) {
-	if w == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.watchers = append(s.watchers, w)
-}
-
-//wails:ignore
 func (s *Service) AddLaunchHook(h LaunchHook) {
 	if h == nil {
 		return
@@ -805,13 +827,18 @@ func (s *Service) SetUsageRecorder(rec func(ev usagestats.Event)) {
 	s.usageRecord = rec
 }
 
-func (s *Service) recordUsage(ev usagestats.Event) {
-	if s.usageRecord == nil {
-		return
+func (s *Service) queueUsageLocked(ev usagestats.Event) {
+	if record := s.usageRecord; record != nil {
+		s.queueNoticeLocked(func() { record(ev) })
 	}
-	s.usageRecord(ev)
 }
 
+// ApplyInstalledUpdate records the version an update or a rollback wrote into
+// the card's folder. It never gives the card another folder: a u.InstallDir
+// the card no longer names is ErrFolderChanged (a move finished, an install or
+// a scan rebound the card), and a game held by a move or its recovery is
+// ErrGameMoving, since the move repoints the card and deletes the old folder.
+//
 //wails:ignore
 func (s *Service) ApplyInstalledUpdate(ctx context.Context, u InstalledUpdate) (Game, error) {
 	const maxMeasureRetries = 3
@@ -843,6 +870,21 @@ func (s *Service) ApplyInstalledUpdate(ctx context.Context, u InstalledUpdate) (
 			return Game{}, errors.New("игра не найдена")
 		}
 		previous := s.games[pos]
+		otherFolder := u.InstallDir != "" && !platform.SamePath(u.InstallDir, previous.InstallDir)
+		if otherFolder {
+			if err := s.removingLocked(pos); err != nil {
+				s.mu.Unlock()
+				return Game{}, err
+			}
+		}
+		if _, ok := s.relocating[u.ID]; ok {
+			s.mu.Unlock()
+			return Game{}, ErrGameMoving
+		}
+		if otherFolder {
+			s.mu.Unlock()
+			return Game{}, fmt.Errorf("%w: %s", ErrFolderChanged, previous.InstallDir)
+		}
 		if previous.InstallDir != before.InstallDir || previous.Executable != before.Executable {
 			s.mu.Unlock()
 			if u.InstallDir != "" && previous.InstallDir != u.InstallDir {
@@ -867,33 +909,30 @@ func (s *Service) ApplyInstalledUpdate(ctx context.Context, u InstalledUpdate) (
 			}
 			continue
 		}
+		next := previous
 		if u.Executable != "" && !preserveExecutable {
-			s.games[pos].Executable = u.Executable
+			next.Executable = u.Executable
 		}
 		if u.InstallDir != "" {
-			s.games[pos].InstallDir = u.InstallDir
+			next.InstallDir = u.InstallDir
 		}
-		if s.games[pos].InstallDir == "" {
+		if next.InstallDir == "" {
 			s.mu.Unlock()
 			return Game{}, errEmptyInstallDir
 		}
-		s.games[pos].Version = u.Version
-		s.games[pos].VersionSource = u.VersionSource
-		s.games[pos].SizeBytes, s.games[pos].SizeUnknown = size, unknown
-		s.games[pos].ReleaseID = u.ReleaseID
-		s.games[pos].SourceID = u.SourceID
-		s.games[pos].DistributionID = u.DistributionID
-		s.games[pos].ReleaseUploadedAt = u.ReleaseUploadedAt
+		next.Version = u.Version
+		next.VersionSource = u.VersionSource
+		next.SizeBytes, next.SizeUnknown = size, unknown
+		next.Provenance = u.Provenance
 		if u.ReleaseID == "" {
-			s.games[pos].Repacker = ""
-			s.games[pos].ReleaseVersion = ""
+			next.Repacker = ""
+			next.ReleaseVersion = ""
 		} else {
-			s.games[pos].ReleaseVersion = u.Version
+			next.ReleaseVersion = u.Version
 		}
-		if err := s.persist(); err != nil {
-			s.games[pos] = previous
+		if err := s.replaceGameLocked(&s.games[pos], next); err != nil {
 			s.mu.Unlock()
-			return Game{}, fmt.Errorf("save library: %w", err)
+			return Game{}, err
 		}
 		updated := s.games[pos]
 		markInstalled(updated)
@@ -929,15 +968,14 @@ func (s *Service) BindDistribution(id, sourceID, releaseID, distributionID strin
 			(s.games[i].ReleaseUploadedAt != nil || releaseUploadedAt == nil) {
 			return s.games[i], nil
 		}
-		previous := s.games[i]
-		s.games[i].DistributionID = distributionID
-		if s.games[i].ReleaseUploadedAt == nil && releaseUploadedAt != nil {
+		next := s.games[i]
+		next.DistributionID = distributionID
+		if next.ReleaseUploadedAt == nil && releaseUploadedAt != nil {
 			stamp := *releaseUploadedAt
-			s.games[i].ReleaseUploadedAt = &stamp
+			next.ReleaseUploadedAt = &stamp
 		}
-		if err := s.persist(); err != nil {
-			s.games[i] = previous
-			return Game{}, fmt.Errorf("save library: %w", err)
+		if err := s.replaceGameLocked(&s.games[i], next); err != nil {
+			return Game{}, err
 		}
 		markInstalled(s.games[i])
 		s.emitUpdated()
@@ -950,7 +988,7 @@ func (s *Service) RemoveGame(id string) error {
 	s.mu.Lock()
 	err := s.removeGameLocked(id)
 	ctx := s.ctx
-	s.mu.Unlock()
+	s.unlockAndNotify()
 	if err != nil {
 		return err
 	}
@@ -965,7 +1003,7 @@ func (s *Service) RemoveGame(id string) error {
 //wails:ignore
 func (s *Service) RemoveSyncedGame(canonicalID string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	for _, game := range s.games {
 		if s.sameCanonicalLocked(game.CanonicalGameID, canonicalID) {
 			if game.InstallDir != "" || game.Executable != "" {
@@ -980,6 +1018,9 @@ func (s *Service) RemoveSyncedGame(canonicalID string) error {
 func (s *Service) removeGameLocked(id string) error {
 	if s.starting[id] != nil {
 		return uierr.New("library.already_running", "игра запускается")
+	}
+	if _, ok := s.relocating[id]; ok {
+		return ErrGameMoving
 	}
 	for i, game := range s.games {
 		if game.ID != id {
@@ -1024,17 +1065,7 @@ func (s *Service) removeGameLocked(id string) error {
 		// Игра уже удалена и сохранена. Вернуть отсюда ошибку журнала значит
 		// сказать пользователю «не удалось удалить» про удалённую игру; о сбое
 		// самого журнала он узнаёт из его признака degraded.
-		if s.historyRecord != nil {
-			if err := s.historyRecord(history.Record{
-				Kind:       history.KindRemoved,
-				GameID:     game.ID,
-				Title:      game.Title,
-				Bytes:      game.SizeBytes,
-				BytesKnown: !game.SizeUnknown,
-			}); err != nil {
-				slog.Error("record history", "kind", history.KindRemoved, "id", id, "error", err)
-			}
-		}
+		s.queueHistoryLocked(history.KindRemoved, game)
 		return nil
 	}
 	return errNotFound
@@ -1049,7 +1080,7 @@ func (s *Service) MarkUninstalled(id string) error {
 	s.mu.Lock()
 	err := s.markUninstalledLocked(id)
 	ctx := s.ctx
-	s.mu.Unlock()
+	s.unlockAndNotify()
 	if err != nil {
 		return err
 	}
@@ -1072,31 +1103,24 @@ func (s *Service) resetInstallLocked(g *Game) {
 }
 
 func (s *Service) markUninstalledLocked(id string) error {
+	if _, ok := s.relocating[id]; ok {
+		return ErrGameMoving
+	}
 	for i := range s.games {
 		if s.games[i].ID != id {
 			continue
 		}
 		s.dropShortcutLocked(&s.games[i])
 		previous := s.games[i]
-		s.resetInstallLocked(&s.games[i])
-		if err := s.persist(); err != nil {
-			s.games[i] = previous
-			return fmt.Errorf("save library: %w", err)
+		next := previous
+		s.resetInstallLocked(&next)
+		if err := s.replaceGameLocked(&s.games[i], next); err != nil {
+			return err
 		}
 		slog.Info("game uninstalled", "id", id, "title", s.games[i].Title)
 		s.emitUpdated()
 		// Запись уже обновлена и сохранена — см. комментарий в RemoveGame.
-		if s.historyRecord != nil {
-			if err := s.historyRecord(history.Record{
-				Kind:       history.KindUninstalled,
-				GameID:     previous.ID,
-				Title:      previous.Title,
-				Bytes:      previous.SizeBytes,
-				BytesKnown: !previous.SizeUnknown,
-			}); err != nil {
-				slog.Error("record history", "kind", history.KindUninstalled, "id", id, "error", err)
-			}
-		}
+		s.queueHistoryLocked(history.KindUninstalled, previous)
 		return nil
 	}
 	return errNotFound
@@ -1115,16 +1139,11 @@ func (s *Service) SetFavorite(id string, on bool) (Game, error) {
 	if on && s.favoriteCountLocked() >= MaxFavorites {
 		return Game{}, ErrTooManyFavorites
 	}
-	previous := *game
-	game.Favorite = on
+	next := *game
+	next.Favorite = on
 	now := s.now()
-	game.FavoriteAt = &now
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next.FavoriteAt = &now
+	return s.updateGameLocked(game, next)
 }
 
 func (s *Service) SetRequiresSteam(id string, on bool) (Game, error) {
@@ -1137,14 +1156,9 @@ func (s *Service) SetRequiresSteam(id string, on bool) (Game, error) {
 	if game.RequiresSteam != nil && *game.RequiresSteam == on {
 		return *game, nil
 	}
-	previous := *game
-	game.RequiresSteam = &on
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next := *game
+	next.RequiresSteam = &on
+	return s.updateGameLocked(game, next)
 }
 
 func (s *Service) SetStatus(id, status string) (Game, error) {
@@ -1161,16 +1175,12 @@ func (s *Service) SetStatus(id, status string) (Game, error) {
 		return *game, nil
 	}
 	previous := *game
+	next := previous
 	now := s.now()
-	game.CompletedAt = completedAtAfter(previous.Status, status, previous.CompletedAt, now)
-	game.Status = status
-	game.StatusAt = &now
-	if err := s.persist(); err != nil {
-		*game = previous
-		return Game{}, fmt.Errorf("save library: %w", err)
-	}
-	s.emitUpdated()
-	return *game, nil
+	next.CompletedAt = completedAtAfter(previous.Status, status, previous.CompletedAt, now)
+	next.Status = status
+	next.StatusAt = &now
+	return s.updateGameLocked(game, next)
 }
 
 func (s *Service) favoriteCountLocked() int {
@@ -1193,6 +1203,17 @@ func (s *Service) Find(id string) (Game, error) {
 		}
 	}
 	return Game{}, errNotFound
+}
+
+// ProcessRunning reports a game whose process runs, leaving out a launch that
+// is still starting, which IsRunning and GetRunningGames include.
+//
+//wails:ignore
+func (s *Service) ProcessRunning(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.running[id]
+	return ok
 }
 
 //wails:ignore
@@ -1225,11 +1246,7 @@ func TitleFromExecutable(executable string) string {
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("g%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("g")
 }
 
 func dirSizeCtx(ctx context.Context, dir string) (int64, error) {
@@ -1308,10 +1325,7 @@ func (s *Service) GetHistoryGames() []Game {
 }
 
 func clearInstalledProvenance(g *Game) {
-	g.ReleaseID = ""
-	g.SourceID = ""
-	g.DistributionID = ""
-	g.ReleaseUploadedAt = nil
+	g.Provenance = Provenance{}
 	g.Repacker = ""
 	g.ReleaseVersion = ""
 }

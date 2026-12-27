@@ -1,19 +1,15 @@
 package online
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
-	"net"
 	"net/http"
 	"time"
 
 	"typhon/internal/account"
-	"typhon/internal/app"
 )
 
 const (
@@ -23,7 +19,7 @@ const (
 
 var (
 	ErrSignedOut    = errors.New("online: not signed in")
-	ErrUnauthorized = errors.New("online: not authenticated")
+	ErrUnauthorized = account.ErrUnauthorized
 	ErrUnsupported  = errors.New("online: presence not supported by this server")
 )
 
@@ -64,6 +60,7 @@ type payload struct {
 }
 
 type client struct {
+	rejected   account.SessionRejector
 	baseURL    string
 	token      func() (string, error)
 	httpClient *http.Client
@@ -81,67 +78,37 @@ func newClient(baseURL string, token func() (string, error)) (*client, error) {
 		baseURL: base,
 		token:   token,
 		httpClient: &http.Client{
-			Timeout: requestTimeout,
-			Transport: &http.Transport{
-				DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-				TLSHandshakeTimeout:   10 * time.Second,
-				ResponseHeaderTimeout: 20 * time.Second,
-				ExpectContinueTimeout: 5 * time.Second,
-			},
+			Timeout:       requestTimeout,
+			Transport:     account.NewTransport(),
 			CheckRedirect: account.CheckRedirect,
 		},
 	}, nil
 }
 
 func (c *client) report(ctx context.Context, p payload) error {
-	return c.do(ctx, http.MethodPut, &p)
+	return c.do(ctx, http.MethodPut, p)
 }
 
 func (c *client) clear(ctx context.Context) error {
 	return c.do(ctx, http.MethodDelete, nil)
 }
 
-func (c *client) do(ctx context.Context, method string, body *payload) error {
+func (c *client) do(ctx context.Context, method string, body any) error {
 	tok, err := c.resolveToken()
 	if err != nil {
 		return err
 	}
 
-	var reader io.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return fmt.Errorf("encode presence payload: %w", err)
-		}
-		reader = bytes.NewReader(encoded)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+account.APIPrefix+"/me/presence", reader)
+	req, err := account.NewJSONRequest(ctx, method, c.baseURL+account.APIPrefix+"/me/presence", tok, body)
 	if err != nil {
 		return fmt.Errorf("build presence request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("User-Agent", account.UserAgent)
-	req.Header.Set("X-Typhon-Version", app.Version)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	reply := account.JSONResponse{Rejected: c.rejected, Limit: maxResponseBytes, DecodeError: decodeError}
+	err = reply.Do(c.httpClient, req)
+	if transport, ok := errors.AsType[*account.TransportError](err); ok {
+		return &NetworkError{cause: transport.Unwrap()}
 	}
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return &NetworkError{cause: err}
-	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.Debug("close presence response body", "error", err)
-		}
-	}()
-
-	limited := io.LimitReader(resp.Body, maxResponseBytes)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return decodeError(resp.StatusCode, limited)
-	}
-	return nil
+	return err
 }
 
 func (c *client) resolveToken() (string, error) {
@@ -158,7 +125,8 @@ func (c *client) resolveToken() (string, error) {
 	return tok, nil
 }
 
-func decodeError(status int, body io.Reader) error {
+func decodeError(reply *account.StatusError, body io.Reader) error {
+	status := reply.Status
 	if status == http.StatusNotFound {
 		return ErrUnsupported
 	}

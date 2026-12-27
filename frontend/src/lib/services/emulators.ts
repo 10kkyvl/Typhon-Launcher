@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import { msg } from '../i18n';
 import { locale } from '../i18n/locale';
 import { Service as LibraryService } from '../../../bindings/typhon/internal/library';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 
 export type EmulatorStatus = 'not_set' | 'ready' | 'missing' | 'unavailable';
 
@@ -32,8 +32,6 @@ export interface DetectResult {
   unreadable: number;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
 function row(value: PlatformStatus): PlatformStatus {
   return {
     ...value,
@@ -43,71 +41,70 @@ function row(value: PlatformStatus): PlatformStatus {
   };
 }
 
-export async function listPlatforms(): Promise<PlatformStatus[]> {
-  if (!inWails) return [];
-  return ((await EmulatorsService.List()) ?? []).map((item) => row(item as PlatformStatus));
+export function listPlatforms(): Promise<PlatformStatus[]> {
+  return desktopCall(
+    async () => ((await EmulatorsService.List()) ?? []).map((item) => row(item as PlatformStatus)),
+    async () => [],
+  );
 }
 
 // imageConsoles asks which consoles the files around the image are laid out for.
-export async function imageConsoles(path: string): Promise<string[]> {
-  if (!inWails) return [];
-  return (await EmulatorsService.ImageConsoles(path)) ?? [];
+export function imageConsoles(path: string): Promise<string[]> {
+  return desktopCall(async () => (await EmulatorsService.ImageConsoles(path)) ?? [], async () => []);
 }
 
 // imageTitle suggests the name the game carries in its param.sfo; empty when it
 // has none.
-export async function imageTitle(path: string, platform: string): Promise<string> {
-  if (!inWails) return '';
-  return (await EmulatorsService.ImageTitle(path, platform)) ?? '';
+export function imageTitle(path: string, platform: string): Promise<string> {
+  return desktopCall(async () => (await EmulatorsService.ImageTitle(path, platform)) ?? '', async () => '');
 }
 
 export async function biosFolder(platform: string): Promise<string> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return await EmulatorsService.BIOSFolder(platform);
 }
 
 export async function openBiosFolder(platform: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await EmulatorsService.OpenBIOSFolder(platform);
 }
 
 export async function closeEmulator(platform: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await EmulatorsService.CloseEmulator(platform);
 }
 
 export async function setEmulatorPath(platform: string, path: string): Promise<PlatformStatus> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return row((await EmulatorsService.SetPath(platform, path)) as PlatformStatus);
 }
 
 export async function detectEmulators(): Promise<DetectResult> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   const result = await EmulatorsService.Detect();
   return { found: result.found ?? [], unreadable: result.unreadable };
 }
 
 export async function openOfficialPage(platform: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Browser.OpenURL(await EmulatorsService.OfficialPage(platform));
 }
 
-export async function selectEmulatorFile(title: string): Promise<string> {
-  if (!inWails) return '';
-  return await AppService.SelectEmulator(title, get(locale));
+export function selectEmulatorFile(title: string): Promise<string> {
+  return desktopCall(async () => await AppService.SelectEmulator(title, get(locale)), async () => '');
 }
 
-export async function selectImageFile(title: string, platformIDs: string[] | null = null): Promise<string> {
-  if (!inWails) return '';
-  return await AppService.SelectImageFile(title, msg('emul.imagesFilter'), get(locale), platformIDs);
+export function selectImageFile(title: string, platformIDs: string[] | null = null): Promise<string> {
+  return desktopCall(
+    async () => await AppService.SelectImageFile(title, msg('emul.imagesFilter'), get(locale), platformIDs),
+    async () => '',
+  );
 }
 
-export async function gameInEmulator(id: string): Promise<boolean> {
-  if (!inWails) return false;
-  return await LibraryService.GameInEmulator(id);
+export function gameInEmulator(id: string): Promise<boolean> {
+  return desktopCall(async () => await LibraryService.GameInEmulator(id), async () => false);
 }
 
-export async function missingImages(): Promise<string[]> {
-  if (!inWails) return [];
-  return (await LibraryService.MissingImages()) ?? [];
+export function missingImages(): Promise<string[]> {
+  return desktopCall(async () => (await LibraryService.MissingImages()) ?? [], async () => []);
 }

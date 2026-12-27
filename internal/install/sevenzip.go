@@ -6,6 +6,8 @@ import (
 	"math"
 	"os"
 
+	"typhon/internal/platform"
+
 	"github.com/bodgit/sevenzip"
 )
 
@@ -16,7 +18,7 @@ func extractSevenZip(ctx context.Context, archivePath, dest string, rep *reporte
 	if err != nil {
 		return errUnsupportedArchive
 	}
-	defer closeReadOnly(archivePath, rc)
+	defer platform.CloseReadOnly(archivePath, rc)
 
 	buf := make([]byte, copyBufferSize)
 	for _, entry := range rc.File {
@@ -39,13 +41,13 @@ func extractSevenZip(ctx context.Context, archivePath, dest string, rep *reporte
 			}
 			continue
 		}
-		rep.setFile(entry.Name)
+		rep.SetFile(entry.Name)
 		src, err := entry.Open()
 		if err != nil {
 			return errUnsupportedArchive
 		}
 		err = writeEntry(ctx, target, info.Mode(), src, rep, buf)
-		closeReadOnly(entry.Name, src)
+		platform.CloseReadOnly(entry.Name, src)
 		if err != nil {
 			return err
 		}
@@ -58,7 +60,7 @@ func estimateSevenZip(archivePath string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer closeReadOnly(archivePath, rc)
+	defer platform.CloseReadOnly(archivePath, rc)
 
 	var total int64
 	for _, entry := range rc.File {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -13,19 +12,19 @@ import (
 	"time"
 
 	"typhon/internal/download"
+	"typhon/internal/exepicker"
 	"typhon/internal/history"
 	"typhon/internal/install"
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/settings"
 	"typhon/internal/sources"
+	"typhon/internal/storage"
 	"typhon/internal/uierr"
 	"typhon/internal/usagestats"
 )
 
 const (
-	carryOverLimit   = 4 << 30
-	copyBufferSize   = 1 << 20
 	installWaitSlack = 2 * time.Hour
 )
 
@@ -36,7 +35,8 @@ var (
 	errInstallFailed    = uierr.New("updates.install_failed", "не удалось установить обновление")
 	errStagingEmpty     = uierr.New("updates.staging_empty", "временная установка пуста")
 	errNoLaunchTarget   = uierr.New("updates.no_launch_target", "исполняемый файл не найден после обновления")
-	errSwapFailed       = uierr.New("updates.swap_failed", "не удалось заменить установленную версию")
+	errPutBackFailed    = uierr.New("updates.put_back_failed", "не удалось вернуть прежние файлы игры")
+	errSwapFailed       = uierr.New("updates.swap_failed", "не удалось заменить файлы игры")
 	errCarryOver        = uierr.New("updates.carry_over_failed", "не удалось перенести пользовательские файлы из предыдущей версии")
 
 	errUnavailablePrefetch = uierr.New("updates.prefetch_unavailable", "предварительная загрузка недоступна для этой стратегии")
@@ -69,12 +69,22 @@ func (s *Service) StartUpdate(gameID string) error {
 	if s.library == nil {
 		return errNoLibrary
 	}
-	ctx, started := s.beginJob(gameID)
+	kind := jobOther
+	if current.Plan.Strategy == StrategyTorrentReuse {
+		kind = jobInPlaceUpdate
+	}
+	ctx, started := s.beginJobOf(gameID, kind)
 	if !started {
 		return errBusy
 	}
+	release, err := s.holdGameFolder(gameID)
+	if err != nil {
+		s.finishJob(gameID)
+		return err
+	}
 	if err := s.validatePlan(gameID, *current.Plan); err != nil {
-		s.endJob(gameID)
+		release()
+		s.finishJob(gameID)
 		return err
 	}
 
@@ -91,16 +101,20 @@ func (s *Service) StartUpdate(gameID string) error {
 		StartedAt:     time.Now(),
 		Status:        HistoryRunning,
 	}
-	s.appendHistory(entry)
-
-	snap, _ := s.mutate(gameID, func(u *Update) {
+	snap, err := s.mutate(gameID, func(u *Update) {
 		u.State = StateUpdating
 		u.Step = StepDownload
 		u.Progress = 0
 		u.Error = ""
 		u.Message = ""
 	})
-	emit(eventStarted, snap)
+	if err != nil {
+		release()
+		s.finishJob(gameID)
+		return err
+	}
+	s.appendHistory(entry)
+	emit(EventStarted, snap)
 	s.recordUsage(usagestats.Event{
 		Type:       usagestats.TypeUpdateStarted,
 		Timestamp:  time.Now(),
@@ -109,116 +123,53 @@ func (s *Service) StartUpdate(gameID string) error {
 	slog.Info("update started", "game", gameID, "strategy", plan.Strategy,
 		"from", plan.InstalledVersion, "to", plan.TargetVersion, "bytes", plan.DownloadBytes)
 
-	s.wg.Add(1)
+	attempt := updateAttempt{entry: entry, canonicalID: canonicalID}
 	go func() {
-		defer s.wg.Done()
-		defer s.endJob(gameID)
+		defer s.finishJob(gameID)
+		defer release()
 		err := s.runUpdate(ctx, plan)
-		moved := err != nil && s.installMovedFrom(plan)
-		switch {
-		case err == nil:
-			s.finishHistory(entry.ID, HistoryCompleted, "")
-			done, _ := s.mutate(gameID, func(u *Update) {
-				u.State = StateIdle
-				u.Step = ""
-				u.Progress = 1
-				u.Plan = nil
-				u.Error = ""
-				u.Availability = UpdateAvailability{Kind: KindNone, GameID: gameID, InstalledVersion: plan.TargetVersion}
-			})
-			emit(eventCompleted, done)
-			s.recordUsage(usagestats.Event{
-				Type:      usagestats.TypeUpdateCompleted,
-				Timestamp: time.Now(),
-				Properties: usagestats.Properties{
-					GameID:          canonicalID,
-					DurationSeconds: int64(time.Since(entry.StartedAt).Seconds()),
-				},
-			})
-			slog.Info("update completed", "game", gameID, "version", plan.TargetVersion)
-			s.recheck(gameID)
-			s.recordUpdateHistory(history.Record{
-				Kind:        history.KindUpdated,
-				GameID:      canonicalID,
-				Title:       s.gameTitle(gameID),
-				FromVersion: plan.InstalledVersion,
-				ToVersion:   plan.TargetVersion,
-				RefID:       gameID,
-			})
-		case ctx.Err() != nil:
-			// Отмена через CancelUpdate или остановка сервиса. В UI это не
-			// «обновление упало», но терминальное событие всё равно нужно:
-			// без него update_started никогда не сойдётся с суммой исходов.
-			// Отличается по error_code "cancelled".
-			s.recordUsage(usagestats.Event{
-				Type:      usagestats.TypeUpdateFailed,
-				Timestamp: time.Now(),
-				Properties: usagestats.Properties{
-					GameID:          canonicalID,
-					DurationSeconds: int64(time.Since(entry.StartedAt).Seconds()),
-					ErrorCode:       usagestats.Classify(ctx.Err()),
-				},
-			})
-			message := interruptedUpdateText
-			if moved {
-				message = interruptedAt(err)
-			}
-			s.finishHistory(entry.ID, HistoryFailed, message)
-			if moved {
-				s.stopAtCommitted(gameID, message)
-			} else {
-				s.mutate(gameID, func(u *Update) {
-					u.State = StateAvailable
-					u.Step = ""
-					u.Progress = 0
-					u.Error = interruptedUpdateText
-				})
-			}
-			s.recordUpdateHistory(history.Record{
-				Kind:        history.KindUpdateFailed,
-				GameID:      canonicalID,
-				Title:       s.gameTitle(gameID),
-				FromVersion: plan.InstalledVersion,
-				ToVersion:   plan.TargetVersion,
-				Detail:      message,
-				RefID:       gameID,
-			})
-		default:
-			s.finishHistory(entry.ID, HistoryFailed, err.Error())
-			var failed Update
-			if moved {
-				failed, _ = s.stopAtCommitted(gameID, err.Error())
-			} else {
-				failed, _ = s.mutate(gameID, func(u *Update) {
-					u.State = StateFailed
-					u.Step = ""
-					u.Progress = 0
-					u.Error = err.Error()
-				})
-			}
-			emit(eventFailed, failed)
-			s.recordUsage(usagestats.Event{
-				Type:      usagestats.TypeUpdateFailed,
-				Timestamp: time.Now(),
-				Properties: usagestats.Properties{
-					GameID:          canonicalID,
-					DurationSeconds: int64(time.Since(entry.StartedAt).Seconds()),
-					ErrorCode:       usagestats.Classify(err),
-				},
-			})
-			slog.Error("update failed", "game", gameID, "error", err)
-			s.recordUpdateHistory(history.Record{
-				Kind:        history.KindUpdateFailed,
-				GameID:      canonicalID,
-				Title:       s.gameTitle(gameID),
-				FromVersion: plan.InstalledVersion,
-				ToVersion:   plan.TargetVersion,
-				Detail:      err.Error(),
-				RefID:       gameID,
-			})
+		if err == nil {
+			s.finishUpdateOK(attempt)
+			return
 		}
+		moved := s.installMovedFrom(plan)
+		if cancelled := ctx.Err(); cancelled != nil {
+			s.finishUpdateCancelled(attempt, moved, err, cancelled)
+			return
+		}
+		s.finishUpdateFailed(attempt, moved, err)
 	}()
 	return nil
+}
+
+// holdGameFolder takes the library's hold for a job that writes the game's
+// folder (an update, a repair, a rollback), after the job slot: until release no move or
+// move recovery of the game is granted, and a game a move holds is refused
+// here, in the library's lock, so neither can start between the other's check
+// and its start. The library also refuses a game that runs or is starting, in
+// the lock that grants the hold; the player reads the same words as for the
+// job's own earlier "is it running" check.
+func (s *Service) holdGameFolder(gameID string) (func(), error) {
+	release, err := s.library.BeginUpdate(gameID)
+	if errors.Is(err, library.ErrRelocateGameRunning) {
+		return nil, fmt.Errorf("%w: %w", errGameRunning, err)
+	}
+	if errors.Is(err, library.ErrGameRelocating) {
+		return nil, uierr.Wrap("updates.game_moving", fmt.Errorf("%w: %w", errBusy, err))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errBusy, err)
+	}
+	// Even between starts the journal can still own this folder. Read it
+	// under the game's hold so a move cannot fail between check and use.
+	s.mu.Lock()
+	pending := s.movePending
+	s.mu.Unlock()
+	if pending != nil && pending(gameID) {
+		release()
+		return nil, uierr.Wrap("updates.move_pending", errBusy)
+	}
+	return release, nil
 }
 
 func (s *Service) CancelUpdate(gameID string) error {
@@ -248,7 +199,7 @@ func (s *Service) installMovedFrom(plan UpdatePlan) bool {
 // validatePlan refuses both, so the offer is resolved again from what is on
 // disk now and the plan is dropped: the player's next PreparePlan builds one
 // from the committed version without waiting for a periodic check (invariant 14).
-func (s *Service) stopAtCommitted(gameID, message string) (Update, bool) {
+func (s *Service) stopAtCommitted(gameID, message string) (Update, error) {
 	availability := UpdateAvailability{Kind: KindNone, GameID: gameID}
 	if game, ok := s.installedGame(gameID); ok {
 		availability.InstalledVersion = game.Version
@@ -256,7 +207,7 @@ func (s *Service) stopAtCommitted(gameID, message string) (Update, bool) {
 			availability = s.resolveAvailability(game)
 		}
 	}
-	return s.mutate(gameID, func(u *Update) {
+	return s.endUpdate(gameID, func(u *Update) {
 		u.State = StateFailed
 		u.Step = ""
 		u.Progress = 0
@@ -274,16 +225,19 @@ type patchStepError struct {
 	err      error
 }
 
-func (e *patchStepError) Error() string {
-	return "патч " + e.from + " → " + e.to + ": " + e.err.Error()
+func (e *patchStepError) message(cause string) string {
+	versions := uierr.New("updates.patch_step", e.from+" → "+e.to)
+	return versions.Error() + "\n" + cause
 }
+
+func (e *patchStepError) Error() string { return e.message(e.err.Error()) }
 
 func (e *patchStepError) Unwrap() error { return e.err }
 
 func interruptedAt(err error) string {
 	var step *patchStepError
 	if errors.As(err, &step) {
-		return "патч " + step.from + " → " + step.to + ": " + interruptedUpdateText
+		return step.message(interruptedUpdateText)
 	}
 	return interruptedUpdateText
 }
@@ -305,13 +259,15 @@ func (s *Service) runUpdate(ctx context.Context, plan UpdatePlan) error {
 	}
 	if snapshot != "" {
 		slog.Info("saves snapshot taken", "game", plan.GameID, "from", plan.SavesPath, "path", snapshot)
-		s.mutate(plan.GameID, func(u *Update) { u.SavesBackup = snapshot })
+		if _, err := s.mutate(plan.GameID, func(u *Update) { u.SavesBackup = snapshot }); err != nil {
+			return err
+		}
 	}
 	return handler.Apply(ctx, plan)
 }
 
 func (s *Service) setStep(gameID string, step StepKind, message string) {
-	s.mutate(gameID, func(u *Update) {
+	s.updateProgress(gameID, func(u *Update) {
 		u.Step = step
 		u.Message = message
 	})
@@ -326,7 +282,7 @@ func (s *Service) downloadRelease(ctx context.Context, plan UpdatePlan, releaseI
 		return download.Download{}, errNoTarget
 	}
 	if existing, found := s.existingTask(plan, release, destination, inPlace, flat); found {
-		s.mutate(plan.GameID, func(u *Update) { u.DownloadID = existing.ID })
+		s.updateProgress(plan.GameID, func(u *Update) { u.DownloadID = existing.ID })
 		return existing, nil
 	}
 	task, err := s.downloads.AddTask(ctx, download.AddRequest{
@@ -352,7 +308,7 @@ func (s *Service) downloadRelease(ctx context.Context, plan UpdatePlan, releaseI
 	if err != nil {
 		return download.Download{}, err
 	}
-	s.mutate(plan.GameID, func(u *Update) { u.DownloadID = task.ID })
+	s.updateProgress(plan.GameID, func(u *Update) { u.DownloadID = task.ID })
 	return task, nil
 }
 
@@ -403,23 +359,24 @@ func (s *Service) PrefetchUpdate(gameID string) error {
 		return errBusy
 	}
 	if err := s.validatePlan(gameID, *current.Plan); err != nil {
-		s.endJob(gameID)
+		s.finishJob(gameID)
 		return err
 	}
 	plan := *current.Plan
-	s.mutate(gameID, func(u *Update) {
+	if _, err := s.mutate(gameID, func(u *Update) {
 		u.State = StateDownloading
 		u.Step = StepDownload
 		u.Progress = 0
 		u.Error = ""
-	})
+	}); err != nil {
+		s.finishJob(gameID)
+		return err
+	}
 
-	s.wg.Add(1)
 	go func() {
-		defer s.wg.Done()
-		defer s.endJob(gameID)
+		defer s.finishJob(gameID)
 		err := s.prefetch(ctx, plan)
-		s.mutate(gameID, func(u *Update) {
+		if _, saveErr := s.endUpdate(gameID, func(u *Update) {
 			switch {
 			case err == nil:
 				u.State = StateReady
@@ -435,7 +392,9 @@ func (s *Service) PrefetchUpdate(gameID string) error {
 				u.Progress = 0
 				u.Error = err.Error()
 			}
-		})
+		}); saveErr != nil {
+			slog.Error("persist prefetch outcome", "game", gameID, "error", saveErr)
+		}
 	}()
 	return nil
 }
@@ -478,7 +437,7 @@ func (s *Service) waitDownload(ctx context.Context, gameID, downloadID string) e
 		if task.Deleting() {
 			return errDownloadDeleting
 		}
-		s.mutate(gameID, func(u *Update) { u.Progress = task.Progress })
+		s.updateProgress(gameID, func(u *Update) { u.Progress = task.Progress })
 		switch task.Status {
 		case download.StatusCompleted:
 			return nil
@@ -548,8 +507,10 @@ func (s *Service) applyFullRelease(ctx context.Context, plan UpdatePlan) error {
 	if err != nil {
 		return err
 	}
-	removeTree(staging)
-	defer removeTree(staging)
+	if err := storage.RemoveTree(staging); err != nil {
+		return fmt.Errorf("clear update staging: %w", err)
+	}
+	defer discardTree(staging)
 
 	s.setStep(plan.GameID, StepDownload, "Загрузка релиза")
 	task, err := s.downloadRelease(ctx, plan, plan.TargetReleaseID, s.config().DownloadsPath, false, false)
@@ -565,7 +526,7 @@ func (s *Service) applyFullRelease(ctx context.Context, plan UpdatePlan) error {
 	if err != nil {
 		return err
 	}
-	s.mutate(plan.GameID, func(u *Update) { u.InstallID = item.ID })
+	s.updateProgress(plan.GameID, func(u *Update) { u.InstallID = item.ID })
 
 	s.setStep(plan.GameID, StepVerify, "Проверка установки")
 	if empty, err := isEmptyDir(staging); err != nil || empty {
@@ -582,18 +543,19 @@ func (s *Service) applyFullRelease(ctx context.Context, plan UpdatePlan) error {
 	}
 	if err := s.swapDirectories(plan.GameID, game.InstallDir, staging, previous, plan.TargetVersion); err != nil {
 		slog.Error("swap install directory", "game", plan.GameID, "error", err)
-		return errSwapFailed
+		if errors.Is(err, errPutBackFailed) {
+			return err
+		}
+		return fmt.Errorf("%w: %w", errSwapFailed, err)
 	}
 
 	executable, err := resolveExecutable(ctx, game.InstallDir, relativeExecutable(game.InstallDir, game.Executable), item.Executable, staging)
 	if err != nil {
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return err
+		return undone(err, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 	if executable == "" {
 		slog.Error("no launch target after update", "game", plan.GameID)
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return errNoLaunchTarget
+		return undone(errNoLaunchTarget, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 
 	// carryOverExtras failing leaves .previous and the journal alone on
@@ -606,8 +568,7 @@ func (s *Service) applyFullRelease(ctx context.Context, plan UpdatePlan) error {
 		return fmt.Errorf("%w: предыдущая версия сохранена в %s: %w", errCarryOver, previous, err)
 	}
 	if carried.skipped > 0 {
-		slog.Warn("user files not carried over", "game", plan.GameID, "bytes", carried.skipped, "limit", int64(carryOverLimit))
-		s.setStep(plan.GameID, StepCleanup, fmt.Sprintf("Не перенесено %d Б пользовательских файлов: превышен лимит", carried.skipped))
+		return uierr.Wrap("updates.carry_over_limit", fmt.Errorf("%w: не перенесено %d Б, превышен лимит %d Б, предыдущая версия сохранена в %s", errCarryOver, carried.skipped, carryOverLimit, previous))
 	}
 
 	s.setStep(plan.GameID, StepCleanup, "")
@@ -640,27 +601,23 @@ func (s *Service) applyTorrentReuse(ctx context.Context, plan UpdatePlan) error 
 
 	task, err := s.downloadRelease(ctx, plan, plan.TargetReleaseID, game.InstallDir, true, plan.ReuseFlat)
 	if err != nil {
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return err
+		return undone(err, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 	s.setStep(plan.GameID, StepDownload, "Загрузка изменившихся данных")
 	if err := s.waitDownload(ctx, plan.GameID, task.ID); err != nil {
 		if stopErr := s.stopRepairDownload(task.ID); stopErr != nil {
 			return errors.Join(err, stopErr)
 		}
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return err
+		return undone(err, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 
 	s.setStep(plan.GameID, StepVerify, "Проверка установки")
 	executable, err := resolveExecutable(ctx, game.InstallDir, relativeExecutable(game.InstallDir, game.Executable), "", "")
 	if err != nil {
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return err
+		return undone(err, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 	if executable == "" {
-		s.undoSwapAndClear(plan.GameID, game.InstallDir, previous)
-		return errNoLaunchTarget
+		return undone(errNoLaunchTarget, s.undoSwapAndClear(plan.GameID, game.InstallDir, previous))
 	}
 
 	if err := s.registerVersion(ctx, game, plan, executable, game.InstallDir); err != nil {
@@ -697,7 +654,7 @@ func (s *Service) backupInPlaceSuffix(ctx context.Context, gameID, installDir, v
 		Version:    version,
 		StartedAt:  time.Now(),
 	}); err != nil {
-		removeTree(previous)
+		discardTree(previous)
 		return "", err
 	}
 	return previous, nil
@@ -713,7 +670,7 @@ func (s *Service) copyInstallAside(ctx context.Context, gameID, installDir, suff
 		return "", err
 	}
 	previous += suffix
-	total, err := install.DirSize(ctx, installDir)
+	total, err := platform.DirSize(ctx, installDir)
 	if err != nil {
 		return "", err
 	}
@@ -723,9 +680,11 @@ func (s *Service) copyInstallAside(ctx context.Context, gameID, installDir, suff
 	if err := s.releaseBackupSlot(gameID, previous); err != nil {
 		return "", err
 	}
-	removeTree(previous)
-	if err := install.CopyDirVerified(ctx, installDir, previous, nil); err != nil {
-		removeTree(previous)
+	if err := storage.RemoveTree(previous); err != nil {
+		return "", fmt.Errorf("clear previous version before backup: %w", err)
+	}
+	if err := platform.CopyDirVerified(ctx, installDir, previous, nil); err != nil {
+		discardTree(previous)
 		return "", err
 	}
 	return previous, nil
@@ -752,8 +711,12 @@ func (s *Service) releaseBackupSlot(gameID, path string) error {
 
 // undoSwapAndClear rolls a swap or in-place write back to previous and only
 // then clears the journal, so a crash between the two still leaves the
-// journal for ServiceStartup to finish.
-func (s *Service) undoSwapAndClear(gameID, installDir, previous string) {
+// journal for ServiceStartup to finish. A restore that fails is returned as
+// errPutBackFailed with its cause; the caller joins it to the failure it was
+// undoing (undone). A clear that fails after a good restore is only logged:
+// the files are back, and the next start clears the journal it finds with the
+// copy already gone.
+func (s *Service) undoSwapAndClear(gameID, installDir, previous string) error {
 	s.mu.Lock()
 	entry := s.journals[gameID]
 	var journal SwapJournal
@@ -763,18 +726,29 @@ func (s *Service) undoSwapAndClear(gameID, installDir, previous string) {
 		journal = SwapJournal{InstallDir: installDir, Previous: previous}
 	}
 	s.mu.Unlock()
-	if err := restoreSwapFiles(journal); err != nil {
+	if _, err := restoreSwapFiles(journal); err != nil {
 		slog.Error("restore previous version", "game", gameID, "error", err)
-		return
+		return fmt.Errorf("%w: %w", errPutBackFailed, err)
 	}
 
 	if err := s.clearJournal(gameID); err != nil {
 		slog.Error("clear swap journal", "game", gameID, "error", err)
 	}
+	return nil
+}
+
+// undone is the failure cause with the failure of its undo, the undo first:
+// the player reads that the files were not put back, and both stay reachable
+// through errors.Is.
+func undone(cause, undo error) error {
+	if undo == nil {
+		return cause
+	}
+	return errors.Join(undo, cause)
 }
 
 func checkBackupFreeSpace(path string, needed int64) error {
-	if err := install.CheckFreeSpace(path, needed); err != nil {
+	if err := platform.CheckFreeSpace(path, needed); err != nil {
 		return fmt.Errorf("%w: %w", errNoFreeSpaceForBackup, err)
 	}
 	return nil
@@ -800,7 +774,7 @@ func (s *Service) applyPatchChain(ctx context.Context, plan UpdatePlan) error {
 	if err != nil {
 		return err
 	}
-	defer removeTree(staging)
+	defer discardTree(staging)
 
 	s.setStep(plan.GameID, StepBackup, "Резервная копия установки")
 	previous, err := s.copyInstallAside(ctx, plan.GameID, game.InstallDir, "")
@@ -814,7 +788,7 @@ func (s *Service) applyPatchChain(ctx context.Context, plan UpdatePlan) error {
 	touched, err := s.runPatchChain(ctx, plan, game, staging)
 	if err != nil {
 		if !touched && s.forgetPrevious(plan.GameID) {
-			removeTree(previous)
+			discardTree(previous)
 		}
 		return err
 	}
@@ -858,14 +832,20 @@ func (s *Service) runPatchChain(ctx context.Context, plan UpdatePlan, game libra
 			return applied > 0, err
 		}
 
-		removeTree(staging)
+		if err := storage.RemoveTree(staging); err != nil {
+			return applied > 0, fmt.Errorf("clear patch staging: %w", err)
+		}
 		s.setStep(plan.GameID, StepExtract, "Распаковка патча "+patch.ToVersion)
 		if _, err := s.installInto(ctx, task.ID, staging); err != nil {
 			return applied > 0, err
 		}
 
 		s.setStep(plan.GameID, StepApplyPatch, "Применение патча "+patch.ToVersion)
-		removeTree(backup)
+		// A journal would make recovery treat leftover files as the backup
+		// of this patch and merge them into the live installation.
+		if err := storage.RemoveTree(backup); err != nil {
+			return applied > 0, fmt.Errorf("clear patch backup: %w", err)
+		}
 		if err := s.setJournal(SwapJournal{
 			GameID:     plan.GameID,
 			Kind:       JournalPatch,
@@ -877,12 +857,12 @@ func (s *Service) runPatchChain(ctx context.Context, plan UpdatePlan, game libra
 		}); err != nil {
 			return applied > 0, err
 		}
-		if err := install.MergeDirWithBackup(ctx, staging, game.InstallDir, backup, nil); err != nil {
+		if err := platform.MergeDirWithBackup(ctx, staging, game.InstallDir, backup, nil); err != nil {
 			slog.Error("apply patch", "game", plan.GameID, "patch", patch.ID, "error", err)
 			restored := s.undoPatch(plan.GameID, patch.ID, game.InstallDir, backup)
 			return applied > 0 || !restored, errUpdateFailed
 		}
-		removeTree(staging)
+		discardTree(staging)
 
 		executable, err := resolveExecutable(ctx, game.InstallDir, relativeExecutable(game.InstallDir, game.Executable), "", "")
 		if err != nil {
@@ -911,7 +891,7 @@ func (s *Service) runPatchChain(ctx context.Context, plan UpdatePlan, game libra
 		if err := s.clearJournal(plan.GameID); err != nil {
 			return true, err
 		}
-		removeTree(backup)
+		discardTree(backup)
 		applied++
 		slog.Info("patch applied", "game", plan.GameID, "from", patch.FromVersion, "to", patch.ToVersion)
 	}
@@ -924,7 +904,7 @@ func (s *Service) runPatchChain(ctx context.Context, plan UpdatePlan, game libra
 // leaves files from the patch behind, and the copy taken before the chain is
 // then the only way back.
 func (s *Service) undoPatch(gameID, patchID, installDir, backup string) bool {
-	if err := install.RestoreMergeBackup(installDir, backup); err != nil {
+	if err := platform.RestoreMergeBackup(installDir, backup); err != nil {
 		slog.Error("restore patch backup", "game", gameID, "patch", patchID, "error", err)
 		return false
 	}
@@ -951,15 +931,17 @@ func (s *Service) registerVersionAs(ctx context.Context, game library.Game, vers
 		}
 	}
 	updated, err := s.library.ApplyInstalledUpdate(ctx, library.InstalledUpdate{
-		ID:                game.ID,
-		Executable:        executable,
-		InstallDir:        installDir,
-		Version:           version,
-		VersionSource:     string(VersionSourceRelease),
-		ReleaseID:         releaseID,
-		SourceID:          sourceID,
-		DistributionID:    distributionID,
-		ReleaseUploadedAt: releaseUploadedAt,
+		ID:            game.ID,
+		Executable:    executable,
+		InstallDir:    installDir,
+		Version:       version,
+		VersionSource: string(VersionSourceRelease),
+		Provenance: library.Provenance{
+			ReleaseID:         releaseID,
+			SourceID:          sourceID,
+			DistributionID:    distributionID,
+			ReleaseUploadedAt: releaseUploadedAt,
+		},
 	})
 	if err != nil {
 		return err
@@ -971,7 +953,7 @@ func (s *Service) registerVersionAs(ctx context.Context, game library.Game, vers
 
 func (s *Service) rememberPrevious(game library.Game, path string) {
 	if s.config().KeepPreviousVersion == settings.KeepPreviousOff {
-		removeTree(path)
+		discardTree(path)
 		return
 	}
 	if err := s.registerRollback(game, path); err != nil {
@@ -1045,7 +1027,7 @@ func (s *Service) settlePrevious(gameID, path string) {
 		return
 	}
 	if s.forgetPrevious(gameID) {
-		removeTree(path)
+		discardTree(path)
 	}
 }
 
@@ -1075,15 +1057,31 @@ func (s *Service) Rollback(ctx context.Context, gameID string) error {
 	if entry.InstallDir == "" {
 		return errEmptyInstallDir
 	}
+	if s.library == nil {
+		return errNoLibrary
+	}
+	// The renames below swap the game's folder: the library refuses a launch,
+	// a move or a removal of the game until the rollback is over.
+	releaseFolder, err := s.holdGameFolder(gameID)
+	if err != nil {
+		return err
+	}
+	defer releaseFolder()
 	current, found := s.installedGame(gameID)
 	if !found || filepath.Clean(current.InstallDir) != filepath.Clean(entry.InstallDir) {
 		return fmt.Errorf("%w: installation location changed", errSwapFailed)
 	}
-	if stat, err := os.Stat(entry.Path); err != nil || !stat.IsDir() {
+	stat, err := os.Stat(entry.Path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%w: %w", errNoRollback, err)
+	}
+	if err != nil || !stat.IsDir() {
 		return errNoRollback
 	}
 	j := SwapJournal{GameID: gameID, Kind: JournalRollback, InstallDir: entry.InstallDir, Staging: entry.Path, Previous: entry.InstallDir + replacedSuffix, Rollback: entry, StartedAt: time.Now()}
-	if exists(j.Previous) {
+	if replaced, err := storage.Exists(j.Previous); err != nil {
+		return err
+	} else if replaced {
 		return fmt.Errorf("%w: previous rollback recovery is required", errSwapFailed)
 	}
 	if err := s.setJournal(j); err != nil {
@@ -1092,6 +1090,8 @@ func (s *Service) Rollback(ctx context.Context, gameID string) error {
 	if err := s.finishRollback(ctx, j); err != nil {
 		return err
 	}
+	// The manifest below only reads the restored files, as a check does.
+	releaseFolder()
 	s.store.removeManifest(gameID)
 	s.mu.Lock()
 	started := s.ctx != nil
@@ -1100,17 +1100,26 @@ func (s *Service) Rollback(ctx context.Context, gameID string) error {
 		s.runManifest(ctx, game)
 	}
 
-	snap, _ := s.mutate(gameID, func(u *Update) {
+	snap, stateErr := s.endUpdate(gameID, func(u *Update) {
 		u.State = StateIdle
 		u.Step = ""
 		u.Progress = 0
 		u.Error = ""
 		u.Plan = nil
 		u.CanRollback = false
+		// The swap is complete even when the subsequent save or recheck
+		// fails. Never keep the replaced version on the card.
+		u.Availability = UpdateAvailability{
+			Kind: KindNone, GameID: gameID, InstalledVersion: entry.Version,
+			InstalledReleaseID: entry.ReleaseID, InstalledReleaseUploadedAt: entry.ReleaseUploadedAt,
+			SourceID: entry.SourceID, DistributionID: entry.DistributionID,
+		}
 	})
 	slog.Info("update rolled back", "game", gameID, "version", entry.Version)
-	emit(eventRollback, snap)
-	s.recheck(gameID)
+	if stateErr == nil {
+		emit(EventRollback, snap)
+		s.recheck(gameID)
+	}
 	// Откат уже выполнен и зафиксирован. Ошибка журнала не должна превращать
 	// успешный откат в неуспешный: о сбое журнала сообщает он сам.
 	if s.historyRecorder != nil {
@@ -1125,7 +1134,7 @@ func (s *Service) Rollback(ctx context.Context, gameID string) error {
 			slog.Error("record history", "kind", history.KindRolledBack, "game", gameID, "error", err)
 		}
 	}
-	return nil
+	return stateErr
 }
 
 // forgetPrevious drops the rollback record together with the flag that offers
@@ -1143,29 +1152,34 @@ func (s *Service) forgetPrevious(gameID string) bool {
 // swapDirectories journals before any rename and retains an older rollback
 // until the new installation and its rollback metadata are committed.
 func (s *Service) swapDirectories(gameID, current, staging, previous, version string) error {
+	swap := storage.DirectorySwap{Current: current, Staging: staging, Previous: previous}
+	initial, err := swap.Inspect()
+	if err != nil {
+		return err
+	}
 	j := SwapJournal{GameID: gameID, Kind: JournalSwap, InstallDir: current, Staging: staging, Previous: previous, Version: version, StartedAt: time.Now()}
-	if _, err := os.Stat(previous); err == nil {
+	if initial.Previous {
 		j.RetainedPrevious = previous + ".retained"
-		if exists(j.RetainedPrevious) {
+		if retained, err := swap.InspectAside(j.RetainedPrevious); err != nil {
+			return err
+		} else if retained {
 			// Older builds cleared the journal before best-effort cleanup.
 			// Reclaim an orphan only after reserving it in a cleanup journal;
 			// any unfinished transaction prevents this reservation.
-			if err := s.setJournal(SwapJournal{GameID: gameID, Kind: JournalCleanup, RetainedPrevious: j.RetainedPrevious}); err != nil {
+			if err := s.setJournal(SwapJournal{GameID: gameID, Kind: JournalCleanup, InstallDir: current, Previous: previous, Staging: staging, RetainedPrevious: j.RetainedPrevious}); err != nil {
 				return err
 			}
 			if err := s.clearJournal(gameID); err != nil {
 				return err
 			}
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 	if err := s.setJournal(j); err != nil {
 		return err
 	}
 	undo := func(cause error) error {
-		if err := restoreSwapFiles(j); err != nil {
-			return errors.Join(cause, err)
+		if _, err := restoreSwapFiles(j); err != nil {
+			return undone(fmt.Errorf("%w: %w", errSwapFailed, cause), fmt.Errorf("%w: %w", errPutBackFailed, err))
 		}
 		if err := s.clearJournal(gameID); err != nil {
 			return errors.Join(cause, err)
@@ -1177,14 +1191,14 @@ func (s *Service) swapDirectories(gameID, current, staging, previous, version st
 			return undo(err)
 		}
 	}
-	if _, err := os.Stat(current); err == nil {
-		if err := os.Rename(current, previous); err != nil {
-			return undo(err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	ready, err := swap.Inspect()
+	if err != nil {
 		return undo(err)
 	}
-	if err := os.Rename(staging, current); err != nil {
+	if ready.Previous {
+		return fmt.Errorf("%w: previous directory occupied", errSwapFailed)
+	}
+	if err := ready.Install(); err != nil {
 		return undo(err)
 	}
 	return nil
@@ -1193,46 +1207,93 @@ func (s *Service) swapDirectories(gameID, current, staging, previous, version st
 // An older rollback is retained until the replacement has been registered.
 // Presence of retained distinguishes the old .previous from the current
 // version renamed aside by this transaction.
-func restoreSwapFiles(j SwapJournal) error {
-	shifted := j.RetainedPrevious != "" && exists(j.RetainedPrevious)
-	if j.RetainedPrevious == "" || shifted {
-		if exists(j.Previous) {
-			if err := restoreDirectories(j.InstallDir, j.Previous); err != nil {
-				return err
-			}
-		} else if !exists(j.InstallDir) && exists(j.Staging) {
-			if err := os.Rename(j.Staging, j.InstallDir); err != nil {
-				return err
-			}
+// The result reports whether staging was the only remaining installation.
+func restoreSwapFiles(j SwapJournal) (bool, error) {
+	swap := j.directories()
+	state, err := swap.Inspect()
+	if err != nil {
+		return false, err
+	}
+	if j.RetainedPrevious != "" {
+		if j.RetainedPrevious != j.Previous+".retained" {
+			return false, fmt.Errorf("%w: unexpected retained directory", errSwapFailed)
+		}
+		shifted, err := swap.InspectAside(j.RetainedPrevious)
+		if err != nil {
+			return false, err
+		}
+		if !shifted {
+			// The first rename has not happened, or recovery already
+			// restored the older backup. Leave previous in place.
+			return false, nil
 		}
 	}
-	if shifted {
+	if state.Current && state.Previous && state.Staging {
+		return false, fmt.Errorf("%w: ambiguous swap directories", errSwapFailed)
+	}
+	promoted, err := restoreVersion(swap, state)
+	if err != nil {
+		return false, err
+	}
+	if j.RetainedPrevious != "" {
 		if err := os.Rename(j.RetainedPrevious, j.Previous); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return promoted, nil
+}
+
+func (j SwapJournal) directories() storage.DirectorySwap {
+	return storage.DirectorySwap{Current: j.InstallDir, Staging: j.Staging, Previous: j.Previous}
+}
+
+// Cleanup can resume after a restart. A slot must still belong to this
+// operation and must not have turned into a file or a link.
+func (j SwapJournal) checkCleanupTarget() error {
+	swap := j.directories()
+	target := j.RetainedPrevious
+	switch {
+	case j.InstallDir == "" && j.Previous == "" && strings.HasSuffix(target, previousSuffix+".retained"):
+		// Older orphan reclamation journals recorded only the retained name.
+	case j.InstallDir != "" && j.Previous == j.InstallDir+replacedSuffix && target == j.Previous:
+		// Rollback removes the displaced version, leaving staging consumed.
+		swap.Previous = ""
+	case j.InstallDir != "" && j.Previous == j.InstallDir+previousSuffix && target == j.Previous+".retained":
+	default:
+		return fmt.Errorf("%w: unexpected cleanup target", errSwapFailed)
+	}
+	_, err := swap.InspectAside(target)
+	return err
 }
 
 func restoreDirectories(current, previous string) error {
-	if _, err := os.Stat(previous); err != nil {
+	swap := storage.DirectorySwap{Current: current, Previous: previous}
+	state, err := swap.Inspect()
+	if err != nil {
 		return err
 	}
-	broken := current + replacedSuffix
-	removeTree(broken)
-	if _, err := os.Stat(current); err == nil {
-		if err := os.Rename(current, broken); err != nil {
-			return err
-		}
+	if !state.Previous {
+		return fmt.Errorf("restore %q: %w", previous, fs.ErrNotExist)
 	}
-	if err := os.Rename(previous, current); err != nil {
-		return err
-	}
-	removeTree(broken)
-	return nil
+	_, err = restoreVersion(swap, state)
+	return err
 }
 
-const journalMissingRenameText = "Обновление прервано: файлы новой версии на месте, повторите обновление, чтобы зарегистрировать её"
+func restoreVersion(swap storage.DirectorySwap, state storage.SwapState) (bool, error) {
+	broken := swap.Current + replacedSuffix
+	if state.Previous {
+		if _, err := swap.InspectAside(broken); err != nil {
+			return false, err
+		}
+	}
+	promoted, err := state.Restore(broken)
+	if err == nil && state.Previous {
+		discardTree(broken)
+	}
+	return promoted, err
+}
+
+var journalMissingRenameText = uierr.New("updates.registration_pending", "файлы новой версии на месте, повторите обновление, чтобы зарегистрировать её").Error()
 
 // recoverJournals finishes or rolls back every multi-rename operation left in
 // flight by a crash. It runs once from ServiceStartup, before any new job
@@ -1285,7 +1346,7 @@ func (s *Service) recoverJournals(ctx context.Context) {
 }
 
 func (s *Service) recoverPatchJournal(ctx context.Context, j SwapJournal) {
-	if err := install.RestoreMergeBackup(j.InstallDir, j.Previous); err != nil {
+	if err := platform.RestoreMergeBackup(j.InstallDir, j.Previous); err != nil {
 		s.failJournalRecovery(j, err)
 		return
 	}
@@ -1297,7 +1358,7 @@ func (s *Service) recoverPatchJournal(ctx context.Context, j SwapJournal) {
 		s.failJournalRecovery(j, err)
 		return
 	}
-	msg := fmt.Sprintf("Обновление прервано на патче до %s; предыдущая версия восстановлена", j.Version)
+	msg := uierr.New("updates.patch_interrupted", j.Version).Error()
 	s.updateFieldsBestEffort(j.GameID, func(u *Update) {
 		u.State = StateFailed
 		u.Error = msg
@@ -1307,8 +1368,14 @@ func (s *Service) recoverPatchJournal(ctx context.Context, j SwapJournal) {
 }
 
 func (s *Service) recoverInplaceJournal(ctx context.Context, j SwapJournal) {
-	if exists(j.Previous) {
-		if err := restoreDirectories(j.InstallDir, j.Previous); err != nil {
+	swap := j.directories()
+	state, err := swap.Inspect()
+	if err != nil {
+		s.failJournalRecovery(j, err)
+		return
+	}
+	if state.Previous {
+		if _, err := restoreVersion(swap, state); err != nil {
 			s.failJournalRecovery(j, err)
 			return
 		}
@@ -1333,20 +1400,21 @@ func (s *Service) recoverInplaceJournal(ctx context.Context, j SwapJournal) {
 }
 
 func (s *Service) recoverSwapJournal(ctx context.Context, j SwapJournal) {
-	msg := interruptedUpdateText
-	if !exists(j.Previous) && !exists(j.InstallDir) && exists(j.Staging) {
-		msg = journalMissingRenameText
-	}
-	if err := restoreSwapFiles(j); err != nil {
+	promoted, err := restoreSwapFiles(j)
+	if err != nil {
 		s.failJournalRecovery(j, err)
 		return
+	}
+	msg := interruptedUpdateText
+	if promoted {
+		msg = journalMissingRenameText
 	}
 	if err := s.restoreSwapRollbackMetadata(j); err != nil {
 		s.failJournalRecovery(j, err)
 		return
 	}
 
-	removeTree(j.Staging)
+	discardTree(j.Staging)
 	if err := s.restoreJournalMetadata(ctx, j); err != nil {
 		s.failJournalRecovery(j, err)
 		return
@@ -1371,14 +1439,8 @@ func (s *Service) failJournalRecovery(j SwapJournal, err error) {
 	s.updateFieldsBestEffort(j.GameID, func(u *Update) { u.Error = err.Error() })
 }
 
-func exists(path string) bool {
-	if path == "" {
-		return false
-	}
-	_, err := os.Stat(path)
-	return err == nil
-}
-
+// Only a missing path means a copy is gone. An unreadable directory
+// must leave recovery pending until the copy can be inspected.
 func resolveExecutable(ctx context.Context, installDir, relative, installed, staging string) (string, error) {
 	if installDir == "" {
 		return "", errEmptyInstallDir
@@ -1407,7 +1469,7 @@ func resolveExecutable(ctx context.Context, installDir, relative, installed, sta
 			return "", fmt.Errorf("stat %s: %w", candidate, err)
 		}
 	}
-	candidates, err := install.FindExecutables(ctx, installDir, filepath.Base(installDir))
+	candidates, err := exepicker.FindExecutables(ctx, installDir, filepath.Base(installDir))
 	if err != nil {
 		return "", err
 	}
@@ -1415,135 +1477,6 @@ func resolveExecutable(ctx context.Context, installDir, relative, installed, sta
 		return "", nil
 	}
 	return candidates[0].Path, nil
-}
-
-// Game binaries and packed data are never carried over: a file the new release
-// dropped must stay dropped, otherwise the installation ends up mixing builds.
-var engineExtensions = map[string]bool{
-	".exe": true, ".dll": true, ".so": true, ".dylib": true, ".sys": true, ".drv": true,
-	".pdb": true, ".pak": true, ".pck": true, ".assets": true, ".bundle": true,
-	".bank": true, ".arc": true, ".vpk": true, ".rpf": true, ".cab": true, ".msi": true,
-	".bin": true, ".dat": true, ".wad": true, ".sga": true, ".big": true, ".unity3d": true,
-}
-
-type carryReport struct {
-	carried int64
-	skipped int64
-}
-
-// carryOverExtras keeps user files that the new installation does not provide,
-// so configs, saves and mods survive a full replacement. Прервавшийся перенос —
-// ошибка: после неё вызывающий обязан оставить .previous нетронутым.
-func carryOverExtras(ctx context.Context, previous, current string) (carryReport, error) {
-	return carryOverLimited(ctx, previous, current, carryOverLimit)
-}
-
-func carryOverLimited(ctx context.Context, previous, current string, limit int64) (carryReport, error) {
-	if previous == "" || current == "" {
-		return carryReport{}, errEmptyInstallDir
-	}
-	var report carryReport
-	buf := make([]byte, copyBufferSize)
-	err := filepath.WalkDir(previous, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(previous, path)
-		if err != nil {
-			return fmt.Errorf("relative path %s: %w", path, err)
-		}
-		target := filepath.Join(current, rel)
-		if _, err := os.Lstat(target); err == nil {
-			return nil
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("stat %s: %w", target, err)
-		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			return carrySymlink(path, target)
-		}
-		if !d.Type().IsRegular() {
-			return fmt.Errorf("%s: нерегулярный файл (%s)", rel, d.Type())
-		}
-		if engineExtensions[strings.ToLower(filepath.Ext(path))] {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return fmt.Errorf("stat %s: %w", path, err)
-		}
-		if report.carried+info.Size() > limit {
-			report.skipped += info.Size()
-			slog.Warn("carry over limit reached", "file", rel, "bytes", info.Size(), "limit", limit)
-			return nil
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := copyFile(path, target, buf); err != nil {
-			return fmt.Errorf("copy %s: %w", rel, err)
-		}
-		report.carried += info.Size()
-		return nil
-	})
-	if err != nil {
-		return report, fmt.Errorf("scan previous install %s: %w", previous, err)
-	}
-	if report.carried > 0 {
-		slog.Info("user files carried over", "bytes", report.carried, "path", current)
-	}
-	return report, nil
-}
-
-func carrySymlink(path, target string) error {
-	dest, err := os.Readlink(path)
-	if err != nil {
-		return fmt.Errorf("readlink %s: %w", path, err)
-	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return err
-	}
-	if err := os.Symlink(dest, target); err != nil {
-		return fmt.Errorf("symlink %s: %w", target, err)
-	}
-	return nil
-}
-
-func copyFile(src, dst string, buf []byte) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := in.Close(); err != nil {
-			slog.Warn("close source file", "path", src, "error", err)
-		}
-	}()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err := io.CopyBuffer(out, in, buf); err != nil {
-		return errors.Join(err, out.Close(), removeFailedCopy(dst))
-	}
-	// .previous удаляется сразу после переноса, поэтому данные должны лежать
-	// на диске, а не в кеше записи.
-	if err := out.Sync(); err != nil {
-		return errors.Join(err, out.Close(), removeFailedCopy(dst))
-	}
-	return out.Close()
-}
-
-func removeFailedCopy(dst string) error {
-	if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove partial copy %s: %w", dst, err)
-	}
-	return nil
 }
 
 func isEmptyDir(path string) (bool, error) {
@@ -1554,11 +1487,9 @@ func isEmptyDir(path string) (bool, error) {
 	return len(entries) == 0, nil
 }
 
-func removeTree(path string) {
-	if path == "" {
-		return
-	}
-	if err := os.RemoveAll(path); err != nil {
+// discardTree is for cleanup where a leftover cannot affect the result.
+func discardTree(path string) {
+	if err := storage.RemoveTree(path); err != nil {
 		slog.Warn("remove directory", "path", path, "error", err)
 	}
 }
@@ -1595,10 +1526,18 @@ func (s *Service) recordUsage(ev usagestats.Event) {
 	rec(ev)
 }
 
+// restoreJournalMetadata gives the card back the version it had when the
+// journal was written. A card that names another folder since has nothing of
+// that folder's to restore: it is left as it is, the files of the journal's
+// folder are put back all the same, and the journal is done.
 func (s *Service) restoreJournalMetadata(ctx context.Context, j SwapJournal) error {
 	if j.Original == nil || s.library == nil {
 		return nil
 	}
 	_, err := s.library.ApplyInstalledUpdate(ctx, *j.Original)
+	if errors.Is(err, library.ErrFolderChanged) {
+		slog.Warn("recover swap journal: the card names another folder, left as it is", "game", j.GameID, "kind", j.Kind, "folder", j.InstallDir, "error", err)
+		return nil
+	}
 	return err
 }

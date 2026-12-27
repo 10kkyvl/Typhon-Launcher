@@ -2,15 +2,19 @@
   import AccentPicker from './AccentPicker.svelte';
   import LayoutEditor from './LayoutEditor.svelte';
   import ThemePreview from './ThemePreview.svelte';
-  import { Trash2 } from '@lucide/svelte';
+  import ThemeTiles from './ThemeTiles.svelte';
   import { msg } from '../../lib/i18n';
   import { themeDisplayName, personalThemeVars, displayedAccent } from '../../lib/theme/apply';
-  import { validateCss, validateTokenName, validateTokenValue } from '../../lib/theme/validate';
+  import { validateCss, validateTokens } from '../../lib/theme/validate';
+  import TokenGroups from './TokenGroups.svelte';
   import AiSkillButton from '../../lib/components/AiSkillButton.svelte';
   import Button from '../../lib/components/Button.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
   import Card from '../../lib/components/Card.svelte';
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
   import ThemeTextImportModal from '../../lib/components/ThemeTextImportModal.svelte';
+  import TextArea from '../../lib/components/TextArea.svelte';
+  import TextField from '../../lib/components/TextField.svelte';
   import ThemeContrast from '../../lib/components/ThemeContrast.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { get } from 'svelte/store';
@@ -37,17 +41,21 @@
     tryTheme,
   } from '../../lib/stores/theme';
   import { toast } from '../../lib/stores/toasts';
+  import { oneOf } from '../../lib/utils/storedValue';
+  import { COVER_SIZES, coverSize, DENSITIES, density } from '../../lib/stores/ui';
   import { themeErrorText } from '../../lib/theme/themeErrors';
-  import {
-    groupedTokenNames,
-    groupTitleKey,
-    isHexColor,
-    tokenGroups,
-    tokenHintKey,
-    tokenKey,
-    tokenLabelKey,
-    type TokenGroupId,
-  } from '../../lib/theme/tokens';
+  import SegmentedControl from '../../lib/components/SegmentedControl.svelte';
+  import SettingsRow from '../../lib/components/SettingsRow.svelte';
+
+  const coverOptions = $derived([
+    { id: 'small', label: msg('settings.appearanceCoverSizeSmall') },
+    { id: 'medium', label: msg('settings.appearanceCoverSizeMedium') },
+    { id: 'large', label: msg('settings.appearanceCoverSizeLarge') },
+  ] satisfies { id: (typeof COVER_SIZES)[number]; label: string }[]);
+  const densityOptions = $derived([
+    { id: 'comfortable', label: msg('settings.appearanceDensityComfortable') },
+    { id: 'compact', label: msg('settings.appearanceDensityCompact') },
+  ] satisfies { id: (typeof DENSITIES)[number]; label: string }[]);
 
   const list = $derived($themeList);
   const active = $derived($activeTheme);
@@ -65,6 +73,16 @@
   let textImportOpen = $state(false);
   let exporting = $state(false);
   let errors = $state<string[]>([]);
+  // Errors that answer Try or Save are announced, each press anew; those a kept trial updates at every
+  // edit stay on screen without being announced while the user types.
+  let errorsAnswer = $state(0);
+  let errorsQuiet = $state(false);
+
+  function report(found: string[]) {
+    errors = found;
+    errorsQuiet = false;
+    errorsAnswer += 1;
+  }
   let pending = $state<{ prompt: ConfirmPrompt; run: () => Promise<void> } | null>(null);
 
   function startEditing(theme: Theme) {
@@ -80,40 +98,12 @@
     startEditing(active);
   });
 
-  function pickTheme(theme: Theme) {
-    selectTheme(theme.id);
-    startEditing(theme);
-  }
+  const uid = $props.id();
 
   function setToken(name: string, value: string) {
     if (!draft) return;
     draft = { ...draft, tokens: { ...draft.tokens, [name]: value } };
   }
-
-  interface TokenSection {
-    id: TokenGroupId | 'other';
-    colors: boolean;
-    collapsed: boolean;
-    names: string[];
-  }
-
-  const sections = $derived.by<TokenSection[]>(() => {
-    if (!draft) return [];
-    const present = new Set(Object.keys(draft.tokens));
-    const found: TokenSection[] = tokenGroups.map((group) => ({
-      id: group.id,
-      colors: group.colors,
-      collapsed: group.collapsed,
-      names: group.tokens.filter((name) => present.has(name)),
-    }));
-    found.push({
-      id: 'other',
-      colors: false,
-      collapsed: false,
-      names: [...present].filter((name) => !groupedTokenNames.has(name)),
-    });
-    return found.filter((section) => section.names.length > 0);
-  });
 
   const stored = $derived(draft ? (list.find((t) => t.id === draft!.id) ?? null) : null);
 
@@ -139,13 +129,7 @@
 
   function validateDraft(): string[] {
     if (!draft) return [];
-    const found: string[] = [];
-    for (const [name, value] of Object.entries(draft.tokens)) {
-      const nameError = validateTokenName(name, allowedTokenNames);
-      if (nameError) found.push(nameError);
-      const valueError = validateTokenValue(value);
-      if (valueError) found.push(msg('settings.appearanceTokenValueErrorWrap', { name, error: valueError }));
-    }
+    const found = validateTokens(draft.tokens, allowedTokenNames);
     const cssError = validateCss(cssDraft);
     if (cssError) found.push(cssError);
     return found;
@@ -168,7 +152,7 @@
   function tryDraft() {
     if (!trialDraft) return;
     const error = tryTheme(trialDraft);
-    errors = error ? [error] : [];
+    report(error ? [error] : []);
   }
 
   // A kept trial follows every edit, so the window shows the draft as it is
@@ -180,6 +164,7 @@
     untrack(() => {
       const error = tryTheme(next);
       errors = error ? [error] : [];
+      errorsQuiet = true;
     });
   });
 
@@ -191,7 +176,7 @@
     if (!draft) return;
     const previous = { id: draft.id, builtIn: draft.builtIn };
     const validation = validateDraft();
-    errors = validation;
+    report(validation);
     if (validation.length > 0) return;
     saving = true;
     try {
@@ -289,54 +274,17 @@
   <div class="settings-column">
     <AccentPicker />
     <Card title={msg('settings.appearanceTab')}>
-      <div class="preset-grid">
-        <button type="button" class="preset" class:selected={$themeMode === 'system'} onclick={() => selectTheme('system')}>
-          <span class="preset-swatch system"></span>
-          <span class="preset-name">{msg('settings.appearanceSystemPresetLabel')}</span>
-        </button>
-        {#each list as theme (theme.id)}
-          <div class="preset-cell">
-            <button
-              type="button"
-              class="preset"
-              class:selected={$themeMode === 'theme' && active?.id === theme.id}
-              onclick={() => pickTheme(theme)}
-            >
-              <span
-                class="preset-swatch"
-                style={`background: ${theme.tokens['--bg'] ?? (theme.base === 'light' ? '#f4f6f8' : '#0b0f14')}; border-color: ${theme.tokens['--accent'] ?? '#6875e8'};`}
-              ></span>
-              <span class="preset-name">{themeDisplayName(theme)}</span>
-              {#if !theme.builtIn}
-                <span class="preset-tag">{msg('settings.appearanceCustomThemeTag')}</span>
-              {/if}
-            </button>
-            {#if !theme.builtIn}
-              {@const deleteLabel = msg('settings.appearanceDeleteTile', { name: themeDisplayName(theme) })}
-              <button
-                type="button"
-                class="preset-delete"
-                aria-label={deleteLabel}
-                title={deleteLabel}
-                disabled={deleting}
-                onclick={() => askRemove(theme)}
-              >
-                <Trash2 size={14} />
-              </button>
-            {/if}
-          </div>
-        {/each}
-      </div>
+      <ThemeTiles unsaved={dirty} name={draftName} {deleting} onpick={startEditing} onremove={askRemove} />
       <div class="row">
         <div class="row-text">
           <span class="row-label">{msg('settings.appearanceImportLabel')}</span>
           <span class="row-sub">{msg('settings.appearanceImportSub')}</span>
         </div>
         <div class="import-actions">
-          <Button size="sm" disabled={importing} onclick={() => (textImportOpen = true)}>
+          <Button size="sm" disabled={importing} reason={importing ? msg('modals.actionRunning') : ''} onclick={() => (textImportOpen = true)}>
             {msg('settings.appearanceImportTextButton')}
           </Button>
-          <Button size="sm" disabled={importing} onclick={runImport}>
+          <Button size="sm" busy={importing} onclick={runImport}>
             {importing ? msg('settings.appearanceImportingEllipsis') : msg('settings.appearanceImportButton')}
           </Button>
         </div>
@@ -358,11 +306,29 @@
               {draft.builtIn ? msg('settings.themeUnsavedRevertSub') : msg('settings.themeCustomRevertSub')}
             </span>
           </div>
-          <Button size="sm" variant="secondary" disabled={!dirty} onclick={revertDraft}>
+          <Button size="sm" variant="secondary" disabled={!dirty} reason={dirty ? '' : msg('settings.themeRevertNothing')} onclick={revertDraft}>
             {msg('settings.themeRevertButton')}
           </Button>
         </div>
       {/if}
+      <SettingsRow label={msg('settings.appearanceCoverSizeLabel')}>
+        {#snippet children({ labelId })}
+          <SegmentedControl
+            options={coverOptions}
+            labelledby={labelId}
+            bind:value={() => $coverSize, (id) => coverSize.set(oneOf(COVER_SIZES, id, 'medium'))}
+          />
+        {/snippet}
+      </SettingsRow>
+      <SettingsRow label={msg('settings.appearanceDensityLabel')}>
+        {#snippet children({ labelId })}
+          <SegmentedControl
+            options={densityOptions}
+            labelledby={labelId}
+            bind:value={() => $density, (id) => density.set(oneOf(DENSITIES, id, 'comfortable'))}
+          />
+        {/snippet}
+      </SettingsRow>
     </Card>
 
     {#if draft}
@@ -376,7 +342,9 @@
           <p class="hint">{msg('settings.appearanceBuiltinHint')}</p>
         {/if}
         {#if stored?.cssBlocked}
-          <p class="hint warn">{msg('settings.themeCssBlocked')}</p>
+          <div class="blocked">
+            <Notice tone="warning" compact announce={false}>{msg('settings.themeCssBlocked')}</Notice>
+          </div>
         {/if}
         <div class="editor-layout">
           <div class="editor-preview">
@@ -387,86 +355,67 @@
           </div>
 
           <div class="editor-fields">
-            <label class="field">
-              <span class="row-label">{msg('settings.appearanceNameFieldLabel')}</span>
-              <input class="input" type="text" bind:value={draftName} />
-            </label>
+            <div class="field">
+              <label class="row-label" id="{uid}-name-label" for="{uid}-name">{msg('settings.appearanceNameFieldLabel')}</label>
+              <TextField id="{uid}-name" labelledby="{uid}-name-label" bind:value={draftName} />
+            </div>
 
             <p class="hint">{msg('settings.themeTokensIntro')}</p>
-            <div class="token-groups">
-              {#each sections as section (section.id)}
-                <details class="token-group" open={!section.collapsed}>
-                  <summary>{msg(groupTitleKey(section.id))}</summary>
-                  <div class="token-rows">
-                    {#each section.names as name (name)}
-                      {@const value = draft.tokens[name] ?? ''}
-                      {@const known = groupedTokenNames.has(name)}
-                      {@const label = known ? msg(tokenLabelKey(name)) : name}
-                      {@const fieldId = `theme-token-${tokenKey(name)}`}
-                      <div class="token-row">
-                        <div class="token-text">
-                          <label class="token-label" for={fieldId} title={name}>{label}</label>
-                          {#if known}
-                            <span class="token-hint" id={`${fieldId}-hint`}>{msg(tokenHintKey(name))}</span>
-                          {/if}
-                        </div>
-                        <div class="token-controls">
-                          {#if section.colors}
-                            {#if isHexColor(value)}
-                              <input
-                                class="color-input"
-                                type="color"
-                                aria-label={label}
-                                title={name}
-                                {value}
-                                oninput={(e) => setToken(name, (e.currentTarget as HTMLInputElement).value)}
-                              />
-                            {:else}
-                              <span class="swatch" style:background={value} aria-hidden="true"></span>
-                            {/if}
-                          {/if}
-                          <input
-                            id={fieldId}
-                            class="input sm token-value"
-                            type="text"
-                            title={name}
-                            aria-describedby={known ? `${fieldId}-hint` : undefined}
-                            {value}
-                            oninput={(e) => setToken(name, (e.currentTarget as HTMLInputElement).value)}
-                          />
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                </details>
-              {/each}
-            </div>
+            <TokenGroups tokens={draft.tokens} onchange={setToken} />
 
             <LayoutEditor bind:layout={draft.layout} />
 
-            <button type="button" class="advanced-toggle" onclick={() => (advancedOpen = !advancedOpen)}>
-              {advancedOpen ? msg('settings.appearanceHideAdvanced') : msg('settings.appearanceShowAdvanced')}
-            </button>
-            {#if advancedOpen}
-              <label class="field">
-                <span class="row-label">{msg('settings.appearanceCustomCssLabel')}</span>
-                <textarea class="textarea" rows="8" bind:value={cssDraft}></textarea>
-              </label>
-            {/if}
+            <div class="advanced">
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-expanded={advancedOpen}
+                aria-controls="{uid}-advanced"
+                onclick={() => (advancedOpen = !advancedOpen)}
+              >
+                {advancedOpen ? msg('settings.appearanceHideAdvanced') : msg('settings.appearanceShowAdvanced')}
+              </Button>
+            </div>
+            <div id="{uid}-advanced" class="advanced-body">
+              {#if advancedOpen}
+                <TextArea
+                  label={msg('settings.appearanceCustomCssLabel')}
+                  rows={8}
+                  mono
+                  spellcheck={false}
+                  dir="ltr"
+                  bind:value={cssDraft}
+                />
+              {/if}
+            </div>
 
-            {#if errors.length > 0}
+            {#snippet errorList()}
               <ul class="errors">
                 {#each errors as error}
                   <li>{error}</li>
                 {/each}
               </ul>
+            {/snippet}
+            {#if errors.length > 0 && errorsQuiet}
+              <Notice tone="danger" compact announce={false}>{@render errorList()}</Notice>
+            {:else if errors.length > 0}
+              {#key errorsAnswer}
+                <Notice tone="danger" compact>{@render errorList()}</Notice>
+              {/key}
             {/if}
 
             <div class="editor-actions">
-              <Button size="sm" disabled={saving} onclick={saveDraft}>
+              <Button size="sm" busy={saving} onclick={saveDraft}>
                 {saving ? msg('settings.appearanceSavingEllipsis') : msg('common.save')}
               </Button>
-              <Button size="sm" variant="secondary" disabled={exporting || dirty} onclick={runExport}>
+              <Button
+                size="sm"
+                variant="secondary"
+                busy={exporting}
+                disabled={dirty}
+                reason={dirty ? msg('settings.appearanceExportDirtyHint') : ''}
+                onclick={runExport}
+              >
                 {exporting ? msg('settings.appearanceExportingEllipsis') : msg('settings.appearanceExportButton')}
               </Button>
               <Button size="sm" variant="secondary" onclick={tryDraft}>
@@ -476,7 +425,7 @@
                 <span class="hint export-hint">{msg('settings.appearanceExportDirtyHint')}</span>
               {/if}
               {#if !draft.builtIn}
-                <Button size="sm" variant="danger" disabled={deleting} onclick={removeDraft}>
+                <Button size="sm" variant="danger" busy={deleting} onclick={removeDraft}>
                   {deleting ? msg('settings.appearanceDeletingEllipsis') : msg('common.delete')}
                 </Button>
               {/if}
@@ -494,126 +443,17 @@
 <ThemeTextImportModal bind:open={textImportOpen} onimported={onTextImported} />
 
 {#if pending}
-  <ConfirmModal prompt={pending.prompt} onconfirm={pending.run} onclose={() => (pending = null)} />
+  <ConfirmModal prompt={pending.prompt} onconfirm={pending.run} onclose={() => (pending = null)} errorText={(err) => themeErrorText(err)} />
 {/if}
 
 <style>
-  .hint.warn {
-    color: var(--warning);
+  .blocked {
+    margin-bottom: var(--space-3);
   }
   .hint {
     font-size: var(--font-xs);
     color: var(--text-3);
     margin-bottom: var(--space-3);
-  }
-
-  .preset-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-    gap: var(--space-3);
-    margin-bottom: var(--space-4);
-  }
-
-  .preset-cell {
-    position: relative;
-    display: flex;
-  }
-
-  .preset-cell > .preset {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding-right: 3.4rem;
-  }
-
-  .preset-delete {
-    position: absolute;
-    top: 50%;
-    right: var(--space-2);
-    transform: translateY(-50%);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--control-sm);
-    height: var(--control-sm);
-    border-radius: var(--radius-sm);
-    color: var(--text-2);
-    opacity: 0;
-    transition:
-      opacity var(--dur) var(--ease),
-      background var(--dur) var(--ease),
-      color var(--dur) var(--ease);
-  }
-
-  .preset-cell:hover .preset-delete,
-  .preset-delete:focus-visible {
-    opacity: 1;
-  }
-
-  .preset-delete:hover:not(:disabled) {
-    background: var(--danger-subtle);
-    color: var(--danger);
-  }
-
-  .preset-delete:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-  }
-
-  @media (hover: none) {
-    .preset-delete {
-      opacity: 1;
-    }
-  }
-
-  .preset {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    text-align: left;
-    transition:
-      border-color var(--dur) var(--ease),
-      background var(--dur) var(--ease);
-  }
-
-  .preset:hover {
-    background: var(--surface-3);
-  }
-
-  .preset.selected {
-    border-color: var(--accent);
-    background: var(--accent-subtle);
-  }
-
-  .preset-swatch {
-    width: 2.4rem;
-    height: 2.4rem;
-    border-radius: var(--radius-sm);
-    border: 2px solid var(--border-strong);
-    flex-shrink: 0;
-  }
-
-  .preset-swatch.system {
-    background: linear-gradient(135deg, #0b0f14 50%, #f4f6f8 50%);
-  }
-
-  .preset-name {
-    font-size: var(--font-sm);
-    font-weight: 500;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .preset-tag {
-    margin-left: auto;
-    font-size: var(--font-xs);
-    color: var(--accent-text);
-    flex-shrink: 0;
   }
 
   .row {
@@ -667,118 +507,12 @@
     gap: var(--space-2);
   }
 
-  .token-groups {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
-  .token-group {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-  }
-
-  .token-group > summary {
-    padding: var(--space-3) var(--space-4);
-    font-size: var(--font-sm);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .token-group > summary:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  .token-rows {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding: 0 var(--space-4) var(--space-4);
-  }
-
-  .token-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-4);
-  }
-
-  .token-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    flex: 1 1 16rem;
-    min-width: 0;
-  }
-
-  .token-label {
-    font-size: var(--font-sm);
-    font-weight: 500;
-    color: var(--text);
-  }
-
-  .token-hint {
-    font-size: var(--font-xs);
-    color: var(--text-3);
-  }
-
-  .token-controls {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: 0 1 22rem;
-    min-width: 0;
-  }
-
-  .swatch {
-    width: 3.4rem;
-    height: var(--control-sm);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    flex-shrink: 0;
-  }
-
-  .color-input {
-    width: 3.4rem;
-    height: var(--control-sm);
-    padding: 0.2rem;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    flex-shrink: 0;
-  }
-
-  .token-value {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .advanced-toggle {
+  .advanced {
     align-self: flex-start;
-    font-size: var(--font-xs);
-    font-weight: 500;
-    color: var(--accent-text);
-    padding: 0.4rem 0;
   }
 
-  .advanced-toggle:hover {
-    color: var(--text);
-  }
-
-  .textarea {
-    width: 100%;
-    min-height: 14rem;
-    padding: var(--space-2);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    font-size: var(--font-xs);
-    font-family: monospace;
-    color: var(--text);
-    resize: vertical;
+  .advanced-body:empty {
+    display: none;
   }
 
   .errors {
@@ -786,11 +520,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    padding: var(--space-3);
-    background: var(--danger-subtle);
-    border-radius: var(--radius-md);
-    color: var(--danger);
-    font-size: var(--font-xs);
+    padding: 0;
   }
 
   .export-hint {

@@ -25,6 +25,15 @@ export function isStale(lastPlayed: string | null | undefined, now: number): boo
   return now - time > STALE_DAYS * DAY_MS;
 }
 
+// A saved genre is obsolete only once every visible game has answered. Pending and
+// failed lookups keep the preference without applying an invisible filter.
+export function pickGenres(games: readonly LibraryGame[], genres: Readonly<Record<string, string[]>>) {
+  const shown = games.filter((game) => !game.hidden);
+  const names = new Set(shown.flatMap(({ canonicalGameId: id }) => (id ? genres[id] ?? [] : [])));
+  const loaded = shown.length > 0 && shown.every(({ canonicalGameId: id }) => !id || Object.hasOwn(genres, id));
+  return { known: [...names].toSorted((a, b) => a.localeCompare(b)), loaded };
+}
+
 export function pickCandidates(
   games: readonly LibraryGame[],
   filters: PickFilters,

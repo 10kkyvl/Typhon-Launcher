@@ -95,6 +95,14 @@ func BeginStart(configDir, ver string) *StartGuard {
 	return g
 }
 
+// InertStartGuard is the guard of a successor launcher in a seamless update.
+// It neither counts the start nor takes the instance lock: the old launcher
+// still holds that lock, and a start the user watched succeed is not one the
+// guard should ever count against.
+func InertStartGuard(configDir, ver string) *StartGuard {
+	return &StartGuard{dir: configDir, version: ver, inert: true}
+}
+
 // instanceLockName is per config directory, so a portable copy beside an
 // installed launcher does not take the other's turn.
 func instanceLockName(configDir string) string {
@@ -116,7 +124,7 @@ func (g *StartGuard) Succeeded() {
 	if g.inert {
 		return
 	}
-	if err := removeIfExists(g.path); err != nil {
+	if err := storage.RemoveIfExists(g.path); err != nil {
 		g.warn("clear the start marker", err)
 	}
 }
@@ -200,7 +208,7 @@ func bootLanguage(configDir string) string {
 		return systemLanguage()
 	}
 	switch lang := svc.GetSettings().Language; lang {
-	case settings.LanguageRU, settings.LanguageEN:
+	case settings.LanguageRU, settings.LanguageEN, settings.LanguagePTBR:
 		return lang
 	}
 	return systemLanguage()

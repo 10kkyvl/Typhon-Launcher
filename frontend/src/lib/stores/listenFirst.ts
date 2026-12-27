@@ -1,6 +1,29 @@
-import { Events } from '@wailsio/runtime';
+import { on as subscribe, type AppEventHandler, type AppEventName } from '../events';
 
-type Handler = Parameters<typeof Events.On>[1];
+/** Keep the owning window's subscriptions together while its first request is in flight. */
+export function subscriptions(signal?: AbortSignal) {
+  const pending = new Set<() => void>();
+  let closed = signal?.aborted ?? false;
+
+  function dispose() {
+    if (closed) return;
+    closed = true;
+    signal?.removeEventListener('abort', dispose);
+    for (const stop of pending) stop();
+  }
+
+  function track(off: () => void) {
+    const stop = () => {
+      if (pending.delete(stop)) off();
+    };
+    pending.add(stop);
+    if (closed) stop();
+    return stop;
+  }
+
+  if (!closed) signal?.addEventListener('abort', dispose);
+  return { track, dispose };
+}
 
 /**
  * Ordering helper for store initialisation: subscriptions go up before the
@@ -9,20 +32,31 @@ type Handler = Parameters<typeof Events.On>[1];
  * event did arrive during the request, the snapshot is requested once more
  * so that it is at least as new as what the event described.
  */
-export function listenFirst() {
-  let seen = false;
+export function listenFirst(signal?: AbortSignal) {
+  const { track, dispose } = subscriptions(signal);
+  let seen = 0;
+
+  async function load<T>(request: () => Promise<T>): Promise<T> {
+    const before = seen;
+    let value = await request();
+    if (!signal?.aborted && seen !== before) value = await request();
+    return value;
+  }
+
   return {
-    on(name: string, handler: Handler) {
-      return Events.On(name, (event) => {
-        seen = true;
-        handler(event);
-      });
+    track,
+    dispose,
+    load,
+    async loadInto<T>(request: () => Promise<T>, apply: (value: T) => void) {
+      if (signal?.aborted) return;
+      const value = await load(request);
+      if (!signal?.aborted) apply(value);
     },
-    async load<T>(request: () => Promise<T>): Promise<T> {
-      const before = seen;
-      let value = await request();
-      if (seen && !before) value = await request();
-      return value;
+    on<E extends AppEventName>(name: E, handler: AppEventHandler<E>) {
+      return track(subscribe(name, (event) => {
+        seen += 1;
+        handler(event);
+      }));
     },
   };
 }

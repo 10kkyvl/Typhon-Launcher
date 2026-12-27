@@ -2,21 +2,41 @@
   import { FolderInput } from '@lucide/svelte';
   import { msg } from '../../lib/i18n';
   import Button from '../../lib/components/Button.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
   import ProgressBar from '../../lib/components/ProgressBar.svelte';
+  import SettingsRow from '../../lib/components/SettingsRow.svelte';
   import { moveErrorText } from '../../lib/relocate/moveMessages';
-  import { movePercent, moveSummary, stageLabel } from '../../lib/relocate/moveText';
+  import { movePercent, moveSummary, moveTitle, stageLabel } from '../../lib/relocate/moveText';
   import { inWails } from '../../lib/services/backend';
-  import { cancelMove, moveLibrary, selectMoveTargetFolder } from '../../lib/services/relocate';
-  import { activeMove } from '../../lib/stores/relocate';
+  import { cancelMove, moveLibrary, selectMoveTargetFolder, type MoveJob } from '../../lib/services/relocate';
+  import { activeMoves, moves } from '../../lib/stores/relocate';
   import { settings } from '../../lib/stores/settings';
   import { toast } from '../../lib/stores/toasts';
 
   let starting = $state(false);
   let cancelling = $state(false);
-  let failure = $state('');
+  let startError = $state('');
+  const job = $derived($activeMoves.find((move) => move.scope === 'library') ?? null);
+  const latest = $derived($moves.findLast((move) => move.scope === 'library'));
+  const failure = $derived(startError || (
+    !starting && !job && latest?.stage === 'failed' && latest.gameId === '@downloads'
+      ? moveErrorText(latest.error, msg('state.relocateFailedNamed', { title: moveTitle(latest) }))
+      : ''
+  ));
 
-  const job = $derived($activeMove && $activeMove.scope === 'library' ? $activeMove : null);
-  const queueLeft = $derived(job?.queue?.length ?? 0);
+  const libraryPath = $derived($settings?.libraryPath ?? '');
+
+  // The running move in one sentence: its stage, the game being copied, the games after it, the totals.
+  function progressLine(move: MoveJob): string {
+    const stage = stageLabel(move.stage);
+    const summary = moveSummary(move);
+    const count = move.queue?.length ?? 0;
+    const title = moveTitle(move);
+    if (title && count > 0) return msg('settings.generalLibraryMoveProgressQueue', { stage, title, count, summary });
+    if (title) return msg('settings.generalLibraryMoveProgress', { stage, title, summary });
+    if (count > 0) return msg('settings.generalLibraryMoveProgressQueueNoTitle', { stage, count, summary });
+    return msg('settings.generalLibraryMoveProgressNoTitle', { stage, summary });
+  }
 
   async function start() {
     if (starting || job) return;
@@ -33,11 +53,11 @@
     }
     if (!parent) return;
     starting = true;
-    failure = '';
+    startError = '';
     try {
       await moveLibrary(parent);
     } catch (err) {
-      failure = moveErrorText(err, msg('settings.generalLibraryMoveStartFailed'));
+      startError = moveErrorText(err, msg('settings.generalLibraryMoveStartFailed'));
     } finally {
       starting = false;
     }
@@ -56,88 +76,66 @@
   }
 </script>
 
-<div class="row">
-  <div class="row-text">
-    <span class="row-label">{msg('settings.generalLibraryMoveLabel')}</span>
-    <span class="row-sub">
-      {#if $settings?.libraryPath}
-        {msg('settings.generalLibraryMoveCurrentSub', { path: $settings.libraryPath })}
-      {:else}
-        {msg('settings.generalLibraryMoveEmptySub')}
-      {/if}
-    </span>
-  </div>
-  <Button size="sm" disabled={starting || !!job || !$settings?.libraryPath} onclick={start}>
-    <FolderInput size="1.5rem" strokeWidth={1.8} />
-    {starting ? msg('settings.generalLibraryMoveStartingEllipsis') : msg('settings.generalLibraryMoveButtonLabel')}
-  </Button>
-</div>
-
-{#if job}
-  <div class="row progress-row">
-    <div class="progress-body">
-      <ProgressBar value={movePercent(job)} />
-      <span class="row-sub">
-        {stageLabel(job.stage)}{job.title ? ` · ${job.title}` : ''}
-        {#if queueLeft > 0}
-          {msg('settings.generalLibraryMoveQueueLeft', { count: queueLeft })}
-        {/if}
-        — {moveSummary(job)}
-      </span>
-      <span class="row-sub">{msg('settings.generalLibraryMoveCancelHint')}</span>
+{#snippet progress()}
+  {#if job}
+    <div class="progress">
+      <ProgressBar value={movePercent(job)} label={msg('settings.generalLibraryMoveLabel')} />
+      <div class="progress-line">
+        <div class="progress-text">
+          <span>{progressLine(job)}</span>
+          <span>{msg('settings.generalLibraryMoveCancelHint')}</span>
+        </div>
+        <Button size="sm" variant="danger" busy={cancelling} onclick={cancel}>
+          {cancelling ? msg('settings.generalLibraryMoveCancellingEllipsis') : msg('settings.generalLibraryMoveCancelButton')}
+        </Button>
+      </div>
     </div>
-    <Button size="sm" variant="danger" disabled={cancelling} onclick={cancel}>
-      {cancelling ? msg('settings.generalLibraryMoveCancellingEllipsis') : msg('settings.generalLibraryMoveCancelButton')}
-    </Button>
-  </div>
-{/if}
+  {/if}
+  {#if failure}
+    <div class:failure={!!job}><Notice tone="danger" compact>{failure}</Notice></div>
+  {/if}
+{/snippet}
 
-{#if failure}
-  <p class="failure">{failure}</p>
-{/if}
+<SettingsRow
+  label={msg('settings.generalLibraryMoveLabel')}
+  hint={libraryPath ? msg('settings.generalLibraryMoveCurrentSub', { path: libraryPath }) : undefined}
+  disabledReason={libraryPath ? undefined : msg('settings.generalLibraryMoveEmptySub')}
+  below={job || failure ? progress : undefined}
+>
+  {#snippet children({ detailIds, disabled, reason })}
+    <!-- Busy from the press while the move starts, and while any library move runs, also one that was
+         running when the tab opened: one move at a time, and the button keeps focus all along. -->
+    <Button size="sm" aria-describedby={detailIds} {disabled} {reason} busy={starting || !!job} onclick={start}>
+      <FolderInput size="1.5rem" strokeWidth={1.8} />
+      {starting ? msg('settings.generalLibraryMoveStartingEllipsis') : msg('settings.generalLibraryMoveButtonLabel')}
+    </Button>
+  {/snippet}
+</SettingsRow>
 
 <style>
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-6);
-    padding: 1.3rem 0;
-    border-top: 1px solid var(--border);
-  }
-
-  .row-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .row-label {
-    font-size: var(--font-md);
-    font-weight: 500;
-  }
-
-  .row-sub {
-    font-size: var(--font-xs);
-    color: var(--text-3);
-  }
-
-  .progress-row {
-    align-items: flex-start;
-  }
-
-  .progress-body {
-    flex: 1;
-    min-width: 0;
+  .progress {
     display: flex;
     flex-direction: column;
     gap: 0.6rem;
   }
 
-  .failure {
-    margin: var(--space-2) 0 0;
+  .progress-line {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .progress-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
     font-size: var(--font-xs);
-    color: var(--danger);
+    color: var(--text-3);
+  }
+
+  .failure {
+    margin-top: var(--space-2);
   }
 </style>

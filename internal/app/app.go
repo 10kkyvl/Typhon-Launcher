@@ -16,21 +16,27 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-var Version = "1.4.1"
+var Version = "2.0.0"
+
+// NativeWindowControls keeps the main window frame and the page caption in sync.
+func NativeWindowControls() bool {
+	return runtime.GOOS == "darwin" && application.System.IsDesktop()
+}
 
 type AppInfo struct {
-	Version  string `json:"version"`
-	Platform string `json:"platform"`
-	Arch     string `json:"arch"`
-	DevMock  bool   `json:"devMock"`
-	Portable bool   `json:"portable"`
-	DataDir  string `json:"dataDir"`
-	Channel  string `json:"channel"`
+	Version              string `json:"version"`
+	Platform             string `json:"platform"`
+	Arch                 string `json:"arch"`
+	DevMock              bool   `json:"devMock"`
+	Portable             bool   `json:"portable"`
+	DataDir              string `json:"dataDir"`
+	Channel              string `json:"channel"`
+	NativeWindowControls bool   `json:"nativeWindowControls"`
 }
 
 type Service struct {
 	settings   *settings.Service
-	russian    atomic.Bool
+	language   atomic.Pointer[string]
 	systemInfo func() (platform.SystemInfo, error)
 }
 
@@ -42,24 +48,38 @@ func NewService(settingsService *settings.Service) *Service {
 
 // SetUILanguage receives the resolved webview locale; "system" is resolved there.
 func (s *Service) SetUILanguage(language string) {
-	s.russian.Store(language == "ru")
+	if language != settings.LanguageRU && language != settings.LanguagePTBR {
+		language = settings.LanguageEN
+	}
+	s.language.Store(&language)
 }
 
 //wails:ignore
 func (s *Service) UILanguage() string {
-	if s.russian.Load() {
-		return "ru"
+	if lang := s.language.Load(); lang != nil {
+		return *lang
 	}
-	return "en"
+	return settings.LanguageEN
+}
+
+// ServerLanguage picks a supported language for account emails and support requests.
+//
+//wails:ignore
+func (s *Service) ServerLanguage() string {
+	if s.UILanguage() == settings.LanguageRU {
+		return settings.LanguageRU
+	}
+	return settings.LanguageEN
 }
 
 func CurrentInfo() AppInfo {
 	info := AppInfo{
-		Version:  Version,
-		Platform: runtime.GOOS,
-		Arch:     runtime.GOARCH,
-		DevMock:  devmock.Enabled,
-		Channel:  version.Channel(version.Parse(Version)),
+		Version:              Version,
+		Platform:             runtime.GOOS,
+		NativeWindowControls: NativeWindowControls(),
+		Arch:                 runtime.GOARCH,
+		DevMock:              devmock.Enabled,
+		Channel:              version.Channel(version.Parse(Version)),
 	}
 	// A marker error stops the launcher before any service exists (main.go), so
 	// by the time the UI asks, the portable state is settled.

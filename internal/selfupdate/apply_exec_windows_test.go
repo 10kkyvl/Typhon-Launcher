@@ -34,7 +34,8 @@ const (
 // binary with a fixed command line, so the only way to steer it is through the
 // environment, and TestMain hands control here before any test runs.
 func runApplyHelper(mode string) int {
-	record := strconv.Itoa(os.Getpid()) + "\n" + windows.UTF16PtrToString(windows.GetCommandLine())
+	cmdLine := windows.UTF16PtrToString(windows.GetCommandLine())
+	record := strconv.Itoa(os.Getpid()) + "\n" + cmdLine
 	root, err := os.OpenRoot(os.Getenv(applyHelperLogEnv))
 	if err != nil {
 		return 90
@@ -66,6 +67,14 @@ func runApplyHelper(mode string) int {
 		}
 	}
 	switch mode {
+	case "install", "fail-after-install":
+		if err := mockNSIS(os.Getenv(applyHelperLogEnv), cmdLine); err != nil {
+			return 94
+		}
+		if mode == "fail-after-install" {
+			return applyHelperFailCode
+		}
+		return 0
 	case "ok":
 		return 0
 	case "fail":
@@ -183,6 +192,47 @@ func TestApplyHandsTheInstallerItsSilentCommandLine(t *testing.T) {
 	want := `"` + installer + `" /S /D=` + installDir
 	if cmdLine != want {
 		t.Fatalf("installer command line = %q, want %q: NSIS reads /D= literally to the end of the line, so it must come last and unquoted", cmdLine, want)
+	}
+}
+
+func TestInstallerSwapRunsTheMockNSISAndCanRollBack(t *testing.T) {
+	for _, mode := range []string{"install", "fail-after-install"} {
+		t.Run(mode, func(t *testing.T) {
+			_, installer := stageApplyInstaller(t)
+			logPath := useApplyHelper(t, mode)
+			install := filepath.Join(filepath.Dir(logPath), mockInstallDir)
+			target := filepath.Join(install, "typhon.exe")
+			writeTestFile(t, target, []byte(oldBody))
+			plan := handoffPlan{
+				Method: methodInstaller, Exe: target, Target: target, ArtifactPath: installer,
+				InstallDir: install, Nonce: "mocksetup", Version: "1.2.3", FromVersion: "1.2.2",
+			}
+			j := plan.journalFor(os.Getpid())
+			undo, err := performSwap(t.Context(), plan, j)
+			_, cmd := readApplyLog(t, logPath)
+			if cmd != `"`+installer+`" /S /D=`+install {
+				t.Fatalf("installer command line = %q", cmd)
+			}
+			if mode == "fail-after-install" {
+				var exit *exec.ExitError
+				if !errors.As(err, &exit) || exit.ExitCode() != applyHelperFailCode || undo != nil {
+					t.Fatalf("expected an installer failure and automatic rollback, got %v", err)
+				}
+			} else {
+				if err != nil || undo == nil {
+					t.Fatalf("expected a reversible swap, got %v", err)
+				}
+				if readFileString(t, target) != newBody || readFileString(t, j.OldPath) != oldBody {
+					t.Fatal("the replacement or the parked launcher is missing")
+				}
+				if err := undo(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if readFileString(t, target) != oldBody || exists(t, j.OldPath) {
+				t.Fatal("rollback did not restore the previous installation")
+			}
+		})
 	}
 }
 

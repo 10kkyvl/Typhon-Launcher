@@ -6,11 +6,13 @@ This file lists the third-party components (libraries and modules) distributed w
 
 | Component | Version | License |
 | --- | --- | --- |
-| @fontsource-variable/inter-tight | 5.3.0 | OFL-1.1 |
+| @fontsource-variable/jetbrains-mono | 5.3.0 | OFL-1.1 |
+| @fontsource-variable/onest | 5.3.1 | OFL-1.1 |
+| @fontsource/unbounded | 5.3.0 | OFL-1.1 |
 | @lucide/svelte | 1.33.0 | ISC |
 | @wailsio/runtime | 3.0.0 | MIT |
 | Fluent Emoji (Microsoft) | - | MIT |
-| Go standard library and runtime | go1.26.10 | BSD-3-Clause |
+| Go standard library and runtime | go1.26.12 | BSD-3-Clause |
 | Microsoft Edge WebView2 Runtime | - | Microsoft distribution terms (not a Go/npm module) |
 | github.com/RoaringBitmap/roaring | v1.2.3 | Apache-2.0 AND BSD-3-Clause |
 | github.com/adrg/xdg | v0.5.3 | MIT |
@@ -32,7 +34,7 @@ This file lists the third-party components (libraries and modules) distributed w
 | github.com/anacrolix/torrent | v1.61.0 | MPL-2.0 |
 | github.com/anacrolix/upnp | v0.1.4 | MPL-2.0 |
 | github.com/anacrolix/utp | v0.1.0 | MPL-2.0 |
-| github.com/andybalholm/brotli | v1.2.2 | MIT |
+| github.com/andybalholm/brotli | v1.2.7 | MIT |
 | github.com/bahlo/generic-list-go | v0.2.0 | BSD-3-Clause |
 | github.com/benbjohnson/immutable | v0.4.1-0.20221220213129-8932b999621d | MIT |
 | github.com/bodgit/plumbing | v1.3.0 | BSD-3-Clause |
@@ -40,12 +42,13 @@ This file lists the third-party components (libraries and modules) distributed w
 | github.com/bodgit/windows | v1.0.1 | BSD-3-Clause |
 | github.com/bradfitz/iter | v0.0.0-20191230175014-e8f45d346db8 | BSD-3-Clause |
 | github.com/cespare/xxhash | v1.1.0 | MIT |
+| github.com/cespare/xxhash/v2 | v2.3.0 | MIT |
 | github.com/davecgh/go-spew | v1.1.1 | ISC |
 | github.com/dustin/go-humanize | v1.0.1 | MIT |
 | github.com/edsrzf/mmap-go | v1.1.0 | BSD-3-Clause |
 | github.com/go-llsqlite/adapter | v0.0.0-20230927005056-7f5ce7f0c916 | MPL-2.0 |
 | github.com/go-llsqlite/crawshaw | v0.5.6-0.20250312230104-194977a03421 | ISC |
-| github.com/go-logr/logr | v1.4.3 | Apache-2.0 |
+| github.com/go-logr/logr | v1.4.4 | Apache-2.0 |
 | github.com/go-logr/stdr | v1.2.2 | Apache-2.0 |
 | github.com/go-ole/go-ole | v1.3.0 | MIT |
 | github.com/google/btree | v1.1.2 | Apache-2.0 |
@@ -54,7 +57,7 @@ This file lists the third-party components (libraries and modules) distributed w
 | github.com/gorilla/websocket | v1.5.3 | BSD-2-Clause |
 | github.com/hashicorp/golang-lru/v2 | v2.0.7 | MPL-2.0 |
 | github.com/huandu/xstrings | v1.5.0 | MIT |
-| github.com/klauspost/compress | v1.19.0 | BSD-3-Clause AND Apache-2.0 AND MIT |
+| github.com/klauspost/compress | v1.20.2 | BSD-3-Clause AND Apache-2.0 AND MIT |
 | github.com/klauspost/cpuid/v2 | v2.3.0 | MIT |
 | github.com/mr-tron/base58 | v1.2.0 | MIT |
 | github.com/multiformats/go-multihash | v0.2.3 | MIT |
@@ -62,7 +65,7 @@ This file lists the third-party components (libraries and modules) distributed w
 | github.com/nwaples/rardecode/v2 | v2.3.0 | BSD-2-Clause |
 | github.com/pierrec/lz4/v4 | v4.1.27 | BSD-3-Clause |
 | github.com/pion/datachannel | v1.5.9 | MIT |
-| github.com/pion/dtls/v3 | v3.1.4 | MIT |
+| github.com/pion/dtls/v3 | v3.1.14 | MIT |
 | github.com/pion/ice/v4 | v4.0.2 | MIT |
 | github.com/pion/interceptor | v0.1.40 | MIT |
 | github.com/pion/logging | v0.2.4 | MIT |
@@ -76,6 +79,7 @@ This file lists the third-party components (libraries and modules) distributed w
 | github.com/pion/stun/v3 | v3.1.5 | MIT |
 | github.com/pion/transport/v3 | v3.0.7 | MIT |
 | github.com/pion/transport/v4 | v4.0.2 | MIT |
+| github.com/pion/transport/v5 | v5.0.0 | MIT |
 | github.com/pion/turn/v4 | v4.0.0 | MIT |
 | github.com/pion/webrtc/v4 | v4.0.0 | MIT |
 | github.com/pkg/errors | v0.9.1 | BSD-2-Clause |
@@ -90,16 +94,17 @@ This file lists the third-party components (libraries and modules) distributed w
 | github.com/wlynxg/anet | v0.0.5 | BSD-3-Clause |
 | go.etcd.io/bbolt | v1.3.6 | MIT |
 | go.opentelemetry.io/auto/sdk | v1.2.1 | Apache-2.0 |
-| go.opentelemetry.io/otel | v1.38.0 | Apache-2.0 |
-| go.opentelemetry.io/otel/metric | v1.38.0 | Apache-2.0 |
-| go.opentelemetry.io/otel/trace | v1.38.0 | Apache-2.0 |
+| go.opentelemetry.io/otel | v1.47.0 | Apache-2.0 |
+| go.opentelemetry.io/otel/log | v1.47.0 | Apache-2.0 |
+| go.opentelemetry.io/otel/metric | v1.47.0 | Apache-2.0 |
+| go.opentelemetry.io/otel/trace | v1.47.0 | Apache-2.0 |
 | go4.org | v0.0.0-20260112195520-a5071408f32f | Apache-2.0 |
-| golang.org/x/crypto | v0.58.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
 | golang.org/x/exp | v0.0.0-20260410095643-746e56fc9e2f | BSD-3-Clause |
-| golang.org/x/net | v0.61.0 | BSD-3-Clause |
-| golang.org/x/sync | v0.24.0 | BSD-3-Clause |
-| golang.org/x/sys | v0.49.0 | BSD-3-Clause |
-| golang.org/x/text | v0.43.0 | BSD-3-Clause |
+| golang.org/x/net | v0.64.0 | BSD-3-Clause |
+| golang.org/x/sync | v0.25.0 | BSD-3-Clause |
+| golang.org/x/sys | v0.50.0 | BSD-3-Clause |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause |
 | golang.org/x/time | v0.14.0 | BSD-3-Clause |
 | lukechampine.com/blake3 | v1.1.6 | MIT |
 | svelte | 5.56.9 | MIT |
@@ -112,7 +117,7 @@ Note (Go standard library and runtime): Not a module: the Go standard library an
 
 Note (github.com/RoaringBitmap/roaring): The main text is Apache-2.0; the same `LICENSE` file says part of runcontainer.go comes from the Go standard library under BSD-3-Clause and reproduces that text.
 
-Note (github.com/anacrolix/torrent): Typhon is built with a modified copy of this module in `third_party/anacrolix-torrent`: `peer-conn-msg-writer.go` carries two fixes backported from the project's main branch (commits aa71e8d2 and 70072f1a) that are not in a release yet. The modified files are listed in `third_party/anacrolix-torrent/TYPHON_PATCHES.md`, and their source code is available under the MPL-2.0.
+Note (github.com/anacrolix/torrent): Typhon is built with a modified copy of this module in `third_party/anacrolix-torrent`: `peer-conn-msg-writer.go` carries two fixes backported from the project's main branch (commits aa71e8d2 and 70072f1a) that are not in a release yet, and `client.go` carries a change of Typhon's own: the webseed request timer is assigned under the client lock. The modified files are listed in `third_party/anacrolix-torrent/TYPHON_PATCHES.md`, and their source code is available under the MPL-2.0.
 
 Note (github.com/go-llsqlite/adapter): Only in the macOS build. This version of the module has no license file. The file was added to the github.com/go-llsqlite/adapter repository by the commit “add license file: same as anacrolix/torrent” (MPL-2.0), so the verbatim license text of the github.com/anacrolix/torrent module is reproduced here.
 
@@ -146,10 +151,206 @@ The bootstrapper is downloaded at build time and installed by the Typhon install
 
 ## Appendix: license texts
 
-### OFL-1.1 — @fontsource-variable/inter-tight 5.3.0
+### OFL-1.1 — @fontsource-variable/jetbrains-mono 5.3.0
 
 ```
-Copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight) InterTight-Italic[wght].ttf: Copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight)
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### OFL-1.1 — @fontsource-variable/onest 5.3.1
+
+```
+Copyright 2021 The Onest Project Authors (https://github.com/simpals/onest)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### OFL-1.1 — @fontsource/unbounded 5.3.0
+
+```
+Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -344,7 +545,7 @@ MIT License
     SOFTWARE
 ```
 
-### BSD-3-Clause — Go standard library and runtime go1.26.10, golang.org/x/crypto v0.58.0, golang.org/x/exp v0.0.0-20260410095643-746e56fc9e2f, golang.org/x/net v0.61.0, golang.org/x/sync v0.24.0, golang.org/x/sys v0.49.0, golang.org/x/text v0.43.0, golang.org/x/time v0.14.0
+### BSD-3-Clause — Go standard library and runtime go1.26.12
 
 ```
 Copyright 2009 The Go Authors.
@@ -1718,7 +1919,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT — github.com/andybalholm/brotli v1.2.2
+### MIT — github.com/andybalholm/brotli v1.2.7
 
 ```
 Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
@@ -1897,7 +2098,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### MIT — github.com/cespare/xxhash v1.1.0
+### MIT — github.com/cespare/xxhash v1.1.0, github.com/cespare/xxhash/v2 v2.3.0
 
 ```
 Copyright (c) 2016 Caleb Spare
@@ -2017,7 +2218,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Apache-2.0 — github.com/go-logr/logr v1.4.3, go4.org v0.0.0-20260112195520-a5071408f32f
+### Apache-2.0 — github.com/go-logr/logr v1.4.4, go4.org v0.0.0-20260112195520-a5071408f32f
 
 ```
 Apache License
@@ -2735,7 +2936,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### BSD-3-Clause AND Apache-2.0 AND MIT — github.com/klauspost/compress v1.19.0
+### BSD-3-Clause AND Apache-2.0 AND MIT — github.com/klauspost/compress v1.20.2
 
 ```
 Copyright (c) 2012 The Go Authors. All rights reserved.
@@ -3224,7 +3425,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT — github.com/pion/dtls/v3 v3.1.4, github.com/pion/stun/v3 v3.1.5, github.com/pion/transport/v4 v4.0.2
+### MIT — github.com/pion/dtls/v3 v3.1.14, github.com/pion/stun/v3 v3.1.5, github.com/pion/transport/v4 v4.0.2, github.com/pion/transport/v5 v5.0.0
 
 ```
 MIT License
@@ -3731,7 +3932,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Apache-2.0 — go.opentelemetry.io/otel v1.38.0, go.opentelemetry.io/otel/metric v1.38.0, go.opentelemetry.io/otel/trace v1.38.0
+### Apache-2.0 — go.opentelemetry.io/otel v1.47.0, go.opentelemetry.io/otel/log v1.47.0, go.opentelemetry.io/otel/metric v1.47.0, go.opentelemetry.io/otel/trace v1.47.0
 
 ```
 Apache License
@@ -3938,6 +4139,38 @@ Apache License
 
 --------------------------------------------------------------------------------
 
+Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### BSD-3-Clause — golang.org/x/crypto v0.60.0, golang.org/x/exp v0.0.0-20260410095643-746e56fc9e2f, golang.org/x/net v0.64.0, golang.org/x/sync v0.25.0, golang.org/x/sys v0.50.0, golang.org/x/text v0.44.0, golang.org/x/time v0.14.0
+
+```
 Copyright 2009 The Go Authors.
 
 Redistribution and use in source and binary forms, with or without

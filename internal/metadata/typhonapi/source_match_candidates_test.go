@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"typhon/internal/account"
 	"typhon/internal/catalog"
 )
 
@@ -40,7 +41,7 @@ func TestMatchReleasesReadsReasonAndCandidates(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			client, err := New(server.URL, func() (string, error) { return "", nil })
+			client, err := New(server.URL, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 			if err != nil {
 				t.Fatal(err)
 			}

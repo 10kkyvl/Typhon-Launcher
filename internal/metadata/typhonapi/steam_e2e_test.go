@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"typhon/internal/account"
 	"typhon/internal/catalog"
 	"typhon/internal/metadata"
 )
@@ -18,7 +19,7 @@ func TestSteamBackendToLauncher(t *testing.T) {
 	if base == "" {
 		t.Skip("TYPHON_STEAM_E2E_URL not set")
 	}
-	client, e := New(base, func() (string, error) { return "", nil })
+	client, e := New(base, account.SessionAccess{Token: func() (string, error) { return "", nil }})
 	if e != nil {
 		t.Fatal(e)
 	}

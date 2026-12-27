@@ -1,5 +1,5 @@
 import { Service as RedistService } from '../../../bindings/typhon/internal/redist';
-import { inWails } from './backend';
+import { requireDesktop } from './bridge';
 
 export type PackageKind = 'vcredist' | 'directx' | 'dotnet' | 'other';
 export type PackageArch = 'x86' | 'x64' | '';
@@ -31,24 +31,22 @@ export interface RedistLink {
   arch: PackageArch;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
 export async function scanRedist(gameId: string): Promise<RedistPackage[]> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return ((await RedistService.Scan(gameId)) ?? []) as unknown as RedistPackage[];
 }
 
 export async function installedRuntimes(): Promise<RedistRuntime[]> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return ((await RedistService.InstalledRuntimes()) ?? []) as unknown as RedistRuntime[];
 }
 
 export async function installRedist(gameId: string, path: string): Promise<RedistResult> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return (await RedistService.Install(gameId, path)) as unknown as RedistResult;
 }
 
 export async function officialLinks(): Promise<RedistLink[]> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return ((await RedistService.OfficialLinks()) ?? []) as unknown as RedistLink[];
 }

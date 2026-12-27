@@ -13,9 +13,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"typhon/internal/account"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"typhon/internal/achievements"
+	"typhon/internal/handoffgate"
 	"typhon/internal/library"
 	"typhon/internal/storage"
 )
@@ -27,7 +30,7 @@ type GameSource interface {
 type Config struct {
 	ConfigDir string
 	BaseURL   string
-	Token     func() (string, error)
+	Session   account.SessionAccess
 	// AccountID returns the stable id of the account behind a token; an error
 	// means the account is not known yet.
 	AccountID func(token string) (string, error)
@@ -74,13 +77,14 @@ func New(cfg Config) (*Service, error) {
 	case cfg.IGDBID == nil:
 		return nil, errors.New("achievementsync: igdb resolver is required")
 	}
-	if cfg.Token == nil {
+	if cfg.Session.Token == nil {
 		return nil, errors.New("achievementsync: token resolver is nil")
 	}
 	cl, err := newClient(cfg.BaseURL)
 	if err != nil {
 		return nil, err
 	}
+	cl.rejected = cfg.Session.Rejected
 	now := cfg.Clock
 	if now == nil {
 		now = time.Now
@@ -91,7 +95,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	return &Service{
 		client:   cl,
-		token:    cfg.Token,
+		token:    cfg.Session.Token,
 		account:  cfg.AccountID,
 		consent:  cfg.Consent,
 		games:    cfg.Games,
@@ -103,7 +107,13 @@ func New(cfg Config) (*Service, error) {
 	}, nil
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "achievementsync", func() error { return s.startService(ctx, opts) })
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx != nil {
@@ -116,11 +126,14 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	}
 	s.wg.Add(1)
 	go s.run(runCtx)
-	s.wake()
+	account.WakePoll(s.kick)
 	return nil
 }
 
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("achievementsync") {
+		return nil
+	}
 	s.mu.Lock()
 	cancel := s.cancel
 	s.mu.Unlock()
@@ -131,28 +144,20 @@ func (s *Service) ServiceShutdown() error {
 	return nil
 }
 
-func (s *Service) wake() {
-	select {
-	case s.kick <- struct{}{}:
-	default:
-	}
-}
-
 func (s *Service) run(ctx context.Context) {
 	defer s.wg.Done()
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		case <-s.kick:
+	loop := account.PollLoop{Interval: s.interval, Kick: s.kick}
+	var backoff account.PollBackoff
+	loop.Run(ctx, func(ctx context.Context) {
+		ready := backoff.Ready(time.Now())
+		err := s.flush(ctx, ready)
+		if ready {
+			backoff.Record(time.Now(), s.interval, err)
 		}
-		if err := s.Flush(ctx); err != nil && ctx.Err() == nil {
+		if err != nil && ctx.Err() == nil {
 			slog.Warn("achievements report not delivered, will retry", "error", err)
 		}
-	}
+	})
 }
 
 // Report queues fresh unlocks of a library game. A game that cannot be
@@ -222,7 +227,7 @@ func (s *Service) Report(gameID, appID string, unlocks []achievements.Unlock) er
 	if err != nil {
 		return err
 	}
-	s.wake()
+	account.WakePoll(s.kick)
 	return nil
 }
 
@@ -238,6 +243,10 @@ func validKey(key string) bool {
 //
 //wails:ignore
 func (s *Service) Flush(ctx context.Context) error {
+	return s.flush(ctx, true)
+}
+
+func (s *Service) flush(ctx context.Context, ready bool) error {
 	s.flushMu.Lock()
 	defer s.flushMu.Unlock()
 	if !s.consent() {
@@ -249,6 +258,11 @@ func (s *Service) Flush(ctx context.Context) error {
 	}
 	if tok == "" {
 		return s.discard()
+	}
+	// Throttling only delays delivery. Sign-out and opt-out above must
+	// still discard pending unlocks during a long Retry-After.
+	if !ready {
+		return nil
 	}
 	owner, err := s.owner(tok)
 	if err != nil {

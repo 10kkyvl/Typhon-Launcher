@@ -120,7 +120,7 @@ func newStaleFixture(t *testing.T, started bool) *staleFixture {
 	}
 	f.svc.clock = f.clock.Now
 	f.svc.emit = func(name string, data any) {
-		if name != pageEventName {
+		if name != EventPage {
 			return
 		}
 		event, ok := data.(PageEvent)

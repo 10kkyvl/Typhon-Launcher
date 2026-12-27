@@ -1,7 +1,6 @@
 package library
 
 import (
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -85,12 +84,11 @@ func (s *Service) SetCompletedAt(id string, date time.Time) error {
 	if game.CompletedAt != nil && game.CompletedAt.Equal(date) {
 		return nil
 	}
-	previous := *game
-	game.CompletedAt = &date
-	game.StatusAt = &now
-	if err := s.persist(); err != nil {
-		*game = previous
-		return fmt.Errorf("save library: %w", err)
+	next := *game
+	next.CompletedAt = &date
+	next.StatusAt = &now
+	if err := s.replaceGameLocked(game, next); err != nil {
+		return err
 	}
 	s.emitUpdated()
 	return nil

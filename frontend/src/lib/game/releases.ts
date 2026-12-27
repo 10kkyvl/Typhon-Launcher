@@ -1,6 +1,7 @@
+import authorNames from './repackerLabels.json';
 import type { MessageKey } from '../i18n';
 import type { DownloadOrigin } from '../services/downloads';
-import type { Release, ReleaseDownloadRequest, RelatedRelation } from '../services/sources';
+import type { RelatedReleases, Release, ReleaseDownloadRequest, RelatedRelation, Source } from '../services/sources';
 import type { AvailabilityKind } from '../services/updates';
 
 export function releaseOrigin(request: ReleaseDownloadRequest): DownloadOrigin {
@@ -84,33 +85,8 @@ const buildLabels: Record<Exclude<BuildKind, 'none'>, MessageKey> = {
   p2p: 'release.buildP2P',
 };
 
-// Слаг уезжает на сервер общей статистики и потому латинский, а подписаны
-// сборщики так, как их знают в раздачах.
-const repackerLabels: Record<string, string> = {
-  fitgirl: 'FitGirl',
-  elamigos: 'ElAmigos',
-  dodi: 'DODI',
-  kaoskrew: 'KaosKrew',
-  mechanics: 'Механики',
-  elementarts: 'Element Arts',
-  rggames: 'R.G. Games',
-  blackbeard: 'Black Beard',
-  masterdarkness: 'MasterDarkness',
-  mop030b: 'MOP030B',
-  spacex: 'SpaceX',
-  xlaser: 'XLASER',
-  seyter: 'SEYTER',
-  vicknet: 'VickNet',
-  recoding: 'ReCoding',
-  unigamers: 'UniGamers',
-  revolution: 'REVOLUTiON',
-  armeniac: 'ARMENIAC',
-  others: "Other's",
-  nemos: 'nemos',
-  qoob: 'qoob',
-  z10yded: 'z10yded',
-  dixen18: 'dixen18',
-};
+// Keep the names used by the authors, independent of the interface language.
+const repackerLabels = new Map(Object.entries(authorNames));
 
 export function buildKind(release: Pick<Release, 'tags'>): BuildKind {
   const tags = release.tags ?? [];
@@ -125,7 +101,7 @@ export function buildLabel(kind: BuildKind): MessageKey | null {
 }
 
 export function repackerLabel(slug: string): string {
-  return repackerLabels[slug] ?? slug.charAt(0).toUpperCase() + slug.slice(1);
+  return repackerLabels.get(slug) ?? slug.charAt(0).toUpperCase() + slug.slice(1);
 }
 
 // Приписка к источнику: кто собрал раздачу. Отдельно от формы поставки, потому
@@ -194,4 +170,39 @@ export function consoleOrigin(
     ...(art ? { cover: art } : {}),
     ...(pageGameId ? { gameId: pageGameId } : {}),
   };
+}
+
+/**
+ * What of the sources the releases of a game depend on: which sources are on, what their feeds hold
+ * and how their entries matched. A refresh sends each source twice (updating, then settled) and
+ * changes its status and time either way; neither changes this key.
+ */
+export function releaseSourcesKey(list: readonly Source[]): string {
+  return list
+    .map((s) => [s.id, s.enabled, s.fingerprint, s.feedVersion, s.entries, s.matched, s.review, s.unmatched].join('\u001f'))
+    .sort()
+    .join('\u001e');
+}
+
+/** The game a release row belongs to: a download from the row is recorded under it. */
+export interface ReleaseOwner {
+  gameId: string;
+  title: string;
+  cover: string;
+}
+
+/**
+ * A row of "Other versions" belongs to that version, not to the page that lists it. Without a local
+ * catalog id the release's own game, the one Go answers in the download request, is kept.
+ */
+export function relatedOwner(item: Pick<RelatedReleases, 'game' | 'gameId'>): ReleaseOwner {
+  return { gameId: item.gameId ?? '', title: item.game.title, cover: item.game.coverUrl ?? '' };
+}
+
+export function releaseDownloadOrigin(
+  request: ReleaseDownloadRequest,
+  release: Pick<Release, 'platform' | 'title'>,
+  owner: ReleaseOwner,
+): DownloadOrigin {
+  return { ...releaseOrigin(request), ...consoleOrigin(release, owner.title, owner.cover, owner.gameId) };
 }

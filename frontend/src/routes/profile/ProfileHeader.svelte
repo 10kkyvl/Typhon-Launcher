@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onDestroy, onMount, tick } from 'svelte';
+  import { get } from 'svelte/store';
   import { Calendar, EllipsisVertical, Gamepad2, LogIn } from '@lucide/svelte';
   import Avatar from '../../lib/components/Avatar.svelte';
   import { frameLook } from '../../lib/profile/frameLook';
@@ -6,9 +8,16 @@
   import Button from '../../lib/components/Button.svelte';
   import ConfirmModal from '../../lib/components/ConfirmModal.svelte';
   import DropdownMenu from '../../lib/components/DropdownMenu.svelte';
+  import type { MenuItem } from '../../lib/components/menu';
   import IconButton from '../../lib/components/IconButton.svelte';
   import MaskedEmail from '../../lib/components/MaskedEmail.svelte';
+  import StatusBadge from '../../lib/components/StatusBadge.svelte';
+  import Notice from '../../lib/components/Notice.svelte';
+  import Spinner from '../../lib/components/Spinner.svelte';
   import StyledName from '../../lib/components/StyledName.svelte';
+  import TextArea from '../../lib/components/TextArea.svelte';
+  import TextField from '../../lib/components/TextField.svelte';
+  import type { TextAreaCounter } from '../../lib/components/textArea';
   import { appearanceOf } from '../../lib/profile/appearance';
   import type { ProfileAppearance } from '../../lib/services/account';
   import { signOutPrompt, type ConfirmPrompt } from '../../lib/confirm/prompts';
@@ -17,17 +26,20 @@
   import { joinDate } from '../../lib/social/view';
   import { statusDot } from '../../lib/social/presence';
   import { shownPresence } from '../../lib/stores/presence';
+  import { profileHeaderDraft } from '../../lib/stores/profile';
+  import { route } from '../../lib/stores/router';
+  import { friendsLoaded, friendsPage } from '../../lib/stores/social';
   import { authState, currentUser, isOffline, leaveGuest, saveProfile, savingProfile, signOut } from '../../lib/stores/user';
   import { toast } from '../../lib/stores/toasts';
+  import { focusHandOff } from '../../lib/utils/focusHandOff';
   import { msg } from '../../lib/i18n';
   import HiddenBadge from './HiddenBadge.svelte';
   import ProfileStats from './ProfileStats.svelte';
 
-  type MenuItem = { id: string; label: string; danger?: boolean; separator?: boolean };
-
   let {
     running,
     stats,
+    statsFailed = false,
     showOnline,
     showPlaying,
     showStats,
@@ -36,9 +48,13 @@
     appearance,
     statusEmoji,
     statusText,
+    unsaved = $bindable(false),
   }: {
     running: GameRef[];
-    stats: ProfileStatsData;
+    /** The figures, or null until the first read has answered them. */
+    stats: ProfileStatsData | null;
+    /** The read of the figures failed: the page says so in its notice, the header shows none. */
+    statsFailed?: boolean;
     showOnline: boolean;
     showPlaying: boolean;
     showStats: boolean;
@@ -47,17 +63,40 @@
     appearance: ProfileAppearance;
     statusEmoji: string;
     statusText: string;
+    /** The editor is open with text the player typed and has not saved: the page asks before it is left. */
+    unsaved?: boolean;
   } = $props();
 
+  const uid = $props.id();
   const look = $derived(appearanceOf(appearance));
 
   const BIO_LIMIT = 150;
+  // Counted as the browser's maxlength counts, so the count and the limit it refuses at agree.
+  const bioCounter: TextAreaCounter = {
+    max: BIO_LIMIT,
+    measure: (value) => value.length,
+    text: (count, max) => msg('profile.bioCounter', { count, max }),
+    limitText: (count, max) => {
+      if (count > max) return msg('profile.bioOver', { count: count - max });
+      if (count === max) return msg('profile.bioAt');
+      return msg('profile.bioNear', { count: max - count });
+    },
+  };
 
   let editing = $state(false);
+  // The account whose values the editor was opened with: its typed text is kept for that account only.
+  let editor = '';
   let draft = $state({ displayName: '', username: '', bio: '' });
   let fieldErrors = $state<{ displayName?: string; username?: string; bio?: string; general?: string }>({});
   let busy = $state(false);
   let pending = $state<{ prompt: ConfirmPrompt; run: () => Promise<void> } | null>(null);
+  let root = $state<HTMLElement>();
+  let displayNameField = $state<HTMLInputElement>();
+  let usernameField = $state<HTMLInputElement>();
+  let bioField = $state<HTMLTextAreaElement>();
+  // The editor is opened from the menu, which gives focus back to its trigger: the fields leaving hand
+  // focus back there.
+  const opener = () => root?.querySelector<HTMLElement>('[data-header-menu]');
 
   const isGuest = $derived($authState === 'guest');
   const avatarFrame = $derived(isGuest ? frameLook('none', '') : frameLook(look.avatarFrame, look.frameColor, $currentUser?.frames));
@@ -78,6 +117,39 @@
   );
 
   const bio = $derived(!isGuest ? ($currentUser?.bio ?? '') : '');
+  const saveRefusal = $derived(
+    $savingProfile ? '' : $isOffline ? msg('social.editRequiresConnection') : !dirty ? msg('state.accountErrorNoChanges') : '',
+  );
+
+  // The header's own save is on its way: leaving asks nothing about it; a late failure keeps the typed
+  // text for the editor's next opening and says so in a toast.
+  let sending = $state(false);
+
+  $effect(() => {
+    unsaved = editing && dirty && !sending;
+  });
+
+  // A save answered after the page was left has no editor to speak in.
+  let alive = true;
+  onDestroy(() => {
+    alive = false;
+    keepTyped();
+  });
+
+  // The page went while its route stayed on the profile (Big Picture took the desktop shell): nothing
+  // asked the player, so the typed text is kept for the next opening. Left through the router, the
+  // player was asked and chose to lose it; a save on its way says its own outcome.
+  function keepTyped() {
+    const user = get(currentUser);
+    if (!editing || sending || !user || user.id !== editor || get(route).name !== 'profile') return;
+    if (draft.displayName === user.displayName && draft.username === user.username && draft.bio === user.bio) return;
+    profileHeaderDraft.set({ owner: user.id, ...$state.snapshot(draft) });
+  }
+
+  onMount(() => {
+    const kept = get(profileHeaderDraft);
+    if (kept && kept.owner === get(currentUser)?.id) open();
+  });
 
   const menuItems = $derived<MenuItem[]>([
     { id: 'edit', label: msg('social.editProfileLabel') },
@@ -85,46 +157,98 @@
     { id: 'signout', label: busy ? msg('social.signingOut') : msg('social.signOutLabel'), danger: true, separator: true },
   ]);
 
-  function startEditing() {
-    if (!$currentUser || $isOffline) return;
-    draft = { displayName: $currentUser.displayName, username: $currentUser.username, bio: $currentUser.bio };
+  // Opens the editor on the text kept for this account, which it takes, or else on the saved values.
+  // Kept text opens offline too: the open editor holds it read-only and says why. Answers whether the
+  // editor is open.
+  function open(): boolean {
+    const user = get(currentUser);
+    if (!user) return false;
+    const kept = get(profileHeaderDraft);
+    const taken = kept && kept.owner === user.id ? kept : null;
+    if (!taken && get(isOffline)) return false;
+    if (taken) profileHeaderDraft.set(null);
+    editor = user.id;
+    draft = taken
+      ? { displayName: taken.displayName, username: taken.username, bio: taken.bio }
+      : { displayName: user.displayName, username: user.username, bio: user.bio };
     fieldErrors = {};
     editing = true;
+    return true;
+  }
+
+  // An inline form opened by a command takes focus in its first field; the menu has given focus back
+  // to its trigger by now, and the fields leaving give it back there again. Opened again while it is
+  // open, it keeps what was typed and only takes focus.
+  async function startEditing() {
+    if (!editing && !open()) {
+      if ($isOffline) toast(msg('social.editRequiresConnection'));
+      return;
+    }
+    await tick();
+    displayNameField?.focus();
+  }
+
+  // Saved or cancelled, the editor's text is settled: nothing kept earlier may come back over it.
+  function close(handOff: ReturnType<typeof focusHandOff>) {
+    profileHeaderDraft.set(null);
+    fieldErrors = {};
+    editing = false;
+    void handOff(opener);
   }
 
   function cancelEditing() {
-    fieldErrors = {};
-    editing = false;
+    close(focusHandOff());
+  }
+
+  // A refusal about one field is said there and that field takes focus; any other once, in the notice.
+  async function refuse(err: unknown) {
+    const message = accountErrorText(err, msg('social.saveFailed'));
+    const field = accountErrorField(err);
+    if (field === 'username') fieldErrors = { username: message };
+    else if (field === 'displayName') fieldErrors = { displayName: message };
+    else if (field === 'bio') fieldErrors = { bio: message };
+    else fieldErrors = { general: message };
+    await tick();
+    if (fieldErrors.username) usernameField?.focus();
+    else if (fieldErrors.displayName) displayNameField?.focus();
+    else if (fieldErrors.bio) bioField?.focus();
   }
 
   async function save() {
     if (!$currentUser || !dirty || $savingProfile || $isOffline) return;
+    const handOff = focusHandOff();
+    const presser = $currentUser.id;
+    const typed = $state.snapshot(draft);
     fieldErrors = {};
     const patch: { displayName?: string; username?: string; bio?: string } = {};
     if (draft.displayName !== $currentUser.displayName) patch.displayName = draft.displayName;
     if (draft.username !== $currentUser.username) patch.username = draft.username;
     if (draft.bio !== $currentUser.bio) patch.bio = draft.bio;
+    sending = true;
     try {
-      if (!(await saveProfile(patch))) {
+      if (!(await saveProfile(patch).finally(() => (sending = false)))) {
         fieldErrors = { general: msg('profile.saveBusy') };
         return;
       }
-      editing = false;
+      close(handOff);
       toast(msg('social.profileUpdated'), 'success');
     } catch (err) {
-      const message = accountErrorText(err, msg('social.saveFailed'));
-      const field = accountErrorField(err);
-      if (field === 'username') fieldErrors = { username: message };
-      else if (field === 'displayName') fieldErrors = { displayName: message };
-      else if (field === 'bio') fieldErrors = { bio: message };
-      else fieldErrors = { general: message };
+      // The answer belongs to the account that pressed Save: under another one it says nothing and keeps
+      // nothing, and the store reports a save the server accepted as `unauthenticated` once the account
+      // has changed. With the page gone, the typed text waits for the editor's next opening.
+      if (get(currentUser)?.id !== presser) return;
+      if (alive) {
+        await refuse(err);
+        return;
+      }
+      profileHeaderDraft.set({ owner: presser, ...typed });
+      toast(msg('profile.headerNotSavedKept', { reason: accountErrorText(err) }), 'danger');
     }
   }
 
-  async function onMenu(id: string) {
+  function onMenu(id: string) {
     if (id === 'edit') {
-      if ($isOffline) toast(msg('social.editRequiresConnection'));
-      else startEditing();
+      void startEditing();
     } else if (id === 'settings') {
       onsettings();
     } else if (id === 'signout') {
@@ -145,7 +269,7 @@
   }
 </script>
 
-<section class="profile-header">
+<section class="profile-header" bind:this={root}>
   <div class="header-surface">
     <div class="head">
       <Avatar
@@ -171,15 +295,14 @@
           {/if}
           <div class="meta">
             {#if playing}
-              <span class="meta-item now">
-                <Gamepad2 size="1.5rem" strokeWidth={1.8} />
-                {msg('social.playingIn', { name: playing.title })}
-              </span>
+              <StatusBadge kind="accent" wrap label={msg('social.playingIn', { name: playing.title })}>
+                {#snippet icon()}<Gamepad2 strokeWidth={1.8} />{/snippet}
+              </StatusBadge>
               {#if playingHidden}<HiddenBadge text={msg('social.hiddenStatusHint')} />{/if}
             {/if}
             {#if memberSince}
               <span class="meta-item">
-                <Calendar size="1.5rem" strokeWidth={1.8} />
+                <span class="meta-icon" aria-hidden="true"><Calendar size="1.5rem" strokeWidth={1.8} /></span>
                 {msg('social.memberSince', { date: memberSince })}
               </span>
             {/if}
@@ -193,62 +316,76 @@
       <div class="right">
         <div class="head-actions">
           {#if isGuest}
-            <Button variant="primary" disabled={busy} onclick={() => run(() => leaveGuest('login'), msg('social.signInFailed'))}>
+            <Button variant="primary" disabled={busy} reason={busy ? msg('modals.actionRunning') : ''} onclick={() => run(() => leaveGuest('login'), msg('social.signInFailed'))}>
               <LogIn size="1.5rem" strokeWidth={1.8} />
               {msg('social.signInButton')}
             </Button>
-            <Button disabled={busy} onclick={() => run(() => leaveGuest('register'), msg('social.signInFailed'))}>
+            <Button disabled={busy} reason={busy ? msg('modals.actionRunning') : ''} onclick={() => run(() => leaveGuest('register'), msg('social.signInFailed'))}>
               {msg('social.createAccountButton')}
             </Button>
           {:else}
-            <Button size="sm" onclick={onedit}>{msg('profileStyle.edit')}</Button>
-            <AvatarEditor size="sm" disabled={$isOffline} />
+            <Button size="sm" data-profile-edit onclick={onedit}>{msg('profileStyle.edit')}</Button>
+            <AvatarEditor size="sm" disabled={$isOffline} reason={$isOffline ? msg('social.editRequiresConnection') : ''} />
             <DropdownMenu items={menuItems} onselect={onMenu}>
-              {#snippet trigger({ toggle })}
-                <IconButton label={msg('social.moreLabel')} onclick={toggle}>
+              {#snippet trigger({ props })}
+                <IconButton {...props} data-header-menu label={msg('social.moreLabel')}>
                   <EllipsisVertical size="1.8rem" strokeWidth={1.8} />
                 </IconButton>
               {/snippet}
             </DropdownMenu>
           {/if}
         </div>
-        {#if !isGuest}
-          <div class="stats">
-            <ProfileStats {stats} hidden={!showStats} />
-          </div>
+        {#if !isGuest && stats}
+          {#if stats.games || stats.hours || stats.completed || !showStats || ($friendsLoaded && $friendsPage.friends.length)}
+            <div class="stats">
+              <ProfileStats {stats} hidden={!showStats} friends={$friendsLoaded ? $friendsPage.friends.length : null} />
+            </div>
+          {/if}
+        {:else if !isGuest && !statsFailed}
+          <!-- The page's status says what is loading; this mark only holds the figures' place. -->
+          <div class="stats"><Spinner size="sm" /></div>
         {/if}
       </div>
     </div>
 
     {#if editing && $currentUser}
       <div class="fields">
-        <label class="field">
-          <span class="field-label">{msg('social.displayNameLabel')}</span>
-          <input class="input" type="text" maxlength="32" disabled={$isOffline} bind:value={draft.displayName} />
-          {#if fieldErrors.displayName}<span class="error">{fieldErrors.displayName}</span>{/if}
-        </label>
-        <label class="field">
-          <span class="field-label">{msg('social.usernameLabel')}</span>
-          <div class="username-field">
-            <span class="username-prefix">@</span>
-            <input class="input" type="text" maxlength="24" disabled={$isOffline} bind:value={draft.username} />
-          </div>
-          {#if fieldErrors.username}<span class="error">{fieldErrors.username}</span>{/if}
-        </label>
-        <label class="field">
-          <span class="field-label">
-            {msg('social.aboutTitle')}
-            <span class="counter">{draft.bio.length}/{BIO_LIMIT}</span>
-          </span>
-          <textarea
-            class="input area"
-            rows="3"
-            maxlength={BIO_LIMIT}
-            disabled={$isOffline}
-            bind:value={draft.bio}
-          ></textarea>
-          {#if fieldErrors.bio}<span class="error">{fieldErrors.bio}</span>{/if}
-        </label>
+        {#if $isOffline}
+          <Notice tone="warning" compact>{msg('profile.editOffline')}</Notice>
+        {/if}
+        <!-- While the save waits, and while the connection is gone, the fields refuse edits by being
+             read-only: a field that turns disabled drops the focus it holds. -->
+        <TextField
+          id="{uid}-display-name"
+          label={msg('social.displayNameLabel')}
+          maxlength={32}
+          readonly={$isOffline || $savingProfile}
+          error={fieldErrors.displayName}
+          bind:value={draft.displayName}
+          bind:input={displayNameField}
+        />
+        <TextField
+          id="{uid}-username"
+          label={msg('social.usernameLabel')}
+          maxlength={24}
+          autocomplete="off"
+          hint={msg('profile.usernameHint', { username: draft.username })}
+          readonly={$isOffline || $savingProfile}
+          error={fieldErrors.username}
+          bind:value={draft.username}
+          bind:input={usernameField}
+        />
+        <TextArea
+          id="{uid}-bio"
+          label={msg('social.aboutTitle')}
+          rows={3}
+          maxlength={BIO_LIMIT}
+          counter={bioCounter}
+          readonly={$isOffline || $savingProfile}
+          error={fieldErrors.bio}
+          bind:value={draft.bio}
+          bind:textarea={bioField}
+        />
         <div class="field">
           <span class="field-label">{msg('common.email')}</span>
           <MaskedEmail email={$currentUser.email} />
@@ -260,9 +397,19 @@
         </div>
       </div>
       <div class="foot">
-        {#if fieldErrors.general}<span class="error">{fieldErrors.general}</span>{/if}
-        <Button variant="ghost" disabled={$savingProfile} onclick={cancelEditing}>{msg('common.cancel')}</Button>
-        <Button variant="primary" disabled={!dirty || $savingProfile || $isOffline} onclick={save}>
+        {#if fieldErrors.general}<div class="general"><Notice tone="danger" compact>{fieldErrors.general}</Notice></div>{/if}
+        <!-- Refused, never disabled, while a save runs: a pointer press on Save moves no focus in the
+             macOS view, so Cancel may still hold it. -->
+        <Button variant="ghost" disabled={$savingProfile} reason={$savingProfile ? msg('social.saving') : ''} onclick={cancelEditing}>{msg('common.cancel')}</Button>
+        <!-- Busy, not disabled, while it waits: it keeps the focus it was pressed with. Refused, offline
+             or with nothing to save, it stays in the Tab order and says why. -->
+        <Button
+          variant="primary"
+          busy={$savingProfile}
+          disabled={saveRefusal !== ''}
+          reason={saveRefusal}
+          onclick={save}
+        >
           {$savingProfile ? msg('social.saving') : msg('common.save')}
         </Button>
       </div>
@@ -275,7 +422,7 @@
 {/if}
 
 <style>
-  .header-surface { padding: 0 0 2rem; position: relative; }
+  .header-surface { padding: 0 0 var(--space-5); position: relative; border-bottom: 1px solid var(--border); }
   .profile-header {
     container-type: inline-size;
     display: block;
@@ -293,7 +440,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: var(--space-1);
   }
 
   .display-name {
@@ -312,7 +459,7 @@
   .status {
     display: flex;
     align-items: baseline;
-    gap: 0.6rem;
+    gap: var(--space-1);
     font-size: var(--font-sm);
     color: var(--text-2);
     overflow-wrap: anywhere;
@@ -336,34 +483,21 @@
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-4);
-    margin-top: 0.4rem;
+    margin-top: var(--space-1);
   }
 
   .meta-item {
     display: inline-flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: var(--space-1);
     font-size: var(--font-sm);
     color: var(--text-2);
   }
 
-  .meta-item :global(svg) {
+  .meta-icon {
+    display: inline-flex;
     color: var(--text-3);
     flex-shrink: 0;
-  }
-
-  .meta-item.now {
-    min-width: 0;
-    height: 2.8rem;
-    padding: 0 1.1rem;
-    border-radius: var(--radius-xl);
-    background: var(--accent-subtle);
-    color: var(--accent-text);
-    font-weight: 500;
-  }
-
-  .meta-item.now :global(svg) {
-    color: inherit;
   }
 
   .right {
@@ -377,7 +511,7 @@
   .head-actions {
     display: flex;
     align-items: center;
-    gap: 0.8rem;
+    gap: var(--space-2);
     flex-shrink: 0;
   }
 
@@ -394,66 +528,16 @@
   .field {
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
+    gap: var(--space-1);
   }
 
   .field-label {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 0.8rem;
+    gap: var(--space-2);
     font-size: var(--font-xs);
     color: var(--text-2);
-  }
-
-  .counter {
-    color: var(--text-3);
-  }
-
-  .input {
-    height: var(--control-md);
-    padding: 0 1.2rem;
-    background: var(--surface-2);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
-    color: var(--text);
-    font-size: var(--font-sm);
-    font-family: inherit;
-    width: 100%;
-    transition:
-      border-color var(--dur) var(--ease),
-      box-shadow var(--dur) var(--ease);
-  }
-
-  .input:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-subtle);
-  }
-
-  .area {
-    height: auto;
-    padding: 0.9rem 1.2rem;
-    resize: vertical;
-    line-height: 1.5;
-  }
-
-  .username-field {
-    position: relative;
-    display: flex;
-    align-items: center;
-  }
-
-  .username-prefix {
-    position: absolute;
-    left: 1.2rem;
-    color: var(--text-3);
-    font-size: var(--font-sm);
-    pointer-events: none;
-  }
-
-  .username-field .input {
-    padding-left: 2.6rem;
   }
 
   .hint {
@@ -461,26 +545,24 @@
     color: var(--text-3);
   }
 
-  .error {
-    font-size: var(--font-xs);
-    color: var(--danger);
-  }
-
   .foot {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 0.8rem;
+    gap: var(--space-2);
     margin-top: var(--space-5);
     padding-top: var(--space-4);
     border-top: 1px solid var(--border);
   }
 
-  .foot .error {
+  .general {
+    flex: 1;
+    min-width: 0;
     margin-right: auto;
   }
 
-  @container (max-width: 900px) {
+  /* In rem, so the header restacks at the same width of its own at every interface scale. */
+  @container (max-width: 90rem) {
     .head {
       flex-wrap: wrap;
     }
@@ -491,6 +573,11 @@
       justify-content: space-between;
       width: 100%;
       flex-wrap: wrap;
+    }
+
+    .head-actions {
+      flex-wrap: wrap;
+      max-width: 100%;
     }
   }
 </style>

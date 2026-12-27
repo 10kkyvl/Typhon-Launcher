@@ -1,6 +1,6 @@
-import { Events } from '@wailsio/runtime';
+import { AppEvents, on } from '../events';
 import { Service as SaveBackupService } from '../../../bindings/typhon/internal/savebackup';
-import { inWails } from './backend';
+import { desktopCall, desktopListener, requireDesktop } from './bridge';
 
 export type SnapshotKind = 'manual' | 'session' | 'update' | 'pre-restore' | 'cloud' | 'launch';
 export type BackupStatus = 'created' | 'skipped' | 'failed' | 'deleted' | 'restored';
@@ -8,7 +8,7 @@ export type BackupStatus = 'created' | 'skipped' | 'failed' | 'deleted' | 'resto
 export interface Snapshot {
   id: string;
   gameId: string;
-  kind: SnapshotKind;
+  kind: SnapshotKind | '';
   createdAt: string;
   sourcePath: string;
   sizeBytes: number;
@@ -24,41 +24,42 @@ export interface Snapshot {
 
 export interface BackupEvent {
   gameId: string;
-  kind: SnapshotKind;
+  kind: SnapshotKind | '';
   snapshot: Snapshot | null;
   status: BackupStatus;
   code: string;
   error: string;
 }
 
-const unavailable = () => new Error('unavailable in browser');
-
-export async function backupsEnabled(): Promise<boolean> {
-  if (!inWails) return false;
-  return await SaveBackupService.Enabled();
+export function backupsEnabled(): Promise<boolean> {
+  return desktopCall(async () => await SaveBackupService.Enabled(), async () => false);
 }
 
 export async function listBackups(gameId: string): Promise<Snapshot[]> {
-  if (!inWails) throw unavailable();
-  return ((await SaveBackupService.List(gameId)) ?? []) as unknown as Snapshot[];
+  requireDesktop();
+  return (await SaveBackupService.List(gameId)) ?? [];
 }
 
 export async function createBackup(gameId: string): Promise<Snapshot> {
-  if (!inWails) throw unavailable();
-  return (await SaveBackupService.Create(gameId)) as unknown as Snapshot;
+  requireDesktop();
+  return SaveBackupService.Create(gameId);
 }
 
 export async function restoreBackup(gameId: string, snapshotId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await SaveBackupService.Restore(gameId, snapshotId);
 }
 
 export async function deleteBackup(gameId: string, snapshotId: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await SaveBackupService.Delete(gameId, snapshotId);
 }
 
 export function onBackupEvent(handler: (event: BackupEvent) => void): () => void {
-  if (!inWails) return () => {};
-  return Events.On('saves:backups', (event) => handler(event.data as BackupEvent));
+  return desktopListener(() => {
+    return on(AppEvents.SavesBackups, (event) => {
+      const { status } = event.data;
+      if (status) handler({ ...event.data, status });
+    });
+  });
 }

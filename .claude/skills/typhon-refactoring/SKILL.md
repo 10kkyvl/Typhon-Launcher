@@ -30,6 +30,6 @@ names.
 
 ## Accepting a stage
 
-Package tests, `-race` for concurrent code, `wails3 task check:local` before push, a live launcher start
+Package tests, `-race` for concurrent code, the `typhon-verifying` pre-push checks, a live launcher start
 for `main.go` changes. The report names the roadmap code, what moved, what changed in behaviour
 (expected: nothing) and how that was proven.

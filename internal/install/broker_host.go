@@ -21,20 +21,13 @@ var (
 	errBrokerNoContentRoot = errors.New("загрузка без каталога назначения")
 	errBrokerNoLibraryRoot = errors.New("папка игр не задана")
 	errBrokerClosing       = errors.New("сервис установки выключается")
-
-	// Подменяются в тестах, чтобы не ждать боевые тайминги и не зависеть от
-	// платформы, на которой идёт прогон.
-	elevationAvailable = elevationSupported
-	brokerStopWait     = 10 * time.Second
-
-	// askBrokerToExit пробует записать маркер выхода в течение
-	// brokerAskRetryWindow, повторяя каждые brokerAskRetryInterval: одиночный
-	// транзиентный отказ (антивирус держит хэндл, EACCES) не должен навсегда
-	// оставить брокера с правами администратора не узнавшим, что его просили
-	// выйти.
-	brokerAskRetryInterval = 200 * time.Millisecond
-	brokerAskRetryWindow   = 3 * time.Second
 )
+
+type brokerHost struct {
+	available func() bool
+	start     func(runSpec) (workerHandle, error)
+	stopWait  time.Duration
+}
 
 type broker struct {
 	key  ed25519.PrivateKey
@@ -71,7 +64,7 @@ func (s *Service) HandleDownloadStarted(d download.Download) {
 	if d.Origin.Purpose != download.PurposeRelease || !d.Origin.ElevateAhead || d.Origin.Platform != "" {
 		return
 	}
-	if !elevationAvailable() {
+	if !s.hooks.broker.available() {
 		return
 	}
 	if !autoInstallFor(d, s.config().AutoInstall) {
@@ -126,7 +119,7 @@ func (s *Service) startBroker(d download.Download) error {
 	if err != nil {
 		return err
 	}
-	proc, err := startElevatedWorker(runSpec{
+	proc, err := s.hooks.broker.start(runSpec{
 		Path:      exe,
 		Args:      []string{installBrokerFlag, dir, base64.StdEncoding.EncodeToString(public)},
 		Hidden:    true,
@@ -215,7 +208,7 @@ func (s *Service) tendBroker(ctx context.Context, downloadID string, b *broker) 
 			// равно уйдёт сам — хартбит перестал обновляться в этот момент.
 			select {
 			case <-b.gone:
-			case <-time.After(brokerStopWait):
+			case <-time.After(s.hooks.broker.stopWait):
 				slog.Warn("pre-elevation broker did not exit in time", "download", downloadID, "dir", b.dir)
 			}
 			s.markBrokerDead(downloadID)
@@ -269,16 +262,14 @@ func (s *Service) DropBroker(downloadID string) {
 	}
 }
 
-// askBrokerToExit только выставляет метку: хэндл процесса принадлежит
-// горутине ожидания в tendBroker, и закрывать его здесь нельзя. Раньше
-// единственная неудачная запись (антивирус держит хэндл, EACCES) молча
-// считалась успехом всеми четырьмя вызывающими в этом файле — брокер с
-// правами администратора никогда не узнавал, что его просили выйти, и жил
-// до brokerMaxLifetime (12 часов). Теперь запись повторяется, пока есть
-// время (brokerAskRetryWindow), и вызывающий может узнать об окончательной
-// неудаче через возвращённую ошибку.
+// Only request exit here. The waiting goroutine owns the process handle.
+// A brief file lock must not leave the broker running for its full lifetime.
 func askBrokerToExit(dir string) error {
-	deadline := time.Now().Add(brokerAskRetryWindow)
+	return writeBrokerAbort(dir, 200*time.Millisecond, 3*time.Second)
+}
+
+func writeBrokerAbort(dir string, interval, window time.Duration) error {
+	deadline := time.Now().Add(window)
 	for {
 		err := writeWorkerFile(brokerAbortPath(dir), []byte{})
 		if err == nil {
@@ -288,7 +279,7 @@ func askBrokerToExit(dir string) error {
 			return fmt.Errorf("ask pre-elevation broker to exit %s: %w", dir, err)
 		}
 		slog.Warn("ask pre-elevation broker to exit, retrying", "dir", dir, "error", err)
-		<-time.After(brokerAskRetryInterval)
+		<-time.After(interval)
 	}
 }
 

@@ -1,3 +1,4 @@
+import { AppEvents } from '../events';
 import { writable } from 'svelte/store';
 import { listenFirst } from './listenFirst';
 import { inWails } from '../services/backend';
@@ -13,24 +14,25 @@ export const scanning = writable(false);
 export const scanProgress = writable<DiscoveryProgress>({ processed: 0, total: 0 });
 export const lastScan = writable<DiscoveryResult | null>(null);
 
-export async function initDiscovery() {
-  if (!inWails) return;
-  const { on, load } = listenFirst();
-
-  on('discovery:started', (event) => {
-    const data = event.data as DiscoveryProgress | undefined;
-    scanning.set(true);
-    scanProgress.set({ processed: 0, total: data?.total ?? 0 });
-  });
-  on('discovery:progress', (event) => {
-    const data = event.data as DiscoveryProgress | undefined;
-    if (data) scanProgress.set(data);
-  });
-  on('discovery:completed', (event) => {
-    scanning.set(false);
-    lastScan.set((event.data as DiscoveryResult) ?? null);
-  });
-  scanning.set(await load(isScanning));
+export async function initDiscovery(signal?: AbortSignal) {
+  const { on, loadInto, dispose } = listenFirst(signal);
+  if (inWails) {
+    on(AppEvents.DiscoveryStarted, (event) => {
+      const data = event.data;
+      scanning.set(true);
+      scanProgress.set({ processed: 0, total: data?.total ?? 0 });
+    });
+    on(AppEvents.DiscoveryProgress, (event) => {
+      const data = event.data;
+      if (data) scanProgress.set(data);
+    });
+    on(AppEvents.DiscoveryCompleted, (event) => {
+      scanning.set(false);
+      lastScan.set(event.data ?? null);
+    });
+    await loadInto(isScanning, scanning.set);
+  }
+  return dispose;
 }
 
 export async function rescan(): Promise<DiscoveryResult> {

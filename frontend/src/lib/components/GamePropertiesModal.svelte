@@ -1,79 +1,57 @@
 <script lang="ts">
+  import { createDialogLifetime } from './dialogLifetime';
   import { untrack } from 'svelte';
-  import { FolderOpen } from '@lucide/svelte';
-  import Button from './Button.svelte';
-  import ProgressBar from './ProgressBar.svelte';
+  import ConfirmModal from './ConfirmModal.svelte';
   import Modal from './Modal.svelte';
   import GameProfiles from './GameProfiles.svelte';
-  import Select from './Select.svelte';
-  import Toggle from './Toggle.svelte';
-  import { chooseSavesDir } from '../game/actions/saves';
+  import PropertiesCompat from './PropertiesCompat.svelte';
+  import PropertiesExecutable from './PropertiesExecutable.svelte';
+  import PropertiesLaunch from './PropertiesLaunch.svelte';
+  import PropertiesPlaying from './PropertiesPlaying.svelte';
+  import PropertiesSaves from './PropertiesSaves.svelte';
   import { emulationPlatform, isEmulated } from '../library/emulation';
   import { selectImageFile } from '../services/emulators';
+  import { selectFolder } from '../services/settings';
   import { errorCode, hasMessage, msg } from '../i18n';
   import { installErrorText } from '../install/installErrors';
-  import {
-    WRAPPERS,
-    defaultWrapper,
-    describeImports,
-    presetLabel,
-    presetsFor,
-    problemActions,
-    problemText,
-    progressView,
-    wrapperName,
-  } from '../game/compatMode';
+  import { propertiesErrorText as errorText } from '../game/propertiesErrors';
+  import { createGameModeWrites, gameModeTitles } from '../game/gameModeWrites.svelte';
+  import { gameModeQueue } from '../game/gameModeQueue';
+  import { createCompatSwitch } from '../game/compatSwitch.svelte';
+  import { fileWriteHeld, fileWrites, type FileWrite } from '../game/fileWrites.svelte';
   import {
     clearSavesDir,
     getLaunchArgsLine,
     selectGameExecutable,
     setExecutable,
     setLaunchArgsLine,
-    setGameModeOverride,
+    setSavesDir,
     setHidePresence,
     setRunAsAdmin,
   } from '../services/library';
   import { executableCandidates, type Candidate } from '../services/install';
   import { appInfo, elevationSupported } from '../services/system';
-  import {
-    disableWrapper,
-    disableWrapperKeepChanged,
-    enableWrapper,
-    inspectWrapper,
-    onWrapperProgress,
-    type WrapperId,
-    type WrapperInfo,
-    type WrapperProgress,
-  } from '../services/wrappers';
   import { closeGameProperties, gamePropertiesTarget } from '../stores/gameProperties';
-  import { libraryGames, runningGames } from '../stores/library';
-  import { settings } from '../stores/settings';
-  import {
-    gameModeKeys,
-    inheritLabel,
-    overrideState,
-    withOverride,
-    type GameModeKey,
-    type OverrideState,
-  } from '../gamemode/gamemode';
+  import { libraryGamesById, runningGames } from '../stores/library';
+  import { gameModeKeys, type GameModeKey, type OverrideState } from '../gamemode/gamemode';
   import { toast } from '../stores/toasts';
-  import { bytesSize, truncateMiddle } from '../utils/format';
 
   const target = $derived($gamePropertiesTarget);
-  const game = $derived(target ? ($libraryGames.find((g) => g.id === target.gameId) ?? null) : null);
+  const game = $derived(target ? ($libraryGamesById.get(target.gameId) ?? null) : null);
 
   const emulated = $derived(isEmulated(game));
 
   let candidates = $state<Candidate[]>([]);
   let candidatesLoading = $state(false);
   let candidatesError = $state('');
-  let exeBusy = $state(false);
   let exeError = $state('');
 
   let argsLine = $state('');
   let argsSaved = $state('');
   let argsLoading = $state(false);
   let argsBusy = $state(false);
+  // A load that failed is said here; a save that failed is said by its toast and only kept here.
+  let argsLoadError = $state('');
   let argsError = $state('');
 
   let admin = $state(false);
@@ -85,63 +63,61 @@
   let presenceBusy = $state(false);
   let presenceError = $state('');
 
-  let gameModeBusy = $state(false);
+  // Sent in the line every mount shares (a dialog mounted again queues behind its predecessor's).
+  const gameModes = createGameModeWrites(gameModeQueue);
   let gameModeError = $state('');
   let gameModeShown = $state(false);
   let gameModeMac = $state(false);
 
-  const gameModeTitles = {
-    highPerformance: 'settings.gameModePowerLabel',
-    hideLauncher: 'settings.gameModeHideLabel',
-    raisePriority: 'settings.gameModePriorityLabel',
-  } as const;
-
-  const gameModeRows = $derived(
-    gameModeKeys
-      .filter((key) => !(gameModeMac && key !== 'hideLauncher'))
-      .map((key) => ({
-        key,
-        title: msg(gameModeTitles[key]),
-        options: [
-          { id: 'inherit', label: inheritLabel(Boolean($settings?.gameMode?.[key])) },
-          { id: 'on', label: msg('modals.propertiesGameModeOn') },
-          { id: 'off', label: msg('modals.propertiesGameModeOff') },
-        ],
-      })),
-  );
-
-  let compat = $state<WrapperInfo | null>(null);
-  let compatLoading = $state(false);
-  let compatBusy = $state(false);
-  let compatError = $state('');
-  let compatOn = $state(false);
-  let compatForce = $state(false);
-  let compatWrapper = $state<WrapperId>('dgvoodoo');
-  let compatPreset = $state('default');
-  let compatProgress = $state<WrapperProgress | null>(null);
-  let compatKeepOffer = $state(false);
+  // The wrapper switch, the executable and the saves folder run one at a time per game, across
+  // openings and mounts (lib/game/fileWrites): while one runs the others are held, saying which one
+  // they wait for. One this dialog did not begin (its predecessor's, the installed row's) holds all.
+  const me = {};
+  const fileWrite = $derived(fileWrites.of(game?.id));
+  const ownWrite = $derived(fileWrite?.by === me ? fileWrite : null);
+  // What sets the executable: a found file pressed, or the file dialog.
+  const exeBusy = $derived(ownWrite?.kind === 'exe' ? ownWrite.how : '');
+  const savesBusy = $derived(ownWrite?.kind === 'saves' ? ownWrite.how : '');
 
   const running = $derived(Boolean(game && $runningGames.has(game.id)));
-  const compatVisible = $derived(Boolean(compat && (compat.supported || compat.active || compat.problem)));
-  const compatSuggested = $derived(compat?.suggested ?? '');
-  const compatLocked = $derived(!compat?.active && compatSuggested === '' && !compatForce);
-  const compatApi = $derived(compat ? describeImports(compat.imports) : '');
-  const compatView = $derived(compatProgress ? progressView(compatProgress, bytesSize) : null);
-  const compatActions = $derived(compat?.problem ? problemActions(compat.problem.code) : null);
-  const compatFiles = $derived((compat?.active?.files ?? []).join(', '));
+  const compat = createCompatSwitch({
+    target: () => (lifetime.alive ? target : null),
+    game: () => game,
+    pressedNow,
+    held: () => compatHeld,
+    focus: { section: () => compatSection, props: () => propsEl },
+    seq: () => seq,
+    writes: fileWrites,
+    me,
+  });
+  const compatBusy = $derived(compat.busy);
 
-  let savesBusy = $state(false);
   let savesError = $state('');
+
+  const heldBy = (own: FileWrite['kind']) => (fileWrite && (fileWrite !== ownWrite || fileWrite.kind !== own) ? msg(fileWriteHeld[fileWrite.kind]) : '');
+  const exeHeld = $derived(heldBy('exe'));
+  const compatHeld = $derived(heldBy('compat'));
+  const savesHeld = $derived(heldBy('saves'));
+  // The game whose saves folder the open question would reset: the one it was asked for.
+  let resetAsk = $state<{ id: string; title: string; path: string } | null>(null);
 
   let loadedFor = '';
   let seq = 0;
+  // One per opening, and per game shown: a write answered after its opening has passed paints
+  // nothing and is said once in a toast naming its game. A destroyed dialog hears nothing either.
+  const lifetime = createDialogLifetime();
 
   const argsDirty = $derived(argsLine !== argsSaved);
 
-  function errorText(err: unknown, fallback: string): string {
-    const code = errorCode(err);
-    if (hasMessage(code)) return msg(code);
-    return installErrorText(err, fallback);
+  /** A write answered after its opening passed: said once, in a toast naming its game. */
+  function sayLate(title: string, failure?: string) {
+    if (failure === undefined) toast(msg('modals.propertiesLateSaved', { title }), 'success');
+    else toast(msg('modals.propertiesLateFailed', { title, reason: failure }), 'danger');
+  }
+
+  /** Taken at a press: whether the opening it was pressed in still hears its answer, and its game. */
+  function pressedNow() {
+    return { heard: lifetime.capture(), title: game?.title ?? '' };
   }
 
   $effect(() => {
@@ -150,27 +126,32 @@
       if (!current) {
         loadedFor = '';
         seq++;
+        passOpening();
+        resetAsk = null;
         return;
       }
       if (loadedFor === current.gameId) return;
       loadedFor = current.gameId;
+      passOpening();
+      resetAsk = null;
+      argsBusy = false;
+      adminBusy = false;
+      presenceBusy = false;
+      gameModes.reset();
       candidates = [];
       candidatesError = '';
       exeError = '';
       argsLine = '';
       argsSaved = '';
+      argsLoadError = '';
       argsError = '';
       adminError = '';
       gameModeError = '';
       presenceError = '';
       savesError = '';
-      compat = null;
-      compatError = '';
-      compatForce = false;
-      compatProgress = null;
-      compatKeepOffer = false;
+      compat.reset();
       void load(current.gameId);
-      void loadCompat(current.gameId);
+      void compat.load(current.gameId);
     });
   });
 
@@ -183,15 +164,8 @@
   });
 
   $effect(() => {
-    compatOn = Boolean(compat?.active);
-  });
-
-  $effect(() => {
-    const id = game?.id;
-    if (!id) return;
-    return onWrapperProgress((event) => {
-      if (event.gameId === id) compatProgress = event;
-    });
+    void game?.gameMode;
+    untrack(() => gameModes.settle());
   });
 
   $effect(() => {
@@ -219,541 +193,375 @@
       argsLine = line.value;
       argsSaved = line.value;
     } else {
-      argsError = errorText(line.reason, msg('modals.propertiesArgsLoadFailed'));
+      argsLoadError = errorText(line.reason, msg('modals.propertiesArgsLoadFailed'));
     }
     adminShown = info.status === 'fulfilled' && elevationSupported(info.value);
     gameModeShown = info.status === 'fulfilled';
     gameModeMac = info.status === 'fulfilled' && info.value.platform === 'darwin';
   }
 
-  async function loadCompat(gameId: string) {
-    if (emulated) return;
-    const mine = seq;
-    compatLoading = true;
-    try {
-      const info = await inspectWrapper(gameId);
-      if (mine !== seq) return;
-      compat = info;
-      compatWrapper = info.active ? info.active.wrapper : defaultWrapper(info);
-      compatPreset = info.active ? info.active.preset : 'default';
-    } catch (err) {
-      if (mine !== seq) return;
-      compatError = errorText(err, msg('modals.compatInspectFailed'));
-    } finally {
-      if (mine === seq) compatLoading = false;
-    }
-  }
+  let propsEl = $state<HTMLElement>();
+  let compatSection = $state<HTMLElement>();
 
-  function pickWrapper(id: string) {
-    compatWrapper = id as WrapperId;
-    if (!presetsFor(compatWrapper).includes(compatPreset)) compatPreset = 'default';
-  }
-
-  async function changeCompat(on: boolean, keepChanged = false) {
-    if (!game || compatBusy) return;
-    compatBusy = true;
-    compatError = '';
-    compatKeepOffer = false;
-    compatProgress = null;
-    try {
-      if (on) await enableWrapper(game.id, compatWrapper, compatPreset);
-      else if (keepChanged) await disableWrapperKeepChanged(game.id);
-      else await disableWrapper(game.id);
-    } catch (err) {
-      compatKeepOffer = !on && errorCode(err) === 'wrappers.tampered';
-      compatError = errorText(err, msg(on ? 'modals.compatEnableFailed' : 'modals.compatDisableFailed'));
-    } finally {
-      compatBusy = false;
-      compatProgress = null;
-    }
-    await loadCompat(game.id);
+  /** Compatibility mode reads the executable: a dialog that shows the game reads it again once it changed. */
+  function exeChanged(id: string) {
+    if (lifetime.alive && target?.gameId === id) void compat.load(id);
   }
 
   async function pickCandidate(path: string) {
-    if (!game || exeBusy) return;
-    exeBusy = true;
+    if (!game || exeBusy || exeHeld) return;
+    const id = game.id;
+    const end = fileWrites.start(id, { kind: 'exe', how: 'pick' }, me);
+    if (!end) return;
+    const { heard, title } = pressedNow();
     exeError = '';
+    let failure: string | undefined;
     try {
-      await setExecutable(game.id, path);
+      await setExecutable(id, path);
     } catch (err) {
-      exeError = errorText(err, msg('modals.propertiesExeSaveFailed'));
-      toast(exeError, 'danger');
+      failure = errorText(err, msg('modals.propertiesExeSaveFailed'));
     } finally {
-      exeBusy = false;
+      end();
     }
+    if (!heard()) sayLate(title, failure);
+    else exeError = failure ?? '';
+    if (failure === undefined) exeChanged(id);
   }
 
   async function browseExecutable() {
-    if (!game || exeBusy) return;
-    exeBusy = true;
+    if (!game || exeBusy || exeHeld) return;
+    const current = game;
+    const end = fileWrites.start(current.id, { kind: 'exe', how: 'browse' }, me);
+    if (!end) return;
+    const { heard, title } = pressedNow();
     exeError = '';
+    let failure: string | undefined;
+    let changed = false;
     try {
-      const title = msg('modals.propertiesExeDialog', { title: game.title });
+      const dialogTitle = msg('modals.propertiesExeDialog', { title: current.title });
       const path = emulated
-        ? await selectImageFile(title, [emulationPlatform(game)])
-        : await selectGameExecutable(title, game.installDir, game.executable);
-      if (path) await setExecutable(game.id, path);
+        ? await selectImageFile(dialogTitle, [emulationPlatform(current)])
+        : await selectGameExecutable(dialogTitle, current.installDir, current.executable);
+      // A file picked after the dialog was torn down is not set: the window it was chosen in is gone,
+      // and the player chooses again in the one on screen.
+      if (path && !lifetime.alive) return toast(msg('modals.propertiesExeLateDropped', { title }), 'warning');
+      if (path) {
+        changed = true;
+        await setExecutable(current.id, path);
+      }
     } catch (err) {
-      exeError = errorText(err, msg('modals.propertiesExeSaveFailed'));
-      toast(exeError, 'danger');
+      failure = errorText(err, msg('modals.propertiesExeSaveFailed'));
     } finally {
-      exeBusy = false;
+      end();
     }
+    if (!heard()) {
+      if (changed || failure !== undefined) sayLate(title, failure);
+    } else exeError = failure ?? '';
+    if (changed && failure === undefined) exeChanged(current.id);
   }
 
   async function saveArgs() {
     if (!game || argsBusy) return;
+    const id = game.id;
+    const line = argsLine;
+    const { heard, title } = pressedNow();
     argsBusy = true;
     argsError = '';
+    let failure: string | undefined;
     try {
-      await setLaunchArgsLine(game.id, argsLine);
-      argsSaved = argsLine;
-      toast(msg('modals.propertiesArgsSaved'), 'success');
+      await setLaunchArgsLine(id, line);
     } catch (err) {
-      argsError = errorText(err, msg('modals.propertiesArgsSaveFailed'));
-      toast(argsError, 'danger');
-    } finally {
-      argsBusy = false;
+      failure = errorText(err, msg('modals.propertiesArgsSaveFailed'));
+    }
+    if (!heard()) return sayLate(title, failure);
+    argsBusy = false;
+    if (failure === undefined) {
+      argsSaved = line;
+      argsLoadError = '';
+      toast(msg('modals.propertiesArgsSaved'), 'success');
+    } else {
+      argsError = failure;
     }
   }
 
   async function changeAdmin(on: boolean) {
     if (!game || adminBusy) return;
+    const id = game.id;
+    const { heard, title } = pressedNow();
+    admin = on;
     adminBusy = true;
     adminError = '';
+    let failure: string | undefined;
     try {
-      await setRunAsAdmin(game.id, on);
+      await setRunAsAdmin(id, on);
     } catch (err) {
+      failure = errorText(err, msg('modals.propertiesAdminFailed'));
+    }
+    if (!heard()) return sayLate(title, failure);
+    adminBusy = false;
+    if (failure !== undefined) {
       admin = !on;
-      adminError = errorText(err, msg('modals.propertiesAdminFailed'));
-      toast(adminError, 'danger');
-    } finally {
-      adminBusy = false;
+      adminError = failure;
     }
   }
 
+  // The game mode changes of each opening: how many are still to be answered, and how every answered
+  // one went, by row (the last answer of a row is what it holds), those heard while it was open too.
+  // Counted by opening, not by game: a newer opening of the same game queues its own.
+  type Refusal = { failure: string; words: string };
+  const gameModeBatches = new Map<number, { title: string; left: number; rows: Map<GameModeKey, Refusal | undefined> }>();
+
+  /** An opening passes: one whose game mode changes were all answered while it was open says nothing. */
+  function passOpening() {
+    if (gameModeBatches.get(lifetime.revision)?.left === 0) gameModeBatches.delete(lifetime.revision);
+    lifetime.advance();
+  }
+
+  // A change made while another is written waits its turn. An opening that passed with changes still
+  // to be answered is summed up in one toast once the last of them is answered: saved, or every row Go
+  // refused in that opening, one already said in the dialog included, as that dialog is gone.
   async function changeGameMode(key: GameModeKey, state: OverrideState) {
-    if (!game || gameModeBusy) return;
-    gameModeBusy = true;
+    if (!game) return;
+    const id = game.id;
+    const at = lifetime.revision;
+    const { heard, title } = pressedNow();
+    const batch = gameModeBatches.get(at) ?? { title, left: 0, rows: new Map() };
+    gameModeBatches.set(at, batch);
+    batch.left += 1;
     gameModeError = '';
+    let refusal: Refusal | undefined;
     try {
-      await setGameModeOverride(game.id, withOverride(game.gameMode, key, state));
+      await gameModes.write(id, key, state);
     } catch (err) {
-      gameModeError = errorText(err, msg('modals.propertiesGameModeFailed'));
-      toast(gameModeError, 'danger');
-    } finally {
-      gameModeBusy = false;
+      // The reason alone, for a row of the late toast: Go's words for the code, none when it has none.
+      const code = errorCode(err);
+      const words = hasMessage(code) ? msg(code) : installErrorText(err, '');
+      refusal = { failure: errorText(err, msg('modals.propertiesGameModeFailed')), words };
     }
+    batch.left -= 1;
+    batch.rows.set(key, refusal);
+    if (heard()) {
+      if (refusal) gameModeError = refusal.failure;
+      return;
+    }
+    if (batch.left > 0) return;
+    gameModeBatches.delete(at);
+    sayGameModesLate(batch.title, batch.rows);
+  }
+
+  function sayGameModesLate(title: string, late: Map<GameModeKey, Refusal | undefined>) {
+    const refused = gameModeKeys.flatMap((key) => {
+      const refusal = late.get(key);
+      return refusal ? [{ row: msg(gameModeTitles[key]), ...refusal }] : [];
+    });
+    if (refused.length === 0) return sayLate(title);
+    if (new Set(refused.map((one) => one.failure)).size === 1) {
+      const rows = refused.map((one) => one.row).join(msg('modals.propertiesGameModeLateSeparator'));
+      return toast(msg('modals.propertiesGameModeLateRefused', { title, rows, reason: refused[0].failure }), 'danger');
+    }
+    // Reasons that differ: each is bound to its row in parentheses, in the code's own words, as a
+    // reason may be sentences or hold a colon or a semicolon of its own.
+    const rows = refused
+      .map(({ row, words }) => msg('modals.propertiesGameModeLateRow', { row, reason: words.replace(/\.$/, '') || msg('modals.propertiesGameModeLateNoReason') }))
+      .join(msg('modals.propertiesGameModeLateSeparator'));
+    toast(msg('modals.propertiesGameModeLateRefusedEach', { title, rows }), 'danger');
   }
 
   async function changePresence(on: boolean) {
     if (!game || presenceBusy) return;
+    const id = game.id;
+    const { heard, title } = pressedNow();
+    presence = on;
     presenceBusy = true;
     presenceError = '';
+    let failure: string | undefined;
     try {
-      await setHidePresence(game.id, !on);
+      await setHidePresence(id, !on);
     } catch (err) {
+      failure = errorText(err, msg('modals.propertiesPresenceFailed'));
+    }
+    if (!heard()) return sayLate(title, failure);
+    presenceBusy = false;
+    if (failure !== undefined) {
       presence = !on;
-      presenceError = errorText(err, msg('modals.propertiesPresenceFailed'));
-      toast(presenceError, 'danger');
-    } finally {
-      presenceBusy = false;
+      presenceError = failure;
     }
   }
 
   async function browseSaves() {
-    if (!game || savesBusy) return;
-    savesBusy = true;
+    if (!game || savesBusy || savesHeld) return;
+    const current = game;
+    const end = fileWrites.start(current.id, { kind: 'saves', how: 'browse' }, me);
+    if (!end) return;
+    const { heard, title } = pressedNow();
     savesError = '';
+    let failure: string | undefined;
+    let changed = false;
     try {
-      await chooseSavesDir(game.id, game.title);
+      const dir = await selectFolder(msg('ui.savesDirDialogTitle', { title: current.title }));
+      // As a file picked late: not set.
+      if (dir && !lifetime.alive) return toast(msg('modals.propertiesSavesLateDropped', { title }), 'warning');
+      if (dir) {
+        changed = true;
+        await setSavesDir(current.id, dir);
+      }
     } catch (err) {
-      savesError = errorText(err, msg('modals.propertiesSavesFailed'));
-      toast(savesError, 'danger');
+      failure = errorText(err, msg('modals.propertiesSavesFailed'));
     } finally {
-      savesBusy = false;
+      end();
     }
+    if (!heard()) {
+      if (changed || failure !== undefined) sayLate(title, failure);
+      return;
+    }
+    savesError = failure ?? '';
   }
 
-  async function resetSaves() {
-    if (!game || savesBusy) return;
-    savesBusy = true;
+  function askResetSaves() {
+    if (!game || savesBusy || savesHeld || !game.savesDir) return;
     savesError = '';
+    resetAsk = { id: game.id, title: game.title, path: game.savesDir };
+  }
+
+  // Go's ClearSavesDir forgets the chosen folder and deletes no file: the question says so. A refusal
+  // stays in the question; one that comes after the dialog moved on is said in a toast.
+  async function resetSaves(ask: { id: string; title: string }) {
+    const end = fileWrites.start(ask.id, { kind: 'saves', how: 'reset' }, me);
+    // The question covers the dialog, so no other write of the game can have begun since it was asked.
+    if (!end) return;
+    const { heard } = pressedNow();
     try {
-      await clearSavesDir(game.id);
+      await clearSavesDir(ask.id);
     } catch (err) {
-      savesError = errorText(err, msg('modals.propertiesSavesFailed'));
-      toast(savesError, 'danger');
+      if (heard()) throw err;
+      return sayLate(ask.title, errorText(err, msg('modals.propertiesSavesFailed')));
     } finally {
-      savesBusy = false;
+      end();
     }
+    if (!heard()) sayLate(ask.title);
+  }
+
+  function closeResetAsk(ask: object) {
+    if (resetAsk === ask) resetAsk = null;
   }
 </script>
 
+<!-- Not dismissible while its own wrapper change runs (it rewrites the game's files and has no cancel)
+     or its own reset of the saves folder: the outcome is said in the dialog. One a torn-down dialog
+     began is said in a toast and may never answer, so it keeps nobody here. -->
 <Modal
   open={Boolean(target && game)}
+  dismissible={!compatBusy && savesBusy !== 'reset'}
+  busy={compatBusy || savesBusy === 'reset'}
   title={game ? msg('modals.propertiesTitle', { title: game.title }) : msg('games.actionProperties')}
   width="56rem"
   onclose={closeGameProperties}
 >
   {#if game}
-    <div class="props">
-      <section class="section">
-        <h4>{msg('modals.propertiesExeTitle')}</h4>
-        <p class="path">
-          {game.executable ? msg('modals.propertiesExeCurrent', { path: game.executable }) : msg('modals.propertiesExeNone')}
-        </p>
-        {#if emulated}
-          <p class="hint">{msg('emul.imageHint')}</p>
-        {:else if candidatesLoading}
-          <p class="hint">{msg('modals.propertiesExeLoading')}</p>
-        {:else if candidatesError}
-          <p class="failure">{candidatesError}</p>
-        {:else if candidates.length === 0}
-          <p class="hint">{msg('modals.propertiesExeNoCandidates')}</p>
-        {:else}
-          <span class="label">{msg('modals.propertiesExeCandidates')}</span>
-          <div class="candidates">
-            {#each candidates as candidate (candidate.path)}
-              <button
-                class="candidate"
-                class:current={candidate.path === game.executable}
-                disabled={exeBusy}
-                title={candidate.path}
-                onclick={() => pickCandidate(candidate.path)}
-              >
-                {truncateMiddle(candidate.path, 70)}
-              </button>
-            {/each}
-          </div>
-        {/if}
-        {#if exeError}
-          <p class="failure">{exeError}</p>
-        {/if}
-        <div>
-          <Button size="sm" disabled={exeBusy} onclick={browseExecutable}>
-            <FolderOpen size="1.5rem" strokeWidth={1.8} />
-            {msg('modals.propertiesExeBrowse')}
-          </Button>
-        </div>
-      </section>
+    <div class="props" bind:this={propsEl}>
+      <PropertiesExecutable
+        {game}
+        {emulated}
+        {candidates}
+        {candidatesLoading}
+        {candidatesError}
+        {exeBusy}
+        heldBy={exeHeld}
+        {exeError}
+        onpick={pickCandidate}
+        onbrowse={browseExecutable}
+      />
+
+      <PropertiesLaunch
+        {emulated}
+        {adminShown}
+        bind:argsLine
+        {argsLoading}
+        {argsBusy}
+        {argsDirty}
+        {argsLoadError}
+        {argsError}
+        onsave={saveArgs}
+        {admin}
+        {adminBusy}
+        {adminError}
+        onadmin={(on) => void changeAdmin(on)}
+      />
 
       {#if !emulated}
-      <section class="section">
-        <h4>{msg('modals.propertiesArgsTitle')}</h4>
-        <div class="row">
-          <input
-            class="input sm"
-            type="text"
-            spellcheck="false"
-            autocomplete="off"
-            placeholder={msg('modals.propertiesArgsPlaceholder')}
-            disabled={argsLoading}
-            bind:value={argsLine}
-            onkeydown={(e) => e.key === 'Enter' && argsDirty && saveArgs()}
-          />
-          <Button size="sm" variant="primary" disabled={argsLoading || argsBusy || !argsDirty} onclick={saveArgs}>
-            {msg('modals.propertiesArgsSave')}
-          </Button>
-        </div>
-        {#if argsError}
-          <p class="failure">{argsError}</p>
-        {/if}
-        <p class="hint">{msg('modals.propertiesArgsHint')}</p>
-      </section>
-      {/if}
-
-      {#if adminShown && !emulated}
-        <section class="section">
-          <div class="row spread">
-            <h4>{msg('modals.propertiesAdminTitle')}</h4>
-            <Toggle
-              bind:checked={admin}
-              label={msg('modals.propertiesAdminTitle')}
-              disabled={adminBusy}
-              onchange={changeAdmin}
-            />
-          </div>
-          <p class="hint">{msg('modals.propertiesAdminHint')}</p>
-          {#if adminError}
-            <p class="failure">{adminError}</p>
-          {/if}
-        </section>
-      {/if}
-
-      {#if !emulated && compatLoading && !compat}
-        <section class="section">
-          <h4>{msg('modals.compatTitle')}</h4>
-          <p class="hint">{msg('modals.compatLoading')}</p>
-        </section>
-      {:else if !emulated && compatVisible && compat}
-        <section class="section">
-          <div class="row spread">
-            <h4>{msg('modals.compatTitle')}</h4>
-            <Toggle
-              bind:checked={compatOn}
-              label={msg('modals.compatToggle')}
-              disabled={compatBusy || running || (compatLocked && !compat.active)}
-              onchange={changeCompat}
-            />
-          </div>
-          {#if compat.active}
-            <p class="path">
-              {msg('modals.compatActive', {
-                wrapper: wrapperName(compat.active.wrapper),
-                version: compat.active.version,
-                files: compatFiles,
-              })}
-            </p>
-            <p class="hint">{msg('modals.compatActivePreset', { preset: presetLabel(compat.active.preset) })}</p>
-          {:else}
-            <p class="path">{compatApi ? msg('modals.compatFound', { api: compatApi }) : msg('modals.compatFoundUnknown')}</p>
-            <p class="hint">
-              {compatSuggested
-                ? msg('modals.compatSuggest', { wrapper: wrapperName(compatSuggested) })
-                : msg('modals.compatNotNeeded')}
-            </p>
-            {#if compatSuggested === ''}
-              <div>
-                <Button size="sm" variant="ghost" onclick={() => (compatForce = !compatForce)}>
-                  {compatForce ? msg('modals.compatForceHide') : msg('modals.compatForce')}
-                </Button>
-              </div>
-            {/if}
-            {#if !compatLocked}
-              <div class="row spread">
-                <span class="label">{msg('modals.compatWrapper')}</span>
-                <Select
-                  value={compatWrapper}
-                  width="26rem"
-                  options={WRAPPERS.map((id) => ({ id, label: wrapperName(id) }))}
-                  onchange={pickWrapper}
-                />
-              </div>
-              {#if presetsFor(compatWrapper).length > 1}
-                <div class="row spread">
-                  <span class="label">{msg('modals.compatPresetLabel')}</span>
-                  <Select
-                    bind:value={compatPreset}
-                    width="26rem"
-                    options={presetsFor(compatWrapper).map((id) => ({ id, label: presetLabel(id) }))}
-                  />
-                </div>
-              {/if}
-            {/if}
-          {/if}
-          {#if compatView}
-            <p class="hint">{compatView.text}</p>
-            <ProgressBar value={compatView.fraction ?? 0} max={1} indeterminate={compatView.fraction === null} />
-          {/if}
-          {#if running}
-            <p class="hint">{msg('modals.compatRunning')}</p>
-          {/if}
-          {#if compat.problem && compatActions?.dirMissing}
-            <p class="hint">{problemText(compat.problem.code)}</p>
-          {:else if compat.problem && compatActions}
-            <div class="warning" role="alert">
-              <strong>{msg('modals.compatProblemTitle')}</strong>
-              <span>{problemText(compat.problem.code, compat.problem.file)}</span>
-              <div class="row">
-                <Button size="sm" disabled={compatBusy || running} onclick={() => changeCompat(false)}>
-                  {msg('modals.compatRevert')}
-                </Button>
-                {#if compatActions.keepChanged}
-                  <Button size="sm" disabled={compatBusy || running} onclick={() => changeCompat(false, true)}>
-                    {msg('modals.compatKeepChanged')}
-                  </Button>
-                {/if}
-              </div>
-              {#if compatActions.keepChanged}
-                <span class="hint">{msg('modals.compatKeepChangedHint')}</span>
-              {/if}
-            </div>
-          {:else if compatKeepOffer}
-            <div class="warning" role="alert">
-              <div class="row">
-                <Button size="sm" disabled={compatBusy || running} onclick={() => changeCompat(false, true)}>
-                  {msg('modals.compatKeepChanged')}
-                </Button>
-              </div>
-              <span class="hint">{msg('modals.compatKeepChangedHint')}</span>
-            </div>
-          {/if}
-          {#if compatError}
-            <p class="failure">{compatError}</p>
-          {/if}
-          <p class="hint">{msg('modals.compatHint')}</p>
-        </section>
-      {:else if !emulated && compatError}
-        <section class="section">
-          <h4>{msg('modals.compatTitle')}</h4>
-          <p class="failure">{compatError}</p>
-        </section>
+        <PropertiesCompat
+          compat={compat.compat}
+          loading={compat.loading}
+          visible={compat.visible}
+          on={compat.on}
+          busy={compatBusy}
+          heldBy={compatHeld}
+          {running}
+          locked={compat.locked}
+          suggested={compat.suggested}
+          api={compat.api}
+          view={compat.view}
+          actions={compat.actions}
+          files={compat.files}
+          force={compat.force}
+          wrapper={compat.wrapper}
+          bind:preset={compat.preset}
+          action={compat.action}
+          error={compat.error}
+          keepOffer={compat.keepOffer}
+          bind:section={compatSection}
+          onswitch={compat.toggle}
+          onforce={compat.toggleForce}
+          onwrapper={compat.pickWrapper}
+          onrevert={compat.revert}
+          onkeep={compat.keep}
+        />
       {/if}
 
       {#if !emulated}
         <GameProfiles {game} {candidates} {adminShown} />
       {/if}
-      {#if gameModeShown}
-        <section class="section">
-          <h4>{msg('modals.propertiesGameModeTitle')}</h4>
-          {#each gameModeRows as row (row.key)}
-            <div class="row spread">
-              <span class="label">{row.title}</span>
-              <Select
-                value={overrideState(game.gameMode, row.key)}
-                width="26rem"
-                options={row.options}
-                onchange={(id) => changeGameMode(row.key, id as OverrideState)}
-              />
-            </div>
-          {/each}
-          <p class="hint">{msg('modals.propertiesGameModeHint')}</p>
-          {#if gameModeError}
-            <p class="failure">{gameModeError}</p>
-          {/if}
-        </section>
-      {/if}
-
-      <section class="section">
-        <div class="row spread">
-          <h4>{msg('modals.propertiesPresenceTitle')}</h4>
-          <Toggle
-            bind:checked={presence}
-            label={msg('modals.propertiesPresenceTitle')}
-            disabled={presenceBusy}
-            onchange={changePresence}
-          />
-        </div>
-        <p class="hint">{msg('modals.propertiesPresenceHint')}</p>
-        {#if presenceError}
-          <p class="failure">{presenceError}</p>
-        {/if}
-      </section>
+      <PropertiesPlaying
+        {game}
+        {gameModeShown}
+        {gameModeMac}
+        {gameModeError}
+        gameModeChosen={gameModes.chosen}
+        ongamemode={changeGameMode}
+        {presence}
+        {presenceBusy}
+        {presenceError}
+        onpresence={(on) => void changePresence(on)}
+      />
 
       {#if !emulated && (game.installDir || game.savesDir)}
-        <section class="section">
-          <h4>{msg('modals.propertiesSavesTitle')}</h4>
-          <p class="path">{game.savesDir || msg('modals.propertiesSavesAuto')}</p>
-          {#if savesError}
-            <p class="failure">{savesError}</p>
-          {/if}
-          <div class="row">
-            <Button size="sm" disabled={savesBusy} onclick={browseSaves}>
-              <FolderOpen size="1.5rem" strokeWidth={1.8} />
-              {msg('modals.propertiesSavesBrowse')}
-            </Button>
-            {#if game.savesDir}
-              <Button size="sm" variant="ghost" disabled={savesBusy} onclick={resetSaves}>
-                {msg('modals.propertiesSavesReset')}
-              </Button>
-            {/if}
-          </div>
-        </section>
+        <PropertiesSaves {game} {savesBusy} heldBy={savesHeld} {savesError} onbrowse={browseSaves} onreset={askResetSaves} />
       {/if}
     </div>
   {/if}
 </Modal>
+
+{#if resetAsk}
+  {@const ask = resetAsk}
+  <ConfirmModal
+    prompt={{
+      title: msg('modals.propertiesSavesResetTitle'),
+      text: msg('modals.propertiesSavesResetText', { path: ask.path, title: ask.title }),
+      note: msg('modals.propertiesSavesResetNote'),
+      confirm: msg('modals.propertiesSavesResetConfirm'),
+      busy: msg('modals.propertiesSavesResetting'),
+    }}
+    onconfirm={() => resetSaves(ask)}
+    onclose={() => closeResetAsk(ask)}
+    errorText={(err) => errorText(err, msg('modals.propertiesSavesFailed'))}
+    returnFocus={() => propsEl?.querySelector<HTMLElement>('[data-saves-browse]')}
+  />
+{/if}
 
 <style>
   .props {
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
-  }
-
-  .section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  h4 {
-    margin: 0;
-    font-size: var(--font-sm);
-    color: var(--text);
-  }
-
-  .label {
-    font-size: var(--font-xs);
-    color: var(--text-3);
-  }
-
-  .path {
-    margin: 0;
-    font-size: var(--font-sm);
-    color: var(--text-2);
-    word-break: break-all;
-  }
-
-  .hint {
-    margin: 0;
-    font-size: var(--font-xs);
-    color: var(--text-3);
-  }
-
-  .failure {
-    margin: 0;
-    font-size: var(--font-xs);
-    color: var(--danger);
-  }
-
-  .warning {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border: 1px solid var(--danger);
-    border-radius: var(--radius-md);
-    font-size: var(--font-sm);
-    color: var(--danger);
-  }
-
-  .row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .row .input {
-    flex: 1;
-  }
-
-  .spread {
-    justify-content: space-between;
-  }
-
-  .candidates {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    max-height: 18rem;
-    overflow-y: auto;
-  }
-
-  .candidate {
-    text-align: left;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--text-2);
-    font-size: var(--font-sm);
-    cursor: pointer;
-  }
-
-  .candidate:hover:not(:disabled) {
-    border-color: var(--border-strong);
-    color: var(--text);
-  }
-
-  .candidate.current {
-    border-color: var(--accent);
-    color: var(--text);
-  }
-
-  .candidate:disabled {
-    opacity: 0.6;
-    cursor: default;
   }
 </style>

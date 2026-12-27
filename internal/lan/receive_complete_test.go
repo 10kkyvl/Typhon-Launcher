@@ -2,6 +2,7 @@ package lan
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -17,7 +18,8 @@ import (
 
 type gatedStorage struct {
 	tstorage.ClientImplCloser
-	gate func()
+	gate      func()
+	writeGate func() func()
 }
 
 func (s gatedStorage) OpenTorrent(ctx context.Context, info *metainfo.Info, infoHash metainfo.Hash) (tstorage.TorrentImpl, error) {
@@ -27,12 +29,12 @@ func (s gatedStorage) OpenTorrent(ctx context.Context, info *metainfo.Info, info
 	}
 	if piece := ti.Piece; piece != nil {
 		ti.Piece = func(p metainfo.Piece) tstorage.PieceImpl {
-			return gatedPiece{PieceImpl: piece(p), gate: s.gate}
+			return gatedPiece{PieceImpl: piece(p), gate: s.gate, writeGate: s.writeGate}
 		}
 	}
 	if piece := ti.PieceWithHash; piece != nil {
 		ti.PieceWithHash = func(p metainfo.Piece, hash g.Option[[]byte]) tstorage.PieceImpl {
-			return gatedPiece{PieceImpl: piece(p, hash), gate: s.gate}
+			return gatedPiece{PieceImpl: piece(p, hash), gate: s.gate, writeGate: s.writeGate}
 		}
 	}
 	return ti, nil
@@ -40,12 +42,23 @@ func (s gatedStorage) OpenTorrent(ctx context.Context, info *metainfo.Info, info
 
 type gatedPiece struct {
 	tstorage.PieceImpl
-	gate func()
+	gate      func()
+	writeGate func() func()
 }
 
 func (p gatedPiece) MarkComplete() error {
-	p.gate()
+	if p.gate != nil {
+		p.gate()
+	}
 	return p.PieceImpl.MarkComplete()
+}
+
+func (p gatedPiece) WriteAt(b []byte, off int64) (int, error) {
+	if p.writeGate != nil {
+		done := p.writeGate()
+		defer done()
+	}
+	return p.PieceImpl.WriteAt(b, off)
 }
 
 func TestReceiveWaitsForPartFilePromotion(t *testing.T) {
@@ -190,5 +203,83 @@ func TestReceiveWaitsForPartFilePromotion(t *testing.T) {
 	}
 	if _, err := os.Stat(game.Executable); err != nil {
 		t.Fatalf("registered executable missing: %v", err)
+	}
+}
+
+func TestCancellationDrainsReceivingFiles(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		port  int
+		write bool
+	}{
+		{"write", 46051, true},
+		{"promotion", 46053, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			entered, release, returned := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			open := sync.OnceFunc(func() { close(release) })
+			start := sync.OnceFunc(func() { close(entered) })
+			leave := sync.OnceFunc(func() { close(returned) })
+			block := func() { start(); <-release }
+			original := receiveStorage
+			t.Cleanup(func() { receiveStorage = original })
+			receiveStorage = func(dest string) tstorage.ClientImplCloser {
+				w := gatedStorage{ClientImplCloser: flatStorage(dest, false)}
+				if test.write {
+					w.writeGate = func() func() { block(); return leave }
+				} else {
+					w.gate = func() { block(); leave() }
+				}
+				return w
+			}
+			p := newMarkerPair(t, test.port, nil, shareWhole)
+			t.Cleanup(open)
+			tr, done := p.receive(t)
+			select {
+			case <-entered:
+			case <-time.After(10 * time.Second):
+				t.Fatal("receive did not reach storage")
+			}
+			staging := filepath.Join(p.svcB.gamesPath(), receivingPrefix+tr.ID)
+			if err := p.svcB.Cancel(tr.ID); err != nil {
+				t.Fatal(err)
+			}
+			waitForDrop(t, p, tr.ID)
+
+			var final Transfer
+			select {
+			case final = <-done:
+				t.Errorf("announced %s while storage was active", final.Status)
+			case <-time.After(60 * time.Millisecond):
+			}
+			open()
+			select {
+			case <-returned:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the blocked operation did not return")
+			}
+			if final.ID == "" {
+				final = waitTransfer(t, done)
+			}
+			if final.Status != TransferCancelled {
+				t.Errorf("final status = %s", final.Status)
+			}
+			if _, err := os.Stat(staging); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("cancelled receive folder is present: %v", err)
+			}
+		})
+	}
+}
+
+func waitForDrop(t *testing.T, p *markerPair, id string) {
+	t.Helper()
+	tor := p.svcB.transferTorrent(liveRun(p.svcB), id)
+	if tor == nil {
+		t.Fatal("transfer disappeared before cancellation")
+	}
+	select {
+	case <-tor.Closed():
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancel did not stop the torrent")
 	}
 }

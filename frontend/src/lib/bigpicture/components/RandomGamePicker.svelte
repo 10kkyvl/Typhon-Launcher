@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import { Dices, Play, X } from '@lucide/svelte';
-  import { t, errorCode, hasMessage } from '../../i18n';
+  import { t } from '../../i18n';
+  import { actionErrorText } from '../../library/errors';
   import { canPlay } from '../../library/launch';
   import {
     pickCandidates,
+    pickGenres,
     pickRandom,
     readFilters,
     reducedMotion,
@@ -41,10 +43,8 @@
   let cancelSpin: (() => void) | undefined;
 
   const sources = $derived<PickSource[]>(['installed', 'all', 'backlog', ...($collections.length > 0 ? ['collection' as const] : [])]);
-  const knownGenres = $derived(
-    [...new Set($libraryGames.flatMap((game) => (game.canonicalGameId ? ($libraryGenres[game.canonicalGameId] ?? []) : [])))]
-      .toSorted((a, b) => a.localeCompare(b)),
-  );
+  const { known: knownGenres, loaded: genresLoaded } = $derived(pickGenres($libraryGames, $libraryGenres));
+  const pickGenre = $derived(knownGenres.includes(filters.genre) ? filters.genre : '');
   const sourceLabels = $derived<Record<PickSource, string>>({
     installed: $t('games.randomSourceInstalled'),
     all: $t('games.randomSourceAll'),
@@ -57,7 +57,7 @@
     if (!sources.includes(filters.source)) filters.source = 'installed';
   });
   $effect(() => {
-    if (filters.genre && !knownGenres.includes(filters.genre)) filters.genre = '';
+    if (filters.genre && genresLoaded && !knownGenres.includes(filters.genre)) filters.genre = '';
   });
   $effect(() => {
     if (filters.source === 'collection' && !$collections.some((item) => item.id === filters.collectionId)) {
@@ -92,7 +92,7 @@
 
   function cycleGenre() {
     const options = ['', ...knownGenres];
-    filters.genre = options[(options.indexOf(filters.genre) + 1) % options.length];
+    filters.genre = options[(options.indexOf(pickGenre) + 1) % options.length];
   }
 
   function art(game: LibraryGame): string {
@@ -102,7 +102,7 @@
   function spin() {
     cancelSpin?.();
     failure = '';
-    const candidates = pickCandidates($libraryGames, filters, $libraryGenres, $collections, Date.now());
+    const candidates = pickCandidates($libraryGames, { ...filters, genre: pickGenre }, $libraryGenres, $collections, Date.now());
     const final = pickRandom(candidates, previousId);
     if (!final) {
       shown = null;
@@ -137,8 +137,7 @@
     try {
       await onlaunch(game.id);
     } catch (error) {
-      const code = errorCode(error);
-      failure = hasMessage(code) ? $t(code) : $t('games.errorPlayFailed');
+      failure = actionErrorText(error, $t('games.errorPlayFailed'));
     } finally {
       launching = false;
     }
@@ -162,7 +161,7 @@
         {/if}
         <button class="bp-button" class:on={filters.stale} aria-pressed={filters.stale} data-bp-focus="random:stale" onclick={() => (filters.stale = !filters.stale)}>{$t('games.randomStale')}</button>
         {#if knownGenres.length > 0}
-          <button class="bp-button" data-bp-focus="random:genre" onclick={cycleGenre}>{$t('games.randomGenreLabel')}: {filters.genre || $t('games.randomGenreAny')}</button>
+          <button class="bp-button" data-bp-focus="random:genre" onclick={cycleGenre}>{$t('games.randomGenreLabel')}: {pickGenre || $t('games.randomGenreAny')}</button>
         {/if}
       </div>
       {#if phase === 'empty'}<p class="empty" role="alert">{$t('games.randomEmpty')}</p>{/if}
@@ -171,7 +170,7 @@
       </div>
     {:else if shown}
       <div class="card" aria-live="polite">
-        <div class="cover"><Artwork src={art(shown)} alt="" label={shown.title} ratio="3 / 4" radius="12px" /></div>
+        <div class="cover"><Artwork src={art(shown)} alt="" label={shown.title} ratio="3 / 4" width={242} radius="12px" /></div>
         <div class="info">
           <h3>{shown.title}</h3>
           <p>{phase === 'spinning' ? $t('games.randomSpinning') : shown.uninstalled ? $t('games.randomNotInstalled') : shown.lastPlayed ? `${$t('bp.lastPlayed')}: ${relativeDate(shown.lastPlayed)}` : $t('games.randomNeverPlayed')}</p>
@@ -180,8 +179,8 @@
       {#if failure}<p class="empty" role="alert">{failure}</p>{/if}
       {#if phase === 'result'}
         <div class="actions">
-          <button class="bp-button bp-primary" data-bp-focus="random:play" data-bp-default disabled={launching} onclick={() => shown && play(shown)}>
-            {#if canPlay(shown)}<Play />{$t('games.randomPlay')}{:else}{$t('games.randomOpen')}{/if}
+          <button class="bp-button bp-primary" data-bp-focus="random:play" data-bp-default aria-busy={launching || undefined} onclick={() => shown && play(shown)}>
+            {#if launching}{$t('bp.starting')}{:else if canPlay(shown)}<Play />{$t('games.randomPlay')}{:else}{$t('games.randomOpen')}{/if}
           </button>
           <button class="bp-button" data-bp-focus="random:again" onclick={spin}><Dices />{$t('games.randomAgain')}</button>
           <button class="bp-button" data-bp-focus="random:filters" onclick={() => (phase = 'setup')}>{$t('games.randomFilters')}</button>
@@ -192,12 +191,12 @@
 </div>
 
 <style>
-  .backdrop { position: fixed; z-index: 100; inset: 0; display: grid; place-items: center; padding: 2rem; background: rgba(0, 0, 0, .76); }
+  .backdrop { position: fixed; z-index: var(--z-bp-dialog); inset: 0; display: grid; place-items: center; padding: 2rem; background: rgba(0, 0, 0, .76); }
   .dialog { display: flex; width: min(72rem, 100%); max-height: min(90vh, 100rem); flex-direction: column; gap: 2rem; overflow: auto; padding: 2.4rem; border: 1px solid var(--border); border-radius: 1.8rem; background: var(--surface-2); box-shadow: 0 3rem 8rem rgba(0, 0, 0, .5); }
   header { display: flex; align-items: center; justify-content: space-between; gap: 2rem; }
   h2, h3, p { margin: 0; }
   .filters, .actions { display: flex; flex-wrap: wrap; gap: 1.2rem; }
-  .filters .on { background: var(--accent); color: white; }
+  .filters .on { background: var(--accent); color: var(--accent-on); }
   .empty { color: var(--danger); }
   .card { display: flex; align-items: center; gap: 2.4rem; }
   .cover { flex: none; width: min(22rem, 34vw); }

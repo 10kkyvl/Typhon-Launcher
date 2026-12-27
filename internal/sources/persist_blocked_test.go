@@ -33,7 +33,7 @@ func replaceFileWithDir(t *testing.T, path string) {
 	}
 }
 
-func degradedOf(s *Service) degradedStatus {
+func degradedOf(s *Service) DegradedStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.status

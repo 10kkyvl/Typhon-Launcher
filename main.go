@@ -15,32 +15,24 @@ import (
 	"time"
 
 	"typhon/internal/account"
-	"typhon/internal/accountsync"
 	"typhon/internal/achievements"
-	"typhon/internal/achievementsync"
 	"typhon/internal/app"
-	"typhon/internal/autostart"
 	"typhon/internal/catalog"
 	"typhon/internal/clientid"
 	"typhon/internal/cloudsaves"
 	"typhon/internal/compat"
-	"typhon/internal/deeplink"
 	"typhon/internal/devmock"
 	"typhon/internal/diagnostics"
-	"typhon/internal/discord"
 	"typhon/internal/discovery"
-	"typhon/internal/diskusage"
 	"typhon/internal/download"
-	"typhon/internal/emulators"
 	"typhon/internal/extlib"
 	"typhon/internal/gamemode"
+	"typhon/internal/handoffgate"
 	"typhon/internal/heartbeat"
 	"typhon/internal/history"
 	"typhon/internal/install"
 	"typhon/internal/lan"
-	"typhon/internal/legal"
 	"typhon/internal/library"
-	"typhon/internal/media"
 	"typhon/internal/messaging"
 	"typhon/internal/metadata"
 	"typhon/internal/metadata/typhonapi"
@@ -48,38 +40,24 @@ import (
 	"typhon/internal/overlay"
 	"typhon/internal/platform"
 	"typhon/internal/playlog"
-	"typhon/internal/presence"
-	"typhon/internal/profile"
-	"typhon/internal/protocolreg"
 	"typhon/internal/redact"
-	"typhon/internal/redist"
 	"typhon/internal/relocate"
-	"typhon/internal/reviews"
 	"typhon/internal/savebackup"
 	"typhon/internal/screenshots"
-	"typhon/internal/search"
 	"typhon/internal/selfupdate"
 	"typhon/internal/settings"
 	"typhon/internal/shortcut"
 	"typhon/internal/social"
 	"typhon/internal/sources"
-	"typhon/internal/steamlink"
-	"typhon/internal/support"
-	"typhon/internal/sysreq"
-	"typhon/internal/telemetrylog"
 	"typhon/internal/theme"
 	"typhon/internal/titles"
-	"typhon/internal/titlesdict"
-	"typhon/internal/tray"
 	"typhon/internal/updates"
-	"typhon/internal/usagestats"
 	"typhon/internal/version"
 	"typhon/internal/watchlist"
 	"typhon/internal/wine"
 	"typhon/internal/wrappers"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:frontend/dist
@@ -102,74 +80,87 @@ var errNoPlayTarget = errors.New("--play требует идентификато
 var errBadProfileTarget = errors.New("--profile требует идентификатор профиля из букв, цифр, дефиса и подчёркивания")
 
 func init() {
-	application.RegisterEvent[settings.Settings]("settings:updated")
-	application.RegisterEvent[[]library.Game]("library:updated")
+	application.RegisterEvent[account.SessionRejected](account.EventSessionRejected)
+	application.RegisterEvent[settings.Settings](settings.EventUpdated)
+	application.RegisterEvent[[]library.Game](library.EventUpdated)
 	application.RegisterEvent[[]library.Collection](library.EventCollections)
 	application.RegisterEvent[navigateEvent](eventNavigate)
-	application.RegisterEvent[EmulatorNeeded](eventEmulatorsNeeded)
-	application.RegisterEvent[library.SessionEvent]("game:started")
-	application.RegisterEvent[library.SessionEvent]("game:stopped")
-	application.RegisterEvent[library.CrashEvent]("game:crash")
-	application.RegisterEvent[download.Download]("download:added")
-	application.RegisterEvent[download.Download]("download:updated")
-	application.RegisterEvent[download.Download]("download:completed")
-	application.RegisterEvent[download.Download]("download:failed")
-	application.RegisterEvent[download.RemovedEvent]("download:removed")
-	application.RegisterEvent[download.NetworkState]("download:network")
-	application.RegisterEvent[install.Installation]("install:started")
-	application.RegisterEvent[install.Installation]("install:updated")
-	application.RegisterEvent[install.Installation]("install:completed")
-	application.RegisterEvent[install.Installation]("install:failed")
-	application.RegisterEvent[install.Installation]("install:cancelled")
-	application.RegisterEvent[install.RemovedEvent]("install:removed")
-	application.RegisterEvent[sources.Source]("source:updated")
-	application.RegisterEvent[sources.SourceError]("source:error")
-	application.RegisterEvent[sources.ReleaseBatch]("release:added")
-	application.RegisterEvent[sources.ReleaseBatch]("release:removed")
-	application.RegisterEvent[sources.ReleaseBatch]("release:matched")
-	application.RegisterEvent[sources.ReleaseBatch]("release:needs-review")
-	application.RegisterEvent[metadata.View]("metadata:updated")
-	application.RegisterEvent[catalog.PageEvent]("catalog:page")
-	application.RegisterEvent[discovery.Progress]("discovery:started")
-	application.RegisterEvent[discovery.Progress]("discovery:progress")
-	application.RegisterEvent[discovery.Result]("discovery:completed")
+	application.RegisterEvent[PendingLaunch](eventLaunchPending)
+	application.RegisterEvent[library.SessionEvent](library.EventGameStarted)
+	application.RegisterEvent[library.SessionEvent](library.EventGameStopped)
+	application.RegisterEvent[library.CrashEvent](library.EventGameCrash)
+	application.RegisterEvent[library.ProfileFallback](library.EventProfileFallback)
+	application.RegisterEvent[download.Download](download.EventAdded)
+	application.RegisterEvent[download.Download](download.EventUpdated)
+	application.RegisterEvent[download.ProgressUpdate](download.EventProgress)
+	application.RegisterEvent[download.Download](download.EventCompleted)
+	application.RegisterEvent[download.Download](download.EventFailed)
+	application.RegisterEvent[download.RemovedEvent](download.EventRemoved)
+	application.RegisterEvent[download.ReorderedEvent](download.EventReordered)
+	application.RegisterEvent[download.NetworkState](download.EventNetwork)
+	application.RegisterEvent[download.DegradedStatus](download.EventDegraded)
+	application.RegisterEvent[download.PlayThrottleState](download.EventPlayThrottle)
+	application.RegisterEvent[install.Installation](install.EventStarted)
+	application.RegisterEvent[install.Installation](install.EventUpdated)
+	application.RegisterEvent[install.Installation](install.EventCompleted)
+	application.RegisterEvent[install.Installation](install.EventFailed)
+	application.RegisterEvent[install.Installation](install.EventCancelled)
+	application.RegisterEvent[install.RemovedEvent](install.EventRemoved)
+	application.RegisterEvent[sources.Source](sources.EventUpdated)
+	application.RegisterEvent[sources.SourceError](sources.EventError)
+	application.RegisterEvent[sources.ReleaseBatch](sources.EventReleaseAdded)
+	application.RegisterEvent[sources.ReleaseBatch](sources.EventReleaseRemoved)
+	application.RegisterEvent[sources.ReleaseBatch](sources.EventReleaseMatched)
+	application.RegisterEvent[sources.ReleaseBatch](sources.EventReleaseReview)
+	application.RegisterEvent[sources.DegradedStatus](sources.EventDegraded)
+	application.RegisterEvent[sources.RefreshProgress](sources.EventProgress)
+	application.RegisterEvent[metadata.View](metadata.EventUpdated)
+	application.RegisterEvent[catalog.PageEvent](catalog.EventPage)
+	application.RegisterEvent[discovery.Progress](discovery.EventStarted)
+	application.RegisterEvent[discovery.Progress](discovery.EventProgress)
+	application.RegisterEvent[discovery.Result](discovery.EventCompleted)
 	application.RegisterEvent[extlib.Summary](extlib.EventImported)
-	application.RegisterEvent[updates.Update]("update:available")
-	application.RegisterEvent[updates.Update]("update:started")
-	application.RegisterEvent[updates.Update]("update:updated")
-	application.RegisterEvent[updates.Update]("update:completed")
-	application.RegisterEvent[updates.Update]("update:failed")
-	application.RegisterEvent[updates.Update]("update:rollback")
-	application.RegisterEvent[updates.VerifyState]("verify:started")
-	application.RegisterEvent[updates.VerifyState]("verify:updated")
-	application.RegisterEvent[updates.VerifyState]("verify:completed")
-	application.RegisterEvent[updates.VerifyState]("repair:started")
-	application.RegisterEvent[updates.VerifyState]("repair:updated")
-	application.RegisterEvent[updates.VerifyState]("repair:completed")
-	application.RegisterEvent[relocate.Job]("move:started")
-	application.RegisterEvent[relocate.Job]("move:progress")
-	application.RegisterEvent[relocate.Job]("move:completed")
-	application.RegisterEvent[relocate.Job]("move:failed")
-	application.RegisterEvent[relocate.Job]("move:cancelled")
-	application.RegisterEvent[[]lan.Peer]("lan:peers")
-	application.RegisterEvent[[]lan.Share]("lan:shares")
-	application.RegisterEvent[lan.HashProgress]("lan:hashing")
-	application.RegisterEvent[lan.Transfer]("lan:transfer")
-	application.RegisterEvent[lan.Stats]("lan:stats")
-	application.RegisterEvent[history.Record]("history:recorded")
-	application.RegisterEvent[[]history.Record]("history:updated")
-	application.RegisterEvent[history.Status]("history:degraded")
-	application.RegisterEvent[[]watchlist.Alert]("watchlist:alert")
-	application.RegisterEvent[[]watchlist.Entry]("watchlist:updated")
-	application.RegisterEvent[watchlist.Status]("watchlist:degraded")
-	application.RegisterEvent[theme.Theme]("theme:updated")
-	application.RegisterEvent[[]theme.Theme]("theme:list")
-	application.RegisterEvent[theme.Theme]("theme:reverted")
-	application.RegisterEvent[theme.SourceFailure]("theme:source-failed")
-	application.RegisterEvent[selfupdate.Status]("launcher:update_status")
-	application.RegisterEvent[selfupdate.Progress]("launcher:update_progress")
-	application.RegisterEvent[playlog.Session]("playlog:recorded")
-	application.RegisterEvent[playlog.DegradedStatus]("playlog:degraded")
+	application.RegisterEvent[updates.Update](updates.EventAvailable)
+	application.RegisterEvent[updates.Update](updates.EventStarted)
+	application.RegisterEvent[updates.Update](updates.EventUpdated)
+	application.RegisterEvent[updates.Update](updates.EventCompleted)
+	application.RegisterEvent[updates.Update](updates.EventFailed)
+	application.RegisterEvent[updates.Update](updates.EventRollback)
+	application.RegisterEvent[updates.DegradedStatus](updates.EventDegraded)
+	application.RegisterEvent[updates.VerifyState](updates.EventVerifyStarted)
+	application.RegisterEvent[updates.VerifyState](updates.EventVerifyUpdated)
+	application.RegisterEvent[updates.VerifyState](updates.EventVerifyCompleted)
+	application.RegisterEvent[updates.VerifyState](updates.EventRepairStarted)
+	application.RegisterEvent[updates.VerifyState](updates.EventRepairUpdated)
+	application.RegisterEvent[updates.VerifyState](updates.EventRepairCompleted)
+	application.RegisterEvent[relocate.Job](relocate.EventStarted)
+	application.RegisterEvent[relocate.Job](relocate.EventProgress)
+	application.RegisterEvent[relocate.Job](relocate.EventCompleted)
+	application.RegisterEvent[relocate.Job](relocate.EventFailed)
+	application.RegisterEvent[relocate.Job](relocate.EventCancelled)
+	application.RegisterEvent[relocate.DegradedStatus](relocate.EventDegraded)
+	application.RegisterEvent[[]lan.Peer](lan.EventPeers)
+	application.RegisterEvent[[]lan.Share](lan.EventShares)
+	application.RegisterEvent[lan.HashProgress](lan.EventHashing)
+	application.RegisterEvent[lan.Transfer](lan.EventTransfer)
+	application.RegisterEvent[lan.Stats](lan.EventStats)
+	application.RegisterEvent[history.Record](history.EventRecorded)
+	application.RegisterEvent[[]history.Record](history.EventUpdated)
+	application.RegisterEvent[history.Status](history.EventDegraded)
+	application.RegisterEvent[[]watchlist.Alert](watchlist.EventAlert)
+	application.RegisterEvent[[]watchlist.Entry](watchlist.EventUpdated)
+	application.RegisterEvent[watchlist.Status](watchlist.EventDegraded)
+	application.RegisterEvent[theme.Theme](theme.EventUpdated)
+	application.RegisterEvent[[]theme.Theme](theme.EventList)
+	application.RegisterEvent[theme.Theme](theme.EventReverted)
+	application.RegisterEvent[theme.SourceFailure](theme.EventSourceFailed)
+	application.RegisterEvent[selfupdate.Status](selfupdate.EventStatus)
+	application.RegisterEvent[selfupdate.HandoffInfo](selfupdate.EventHandoffDone)
+	application.RegisterEvent[application.Void](selfupdate.EventHandoffWaiting)
+	application.RegisterEvent[selfupdate.Progress](selfupdate.EventProgress)
+	application.RegisterEvent[selfupdate.ReleaseNotes](selfupdate.EventReleaseNotes)
+	application.RegisterEvent[playlog.Session](playlog.EventRecorded)
+	application.RegisterEvent[playlog.DegradedStatus](playlog.EventDegraded)
 	application.RegisterEvent[screenshots.Saved](screenshots.EventSaved)
 	application.RegisterEvent[screenshots.Failed](screenshots.EventFailed)
 	application.RegisterEvent[savebackup.Event](savebackup.EventName)
@@ -178,11 +169,15 @@ func init() {
 	application.RegisterEvent[social.FriendsPage](social.EventFriends)
 	application.RegisterEvent[social.RequestsSignal](social.EventRequests)
 	application.RegisterEvent[messaging.Event](messaging.EventName)
-	application.RegisterEvent[messaging.OpenEvent]("chat:open")
+	application.RegisterEvent[messaging.OpenEvent](messaging.EventOpen)
 	application.RegisterEvent[overlay.Signal](overlay.EventShown)
 	application.RegisterEvent[overlay.Signal](overlay.EventHidden)
 	application.RegisterEvent[overlay.Status](overlay.EventStatus)
 	application.RegisterEvent[overlay.Signal](overlay.EventBrowserClosed)
+	application.RegisterEvent[diagnostics.LogUploadStatus](diagnostics.LogUploadStatusEvent)
+	application.RegisterEvent[gamemode.ErrorInfo](gamemode.ErrorEvent)
+	application.RegisterEvent[online.StatusEvent](online.EventStatus)
+	application.RegisterEvent[wrappers.Progress](wrappers.ProgressEvent)
 }
 
 // registerLocalIdentity hands the machine and account names to redact so they
@@ -221,13 +216,13 @@ func main() {
 	}
 
 	launches := &secondLaunches{}
-	handedOff, handOffListener, handOffErr := handOffLaunch(context.Background(), os.Args, launches)
-	if handedOff {
+	instanceCheck := handOffLaunch(context.Background(), os.Args, launches)
+	if instanceCheck.handedOver {
 		return
 	}
-	if handOffListener != nil {
+	if instanceCheck.listener != nil {
 		defer func() {
-			if err := handOffListener.Close(); err != nil {
+			if err := instanceCheck.listener.Close(); err != nil {
 				slog.Warn("stop the second launch receiver", "component", "app", "error", err)
 			}
 		}()
@@ -239,9 +234,7 @@ func main() {
 	if err := app.InitLogging(); err != nil {
 		slog.Error("init logging", "component", "app", "operation", "init_logging", "error", err)
 	}
-	if handOffErr != nil {
-		slog.Warn("hand over the launch to the running instance", "component", "app", "operation", "forward_launch", "error", handOffErr)
-	}
+	instanceCheck.log()
 	if steamRelaunchErr != nil {
 		slog.Warn("hand the steam launch over", "component", "app", "operation", "steam_relaunch", "error", steamRelaunchErr)
 	}
@@ -269,60 +262,33 @@ func main() {
 		slog.Info("wine runtime", "installed", status.Installed, "version", status.Version)
 	}
 
-	// diagService is assigned once the identity/telemetry block below
-	// constructs it; the defer reads the variable itself at panic time, not
-	// a snapshot taken here, so it still reports panics that happen after
-	// the service exists.
-	var diagService *diagnostics.Service
+	// Read the live slot in case the panic happens after telemetry starts.
+	var d launcherDeps
 	defer func() {
 		if r := recover(); r != nil {
-			if diagService != nil {
-				diagService.CapturePanic("launcher", r, debug.Stack())
+			if d.diagService != nil {
+				d.diagService.CapturePanic("launcher", r, debug.Stack())
 			}
 			panic(r) //nolint:forbidigo // re-throws an already-recovered invariant violation so the process still crashes as it would have; this is not a new panic on input/file/network
 		}
 	}()
 
-	if len(os.Args) > 1 && os.Args[1] == "--install-worker" {
-		if len(os.Args) < 3 {
-			slog.Error("install worker failed", "error", errNoWorkerSpec)
-			os.Exit(1)
-		}
-		specPath, specSHA256 := install.ParseWorkerArgs(os.Args[2:])
-		if err := install.RunWorker(specPath, specSHA256); err != nil {
-			slog.Error("install worker failed", "error", err)
-			if errors.Is(err, install.ErrWorkerSpecRejected) {
-				os.Exit(install.WorkerSpecRejectedExit)
-			}
-			os.Exit(1)
+	if code, handled := runHelperMode(os.Args); handled {
+		if code != 0 {
+			os.Exit(code)
 		}
 		return
 	}
 
-	if len(os.Args) > 1 && os.Args[1] == "--install-broker" {
-		if len(os.Args) < 4 {
-			slog.Error("install broker failed", "error", errNoBrokerDir)
-			os.Exit(1)
-		}
-		outcome, err := install.RunBroker(os.Args[2], os.Args[3])
-		if err != nil {
-			slog.Error("install broker failed", "outcome", string(outcome), "error", err)
-			os.Exit(1)
-		}
-		slog.Info("install broker finished", "outcome", string(outcome))
-		return
+	// A successor in a seamless update: started by the outgoing launcher, which
+	// is still running. Malformed arguments end the process, which the old
+	// launcher reads as a failed hand-off and rolls back.
+	handoffSpec, handoffMode, handoffArgErr := selfupdate.ParseHandoffArgs(os.Args)
+	if handoffArgErr != nil {
+		fatal("read the hand-off argument", handoffArgErr)
 	}
-
-	if len(os.Args) > 1 && os.Args[1] == "--selfupdate-worker" {
-		if len(os.Args) < 3 {
-			slog.Error("selfupdate worker failed", "error", errNoSelfupdateWorkerSpec)
-			os.Exit(1)
-		}
-		if err := selfupdate.RunWorker(os.Args[2]); err != nil {
-			slog.Error("selfupdate worker failed", "error", err)
-			os.Exit(1)
-		}
-		return
+	if handoffMode {
+		handoffgate.Arm()
 	}
 
 	qaArgs, err := qaStart()
@@ -350,14 +316,26 @@ func main() {
 
 	// Before any service reads its state: a file put back after a service has
 	// loaded it would be overwritten by that service's next save.
-	if err := selfupdate.RecoverInterrupted(configDir, app.Version); err != nil {
-		slog.Error("settle an interrupted update or rollback", "error", err)
+	// A successor leaves all of this to the old launcher, which is still
+	// alive and still owns the journal and the snapshot.
+	if !handoffMode {
+		if err := selfupdate.RecoverHandoff(configDir, app.Version); err != nil {
+			slog.Error("settle an interrupted seamless update", "error", err)
+		}
+		if err := selfupdate.RecoverInterrupted(configDir, app.Version); err != nil {
+			slog.Error("settle an interrupted update or rollback", "error", err)
+		}
 	}
 
 	// Counted for --play starts as well: a shortcut start runs the same
 	// services and fails the same way. The workers above never get here, so
 	// an update or a rollback in progress is not counted as a failed start.
-	startGuard := selfupdate.BeginStart(configDir, app.Version)
+	var startGuard *selfupdate.StartGuard
+	if handoffMode {
+		startGuard = selfupdate.InertStartGuard(configDir, app.Version)
+	} else {
+		startGuard = selfupdate.BeginStart(configDir, app.Version)
+	}
 	rolledBack, err := startGuard.OfferRollback(settings.IsPortable())
 	if err != nil {
 		slog.Error("offer rollback after failed starts", "error", err)
@@ -371,794 +349,33 @@ func main() {
 		fatal("load title dictionary", err)
 	}
 
-	settingsService, err := settings.NewService()
-	if err != nil {
-		fatal("start settings service", err)
-	}
-	appService := app.NewService(settingsService)
-	accountService, err := account.NewService()
-	if err != nil {
-		fatal("start account service", err)
-	}
-	accountService.SetLanguage(appService.UILanguage)
-	accountService.SetAcceptedTerms(func() string { return settingsService.GetSettings().LegalAcceptedVersion })
-	settingsService.Subscribe(func(settings.Settings) { accountService.SyncTerms() })
-	historyService, err := history.NewService()
-	if err != nil {
-		fatal("start history service", err)
-	}
-	themeService, err := theme.NewService()
-	if err != nil {
-		fatal("start theme service", err)
-	}
-	libraryService, err := library.NewService()
-	if err != nil {
-		fatal("start library service", err)
-	}
-	emulatorService, err := emulators.NewService(settingsService)
-	if err != nil {
-		fatal("start emulators service", err)
-	}
-	libraryService.SetEmulatorResolver(emulatorService.Resolve)
-	emulatorPrompts := newEmulatorPromptService(libraryService, func(needed EmulatorNeeded) {
-		emitEmulatorNeeded(application.Get(), needed)
-	})
-	outsidePlayer := promptingPlayer{player: libraryService, prompts: emulatorPrompts}
-	playlogService, err := playlog.NewService()
-	if err != nil {
-		fatal("start playlog service", err)
-	}
-	downloadManager, err := download.NewManager(settingsService)
-	if err != nil {
-		fatal("start download manager", err)
-	}
-	installService, err := install.NewService(settingsService, downloadManager, libraryService)
-	if err != nil {
-		fatal("start install service", err)
-	}
-	downloadManager.SetDeleteGuard(installService.CheckDownloadDeletable)
-	titlesDictService, err := titlesdict.NewService()
-	if err != nil {
-		fatal("start title dictionary service", err)
-	}
-	catalogService, err := catalog.NewService()
-	if err != nil {
-		fatal("start catalog service", err)
-	}
-	// Recommendations consume a compact snapshot so catalog ranking stays
-	// independent from the library package and can rank the complete catalog
-	// before pagination. Session counts make a single short launch insufficient
-	// evidence of a preference.
-	catalogService.SetRecommendationLibrarySource(func() []catalog.RecommendationLibraryItem {
-		games := libraryService.GetGames()
-		sessions := playlogService.Since(time.Unix(0, 0))
-		counts := make(map[string]int, len(sessions))
-		for _, session := range sessions {
-			counts[session.GameID]++
-		}
-		items := make([]catalog.RecommendationLibraryItem, 0, len(games))
-		for _, game := range games {
-			items = append(items, catalog.RecommendationLibraryItem{
-				LibraryID: game.ID, CanonicalGameID: game.CanonicalGameID, Title: game.Title, Cover: game.Cover,
-				Favorite: game.Favorite, PlaytimeSeconds: game.PlaytimeSeconds,
-				Sessions: counts[game.ID], LastPlayed: game.LastPlayed,
-				Installed: !game.Uninstalled, Hidden: game.Archived || game.Hidden,
-				ContinuePlaying: game.Status == library.StatusPlaying,
-			})
-		}
-		return items
-	})
-	libraryService.SetCanonicalIdentity(catalogService.SameGame)
-	sourcesService, err := sources.NewService(settingsService, catalogService)
-	if err != nil {
-		fatal("start sources service", err)
-	}
-	watchlistService, err := watchlist.NewService(sourcesService, catalogService)
-	if err != nil {
-		fatal("start watchlist service", err)
-	}
-	refs := sourcesService.ReferencedGameIDs()
-	refs = append(refs, libraryService.ReferencedCatalogIDs()...)
-	refs = append(refs, downloadManager.ReferencedGameIDs()...)
-	refs = append(refs, installService.ReferencedGameIDs()...)
-	// Compaction only trims the catalog; on failure the file on disk is untouched and still valid.
-	if _, err := catalogService.Compact(context.Background(), refs); err != nil {
-		slog.Error("compact catalog", "err", err)
-	}
-	provider := metadataProvider(accountService)
-	if remote, ok := provider.(catalog.RemoteCatalog); ok {
-		catalogService.SetRemoteCatalog(remote)
-	}
-	metadataService, err := metadata.NewService(catalogService, provider)
-	if err != nil {
-		fatal("start metadata service", err)
-	}
-	deeplinkService, err := deeplink.NewService(catalogService, metadataService, appService.UILanguage)
-	if err != nil {
-		fatal("start link service", err)
-	}
-	libraryService.EnableSteam()
-	libraryService.SetCoverSearch(func(ctx context.Context, title, platform string) (string, error) {
-		return emulators.FindCover(ctx, metadataService.FindCover, title, platform)
-	})
-	libraryService.SetSaveHints(func(ctx context.Context, canonicalID string) (library.SaveHintSet, error) {
-		// A save search must not hang on the network: a slower answer falls back to heuristics with the reason shown.
-		ctx, cancel := context.WithTimeout(ctx, saveHintsTimeout)
-		defer cancel()
-		found, err := metadataService.SavePaths(ctx, canonicalID)
-		if errors.Is(err, metadata.ErrNoSaveData) || errors.Is(err, metadata.ErrGameNotResolved) {
-			return library.SaveHintSet{}, nil // the game has no PCGamingWiki page: heuristics take over, nothing failed
-		}
-		if err != nil {
-			return library.SaveHintSet{}, err
-		}
-		return library.SaveHintSet{
-			Templates: found.Windows,
-			Source:    library.SaveHintSource{Source: found.Source, License: found.License, Via: found.Via, PageURL: found.PageURL},
-		}, nil
-	})
-	libraryService.SetSteamArt(func(canonicalID string) (steamlink.Art, error) {
-		files, err := metadataService.ArtFiles(canonicalID)
-		if err != nil {
-			return steamlink.Art{}, err
-		}
-		return steamlink.Art{Cover: files.Cover, Hero: files.Hero}, nil
-	})
-	accountSyncService, err := accountsync.NewService(
-		configDir,
-		account.BaseURL(),
-		accountService.SessionToken,
-		syncSettings{settingsService},
-		syncLibrary{libraryService},
-		syncCatalog{catalogService},
-		syncMetadata{provider},
-	)
-	if err != nil {
-		fatal("start account sync service", err)
-	}
-	accountSyncService.SetAccountID(accountService.SyncAccountID)
-	discoveryService, err := discovery.NewService(settingsService, libraryService, catalogService, metadataService)
-	if err != nil {
-		fatal("start discovery service", err)
-	}
-	extlibService, err := extlib.NewService(libraryService, catalogService, metadataService)
-	if err != nil {
-		fatal("start external libraries service", err)
-	}
-	searchService := search.NewService(playableGames{libraryService}, catalogService, sourcesService)
-	saveBackupService, err := savebackup.NewService(settingsService, libraryService)
-	if err != nil {
-		fatal("start save backup service", err)
-	}
-	cloudClient, err := account.NewClient(account.BaseURL(), accountService.SessionToken)
-	if err != nil {
-		fatal("start cloud saves client", err)
-	}
-	cloudSavesService, err := cloudsaves.NewService(
-		configDir,
-		settingsService.GetSettings,
-		accountService.SessionToken,
-		func(token string) (string, error) {
-			id := accountService.SyncAccountID(token)
-			if id == "" {
-				return "", errors.New("account id is not bound to the session yet")
-			}
-			return id, nil
-		},
-		cloudClient,
-		libraryService,
-		saveBackupService,
-	)
-	if err != nil {
-		fatal("start cloud saves service", err)
-	}
-	achievementsReporter, err := achievementsync.New(achievementsync.Config{
-		ConfigDir: configDir,
-		BaseURL:   account.BaseURL(),
-		Token:     accountService.SessionToken,
-		AccountID: func(token string) (string, error) {
-			id := accountService.DurableAccountID(token)
-			if id == "" {
-				return "", errors.New("account id is not known yet")
-			}
-			return id, nil
-		},
-		Consent: func() bool { return settingsService.GetSettings().AccountSync },
-		Games:   libraryService,
-		IGDBID:  catalogService.IGDBIDOf,
-	})
-	if err != nil {
-		fatal("start achievements sync", err)
-	}
-	achievementsService := newAchievementsService(configDir, accountService, libraryService, catalogService, appService, achievementsReporter)
-	updateService, err := updates.NewService(settingsService, libraryService, sourcesService, downloadManager, installService, saveBackupService)
-	if err != nil {
-		fatal("start updates service", err)
-	}
-	installService.AddDownloadGuard(updateService.CheckDownloadDeletable)
-	relocateService, err := relocate.NewService(settingsService, libraryService, downloadManager, installService, updateService)
-	if err != nil {
-		fatal("start relocate service", err)
-	}
-	redistService, err := redist.NewService(libraryService.FindNative)
-	if err != nil {
-		fatal("start redist service", err)
-	}
-	wrappersService, err := wrappers.NewService(configDir, nativeGames{libraryService})
-	if err != nil {
-		fatal("start wrappers service", err)
-	}
-	lanService, err := lan.NewService(settingsService, libraryService)
-	if err != nil {
-		fatal("start lan service", err)
-	}
-	selfupdateService, err := selfupdate.NewService()
-	if err != nil {
-		fatal("start selfupdate service", err)
-	}
-	selfupdateService.SetBetaAccess(func() (string, bool, error) {
-		if !settingsService.GetSettings().UpdateBetaChannel {
-			return "", false, nil
-		}
-		return accountService.BetaToken()
-	})
-	discordService, err := discord.NewService(discordClientID)
-	if err != nil {
-		fatal("start discord presence", err)
-	}
-	legalService, err := legal.NewService(legalDocs)
-	if err != nil {
-		fatal("start legal service", err)
-	}
-	presenceWatcher, err := presence.New(discordService, metadataService.CoverSourceURL)
-	if err != nil {
-		fatal("start discord presence", err)
-	}
-	installService.SetTitleResolver(func(origin download.Origin) string {
-		return gameTitle(catalogService, sourcesService, origin.GameID, origin.ReleaseID)
-	})
-	if err := libraryService.SyncTitles(func(canonicalGameID, releaseID string) string {
-		return gameTitle(catalogService, sourcesService, canonicalGameID, releaseID)
-	}); err != nil {
-		fatal("sync library titles", err)
-	}
-	libraryService.SetHistoryRecorder(historyService.Record)
-	downloadManager.SetHistoryRecorder(historyService.Record)
-	installService.SetHistoryRecorder(historyService.Record)
-	updateService.SetHistoryRecorder(historyService.Record)
-	lanService.SetHistoryRecorder(historyService.Record)
-	relocateService.SetHistoryRecorder(historyService.Record)
-	downloadManager.SetOnCompleted(installService.HandleDownloadCompleted)
-	downloadManager.SetOnStarted(installService.HandleDownloadStarted)
-	downloadManager.SetOnGone(func(downloadID string) {
-		if err := installService.HandleDownloadGone(downloadID); err != nil {
-			slog.Error("release installs of a gone download", "download_id", downloadID, "error", err)
-		}
-	})
-	installService.SetOnFinished(updateService.HandleInstallFinished)
-	installService.SetBusyCheck(updateService.Busy)
-	sourcesService.SetOnChanged(updateService.HandleSourcesRefreshed)
-	sourcesService.AddRefreshListener(watchlistService.HandleSourcesRefreshed)
-	libraryService.SetOnSessionEnded(updateService.HandleSessionEnded)
-	libraryService.SetPlayRecorder(playlogService.Record)
-	playlogService.SetTitleResolver(func(gameIDs []string) map[string]string {
-		wanted := make(map[string]struct{}, len(gameIDs))
-		for _, id := range gameIDs {
-			wanted[id] = struct{}{}
-		}
-		titles := make(map[string]string, len(gameIDs))
-		for _, game := range libraryService.GetHistoryGames() {
-			if _, ok := wanted[game.ID]; ok {
-				titles[game.ID] = game.Title
-			}
-		}
-		return titles
-	})
+	d.launches = launches
+	d.handoffSpec = handoffSpec
+	d.handoffMode = handoffMode
+	d.qaArgs = qaArgs
+	d.navigation = navigation
+	d.playReq = playReq
+	d.playRequested = playRequested
+	d.configDir = configDir
+	d.startGuard = startGuard
+	ctx := context.Background()
+	d.wireSettings()
+	d.wireCore(ctx)
+	d.wireAccount()
+	d.wireTelemetry()
+	d.wireShell(ctx)
+}
 
-	var extraCompatServices []application.Service
+type launchHookAdder interface {
+	AddLaunchHook(h library.LaunchHook)
+}
 
-	// Журнал совместимости набирается сам из исходов запусков: без него
-	// каждый пользователь заново выясняет, какие игры на его машине не идут.
-	compatService, err := compat.NewService()
-	if err != nil {
-		fatal("start compat service", err)
-	}
-	libraryService.SetOutcomeRecorder(compatService.RecordSession)
-	libraryService.SetLaunchFailureRecorder(compatService.RecordLaunchFailure)
-	installService.SetRepackerResolver(func(releaseID string) string {
-		release, ok := sourcesService.FindRelease(releaseID)
-		if !ok {
-			return ""
-		}
-		return release.Repacker
-	})
-	// Общая статистика совместимости живёт рядом с журналом, но отдельно от
-	// него: журнал ведётся всегда, отчёты уходят только по согласию.
-	compatStats := compat.NewStatsAt(compatStatsPath(configDir))
-	compatSharer, err := newCompatSharer(compatService, compatStats, configDir,
-		settingsService, libraryService, catalogService)
-	if err != nil {
-		// Без общей статистики лаунчер полностью работоспособен: локальный
-		// журнал ведётся, каталог просто молчит про чужие машины.
-		slog.Error("start compat sharing", "error", err)
-	} else {
-		extraCompatServices = append(extraCompatServices, application.NewService(compatSharer))
-	}
-
-	// Каталог сам переводит свой идентификатор в идентификатор IGDB и спрашивает
-	// уже по нему: этот колбэк зовётся под мьютексом каталога, и обращение к
-	// каталогу изнутри повесило бы запрос намертво.
-	catalogService.SetCompatLookup(func(igdbID string) (int, int, bool) {
-		shared, ok := compatStats.Game(igdbID)
-		if !ok {
-			return 0, 0, false
-		}
-		return shared.Works, shared.Total, true
-	})
-
-	profileService, err := profile.NewService(libraryService, playlogService, catalogService, func() []string {
-		return accountService.CurrentProfileSettings().Showcase
-	}, func() []account.LayoutBlock {
-		if layout := accountService.CurrentProfileSettings().Layout.Value; layout != nil {
-			return layout.Blocks
-		}
-		return nil
-	})
-	if err != nil {
-		fatal("start profile service", err)
-	}
-	libraryService.AddSessionWatcher(presenceWatcher)
-	libraryService.AddSessionWatcher(saveBackupService)
-	libraryService.AddLaunchHook(saveBackupService)
-	saveBackupService.SetPlaytime(savebackup.PlaytimeFrom(playlogService, time.Now))
-	libraryService.AddSessionWatcher(cloudSavesService)
-	libraryService.AddSessionWatcher(achievementsService)
-	playWatcher := downloadManager.PlayWatcher()
-	playWatcher.Listen(lanService.SetGamesRunning)
-	libraryService.AddSessionWatcher(playWatcher)
-	settingsService.Subscribe(cloudSavesService.SettingsChanged)
-	presenceWatcher.Apply(settingsService.GetSettings())
-	settingsService.Subscribe(presenceWatcher.Apply)
-
-	resolveGameID := func(catalogGameID string) string { return catalogService.IGDBIDOf(catalogGameID) }
-	socialService, err := social.NewService(account.BaseURL(), accountService.SessionToken, socialSettings{settingsService}, resolveGameID)
-	if err != nil {
-		fatal("start social service", err)
-	}
-	messagingService, err := messaging.NewService(account.BaseURL(), accountService.SessionToken, func() bool { return settingsService.GetSettings().AccountSync })
-	if err != nil {
-		fatal("start messaging service", err)
-	}
-	onlineService, err := online.NewService(account.BaseURL(), accountService.SessionToken, resolveGameID, settingsService)
-	if err != nil {
-		fatal("start online service", err)
-	}
-	libraryService.AddSessionWatcher(onlineService)
-
-	reviewsService, err := reviews.NewService(account.BaseURL(), accountService.SessionToken, resolveGameID)
-	if err != nil {
-		fatal("start reviews service", err)
-	}
-
-	var extraServices []application.Service
-
-	var uploadLogs func(ctx context.Context) (string, error)
-
-	// Битый или недоступный installation.json — не повод не пускать пользователя
-	// играть: presence и телеметрия в этом запуске просто не поднимаются, лаунчер
-	// работает дальше без них.
-	identity, err := clientid.Load()
-	if err != nil {
-		slog.Error("load client identity", "error", err)
-	} else {
-		heartbeatService, err := heartbeat.NewService(identity, resolveGameID)
-		if err != nil {
-			fatal("start presence", err)
-		}
-		// The heartbeat identifies the installation and the game only under the
-		// current consent: an answer to an older prompt did not cover them.
-		mockOnProduction := devmock.Enabled && account.UsesProductionAPI()
-		if mockOnProduction {
-			slog.Info("presence heartbeat off: devmock build talks to the production API")
-		}
-		settingsService.Subscribe(func(s settings.Settings) {
-			heartbeatService.SetPolicy(heartbeatPolicy(s, mockOnProduction))
-		})
-		heartbeatService.SetPolicy(heartbeatPolicy(settingsService.GetSettings(), mockOnProduction))
-
-		// Both services ask *Allowed, never the switch itself: a switch read
-		// before the consent prompt is answered holds a preselection, and
-		// sending on the strength of that would be collecting from someone
-		// who has not been asked yet.
-		usageService, err := usagestats.NewService(identity,
-			func() bool { return settingsService.GetSettings().UsageStatsAllowed() }, resolveGameID)
-		if err != nil {
-			fatal("start usage stats", err)
-		}
-		usageService.SetEnabled(settingsService.GetSettings().UsageStatsAllowed())
-		settingsService.Subscribe(func(s settings.Settings) { usageService.SetEnabled(s.UsageStatsAllowed()) })
-
-		diagnosticsService, err := diagnostics.NewService(identity,
-			func() bool { return settingsService.GetSettings().DiagnosticsAllowed() })
-		if err != nil {
-			fatal("start diagnostics", err)
-		}
-		diagnosticsService.SetEnabled(settingsService.GetSettings().DiagnosticsAllowed())
-		settingsService.Subscribe(func(s settings.Settings) { diagnosticsService.SetEnabled(s.DiagnosticsAllowed()) })
-		diagService = diagnosticsService
-		uploadLogs = func(ctx context.Context) (string, error) {
-			sent, err := diagnosticsService.SendLogsContext(ctx)
-			return sent.ID, err
-		}
-		slog.SetDefault(slog.New(diagnostics.NewLogHandler(slog.Default().Handler(), diagnosticsService)))
-
-		libraryService.AddSessionWatcher(heartbeatService)
-		libraryService.SetUsageRecorder(usageService.Record)
-		downloadManager.SetUsageRecorder(usageService.Record)
-		installService.SetUsageRecorder(usageService.Record)
-		updateService.SetUsageRecorder(usageService.Record)
-
-		extraServices = append(extraServices,
-			application.NewService(heartbeatService),
-			application.NewService(usageService),
-			application.NewService(diagnosticsService),
-		)
-	}
-
-	supportService, err := support.NewService(account.BaseURL(), accountService.SessionToken,
-		support.Deps{Language: appService.UILanguage, UploadLogs: uploadLogs})
-	if err != nil {
-		fatal("start support service", err)
-	}
-
-	current := settingsService.GetSettings()
-
-	overlayService, err := overlay.NewService(current.OverlayEnabled, current.OverlayHotkey)
-	if err != nil {
-		fatal("start overlay service", err)
-	}
-	if err := overlayService.ConfigureScreenshots(current.ScreenshotsEnabled, current.ScreenshotHotkey); err != nil {
-		fatal("configure screenshot hotkey", err)
-	}
-	screenshotService, err := screenshots.NewService(settingsService.GetSettings, runningGames{libraryService})
-	if err != nil {
-		fatal("start screenshots service", err)
-	}
-	screenshotService.SetTitleResolver(func(gameID string) (string, bool) {
-		game, err := libraryService.Find(gameID)
-		if err != nil {
-			return "", false
-		}
-		return game.Title, true
-	})
-	overlayService.SetScreenshotHandler(screenshotService.Capture)
-	screenshotService.SetArmer(overlayService.SetScreenshotsArmed)
-	libraryService.AddSessionWatcher(screenshotService)
-
-	sysreqService, err := sysreq.NewService(metadataService)
-	if err != nil {
-		fatal("start requirements check", err)
-	}
-	gameModeWindow := &lateWindow{trayOn: func() bool { return settingsService.GetSettings().MinimizeToTray }}
-	gameModeDeps := gamemode.SystemDeps()
-	gameModeDeps.Settings = settingsService.GetSettings
-	gameModeDeps.PID = libraryService.RunningPID
-	gameModeDeps.Window = gameModeWindow
-	gameModeDeps.Emit = func(name string, data any) {
-		if app := application.Get(); app != nil {
-			app.Event.Emit(name, data)
-		}
-	}
-	gameModeService, err := gamemode.New(configDir, gameModeDeps)
-	if err != nil {
-		fatal("start game mode service", err)
-	}
-	libraryService.AddSessionWatcher(gameModeService)
-
-	mediaService := media.NewService()
-	diskUsageService, err := diskusage.NewService(diskusage.Deps{
-		Settings:    settingsService.GetSettings,
-		Library:     libraryService,
-		Downloads:   downloadManager,
-		Installs:    installService,
-		Relocations: relocateService,
-		Updates:     updateService,
-		Screenshots: screenshotService,
-		Snapshots:   saveBackupService,
-	})
-	if err != nil {
-		fatal("start disk usage service", err)
-	}
-
-	var trayController *tray.Controller
-
-	services := []application.Service{
-		application.NewService(appService),
-		application.NewService(navigation),
-		application.NewService(deeplinkService),
-		application.NewService(accountService),
-		application.NewService(accountSyncService),
-		application.NewService(socialService),
-		application.NewService(messagingService),
-		application.NewService(onlineService),
-		application.NewService(reviewsService),
-		application.NewService(supportService),
-		application.NewService(settingsService),
-		application.NewService(libraryService),
-		application.NewService(emulatorService),
-		application.NewService(emulatorPrompts),
-		application.NewService(profileService),
-		application.NewService(playlogService),
-		application.NewService(downloadManager),
-		application.NewService(installService),
-		application.NewService(titlesDictService),
-		application.NewService(catalogService),
-		application.NewService(sourcesService),
-		application.NewService(searchService),
-		application.NewService(updateService),
-		application.NewService(saveBackupService),
-		application.NewService(cloudSavesService),
-		application.NewService(achievementsService),
-		application.NewService(achievementsReporter),
-		application.NewService(metadataService),
-		application.NewService(sysreqService),
-		application.NewService(discoveryService),
-		application.NewService(extlibService),
-		application.NewService(discordService),
-		application.NewService(legalService),
-		application.NewService(historyService),
-		application.NewService(watchlistService),
-		application.NewService(compatService),
-		application.NewService(themeService),
-		application.NewService(lanService),
-		application.NewService(relocateService),
-		application.NewService(redistService),
-		application.NewService(wrappersService),
-		// Registered whether or not telemetry ever started: the window that
-		// shows what was sent must open and say "nothing" rather than fail.
-		application.NewService(telemetrylog.NewService()),
-		application.NewService(selfupdateService),
-		application.NewService(overlayService),
-		application.NewService(screenshotService),
-		application.NewService(gameModeService),
-		application.NewService(mediaService),
-		application.NewService(diskUsageService),
-	}
-	services = append(services, extraServices...)
-	services = append(services, extraCompatServices...)
-
-	windowsOptions := application.WindowsOptions{
-		AdditionalBrowserArgs: append(browserArgs(current.HardwareAcceleration), qaArgs...),
-	}
-	instanceID, err := launcherInstanceID()
-	if err != nil {
-		fatal("resolve single instance id", err)
-	}
-	if settings.IsPortable() {
-		windowsOptions.WebviewUserDataPath = filepath.Join(configDir, "webview2")
-	}
-
-	wails := application.New(application.Options{
-		Name:        "Typhon",
-		Description: "Typhon game launcher",
-		Windows:     windowsOptions,
-		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID: instanceID,
-			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
-				launches.Receive(data.Args)
-			},
-		},
-		Services: services,
-		Assets: application.AssetOptions{
-			Handler:    application.AssetFileServerFS(assets),
-			Middleware: application.ChainMiddleware(overlay.GuardAssets, metadataService.Middleware, screenshotService.Middleware),
-		},
-		Mac: application.MacOptions{
-			// С включённым сворачиванием в трей приложение обязано пережить
-			// закрытие окна: иначе крестик убивает лаунчер вместе с
-			// загрузками, а иконка в строке меню возвращать уже нечего.
-			ApplicationShouldTerminateAfterLastWindowClosed: !current.MinimizeToTray,
-		},
-	})
-
-	window := wails.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            windowTitle(),
-		Width:            1440,
-		Height:           900,
-		MinWidth:         1100,
-		MinHeight:        750,
-		Frameless:        true,
-		BackgroundColour: application.NewRGB(11, 16, 22),
-		// Started from a game shortcut the launcher stays out of the way, but
-		// only when the tray icon is there to bring it back: hiding a window
-		// nobody can reopen leaves a process the user cannot reach.
-		Hidden: playRequested && current.MinimizeToTray,
-		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 55,
-			Backdrop:                application.MacBackdropTranslucent,
-			TitleBar:                application.MacTitleBarHiddenInset,
-		},
-		URL: "/",
-	})
-
-	gameModeWindow.window.Store(window)
-
-	chatDesktop := messaging.NewDesktop(context.Background(), wails, window)
-	messagingService.SetNotifier(chatDesktop.Notify, chatDesktop.Clear)
-	chatDesktop.SetSuppress(overlayService.Visible)
-	defer chatDesktop.Close()
-	overlayService.Attach(wails)
-	portable := settings.IsPortable()
-	owner := protocolOwner{production: productionBuild, portable: portable, qa: qaTitleSuffix != ""}
-	if err := registerProtocol(owner, os.Executable, protocolreg.InstallDir, protocolreg.Register); err != nil {
-		slog.Warn("register typhon protocol", "component", "app", "operation", "register_protocol", "error", err)
-	}
-	autostartManager := autostart.ForPlatform(wails.Autostart)
-	if portable {
-		autostartManager = autostart.Unsupported("автозапуск недоступен в портативном режиме")
-	}
-	autostartService, err := autostart.NewService(autostartManager)
-	if err != nil {
-		fatal("start autostart service", err)
-	}
-	recentCtx, stopRecent := context.WithCancel(context.Background())
-	recent := &recentMenu{
-		fetch:    func() []tray.Game { return trayGames(libraryService.RecentGames(tray.MaxRecent)) },
-		language: appService.UILanguage,
-		open:     func() { trayController.Open() },
-		quit:     func() { trayController.Quit() },
-		play:     func(id string) { playFromTray(outsidePlayer, id, func() { trayController.Open() }) },
-		stop:     func(id string) { stopFromTray(libraryService, id, func() { trayController.Open() }) },
-	}
-	recent.setGames(recent.fetch())
-	menuRefresh := tray.NewCoalescer(recentCtx, recentRefreshDelay, recent.refresh)
-	refreshJumpList := jumpListRefresher(libraryService, appService.UILanguage, jumpListAllowed(portable, qaTitleSuffix != ""))
-	var listRefresh *tray.Coalescer
-	if refreshJumpList != nil {
-		listRefresh = tray.NewCoalescer(recentCtx, recentRefreshDelay, refreshJumpList)
-	}
-	recentChanged := func() {
-		menuRefresh.Trigger()
-		if listRefresh != nil {
-			listRefresh.Trigger()
-		}
-	}
-	for _, name := range []string{"game:started", "game:stopped", library.EventUpdated} {
-		unsubscribe := wails.Event.On(name, func(*application.CustomEvent) { recentChanged() })
-		defer unsubscribe()
-	}
-	settingsService.Subscribe(func(settings.Settings) { recentChanged() })
-	wails.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		recent.running.Store(true)
-		recentChanged()
-	})
-	// A refresh that reaches InvokeSync after the UI loop has stopped would wait
-	// on it forever, so the menu is cut off from refreshes as shutdown begins.
-	wails.OnShutdown(func() {
-		recent.running.Store(false)
-		stopRecent()
-		waitBounded("tray click handlers", shutdownWaitLimit, recent.async.Close)
-	})
-	defer func() {
-		stopRecent()
-		menuRefresh.Close()
-		waitBounded("tray menu refresh", shutdownWaitLimit, menuRefresh.Wait)
-		if listRefresh != nil {
-			listRefresh.Close()
-			waitBounded("jump list refresh", shutdownWaitLimit, listRefresh.Wait)
-		}
-	}()
-
-	trayController, err = tray.New(windowControl{window: window}, func() (tray.Tray, error) {
-		return newSystemTray(wails, recent)
-	}, wails.Quit)
-	if err != nil {
-		fatal("start tray controller", err)
-	}
-	if err := settingsService.AddApplier(func(prev, next settings.Settings) error {
-		if prev.LaunchOnStartup == next.LaunchOnStartup {
-			return nil
-		}
-		return autostartService.Apply(next.LaunchOnStartup)
-	}); err != nil {
-		fatal("register autostart applier", err)
-	}
-	if err := settingsService.AddApplier(func(prev, next settings.Settings) error {
-		if prev.MinimizeToTray == next.MinimizeToTray {
-			return nil
-		}
-		return trayController.Apply(next.MinimizeToTray)
-	}); err != nil {
-		fatal("register tray applier", err)
-	}
-	if err := settingsService.AddApplier(overlayService.Apply); err != nil {
-		fatal("register overlay applier", err)
-	}
-	// Remote control has its own device id, like compat sharing: the
-	// telemetry installation id must not become linked to the account.
-	remoteDeviceID := ""
-	if remoteIdentity, err := clientid.LoadAt(filepath.Join(configDir, "remote-device.json")); err != nil {
-		slog.Error("load remote control device id", "error", err)
-	} else {
-		remoteDeviceID = remoteIdentity.InstallationID
-	}
-	stopRemoteControl, err := startRemoteControl(context.Background(), remoteControlDeps{
-		installationID: remoteDeviceID,
-		token:          accountService.SessionToken,
-		downloads:      downloadManager,
-		manager:        downloadManager,
-		releases:       sourcesService,
-		library:        libraryService,
-		settings:       settingsService,
-		messaging:      messagingService,
-	})
-	if err != nil {
-		fatal("start discord remote control", err)
-	}
-	wails.OnShutdown(stopRemoteControl)
-
-	// A locked-down registry or a refused tray icon must not keep the launcher
-	// from starting: the toggle in settings goes through SaveSettingsPatch, which
-	// runs the same appliers and does report the failure to the user.
-	if !portable {
-		if err := autostartService.Apply(current.LaunchOnStartup); err != nil {
-			slog.Error("apply autostart", "error", err)
-		}
-	}
-	if err := trayController.Apply(current.MinimizeToTray); err != nil {
-		slog.Error("apply tray", "error", err)
-	}
-
-	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		if trayController.CloseRequested() {
-			event.Cancel()
-			return
-		}
-		// Трея нет — значит возвращать окно будет нечем. На macOS выход по
-		// закрытию последнего окна отключён ради трея, поэтому без этого
-		// вызова остался бы процесс без окна и без иконки.
-		wails.Quit()
-	})
-
-	// Services have all started by the time either event fires. A start that
-	// hides the window in the tray is judged by ApplicationStarted: nothing
-	// promises that a hidden webview reports its runtime as ready.
-	if playRequested && current.MinimizeToTray {
-		wails.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-			startGuard.Succeeded()
-		})
-	} else {
-		window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
-			startGuard.Succeeded()
-		})
-	}
-
-	if playRequested {
-		// PlayGame нужен контекст из ServiceStartup, а сервисы стартуют только
-		// внутри wails.Run: вызов до него ярлык с холодного старта отклонял.
-		wails.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-			playFromShortcut(outsidePlayer, playReq, func() { window.Show() })
-		})
-	}
-
-	// Launches that reached the running instance during start-up wait here: the
-	// tray controller exists and the services have their contexts only once the
-	// application is running.
-	if urlEventCarriesLink(runtime.GOOS) {
-		wails.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(event *application.ApplicationEvent) {
-			launches.Receive(launchFromURL(event.Context().URL()))
-		})
-	}
-	wails.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		launches.Ready(func(args []string) {
-			handleSecondLaunch(args, outsidePlayer, trayController, navigation, func(route string) { emitNavigate(application.Get(), route) })
-		})
-	})
-
-	slog.Info("typhon starting", "version", app.Version)
-	if err := wails.Run(); err != nil {
-		fatal("run application", err)
-	}
+// addLaunchHooks adds the pre-launch hooks in the order the library runs
+// them. The cloud check goes first: the library stops at the first block, so
+// a launch the cloud holds back costs no pre-launch backup.
+func addLaunchHooks(lib launchHookAdder, cloudSaves, saveBackup library.LaunchHook) {
+	lib.AddLaunchHook(cloudSaves)
+	lib.AddLaunchHook(saveBackup)
 }
 
 type gamePlayer interface {
@@ -1174,7 +391,7 @@ type playRequest struct {
 
 func playFromShortcut(player gamePlayer, req playRequest, reveal func()) {
 	if err := player.PlayGameProfile(req.id, req.profile); err != nil {
-		if !noteEmulatorNeeded(req.id, err) {
+		if !noteLaunchHeld(req.id, err) {
 			slog.Error("play from shortcut", "id", req.id, "profile", req.profile, "error", err)
 		}
 		reveal()
@@ -1266,7 +483,7 @@ func (w *lateWindow) Show() {
 }
 
 func newAchievementsService(configDir string, accountService *account.Service, libraryService *library.Service, catalogService *catalog.Service, appService *app.Service, reporter achievements.Reporter) *achievements.Service {
-	client, err := typhonapi.New(account.BaseURL(), accountService.SessionToken)
+	client, err := typhonapi.New(account.BaseURL(), accountService.SessionAccess())
 	if err != nil {
 		fatal("start achievements api client", err)
 	}
@@ -1286,7 +503,7 @@ func newAchievementsService(configDir string, accountService *account.Service, l
 }
 
 func metadataProvider(accountService *account.Service) metadata.Provider {
-	client, err := typhonapi.New(account.BaseURL(), accountService.SessionToken)
+	client, err := typhonapi.New(account.BaseURL(), accountService.SessionAccess())
 	if err != nil {
 		slog.Error("metadata provider disabled", "error", err)
 		return nil
@@ -1435,4 +652,11 @@ func windowTitleFor(ver string) string {
 		return name + " [devmock]"
 	}
 	return name + qaTitleSuffix
+}
+
+func successorActivationPolicy(successor bool) application.ActivationPolicy {
+	if successor {
+		return application.ActivationPolicyAccessory
+	}
+	return application.ActivationPolicyRegular
 }

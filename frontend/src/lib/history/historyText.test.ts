@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { historyLabel } from './historyText';
+import { historyLabel, historyTitleParts, historyWhen } from './historyText';
+import { msg } from '../i18n';
+import { clockTime, longDate } from '../utils/format';
 import { Kind, type Record } from '../../../bindings/typhon/internal/history';
 
 const record = (over: Partial<Record> = {}): Record => ({
@@ -101,5 +103,42 @@ describe('historyLabel', () => {
     const label = historyLabel(record({ kind: '' as Kind }));
     expect(label.title).not.toBe('');
     expect(label.title).toContain('Cyberpunk 2077');
+  });
+});
+
+describe('historyWhen', () => {
+  it('gives the time of day for the row and the date with the time in full', () => {
+    const at = new Date(2026, 10, 22, 20, 5);
+    expect(historyWhen(at.toISOString())).toEqual({
+      words: clockTime(at),
+      exact: msg('transfers.historyExactTime', { date: longDate(at), time: clockTime(at) }),
+    });
+  });
+
+  it('gives nothing for a time that cannot be read', () => {
+    expect(historyWhen('not a date')).toBeNull();
+    expect(historyWhen('')).toBeNull();
+  });
+});
+
+describe('historyTitleParts', () => {
+  it('cuts the title around the game name, the words keeping their order', () => {
+    const rolled = record({ title: 'Doom', kind: Kind.KindRolledBack, toVersion: '1.2' });
+    const parts = historyTitleParts(rolled);
+    expect(parts.name).toBe('Doom');
+    expect(parts.before + parts.name + parts.after).toBe(historyLabel(rolled).title);
+  });
+
+  it('names an untitled game "Game"', () => {
+    const parts = historyTitleParts(record({ title: '' }));
+    expect(parts.name).toBe(msg('transfers.historyUntitledGame'));
+    expect(parts.before + parts.name + parts.after).toBe(historyLabel(record({ title: '' })).title);
+  });
+
+  it.each(Object.values(Kind))('keeps the whole title of a %s record', (kind) => {
+    const item = record({ kind, title: 'Hades', fromVersion: '1', toVersion: '2', bytesKnown: true, bytes: 10 });
+    const parts = historyTitleParts(item);
+    expect(parts.before + parts.name + parts.after).toBe(historyLabel(item).title);
+    expect(parts.name).toBe('Hades');
   });
 });

@@ -13,6 +13,8 @@ export const REASONS: Record<string, MessageKey> = {
   'catalog.no_provider_id': 'errMetadata.catalogNoProviderId',
   'catalog.no_timestamp': 'errMetadata.catalogNoTimestamp',
   'catalog.save_failed': 'errMetadata.catalogSaveFailed',
+  'catalog.backend_outdated': 'errMetadata.catalogBackendOutdated',
+  'catalog.changed': 'errMetadata.catalogChanged',
   'metadata.no_game_id': 'errMetadata.metadataNoGameId',
   'metadata.not_started': 'errMetadata.metadataNotStarted',
   'metadata.empty_query': 'errMetadata.metadataEmptyQuery',

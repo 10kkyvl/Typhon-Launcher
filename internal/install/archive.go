@@ -11,10 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"typhon/internal/platform"
 	"typhon/internal/uierr"
 )
 
-const copyBufferSize = 256 * 1024
+const copyBufferSize = platform.CopyBufferSize
 
 var (
 	errUnsupportedArchive = uierr.New("install.unsupported_archive", "формат архива не поддерживается, распакуйте вручную")
@@ -73,7 +74,7 @@ func ExtractArchive(ctx context.Context, archivePath, dest string, onProgress fu
 	if err != nil {
 		return err
 	}
-	rep.flush()
+	rep.Flush()
 	return nil
 }
 
@@ -124,11 +125,11 @@ func writeEntry(ctx context.Context, target string, mode fs.FileMode, src io.Rea
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, entryMode(mode))
+	f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, platform.CopyEntryMode(mode))
 	if err != nil {
 		return err
 	}
-	if err := copyStream(ctx, f, src, rep, buf); err != nil {
+	if err := platform.CopyStream(ctx, f, src, rep, buf); err != nil {
 		if cerr := f.Close(); cerr != nil {
 			return fmt.Errorf("%w: close: %w", err, cerr)
 		}
@@ -141,32 +142,4 @@ func writeEntry(ctx context.Context, target string, mode fs.FileMode, src io.Rea
 		return err
 	}
 	return f.Close()
-}
-
-func entryMode(mode fs.FileMode) fs.FileMode {
-	if mode.Perm()&0o111 != 0 {
-		return 0o755
-	}
-	return 0o644
-}
-
-func copyStream(ctx context.Context, dst io.Writer, src io.Reader, rep *reporter, buf []byte) error {
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		n, readErr := src.Read(buf)
-		if n > 0 {
-			if _, err := dst.Write(buf[:n]); err != nil {
-				return err
-			}
-			rep.add(int64(n))
-		}
-		if readErr == io.EOF {
-			return nil
-		}
-		if readErr != nil {
-			return readErr
-		}
-	}
 }

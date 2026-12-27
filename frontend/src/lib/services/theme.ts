@@ -3,7 +3,7 @@ import { locale } from '../i18n/locale';
 import { Service } from '../../../bindings/typhon/internal/theme';
 import type { Theme as BindingTheme } from '../../../bindings/typhon/internal/theme';
 import { msg } from '../i18n';
-import { inWails } from './backend';
+import { desktopCall, requireDesktop } from './bridge';
 import type { ThemeLayout } from '../theme/layout';
 
 export type { BindingTheme };
@@ -24,8 +24,6 @@ export interface Theme {
   builtIn: boolean;
   updatedAt: string;
 }
-
-const unavailable = () => new Error('unavailable in browser');
 
 function cleanTokens(tokens: BindingTheme['tokens']): Record<string, string> {
   const clean: Record<string, string> = {};
@@ -76,78 +74,78 @@ function fallbackTheme(): Theme {
   };
 }
 
-export async function listThemes(): Promise<Theme[]> {
-  if (!inWails) return [];
-  const list = (await Service.List()) ?? [];
-  return list.map(toTheme);
+export function listThemes(): Promise<Theme[]> {
+  return desktopCall(
+    async () => {
+      const list = (await Service.List()) ?? [];
+      return list.map(toTheme);
+    },
+    async () => [],
+  );
 }
 
 export async function getTheme(id: string): Promise<Theme> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return toTheme(await Service.Get(id));
 }
 
 export async function saveTheme(theme: Theme): Promise<Theme> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return toTheme(await Service.Save(fromTheme({ ...theme, builtIn: false })));
 }
 
 export async function deleteTheme(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Service.Delete(id);
 }
 
 export async function applyTheme(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Service.Apply(id);
 }
 
 export async function confirmTheme(id: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Service.Confirm(id);
 }
 
-export async function activeTheme(): Promise<Theme> {
-  if (!inWails) return fallbackTheme();
-  return toTheme(await Service.Active());
+export function activeTheme(): Promise<Theme> {
+  return desktopCall(async () => toTheme(await Service.Active()), async () => fallbackTheme());
 }
 
 export async function importTheme(path: string): Promise<Theme> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return toTheme(await Service.Import(path));
 }
 
 export async function importThemeText(text: string, name: string): Promise<Theme> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return toTheme(await Service.ImportText(text, name));
 }
 
 export async function exportTheme(id: string, path: string): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Service.Export(id, path);
 }
 
 export async function resetTheme(): Promise<void> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   await Service.Reset();
 }
 
-export async function selectThemeFile(): Promise<string> {
-  if (!inWails) return '';
-  return await Service.SelectThemeFile(get(locale));
+export function selectThemeFile(): Promise<string> {
+  return desktopCall(async () => await Service.SelectThemeFile(get(locale)), async () => '');
 }
 
-export async function selectExportPath(): Promise<string> {
-  if (!inWails) return '';
-  return await Service.SelectExportPath(get(locale));
+export function selectExportPath(): Promise<string> {
+  return desktopCall(async () => await Service.SelectExportPath(get(locale)), async () => '');
 }
 
-export async function selectSkillFolder(): Promise<string> {
-  if (!inWails) return '';
-  return await Service.SelectSkillFolder(get(locale));
+export function selectSkillFolder(): Promise<string> {
+  return desktopCall(async () => await Service.SelectSkillFolder(get(locale)), async () => '');
 }
 
 export async function saveAISkill(dir: string): Promise<string> {
-  if (!inWails) throw unavailable();
+  requireDesktop();
   return await Service.SaveAISkill(dir);
 }

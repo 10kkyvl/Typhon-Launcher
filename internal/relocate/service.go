@@ -2,8 +2,6 @@ package relocate
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,36 +14,69 @@ import (
 
 	"typhon/internal/dialogtext"
 	"typhon/internal/download"
+	"typhon/internal/handoffgate"
 	"typhon/internal/hashdir"
 	"typhon/internal/history"
-	"typhon/internal/install"
+
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/settings"
+	"typhon/internal/storage"
 	"typhon/internal/uierr"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
-	eventStarted   = "move:started"
-	eventProgress  = "move:progress"
-	eventCompleted = "move:completed"
-	eventFailed    = "move:failed"
-	eventCancelled = "move:cancelled"
-	eventDegraded  = "move:degraded"
+	EventStarted   = "move:started"
+	EventProgress  = "move:progress"
+	EventCompleted = "move:completed"
+	EventFailed    = "move:failed"
+	EventCancelled = "move:cancelled"
+	EventDegraded  = "move:degraded"
 
 	progressThrottle = 250 * time.Millisecond
 )
 
-type degradedStatus struct {
-	Degraded bool   `json:"degraded"`
-	Message  string `json:"message"`
-}
+// DegradedStatus is the move:degraded event payload, the shape of
+// download.DegradedStatus: Code is the first uierr code of the failure, empty
+// when it has none.
+type DegradedStatus = storage.DegradedStatus
 
 // busyChecker matches internal/install.Service.Busy and
 // internal/updates.Service.Busy.
 type busyChecker interface{ Busy(gameID string) bool }
+
+type installGuard interface {
+	busyChecker
+	ReserveMove(...string) (func(), error)
+}
+
+type libraryOps interface {
+	Find(id string) (library.Game, error)
+	GetGames() []library.Game
+	GetInstalledGames() []library.Game
+	IsRunning(id string) bool
+	CheckRelocatable(id string) error
+	FolderNeighbours(id string) ([]library.FolderNeighbour, error)
+	BeginMove(id string, copies ...string) (func(), error)
+	BeginRecovery(id, source string, copies ...string) (func(), error)
+	BeginCopyRemoval(id, live, spare string) (func(), error)
+	Relocate(id, newInstallDir string) (library.Game, error)
+}
+
+type downloadOps interface {
+	ByOrigin(gameID string, purpose download.Purpose) []download.Download
+	ReserveMoveFolders(copyDir, liveDir string) (func(), error)
+	ReserveLibraryMove(recovering bool) (func(), error)
+	Repoint(ctx context.Context, oldRoot, newRoot string) error
+}
+
+type settingsOps interface {
+	GetSettings() settings.Settings
+	ProposeLibraryPath(parent string) (string, error)
+	Update(func(*settings.Settings) error) (settings.Settings, error)
+}
 
 type Service struct {
 	mu      sync.Mutex
@@ -55,15 +86,15 @@ type Service struct {
 	done    map[string]chan struct{}
 	lastTx  map[string]time.Time
 
-	settings *settings.Service
-	lib      *library.Service
-	dl       *download.Manager
-	inst     busyChecker
+	settings settingsOps
+	lib      libraryOps
+	dl       downloadOps
+	inst     installGuard
 	upd      busyChecker
 
 	historyRecord func(history.Record) error
 
-	status degradedStatus
+	status DegradedStatus
 
 	// afterItem is a test-only hook, invoked synchronously right after a
 	// library-move queue item settles, so tests can call Cancel exactly
@@ -74,15 +105,18 @@ type Service struct {
 	cancel  context.CancelFunc
 	closing bool
 	wg      sync.WaitGroup
+	// recovering is set while the startup's recoverAll runs.
+	recovering bool
 
 	// reservedStaging holds the staging folders that are being deleted from
 	// outside; a move may not copy into one of them.
 	reservedStaging map[string]int
+	copyRemovals    int
 }
 
 const stagingSuffix = ".staging"
 
-func NewService(set *settings.Service, lib *library.Service, dl *download.Manager, inst, upd busyChecker) (*Service, error) {
+func NewService(set settingsOps, lib libraryOps, dl downloadOps, inst installGuard, upd busyChecker) (*Service, error) {
 	dir, err := settings.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve config dir: %w", err)
@@ -91,7 +125,7 @@ func NewService(set *settings.Service, lib *library.Service, dl *download.Manage
 }
 
 //wails:ignore
-func NewServiceAt(dir string, set *settings.Service, lib *library.Service, dl *download.Manager, inst, upd busyChecker) (*Service, error) {
+func NewServiceAt(dir string, set settingsOps, lib libraryOps, dl downloadOps, inst installGuard, upd busyChecker) (*Service, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, errors.New("moves state dir unavailable")
 	}
@@ -106,28 +140,56 @@ func NewServiceAt(dir string, set *settings.Service, lib *library.Service, dl *d
 		running:  map[string]context.CancelFunc{},
 		done:     map[string]chan struct{}{},
 		lastTx:   map[string]time.Time{},
-		settings: set,
-		lib:      lib,
-		dl:       dl,
+		settings: platform.OptionalService(set),
+		lib:      platform.OptionalService(lib),
+		dl:       platform.OptionalService(dl),
 		inst:     inst,
 		upd:      upd,
 	}, nil
 }
 
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+// ServiceStartup runs the startup at once, or after the old launcher has
+// exited when this one is the successor of a seamless update.
+func (s *Service) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	return handoffgate.Startup(ctx, "relocate", func() error { return s.startService(ctx, opts) })
+}
+
+func (s *Service) startService(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	s.ctx, s.cancel = context.WithCancel(ctx)
+	s.recovering = true
 	s.mu.Unlock()
 
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
+		defer func() {
+			s.mu.Lock()
+			s.recovering = false
+			s.mu.Unlock()
+		}()
 		s.recoverAll(s.ctx)
 	}()
 	return nil
 }
 
+// WorkRunning reports whether a move runs now: one started by MoveGame or
+// MoveLibrary that has not reached a terminal stage, or the startup's
+// recovery of interrupted moves. The self-update asks it before it quits the
+// launcher, whose shutdown cancels a move and waits for it to stop. A move
+// left in the journal for a later start is not running.
+//
+//wails:ignore
+func (s *Service) WorkRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.running) > 0 || s.recovering || s.copyRemovals > 0
+}
+
 func (s *Service) ServiceShutdown() error {
+	if !handoffgate.Stopping("relocate") {
+		return nil
+	}
 	s.mu.Lock()
 	s.closing = true
 	cancel := s.cancel
@@ -206,11 +268,7 @@ func (s *Service) context() (context.Context, error) {
 }
 
 func newID() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("m%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(buf)
+	return storage.NewID("m")
 }
 
 // --- journal bookkeeping -----------------------------------------------
@@ -247,28 +305,123 @@ func (s *Service) jobSnapshot(id string) (Job, error) {
 // — that gap is exactly the TOCTOU invariant 17 forbids.
 func (s *Service) registerJob(job Job) error {
 	s.mu.Lock()
-	if s.closing {
-		s.mu.Unlock()
-		return uierr.New("relocate.shutting_down", "операция переноса недоступна: сервис завершает работу")
-	}
-	if err := s.conflictsLocked(job.GameID, job.Source, job.Target); err != nil {
-		s.mu.Unlock()
+	ended, err := s.registerLocked(job)
+	s.mu.Unlock()
+	if err != nil {
 		return err
+	}
+	emitRegistered(job, ended)
+	return nil
+}
+
+// registerLocked is registerJob's check and append, under s.mu. It returns
+// the jobs the new one ended, for emitRegistered.
+func (s *Service) registerLocked(job Job) ([]Job, error) {
+	if s.closing {
+		return nil, uierr.New("relocate.shutting_down", "операция переноса недоступна: сервис завершает работу")
+	}
+	if err := s.conflictsLocked(job.Scope, job.GameID, job.Source, job.Target); err != nil {
+		return nil, err
 	}
 	if job.Scope == ScopeLibrary {
 		if err := s.libraryConflictLocked(); err != nil {
-			s.mu.Unlock()
-			return err
+			return nil, err
 		}
+	}
+	previous := cloneJobs(s.jobs)
+	ended := s.supersedeLocked(job.GameID, job.ID, job.Source)
+	if job.Scope == ScopeLibrary {
+		ended = append(ended, s.supersedeLibraryLocked(job.ID)...)
 	}
 	s.jobs = append(s.jobs, job)
 	if err := s.persistJournalLocked(); err != nil {
-		s.jobs = s.jobs[:len(s.jobs)-1]
-		s.mu.Unlock()
-		return err
+		s.jobs = previous
+		return nil, err
 	}
+	return ended, nil
+}
+
+func emitRegistered(job Job, ended []Job) {
+	for _, old := range ended {
+		platform.Emit(EventFailed, old)
+	}
+	platform.Emit(EventStarted, job.clone())
+}
+
+// supersedeLocked ends every resumable failed move of gameID but keep, as a
+// recovery ends a move whose card moved on: a new move of the game starts
+// from source, the folder its card names, and the old move must never resume
+// over it. The caller writes the journal with the new move in the same
+// persist and restores the jobs it saved before this call when that fails.
+// It returns the ended jobs for their events.
+func (s *Service) supersedeLocked(gameID, keep, source string) []Job {
+	switch gameID {
+	case "", itemDownloads, itemScreenshots, itemSettings:
+		return nil
+	}
+	var ended []Job
+	for i := range s.jobs {
+		j := &s.jobs[i]
+		if j.ID == keep || j.GameID != gameID || j.Orphaned || j.Stage != StageFailed || !resumable(j.FailedAt) {
+			continue
+		}
+		endForCard(j, j.FailedAt == StageCleanup || platform.SamePath(source, j.Target), ErrMovedOn)
+		j.UpdatedAt = time.Now()
+		ended = append(ended, j.clone())
+	}
+	return ended
+}
+
+// supersedeLibraryLocked ends, for good, every failed library move whose
+// downloads, screenshots or settings item waits to be resumed when a new
+// library move starts: resumed after it, the old move would take the library back to its
+// own root. Nothing is deleted. A game item is the game's own (supersedeLocked
+// when the new move reaches the game). Same journal write as registerLocked.
+func (s *Service) supersedeLibraryLocked(keep string) []Job {
+	var ended []Job
+	for i := range s.jobs {
+		j := &s.jobs[i]
+		if j.ID == keep || j.Scope != ScopeLibrary || gameItem(j.GameID) || j.Orphaned || j.Stage != StageFailed || !resumable(j.FailedAt) {
+			continue
+		}
+		j.Error = fmt.Errorf("%w: a later library move replaced this one", ErrLibraryMovedOn).Error()
+		j.FailedAt = ""
+		j.UpdatedAt = time.Now()
+		ended = append(ended, j.clone())
+	}
+	return ended
+}
+
+// startGameItem makes a game the current item of a library move, as mutate
+// says, and ends that game's resumable failed moves in the same journal write
+// (see supersedeLocked).
+func (s *Service) startGameItem(jobID string, mutate func(*Job)) error {
+	s.mu.Lock()
+	job := s.findJobLocked(jobID)
+	if job == nil {
+		s.mu.Unlock()
+		return ErrJobNotFound
+	}
+	previous := cloneJobs(s.jobs)
+	mutate(job)
+	job.Stage = StagePrepare
+	job.UpdatedAt = time.Now()
+	snap := job.clone()
+	ended := s.supersedeLocked(snap.GameID, jobID, snap.Source)
+	if err := s.persistJournalLocked(); err != nil {
+		s.jobs = previous
+		s.status.Mark(err)
+		status := s.status
+		s.mu.Unlock()
+		platform.Emit(EventDegraded, status)
+		return fmt.Errorf("persist move transition: %w", err)
+	}
+	s.status.Clear()
 	s.mu.Unlock()
-	emit(eventStarted, job.clone())
+	for _, old := range ended {
+		platform.Emit(EventFailed, old)
+	}
+	platform.Emit(EventProgress, snap)
 	return nil
 }
 
@@ -296,9 +449,15 @@ func pathsConflict(aSource, aTarget, bSource, bTarget string) bool {
 	return false
 }
 
-func (s *Service) conflictsLocked(gameID, source, target string) error {
+func (s *Service) conflictsLocked(scope Scope, gameID, source, target string) error {
 	for _, j := range s.jobs {
 		if !jobActiveStage(j.Stage) {
+			if scope == ScopeLibrary && redoneByLibraryMove(j) {
+				continue
+			}
+			if target != "" && keepsCopy(j) && pathsConflict(target, target+stagingSuffix, j.Target, j.Staging) {
+				return fmt.Errorf("%s: %w", target, ErrTargetNotEmpty)
+			}
 			continue
 		}
 		if gameID != "" && j.GameID == gameID {
@@ -311,13 +470,34 @@ func (s *Service) conflictsLocked(gameID, source, target string) error {
 	return nil
 }
 
-// gameConflict is conflictsLocked's gameID-only pre-check, taken before any
-// filesystem probing. Path collisions still need a real target, so those
-// stay caught only by the atomic check inside registerJob.
-func (s *Service) gameConflict(gameID string) error {
+// redoneByLibraryMove tells a library move left at the repoint of its
+// downloads or settings step. A new library move redoes that step itself
+// (Repoint proves a copy it finds in the new folder and never writes over it;
+// the settings write is the same write) and ends the old move in the journal
+// write that registers it (supersedeLibraryLocked), so the folder the old one
+// waits on is no conflict for it: the player's retry of the same move
+// finishes it instead of being refused for its own copy.
+func redoneByLibraryMove(j Job) bool {
+	return j.Scope == ScopeLibrary && !j.Orphaned && j.Stage == StageFailed && j.FailedAt == StageRepoint &&
+		(j.GameID == itemDownloads || j.GameID == itemSettings)
+}
+
+// keepsCopy tells a finished job that still holds a copy at its target or
+// staging folder: an orphan's, whose game left the library, and a failed
+// repoint's or cleanup's, which the next start resumes. Another move must not
+// copy into those folders, nor delete them on its error path.
+func keepsCopy(j Job) bool {
+	return j.Orphaned || j.FailedAt != ""
+}
+
+// gameConflict is conflictsLocked's pre-check, taken with gameID alone before
+// any filesystem probing, and with the paths again before the library hold,
+// whose refusal of a folder another move writes would otherwise come first
+// with another code. registerJob holds the atomic check.
+func (s *Service) gameConflict(gameID, source, target string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.conflictsLocked(gameID, "", "")
+	return s.conflictsLocked(ScopeGame, gameID, source, target)
 }
 
 // libraryConflictLocked refuses a second concurrent MoveLibrary: it would
@@ -357,15 +537,20 @@ func (s *Service) removeJob(id string) error {
 	}
 	if err := s.persistJournalLocked(); err != nil {
 		s.jobs = previous
-		s.status = degradedStatus{Degraded: true, Message: err.Error()}
+		s.status.Mark(err)
+		status := s.status
 		s.mu.Unlock()
 		slog.Error("persist moves journal after cleanup", "job", id, "error", err)
-		emit(eventDegraded, s.status)
+		platform.Emit(EventDegraded, status)
 		return fmt.Errorf("persist moves journal after cleanup: %w", err)
 	}
-	s.status = degradedStatus{}
+	s.status.Clear()
 	delete(s.lastTx, id)
+	removed := len(s.jobs) < len(previous) && s.findJobLocked(id) == nil
 	s.mu.Unlock()
+	if removed {
+		s.discardManifest(id)
+	}
 	return nil
 }
 
@@ -405,27 +590,28 @@ func (s *Service) guardedTransition(id string, stage Stage, guard func() error, 
 	snap := job.clone()
 	if err := s.persistJournalLocked(); err != nil {
 		*job = previous
-		s.status = degradedStatus{Degraded: true, Message: err.Error()}
+		s.status.Mark(err)
+		status := s.status
 		s.mu.Unlock()
-		emit(eventDegraded, s.status)
+		platform.Emit(EventDegraded, status)
 		return Job{}, fmt.Errorf("persist move transition: %w", err)
 	}
-	s.status = degradedStatus{}
+	s.status.Clear()
 	s.mu.Unlock()
-	emit(eventForStage(stage), snap)
+	platform.Emit(eventForStage(stage), snap)
 	return snap, nil
 }
 
 func eventForStage(stage Stage) string {
 	switch stage {
 	case StageDone:
-		return eventCompleted
+		return EventCompleted
 	case StageFailed:
-		return eventFailed
+		return EventFailed
 	case StageCancelled:
-		return eventCancelled
+		return EventCancelled
 	default:
-		return eventProgress
+		return EventProgress
 	}
 }
 
@@ -448,27 +634,35 @@ func (s *Service) setProgress(id string, copied int64, currentFile string) {
 	}
 	s.mu.Unlock()
 	if shouldEmit {
-		emit(eventProgress, snap)
-	}
-}
-
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
+		platform.Emit(EventProgress, snap)
 	}
 }
 
 // --- job lifecycle: spawn / cancel / wait -------------------------------
 
-func (s *Service) spawnJob(id string) context.Context {
+// startJob registers job and runs it in a goroutine of the service. The
+// closing check, the journal append and the WaitGroup count are one hold of
+// s.mu (I-6): a shutdown either refuses the job or waits for run to return.
+func (s *Service) startJob(job Job, run func(context.Context)) error {
 	s.mu.Lock()
-	jobCtx, cancel := context.WithCancel(s.ctx)
-	s.running[id] = cancel
-	if _, ok := s.done[id]; !ok {
-		s.done[id] = make(chan struct{})
+	ended, err := s.registerLocked(job)
+	if err != nil {
+		s.mu.Unlock()
+		return err
 	}
+	jobCtx, cancel := context.WithCancel(s.ctx)
+	s.running[job.ID] = cancel
+	if _, ok := s.done[job.ID]; !ok {
+		s.done[job.ID] = make(chan struct{})
+	}
+	s.wg.Add(1)
 	s.mu.Unlock()
-	return jobCtx
+	emitRegistered(job, ended)
+	go func() {
+		defer s.wg.Done()
+		run(jobCtx)
+	}()
+	return nil
 }
 
 func (s *Service) finishJob(id string) {
@@ -533,21 +727,69 @@ func (s *Service) checkBusy(gameID string) error {
 	return nil
 }
 
-// reserveGame takes the library's launch lock for a game. The running check
-// and the lock are one step inside the library, so a launch cannot start
-// between checkBusy and the move.
-func (s *Service) reserveGame(gameID string) (func(), error) {
-	release, err := s.lib.BeginRelocate(gameID)
+func (s *Service) reserveInstalls(paths ...string) (func(), error) {
+	if s.inst == nil {
+		return func() {}, nil
+	}
+	release, err := s.inst.ReserveMove(paths...)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInstallBusy, err)
+	}
+	return release, nil
+}
+
+// A card hold excludes play and updates. The install service also knows
+// about writers that have no game ID yet.
+func (s *Service) reserveGame(gameID, source, target string) (func(), error) {
+	release, err := s.lib.BeginMove(gameID, target, target+stagingSuffix)
 	switch {
 	case err == nil:
-		return release, nil
+		// Measuring the source can outlast another move. BeginMove holds
+		// the card's current folder, which may no longer be the one we read.
+		game, current, err := s.gameSource(gameID)
+		if err != nil {
+			release()
+			return nil, err
+		}
+		if game.Uninstalled || !platform.SamePath(current, source) {
+			release()
+			return nil, fmt.Errorf("%w: %s", ErrMovedOn, gameID)
+		}
+		releaseInstalls, err := s.reserveInstalls(source, target, target+stagingSuffix)
+		if err != nil {
+			release()
+			return nil, err
+		}
+		return func() { releaseInstalls(); release() }, nil
 	case errors.Is(err, library.ErrRelocateGameRunning):
 		return nil, fmt.Errorf("%s: %w", gameID, ErrGameRunning)
+	case errors.Is(err, library.ErrGameUpdating):
+		return nil, fmt.Errorf("%s: %w", gameID, ErrUpdateBusy)
 	case errors.Is(err, library.ErrGameRelocating):
 		return nil, fmt.Errorf("%s: %w", gameID, ErrMoveInProgress)
+	case errors.Is(err, library.ErrGameRemoving):
+		return nil, fmt.Errorf("%w: %w", ErrGameRemoving, err)
+	case errors.Is(err, library.ErrFolderShared):
+		return nil, fmt.Errorf("%w: %w", ErrFolderShared, err)
 	default:
 		return nil, fmt.Errorf("%s: %w", gameID, err)
 	}
+}
+
+// checkRelocatable refuses, before the folder is measured, a game that
+// Relocate would reject or whose folder holds another library game.
+func (s *Service) checkRelocatable(gameID string) error {
+	if err := s.lib.CheckRelocatable(gameID); err != nil {
+		return err
+	}
+	neighbours, err := s.lib.FolderNeighbours(gameID)
+	if err != nil {
+		return err
+	}
+	if len(neighbours) > 0 {
+		return fmt.Errorf("%w: %s", ErrFolderShared, neighbours[0].Title)
+	}
+	return nil
 }
 
 func gameTarget(source, parent string) (string, error) {
@@ -674,7 +916,7 @@ func (s *Service) MoveGame(gameID, parent string) (Job, error) {
 		return Job{}, err
 	}
 
-	if err := s.lib.CheckRelocatable(gameID); err != nil {
+	if err := s.checkRelocatable(gameID); err != nil {
 		return Job{}, err
 	}
 	if err := s.checkBusy(gameID); err != nil {
@@ -687,7 +929,7 @@ func (s *Service) MoveGame(gameID, parent string) (Job, error) {
 	// error instead of a clean ErrMoveInProgress. registerJob still holds
 	// the atomic guarantee (invariant 17); this only makes the common case
 	// fail fast and legibly.
-	if err := s.gameConflict(gameID); err != nil {
+	if err := s.gameConflict(gameID, "", ""); err != nil {
 		return Job{}, err
 	}
 	cleanTarget, err := gameTarget(source, parent)
@@ -695,7 +937,7 @@ func (s *Service) MoveGame(gameID, parent string) (Job, error) {
 		return Job{}, err
 	}
 
-	total, err := install.DirSize(ctx, source)
+	total, err := platform.DirSize(ctx, source)
 	if err != nil {
 		return Job{}, fmt.Errorf("measure %s: %w", source, err)
 	}
@@ -715,27 +957,25 @@ func (s *Service) MoveGame(gameID, parent string) (Job, error) {
 		StartedAt:  time.Now(),
 		UpdatedAt:  time.Now(),
 	}
-	release, err := s.reserveGame(gameID)
+	if err := s.gameConflict(gameID, source, cleanTarget); err != nil {
+		return Job{}, err
+	}
+	release, err := s.reserveGame(gameID, source, cleanTarget)
 	if err != nil {
 		return Job{}, err
 	}
-	if err := s.registerJob(job); err != nil {
+	if err := s.startJob(job, func(jobCtx context.Context) {
+		defer s.finishJob(job.ID)
+		defer release()
+		s.runGameJob(jobCtx, job.ID, source, cleanTarget)
+	}); err != nil {
 		release()
 		return Job{}, err
 	}
-
-	jobCtx := s.spawnJob(job.ID)
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer release()
-		s.runGameJob(jobCtx, job.ID, source, cleanTarget)
-	}()
 	return job.clone(), nil
 }
 
 func (s *Service) runGameJob(ctx context.Context, jobID, source, target string) {
-	defer s.finishJob(jobID)
 	if err := s.runPipeline(ctx, jobID, source, target, s.repointGame); err != nil {
 		return
 	}
@@ -759,7 +999,7 @@ func (s *Service) completeJob(jobID string) {
 	}
 	job.Stage = StageDone
 	job.UpdatedAt = time.Now()
-	emit(eventCompleted, job.clone())
+	platform.Emit(EventCompleted, job.clone())
 	if err := s.removeJob(jobID); err != nil {
 		// Logged and surfaced via move:degraded inside removeJob already;
 		// completeJob runs at the tail of a background goroutine with no
@@ -769,7 +1009,13 @@ func (s *Service) completeJob(jobID string) {
 }
 
 func (s *Service) repointGame(_ context.Context, job Job) error {
+	if game, err := s.lib.Find(job.GameID); err == nil && game.Uninstalled {
+		return fmt.Errorf("%s: %w", job.GameID, ErrGameRemoved)
+	}
 	if _, err := s.lib.Relocate(job.GameID, job.Target); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%w: relocate %s: %w", ErrVerifyFailed, job.GameID, err)
+		}
 		return fmt.Errorf("relocate %s: %w", job.GameID, err)
 	}
 	return nil
@@ -851,7 +1097,7 @@ func (s *Service) runPipeline(ctx context.Context, jobID, source, target string,
 
 var (
 	renameDir  = os.Rename
-	removeTree = os.RemoveAll
+	removeTree = storage.RemoveTree
 )
 
 // afterCopyBeforeVerify is a test-only seam: tests use it to corrupt a file
@@ -863,6 +1109,11 @@ var afterCopyBeforeVerify func(staging string)
 
 func (s *Service) copyAndVerify(ctx context.Context, jobID, source, target string) error {
 	staging := target + stagingSuffix
+	if !targetAvailable(staging) {
+		if err := s.takeOverStaging(jobID, target, staging); err != nil {
+			return s.failOrCancel(jobID, err)
+		}
+	}
 	guard := func() error {
 		if s.stagingReservedLocked(staging) {
 			return errStagingReserved
@@ -888,7 +1139,7 @@ func (s *Service) copyAndVerify(ctx context.Context, jobID, source, target strin
 	if err := s.st.saveManifest(jobID, manifest); err != nil {
 		return s.failOrCancel(jobID, err)
 	}
-	if err := install.CopyDir(ctx, source, staging, s.copyProgress(jobID)); err != nil {
+	if err := platform.CopyDir(ctx, source, staging, s.copyProgress(jobID)); err != nil {
 		removeStaging(staging)
 		return s.failOrCancel(jobID, err)
 	}
@@ -936,6 +1187,50 @@ func (s *Service) copyAndVerify(ctx context.Context, jobID, source, target strin
 	return nil
 }
 
+// takeOverStaging lets a move reuse the staging folder an earlier attempt of
+// the same game from the same folder into the same target left behind: that
+// attempt is finished and its folder holds a part copy of a source that is
+// still there, so the retry deletes it and starts again, and the old entry
+// goes with it. Any other staging folder with something in it may be the only
+// copy another move left: it is neither copied into nor deleted, and the job
+// does not name it. A failed delete of the retry's own folder carries the
+// cause as a failed delete of the move's old folder does (cleanupItem).
+func (s *Service) takeOverStaging(jobID, target, staging string) error {
+	s.mu.Lock()
+	owner := s.stagingOwnerLocked(jobID, target, staging)
+	reserved := s.stagingReservedLocked(staging)
+	s.mu.Unlock()
+	if owner == "" {
+		return fmt.Errorf("%s: %w", staging, ErrStagingLeft)
+	}
+	if reserved {
+		return errStagingReserved
+	}
+	if err := removeTree(staging); err != nil {
+		return fmt.Errorf("remove left %s: %w", staging, err)
+	}
+	return s.removeJob(owner)
+}
+
+// stagingOwnerLocked names the finished job of the same game, source and
+// target whose staging folder is staging, or "" when there is none. A job
+// that keeps a copy (an orphan's, a failed repoint's or cleanup's) never is.
+func (s *Service) stagingOwnerLocked(jobID, target, staging string) string {
+	current := s.findJobLocked(jobID)
+	if current == nil || current.GameID == "" {
+		return ""
+	}
+	for _, j := range s.jobs {
+		if j.ID == jobID || j.GameID != current.GameID || !terminal(j.Stage) || keepsCopy(j) {
+			continue
+		}
+		if platform.SamePath(j.Staging, staging) && platform.SamePath(j.Target, target) && platform.SamePath(j.Source, current.Source) {
+			return j.ID
+		}
+	}
+	return ""
+}
+
 // cleanupItem removes source once its data is safely at Target and Target
 // has been repointed to. It does not re-verify Target: the copy path just
 // verified it by hash before the commit rename a moment ago, and re-hashing
@@ -950,10 +1245,14 @@ func (s *Service) cleanupItem(jobID, source string) error {
 	if err := removeTree(source); err != nil {
 		return s.failOrCancel(jobID, fmt.Errorf("remove old %s: %w", source, err))
 	}
+	s.discardManifest(jobID)
+	return nil
+}
+
+func (s *Service) discardManifest(jobID string) {
 	if err := s.st.removeManifest(jobID); err != nil {
 		slog.Warn("remove move manifest", "job", jobID, "error", err)
 	}
-	return nil
 }
 
 func (s *Service) hashProgress(jobID string) func(hashdir.Progress) {
@@ -962,8 +1261,8 @@ func (s *Service) hashProgress(jobID string) func(hashdir.Progress) {
 	}
 }
 
-func (s *Service) copyProgress(jobID string) func(install.Progress) {
-	return func(p install.Progress) {
+func (s *Service) copyProgress(jobID string) func(platform.CopyProgress) {
+	return func(p platform.CopyProgress) {
 		s.setProgress(jobID, p.BytesDone, p.CurrentFile)
 	}
 }
@@ -973,12 +1272,49 @@ func (s *Service) failOrCancel(jobID string, err error) error {
 	if errors.Is(err, context.Canceled) {
 		stage = StageCancelled
 	}
+	// These failures precede the rename. Once the bytes reach Target,
+	// recovery needs the manifest to prove that Source can be removed.
+	var preRename bool
 	if _, tErr := s.transition(jobID, stage, func(j *Job) {
+		preRename = j.Stage == StageCopy || j.Stage == StageVerify || j.Stage == StageCommit
 		j.Error = err.Error()
 		j.FailedAt = ""
 		if stage == StageFailed {
 			j.FailedAt = retryableStage(j.Stage)
 		}
+	}); tErr != nil {
+		return tErr
+	}
+	if preRename {
+		s.discardManifest(jobID)
+	}
+	return err
+}
+
+// refuseItem ends a library move whose next item was refused before anything
+// of it started. The job still carries the item moved before it, at its
+// cleanup: failOrCancel would leave that stage on it, so the next start would
+// finish that item again and a retry would meet its target as a copy kept.
+// The job fails for good with the refused item's error and names the library
+// again, as it did before its first item.
+func (s *Service) refuseItem(jobID, oldRoot, root string, err error) error {
+	stage := StageFailed
+	if errors.Is(err, context.Canceled) {
+		stage = StageCancelled
+	}
+	if _, tErr := s.transition(jobID, stage, func(j *Job) {
+		j.GameID = ""
+		j.Title = libraryTitle
+		j.Source = oldRoot
+		j.Target = root
+		j.Renamed = false
+		j.Staging = ""
+		j.TotalBytes = 0
+		j.CopiedBytes = 0
+		j.CurrentFile = ""
+		j.Phase = ""
+		j.Error = err.Error()
+		j.FailedAt = ""
 	}); tErr != nil {
 		return tErr
 	}
@@ -1006,6 +1342,8 @@ func (s *Service) cancelJob(jobID string) error {
 
 // --- MoveLibrary ------------------------------------------------------------
 
+const libraryTitle = "Библиотека"
+
 // MoveLibrary moves the whole library (every installed game, the downloads
 // tree and the screenshots tree) to a new root and switches settings over
 // to it. settings.derivePaths ties GamesPath/DownloadsPath/ScreenshotsPath
@@ -1019,6 +1357,16 @@ func (s *Service) MoveLibrary(parent string) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	releaseInstalls, err := s.reserveInstalls()
+	if err != nil {
+		return Job{}, err
+	}
+	started := false
+	defer func() {
+		if !started {
+			releaseInstalls()
+		}
+	}()
 	cfg := s.settings.GetSettings()
 	oldRoot := strings.TrimSpace(cfg.LibraryPath)
 	if oldRoot == "" {
@@ -1040,19 +1388,16 @@ func (s *Service) MoveLibrary(parent string) (Job, error) {
 		if strings.TrimSpace(g.InstallDir) == "" || g.External != nil {
 			continue
 		}
-		if err := s.lib.CheckRelocatable(g.ID); err != nil {
+		if err := s.checkRelocatable(g.ID); err != nil {
 			return Job{}, err
 		}
 		if err := s.checkBusy(g.ID); err != nil {
 			return Job{}, err
 		}
 	}
-	if s.dl != nil {
-		for _, d := range s.dl.List() {
-			if downloadUnfinished(d.Status) {
-				return Job{}, fmt.Errorf("%s: %w", d.Name, ErrDownloadBusy)
-			}
-		}
+	release, err := s.reserveDownloads(false)
+	if err != nil {
+		return Job{}, err
 	}
 
 	queue := make([]string, 0, len(games)+3)
@@ -1068,32 +1413,37 @@ func (s *Service) MoveLibrary(parent string) (Job, error) {
 		ID:        newID(),
 		Scope:     ScopeLibrary,
 		Stage:     StagePrepare,
-		Title:     "Библиотека",
+		Title:     libraryTitle,
 		Source:    oldRoot,
 		Target:    root,
 		Queue:     queue,
 		StartedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	}
-	if err := s.registerJob(job); err != nil {
+	if err := s.startJob(job, func(jobCtx context.Context) {
+		defer s.finishJob(job.ID)
+		defer releaseInstalls()
+		defer release()
+		if s.processLibraryQueue(jobCtx, job.ID, cfg, oldRoot, root) {
+			s.completeJob(job.ID)
+		}
+	}); err != nil {
+		release()
 		return Job{}, err
 	}
-
-	jobCtx := s.spawnJob(job.ID)
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		s.runLibraryJob(jobCtx, job.ID, cfg, oldRoot, root)
-	}()
+	started = true
 	return job.clone(), nil
 }
 
-func (s *Service) runLibraryJob(ctx context.Context, jobID string, cfg settings.Settings, oldRoot, root string) {
-	defer s.finishJob(jobID)
-	if !s.processLibraryQueue(ctx, jobID, cfg, oldRoot, root) {
-		return
+func (s *Service) reserveDownloads(recovering bool) (func(), error) {
+	if s.dl == nil {
+		return func() {}, nil
 	}
-	s.completeJob(jobID)
+	release, err := s.dl.ReserveLibraryMove(recovering)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrDownloadBusy, err)
+	}
+	return release, nil
 }
 
 // processLibraryQueue drains Queue one item at a time. It returns true only
@@ -1133,7 +1483,7 @@ func (s *Service) runLibraryItem(ctx context.Context, jobID, item string, rest [
 		return s.runDownloadsItem(ctx, jobID, rest, cfg, oldRoot, root)
 	case itemScreenshots:
 		newPath := rebase(oldRoot, root, cfg.ScreenshotsPath)
-		return s.runDirItem(ctx, jobID, itemScreenshots, "Скриншоты", cfg.ScreenshotsPath, newPath, rest)
+		return s.runDirItem(ctx, jobID, itemScreenshots, "Скриншоты", cfg.ScreenshotsPath, newPath, rest, oldRoot, root)
 	case itemSettings:
 		return s.runSettingsItem(jobID, rest, oldRoot, root)
 	default:
@@ -1144,7 +1494,7 @@ func (s *Service) runLibraryItem(ctx context.Context, jobID, item string, rest [
 func (s *Service) runGameLibraryItem(ctx context.Context, jobID, gameID string, rest []string, oldRoot, root string) error {
 	game, err := s.lib.Find(gameID)
 	if err != nil {
-		return s.failOrCancel(jobID, fmt.Errorf("%s: %w", gameID, ErrGameNotFound))
+		return s.refuseItem(jobID, oldRoot, root, fmt.Errorf("%s: %w", gameID, ErrGameNotFound))
 	}
 	if game.External != nil {
 		_, err := s.transition(jobID, StagePrepare, func(j *Job) { j.Queue = rest })
@@ -1152,37 +1502,37 @@ func (s *Service) runGameLibraryItem(ctx context.Context, jobID, gameID string, 
 	}
 	source := strings.TrimSpace(game.InstallDir)
 	if source == "" {
-		return s.failOrCancel(jobID, fmt.Errorf("%s: %w", gameID, ErrEmptyInstallDir))
+		return s.refuseItem(jobID, oldRoot, root, fmt.Errorf("%s: %w", gameID, ErrEmptyInstallDir))
 	}
 	source = filepath.Clean(source)
 	if platform.Inside(root, source) {
 		_, err := s.transition(jobID, StagePrepare, func(j *Job) { j.Queue = rest })
 		return err
 	}
-	if err := s.lib.CheckRelocatable(gameID); err != nil {
-		return s.failOrCancel(jobID, err)
+	if err := s.checkRelocatable(gameID); err != nil {
+		return s.refuseItem(jobID, oldRoot, root, err)
 	}
 	if err := s.checkBusy(gameID); err != nil {
-		return s.failOrCancel(jobID, err)
+		return s.refuseItem(jobID, oldRoot, root, err)
 	}
-	release, err := s.reserveGame(gameID)
-	if err != nil {
-		return s.failOrCancel(jobID, err)
-	}
-	defer release()
 	target := rebase(oldRoot, root, source)
 	if !targetAvailable(target) {
-		return s.failOrCancel(jobID, fmt.Errorf("%s: %w", target, ErrTargetNotEmpty))
+		return s.refuseItem(jobID, oldRoot, root, fmt.Errorf("%s: %w", target, ErrTargetNotEmpty))
 	}
-	total, err := install.DirSize(ctx, source)
+	release, err := s.reserveGame(gameID, source, target)
 	if err != nil {
-		return s.failOrCancel(jobID, fmt.Errorf("measure %s: %w", source, err))
+		return s.refuseItem(jobID, oldRoot, root, err)
+	}
+	defer release()
+	total, err := platform.DirSize(ctx, source)
+	if err != nil {
+		return s.refuseItem(jobID, oldRoot, root, fmt.Errorf("measure %s: %w", source, err))
 	}
 	if err := checkFreeSpace(target, total); err != nil {
-		return s.failOrCancel(jobID, err)
+		return s.refuseItem(jobID, oldRoot, root, err)
 	}
 
-	if _, err := s.transition(jobID, StagePrepare, func(j *Job) {
+	if err := s.startGameItem(jobID, func(j *Job) {
 		j.GameID = gameID
 		j.Title = game.Title
 		j.Source = source
@@ -1211,14 +1561,14 @@ func (s *Service) runGameLibraryItem(ctx context.Context, jobID, gameID string, 
 // runDirItem moves one directory that carries no per-entry bookkeeping of
 // its own (screenshots today). A missing source is not an error: it means
 // the folder was never created, so there is nothing to move.
-func (s *Service) runDirItem(ctx context.Context, jobID, itemID, title, source, target string, rest []string) error {
+func (s *Service) runDirItem(ctx context.Context, jobID, itemID, title, source, target string, rest []string, oldRoot, root string) error {
 	source = filepath.Clean(strings.TrimSpace(source))
 	target = filepath.Clean(strings.TrimSpace(target))
 	if source == "" {
-		return s.failOrCancel(jobID, fmt.Errorf("%s: %w", itemID, ErrEmptySource))
+		return s.refuseItem(jobID, oldRoot, root, fmt.Errorf("%s: %w", itemID, ErrEmptySource))
 	}
 	if target == "" {
-		return s.failOrCancel(jobID, fmt.Errorf("%s: %w", itemID, ErrEmptyTarget))
+		return s.refuseItem(jobID, oldRoot, root, fmt.Errorf("%s: %w", itemID, ErrEmptyTarget))
 	}
 
 	if _, err := os.Stat(source); errors.Is(err, fs.ErrNotExist) {
@@ -1239,9 +1589,9 @@ func (s *Service) runDirItem(ctx context.Context, jobID, itemID, title, source, 
 		return err
 	}
 
-	total, err := install.DirSize(ctx, source)
+	total, err := platform.DirSize(ctx, source)
 	if err != nil {
-		return s.failOrCancel(jobID, fmt.Errorf("measure %s: %w", source, err))
+		return s.refuseItem(jobID, oldRoot, root, fmt.Errorf("measure %s: %w", source, err))
 	}
 	if _, err := s.transition(jobID, StagePrepare, func(j *Job) {
 		j.GameID = itemID
@@ -1269,7 +1619,7 @@ func (s *Service) runDirItem(ctx context.Context, jobID, itemID, title, source, 
 func (s *Service) runDownloadsItem(ctx context.Context, jobID string, rest []string, cfg settings.Settings, oldRoot, root string) error {
 	oldDownloads := strings.TrimSpace(cfg.DownloadsPath)
 	if oldDownloads == "" {
-		return s.failOrCancel(jobID, fmt.Errorf("%s: %w", itemDownloads, ErrEmptySource))
+		return s.refuseItem(jobID, oldRoot, root, fmt.Errorf("%s: %w", itemDownloads, ErrEmptySource))
 	}
 	oldDownloads = filepath.Clean(oldDownloads)
 	newDownloads := rebase(oldRoot, root, oldDownloads)
@@ -1310,11 +1660,17 @@ func (s *Service) runDownloadsItem(ctx context.Context, jobID string, rest []str
 	if err := s.dl.Repoint(ctx, oldDownloads, newDownloads); err != nil {
 		// Same reasoning as repointGame: the tree may already be at
 		// newDownloads by the time Repoint fails on its own bookkeeping, so
-		// the job stays at StageRepoint for an idempotent retry rather than
-		// being marked failed.
-		return err
+		// the job fails at StageRepoint, which the next start retries.
+		return s.failRepoint(jobID, downloadsMoveError(err))
 	}
 	return s.cleanupItem(jobID, oldDownloads)
+}
+
+func downloadsMoveError(err error) error {
+	if uierr.Code(err) == "download.unavailable" {
+		return uierr.Wrap("relocate.downloads_unavailable", err)
+	}
+	return err
 }
 
 // runSettingsItem is the queue's last item: once every directory has moved,
@@ -1326,7 +1682,7 @@ func (s *Service) runDownloadsItem(ctx context.Context, jobID string, rest []str
 func (s *Service) runSettingsItem(jobID string, rest []string, oldRoot, root string) error {
 	if _, err := s.transition(jobID, StagePrepare, func(j *Job) {
 		j.GameID = itemSettings
-		j.Title = "Библиотека"
+		j.Title = libraryTitle
 		j.Source = oldRoot
 		j.Target = root
 		j.Staging = ""
@@ -1340,23 +1696,53 @@ func (s *Service) runSettingsItem(jobID string, rest []string, oldRoot, root str
 	}); err != nil {
 		return err
 	}
-	return s.applyLibrarySettings(jobID, root)
+	return s.applyLibrarySettings(jobID)
 }
 
-func (s *Service) applyLibrarySettings(jobID, root string) error {
-	if _, err := s.transition(jobID, StageRepoint, nil); err != nil {
+func (s *Service) applyLibrarySettings(jobID string) error {
+	job, err := s.transition(jobID, StageRepoint, nil)
+	if err != nil {
 		return err
 	}
-	if _, err := s.settings.Update(func(next *settings.Settings) error {
-		next.LibraryPath = root
-		return nil
-	}); err != nil {
-		// Left at StageRepoint: recoverAll retries the settings write on next
-		// startup, per the task's own note that every directory has already
-		// moved by this point.
-		return err
+	if err := s.writeLibraryPath(job); err != nil {
+		return s.failRepoint(jobID, err)
 	}
 	return nil
+}
+
+// Update can retry after another save. Check the library on each snapshot
+// so a move finishing in the background cannot undo a newer folder choice.
+func (s *Service) writeLibraryPath(job Job) error {
+	_, err := s.settings.Update(func(next *settings.Settings) error {
+		if job.Scope == ScopeLibrary {
+			if s.laterLibraryMove(job) {
+				return fmt.Errorf("%w: a later library move replaced this one", ErrLibraryMovedOn)
+			}
+			if !platform.SamePath(next.LibraryPath, job.Source) && !platform.SamePath(next.LibraryPath, job.Target) {
+				return fmt.Errorf("%w: the library is at %s now", ErrLibraryMovedOn, next.LibraryPath)
+			}
+		}
+		next.LibraryPath = job.Target
+		return nil
+	})
+	return err
+}
+
+// failRepoint ends a library move whose downloads or settings step failed.
+// The step runs after the item's data moved, so a cancel or a shutdown that
+// stopped it does not cancel the move: the job fails at StageRepoint, which
+// the next start retries unless a newer choice superseded the move.
+func (s *Service) failRepoint(jobID string, err error) error {
+	if _, tErr := s.transition(jobID, StageFailed, func(j *Job) {
+		j.Error = err.Error()
+		j.FailedAt = StageRepoint
+		if errors.Is(err, ErrLibraryMovedOn) {
+			j.FailedAt = ""
+		}
+	}); tErr != nil {
+		return tErr
+	}
+	return err
 }
 
 // mkdirParents creates dir and reports the levels it created itself, deepest

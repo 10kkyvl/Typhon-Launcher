@@ -1,5 +1,5 @@
 import { Service as ProfileService } from '../../../bindings/typhon/internal/profile';
-import { inWails } from './backend';
+import { desktopCall } from './bridge';
 import type { GenreBreakdown } from './social';
 
 export interface GameRef {
@@ -70,17 +70,26 @@ export const EMPTY_SNAPSHOT: ProfileSnapshot = {
   layoutGames: {},
 };
 
-export async function getProfileSnapshot(): Promise<ProfileSnapshot> {
-  if (!inWails) return EMPTY_SNAPSHOT;
-  return (await ProfileService.Snapshot()) as unknown as ProfileSnapshot;
+export function getProfileSnapshot(): Promise<ProfileSnapshot> {
+  return desktopCall(
+    async () => (await ProfileService.Snapshot()) as unknown as ProfileSnapshot,
+    async () => EMPTY_SNAPSHOT,
+  );
 }
 
-export async function getProfilePreview(): Promise<ProfileSnapshot> {
-  if (!inWails) return EMPTY_SNAPSHOT;
-  return (await ProfileService.Preview()) as unknown as ProfileSnapshot;
+export function getProfilePreview(): Promise<ProfileSnapshot> {
+  return desktopCall(
+    async () => (await ProfileService.Preview()) as unknown as ProfileSnapshot,
+    async () => EMPTY_SNAPSHOT,
+  );
 }
 
-export async function igdbIdsOf(canonicalGameIds: string[]): Promise<Record<string, string>> {
-  if (!inWails || canonicalGameIds.length === 0) return {};
-  return ((await ProfileService.IGDBIDs(canonicalGameIds)) ?? {}) as Record<string, string>;
+export function igdbIdsOf(canonicalGameIds: string[]): Promise<Record<string, string>> {
+  return desktopCall(
+    async () => {
+      if (canonicalGameIds.length === 0) return {};
+      return ((await ProfileService.IGDBIDs(canonicalGameIds)) ?? {}) as Record<string, string>;
+    },
+    async () => ({}),
+  );
 }

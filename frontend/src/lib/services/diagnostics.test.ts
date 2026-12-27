@@ -144,6 +144,19 @@ describe('installDiagnostics inside Wails', () => {
     }
   });
 
+  it('keeps the character before a drive, the location and the URL scheme', async () => {
+    vi.doMock('./backend', () => ({ inWails: true }));
+    bindings.ReportClientError.mockResolvedValueOnce(undefined);
+    const { installDiagnostics } = await import('./diagnostics');
+    installDiagnostics();
+
+    const message = 'D:\\One folder\\game.exe:9:2\n(x:/Local app/save:7) | https://example.test/start?secret=yes';
+    win.dispatchEvent(errorEvent(new Error(message), message));
+    const report = bindings.ReportClientError.mock.calls[0][2];
+    expect(report).toContain('<path>:9:2\n(<path>:7) | https://example.test/start');
+    expect(report).not.toMatch(/folder|Local|secret/);
+  });
+
   it('collapses paths that contain spaces and network identifiers', async () => {
     vi.doMock('./backend', () => ({ inWails: true }));
     bindings.ReportClientError.mockResolvedValueOnce(undefined);

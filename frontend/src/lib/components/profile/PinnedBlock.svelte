@@ -6,7 +6,7 @@
   import { shortDate } from '../../profile/view';
   import { playtime } from '../../utils/format';
 
-  let { game, caption }: { game: BlockGame; caption: string } = $props();
+  let { game, caption, third }: { game: BlockGame; caption: string; third: boolean } = $props();
 
   const meta = $derived.by(() => {
     const parts: string[] = [];
@@ -18,9 +18,8 @@
 </script>
 
 <div class="pinned">
-  <button class="hero" type="button" onclick={game.open}>
-    <Artwork src={game.hero || game.cover} alt="" label={game.title} ratio="16 / 9" />
-    <span class="shade"></span>
+  <button class="hero" class:third type="button" onclick={game.open}>
+    <Artwork width="auto" src={game.hero || game.cover} alt="" label={game.title} ratio="16 / 9" />
     <span class="info">
       <span class="eyebrow">{msg('profile.pinnedEyebrow')}</span>
       <span class="title">{game.title}</span>
@@ -34,18 +33,22 @@
 
 <style>
   .pinned {
+    container: pinned / inline-size;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     background: var(--surface-2);
   }
 
+  /* The button, not the block, clips the artwork to the block's corners: the shared focus ring drawn
+     outside the button then lies beyond every layer of the artwork, and nothing cuts it off. */
   .hero {
     position: relative;
     display: block;
+    overflow: hidden;
     width: 100%;
+    border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
     padding: 0;
     border: 0;
     background: none;
@@ -64,28 +67,32 @@
     transform: scale(1.03);
   }
 
-  .shade {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(transparent 35%, rgba(5, 8, 12, 0.88));
-    pointer-events: none;
+  .hero:last-child {
+    border-radius: calc(var(--radius-lg) - 1px);
   }
 
+  /* The words stand over the game's picture, whatever the theme, in the fixed art colours on a plate of
+     their own: it fades in above them and is the darkest art plate from their topmost line down, so
+     they read over a white picture in a light preset too, however their title wraps and whatever the
+     block's width. A shade over the whole picture cannot know where that line falls. */
   .info {
+    --plate-fade: var(--space-12);
     position: absolute;
-    left: var(--space-5);
-    right: var(--space-5);
-    bottom: var(--space-4);
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: var(--plate-fade) var(--space-5) var(--space-4);
+    background: linear-gradient(transparent, var(--art-control-hover) var(--plate-fade));
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
-    color: #f1f4f8;
+    gap: var(--space-1);
+    color: var(--art-text);
+    text-shadow: var(--art-text-shadow);
   }
 
   .eyebrow {
     font-size: var(--font-xs);
     font-weight: 500;
-    color: rgba(241, 244, 248, 0.7);
   }
 
   .title {
@@ -98,8 +105,34 @@
 
   .meta {
     font-size: var(--font-xs);
-    color: rgba(241, 244, 248, 0.78);
     font-variant-numeric: tabular-nums;
+  }
+
+  /* A third can be wide enough for two title lines but too short for the picture
+     above them. Keep 16:9 as soon as it leaves room for both. */
+  .hero.third {
+    height: max(24rem, 56.25cqi);
+  }
+
+  .third .title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  /* The smallest thirds need one line and a shorter fade. The whole title stays in the text. */
+  @container pinned (width < 29rem) {
+    .info {
+      --plate-fade: var(--space-4);
+    }
+
+    .title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 
   .caption {

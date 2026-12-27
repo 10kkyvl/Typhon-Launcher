@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"typhon/internal/history"
 	"typhon/internal/platform"
 	"typhon/internal/uierr"
 )
@@ -38,6 +39,9 @@ type ExternalGame struct {
 	Executable      string
 	LaunchURI       string
 	CanonicalGameID string
+	// TitleGuessed: the store gave no name of its own, so Title is a stand-in
+	// that names a new record but never replaces the title of a known one.
+	TitleGuessed bool
 }
 
 type ExternalSkip struct {
@@ -203,7 +207,7 @@ func (s *Service) applyExternal(ctx context.Context, items []ExternalGame, prese
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	if s.closed {
 		return ExternalSummary{}, nil, nil, errSessionNotRunning
 	}
@@ -276,7 +280,7 @@ func (s *Service) applyExternal(ctx context.Context, items []ExternalGame, prese
 	dropped := make([]string, 0, len(gone))
 	for _, g := range gone {
 		dropped = append(dropped, g.ID)
-		s.recordUninstalledLocked(g)
+		s.queueHistoryLocked(history.KindUninstalled, g)
 	}
 	return summary, dropped, s.ctx, saveErr
 }
@@ -287,7 +291,9 @@ func (s *Service) updateExternalLocked(pos int, g ExternalGame, m measured) bool
 	ext := *cur.External
 	ext.LaunchURI = g.LaunchURI
 	next.External = &ext
-	next.Title = g.Title
+	if !g.TitleGuessed {
+		next.Title = g.Title
+	}
 	next.InstallDir = g.InstallDir
 	next.Executable = g.Executable
 	if next.CanonicalGameID == "" {
@@ -315,27 +321,19 @@ func (s *Service) sameDirLocked(dir string) string {
 	return ""
 }
 
-func (s *Service) playExternalLocked(game *Game) error {
+func (s *Service) playExternal(game Game, open func(string) error) error {
 	uri := game.External.LaunchURI
 	if err := ValidLaunchURI(uri); err != nil {
-		s.noteLaunchFailureLocked(game.ID, "library.launch_failed", err.Error())
+		s.noteLaunchFailure(game.ID, "library.launch_failed", err.Error())
 		return uierr.Wrap("library.launch_failed", err)
 	}
-	open := s.openURI
 	if open == nil {
 		open = platform.OpenURI
 	}
 	id, title, provider := game.ID, game.Title, game.External.Provider
-	if s.starting == nil {
-		s.starting = map[string]context.CancelFunc{}
-	}
-	s.starting[id] = func() {}
-	s.mu.Unlock()
 	err := open(uri)
-	s.mu.Lock()
-	delete(s.starting, id)
 	if err != nil {
-		s.noteLaunchFailureLocked(id, "library.launch_failed", err.Error())
+		s.noteLaunchFailure(id, "library.launch_failed", err.Error())
 		return uierr.Wrap("library.launch_failed", fmt.Errorf("не удалось запустить игру через %s: %w", provider, err))
 	}
 	slog.Info("external game launch requested", "id", id, "title", title, "provider", provider)

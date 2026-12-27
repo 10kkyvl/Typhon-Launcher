@@ -63,8 +63,11 @@ func (m *Manager) sampleScheduleLocked(tick time.Time) {
 // DownloadNow lets one download run outside the schedule windows until it is
 // finished.
 func (m *Manager) DownloadNow(id string) error {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
+	if m.movingLocked() {
+		return errLibraryMoving
+	}
 	d := m.findLocked(id)
 	if d == nil {
 		return errNotFound
@@ -75,13 +78,13 @@ func (m *Manager) DownloadNow(id string) error {
 	if d.IgnoreSchedule {
 		return nil
 	}
-	d.IgnoreSchedule = true
-	if err := m.persistLocked(); err != nil {
-		d.IgnoreSchedule = false
+	next := *d
+	next.IgnoreSchedule = true
+	if err := m.replaceAndPersistLocked(d, next); err != nil {
 		return fmt.Errorf("скачать сейчас: %w", err)
 	}
 	m.syncPlayLocked()
 	m.schedule()
-	emit(eventUpdated, snapshot(d))
+	emit(EventUpdated, snapshot(d))
 	return nil
 }

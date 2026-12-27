@@ -60,6 +60,8 @@ async function load() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fetchCurrentUser.mockReset();
+  fetchFriends.mockReset();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   activePeer.set(null);
   fetchCurrentUser.mockResolvedValue({ id: 'u1', username: 'me' });
@@ -69,6 +71,28 @@ beforeEach(() => {
 });
 
 describe('overlay account', () => {
+  it.each(['user', 'friends'])('discards a stale %s reply after session rejection', async (pending) => {
+    const { data, account, stores, social } = await load();
+    const late = deferred<unknown>();
+    if (pending === 'user') fetchCurrentUser.mockReturnValueOnce(late.promise);
+    else fetchFriends.mockReturnValueOnce(late.promise);
+    const dispose = data.listenFriends();
+    const first = data.refreshOverlay();
+    if (pending === 'friends') await vi.waitFor(() => expect(fetchFriends).toHaveBeenCalledOnce());
+    fetchCurrentUser.mockRejectedValueOnce(new account.AccountError('unauthenticated'));
+    expect(handlers['account:sessionRejected']).toBeTypeOf('function');
+    handlers['account:sessionRejected']({ data: {} });
+    await vi.waitFor(() => expect(get(data.overlayAccount)).toBe('signedOut'));
+    const old = { friends: [{ id: 'f1' }], incoming: [], outgoing: [] };
+    late.resolve(pending === 'user' ? { id: 'old' } : old);
+    await first;
+    handlers['social:friends']({ data: old });
+    expect(get(stores.currentUser)).toBeNull();
+    expect(get(social.friendsPage).friends).toEqual([]);
+    expect(get(data.overlayAccount)).toBe('signedOut');
+    dispose();
+  });
+
   it('starts out loading', async () => {
     const { data } = await load();
 

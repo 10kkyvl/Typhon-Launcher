@@ -2,7 +2,10 @@ package app
 
 import (
 	"encoding/json"
+	"runtime"
 	"testing"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 func TestCurrentInfoReportsOrdinaryModeWithoutMarker(t *testing.T) {
@@ -26,6 +29,20 @@ func TestAppInfoWireNamesForPortableMode(t *testing.T) {
 	}
 }
 
+func TestAppInfoSignalsOnlyNativeMacButtons(t *testing.T) {
+	raw, err := json.Marshal(CurrentInfo())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fields["nativeWindowControls"], runtime.GOOS == "darwin" && !application.System.IsServer(); got != want {
+		t.Fatalf("nativeWindowControls = %v on %s, want %v", got, runtime.GOOS, want)
+	}
+}
+
 func TestCurrentInfoChannel(t *testing.T) {
 	cases := []struct {
 		version string
@@ -45,5 +62,22 @@ func TestCurrentInfoChannel(t *testing.T) {
 				t.Fatalf("Channel = %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+func TestBrazilianPortugueseNativeLanguage(t *testing.T) {
+	s := &Service{}
+	for _, lang := range []string{"pt-BR", "ru", "en"} {
+		s.SetUILanguage(lang)
+		wantServer := lang
+		if lang == "pt-BR" {
+			wantServer = "en"
+		}
+		if got := s.ServerLanguage(); got != wantServer {
+			t.Fatalf("server language = %q, want %q", got, wantServer)
+		}
+		if got := s.UILanguage(); got != lang {
+			t.Fatalf("native language = %q, want %q", got, lang)
+		}
 	}
 }

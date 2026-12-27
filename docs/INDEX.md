@@ -21,18 +21,20 @@ All document names in this table are relative to `docs/`; Go package paths witho
 | Task class | Read |
 |---|---|
 | Update detection / "no update offered" | `FLOWS.md` §9; `INVARIANTS.md` I-8; `CODEMAP.md` → `internal/updates/resolver.go`, `order.go`, `compat.go`, `service.go::check`, `internal/sources/import.go`, `internal/library/library.go::Game`; tests `updates/resolver_test.go`, `provenance_test.go` |
-| Update installation / rollback / verify / repair | `FLOWS.md` §10, §14; `INVARIANTS.md` I-4, I-5, I-10, I-14; `internal/updates/{plan,apply,verify,saves}.go`, `internal/install/fsops.go`; tests `apply_recovery_test.go`, `backup_test.go`, `degraded_test.go` |
+| Update installation / rollback / verify / repair | `FLOWS.md` §10, §14; `INVARIANTS.md` I-4, I-5, I-10, I-14; `internal/updates/{plan,apply,verify,saves}.go`, `internal/platform/fsops.go`; tests `apply_recovery_test.go`, `backup_test.go`, `degraded_test.go` |
 | Downloads | `FLOWS.md` §4; `internal/download/{manager,torrent,tasks,reuse,completion,verify}.go`; `INVARIANTS.md` I-3, I-6, I-11; tests `manager_test.go`, `toctou_test.go`, `goroutine_tracking_test.go` |
-| Installation / executable detection / uninstall | `FLOWS.md` §5–7, §12; `INVARIANTS.md` I-5, I-10, I-13; `internal/install/{service,flow,inspect,engine,executable,removal,elevated,worker*,broker*,runner_*}.go`; `installErrors.ts`; tests `service_test.go`, `startup_test.go`, `elevated_test.go`, `removal_test.go` |
+| Installation / executable detection / uninstall | `FLOWS.md` §5–7, §12; `INVARIANTS.md` I-5, I-10, I-13; `internal/install/{service,flow,inspect,engine,removal,elevated,worker*,broker*,runner_*}.go`, `internal/exepicker/detect.go`, `internal/library/folders.go`; `installErrors.ts`; tests `service_test.go`, `startup_test.go`, `elevated_test.go`, `removal_test.go` |
 | Moving games / library between disks | `FLOWS.md` §11; `INVARIANTS.md` I-4, I-5; `internal/relocate/{service,recover}.go`, `internal/download/repoint.go`, `internal/library/relocate.go`; tests `relocate_test.go`, `recover_test.go` |
-| Game launch / sessions / playtime | `FLOWS.md` §8; `internal/library/{sessions,watch,process*,runtime_darwin}.go`, `internal/procs`, `internal/wine`; tests `library/*_test.go` |
+| Game launch / sessions / playtime | `FLOWS.md` §8; `internal/library/{sessions,watch,process*,runtime_darwin}.go`, `internal/cloudsaves/launch.go`, `internal/savebackup/restore.go`, `main.go::addLaunchHooks`, `internal/procs`, `internal/wine`; tests `library/*_test.go`, `cloudsaves/launch*_test.go` |
 | Sources / feeds / catalog matching / search | `FLOWS.md` §2–3; `INVARIANTS.md` I-7; `internal/sources/{service,import,releases}.go`, `sources/feed`, `internal/catalog/{match,index,service}.go`, `internal/search` |
-| Metadata / covers | `internal/metadata/{service,budget,attempts,media,handler}.go`, `typhonapi/client.go`, `frontend/src/lib/stores/metadata.ts` |
+| Metadata / covers / hero art | `FLOWS.md` §16; `internal/metadata/{service,budget,attempts,media,handler}.go`, `typhonapi/client.go`, `frontend/src/lib/stores/metadata.ts`; tests `metadata/{artwork,hero,artfiles}_test.go` |
+| Library page / empty states / collections | `CODEMAP.md` `lib/library` and `routes/library/` rows; `frontend/src/lib/library/{query,empty,spotlight,entries}.ts`, `lib/stores/{library,collections,libraryPrefs}.ts`, `routes/library/`, `lib/bigpicture/library.ts`; `DEBUGGING.md` §7; tests `lib/library/model.test.ts`, `routes/library/Library.{state,list,keyboard,focus,announce}.dom.test.ts` |
+| Game page (desktop and Big Picture) | `CODEMAP.md` rows `routes/game/`, the saves view and banner, `lib/bigpicture/components/GamePage.svelte`; `FLOWS.md` §8 2c, §16; `INVARIANTS.md` I-17; `frontend/src/routes/game/`, `lib/game/{view,releases,transfers,reviewsFeed}.ts`, `lib/components/{GameSaves,CloudConflictBanner}.svelte`, `lib/stores/{savebackup,cloudsaves}.ts`; tests: the "game page" rows of `TEST_MAP.md` |
 | Persistence / startup crash | `FLOWS.md` §1, §14; `INVARIANTS.md` I-1–I-3; `internal/storage/doc.go`; owner's `load`/`persist`; `store_integrity_test.go` files |
 | Self-update | `FLOWS.md` §13; `internal/selfupdate/{service,client,download,apply_*,worker*}.go`; `tools/devrelease` |
 | Account / sync / social / telemetry | `ARCHITECTURE.md` §8–9; `internal/{account,accountsync,social,online,heartbeat,usagestats,diagnostics}`; consent rules in `internal/settings/settings.go` |
 | New package, service, store, component, or "which pattern goes here" | `PATTERNS.md`; the row's canonical example |
-| Frontend behaviour | `ARCHITECTURE.md` §10; the store in `frontend/src/lib/stores/`, the service in `lib/services/`, the route in `src/routes/`; i18n catalogs `lib/i18n/catalog/{ru,en}` |
+| Frontend behaviour | `ARCHITECTURE.md` §10; the store in `frontend/src/lib/stores/`, the service in `lib/services/`, the route in `src/routes/`; i18n catalogs `lib/i18n/catalog/{ru,en,pt-BR}` |
 | Tests, CI, lint | `TEST_MAP.md`; `.github/workflows/ci.yml`; `.golangci.yml`; `.github/lint-baseline.txt` |
 | Debugging a report | `DEBUGGING.md` §7 first |
 

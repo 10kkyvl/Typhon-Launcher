@@ -52,7 +52,7 @@ type manager struct {
 	write   func(path string, data []byte) error
 }
 
-var system = &manager{root: Root, running: steamRunning, write: storage.WriteAtomic}
+var system = &manager{root: Root, running: steamRunning, write: storage.WriteAtomicInExistingDir}
 
 // Sync is the part of the library state that rides along with another
 // operation inside the same transaction: shortcuts of games that went away are

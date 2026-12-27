@@ -57,6 +57,20 @@ export function zoomAround(view: CropView, zoom: number, anchorX: number, anchor
   };
 }
 
+// The same framing in a square of another size: the picture's scale follows the square's side, so
+// its offset does too, by the same ratio.
+export function resizeView(view: CropView, viewport: number): CropView {
+  const scale = coverScale(viewport, view.width, view.height) * view.zoom;
+  if (view.viewport <= 0 || scale <= 0) return { ...view, viewport };
+  const ratio = viewport / view.viewport;
+  return {
+    ...view,
+    viewport,
+    offsetX: clampOffset(view.offsetX * ratio, view.width * scale, viewport),
+    offsetY: clampOffset(view.offsetY * ratio, view.height * scale, viewport),
+  };
+}
+
 export function cropSource(view: CropView): CropSource {
   const scale = coverScale(view.viewport, view.width, view.height) * view.zoom;
   if (scale <= 0) return { sx: 0, sy: 0, size: 0 };

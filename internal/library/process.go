@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"os/exec"
+	"time"
 
 	"typhon/internal/emulators"
 )
@@ -11,6 +12,13 @@ type gameProcess interface {
 	pid() int
 	wait() error
 	kill() error
+}
+
+// A detached process has no child handle or exit code to collect. Its
+// initial creation time lets the detector distinguish a reused PID.
+type detachedProcess interface {
+	gameProcess
+	detectedStart() time.Time
 }
 
 // launch — всё, что платформенному слою нужно знать о запуске игры.

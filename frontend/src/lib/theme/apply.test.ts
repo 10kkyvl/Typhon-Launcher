@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Theme } from '../../../bindings/typhon/internal/theme';
+// Read once, here: every test resets the modules, and loading the source glob again inside a test
+// counts against its time limit.
+import { goSources } from '../testing/sources';
 
 function baseTheme(overrides: Partial<Theme> = {}): Theme {
   return {
@@ -56,6 +59,23 @@ describe('themeVars', () => {
     expect(vars).toEqual({ '--bg': '#111' });
   });
 
+  it('scales the theme\'s spaces and page edge by the density factors, and leaves every other token as written', async () => {
+    const { themeVars } = await import('./apply');
+    const vars = themeVars(baseTheme({ tokens: { '--bg': '#111', '--space-4': '2rem', '--page-x': 'clamp(2rem, 3vw, 4rem)', '--control-md': '3.6rem' } }));
+    expect(vars).toEqual({
+      '--bg': '#111',
+      '--space-4': 'calc(2rem * var(--density-space, 1))',
+      '--page-x': 'calc(clamp(2rem, 3vw, 4rem) * var(--density-page, 1))',
+      '--control-md': '3.6rem',
+    });
+  });
+
+  it('excludes the density factors even when the backend sends them: they are the density choice\'s', async () => {
+    const { themeVars } = await import('./apply');
+    const vars = themeVars(baseTheme({ tokens: { '--bg': '#111', '--density-space': '2', '--density-page': '2' } }));
+    expect(vars).toEqual({ '--bg': '#111' });
+  });
+
   it('defends against a null tokens map', async () => {
     const { themeVars } = await import('./apply');
     const vars = themeVars(baseTheme({ tokens: null }));
@@ -100,6 +120,16 @@ describe('themeDisplayName', () => {
     expect(themeDisplayName(baseTheme({ id: 'contrast', name: 'Высокий контраст', builtIn: true }))).toBe(
       'High contrast',
     );
+    expect(themeDisplayName(baseTheme({ id: 'blush', name: 'Румянец', builtIn: true }))).toBe('Blush');
+    locale.set('ru');
+    expect(themeDisplayName(baseTheme({ id: 'blush', name: 'Blush', builtIn: true }))).toBe('Румянец');
+  });
+
+  it('has a catalog label for every preset presets.go builds in', async () => {
+    const ids = [...(goSources['internal/theme/presets.go'] ?? '').matchAll(/^\tID:\s*"([^"]+)"/gm)].map((m) => m[1]);
+    expect(ids.length).toBeGreaterThanOrEqual(4);
+    const { themeDisplayName } = await import('./apply');
+    for (const id of ids) expect(themeDisplayName(baseTheme({ id, name: 'stored', builtIn: true })), id).not.toBe('stored');
   });
 
   it('leaves an imported theme name untouched in any locale, even one shaped like a preset id', async () => {
@@ -206,6 +236,43 @@ describe('personal accent without a loaded theme', () => {
     expect(get(displayedAccent)).toBe('#E45D87');
     applyPersonalAccent('');
     expect(rootProps.has('--accent')).toBe(false);
-    expect(get(displayedAccent)).toBe('#4F6BFF');
+    expect(get(displayedAccent).toLowerCase()).toBe(await presetToken('presetDark', '--accent'));
+  });
+});
+
+async function presetToken(preset: string, name: string): Promise<string | undefined> {
+  const source = goSources['internal/theme/presets.go'] ?? '';
+  const block = source.slice(source.indexOf(`var ${preset} =`));
+  return new RegExp(`"${name}":\\s*"([^"]*)"`).exec(block.slice(0, block.search(/^}/m)))?.[1];
+}
+
+describe('fallback colours', () => {
+  it('are the built-in presets\' own accent and backgrounds', async () => {
+    const { fallbackAccent, fallbackBackground } = await import('./apply');
+    expect(fallbackAccent.toLowerCase()).toBe(await presetToken('presetDark', '--accent'));
+    expect(fallbackBackground.dark).toBe(await presetToken('presetDark', '--bg'));
+    expect(fallbackBackground.light).toBe(await presetToken('presetLight', '--bg'));
+  });
+});
+
+describe('the theme-applied signal', () => {
+  it('moves only after the window holds the new variables, for a theme, a cleared theme and a personal accent', async () => {
+    const { fakeDocument, rootProps, elements } = createFakeDocument();
+    vi.stubGlobal('document', fakeDocument);
+    const { applyTheme, applyPersonalAccent, clearTheme, themeApplied } = await import('./apply');
+    const seen: { bg: string | undefined; accent: string | undefined; css: string | undefined }[] = [];
+    const stop = themeApplied.subscribe(() => {
+      seen.push({ bg: rootProps.get('--bg'), accent: rootProps.get('--accent'), css: elements.get('typhon-theme')?.textContent });
+    });
+    seen.length = 0;
+    applyTheme(baseTheme({ tokens: { '--bg': '#123456' }, css: '.x { color: red; }' }));
+    applyPersonalAccent('#E45D87');
+    clearTheme();
+    stop();
+    expect(seen).toHaveLength(3);
+    expect(seen[0]).toEqual({ bg: '#123456', accent: undefined, css: '.x { color: red; }' });
+    expect(seen[1].accent).toMatch(/^#[0-9a-f]{6}$/);
+    expect(seen[2]).toEqual({ bg: undefined, accent: undefined, css: '' });
+    vi.unstubAllGlobals();
   });
 });

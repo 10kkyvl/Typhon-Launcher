@@ -3,10 +3,14 @@ package updates
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
+
+	"typhon/internal/settings"
 )
 
 func writeFileAt(t *testing.T, path, data string) {
@@ -169,5 +173,138 @@ func TestResolveExecutableReportsScanErrors(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "gone")
 	if _, err := resolveExecutable(context.Background(), missing, "", "", ""); err == nil {
 		t.Fatal("scan of a missing install dir must fail")
+	}
+}
+
+// Damage one finished save when the walk advances to the next entry.
+// Both copies have the same size so stat alone cannot catch the damage.
+type corruptCarriedSave struct {
+	context.Context
+	mu      sync.Mutex
+	games   *os.Root
+	game    string
+	changed bool
+	err     error
+}
+
+func (c *corruptCarriedSave) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.changed && c.err == nil {
+		if _, err := c.games.Stat(filepath.Join(c.game+previousSuffix, "z.cfg")); err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				c.err = err
+			}
+			return c.Context.Err()
+		}
+		if _, err := c.games.Stat(filepath.Join(c.game, "z.cfg")); err == nil {
+			save := filepath.Join(c.game, "saves", "profile.sav")
+			data, err := c.games.ReadFile(save)
+			if err != nil {
+				c.err = err
+			} else if len(data) > 0 {
+				data[0] = '!'
+				c.err = c.games.WriteFile(save, data, 0o600)
+				c.changed = c.err == nil
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			c.err = err
+		}
+	}
+	return c.Context.Err()
+}
+
+func TestFullReleaseRejectsCorruptCarryBeforeDroppingPrevious(t *testing.T) {
+	h := newHarness(t)
+	plan := h.plan(t)
+	h.service.settings = settingsWith(t, func(cfg *settings.Settings) { cfg.KeepPreviousVersion = settings.KeepPreviousOff })
+	writeFile(t, h.installDir, "z.cfg", "config")
+	writeFile(t, h.installDir, "zz.cfg", "config")
+	games, err := os.OpenRoot(filepath.Dir(h.installDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := games.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	ctx := &corruptCarriedSave{Context: t.Context(), games: games, game: filepath.Base(h.installDir)}
+	err = h.service.applyFullRelease(ctx, plan)
+	if ctx.err != nil || !ctx.changed {
+		t.Fatalf("damage not injected: %v, update: %v", ctx.err, err)
+	}
+	if !errors.Is(err, errCarryOver) {
+		t.Errorf("update returned %v, want transfer failure", err)
+	}
+	assertCarryRecovery(t, h)
+}
+
+func assertCarryRecovery(t *testing.T, h *harness) {
+	t.Helper()
+	check := func(dir string) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, "saves", "profile.sav"))
+		if err != nil || string(data) != "player progress" {
+			t.Fatalf("original save = %q, %v", data, err)
+		}
+	}
+	check(h.installDir + previousSuffix)
+	journals, err := h.service.store.loadJournals()
+	if err != nil || len(journals) != 1 || journals[0].Kind != JournalSwap {
+		t.Fatalf("saved swap = %+v, %v", journals, err)
+	}
+	h.service.recoverJournals(t.Context())
+	check(h.installDir)
+	if readGameFile(t, h.installDir) != "old executable" {
+		t.Fatal("recovery lost the old executable")
+	}
+	if journals, err = h.service.store.loadJournals(); err != nil || len(journals) != 0 {
+		t.Fatalf("journal after recovery = %+v, %v", journals, err)
+	}
+}
+
+func TestCarryOverCannotWriteThroughNewInstallLink(t *testing.T) {
+	previous, current, other := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFileAt(t, filepath.Join(previous, "saves", "slot.sav"), "profile")
+	if err := os.Symlink(other, filepath.Join(current, "saves")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlink unavailable:", err)
+		}
+		t.Fatal(err)
+	}
+	if _, err := carryOverExtras(t.Context(), previous, current); err == nil {
+		t.Error("accepted a save folder outside the install")
+	}
+	if _, err := os.Lstat(filepath.Join(other, "slot.sav")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("escaped save: %v", err)
+	}
+}
+
+func TestFullReleaseDropsPreviousOnlyAfterCarryingUserFiles(t *testing.T) {
+	h := newHarness(t)
+	plan := h.plan(t)
+	h.service.settings = settingsWith(t, func(cfg *settings.Settings) { cfg.KeepPreviousVersion = settings.KeepPreviousOff })
+	writeFile(t, h.installDir, "saves/empty.sav", "")
+	writeFile(t, h.installDir, "saves/nested/settings.cfg", "local")
+	writeFile(t, h.installDir, "default.cfg", "removed default")
+	h.installer.files["default.cfg"] = "new default"
+	if err := h.service.applyFullRelease(t.Context(), plan); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"saves/profile.sav":         "player progress",
+		"saves/empty.sav":           "",
+		"saves/nested/settings.cfg": "local",
+		"default.cfg":               "new default",
+		"game.exe":                  "new executable",
+	} {
+		data, err := os.ReadFile(filepath.Join(h.installDir, filepath.FromSlash(name)))
+		if err != nil || string(data) != want {
+			t.Errorf("%s = %q, %v", name, data, err)
+		}
+	}
+	if exists(t, h.installDir+previousSuffix) {
+		t.Error("previous version kept after successful transfer")
 	}
 }

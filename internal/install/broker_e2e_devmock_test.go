@@ -43,7 +43,7 @@ func TestBrokerEndToEndInProcess(t *testing.T) {
 		t.Fatalf("touch alive: %v", err)
 	}
 
-	shortBrokerTiming(t, time.Hour, time.Hour)
+	timing := shortBrokerTiming(time.Hour, time.Hour)
 
 	var wg sync.WaitGroup
 	outcomes := make(chan BrokerOutcome, 1)
@@ -51,7 +51,7 @@ func TestBrokerEndToEndInProcess(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		outcome, err := RunBroker(brokerDir, brokerTestPublic)
+		outcome, err := timing.run(brokerDir, brokerTestPublic)
 		outcomes <- outcome
 		errs <- err
 	}()
@@ -78,12 +78,12 @@ func TestBrokerEndToEndInProcess(t *testing.T) {
 	}
 
 	spawned := false
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		spawned = true
 		return nil, errWorkerStatePath
 	})
 
-	code, err := runElevated(context.Background(), spec)
+	code, err := elev.run(context.Background(), spec)
 	if err != nil {
 		t.Fatalf("runElevated: %v", err)
 	}
@@ -133,13 +133,13 @@ func TestBrokerServesTheWholeChain(t *testing.T) {
 		t.Fatalf("touch alive: %v", err)
 	}
 
-	shortBrokerTiming(t, time.Hour, time.Hour)
+	timing := shortBrokerTiming(time.Hour, time.Hour)
 
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		if _, err := RunBroker(brokerDir, brokerTestPublic); err != nil {
+		if _, err := timing.run(brokerDir, brokerTestPublic); err != nil {
 			t.Errorf("RunBroker: %v", err)
 		}
 	}()
@@ -150,7 +150,7 @@ func TestBrokerServesTheWholeChain(t *testing.T) {
 		wg.Wait()
 	})
 
-	withWorkerSeams(t, func(runSpec) (workerHandle, error) {
+	elev := testElevatedRunner(func(runSpec) (workerHandle, error) {
 		t.Error("поднят новый повышенный воркер вместо живого брокера")
 		return nil, errWorkerStatePath
 	})
@@ -170,7 +170,7 @@ func TestBrokerServesTheWholeChain(t *testing.T) {
 			InfPath:    filepath.Join(stateDir, "discover.ini"),
 			Broker:     &brokerHandoff{Key: brokerTestPrivate, Dir: brokerDir, Gone: gone},
 		}
-		code, err := runElevated(context.Background(), spec)
+		code, err := elev.run(context.Background(), spec)
 		if err != nil {
 			t.Fatalf("runElevated %s: %v", name, err)
 		}

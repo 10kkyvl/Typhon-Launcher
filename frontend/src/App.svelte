@@ -16,11 +16,15 @@
   import EmulatorBusyModal from './lib/components/EmulatorBusyModal.svelte';
   import LegalAcceptanceScreen from './lib/components/LegalAcceptanceScreen.svelte';
   import TelemetryConsentScreen from './lib/components/TelemetryConsentScreen.svelte';
+  import TitleBar from './lib/components/TitleBar.svelte';
   import UpdateOverlay from './lib/components/UpdateOverlay.svelte';
+  import UpdateShow from './lib/components/UpdateShow.svelte';
+  import { afterHandoff, setShellReady, startStore } from './lib/stores/handoff';
+  import { updateShow } from './lib/stores/updateShow';
   import { initDegradedNotices } from './lib/stores/degraded';
   import { initGameModeNotices } from './lib/stores/gamemode';
   import { initMissingImages } from './lib/stores/missingImages';
-  import { initEmulatorNeeded } from './lib/stores/emulatorNeeded';
+  import { initPendingLaunch, setWindowReady } from './lib/stores/pendingLaunch';
   import { initDiscovery } from './lib/stores/discovery';
   import { initDownloads } from './lib/stores/downloads';
   import { initPlayThrottle } from './lib/stores/playThrottle';
@@ -33,7 +37,7 @@
   import { initInstalls } from './lib/stores/install';
   import { initLan } from './lib/stores/lan';
   import { initNetwork } from './lib/stores/network';
-  import { locale } from './lib/i18n';
+  import { codeText, locale } from './lib/i18n';
   import { confirmLeave, leaveRequest, route, stayHere } from './lib/stores/router';
   import ConfirmModal from './lib/components/ConfirmModal.svelte';
   import { initCollections } from './lib/stores/collections';
@@ -45,7 +49,6 @@
   import { initSaveBackups } from './lib/stores/savebackup';
   import { initCloudSaves } from './lib/stores/cloudsaves';
   import { initSelfUpdate } from './lib/stores/selfupdate';
-  import { settings } from './lib/stores/settings';
   import { initSocial } from './lib/stores/social';
   import { initSources } from './lib/stores/sources';
   import { initSourceProgress } from './lib/stores/sourceProgress';
@@ -54,8 +57,9 @@
   import { initLegalAcceptance, showLegalAcceptance } from './lib/stores/legalAcceptance';
   import { showTelemetryConsent } from './lib/stores/telemetryConsent';
   import { initUpdates } from './lib/stores/updates';
-  import { authState, initAuth } from './lib/stores/user';
-  import { refreshStorage } from './lib/stores/storage';
+  import { initWindowState } from './lib/stores/window';
+  import { authState, bootSplash, initAuth } from './lib/stores/user';
+  import { refreshStorage, refreshStorageOnFolderChange } from './lib/stores/storage';
   import Activity from './routes/activity/Activity.svelte';
   import AuthScreen from './routes/auth/AuthScreen.svelte';
   import Catalog from './routes/catalog/Catalog.svelte';
@@ -73,42 +77,45 @@
   import Sources from './routes/sources/Sources.svelte';
   import Support from './routes/support/Support.svelte';
   import UserProfile from './routes/user/UserProfile.svelte';
+  import { SHOWCASE, loadShowcase } from './lib/navigation/showcase';
 
+  // afterHandoff: the store reads a service a successor of a seamless restart holds back (handoff.ts).
   onDestroy(initNativeLanguage());
-  initDegradedNotices();
-  initGameModeNotices();
-  initDownloads();
-  initPlayThrottle();
+  onDestroy(initWindowState());
+  onDestroy(initDegradedNotices());
+  onDestroy(afterHandoff(initGameModeNotices));
+  onDestroy(afterHandoff(initDownloads));
+  onDestroy(afterHandoff(initPlayThrottle));
   onDestroy(initAchievements());
   onDestroy(initCompletionHints());
-  initNetwork();
-  initInstalls();
+  onDestroy(afterHandoff(initNetwork));
+  onDestroy(afterHandoff(initInstalls));
   refreshStorage();
-  initLibrary();
-  initMoves();
-  initSources();
-  initSourceProgress();
-  initUpdates();
-  initSelfUpdate();
-  initMetadata();
-  initDiscovery();
-  initAuth();
-  initMessaging();
-  initHistory();
-  initWatchlist();
+  onDestroy(afterHandoff(initLibrary));
+  onDestroy(afterHandoff(initMoves));
+  onDestroy(afterHandoff(initSources));
+  onDestroy(initSourceProgress());
+  onDestroy(afterHandoff(initUpdates));
+  onDestroy(startStore(initSelfUpdate));
+  onDestroy(afterHandoff(initMetadata));
+  onDestroy(startStore(initDiscovery));
+  onDestroy(afterHandoff(initAuth));
+  onDestroy(initMessaging());
+  onDestroy(afterHandoff(initHistory));
+  onDestroy(startStore(initWatchlist));
   onDestroy(initScreenshots());
   onDestroy(initLaunchNavigation());
-  initLan();
-  initSocial();
+  onDestroy(afterHandoff(initLan));
+  onDestroy(afterHandoff(initSocial));
   onDestroy(initSupport());
-  initPresence();
-  initSaveBackups();
-  initCollections();
-  onDestroy(initCloudSaves());
-  onDestroy(initMissingImages());
-  onDestroy(initEmulatorNeeded());
+  onDestroy(afterHandoff(initPresence));
+  onDestroy(afterHandoff(initSaveBackups));
+  onDestroy(afterHandoff(initCollections));
+  onDestroy(afterHandoff(initCloudSaves));
+  onDestroy(afterHandoff(initMissingImages));
+  onDestroy(initPendingLaunch());
   onDestroy(initProfileAccentSync());
-  initLegalAcceptance();
+  onDestroy(initLegalAcceptance());
 
   const linksReady = $derived(
     !$showLegalAcceptance &&
@@ -116,15 +123,14 @@
       ($authState === 'authenticated' || $authState === 'guest' || $authState === 'offline'),
   );
   $effect(() => setLinksReady(linksReady));
+  // CloudConflictModal below is mounted under the same gate.
+  $effect(() => setWindowReady(linksReady));
+  // The sign-in settled: the screen it leads to (the shell, or the sign-in, legal or consent screen)
+  // is drawn with its first data, so a seamless restart's curtain may lift off it.
+  const shellDecided = $derived(!$bootSplash);
+  $effect(() => setShellReady(shellDecided));
 
-  let lastGamesPath: string | undefined;
-  settings.subscribe((value) => {
-    if (!value) return;
-    if (lastGamesPath !== undefined && lastGamesPath !== value.gamesPath) {
-      refreshStorage();
-    }
-    lastGamesPath = value.gamesPath;
-  });
+  onDestroy(refreshStorageOnFolderChange());
 </script>
 
 {#if $bigPictureActive && !$showLegalAcceptance && !$showTelemetryConsent && ($authState === 'authenticated' || $authState === 'guest' || $authState === 'offline')}
@@ -132,7 +138,8 @@
   <UpdateOverlay />
 {:else}
 {#key $locale}
-  {#if $authState === 'bootstrapping'}
+  <TitleBar />
+  {#if $bootSplash}
     <div class="boot">
       <img class="boot-mark" src="/typhon.png" alt="" draggable="false" />
     </div>
@@ -174,6 +181,10 @@
           <Support ticket={$route.params.ticket} view={$route.params.view} topic={$route.params.topic} subject={$route.params.subject} />
         {:else if $route.name === 'settings'}
           <Settings tab={$route.params.tab} />
+        {:else if SHOWCASE && $route.name === 'showcase'}
+          {#await loadShowcase() then Showcase}
+            {#if Showcase}<Showcase />{/if}
+          {/await}
         {/if}
       </AppShell>
       <ReleaseNotesModal />
@@ -182,9 +193,8 @@
       <GamePropertiesModal />
       <GameCrashModal />
       <RedistModal />
-      <CloudConflictModal />
       {#if $leaveRequest}
-        <ConfirmModal prompt={$leaveRequest.prompt()} onconfirm={confirmLeave} onclose={stayHere} />
+        <ConfirmModal prompt={$leaveRequest.prompt()} onconfirm={confirmLeave} onclose={stayHere} errorText={(err) => codeText(err)} />
       {/if}
     <UpdateOverlay />
   {:else}
@@ -193,16 +203,23 @@
 {/key}
 {/if}
 
+<!-- Over every screen once the sign-in has settled; from the first frame in a successor of a seamless
+     restart, which takes the show over before its shell exists. -->
+{#if shellDecided || $updateShow?.held}
+  {#key $locale}<UpdateShow />{/key}
+{/if}
 <EmulatorNeededModal />
 <BiosNeededModal />
 <EmulatorBusyModal />
+<!-- A launch in either mode may wait on it; shown once the player is past the sign-in screens. -->
+{#if linksReady}<CloudConflictModal />{/if}
 
 <style>
   .boot {
     display: flex;
     align-items: center;
     justify-content: center;
-    height: 100vh;
+    height: calc(100vh - var(--titlebar-h));
     background: var(--bg);
   }
 

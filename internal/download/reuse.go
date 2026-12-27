@@ -109,9 +109,9 @@ func fileName(info *metainfo.Info, fi metainfo.FileInfo) string {
 	return info.BestName()
 }
 
-// ClassifyLayout tells apart torrents that hold playable game files from
+// classifyLayout tells apart torrents that hold playable game files from
 // installer or archive packages, where existing data can rarely be reused.
-func ClassifyLayout(info *metainfo.Info) Layout {
+func classifyLayout(info *metainfo.Info) Layout {
 	files := info.UpvertedFiles()
 	if len(files) == 0 {
 		return LayoutUnknown
@@ -224,6 +224,15 @@ func (m *Manager) engine() (*client, context.Context, error) {
 	return cl, ctx, nil
 }
 
+// Shutdown waits for admission. A metadata request must finish when
+// either the caller cancels or the manager stops, whichever happens first.
+func (m *Manager) taskMetainfo(request, lifetime context.Context, cl *client, req AddRequest) (*metainfo.MetaInfo, error) {
+	ctx, cancel := context.WithCancel(request)
+	defer cancel()
+	defer context.AfterFunc(lifetime, cancel)()
+	return m.metainfoFor(ctx, cl, req.Source, req.InfoHash)
+}
+
 func (m *Manager) metainfoFor(ctx context.Context, cl *client, source, infoHash string) (*metainfo.MetaInfo, error) {
 	if infoHash != "" {
 		mi, err := m.store.loadMetainfo(infoHash)
@@ -231,7 +240,7 @@ func (m *Manager) metainfoFor(ctx context.Context, cl *client, source, infoHash 
 		case err == nil:
 			return mi, nil
 		case !errors.Is(err, fs.ErrNotExist):
-			return nil, fmt.Errorf("кеш torrent-файла %s: %w", infoHash, err)
+			return nil, fmt.Errorf("%w: cache %s: %w", errTorrentReadFailed, infoHash, err)
 		}
 	}
 	source = strings.TrimSpace(source)
@@ -241,15 +250,23 @@ func (m *Manager) metainfoFor(ctx context.Context, cl *client, source, infoHash 
 	if !strings.HasPrefix(source, "magnet:") {
 		mi, err := loadMetainfoFile(source)
 		if err != nil {
-			return nil, fmt.Errorf("не удалось прочитать torrent-файл: %w", err)
+			return nil, fmt.Errorf("%w: %w", errTorrentReadFailed, err)
 		}
 		return mi, nil
 	}
 
+	// The parse error quotes the whole link and wraps a *url.Error, which
+	// telemetry would class as a network failure; the add dialog drops it too.
 	spec, err := magnetSpec(source)
 	if err != nil {
-		return nil, errors.New("некорректная magnet-ссылка")
+		return nil, errInvalidMagnet
 	}
+	// Reading a magnet itself attaches a temporary engine to the client.
+	hash := spec.InfoHash.HexString()
+	if !m.reserveHash(hash) {
+		return nil, errHashBusy
+	}
+	defer m.releaseHash(hash)
 	lt, err := cl.add(spec, cl.metaDir, storageOpts{})
 	if err != nil {
 		return nil, err
@@ -273,7 +290,6 @@ func (m *Manager) metainfoFor(ctx context.Context, cl *client, source, infoHash 
 	}
 	mi := lt.metainfo()
 	lt.drop()
-	hash := spec.InfoHash.HexString()
 	if err := m.store.saveMetainfo(hash, &mi); err != nil {
 		slog.Warn("save metainfo", "operation", "inspect_reuse", "error", err)
 	}
@@ -288,7 +304,7 @@ func (m *Manager) metainfoFor(ctx context.Context, cl *client, source, infoHash 
 // TOCTOU window between this check and actually adding the torrent
 // (invariant 17).
 func (m *Manager) hashBusyLocked(infoHash string) bool {
-	if m.reserved[infoHash] {
+	if _, held := m.reserved[infoHash]; held || m.hashTeardownLocked(infoHash) != nil {
 		return true
 	}
 	if _, waiting := m.pending[infoHash]; waiting {
@@ -310,7 +326,7 @@ func (m *Manager) hashBusyLocked(infoHash string) bool {
 // would share one engine and write to the wrong directory. The caller must
 // hold m.mu; see reserveHashExcept.
 func (m *Manager) hashInUseLocked(infoHash, excludeID string) bool {
-	if m.reserved[infoHash] {
+	if _, held := m.reserved[infoHash]; held || m.hashTeardownLocked(infoHash) != nil {
 		return true
 	}
 	for _, d := range m.items {
@@ -331,12 +347,12 @@ func (m *Manager) hashInUseLocked(infoHash, excludeID string) bool {
 // reservation with releaseHash once the outcome is durably recorded in
 // m.engines/m.pending/m.items, or immediately on failure.
 func (m *Manager) reserveHash(infoHash string) bool {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if m.hashBusyLocked(infoHash) {
 		return false
 	}
-	m.reserved[infoHash] = true
+	m.reserved[infoHash] = reservation{}
 	return true
 }
 
@@ -344,21 +360,25 @@ func (m *Manager) reserveHash(infoHash string) bool {
 // download reattaching to infoHash is itself already in m.items under
 // excludeID and must not be counted as a conflict with itself.
 func (m *Manager) reserveHashExcept(infoHash, excludeID string) bool {
-	m.mu.Lock()
+	m.lockQueue()
 	defer m.mu.Unlock()
 	if m.hashInUseLocked(infoHash, excludeID) {
 		return false
 	}
-	m.reserved[infoHash] = true
+	m.reserved[infoHash] = reservation{}
 	return true
 }
 
 func (m *Manager) releaseHashLocked(infoHash string) {
+	discarded := m.reserved[infoHash].discarded
 	delete(m.reserved, infoHash)
+	if discarded {
+		m.discardMetainfoLocked(infoHash)
+	}
 }
 
 func (m *Manager) releaseHash(infoHash string) {
-	m.mu.Lock()
+	m.lockQueue()
 	m.releaseHashLocked(infoHash)
 	m.mu.Unlock()
 }
@@ -374,10 +394,14 @@ func (m *Manager) InspectReuse(ctx context.Context, req ReuseRequest, onProgress
 	}
 	root := strings.TrimSpace(req.Path)
 	if root == "" {
-		return ReuseReport{}, errors.New("папка установки не указана")
+		return ReuseReport{}, uierr.New("download.no_install_dir", "missing installation folder")
 	}
-	if stat, err := os.Stat(root); err != nil || !stat.IsDir() {
-		return ReuseReport{}, errors.New("папка установки недоступна")
+	stat, err := os.Stat(root)
+	if err != nil {
+		return ReuseReport{}, uierr.Wrap("download.install_dir_unavailable", err)
+	}
+	if !stat.IsDir() {
+		return ReuseReport{}, uierr.New("download.install_dir_unavailable", "installation path is not a directory")
 	}
 
 	mi, err := m.metainfoFor(ctx, cl, req.Source, req.InfoHash)
@@ -407,7 +431,7 @@ func (m *Manager) InspectReuse(ctx context.Context, req ReuseRequest, onProgress
 	report := ReuseReport{
 		InfoHash:     infoHash,
 		Name:         info.BestName(),
-		Layout:       ClassifyLayout(&info),
+		Layout:       classifyLayout(&info),
 		Flat:         chosen.flat,
 		Applicable:   chosen.present > 0,
 		PresentFiles: chosen.present,
