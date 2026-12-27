@@ -6,6 +6,7 @@ import { on } from 'svelte/events';
 const ACTIVATION_KEYS = new Set(['Enter', ' ']);
 // A menu button also opens on these (WAI-ARIA menu button).
 const POPUP_KEYS = new Set(['ArrowDown', 'ArrowUp']);
+const CLICK_ONLY = ['click'];
 const ACTIVATIONS = ['click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'keydown', 'keyup'];
 
 const heldKeys = new WeakMap<HTMLButtonElement, () => void>();
@@ -18,8 +19,9 @@ const heldKeys = new WeakMap<HTMLButtonElement, () => void>();
  */
 export function refuseWhile(blocked: () => boolean): Attachment<HTMLButtonElement> {
   return (node) => {
-    // The attachment tracks this read and tears down the listeners when the control is available.
-    if (!blocked()) return;
+    // A second click can arrive before Svelte flushes the busy state. Keep the capture
+    // listener for it and add the pointer and keyboard guards only while blocked.
+    const types = blocked() ? ACTIVATIONS : CLICK_ONLY;
     const stop = (event: Event) => {
       if (!blocked()) return;
       if (event instanceof KeyboardEvent && !ACTIVATION_KEYS.has(event.key)) {
@@ -30,9 +32,9 @@ export function refuseWhile(blocked: () => boolean): Attachment<HTMLButtonElemen
       if (event.type !== 'pointerdown' && event.type !== 'mousedown') event.preventDefault();
       event.stopImmediatePropagation();
     };
-    for (const type of ACTIVATIONS) node.addEventListener(type, stop, true);
+    for (const type of types) node.addEventListener(type, stop, true);
     return () => {
-      for (const type of ACTIVATIONS) node.removeEventListener(type, stop, true);
+      for (const type of types) node.removeEventListener(type, stop, true);
     };
   };
 }

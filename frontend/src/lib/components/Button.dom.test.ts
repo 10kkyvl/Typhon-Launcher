@@ -26,7 +26,7 @@ function setup(props: Record<string, unknown>) {
 }
 
 describe('Button disabled with a reason', () => {
-  it('adds capture listeners only while an action with a reason is blocked', async () => {
+  it('adds pointer guards only while an action with a reason is blocked', async () => {
     const add = vi.spyOn(HTMLButtonElement.prototype, 'addEventListener');
     try {
       const { button, rerender, onclick } = setup({ disabled: false, reason: '' });
