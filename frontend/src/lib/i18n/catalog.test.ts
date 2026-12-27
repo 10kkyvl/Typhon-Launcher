@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ru } from './catalog/ru';
 import { en } from './catalog/en';
+import { es } from './catalog/es';
+import { de } from './catalog/de';
 import { ptBR } from './catalog/pt-BR';
+import * as esNamespaces from './catalog/es';
+import * as deNamespaces from './catalog/de';
 import * as ruNamespaces from './catalog/ru';
 import * as ptNamespaces from './catalog/pt-BR';
 import * as enNamespaces from './catalog/en';
@@ -28,7 +32,7 @@ function duplicates(namespaces: Record<string, unknown>) {
   const seen = new Map<string, string>();
   const clashes: string[] = [];
   for (const [name, value] of Object.entries(namespaces)) {
-    if (name === 'ru' || name === 'en' || name === 'ptBR' || typeof value !== 'object' || value === null) continue;
+    if (name === 'ru' || name === 'en' || name === 'ptBR' || name === 'es' || name === 'de' || typeof value !== 'object' || value === null) continue;
     for (const key of Object.keys(value)) {
       const owner = seen.get(key);
       if (owner) clashes.push(`${key}: ${owner} and ${name}`);
@@ -43,12 +47,14 @@ describe('catalog', () => {
     expect(duplicates(ruNamespaces)).toEqual([]);
     expect(duplicates(enNamespaces)).toEqual([]);
     expect(duplicates(ptNamespaces)).toEqual([]);
+    expect(duplicates(esNamespaces)).toEqual([]);
+    expect(duplicates(deNamespaces)).toEqual([]);
   });
 
-  it('keeps Brazilian Portuguese complete, including parameters in each plural form', () => {
-    expect(Object.keys(ptBR).sort()).toEqual([...keys].sort());
+  it.each([['pt-BR', ptBR], ['es', es], ['de', de]] as const)('keeps %s complete, including parameters in each plural form', (_, catalog) => {
+    expect(Object.keys(catalog).sort()).toEqual([...keys].sort());
     const broken = keys.filter((key) => {
-      const message = ptBR[key];
+      const message = catalog[key];
       const reference = en[key];
       if (texts(message).some((text) => cyrillic.test(text))) return true;
       if (typeof message === 'string' || typeof reference === 'string') {

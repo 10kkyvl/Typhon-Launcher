@@ -74,7 +74,7 @@ Everything below is for working on the launcher, not for using it.
 |---|---|
 | Go | 1.26.12 |
 | Node | 22 |
-| Wails CLI | `v3.0.0` — `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0` |
+| Wails CLI | `v3.2.0` — `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0` |
 
 Go + [Wails 3](https://v3.wails.io) on the backend, Svelte 5 on the front, checkout version in [`VERSION`](VERSION).
 
@@ -170,7 +170,7 @@ npm run build
 main.go            wiring: every service is constructed and bound here
 internal/          the launcher itself, one package per subsystem
 frontend/          Svelte 5 + Vite; src/routes is one directory per screen
-frontend/src/lib/i18n    the locale layer and the ru/en/pt-BR message catalogs
+frontend/src/lib/i18n    the locale layer and the ru/en/pt-BR/es/de message catalogs
 build/             per-OS Taskfiles, icons, packaging config
 tools/             devrelease, lintbaseline, third-party notices generator
 cmd/signrelease    signs an update manifest with the release key
@@ -204,11 +204,11 @@ Branch from and target `2.0` for work on this line. Use `dev` for other changes.
 - The checklist above is the gate. A change is not finished because it looks right — run
   the commands and show what they printed. New code with a `-race` failure, a raised
   lint baseline, or a test marked `t.Skip` to get past it, is not finished either.
-- User-visible strings go through the locale layer in all three languages, never hardcoded.
+- User-visible strings go through the locale layer in all five languages, never hardcoded.
   An error that reaches the interface gets a `uierr` code and an entry in each catalog.
 - Write each stable release entry in `CHANGELOG.md`, `CHANGELOG.en.md` and `CHANGELOG.pt-BR.md`.
-  Match `VERSION` and run `go generate ./cmd/signrelease`. The launcher displays the selected
-  language, and GitHub publishes the Russian and English entries.
+  Match `VERSION` and run `go generate ./cmd/signrelease`. The launcher displays release notes in the selected
+  language, using English for Spanish and German. GitHub publishes the Russian and English entries.
 - The invariants the code is held to — atomic writes, errors that never become default
   values, crash-safe data moves — are written out in [`CONTRIBUTING.md`](CONTRIBUTING.md).
   It is worth reading before a first change. Vulnerabilities go through

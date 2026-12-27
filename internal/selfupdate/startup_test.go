@@ -302,6 +302,8 @@ func TestOfferRollbackAsksInTheLanguageOfTheSettings(t *testing.T) {
 		system   string
 		want     string
 	}{
+		{"Spanish in settings", `{"language":"es"}`, "en", "no pudo iniciarse"},
+		{"German in settings", `{"language":"de"}`, "en", "zweimal"},
 		{"Brazilian Portuguese in settings", `{"language":"pt-BR"}`, "en", "não iniciou"},
 		{"russian in settings", `{"language":"ru"}`, "en", "не смог запуститься"},
 		{"english in settings", `{"language":"en"}`, "ru", "failed to start twice"},

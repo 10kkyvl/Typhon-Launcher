@@ -790,16 +790,20 @@ func TestUpdateBetaChannelMissingInOldConfig(t *testing.T) {
 	}
 }
 
-func TestBrazilianPortugueseSurvivesRestartAndSync(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	s := mustServiceAt(t, path)
-	next := s.GetSettings()
-	next.Language = "pt-BR"
-	if err := s.SaveSettings(next); err != nil {
-		t.Fatal(err)
-	}
-	got := mustServiceAt(t, path).GetSettings()
-	if got.Language != next.Language || ApplyPortable(Defaults(), PortableOf(got)).Language != next.Language {
-		t.Fatalf("language after reload and sync: %q", got.Language)
+func TestTranslatedLanguagesSurviveRestartAndSync(t *testing.T) {
+	for _, lang := range []string{"es", "de", "pt-BR"} {
+		t.Run(lang, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "settings.json")
+			s := mustServiceAt(t, path)
+			next := s.GetSettings()
+			next.Language = lang
+			if err := s.SaveSettings(next); err != nil {
+				t.Fatal(err)
+			}
+			got := mustServiceAt(t, path).GetSettings()
+			if got.Language != next.Language || ApplyPortable(Defaults(), PortableOf(got)).Language != next.Language {
+				t.Fatalf("language after reload and sync: %q", got.Language)
+			}
+		})
 	}
 }

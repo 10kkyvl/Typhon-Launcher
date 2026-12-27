@@ -116,7 +116,7 @@ func (s *Service) List() []Meta {
 }
 
 func (s *Service) Get(id string, locale string) (Document, error) {
-	if locale == "pt-BR" {
+	if locale == "pt-BR" || locale == "es" || locale == "de" {
 		locale = LocaleEN
 	}
 	byID, ok := s.docs[locale]

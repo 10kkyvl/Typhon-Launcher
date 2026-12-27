@@ -48,7 +48,7 @@ func NewService(settingsService *settings.Service) *Service {
 
 // SetUILanguage receives the resolved webview locale; "system" is resolved there.
 func (s *Service) SetUILanguage(language string) {
-	if language != settings.LanguageRU && language != settings.LanguagePTBR {
+	if !settings.ValidLanguage(language) || language == settings.LanguageSystem {
 		language = settings.LanguageEN
 	}
 	s.language.Store(&language)

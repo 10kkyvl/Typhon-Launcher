@@ -21,7 +21,7 @@ directly and identify any missing independent review.
 ## Working agreement
 
 - Follow the user's current task. Speak Russian to the user. Write GitHub text in English.
-  UI strings go through ru/en/pt-BR i18n. Report unrelated findings separately without fixing them.
+  UI strings go through ru/en/pt-BR/es/de i18n. Report unrelated findings separately without fixing them.
 - Check the branch and `git status` before editing. Preserve unrelated and uncommitted work. Local
   edits, commit, push, release are distinct actions; use only the authorization given for the task.
 - Get explicit approval for dependencies, new packages, features and screens. Follow nearby

@@ -53,7 +53,7 @@
     },
     {
       "name": "github.com/wailsapp/wails/v3",
-      "version": "v3.0.0",
+      "version": "v3.2.0",
       "license": "MIT",
       "source": "go",
       "licenseFile": "LICENSE"
@@ -201,13 +201,6 @@
       "noteEn": "The main text is Apache-2.0; the same `LICENSE` file says part of runcontainer.go comes from the Go standard library under BSD-3-Clause and reproduces that text."
     },
     {
-      "name": "github.com/adrg/xdg",
-      "version": "v0.5.3",
-      "license": "MIT",
-      "source": "go",
-      "licenseFile": "LICENSE"
-    },
-    {
       "name": "github.com/alecthomas/atomic",
       "version": "v0.1.0-alpha2",
       "license": "MIT",
@@ -274,6 +267,13 @@
       "name": "github.com/dustin/go-humanize",
       "version": "v1.0.1",
       "license": "MIT",
+      "source": "go",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "github.com/ebitengine/purego",
+      "version": "v0.11.3",
+      "license": "Apache-2.0",
       "source": "go",
       "licenseFile": "LICENSE"
     },
@@ -386,7 +386,7 @@
     },
     {
       "name": "github.com/pierrec/lz4/v4",
-      "version": "v4.1.27",
+      "version": "v4.1.29",
       "license": "BSD-3-Clause",
       "source": "go",
       "licenseFile": "LICENSE"
@@ -637,6 +637,13 @@
       "licenseFile": "LICENSE"
     },
     {
+      "name": "golang.org/x/term",
+      "version": "v0.48.0",
+      "license": "BSD-3-Clause",
+      "source": "go",
+      "licenseFile": "LICENSE"
+    },
+    {
       "name": "golang.org/x/text",
       "version": "v0.44.0",
       "license": "BSD-3-Clause",
@@ -699,11 +706,11 @@
     },
     {
       "name": "@wailsio/runtime",
-      "version": "3.0.0",
+      "version": "3.2.0",
       "license": "MIT",
       "source": "go",
       "licenseFile": "LICENSE",
-      "licenseFrom": "github.com/wailsapp/wails/v3@v3.0.0",
+      "licenseFrom": "github.com/wailsapp/wails/v3@v3.2.0",
       "note": "Пакет не содержит собственного файла LICENSE. В его package.json указан репозиторий github.com/wailsapp/wails, каталог v3/internal/runtime/desktop/@wailsio/runtime — то есть он публикуется из того же репозитория, что и Go-модуль github.com/wailsapp/wails/v3. Приведён дословный текст лицензии этого модуля.",
       "noteEn": "The package contains no LICENSE file of its own. Its package.json points at the repository github.com/wailsapp/wails, directory v3/internal/runtime/desktop/@wailsio/runtime — that is, it is published from the same repository as the Go module github.com/wailsapp/wails/v3. The verbatim license text of that module is reproduced here."
     },

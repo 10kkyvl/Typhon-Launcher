@@ -8,7 +8,7 @@
   import Notice from './Notice.svelte';
   import Spinner from './Spinner.svelte';
   import TextLink from './TextLink.svelte';
-  import { msg } from '../i18n';
+  import { locale, msg } from '../i18n';
 
   /**
    * A legal document, read from the app and drawn from its Markdown. Its headings sit under the
@@ -285,9 +285,12 @@
   {:else if blocks.length === 0}
     <p class="md-p">{msg('modals.legalEmpty')}</p>
   {:else}
+    {#if $locale !== 'ru' && $locale !== 'en'}
+      <p class="md-p">{msg('modals.legalEnglish')}</p>
+    {/if}
     <!-- The dialog's title is an h3: the document's own headings come under it. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (A stop in the Tab order so the keys scroll the document.) -->
-    <div class="doc" role="document" aria-label={title} tabindex="0" bind:this={region}>
+    <div class="doc" lang={$locale === 'ru' ? 'ru' : 'en'} role="document" aria-label={title} tabindex="0" bind:this={region}>
       {#each blocks as block}
         {#if block.kind === 'h1'}
           <h4 class="md-h1">{@render inlineText(block.inline)}</h4>

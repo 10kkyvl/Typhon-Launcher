@@ -65,10 +65,14 @@ describe('Big Picture settings: downloads at a time', () => {
   });
 });
 
-it('selects Brazilian Portuguese and updates the Big Picture settings in place', async () => {
+it.each([
+    ['Português (Brasil)', 'pt-BR', 'Configurações'],
+    ['Español', 'es', 'Ajustes'],
+    ['Deutsch', 'de', 'Einstellungen'],
+  ])('selects %s and updates the Big Picture settings in place', async (name, language, heading) => {
   settings.set(stored);
   const { user } = renderDom(SettingsPage, { onback: vi.fn(), requestText: vi.fn(async () => null) });
-  await user.click(screen.getByRole('button', { name: 'Português (Brasil)' }));
-  expect(saveSettingsPatch).toHaveBeenCalledWith({ language: 'pt-BR' });
-  expect(await screen.findByRole('heading', { name: 'Configurações' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name }));
+  expect(saveSettingsPatch).toHaveBeenCalledWith({ language });
+  expect(await screen.findByRole('heading', { name: heading })).toBeTruthy();
 });

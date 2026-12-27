@@ -9,5 +9,7 @@ export function eraseCharacter(value: string): string {
 export const keyboardRows = {
   en: ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm', "-_./\\:@!?'", '&=+%#()[],;'],
   'pt-BR': ['1234567890', 'qwertyuiop', 'asdfghjklç', 'zxcvbnm', 'áéíóúàâêôãõü', "-_./\\:@!?'", '&=+%#()[],;'],
+  es: ['1234567890', 'qwertyuiop', 'asdfghjklñ', 'zxcvbnm', 'áéíóúü¿¡', "-_./\\:@!?'", '&=+%#()[],;'],
+  de: ['1234567890', 'qwertzuiop', 'asdfghjkl', 'yxcvbnm', 'äöüß', "-_./\\:@!?'", '&=+%#()[],;'],
   ru: ['1234567890', 'йцукенгшщзхъ', 'фывапролджэ', 'ячсмитьбюё', "-_./\\:@!?'", '&=+%#()[],;'],
 } as const;

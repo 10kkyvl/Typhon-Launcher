@@ -169,7 +169,7 @@ func TestOutcomeFileRoundTripAndUnreadableRecords(t *testing.T) {
 }
 
 func TestWorkerTextCoversEveryLabelInAllLanguages(t *testing.T) {
-	for _, lang := range []string{"ru", "en", "pt-BR", "", "de"} {
+	for _, lang := range []string{"ru", "en", "pt-BR", "es", "de", "", "fr"} {
 		t.Run("language "+lang, func(t *testing.T) {
 			labels := reflect.ValueOf(workerText(lang))
 			for i := 0; i < labels.NumField(); i++ {
@@ -186,7 +186,10 @@ func TestWorkerTextCoversEveryLabelInAllLanguages(t *testing.T) {
 	if workerText("") != workerText("ru") {
 		t.Error("a spec written before languages existed must still be shown in Russian")
 	}
-	if workerText("de") != workerText("en") {
+	if workerText("de").baseTitle != "Typhon wird aktualisiert" || workerText("es").baseTitle != "Actualizando Typhon" {
+		t.Error("missing German or Spanish updater text")
+	}
+	if workerText("fr") != workerText("en") {
 		t.Error("an unknown language must fall back to English")
 	}
 	if workerText("ru") == workerText("en") {

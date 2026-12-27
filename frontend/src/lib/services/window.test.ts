@@ -104,10 +104,9 @@ describe('the window’s work area', () => {
     await expect(windowWorkArea()).resolves.toEqual({ width: 1280, height: 680 });
   });
 
-  // Wails hands the per-window screen on macOS in device px in both rects (points times the backing
-  // factor); on Windows WorkArea is already in DIP and differs from PhysicalWorkArea.
   it.each([
-    ['macOS at 2x, both rects in device px', { Width: 2940, Height: 1760 }, { Width: 2940, Height: 1760 }, 2, { width: 1470, height: 880 }],
+    ['macOS at 2x, WorkArea in points', { Width: 1470, Height: 880 }, { Width: 2940, Height: 1760 }, 2, { width: 1470, height: 880 }],
+    ['legacy macOS at 2x, both rects in device px', { Width: 2940, Height: 1760 }, { Width: 2940, Height: 1760 }, 2, { width: 1470, height: 880 }],
     ['Windows at 150 %, WorkArea already in DIP', { Width: 1280, Height: 672 }, { Width: 1920, Height: 1008 }, 1.5, { width: 1280, height: 672 }],
     ['macOS with no physical area', { Width: 1200, Height: 700 }, null, 2, { width: 1200, height: 700 }],
     ['any screen at 1x', { Width: 1366, Height: 728 }, { Width: 1366, Height: 728 }, 1, { width: 1366, height: 728 }],
