@@ -354,14 +354,22 @@ revisions, fields changed since that snapshot follow the server. A local
 re-add can reverse the matching pending deletion. A different deletion
 timestamp still belongs to a separate operation.
 
-The device ID, pending operations and counters are scoped to the account.
-The library and settings belong to the local launcher profile. Switching
-accounts stops the next batch. A later sync with another account on the
-same profile can publish the local cards, playtime and portable settings to
-that account.
+The account selects its library, collections, exclusions, settings and sync
+ledger before sign-in completes, even with sync disabled. Guest mode has
+its own selection. The original files stay in place. `library-owner.json`
+records their owner key. Further profiles live under `profiles/<key>/`.
+If multiple accounts already used the original files, they stay unclaimed
+for manual recovery. Each account starts with a fresh ledger so its empty
+library cannot submit deletions based on the old shared files. Keep the
+original files and owner marker together when backing up. Startup catalog
+compaction collects references from all profiles, including unclaimed files.
 
-The client sends at most 500 games per request. A fresh library adds up to
-20 missing cards per pass. For cards already in the library, `ApplySync`
+The client sends at most 500 games per request. `GET /me/sync?titles=1`
+returns catalog names for bulk restoration. Missing cards with names are
+added as uninstalled placeholders in one catalog save and one library save.
+Unchanged new placeholders require no upload. Older servers or missing
+names use the individual metadata path, capped at 20 successful additions
+per pass. For cards already in the library, `ApplySync`
 indexes the exact catalog IDs once per batch. It checks redirects and
 related editions only if there is no exact match.
 
