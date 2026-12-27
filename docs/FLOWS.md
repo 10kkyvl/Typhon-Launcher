@@ -408,11 +408,10 @@ before removal. Recovery sweeps unfinished work and migrates legacy `saves/` ent
 2. Protect existing saves with a pre-restore snapshot, check free space and write
    `restore.json` with `copying=true` before staging. Staging and previous paths derive
    from the destination, with suffixes `.typhon-restore` and `.typhon-previous`.
-3. Verify staging, persist `copying=false`, check cancellation and the game again, then
-   rename current to previous and staging to current. Finish cleanup before dropping the
-   journal.
-4. `restore.go::resolve` discards incomplete staging. A previous tree without a current
-   tree goes back in place. A finished swap with current and previous needs cleanup.
-   With no original tree a verified staging tree alone can become current. Ambiguous
-   combinations keep the journal for a later retry. Never infer a successful swap from
-   the presence of staging alone when an original tree was expected.
+3. Verify staging. If saves exist, persist `copying=false` before the two renames.
+   Recheck cancellation and the game, move existing saves aside, then rename staging
+   to current. With no original folder, keep `copying=true` through the single rename.
+4. `restore.go::resolve` discards staging while `copying=true`, including after a
+   late refusal. It restores a previous tree if current is missing and cleans up after
+   a completed swap. Older journals with no original and `copying=false` can still
+   promote verified staging. Ambiguous states keep the journal for a later retry.
