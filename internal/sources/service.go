@@ -793,10 +793,18 @@ func (s *Service) refreshLocked(ctx context.Context, src *Source, request refres
 
 func (s *Service) parseIncoming(ctx context.Context, id string, result feed.Result, run *refreshRun) ([]*Release, error) {
 	report := func(done, total int) { run.progress(stageParse, done, total) }
+	s.mu.Lock()
+	previous := s.releases[id]
+	src := s.findLocked(id)
+	var digest []string
+	if src != nil {
+		digest = src.titleDigests
+	}
+	s.mu.Unlock()
+	if err := run.memo.reuse(ctx, previous, digest); err != nil {
+		return nil, err
+	}
 	if result.NotModified {
-		s.mu.Lock()
-		previous := s.releases[id]
-		s.mu.Unlock()
 		incoming := cloneReleases(previous)
 		if err := reparseList(ctx, run.memo, incoming, report); err != nil {
 			return nil, err
@@ -809,9 +817,6 @@ func (s *Service) parseIncoming(ctx context.Context, id string, result feed.Resu
 	}
 	// Freshly parsed releases carry no cache; without this any changed
 	// feed body would re-query every release.
-	s.mu.Lock()
-	previous := s.releases[id]
-	s.mu.Unlock()
 	carryRemoteMatchForward(previous, incoming)
 	return incoming, nil
 }
