@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"reflect"
 	"sort"
 	"strconv"
@@ -344,6 +345,23 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 	// even if the GET below fails or there is no network at all.
 	pendingRemoved, removalsChanged := detectLocalRemovals(st, localByIGDB)
 	if removalsChanged {
+		// A re-add cancels a pending removal, but the server may already
+		// have accepted it. Only restore that exact tombstone on the next GET.
+		if len(st.Removed) > 0 {
+			st.Games = maps.Clone(st.Games)
+			st.Tombstones = maps.Clone(st.Tombstones)
+			if st.Tombstones == nil {
+				st.Tombstones = make(map[string]time.Time)
+			}
+			for id, at := range st.Removed {
+				if _, present := localByIGDB[id]; present {
+					st.Tombstones[id] = at
+					g := st.Games[id]
+					g.Baseline = 0
+					st.Games[id] = g
+				}
+			}
+		}
 		st.Removed = pendingRemoved
 		if err := s.store.save(st); err != nil {
 			return fmt.Errorf("save accountsync state: %w", err)
@@ -370,7 +388,14 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		return context.Canceled
 	}
 	if snap.SettingsRevision != st.SettingsRevision {
-		if delta := changedSettings(st.LastSettings, snap.Settings); delta != (settings.Portable{}) {
+		// One revision can be our own lost reply or an independent write.
+		// With a later revision, prefer a remote revert over replaying our PUT.
+		base := st.LastSettings
+		if pending := st.PendingSettings; pending != nil &&
+			(snap.SettingsRevision > st.SettingsRevision+1 || reflect.DeepEqual(*pending, snap.Settings)) {
+			base = st.PendingSettings
+		}
+		if delta := changedSettings(base, snap.Settings); delta != (settings.Portable{}) {
 			if err := s.applyRemoteSettings(delta); err != nil {
 				return err
 			}
@@ -378,6 +403,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		// A later push may fail. A retry must compare against the settings
 		// we just applied, even when the other device has since reverted them.
 		st.SettingsRevision, st.LastSettings = snap.SettingsRevision, &snap.Settings
+		st.PendingSettings = nil
 		if err := s.store.save(st); err != nil {
 			return fmt.Errorf("save downloaded settings revision: %w", err)
 		}
@@ -584,6 +610,28 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		if i == 0 && !settled {
 			req.Settings = &pushSettings
 		}
+		// The server can commit even if we never see a reply. Save the
+		// device and its absolute counters before the first request leaves.
+		before := st
+		staged := i == 0 && (st.DeviceID == "" || req.Settings != nil)
+		if staged {
+			if st.DeviceID == "" {
+				st.Owner, st.DeviceID = owner, deviceID
+				st.Games = maps.Clone(st.Games)
+				for id, r := range results {
+					st.Games[id] = gameState{
+						DeviceSeconds: r.device, Baseline: localByIGDB[id].PlaytimeSeconds, Pending: true,
+					}
+				}
+			}
+			st.PendingSettings = req.Settings
+			if err := s.store.save(st); err != nil {
+				return fmt.Errorf("save pending account sync: %w", err)
+			}
+			s.mu.Lock()
+			s.state = st
+			s.mu.Unlock()
+		}
 		if err := ensureOwner(); err != nil {
 			return err
 		}
@@ -592,6 +640,16 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		}
 		resp, err := s.client.put(ctx, req)
 		if err != nil {
+			var rejected *account.StatusError
+			// A gateway failure does not say whether the origin committed.
+			if staged && errors.As(err, &rejected) && rejected.Status < http.StatusBadGateway {
+				if saveErr := s.store.save(before); saveErr != nil {
+					return errors.Join(fmt.Errorf("push account sync: %w", err), fmt.Errorf("roll back rejected account sync: %w", saveErr))
+				}
+				s.mu.Lock()
+				s.state = before
+				s.mu.Unlock()
+			}
 			if errors.Is(err, ErrConflict) && allowRetry {
 				return s.attempt(ctx, false)
 			}
@@ -616,25 +674,14 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 				}
 			}
 		}
-		if i == 0 && len(pushGames) > maxGamesPerRequest && (st.DeviceID == "" || req.Settings != nil) {
+		if req.Settings != nil && len(pushGames) > maxGamesPerRequest {
 			// The server has already committed the first batch's settings.
-			partial := st
-			partial.Owner, partial.DeviceID = owner, deviceID
-			partial.SettingsRevision, partial.LastSettings = revision, &pushSettings
-			// A new device must retry absolute counters, including unsent games.
-			if st.DeviceID == "" {
-				partial.Games = maps.Clone(st.Games)
-				for id, r := range results {
-					partial.Games[id] = gameState{
-						DeviceSeconds: r.device, Baseline: localByIGDB[id].PlaytimeSeconds, Pending: true,
-					}
-				}
-			}
-			if err := s.store.save(partial); err != nil {
+			st.SettingsRevision, st.LastSettings, st.PendingSettings = revision, &pushSettings, nil
+			if err := s.store.save(st); err != nil {
 				return fmt.Errorf("save first sync chunk: %w", err)
 			}
 			s.mu.Lock()
-			s.state = partial
+			s.state = st
 			s.mu.Unlock()
 		}
 	}
