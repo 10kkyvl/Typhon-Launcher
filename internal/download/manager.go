@@ -1464,7 +1464,7 @@ func (m *Manager) setStatus(id string, status Status, gen uint64) bool {
 	if d == nil {
 		return true
 	}
-	d.restorePaused = d.Status == StatusPaused
+	d.restorePaused = d.restorePaused || d.Status == StatusPaused
 	d.Status = status
 	emit(EventUpdated, snapshot(d))
 	return true
