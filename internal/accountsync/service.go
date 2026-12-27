@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"sort"
 	"strconv"
@@ -369,7 +370,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		rg := &snap.Games[i]
 		key := strconv.FormatInt(rg.IGDBID, 10)
 		if _, local := localByIGDB[key]; local && rg.Removed {
-			if _, known := st.Tombstones[key]; known {
+			if seen, known := st.Tombstones[key]; known && sameStamp(&seen, rg.RemovedAt) {
 				at := time.Now().UTC()
 				if rg.RemovedAt != nil && !at.After(*rg.RemovedAt) {
 					at = rg.RemovedAt.Add(time.Second)
@@ -380,6 +381,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			}
 		}
 	}
+	remoteByIGDB := indexRemoteByIGDB(snap.Games)
 	remoteRemovedIDs := s.applyRemoteRemovals(localByIGDB, snap.Games)
 	if len(remoteRemovedIDs) > 0 {
 		localGames, err = s.library.Snapshot()
@@ -387,6 +389,30 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			return fmt.Errorf("snapshot local library after applying remote removals: %w", err)
 		}
 		localByIGDB = s.indexLocalByIGDB(localGames)
+		// A failed upload must not turn a removal from another device into
+		// a fresh deletion on this one when we next compare the library.
+		st.Games = maps.Clone(st.Games)
+		st.Tombstones = maps.Clone(st.Tombstones)
+		if st.Tombstones == nil {
+			st.Tombstones = make(map[string]time.Time)
+		}
+		for id := range remoteRemovedIDs {
+			g := st.Games[id]
+			_, g.Retained = localByIGDB[id]
+			if g.Retained {
+				delete(st.Tombstones, id)
+			} else if at := remoteByIGDB[id].RemovedAt; at != nil {
+				st.Tombstones[id] = *at
+				g.Baseline = 0
+			}
+			st.Games[id] = g
+		}
+		if err := s.store.save(st); err != nil {
+			return fmt.Errorf("save applied remote removals: %w", err)
+		}
+		s.mu.Lock()
+		s.state = st
+		s.mu.Unlock()
 	}
 
 	hydrated, deferred := s.hydrate(ctx, localByIGDB, snap.Games, pendingRemoved)
@@ -401,8 +427,6 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		slog.Info("account sync deferred new games to a later cycle", "count", deferred)
 	}
 
-	remoteByIGDB := indexRemoteByIGDB(snap.Games)
-
 	results := make(map[string]gameCompute, len(localByIGDB))
 	for igdbID, local := range localByIGDB {
 		// The library may keep a local installation while acknowledging the
@@ -413,6 +437,12 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		}
 		remote, hasRemote := remoteByIGDB[igdbID]
 		prev := st.Games[igdbID]
+		if prev.Retained && !hasRemote {
+			continue
+		}
+		if _, removed := st.Tombstones[igdbID]; removed && !hasRemote {
+			prev = gameState{}
+		}
 
 		remoteSeconds := int64(0)
 		var remoteLastPlayed *time.Time
@@ -512,13 +542,13 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 
 	pushSettings := settings.PortableOf(s.settings.Get())
 	revision := snap.SettingsRevision
-	totalSkipped := 0
+	skipped := make(map[string]bool)
 
 	settled, err := samePortable(pushSettings, snap.Settings)
 	if err != nil {
 		return err
 	}
-	idle := settled && st.DeviceID != "" && upToDate(st, results, remoteByIGDB, feats) && len(pendingRemoved) == 0
+	idle := settled && st.DeviceID != "" && len(restored) == 0 && len(pendingRemoved) == 0 && upToDate(st, results, remoteByIGDB, feats)
 
 	for i, chunk := range chunkGames(pushGames, maxGamesPerRequest) {
 		if idle {
@@ -546,11 +576,13 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		if req.Settings != nil {
 			revision = resp.SettingsRevision
 		}
-		totalSkipped += len(resp.Skipped)
+		for _, id := range resp.Skipped {
+			skipped[strconv.FormatInt(id, 10)] = true
+		}
 	}
 
-	if totalSkipped > 0 {
-		slog.Info("account sync server skipped games the catalog does not know", "count", totalSkipped)
+	if len(skipped) > 0 {
+		slog.Info("account sync server skipped games the catalog does not know", "count", len(skipped))
 	}
 
 	if err := ensureOwner(); err != nil {
@@ -565,7 +597,9 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		Removed:          map[string]time.Time{},
 	}
 	for id, at := range st.Tombstones {
-		newState.Tombstones[id] = at
+		if _, exists := remoteByIGDB[id]; exists {
+			newState.Tombstones[id] = at
+		}
 	}
 	for id, at := range pendingRemoved {
 		newState.Tombstones[id] = at
@@ -581,25 +615,30 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			newState.Tombstones[key] = *rg.RemovedAt
 		}
 	}
-	for id := range restored {
-		delete(newState.Tombstones, strconv.FormatInt(id, 10))
-	}
 	for id, g := range st.Games {
-		if _, gone := pendingRemoved[id]; gone {
-			continue
-		}
-		if _, gone := remoteRemovedIDs[id]; gone {
-			continue
+		if _, local := localByIGDB[id]; !local {
+			if _, removed := newState.Tombstones[id]; !removed {
+				continue
+			}
+			g.Baseline, g.Retained = 0, false
 		}
 		newState.Games[id] = g
 	}
 	for igdbID, r := range results {
-		newState.Games[igdbID] = gameState{DeviceSeconds: r.device, Baseline: r.combined.PlaytimeSeconds}
+		if !skipped[igdbID] {
+			delete(newState.Tombstones, igdbID)
+		}
+		newState.Games[igdbID] = gameState{
+			DeviceSeconds: r.device, Baseline: r.combined.PlaytimeSeconds, Pending: skipped[igdbID],
+		}
 	}
 
 	if err := s.store.save(newState); err != nil {
 		return fmt.Errorf("save accountsync state: %w", err)
 	}
+	s.mu.Lock()
+	s.state = newState
+	s.mu.Unlock()
 
 	if len(results) > 0 {
 		items := make([]Game, 0, len(results))
@@ -607,13 +646,24 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			items = append(items, r.combined)
 		}
 		if err := s.library.Apply(items); err != nil {
+			// The server accepted our device counters, but the library rolled
+			// back. Count the next session from the time still on disk.
+			retry := newState
+			retry.Games = maps.Clone(newState.Games)
+			for id := range results {
+				g := retry.Games[id]
+				g.Baseline = localByIGDB[id].PlaytimeSeconds
+				retry.Games[id] = g
+			}
+			if saveErr := s.store.save(retry); saveErr != nil {
+				return errors.Join(fmt.Errorf("apply merged library: %w", err), fmt.Errorf("save retry baseline: %w", saveErr))
+			}
+			s.mu.Lock()
+			s.state = retry
+			s.mu.Unlock()
 			return fmt.Errorf("apply merged library: %w", err)
 		}
 	}
-
-	s.mu.Lock()
-	s.state = newState
-	s.mu.Unlock()
 
 	return nil
 }
@@ -662,7 +712,7 @@ func upToDate(st syncState, results map[string]gameCompute, remote map[string]wi
 			return false
 		}
 		prev, seen := st.Games[igdbID]
-		if !seen || prev.DeviceSeconds != r.device {
+		if !seen || prev.Pending || prev.DeviceSeconds != r.device {
 			return false
 		}
 		if (r.combined.Owned && !rem.Owned) || rem.Favorite != r.combined.Favorite || rem.Status != wireStatus(r.combined.Status, feats) {
@@ -724,7 +774,10 @@ func detectLocalRemovals(st syncState, localByIGDB map[string]Game) (removed map
 		removed[igdbID] = at
 	}
 	now := time.Now()
-	for igdbID := range st.Games {
+	for igdbID, g := range st.Games {
+		if _, removed := st.Tombstones[igdbID]; removed || g.Retained {
+			continue
+		}
 		if _, stillLocal := localByIGDB[igdbID]; stillLocal {
 			continue
 		}
