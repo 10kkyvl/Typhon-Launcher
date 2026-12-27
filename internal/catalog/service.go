@@ -172,7 +172,7 @@ func (s *Service) persistGamesLocked() error {
 	if s.gamesPath == "" {
 		return errors.New("catalog path unavailable")
 	}
-	if err := storage.Save(s.gamesPath, gamesVersion, s.games); err != nil {
+	if err := storage.SaveList(s.gamesPath, gamesVersion, s.games); err != nil {
 		return uierr.Wrap("catalog.save_failed", err)
 	}
 	return nil
