@@ -543,6 +543,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 	pushSettings := settings.PortableOf(s.settings.Get())
 	revision := snap.SettingsRevision
 	skipped := make(map[string]bool)
+	acknowledged := maps.Clone(pendingRemoved)
 
 	settled, err := samePortable(pushSettings, snap.Settings)
 	if err != nil {
@@ -578,6 +579,18 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		}
 		for _, id := range resp.Skipped {
 			skipped[strconv.FormatInt(id, 10)] = true
+		}
+		if len(acknowledged) > 0 {
+			// The server may have adjusted a fast device clock or kept a
+			// newer removal from another device. Remember the accepted time.
+			for _, rg := range resp.Games {
+				if rg.Removed && rg.RemovedAt != nil {
+					key := strconv.FormatInt(rg.IGDBID, 10)
+					if _, sent := acknowledged[key]; sent {
+						acknowledged[key] = *rg.RemovedAt
+					}
+				}
+			}
 		}
 		if i == 0 && st.DeviceID == "" && len(pushGames) > maxGamesPerRequest {
 			// The first chunk registered this device. A later failure must
@@ -620,7 +633,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			newState.Tombstones[id] = at
 		}
 	}
-	for id, at := range pendingRemoved {
+	for id, at := range acknowledged {
 		newState.Tombstones[id] = at
 	}
 	for _, rg := range snap.Games {
@@ -631,7 +644,10 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			if _, stillLocal := localByIGDB[key]; stillLocal {
 				continue
 			}
-			newState.Tombstones[key] = *rg.RemovedAt
+			// The GET can predate our own removal accepted by the PUT.
+			if _, sent := acknowledged[key]; !sent {
+				newState.Tombstones[key] = *rg.RemovedAt
+			}
 		}
 	}
 	for id, g := range st.Games {
