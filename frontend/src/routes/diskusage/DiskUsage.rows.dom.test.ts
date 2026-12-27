@@ -76,6 +76,28 @@ async function shown() {
   return view;
 }
 
+it('keeps a bounded set of game rows and reaches the end with the correct actions', async () => {
+  const games = Array.from({ length: 160 }, (_, i) => game(String(i), 'Title ' + i, { sizeBytes: (160 - i) * GB }));
+  vi.mocked(scanUsage).mockResolvedValue(report({ games }));
+  renderDom(DiskUsage);
+  await screen.findByText('Title 0');
+  const rows = () => document.querySelectorAll('[data-usage-row^="games:"]');
+  expect(rows().length).toBeLessThan(60);
+  expect(screen.queryByText('Title 159')).toBeNull();
+  try {
+    document.documentElement.scrollTop = 11900;
+    window.dispatchEvent(new Event('scroll'));
+    const last = (await screen.findByText('Title 159')).closest('li')!;
+    expect(last.getAttribute('data-usage-row')).toBe('games:159');
+    expect(last.getAttribute('aria-posinset')).toBe('160');
+    expect(last.getAttribute('aria-setsize')).toBe('160');
+    expect(within(last).getByRole('button', { name: msg('diskusage.remove') })).toBeTruthy();
+    expect(rows().length).toBeLessThan(60);
+  } finally {
+    document.documentElement.scrollTop = 0;
+  }
+});
+
 describe('DiskUsage: sizes', () => {
   it('says a row’s size exact, as a lower bound, or unknown, never 0 for what was not measured', async () => {
     await shown();

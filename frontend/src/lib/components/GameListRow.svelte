@@ -28,6 +28,7 @@
    */
   let {
     id,
+    position,
     title,
     cover = '',
     coverFallback = '',
@@ -49,6 +50,7 @@
     menu,
   }: {
     id: string;
+    position?: { index: number; count: number };
     title: string;
     cover?: string;
     /** The game's own cover, tried when `cover` fails to load. */
@@ -90,7 +92,8 @@
     });
 </script>
 
-<li class="row" class:running class:lazy {@attach pressOpens} use:ambientHover={ambient ? id : null}>
+<li class="row" data-index={position?.index} aria-posinset={position ? position.index + 1 : undefined}
+  aria-setsize={position?.count} class:running class:lazy {@attach pressOpens} {@attach ambient && !offscreen ? (node) => ambientHover(node, id).destroy : undefined}>
   <span class="thumb" style:aspect-ratio={offscreen ? '3 / 4' : undefined}>
     {#if !offscreen}<Artwork src={cover} fallback={coverFallback} alt="" label={title} seed={artSeed ?? id} ratio="3 / 4" radius="var(--radius-xs)" width={36} />{/if}
   </span>

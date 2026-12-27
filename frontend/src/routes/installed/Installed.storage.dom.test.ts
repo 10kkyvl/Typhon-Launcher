@@ -12,6 +12,7 @@ import { moves } from '../../lib/stores/relocate';
 import { route } from '../../lib/stores/router';
 import { settings } from '../../lib/stores/settings';
 import { storageFailed, storageInfo } from '../../lib/stores/storage';
+import { installedView } from '../../lib/stores/ui';
 import { renderDom } from '../../lib/testing/dom';
 import { bytesSize } from '../../lib/utils/format';
 import Installed from './Installed.svelte';
@@ -131,6 +132,26 @@ describe('Installed: the storage card', () => {
     libraryGames.set([game('g-a', 'A', 10 * GB), ...zero]);
     renderDom(Installed);
     expect(legend().some((line) => line?.startsWith('Zero'))).toBe(false);
+  });
+
+  it.each(['list', 'grid'] as const)('mounts only nearby %s games and reveals an unmounted meter pick', async (view) => {
+    installedView.set(view);
+    try {
+      const games = Array.from({ length: 180 }, (_, i) => game(String(i), 'Title ' + String(i).padStart(3, '0'), i === 179 ? GB : 0));
+      libraryGames.set(games);
+      storageInfo.set(info);
+      const { user } = renderDom(Installed);
+      const rows = () => document.querySelectorAll('[data-game-row]');
+      expect(rows().length).toBeGreaterThan(0);
+      expect(rows().length).toBeLessThan(80);
+      expect(document.querySelector('[data-game-row="179"]')).toBeNull();
+      await user.click(screen.getByRole('button', { name: `Title 179: ${bytesSize(GB)}` }));
+      await vi.waitFor(() => expect(document.activeElement?.closest('[data-game-row]')?.getAttribute('data-game-row')).toBe('179'));
+      expect(rows().length).toBeLessThan(80);
+      expect(document.querySelector('[data-game-row="179"] .artwork')).not.toBeNull();
+    } finally {
+      installedView.set('list');
+    }
   });
 
   it('picking a game on the meter brings its row into view and focuses it, clearing a search that hid it', async () => {

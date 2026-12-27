@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { RecycledList } from '../../lib/utils/recycledList.svelte';
   import type { Snippet } from 'svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import SectionHeader from '../../lib/components/SectionHeader.svelte';
@@ -16,6 +17,7 @@
     empty = false,
     emptyText = '',
     children,
+    view,
   }: {
     id: string;
     title: string;
@@ -28,6 +30,7 @@
     emptyText?: string;
     /** The rows: UsageRow items. */
     children: Snippet;
+    view?: RecycledList;
   } = $props();
 </script>
 
@@ -42,7 +45,7 @@
   {#if empty}
     <EmptyState size="inline" title={emptyText} />
   {:else}
-    <ul class="list">
+    <ul class="list" class:windowed={!!view} {@attach view?.attach} style:height={view ? `${view.total}px` : undefined}>
       {@render children()}
     </ul>
   {/if}
@@ -64,6 +67,11 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+
+  .windowed {
+    position: relative;
+    overflow-anchor: none;
   }
 
   .list {

@@ -94,12 +94,39 @@ describe("GameCard: the round Play in the game's colour", () => {
     expect(document.querySelectorAll('button.play.game-tone')).toHaveLength(1);
   });
 
+  it('does not read a different game’s cover just because the same card was hovered before recycling', async () => {
+    const [first, second] = await cards(2);
+    const props = { title: 'Slot', installed: true, onplay: vi.fn() };
+    const view = render(GameCard, { props: { ...props, id: first } });
+    await fireEvent.pointerEnter(cardOf('Slot'));
+    await settle();
+    await fireEvent.pointerLeave(cardOf('Slot'));
+    await view.rerender({ ...props, id: second });
+    await settle();
+    expect(canvas.read).toHaveBeenCalledTimes(1);
+    await fireEvent.pointerEnter(cardOf('Slot'));
+    await settle();
+    expect(canvas.read).toHaveBeenLastCalledWith(`/media/${second}.jpg`, expect.any(Number));
+  });
+
   it('reads its colour when focus enters the card from the keyboard', async () => {
     const ids = await cards(3);
     screen.getByRole('button', { name: `Game ${ids[1]}` }).focus();
     await settle();
     expect(canvas.read).toHaveBeenCalledTimes(1);
     expect(playOf(`Game ${ids[1]}`).classList.contains('game-tone')).toBe(true);
+  });
+
+  it('colours Play when End focused the title before a distant card became visible', async () => {
+    const [id] = await cards(1);
+    const props = { id, title: 'Distant', installed: true, onplay: vi.fn(), titleFirst: true };
+    const view = render(GameCard, { props: { ...props, offscreen: true } });
+    const title = screen.getByRole('button', { name: props.title });
+    title.focus();
+    await view.rerender({ ...props, offscreen: false });
+    await settle();
+    expect(document.activeElement).toBe(title);
+    expect(playOf(props.title).classList.contains('game-tone')).toBe(true);
   });
 
   it('keeps the colour on Play as it turns to Stop and back', async () => {

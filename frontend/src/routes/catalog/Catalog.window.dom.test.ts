@@ -271,6 +271,60 @@ function gameAtViewTopOf(selector: string): number {
 
 const inView = (top: number, height: number) => top >= position && top + height <= position + VIEW;
 
+describe('Catalog: opening a large result', () => {
+  it('keeps the list height based on the whole initial window across batches', async () => {
+    catalogView.set('list');
+    await open(games(0, 600));
+    // The viewport and its buffer reach 1300 px into the list, or 22 estimated 60 px rows.
+    const sample = Array.from({ length: 22 }, (_, i) => rowHeight(i));
+    const average = sample.reduce((sum, height) => sum + height, 0) / sample.length;
+    expect(listHeight(results()!)).toBeCloseTo(600 * average, 0);
+  });
+
+  it.each(['grid', 'list'] as const)('paints a first batch before filling the %s and lets a scroll take priority', async (view) => {
+    catalogView.set(view);
+    const frames = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
+      frames.set(++id, fn);
+      return id;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (key: number) => frames.delete(key));
+    const advance = async () => {
+      frameTime += 1000 / hz;
+      const callbacks = [...frames.values()];
+      frames.clear();
+      for (const callback of callbacks) callback(frameTime);
+      await tick();
+    };
+    vi.mocked(queryCatalogGames).mockResolvedValue(page(games(0, 600)));
+    const { unmount } = render(Catalog, { target: scroller });
+    await screen.findAllByText('Game 0');
+    const first = shown().length;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThanOrEqual(view === 'grid' ? 4 : 6);
+    const height = listHeight(results()!);
+    expect(height).toBeGreaterThan(30_000);
+    const control = focusableIn(entryOf(0)!)[0];
+    control.focus();
+    await advance();
+    // The first animation callback runs before the browser paints the first batch.
+    expect(shown()).toHaveLength(first);
+    await advance();
+    expect(shown().length).toBeGreaterThan(first);
+    expect(shown().length).toBeLessThanOrEqual(first * 2);
+    expect(document.activeElement).toBe(control);
+    expect(listHeight(results()!)).toBe(height);
+    scrollTo(12_000);
+    await advance();
+    expect(shownNumbers()).toContain(view === 'grid' ? 120 : 195);
+    expect(document.activeElement).toBe(control);
+    unmount();
+    await advance();
+    expect(shown()).toHaveLength(0);
+  });
+});
+
 describe('Catalog: the windowed grid', () => {
   it('mounts a bounded number of cards, the ones near the viewport, and follows the scroll', { timeout: 60_000 }, async () => {
     await open(games(0, 600));

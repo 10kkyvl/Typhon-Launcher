@@ -4,7 +4,7 @@
   import { layer } from '../layers';
   import type { Placement } from '../utils/position';
   import { hintBubble, hintTrigger, usable } from './hint';
-  import { createHoverIntent } from './hoverIntent';
+  import { createHoverIntent, type HoverIntent } from './hoverIntent';
 
   /**
    * A hint for one control (WAI-ARIA tooltip). Wraps exactly one focusable control (a button, link,
@@ -44,15 +44,30 @@
 
   const control = (): HTMLElement | null => host?.querySelector<HTMLElement>(CONTROL) ?? null;
 
-  const intent = createHoverIntent((next) => {
-    if (next && !usable(control())) intent.dismiss();
-    else open = next;
+  // Most buttons in long lists never receive an interaction. Leave the accessible
+  // description in place, but allocate timers and watch popup changes only on demand.
+  let intent: HoverIntent | undefined;
+  let stop: (() => void) | undefined;
+  function start(event: PointerEvent | FocusEvent) {
+    if (intent || !host) return;
+    intent = createHoverIntent((next) => {
+      if (next && !usable(control())) intent?.dismiss();
+      else open = next;
+    });
+    intent.mute(!text);
+    stop = hintTrigger(host, { intent, control }, event);
+  }
+  onDestroy(() => {
+    stop?.();
+    intent?.destroy();
   });
-  onDestroy(() => intent.destroy());
 
   // A hint with nothing to show (an empty text, as a button without a reason passes) takes part in
   // nothing: it must not hide the hint of the focused control by opening empty.
-  $effect(() => intent.mute(!text));
+  $effect(() => {
+    const muted = !text;
+    intent?.mute(muted);
+  });
 
   const describedIds = (element: Element) => (element.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
 
@@ -84,15 +99,13 @@
     };
   });
 
-  // Events of the control reach the host as they bubble, so a control created again inside it still counts.
-  const listen: Attachment<HTMLElement> = (node) => hintTrigger(node, { intent, control });
-
   // Untracked: a re-render of the control must not set the shown hint up again (and miss its own removal).
   const bubble: Attachment<HTMLElement> = (node) =>
-    untrack(() => hintBubble(node, { intent, control, placement, watch: host ?? null }));
+    untrack(() => intent && hintBubble(node, { intent, control, placement, watch: host ?? null }));
 </script>
 
-<span class="tooltip-host" bind:this={host} {@attach listen}>
+<!-- svelte-ignore a11y_no_static_element_interactions (the host only observes events bubbling from its focusable child) -->
+<span class="tooltip-host" bind:this={host} onpointerover={start} onpointerdown={start} onfocusin={start}>
   {@render children()}
   {#if describe && text}<span id={descriptionId} hidden>{text}</span>{/if}
 </span>
@@ -102,7 +115,7 @@
     class="tooltip"
     data-part="tooltip"
     aria-hidden="true"
-    {@attach layer({ modal: false, outsidePress: false, owner: () => control(), dismiss: () => intent.escape() })}
+    {@attach layer({ modal: false, outsidePress: false, owner: () => control(), dismiss: () => intent?.escape() })}
     {@attach bubble}
   >
     {text}

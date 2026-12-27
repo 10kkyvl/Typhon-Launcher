@@ -1,5 +1,6 @@
 <script lang="ts">
   import { EllipsisVertical, FolderOpen, Gamepad2, Square } from '@lucide/svelte';
+  import { createRecycledList, FULL_GAME_LIST_LIMIT } from '../../lib/utils/recycledList.svelte';
   import Artwork from '../../lib/components/Artwork.svelte';
   import Button from '../../lib/components/Button.svelte';
   import ConsoleTag from '../../lib/components/ConsoleTag.svelte';
@@ -19,7 +20,7 @@
   import { missingImages, refreshMissingImages } from '../../lib/stores/missingImages';
   import { isExternal, isLaunchable } from '../../lib/library/external';
   import { gameArt } from '../../lib/stores/metadata';
-  import { gameContextMenu } from '../../lib/stores/gameMenu';
+  import { gameContextMenu, gameMenu } from '../../lib/stores/gameMenu';
   import { activeMoves, holdingMove, openMoveGame } from '../../lib/stores/relocate';
   import { toast } from '../../lib/stores/toasts';
   import { updatesByGame } from '../../lib/stores/updates';
@@ -177,16 +178,33 @@
     if (!isLaunchable(game)) return msg('games.installedNeedsExeLabel');
     return relativeDate(game.lastPlayed);
   }
+
+  let results = $state<HTMLElement>();
+  const windowed = $derived(games.length > FULL_GAME_LIST_LIMIT);
+  const view = createRecycledList({
+    count: () => games.length,
+    keyOf: (index) => games[index]?.id,
+    indexOf: (id) => games.findIndex((game) => game.id === id),
+    estimate: 92, columns: 1,
+    compactStart: true,
+    memory: 'installed-list',
+    hold: () => $gameMenu?.source ?? results?.querySelector('[aria-haspopup="menu"][aria-expanded="true"]'),
+  });
+
+  export function reveal(index: number) {
+    return windowed ? view.reveal(index) : undefined;
+  }
 </script>
 
-<div class="list">
-  {#each games as game (game.id)}
+<div class="list" bind:this={results} class:windowed {@attach windowed ? view.attach : undefined}
+  style:height={windowed ? `${view.total}px` : undefined}>
+  {#snippet item(game: LibraryGame, index: number)}
     {@const running = $runningGames.has(game.id)}
     {@const update = $updatesByGame.get(game.id)?.availability}
     {@const updateText = updateLabel(update)}
     {@const main = mainAction(game, running)}
     {@const held = main.kind === 'file' || main.kind === 'image' ? fileHeld(game) : ''}
-    <div class="row" role="presentation" data-game-row={game.id} {@attach gameContextMenu(game.id)}>
+    <div class="row" role="presentation" data-index={index} data-game-row={game.id} {@attach gameContextMenu(game.id)}>
       <div class="game">
         <div class="thumb">
           <GameLink id={game.id} name={game.title} repeat>
@@ -244,19 +262,46 @@
           <FolderOpen size="1.3rem" strokeWidth={1.8} />
           {msg('games.openFolder')}
         </Button>
-        <DropdownMenu items={menuItems(game, running)} onselect={(id) => onMenu(game, id)}>
-          {#snippet trigger({ props })}
-            <IconButton {...props} label={msg('games.installedMenuFor', { title: game.title })} size="sm">
-              <EllipsisVertical size="1.6rem" strokeWidth={1.8} />
-            </IconButton>
-          {/snippet}
-        </DropdownMenu>
+        {#key game.id}
+          <DropdownMenu items={menuItems(game, running)} onselect={(id) => onMenu(game, id)}>
+            {#snippet trigger({ props })}
+              <IconButton {...props} label={msg('games.installedMenuFor', { title: game.title })} size="sm">
+                <EllipsisVertical size="1.6rem" strokeWidth={1.8} />
+              </IconButton>
+            {/snippet}
+          </DropdownMenu>
+        {/key}
       </div>
     </div>
-  {/each}
+  {/snippet}
+  {#if windowed}
+    {#each view.rows as row (row.slot)}
+      <div class="slot" data-slot={row.slot} style:top="{row.top}px">
+        <div class="cells">
+          {#each row.items as index}
+            {@render item(games[index], index)}
+          {/each}
+        </div>
+      </div>
+    {/each}
+  {:else}
+    {#each games as game, index (game.id)}
+      {@render item(game, index)}
+    {/each}
+  {/if}
 </div>
 
 <style>
+  .windowed {
+    position: relative;
+    overflow-anchor: none;
+  }
+
+  .slot {
+    position: absolute;
+    inset-inline: 0;
+  }
+
   .list {
     display: flex;
     flex-direction: column;
