@@ -25,6 +25,9 @@ type gameState struct {
 	// Excluded marks a game whose cloud copy the player deleted: passes leave
 	// it alone until the player syncs it again by hand.
 	Excluded bool `json:"excluded,omitempty"`
+	// A lost DELETE reply leaves the previous digests and conflict intact
+	// until a listing tells whether the archive is still there.
+	DeletePending bool `json:"deletePending,omitempty"`
 }
 
 // syncState keeps the records by the catalog game id, the key the cloud uses,
