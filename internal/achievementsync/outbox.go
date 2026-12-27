@@ -63,28 +63,18 @@ func fresh(e entry, now time.Time) bool {
 // add merges entries into the queue, drops the expired and keeps the newest
 // maxEntries.
 func (ob *outbox) add(add []entry, now time.Time) error {
-	next := slices.Clone(ob.items)
-	seen := make(map[identity]struct{}, len(next))
-	for _, e := range next {
-		seen[e.id()] = struct{}{}
-	}
-	for _, e := range add {
-		if _, ok := seen[e.id()]; ok {
-			continue
-		}
-		seen[e.id()] = struct{}{}
-		next = append(next, e)
-	}
-	next = pruned(next, now)
-	return ob.replace(next)
+	return ob.replace(pruned(slices.Concat(ob.items, add), now))
 }
 
 func pruned(items []entry, now time.Time) []entry {
-	out := items[:0:0]
+	seen := make(map[identity]struct{}, len(items))
+	out := items[:0]
 	for _, e := range items {
-		if fresh(e, now) {
-			out = append(out, e)
+		if _, dup := seen[e.id()]; dup || !fresh(e, now) {
+			continue
 		}
+		seen[e.id()] = struct{}{}
+		out = append(out, e)
 	}
 	if over := len(out) - maxEntries; over > 0 {
 		slices.SortStableFunc(out, func(a, b entry) int { return a.UnlockedAt.Compare(b.UnlockedAt) })
@@ -96,13 +86,14 @@ func pruned(items []entry, now time.Time) []entry {
 
 // settle removes the given entries and the expired ones.
 func (ob *outbox) settle(done []entry, now time.Time) error {
-	gone := make(map[identity]struct{}, len(done))
+	// The sent entry may have expired or been evicted and replaced during the request.
+	gone := make(map[entry]struct{}, len(done))
 	for _, e := range done {
-		gone[e.id()] = struct{}{}
+		gone[e] = struct{}{}
 	}
 	var next []entry
 	for _, e := range ob.items {
-		if _, ok := gone[e.id()]; ok || !fresh(e, now) {
+		if _, ok := gone[e]; ok || !fresh(e, now) {
 			continue
 		}
 		next = append(next, e)
@@ -124,14 +115,5 @@ func (ob *outbox) rebind(from, to string, now time.Time) error {
 			moved[i].Owner = to
 		}
 	}
-	seen := make(map[identity]struct{}, len(moved))
-	next := moved[:0:0]
-	for _, e := range moved {
-		if _, dup := seen[e.id()]; dup {
-			continue
-		}
-		seen[e.id()] = struct{}{}
-		next = append(next, e)
-	}
-	return ob.replace(pruned(next, now))
+	return ob.replace(pruned(moved, now))
 }
