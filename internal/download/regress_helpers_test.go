@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 )
@@ -135,6 +136,22 @@ func saveList(t *testing.T, m *Manager) {
 	m.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func plannedRestores(m *Manager) []restoreJob {
+	m.lockQueue()
+	defer m.mu.Unlock()
+	return m.jobsLocked(nil)
+}
+
+func disableClientSockets(t *testing.T) {
+	t.Helper()
+	open := openTorrentClient
+	t.Cleanup(func() { openTorrentClient = open })
+	openTorrentClient = func(tc *torrent.ClientConfig) (*torrent.Client, error) {
+		tc.DisableTCP, tc.DisableUTP = true, true
+		return open(tc)
 	}
 }
 

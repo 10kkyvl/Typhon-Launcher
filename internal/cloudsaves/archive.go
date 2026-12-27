@@ -35,7 +35,6 @@ type treeFile struct {
 type tree struct {
 	files  []treeFile
 	digest string
-	sig    string
 	size   int64
 	newest time.Time
 }
@@ -96,6 +95,8 @@ func digestOf(files []treeFile) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// File replacements can preserve both size and modification time. Only a
+// fresh digest can tell whether a cloud copy may replace the local saves.
 func hashTree(ctx context.Context, root string) (tree, error) {
 	files, err := scanTree(ctx, root)
 	if err != nil {
@@ -136,7 +137,7 @@ func hashFiles(ctx context.Context, files []treeFile) (tree, error) {
 func signature(files []treeFile) string {
 	h := sha256.New()
 	for _, f := range files {
-		h.Write(fmt.Appendf(nil, "%s|%d|%d;", f.rel, f.size, f.mod.UnixNano()))
+		h.Write(fmt.Appendf(nil, "%s|%d|%d|%s;", f.rel, f.size, f.mod.UnixNano(), f.hash))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

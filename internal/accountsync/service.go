@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"reflect"
 	"sort"
 	"strconv"
 	"sync"
@@ -232,8 +234,32 @@ func (s *Service) ForgetRemote() error {
 	if err != nil {
 		return err
 	}
+	// Persist the opt-out before DELETE. A lost reply or a failed local
+	// reset must not let the next poll recreate a deleted snapshot.
+	disabled := false
+	if s.settings.Get().AccountSync {
+		if _, err := s.settings.Update(func(next *settings.Settings) error {
+			disabled = next.AccountSync
+			next.AccountSync = false
+			return nil
+		}); err != nil {
+			return fmt.Errorf("disable account sync before wipe: %w", err)
+		}
+	}
 	if err := s.client.remove(ctx); err != nil {
-		return fmt.Errorf("delete account sync data: %w", err)
+		failure := fmt.Errorf("delete account sync data: %w", err)
+		var rejected *account.StatusError
+		if disabled && errors.As(err, &rejected) {
+			if current, tokenErr := s.client.resolveToken(); tokenErr == nil && current == token {
+				if _, restoreErr := s.settings.Update(func(next *settings.Settings) error {
+					next.AccountSync = true
+					return nil
+				}); restoreErr != nil {
+					return errors.Join(failure, fmt.Errorf("restore account sync after rejected wipe: %w", restoreErr))
+				}
+			}
+		}
+		return failure
 	}
 
 	if current, err := s.client.resolveToken(); err != nil || current != token {
@@ -247,15 +273,6 @@ func (s *Service) ForgetRemote() error {
 	s.state = empty
 	s.mu.Unlock()
 
-	if !s.settings.Get().AccountSync {
-		return nil
-	}
-	if _, err := s.settings.Update(func(next *settings.Settings) error {
-		next.AccountSync = false
-		return nil
-	}); err != nil {
-		return fmt.Errorf("disable account sync after wipe: %w", err)
-	}
 	return nil
 }
 
@@ -336,6 +353,9 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		s.mu.Unlock()
 	}
 
+	if !s.settings.Get().AccountSync {
+		return context.Canceled
+	}
 	snap, err := s.client.get(ctx)
 	if err != nil {
 		return fmt.Errorf("fetch account sync snapshot: %w", err)
@@ -346,10 +366,24 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 	if err := ensureOwner(); err != nil {
 		return err
 	}
+	if !s.settings.Get().AccountSync {
+		return context.Canceled
+	}
 	if snap.SettingsRevision != st.SettingsRevision {
-		if err := s.applyRemoteSettings(snap.Settings); err != nil {
-			return err
+		if delta := changedSettings(st.LastSettings, snap.Settings); delta != (settings.Portable{}) {
+			if err := s.applyRemoteSettings(delta); err != nil {
+				return err
+			}
 		}
+		// A later push may fail. A retry must compare against the settings
+		// we just applied, even when the other device has since reverted them.
+		st.SettingsRevision, st.LastSettings = snap.SettingsRevision, &snap.Settings
+		if err := s.store.save(st); err != nil {
+			return fmt.Errorf("save downloaded settings revision: %w", err)
+		}
+		s.mu.Lock()
+		s.state = st
+		s.mu.Unlock()
 	}
 
 	restored := map[int64]*time.Time{}
@@ -357,7 +391,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		rg := &snap.Games[i]
 		key := strconv.FormatInt(rg.IGDBID, 10)
 		if _, local := localByIGDB[key]; local && rg.Removed {
-			if _, known := st.Tombstones[key]; known {
+			if seen, known := st.Tombstones[key]; known && sameStamp(&seen, rg.RemovedAt) {
 				at := time.Now().UTC()
 				if rg.RemovedAt != nil && !at.After(*rg.RemovedAt) {
 					at = rg.RemovedAt.Add(time.Second)
@@ -368,6 +402,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			}
 		}
 	}
+	remoteByIGDB := indexRemoteByIGDB(snap.Games)
 	remoteRemovedIDs := s.applyRemoteRemovals(localByIGDB, snap.Games)
 	if len(remoteRemovedIDs) > 0 {
 		localGames, err = s.library.Snapshot()
@@ -375,6 +410,30 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			return fmt.Errorf("snapshot local library after applying remote removals: %w", err)
 		}
 		localByIGDB = s.indexLocalByIGDB(localGames)
+		// A failed upload must not turn a removal from another device into
+		// a fresh deletion on this one when we next compare the library.
+		st.Games = maps.Clone(st.Games)
+		st.Tombstones = maps.Clone(st.Tombstones)
+		if st.Tombstones == nil {
+			st.Tombstones = make(map[string]time.Time)
+		}
+		for id := range remoteRemovedIDs {
+			g := st.Games[id]
+			_, g.Retained = localByIGDB[id]
+			if g.Retained {
+				delete(st.Tombstones, id)
+			} else if at := remoteByIGDB[id].RemovedAt; at != nil {
+				st.Tombstones[id] = *at
+				g.Baseline = 0
+			}
+			st.Games[id] = g
+		}
+		if err := s.store.save(st); err != nil {
+			return fmt.Errorf("save applied remote removals: %w", err)
+		}
+		s.mu.Lock()
+		s.state = st
+		s.mu.Unlock()
 	}
 
 	hydrated, deferred := s.hydrate(ctx, localByIGDB, snap.Games, pendingRemoved)
@@ -389,8 +448,6 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		slog.Info("account sync deferred new games to a later cycle", "count", deferred)
 	}
 
-	remoteByIGDB := indexRemoteByIGDB(snap.Games)
-
 	results := make(map[string]gameCompute, len(localByIGDB))
 	for igdbID, local := range localByIGDB {
 		// The library may keep a local installation while acknowledging the
@@ -401,6 +458,12 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		}
 		remote, hasRemote := remoteByIGDB[igdbID]
 		prev := st.Games[igdbID]
+		if prev.Retained && !hasRemote {
+			continue
+		}
+		if _, removed := st.Tombstones[igdbID]; removed && !hasRemote {
+			prev = gameState{}
+		}
 
 		remoteSeconds := int64(0)
 		var remoteLastPlayed *time.Time
@@ -500,13 +563,14 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 
 	pushSettings := settings.PortableOf(s.settings.Get())
 	revision := snap.SettingsRevision
-	totalSkipped := 0
+	skipped := make(map[string]bool)
+	acknowledged := maps.Clone(pendingRemoved)
 
 	settled, err := samePortable(pushSettings, snap.Settings)
 	if err != nil {
 		return err
 	}
-	idle := settled && st.DeviceID != "" && upToDate(st, results, remoteByIGDB, feats) && len(pendingRemoved) == 0
+	idle := settled && st.DeviceID != "" && len(restored) == 0 && len(pendingRemoved) == 0 && upToDate(st, results, remoteByIGDB, feats)
 
 	for i, chunk := range chunkGames(pushGames, maxGamesPerRequest) {
 		if idle {
@@ -517,11 +581,14 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			SettingsRevision: revision,
 			Games:            chunk,
 		}
-		if i == 0 {
+		if i == 0 && !settled {
 			req.Settings = &pushSettings
 		}
 		if err := ensureOwner(); err != nil {
 			return err
+		}
+		if !s.settings.Get().AccountSync {
+			return context.Canceled
 		}
 		resp, err := s.client.put(ctx, req)
 		if err != nil {
@@ -530,12 +597,50 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			}
 			return fmt.Errorf("push account sync: %w", err)
 		}
-		revision = resp.SettingsRevision
-		totalSkipped += len(resp.Skipped)
+		// A games-only response may already reflect another device's settings.
+		if req.Settings != nil {
+			revision = resp.SettingsRevision
+		}
+		for _, id := range resp.Skipped {
+			skipped[strconv.FormatInt(id, 10)] = true
+		}
+		if len(acknowledged) > 0 {
+			// The server may have adjusted a fast device clock or kept a
+			// newer removal from another device. Remember the accepted time.
+			for _, rg := range resp.Games {
+				if rg.Removed && rg.RemovedAt != nil {
+					key := strconv.FormatInt(rg.IGDBID, 10)
+					if _, sent := acknowledged[key]; sent {
+						acknowledged[key] = *rg.RemovedAt
+					}
+				}
+			}
+		}
+		if i == 0 && len(pushGames) > maxGamesPerRequest && (st.DeviceID == "" || req.Settings != nil) {
+			// The server has already committed the first batch's settings.
+			partial := st
+			partial.Owner, partial.DeviceID = owner, deviceID
+			partial.SettingsRevision, partial.LastSettings = revision, &pushSettings
+			// A new device must retry absolute counters, including unsent games.
+			if st.DeviceID == "" {
+				partial.Games = maps.Clone(st.Games)
+				for id, r := range results {
+					partial.Games[id] = gameState{
+						DeviceSeconds: r.device, Baseline: localByIGDB[id].PlaytimeSeconds, Pending: true,
+					}
+				}
+			}
+			if err := s.store.save(partial); err != nil {
+				return fmt.Errorf("save first sync chunk: %w", err)
+			}
+			s.mu.Lock()
+			s.state = partial
+			s.mu.Unlock()
+		}
 	}
 
-	if totalSkipped > 0 {
-		slog.Info("account sync server skipped games the catalog does not know", "count", totalSkipped)
+	if len(skipped) > 0 {
+		slog.Info("account sync server skipped games the catalog does not know", "count", len(skipped))
 	}
 
 	if err := ensureOwner(); err != nil {
@@ -545,13 +650,16 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		Owner: owner, Tombstones: map[string]time.Time{},
 		DeviceID:         deviceID,
 		SettingsRevision: revision,
+		LastSettings:     &pushSettings,
 		Games:            make(map[string]gameState, len(st.Games)+len(results)),
 		Removed:          map[string]time.Time{},
 	}
 	for id, at := range st.Tombstones {
-		newState.Tombstones[id] = at
+		if _, exists := remoteByIGDB[id]; exists {
+			newState.Tombstones[id] = at
+		}
 	}
-	for id, at := range pendingRemoved {
+	for id, at := range acknowledged {
 		newState.Tombstones[id] = at
 	}
 	for _, rg := range snap.Games {
@@ -562,42 +670,64 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			if _, stillLocal := localByIGDB[key]; stillLocal {
 				continue
 			}
-			newState.Tombstones[key] = *rg.RemovedAt
+			// The GET can predate our own removal accepted by the PUT.
+			if _, sent := acknowledged[key]; !sent {
+				newState.Tombstones[key] = *rg.RemovedAt
+			}
 		}
-	}
-	for id := range restored {
-		delete(newState.Tombstones, strconv.FormatInt(id, 10))
 	}
 	for id, g := range st.Games {
-		if _, gone := pendingRemoved[id]; gone {
-			continue
-		}
-		if _, gone := remoteRemovedIDs[id]; gone {
-			continue
+		if _, local := localByIGDB[id]; !local {
+			if _, removed := newState.Tombstones[id]; !removed {
+				continue
+			}
+			g.Baseline, g.Retained = 0, false
 		}
 		newState.Games[id] = g
 	}
 	for igdbID, r := range results {
-		newState.Games[igdbID] = gameState{DeviceSeconds: r.device, Baseline: r.combined.PlaytimeSeconds}
+		if !skipped[igdbID] {
+			delete(newState.Tombstones, igdbID)
+		}
+		newState.Games[igdbID] = gameState{
+			DeviceSeconds: r.device, Baseline: r.combined.PlaytimeSeconds, Pending: skipped[igdbID],
+		}
 	}
 
 	if err := s.store.save(newState); err != nil {
 		return fmt.Errorf("save accountsync state: %w", err)
 	}
-
-	if len(results) > 0 {
-		items := make([]Game, 0, len(results))
-		for _, r := range results {
-			items = append(items, r.combined)
-		}
-		if err := s.library.Apply(items); err != nil {
-			return fmt.Errorf("apply merged library: %w", err)
-		}
-	}
-
 	s.mu.Lock()
 	s.state = newState
 	s.mu.Unlock()
+
+	if len(results) > 0 {
+		items := make([]Game, 0, len(results))
+		for id, r := range results {
+			if before := localByIGDB[id].PlaytimeSeconds; r.combined.PlaytimeSeconds > before {
+				r.combined.SnapshotSeconds = &before
+			}
+			items = append(items, r.combined)
+		}
+		if err := s.library.Apply(items); err != nil {
+			// The server accepted our device counters, but the library rolled
+			// back. Count the next session from the time still on disk.
+			retry := newState
+			retry.Games = maps.Clone(newState.Games)
+			for id := range results {
+				g := retry.Games[id]
+				g.Baseline = localByIGDB[id].PlaytimeSeconds
+				retry.Games[id] = g
+			}
+			if saveErr := s.store.save(retry); saveErr != nil {
+				return errors.Join(fmt.Errorf("apply merged library: %w", err), fmt.Errorf("save retry baseline: %w", saveErr))
+			}
+			s.mu.Lock()
+			s.state = retry
+			s.mu.Unlock()
+			return fmt.Errorf("apply merged library: %w", err)
+		}
+	}
 
 	return nil
 }
@@ -646,7 +776,7 @@ func upToDate(st syncState, results map[string]gameCompute, remote map[string]wi
 			return false
 		}
 		prev, seen := st.Games[igdbID]
-		if !seen || prev.DeviceSeconds != r.device {
+		if !seen || prev.Pending || prev.DeviceSeconds != r.device {
 			return false
 		}
 		if (r.combined.Owned && !rem.Owned) || rem.Favorite != r.combined.Favorite || rem.Status != wireStatus(r.combined.Status, feats) {
@@ -668,8 +798,25 @@ func upToDate(st syncState, results map[string]gameCompute, remote map[string]wi
 	return true
 }
 
+// Portable uses nil for an omitted field. Leave local edits alone unless
+// that same field changed remotely since our last successful exchange.
+func changedSettings(base *settings.Portable, remote settings.Portable) settings.Portable {
+	if base != nil {
+		prev, next := reflect.ValueOf(*base), reflect.ValueOf(&remote).Elem()
+		for i := range next.NumField() {
+			if reflect.DeepEqual(prev.Field(i).Interface(), next.Field(i).Interface()) {
+				next.Field(i).SetZero()
+			}
+		}
+	}
+	return remote
+}
+
 func (s *Service) applyRemoteSettings(remote settings.Portable) error {
 	if _, err := s.settings.Update(func(next *settings.Settings) error {
+		if !next.AccountSync {
+			return context.Canceled
+		}
 		*next = settings.ApplyPortable(*next, remote)
 		return nil
 	}); err != nil {
@@ -694,7 +841,10 @@ func detectLocalRemovals(st syncState, localByIGDB map[string]Game) (removed map
 		removed[igdbID] = at
 	}
 	now := time.Now()
-	for igdbID := range st.Games {
+	for igdbID, g := range st.Games {
+		if _, removed := st.Tombstones[igdbID]; removed || g.Retained {
+			continue
+		}
 		if _, stillLocal := localByIGDB[igdbID]; stillLocal {
 			continue
 		}
@@ -751,7 +901,7 @@ func (s *Service) hydrate(ctx context.Context, localByIGDB map[string]Game, remo
 		if _, ok := pendingRemoved[igdbID]; ok {
 			continue
 		}
-		if hydrated >= maxHydratePerSync || ctx.Err() != nil {
+		if hydrated >= maxHydratePerSync || ctx.Err() != nil || !s.settings.Get().AccountSync {
 			deferred++
 			continue
 		}
@@ -764,7 +914,7 @@ func (s *Service) hydrate(ctx context.Context, localByIGDB map[string]Game, remo
 		}
 		if pinned, ok := ctx.Value(syncTokenKey{}).(string); ok {
 			current, err := s.client.resolveToken()
-			if err != nil || current != pinned {
+			if err != nil || current != pinned || !s.settings.Get().AccountSync {
 				return hydrated, deferred + 1
 			}
 		}

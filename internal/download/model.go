@@ -106,6 +106,10 @@ type Download struct {
 	// is and applied once the list arrives; nil means the record named none.
 	heldSelection []int
 
+	// Metadata and verification temporarily hide a manual pause in the UI.
+	// A save or client replacement during that work must keep the pause.
+	restorePaused bool
+
 	// deleting is set while DeleteData decides whether the data may go.
 	deleting bool
 

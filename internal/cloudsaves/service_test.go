@@ -92,7 +92,7 @@ func TestDecide(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := decide(modeAuto, tc.local, tc.st, tc.remote, tc.hasRemote)
-			if got.kind != tc.want || got.ifMatch != tc.ifMatch || got.force {
+			if got.kind != tc.want || got.ifMatch != tc.ifMatch || got.resolve {
 				t.Fatalf("decide = %+v, want kind %d ifMatch %q", got, tc.want, tc.ifMatch)
 			}
 			if tc.wantErr != nil && !errors.Is(got.err, tc.wantErr) {
@@ -100,9 +100,9 @@ func TestDecide(t *testing.T) {
 			}
 		})
 	}
-	t.Run("keep local forces", func(t *testing.T) {
+	t.Run("keep local replaces only the chosen cloud copy", func(t *testing.T) {
 		got := decide(modeKeepLocal, d1, gameState{}, remote(d3), true)
-		if got.kind != actUpload || !got.force || got.ifMatch != "" {
+		if got.kind != actUpload || !got.resolve || got.ifMatch != d3 {
 			t.Fatalf("decide = %+v", got)
 		}
 	})
@@ -769,8 +769,8 @@ func TestResolveConflictKeepLocalOverwritesTheCloud(t *testing.T) {
 	}
 
 	last := h.client.uploads[len(h.client.uploads)-1]
-	if !last.force || last.ifMatch != "" {
-		t.Fatalf("upload = force %v ifMatch %q, want a forced upload", last.force, last.ifMatch)
+	if last.force || last.ifMatch != contractDigest(otherDevice) {
+		t.Fatalf("upload = force %v ifMatch %q, want a guarded replacement", last.force, last.ifMatch)
 	}
 	if rs, _ := h.client.remoteOf(gameCloud); rs.save.Digest != contractDigest(changedBase) {
 		t.Fatalf("cloud holds %s", rs.save.Digest)
@@ -1626,7 +1626,7 @@ func TestSavesOverTheUnpackedCapAreRefusedWithoutArchiving(t *testing.T) {
 		t.Fatalf("prepare: %v", err)
 	}
 
-	out := h.svc.upload(context.Background(), r, gameCloud, tree{size: maxUnpackedBytes + 1, sig: "s"}, action{kind: actUpload})
+	out := h.svc.upload(context.Background(), r, gameCloud, tree{size: maxUnpackedBytes + 1}, action{kind: actUpload})
 
 	if *builds != 0 || out.state != StateSkipped || out.codeOf() != codeTooLarge {
 		t.Fatalf("builds = %d, outcome = %+v, want no build and skipped %s", *builds, out, codeTooLarge)

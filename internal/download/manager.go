@@ -890,6 +890,11 @@ func (m *Manager) beginRestoreJob(ctx context.Context, j restoreJob) (context.Co
 	if j.gen != m.gen || m.repointing || d == nil || d.Destination != j.dest {
 		return nil, false
 	}
+	// A manual start can overtake the startup pass, even before its own
+	// restore goroutine has registered the job.
+	if m.engines[j.id] != nil || (j.paused && d.Status != StatusPaused) {
+		return nil, false
+	}
 	return m.beginJobLocked(ctx, j.id)
 }
 
@@ -1066,6 +1071,7 @@ func applyUpload(eng engineTorrent, allow bool) {
 
 func prepareIdle(d *Download, status Status) {
 	d.Status = status
+	d.restorePaused = false
 	d.DownloadSpeed = 0
 	d.UploadSpeed = 0
 	d.ETASeconds = -1
@@ -1458,6 +1464,7 @@ func (m *Manager) setStatus(id string, status Status, gen uint64) bool {
 	if d == nil {
 		return true
 	}
+	d.restorePaused = d.Status == StatusPaused
 	d.Status = status
 	emit(EventUpdated, snapshot(d))
 	return true

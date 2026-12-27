@@ -14,6 +14,17 @@ import (
 
 const profileVersion = 1
 
+// Reads reflect the last confirmed edit at their start. A read overlapping
+// an edit must never outrank it, even if the read left the launcher later.
+type profileRevision struct {
+	session, edit, request uint64
+}
+
+func (r profileRevision) stale(current profileRevision) bool {
+	return r.session != current.session || r.edit < current.edit ||
+		(r.edit == current.edit && r.request < current.request)
+}
+
 type cachedProfile struct {
 	User      CurrentUser `json:"user"`
 	Avatar    AvatarImage `json:"avatar"`
@@ -54,15 +65,16 @@ func (s *Service) currentProfile() cachedProfile {
 // setProfile and forgetProfile both take profileMu before touching profile.json, so an
 // epoch captured before a slow rememberProfile network call can never win a race against
 // a forgetProfile that ran while that call was in flight (invariant IV.17).
-func (s *Service) setProfile(epoch uint64, next cachedProfile) error {
+func (s *Service) setProfile(epoch profileRevision, next cachedProfile) error {
 	s.profileMu.Lock()
 	defer s.profileMu.Unlock()
 
 	s.mu.Lock()
-	if epoch != s.profileEpoch {
+	if epoch.stale(s.profileEpoch) {
 		s.mu.Unlock()
 		return nil
 	}
+	s.profileEpoch = epoch
 	s.profile = next
 	path := s.profilePath
 	s.mu.Unlock()
@@ -86,31 +98,35 @@ func (s *Service) setProfile(epoch uint64, next cachedProfile) error {
 // Capture the generation with the credential before a request leaves.
 // Only local credential changes and cache writes share profileMu. A slow
 // logout, deletion or avatar request must never hold up another sign-in.
-func (s *Service) sessionSnapshot() (Credential, uint64, error) {
+func (s *Service) sessionSnapshot() (Credential, profileRevision, error) {
 	if err := s.stateError(); err != nil {
-		return Credential{}, 0, err
+		return Credential{}, profileRevision{}, err
 	}
 	s.profileMu.Lock()
 	defer s.profileMu.Unlock()
 	cred, err := s.store.Load()
-	return cred, s.profileEpoch, err
+	s.nextProfileRequest++
+	revision := s.profileEpoch
+	revision.request = s.nextProfileRequest
+	return cred, revision, err
 }
 
-func (s *Service) profileClient() (*Client, uint64) {
+func (s *Service) profileClient() (*Client, profileRevision) {
 	cred, epoch, err := s.sessionSnapshot()
 	c := *s.client
 	c.token = func() (string, error) { return cred.Token, err }
+	epoch.edit = epoch.request
 	return &c, epoch
 }
 
-func (s *Service) saveSession(session Session) (uint64, error) {
+func (s *Service) saveSession(session Session) (profileRevision, error) {
 	s.profileMu.Lock()
 	defer s.profileMu.Unlock()
 	if err := s.store.Save(Credential{Token: session.Token, Username: session.User.Username}); err != nil {
-		return 0, err
+		return profileRevision{}, err
 	}
 	s.mu.Lock()
-	s.profileEpoch++
+	s.profileEpoch = profileRevision{session: s.profileEpoch.session + 1}
 	changed := s.profile.User.ID != "" && s.profile.User.ID != session.User.ID
 	if changed {
 		s.profile = cachedProfile{}
@@ -135,7 +151,7 @@ func (s *Service) forgetProfile() error {
 func (s *Service) forgetProfileLocked() error {
 	s.mu.Lock()
 	s.profile = cachedProfile{}
-	s.profileEpoch++
+	s.profileEpoch = profileRevision{session: s.profileEpoch.session + 1}
 	s.syncToken, s.syncUserID = "", ""
 	path := s.profilePath
 	s.mu.Unlock()
@@ -143,9 +159,25 @@ func (s *Service) forgetProfileLocked() error {
 	return removeProfileFile(path)
 }
 
-func (s *Service) rememberProfile(ctx context.Context, user CurrentUser, epoch uint64) error {
+// The UI replaces the entire user with each successful response.
+func (s *Service) profileResult(ctx context.Context, user CurrentUser, epoch profileRevision) (CurrentUser, error) {
+	if err := s.rememberProfile(ctx, user, epoch); err != nil {
+		return CurrentUser{}, err
+	}
 	s.mu.Lock()
-	if s.profileEpoch != epoch {
+	defer s.mu.Unlock()
+	if epoch.session == s.profileEpoch.session && epoch.stale(s.profileEpoch) {
+		if s.profile.User.ID == "" {
+			return CurrentUser{}, &Error{Code: CodeServer, cause: errors.New("newer profile could not be cached")}
+		}
+		return s.profile.User, nil
+	}
+	return user, nil
+}
+
+func (s *Service) rememberProfile(ctx context.Context, user CurrentUser, epoch profileRevision) error {
+	s.mu.Lock()
+	if epoch.stale(s.profileEpoch) {
 		s.mu.Unlock()
 		return nil
 	}

@@ -363,8 +363,10 @@ account and catalog id. In an automatic pass the first applicable row wins.
 | Both changed without a common match | Persist a conflict. Keep both copies until the player chooses. |
 
 `SyncNow` clears the exclusion and opts a Steam entry in for its current catalog id. Legacy
-consent can pass to a unique eligible entry. `ResolveConflict` requires a recorded conflict
-and forces the chosen side. `PullRemote` needs a cloud copy and can run without a conflict.
+consent can pass to a unique eligible entry. `ResolveConflict` requires a recorded conflict.
+When both copies exist, a change to the recorded pair requires a fresh choice unless the copies
+already agree. Keeping local uses `If-Match` against the cloud digest. A competing upload can
+therefore return a new conflict. `PullRemote` needs a cloud copy and can run without a conflict.
 Neither choice opts a Steam entry in. `DeleteRemote` excludes the game and revokes its
 turn-ons. `Forget` also attempts archives absent from the library and keeps records for
 deletions that failed. These deletions remain available with automatic sync off.
@@ -373,9 +375,11 @@ deletions that failed. These deletions remain available with automatic sync off.
 Only the network request on a private archive releases `opMu` via `startTransfer`. A launch
 for a different catalog game of the same owner can proceed in that interval. The transfer
 takes the lock back before signalling waiters. `beginManual` pins the credential before
-waiting. On download `checkSession` checks owner and credential before snapshot and restore.
-A returning worker must
-preserve changes to other games in `commitState`. Test both cross-game progress and the
+waiting. Upload compares the finished archive's content digest with the scanned files.
+On download the service checks the session, catalog identity and configured saves folder
+before snapshot and restore. It hashes local files again before restore. Divergent progress
+becomes a conflict and blocks a pending launch.
+A returning worker must preserve changes to other games in `commitState`. Test both cross-game progress and the
 same-game or changed-account refusal.
 
 ### Local snapshots
@@ -404,11 +408,10 @@ before removal. Recovery sweeps unfinished work and migrates legacy `saves/` ent
 2. Protect existing saves with a pre-restore snapshot, check free space and write
    `restore.json` with `copying=true` before staging. Staging and previous paths derive
    from the destination, with suffixes `.typhon-restore` and `.typhon-previous`.
-3. Verify staging, persist `copying=false`, check cancellation and the game again, then
-   rename current to previous and staging to current. Finish cleanup before dropping the
-   journal.
-4. `restore.go::resolve` discards incomplete staging. A previous tree without a current
-   tree goes back in place. A finished swap with current and previous needs cleanup.
-   With no original tree a verified staging tree alone can become current. Ambiguous
-   combinations keep the journal for a later retry. Never infer a successful swap from
-   the presence of staging alone when an original tree was expected.
+3. Verify staging. If saves exist, persist `copying=false` before the two renames.
+   Recheck cancellation and the game, move existing saves aside, then rename staging
+   to current. With no original folder, keep `copying=true` through the single rename.
+4. `restore.go::resolve` discards staging while `copying=true`, including after a
+   late refusal. It restores a previous tree if current is missing and cleans up after
+   a completed swap. Older journals with no original and `copying=false` can still
+   promote verified staging. Ambiguous states keep the journal for a later retry.

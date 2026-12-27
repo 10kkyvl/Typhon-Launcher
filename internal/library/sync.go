@@ -8,6 +8,7 @@ import (
 type SyncGame struct {
 	CanonicalGameID string
 	PlaytimeSeconds int64
+	SnapshotSeconds *int64
 	LastPlayed      *time.Time
 	Owned           bool
 	Favorite        bool
@@ -79,8 +80,14 @@ func (s *Service) ApplySync(items []SyncGame) error {
 			if !s.sameCanonicalLocked(s.games[i].CanonicalGameID, item.CanonicalGameID) {
 				continue
 			}
-			if item.PlaytimeSeconds > s.games[i].PlaytimeSeconds {
-				s.games[i].PlaytimeSeconds = item.PlaytimeSeconds
+			total := item.PlaytimeSeconds
+			// A session can finish while the snapshot is on the wire. Its
+			// seconds still belong to this device on the next exchange.
+			if before := item.SnapshotSeconds; before != nil && s.games[i].PlaytimeSeconds > *before {
+				total += s.games[i].PlaytimeSeconds - *before
+			}
+			if total > s.games[i].PlaytimeSeconds {
+				s.games[i].PlaytimeSeconds = total
 				changed = true
 			}
 			merged := laterOf(s.games[i].LastPlayed, item.LastPlayed)

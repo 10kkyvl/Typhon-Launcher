@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -197,6 +198,82 @@ func TestMessagingContractsAndRetryIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestChatRejectsMissingPayloadAndRetries(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"no content", ""},
+		{"missing fields", "{}"},
+		{"null", "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var retry atomic.Bool
+			h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+				body := tc.body
+				if retry.Load() {
+					switch {
+					case r.Method == http.MethodPost:
+						body = `{"id":"42","clientId":"retry-id","text":"hello"}`
+					case r.URL.Path == prefix+"/conversations":
+						body = `{"conversations":[]}`
+					default:
+						body = `{"messages":[],"canSend":true}`
+					}
+				}
+				if body == "" {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				if _, err := fmt.Fprint(w, body); err != nil {
+					t.Error(err)
+				}
+			})
+			if _, err := h.svc.Conversations(); err == nil {
+				t.Error("missing conversation list reported as empty")
+			}
+			if _, err := h.svc.Messages("b", ""); err == nil {
+				t.Error("missing history reported as empty")
+			}
+			if _, err := h.svc.Send("b", "retry-id", "hello", nil); err == nil {
+				t.Error("send without a message ID reported as delivered")
+			} else if tc.body == "" && !errors.Is(err, io.EOF) {
+				t.Errorf("missing response body: %v, want EOF", err)
+			}
+			retry.Store(true)
+			if cs, err := h.svc.Conversations(); err != nil || len(cs) != 0 {
+				t.Fatalf("empty conversations on retry: %+v, %v", cs, err)
+			}
+			if p, err := h.svc.Messages("b", ""); err != nil || !p.CanSend || len(p.Messages) != 0 {
+				t.Fatalf("empty history on retry: %+v, %v", p, err)
+			}
+			if m, err := h.svc.Send("b", "retry-id", "hello", nil); err != nil || m.ID != "42" {
+				t.Fatalf("retried send: %+v, %v", m, err)
+			}
+		})
+	}
+}
+
+func TestChatDropsPartiallyDecodedHistory(t *testing.T) {
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		body := `{"messages":[{"id":"1"},{"id":2}]}`
+		if r.URL.Path == prefix+"/conversations" {
+			body = `{"conversations":[{"peer":{"id":"b"}},{"unread":"unknown"}]}`
+		}
+		if _, err := fmt.Fprint(w, body); err != nil {
+			t.Error(err)
+		}
+	})
+	var invalid *json.UnmarshalTypeError
+	if cs, err := h.svc.Conversations(); !errors.As(err, &invalid) || len(cs) != 0 {
+		t.Errorf("partial conversations: %+v, %v", cs, err)
+	}
+	if p, err := h.svc.Messages("b", ""); !errors.As(err, &invalid) || len(p.Messages) != 0 {
+		t.Errorf("partial history: %+v, %v", p, err)
+	}
+}
+
 func TestLogoutDiscardsInFlightHistory(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})

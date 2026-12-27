@@ -38,17 +38,14 @@ func (s *Service) request(r *session, method, path string, body, out any) error 
 	if !s.valid(r) {
 		return errSignedOut
 	}
-	reply := account.JSONResponse{Limit: 2 << 20, Out: out, DecodeError: decodeChatError}
+	reply := account.JSONResponse{Limit: 2 << 20, Out: out, RequireBody: true, DecodeError: decodeChatError}
 	if err := reply.Read(resp); err != nil {
 		if status, ok := errors.AsType[*account.StatusError](err); ok {
 			return status
 		}
 		return fmt.Errorf("decode chat response: %w", err)
 	}
-	if out == nil || resp.StatusCode == http.StatusNoContent {
-		return nil
-	}
-	if !s.valid(r) {
+	if out != nil && !s.valid(r) {
 		return errSignedOut
 	}
 	return nil
@@ -98,13 +95,13 @@ func (s *Service) loop(r *session) {
 	for s.valid(r) {
 		started := time.Now()
 		err := s.stream(r)
-		s.publish(r, Event{Kind: "connection", Connected: false})
 		// Only invalid credentials end the session. Edge/WAF 4xx responses can
 		// be transient and must not disable the independent POST operations.
 		if errors.Is(err, errSignedOut) {
-			r.cancel()
+			// The deferred disconnect also reports a token cleared by Observe.
 			return
 		}
+		s.publish(r, Event{Kind: "connection", Connected: false})
 		if time.Since(started) > 30*time.Second {
 			delay = time.Second
 		}
@@ -150,7 +147,9 @@ func (s *Service) stream(r *session) error {
 	defer closeResponseBody(resp.Body)
 	s.rejected.Observe(resp)
 	if resp.StatusCode != http.StatusOK {
-		return responseError(resp)
+		// The stream has no overall deadline. A stalled error body must not
+		// block reconnect when the status already determines the retry policy.
+		return &account.StatusError{Status: resp.StatusCode}
 	}
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		return errors.New("chat_invalid_stream")

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"typhon/internal/settings"
 	"typhon/internal/storage"
 )
 
@@ -16,6 +17,8 @@ const stateVersion = 1
 type gameState struct {
 	DeviceSeconds int64 `json:"deviceSeconds"`
 	Baseline      int64 `json:"baseline"`
+	Retained      bool  `json:"retained,omitempty"`
+	Pending       bool  `json:"pending,omitempty"`
 }
 
 type syncState struct {
@@ -27,6 +30,7 @@ type syncState struct {
 	// reusing it here would deanonymize telemetry collected under it.
 	DeviceID         string               `json:"deviceId"`
 	SettingsRevision int64                `json:"settingsRevision"`
+	LastSettings     *settings.Portable   `json:"lastSettings,omitempty"`
 	Games            map[string]gameState `json:"games"`
 	// Removed holds this device's unconfirmed deletions, keyed by IGDB id.
 	// An entry stays here from the moment the game disappears from the

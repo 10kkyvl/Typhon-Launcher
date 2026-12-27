@@ -710,6 +710,15 @@ func (h *harness) saves() string {
 	return h.lib.saves[gameLocal]
 }
 
+func (h *harness) writeBeforeArchive(files map[string]string) {
+	h.svc.build = func(ctx context.Context, dir string, scanned []treeFile, maxBytes int64) (archive, error) {
+		if err := writeTreeErr(h.saves(), files); err != nil {
+			return archive{}, err
+		}
+		return buildArchive(ctx, dir, scanned, maxBytes)
+	}
+}
+
 func (h *harness) pass() {
 	h.t.Helper()
 	h.svc.pass(context.Background(), nil)

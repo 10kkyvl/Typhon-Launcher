@@ -722,6 +722,8 @@ func (m *Manager) teardownClient() {
 	for _, d := range m.items {
 		delete(m.rates, d.ID)
 		switch {
+		case d.restorePaused:
+			m.idleLocked(d, StatusPaused)
 		case occupiesSlot(d.Status):
 			m.idleLocked(d, StatusQueued)
 		case seedingCompleted(d):

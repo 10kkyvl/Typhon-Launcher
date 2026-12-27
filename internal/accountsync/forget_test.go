@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"testing"
+
+	"typhon/internal/settings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -89,5 +92,86 @@ func TestForgetRemoteBeforeStartup(t *testing.T) {
 	}
 	if h.server.delCalls != 0 {
 		t.Fatalf("expected no DELETE before startup, got %d", h.server.delCalls)
+	}
+}
+
+func TestForgetRemoteDoesNotDeleteIfDisableFails(t *testing.T) {
+	h := startedHarness(t)
+	before := seedState(t, h)
+	diskFull := errors.New("disk full")
+	h.settings.mu.Lock()
+	h.settings.saveErr = diskFull
+	h.settings.mu.Unlock()
+	if err := h.service.ForgetRemote(); !errors.Is(err, diskFull) {
+		t.Fatalf("forget: %v", err)
+	}
+	if h.server.delCalls != 0 || !stateEqual(h.readState(), before) {
+		t.Fatal("deleted data before persisting opt-out")
+	}
+	h.settings.mu.Lock()
+	h.settings.saveErr = nil
+	h.settings.mu.Unlock()
+	if err := h.service.ForgetRemote(); err != nil {
+		t.Fatal(err)
+	}
+	if h.server.delCalls != 1 || h.settings.Get().AccountSync {
+		t.Fatal("retry did not disable and delete exactly once")
+	}
+}
+
+func TestForgetRemoteStopsReuploadAfterLostReply(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	open := func() liveSettings {
+		t.Helper()
+		svc, err := settings.NewServiceAt(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return liveSettings{svc}
+	}
+	live := open()
+	if _, err := live.Update(func(s *settings.Settings) error { s.AccountSync = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	h := startedHarnessWith(t, live)
+	before := seedState(t, h)
+	h.server.del = func(w http.ResponseWriter) {
+		if live.Get().AccountSync {
+			t.Error("uploads still enabled when the server received DELETE")
+		}
+		panic(http.ErrAbortHandler)
+	}
+	var netErr *NetworkError
+	if err := h.service.ForgetRemote(); !errors.As(err, &netErr) {
+		t.Fatalf("expected transport failure, got %v", err)
+	}
+	if !stateEqual(before, h.readState()) {
+		t.Fatal("reset state without acknowledgement")
+	}
+	if open().Get().AccountSync {
+		t.Fatal("uncertain deletion will be undone after a restart")
+	}
+	h.server.del = nil
+	if err := h.service.ForgetRemote(); err != nil {
+		t.Fatal(err)
+	}
+	if h.readState().DeviceID != "" {
+		t.Fatal("acknowledged retry didn't reset sync state")
+	}
+}
+
+func TestForgetRemoteKeepsSyncOffOnResetFailure(t *testing.T) {
+	h := startedHarness(t)
+	seedState(t, h)
+	h.service.store.dir = ""
+	if err := h.service.ForgetRemote(); err == nil {
+		t.Fatal("reset succeeded on missing state path")
+	}
+	before := h.server.getCalls
+	if err := h.service.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if h.server.getCalls != before || h.settings.Get().AccountSync {
+		t.Fatal("next poll attempted to put deleted data back")
 	}
 }

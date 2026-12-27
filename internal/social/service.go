@@ -2,6 +2,7 @@ package social
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"log/slog"
 	"regexp"
@@ -125,7 +126,10 @@ type Service struct {
 	loaded       bool
 	incoming     int
 	paused       bool
-	kicks        uint64
+	pageOwner    [sha256.Size]byte
+	readID       uint64
+	appliedID    uint64
+	publishing   bool
 	healthy      bool
 	healthyKnown bool
 	syncOn       bool
@@ -208,9 +212,13 @@ func (s *Service) onAccountSync(accountSync bool) {
 	s.mu.Lock()
 	was := s.syncOn
 	s.syncOn = accountSync
+	if was != accountSync {
+		s.invalidateLocked()
+		s.incoming = 0
+	}
 	s.mu.Unlock()
 	if accountSync && !was {
-		s.Kick()
+		account.WakePoll(s.kick)
 	}
 }
 
@@ -227,7 +235,7 @@ func (s *Service) loop(ctx context.Context) {
 
 func (s *Service) poll(ctx context.Context) {
 	if s.enabled() && !s.isPaused() && s.backoff.Ready(time.Now()) {
-		err := s.refresh(ctx)
+		_, err := s.readFriends(ctx, false)
 		s.backoff.Record(time.Now(), s.interval, err)
 		s.health(err)
 	}
@@ -240,39 +248,111 @@ func (s *Service) poll(ctx context.Context) {
 	}
 }
 
-func (s *Service) refresh(ctx context.Context) error {
-	s.mu.Lock()
-	started := s.kicks
-	s.mu.Unlock()
-	page, err := s.client.friendsPage(ctx)
-	if err != nil {
-		if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrUnsupported) {
+func (s *Service) readFriends(ctx context.Context, useCache bool) (FriendsPage, error) {
+	// Retry one invalidated read. Repeated changes leave the next refresh
+	// to the poller instead of keeping a UI call open indefinitely.
+	for range 2 {
+		s.mu.Lock()
+		s.readID++
+		id := s.readID
+		s.mu.Unlock()
+
+		token, err := s.client.resolveToken()
+		owner := sha256.Sum256([]byte(token))
+		var page FriendsPage
+		if err == nil {
 			s.mu.Lock()
-			if s.kicks == started {
-				s.paused = true
+			if !s.syncOn {
+				s.mu.Unlock()
+				return FriendsPage{}, ErrSyncDisabled
+			}
+			if useCache && s.loaded && s.pageOwner == owner {
+				page = s.page
+				s.mu.Unlock()
+				return page, nil
 			}
 			s.mu.Unlock()
+			// Bind the request to the same credential used to identify its page.
+			pinned := *s.client
+			pinned.token = func() (string, error) { return token, nil }
+			page, err = pinned.friendsPage(ctx)
 		}
-		return err
-	}
 
-	s.mu.Lock()
-	if s.kicks != started {
+		if err != nil {
+			if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrUnsupported) {
+				s.mu.Lock()
+				if id > s.appliedID {
+					s.paused = true
+				}
+				s.mu.Unlock()
+			}
+			return FriendsPage{}, err
+		}
+
+		// The account can change before the UI's Kick reaches the service.
+		current, err := s.client.resolveToken()
+		if err != nil {
+			return FriendsPage{}, err
+		}
+		if current != token {
+			return FriendsPage{}, ErrUnauthorized
+		}
+		s.mu.Lock()
+		if !s.syncOn {
+			s.mu.Unlock()
+			return FriendsPage{}, ErrSyncDisabled
+		}
+		if id > s.appliedID {
+			s.appliedID = id
+			if s.pageOwner != owner {
+				s.incoming = 0
+				s.pageOwner = owner
+			}
+			s.page = page
+			s.loaded = true
+			s.paused = false
+			s.unlockAndPublish()
+			if !useCache {
+				return FriendsPage{}, nil
+			}
+			// Publishing can itself trigger a refresh. Return the newest
+			// page so the UI cannot undo an event it has just received.
+			s.mu.Lock()
+		}
+		page, loaded := s.page, s.loaded && s.pageOwner == owner
 		s.mu.Unlock()
-		return nil
+		if !useCache || loaded {
+			return page, nil
+		}
 	}
-	s.page = page
-	s.loaded = true
-	s.paused = false
-	changed := len(page.Incoming) != s.incoming
-	s.incoming = len(page.Incoming)
-	s.mu.Unlock()
+	return FriendsPage{}, context.Canceled
+}
 
-	s.emitFn(EventFriends, page)
-	if changed {
-		s.emitFn(EventRequests, RequestsSignal{Incoming: len(page.Incoming)})
+// A concurrent refresh leaves its page for the active sender. Callbacks run
+// without the lock and an older page cannot be delivered after a newer one.
+func (s *Service) unlockAndPublish() {
+	if s.publishing {
+		s.mu.Unlock()
+		return
 	}
-	return nil
+	s.publishing = true
+	for {
+		page, id := s.page, s.appliedID
+		s.mu.Unlock()
+		s.emitFn(EventFriends, page)
+		s.mu.Lock()
+		if s.loaded && s.appliedID == id && len(page.Incoming) != s.incoming {
+			s.incoming = len(page.Incoming)
+			s.mu.Unlock()
+			s.emitFn(EventRequests, RequestsSignal{Incoming: len(page.Incoming)})
+			s.mu.Lock()
+		}
+		if !s.loaded || s.appliedID == id {
+			s.publishing = false
+			s.mu.Unlock()
+			return
+		}
+	}
 }
 
 func (s *Service) health(err error) {
@@ -312,7 +392,17 @@ func (s *Service) isPaused() bool {
 	return s.paused
 }
 
-func (s *Service) poke() {
+func (s *Service) invalidateLocked() {
+	s.appliedID = s.readID
+	s.paused = false
+	s.page = FriendsPage{}
+	s.loaded = false
+}
+
+func (s *Service) friendsChanged() {
+	s.mu.Lock()
+	s.invalidateLocked()
+	s.mu.Unlock()
 	account.WakePoll(s.kick)
 }
 
@@ -330,13 +420,10 @@ func (s *Service) runContext() (context.Context, error) {
 
 func (s *Service) Kick() {
 	s.mu.Lock()
-	s.paused = false
-	s.kicks++
-	s.page = FriendsPage{}
-	s.loaded = false
+	s.invalidateLocked()
 	s.incoming = 0
 	s.mu.Unlock()
-	s.poke()
+	account.WakePoll(s.kick)
 }
 
 func (s *Service) Friends() (FriendsPage, error) {
@@ -348,21 +435,8 @@ func (s *Service) Friends() (FriendsPage, error) {
 		return FriendsPage{}, toUI(err)
 	}
 
-	s.mu.Lock()
-	loaded := s.loaded
-	page := s.page
-	s.mu.Unlock()
-	if loaded {
-		return page, nil
-	}
-
-	if err := s.refresh(ctx); err != nil {
-		return FriendsPage{}, toUI(err)
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.page, nil
+	page, err := s.readFriends(ctx, true)
+	return page, toUI(err)
 }
 
 func (s *Service) Refresh() error {
@@ -370,7 +444,8 @@ func (s *Service) Refresh() error {
 	if err != nil {
 		return toUI(err)
 	}
-	return toUI(s.refresh(ctx))
+	_, err = s.readFriends(ctx, false)
+	return toUI(err)
 }
 
 func (s *Service) SendRequest(query string) (SendResult, error) {
@@ -386,7 +461,7 @@ func (s *Service) SendRequest(query string) (SendResult, error) {
 	if err != nil {
 		return SendResult{}, toUI(err)
 	}
-	s.poke()
+	s.friendsChanged()
 	return result, nil
 }
 
@@ -422,7 +497,7 @@ func (s *Service) mutate(userID string, call func(context.Context, string) error
 	if err := call(ctx, trimmed); err != nil {
 		return toUI(err)
 	}
-	s.poke()
+	s.friendsChanged()
 	return nil
 }
 

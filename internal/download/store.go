@@ -78,6 +78,10 @@ func fromRecord(r record) *Download {
 }
 
 func toRecord(d *Download) record {
+	status := d.Status
+	if d.restorePaused {
+		status = StatusPaused
+	}
 	return record{
 		ID:          d.ID,
 		Name:        d.Name,
@@ -85,7 +89,7 @@ func toRecord(d *Download) record {
 		Source:      d.Source,
 		InfoHash:    d.InfoHash,
 		Destination: d.Destination,
-		Status:      d.Status,
+		Status:      status,
 		Selected:    selectionRecord(d),
 		Downloaded:  d.Downloaded,
 		Total:       d.Total,

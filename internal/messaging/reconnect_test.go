@@ -18,8 +18,9 @@ import (
 )
 
 func TestStreamStopsOnPermanentHTTPFailure(t *testing.T) {
-	for _, status := range []int{http.StatusUnauthorized} {
-		t.Run(fmt.Sprint(status), func(t *testing.T) {
+	const status = http.StatusUnauthorized
+	for _, clearCredential := range []bool{false, true} {
+		t.Run(fmt.Sprintf("%d/clearCredential=%t", status, clearCredential), func(t *testing.T) {
 			var requests, rejected atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/v1/me" {
@@ -36,7 +37,13 @@ func TestStreamStopsOnPermanentHTTPFailure(t *testing.T) {
 			}))
 			defer server.Close()
 			s, err := NewService(server.URL, account.SessionAccess{
-				Token: func() (string, error) { return "token", nil },
+				Token: func() (string, error) {
+					// The account service clears the credential inside Rejected.
+					if clearCredential && rejected.Load() > 0 {
+						return "", nil
+					}
+					return "token", nil
+				},
 				Rejected: func(token string) {
 					if token == "token" {
 						rejected.Add(1)
@@ -74,7 +81,10 @@ func TestStreamStopsOnPermanentHTTPFailure(t *testing.T) {
 			if requests.Load() != 1 {
 				t.Fatalf("requests = %d", requests.Load())
 			}
-			if e := awaitKind(t, events, "connection"); e.Connected || e.OwnerID != "a" {
+			if len(events) != 1 {
+				t.Fatalf("got %d events after rejection, want one disconnect", len(events))
+			}
+			if e := <-events; e.Kind != "connection" || e.Connected || e.OwnerID != "a" {
 				t.Fatalf("missing disconnected status: %+v", e)
 			}
 		})
@@ -101,6 +111,14 @@ func TestStreamReconnectsAfterTransientHTTPFailure(t *testing.T) {
 				}
 				if requests.Add(1) == 1 {
 					w.WriteHeader(status)
+					if status == http.StatusServiceUnavailable {
+						// An intermediary may stall after sending the status line.
+						if err := http.NewResponseController(w).Flush(); err != nil {
+							t.Errorf("flush failure status: %v", err)
+							return
+						}
+						<-r.Context().Done()
+					}
 					return
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
