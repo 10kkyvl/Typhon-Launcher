@@ -708,13 +708,14 @@ func ConfigDir() (string, error) {
 }
 
 type Service struct {
-	mu       sync.Mutex
-	path     string
-	current  Settings
-	subs     map[int]func(Settings)
-	nextSub  int
-	appliers []func(prev, next Settings) error
-	version  uint64
+	profileGate sync.RWMutex
+	mu          sync.Mutex
+	path        string
+	current     Settings
+	subs        map[int]func(Settings)
+	nextSub     int
+	appliers    []func(prev, next Settings) error
+	version     uint64
 
 	storageInfo func(path string) (platform.StorageInfo, error)
 }
@@ -807,6 +808,8 @@ func (s *Service) GetSettings() Settings {
 
 //wails:ignore
 func (s *Service) SaveSettings(next Settings) error {
+	s.profileGate.RLock()
+	defer s.profileGate.RUnlock()
 	next, err := sanitize(next)
 	if err != nil {
 		return err
@@ -831,6 +834,8 @@ func (s *Service) SaveSettings(next Settings) error {
 //
 //wails:ignore
 func (s *Service) Update(mutate func(*Settings) error) (Settings, error) {
+	s.profileGate.RLock()
+	defer s.profileGate.RUnlock()
 	if mutate == nil {
 		return Settings{}, errors.New("settings: nil update")
 	}

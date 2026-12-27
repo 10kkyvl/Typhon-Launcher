@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"typhon/internal/accountsync"
 	"typhon/internal/catalog"
@@ -123,4 +124,14 @@ func (a syncCatalog) EnsureBatch(ids, titles []string) ([]library.SyncCard, erro
 		cards[i] = library.SyncCard{CanonicalID: g.ID, Aliases: g.AliasIDs, Title: titles[i]}
 	}
 	return cards, nil
+}
+
+func (a syncLibrary) HasSnapshot() (bool, error) { return a.svc.HasSnapshot() }
+
+func (a syncLibrary) UseProfile(dir string, commit func() error) error {
+	return a.svc.UseProfile(filepath.Join(dir, "library.json"), commit)
+}
+
+func (a syncSettings) UseProfile(dir string, activate func() error) error {
+	return a.svc.UseProfile(filepath.Join(dir, "settings.json"), activate)
 }

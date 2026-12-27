@@ -327,6 +327,10 @@ func NewService() (*Service, error) {
 	if dir == "" {
 		return nil, errors.New("config dir unavailable")
 	}
+	return NewServiceIn(dir)
+}
+
+func NewServiceIn(dir string) (*Service, error) {
 	s, err := NewServiceAt(filepath.Join(dir, "library.json"))
 	if err != nil {
 		return nil, err

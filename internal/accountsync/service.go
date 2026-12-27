@@ -40,6 +40,8 @@ var (
 
 type Service struct {
 	accountID func(string) string
+	root      string
+	selected  bool
 
 	store    *store
 	client   *httpClient
@@ -90,6 +92,7 @@ func NewService(
 
 	return &Service{
 		store:      st,
+		root:       dir,
 		client:     client,
 		settings:   settingsPort,
 		library:    library,
@@ -316,6 +319,9 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 	if err != nil {
 		return err
 	}
+	if !s.settings.Get().AccountSync {
+		return nil
+	}
 	ensureOwner := func() error {
 		current, err := s.client.resolveToken()
 		if err != nil || current != token {
@@ -343,7 +349,22 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 	// against the games this device last confirmed as its own (st.Games),
 	// and persisting the tombstone immediately means the deletion survives
 	// even if the GET below fails or there is no network at all.
-	pendingRemoved, removalsChanged := detectLocalRemovals(st, localByIGDB)
+	baseline := st
+	if len(localByIGDB) == 0 && len(st.Games) > 0 {
+		// A missing library file (or an unavailable catalog index) is not
+		// an empty file saved by the user. Keep explicit pending removals,
+		// but never infer a mass deletion from a lost snapshot.
+		if lib, ok := s.library.(interface{ HasSnapshot() (bool, error) }); ok {
+			present, err := lib.HasSnapshot()
+			if err != nil {
+				return fmt.Errorf("check library snapshot: %w", err)
+			}
+			if !present || len(localGames) > 0 {
+				baseline.Games = nil
+			}
+		}
+	}
+	pendingRemoved, removalsChanged := detectLocalRemovals(baseline, localByIGDB)
 	if removalsChanged {
 		// A re-add cancels a pending removal, but the server may already
 		// have accepted it. Only restore that exact tombstone on the next GET.
@@ -1089,16 +1110,8 @@ func (s *Service) bindSession(ctx context.Context) (context.Context, string, str
 			return ctx, "", "", ErrUnauthorized
 		}
 	}
-	if s.store.owner != owner {
-		scoped := &store{dir: s.store.dir, owner: owner}
-		loaded, err := scoped.load()
-		if err != nil {
-			return ctx, "", "", err
-		}
-		s.store = scoped
-		s.mu.Lock()
-		s.state = loaded
-		s.mu.Unlock()
+	if err := s.selectProfile(owner, func() error { return nil }); err != nil {
+		return ctx, "", "", err
 	}
 	return ctx, owner, token, nil
 }

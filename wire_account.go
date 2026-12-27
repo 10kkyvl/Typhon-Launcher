@@ -49,6 +49,20 @@ func (d *launcherDeps) wireAccount() {
 		fatal("start account sync service", err)
 	}
 	d.accountSyncService.SetAccountID(d.accountService.SyncAccountID)
+	d.accountService.SetLocalProfile(func(owner string, commit func() error) error {
+		dir, err := accountsync.ProfileDir(d.configDir, owner)
+		if err != nil {
+			return err
+		}
+		if dir != d.profileDir && (d.installService.WorkRunning() || d.relocateService.WorkRunning() || d.updateService.WorkRunning()) {
+			return errors.New("finish game installation, move or update before switching profiles")
+		}
+		if err := d.accountSyncService.SelectProfile(owner, commit); err != nil {
+			return err
+		}
+		d.profileDir = dir
+		return nil
+	})
 	d.discoveryService, err = discovery.NewService(d.settingsService, d.libraryService, d.catalogService, d.metadataService)
 	if err != nil {
 		fatal("start discovery service", err)

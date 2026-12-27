@@ -52,6 +52,7 @@ type Service struct {
 	ctx          context.Context
 	cancel       context.CancelFunc
 
+	useProfile         func(string, func() error) error
 	profileMu          sync.Mutex
 	nextProfileRequest uint64
 	onSessionRejected  func()
@@ -240,7 +241,9 @@ func (s *Service) Bootstrap() (State, error) {
 	client.rejected = nil
 	user, err := client.Me(ctx)
 	if err == nil {
-		s.bindSyncIdentity(cred.Token, user.ID)
+		if err := s.activateSession(cred.Token, user.ID, epoch); err != nil {
+			return State{}, err
+		}
 		user, rememberErr := s.profileResult(ctx, user, epoch)
 		if rememberErr != nil {
 			return State{}, rememberErr
