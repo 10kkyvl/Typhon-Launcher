@@ -122,6 +122,44 @@ func TestTeardownCutsTheClientOffBeforeItWaitsForJobs(t *testing.T) {
 	}
 }
 
+func TestPauseAndHaltWithdrawRequestsForSelectedFiles(t *testing.T) {
+	m := managerWithClient(t, 1)
+	m.applySettings(playSettings(settings.PlayDownloadPause, 0, 0))
+	mi, _ := threeFileTorrent(t)
+	meta, err := m.FetchMetadata(writeTorrentFile(t, mi))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := m.StartDownload(meta.InfoHash, t.TempDir(), []int{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := m.client.cl.Torrents()[0]
+	check := func(middle torrent.PiecePriority) {
+		t.Helper()
+		for i, want := range []torrent.PiecePriority{torrent.PiecePriorityNone, middle, torrent.PiecePriorityNone} {
+			if got := engine.Files()[i].Priority(); got != want {
+				t.Errorf("engine file %d priority = %v, want %v", i, got, want)
+			}
+		}
+	}
+	check(torrent.PiecePriorityNormal)
+	m.SetGamesRunning(true)
+	check(torrent.PiecePriorityNone)
+	m.SetGamesRunning(false)
+	check(torrent.PiecePriorityNormal)
+	if err := m.Pause(d.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(torrent.PiecePriorityNone)
+	if err := m.Resume(d.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(torrent.PiecePriorityNormal)
+	m.client.halt()
+	check(torrent.PiecePriorityNone)
+}
+
 func TestHaltedClientTakesNoNewTorrents(t *testing.T) {
 	cl := offlineClient(t)
 	cl.halt()
