@@ -286,24 +286,27 @@ func (s *Service) flush(ctx context.Context, ready bool) error {
 	pending := slices.DeleteFunc(slices.Clone(s.box.items), func(e entry) bool { return e.Owner != owner })
 	s.mu.Unlock()
 
+	if len(pending) == 0 {
+		return nil
+	}
 	type game struct{ igdb, steam int64 }
 	failed := map[game]struct{}{}
 	var firstErr error
 	for _, batch := range batches(pending) {
 		if err := ctx.Err(); err != nil {
-			return err
+			return s.finishFlush(err)
 		}
 		if !s.consent() {
-			return s.discard()
+			return errors.Join(firstErr, s.discard())
 		}
 		g := game{batch[0].IGDBID, batch[0].SteamAppID}
 		if _, skip := failed[g]; skip {
 			continue
 		}
 		if current, err := s.token(); err == nil && current == "" {
-			return errors.Join(errSessionChanged, s.discard())
+			return errors.Join(firstErr, errSessionChanged, s.discard())
 		} else if err != nil || current != tok {
-			return errors.Join(errSessionChanged, err)
+			return errors.Join(firstErr, errSessionChanged, err)
 		}
 		req := request{IGDBID: g.igdb, SteamAppID: g.steam}
 		for _, e := range batch {
@@ -312,20 +315,6 @@ func (s *Service) flush(ctx context.Context, ready bool) error {
 		err := s.client.report(ctx, tok, req)
 		var permanent *PermanentError
 		retry, retryable := errors.AsType[*RetryableError](err)
-		// A failed last batch has no next iteration to observe an opt-out or sign-out.
-		if retryable && !s.consent() {
-			return errors.Join(err, s.discard())
-		}
-		// A 401 can clear the credential itself, without a user sign-out.
-		if retryable && !errors.Is(err, account.ErrUnauthorized) {
-			current, tokenErr := s.token()
-			if tokenErr != nil {
-				return errors.Join(err, fmt.Errorf("resolve achievements token: %w", tokenErr))
-			}
-			if current == "" {
-				return errors.Join(err, s.discard())
-			}
-		}
 		switch {
 		case err == nil:
 		case errors.As(err, &permanent):
@@ -337,7 +326,7 @@ func (s *Service) flush(ctx context.Context, ready bool) error {
 			}
 			continue
 		default:
-			return err
+			return s.finishFlush(err)
 		}
 		s.mu.Lock()
 		err = s.box.settle(batch, s.now())
@@ -346,7 +335,33 @@ func (s *Service) flush(ctx context.Context, ready bool) error {
 			return err
 		}
 	}
-	return firstErr
+	return s.finishFlush(firstErr)
+}
+
+// A final success can leave another game's failed batch in the queue.
+// Check for sign-out or opt-out even when there's no next request.
+func (s *Service) finishFlush(err error) error {
+	s.mu.Lock()
+	pending := len(s.box.items) > 0
+	s.mu.Unlock()
+	if !pending {
+		return err
+	}
+	if !s.consent() {
+		return errors.Join(err, s.discard())
+	}
+	// A 401 can clear the credential itself, without a user sign-out.
+	if errors.Is(err, account.ErrUnauthorized) {
+		return err
+	}
+	current, tokenErr := s.token()
+	if tokenErr != nil {
+		return errors.Join(err, fmt.Errorf("resolve achievements token: %w", tokenErr))
+	}
+	if current == "" {
+		return errors.Join(err, s.discard())
+	}
+	return err
 }
 
 // discard drops the whole queue: nothing may be sent without consent, and a
