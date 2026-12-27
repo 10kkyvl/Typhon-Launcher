@@ -23,12 +23,15 @@ export interface CloudConflictTarget {
 export const cloudStatus = writable<CloudStatus | null>(null);
 export const cloudConflictTarget = writable<CloudConflictTarget | null>(null);
 
-// Status loads: those started, and those still running.
+// A status snapshot can predate events heard while it loads. Apply them in order
+// before publishing it, including when there was no status yet to update.
+type CloudUpdate = (status: CloudStatus) => CloudStatus;
 let loadsStarted = 0;
-const loadsRunning = writable(0);
+const pendingLoads = new Map<number, CloudUpdate[]>();
+const loading = writable(false);
 
 /** Whether the status is loading: a conflict listed without its details then gets them shortly. */
-export const cloudStatusLoading: Readable<boolean> = derived(loadsRunning, (n) => n > 0);
+export const cloudStatusLoading: Readable<boolean> = { subscribe: loading.subscribe };
 
 /** The recorded copies a conflict is about; '' while the status has not listed them. */
 const conflictCopies = (g: CloudGameStatus) => (g.conflict ? `${g.conflict.localDigest}:${g.conflict.remoteDigest}` : '');
@@ -216,14 +219,14 @@ export async function allowConflictLaunch(target: CloudConflictTarget): Promise<
 
 // The account the status belongs to: a load asked for under another one is dropped.
 let session = 0;
-// The last load whose answer was taken: an earlier one that answers later is older news.
-let landed = 0;
 
 // The account changed: what the one that left had (its status, its settled choices, its dialog) goes
 // before the next one's first status.
 function forget() {
   session += 1;
+  pendingLoads.clear();
   cloudStatus.set(null);
+  loading.set(false);
   settled.set(new Map());
   closeCloudConflict();
 }
@@ -231,34 +234,37 @@ function forget() {
 /** Loads the status for a caller that reports a failure itself; rejects when it cannot be loaded. */
 export async function fetchCloudStatus(): Promise<void> {
   const started = ++loadsStarted;
-  const asked = session;
-  loadsRunning.update((n) => n + 1);
+  pendingLoads.set(started, []);
+  loading.set(true);
   try {
     const loaded = await loadCloudStatus();
-    if (asked !== session || started < landed) return;
-    landed = started;
-    cloudStatus.set(loaded);
+    const updates = pendingLoads.get(started);
+    if (!updates) return;
+    // Older loads can no longer contribute, even if they are still running.
+    for (const id of pendingLoads.keys()) if (id <= started) pendingLoads.delete(id);
+    cloudStatus.set(updates.reduce((status, update) => update(status), loaded));
     unsettle((_, mark) => mark.loads >= started);
   } finally {
-    loadsRunning.update((n) => n - 1);
+    pendingLoads.delete(started);
+    loading.set(pendingLoads.size > 0);
   }
 }
 
 export async function refreshCloudStatus(): Promise<boolean> {
   if (!inWails) return false;
+  const asked = session;
   try {
     await fetchCloudStatus();
-    return true;
+    return asked === session;
   } catch (err) {
-    toast(cloudErrorText(err, msg('cloudsaves.statusFailed')), 'danger');
+    if (asked === session) toast(cloudErrorText(err, msg('cloudsaves.statusFailed')), 'danger');
     return false;
   }
 }
 
 function applyEvent(event: CloudEvent) {
   const now = new Date().toISOString();
-  cloudStatus.update((status) => {
-    if (!status) return status;
+  const update: CloudUpdate = (status) => {
     const next: CloudStatus = { ...status };
     if (event.quotaBytes > 0) {
       next.usedBytes = event.usedBytes;
@@ -288,7 +294,9 @@ function applyEvent(event: CloudEvent) {
     });
     next.games = games;
     return next;
-  });
+  };
+  for (const updates of pendingLoads.values()) updates.push(update);
+  cloudStatus.update((status) => status && update(status));
   // The game left the conflict: a later one with the same copies is the player's to settle again.
   if (event.gameId && event.status !== 'conflict') unsettle((gameId) => gameId !== event.gameId);
 }
@@ -309,7 +317,7 @@ export function initCloudSaves() {
     if (next === (account ?? '')) return;
     const left = account;
     account = next;
-    if (left) forget();
+    if (left !== undefined) forget();
     void refreshCloudStatus();
   });
   void refreshCloudStatus();
