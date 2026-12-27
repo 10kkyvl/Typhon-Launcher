@@ -703,7 +703,10 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 
 	if len(results) > 0 {
 		items := make([]Game, 0, len(results))
-		for _, r := range results {
+		for id, r := range results {
+			if before := localByIGDB[id].PlaytimeSeconds; r.combined.PlaytimeSeconds > before {
+				r.combined.SnapshotSeconds = &before
+			}
 			items = append(items, r.combined)
 		}
 		if err := s.library.Apply(items); err != nil {
