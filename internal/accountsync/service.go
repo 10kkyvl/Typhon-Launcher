@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"sort"
 	"strconv"
 	"sync"
@@ -347,9 +348,20 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		return err
 	}
 	if snap.SettingsRevision != st.SettingsRevision {
-		if err := s.applyRemoteSettings(snap.Settings); err != nil {
-			return err
+		if delta := changedSettings(st.LastSettings, snap.Settings); delta != (settings.Portable{}) {
+			if err := s.applyRemoteSettings(delta); err != nil {
+				return err
+			}
 		}
+		// A later push may fail. A retry must compare against the settings
+		// we just applied, even when the other device has since reverted them.
+		st.SettingsRevision, st.LastSettings = snap.SettingsRevision, &snap.Settings
+		if err := s.store.save(st); err != nil {
+			return fmt.Errorf("save downloaded settings revision: %w", err)
+		}
+		s.mu.Lock()
+		s.state = st
+		s.mu.Unlock()
 	}
 
 	restored := map[int64]*time.Time{}
@@ -517,7 +529,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			SettingsRevision: revision,
 			Games:            chunk,
 		}
-		if i == 0 {
+		if i == 0 && !settled {
 			req.Settings = &pushSettings
 		}
 		if err := ensureOwner(); err != nil {
@@ -530,7 +542,10 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			}
 			return fmt.Errorf("push account sync: %w", err)
 		}
-		revision = resp.SettingsRevision
+		// A games-only response may already reflect another device's settings.
+		if req.Settings != nil {
+			revision = resp.SettingsRevision
+		}
 		totalSkipped += len(resp.Skipped)
 	}
 
@@ -545,6 +560,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		Owner: owner, Tombstones: map[string]time.Time{},
 		DeviceID:         deviceID,
 		SettingsRevision: revision,
+		LastSettings:     &pushSettings,
 		Games:            make(map[string]gameState, len(st.Games)+len(results)),
 		Removed:          map[string]time.Time{},
 	}
@@ -666,6 +682,20 @@ func upToDate(st syncState, results map[string]gameCompute, remote map[string]wi
 		}
 	}
 	return true
+}
+
+// Portable uses nil for an omitted field. Leave local edits alone unless
+// that same field changed remotely since our last successful exchange.
+func changedSettings(base *settings.Portable, remote settings.Portable) settings.Portable {
+	if base != nil {
+		prev, next := reflect.ValueOf(*base), reflect.ValueOf(&remote).Elem()
+		for i := range next.NumField() {
+			if reflect.DeepEqual(prev.Field(i).Interface(), next.Field(i).Interface()) {
+				next.Field(i).SetZero()
+			}
+		}
+	}
+	return remote
 }
 
 func (s *Service) applyRemoteSettings(remote settings.Portable) error {
