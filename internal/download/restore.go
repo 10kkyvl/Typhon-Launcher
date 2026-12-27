@@ -266,6 +266,8 @@ func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTo
 		m.mu.Unlock()
 		return
 	}
+	// The user can pause a queued item while earlier jobs in the pass run.
+	d.restorePaused = d.restorePaused || d.Status == StatusPaused
 	if !j.trusted {
 		d.Status = StatusVerifying
 		emit(EventUpdated, snapshot(d))
@@ -287,7 +289,7 @@ func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTo
 	m.markVerifiedLocked(j.id)
 	m.updateLocked(d, eng, time.Now())
 	switch {
-	case j.paused:
+	case j.paused || d.restorePaused:
 		eng.disallowDownload()
 		eng.disallowUpload()
 		m.idleLocked(d, StatusPaused)
