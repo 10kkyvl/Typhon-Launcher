@@ -4,14 +4,39 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
 
 	"typhon/internal/storage"
 )
+
+func TestCompactDoesNotCopyAnUnchangedCatalog(t *testing.T) {
+	dir := t.TempDir()
+	games := make([]Game, 4096)
+	for i := range games {
+		id := fmt.Sprintf("game-%d", i)
+		games[i] = Game{ID: id, Title: id}
+	}
+	if err := storage.SaveList(filepath.Join(dir, "catalog.json"), gamesVersion, games); err != nil {
+		t.Fatal(err)
+	}
+	s := mustServiceAt(t, dir)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	result, err := s.Compact(t.Context(), nil)
+	runtime.ReadMemStats(&after)
+	if err != nil || result.Kept != len(games) || result.Removed != 0 {
+		t.Fatalf("compact: %+v, %v", result, err)
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 512<<10 {
+		t.Fatalf("no-op catalog trim allocated %d bytes", allocated)
+	}
+}
 
 func remoteGame(id string) Game {
 	return Game{ID: id, ServerID: "srv-" + id, Title: "Game " + id}
