@@ -706,6 +706,37 @@ func TestResumeAndForceStartWhileDownQueueTheDownload(t *testing.T) {
 	}
 }
 
+func TestOfflineResumeAfterPauseWaitsForAFreeSlot(t *testing.T) {
+	r := newNetRig(t, viaInterface)
+	r.net.set(vpnIface("10.8.0.2"))
+	r.up(t)
+	for _, id := range []string{"first", "second", "last"} {
+		downloadWithoutEngine(t, r.m, id, StatusQueued)
+	}
+	r.net.set()
+	r.reconcile(t)
+	if err := r.m.ForceStart("last"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.m.Pause("last"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.m.Resume("last"); err != nil {
+		t.Fatal(err)
+	}
+
+	r.net.set(vpnIface("10.8.0.3"))
+	r.up(t)
+	r.m.wg.Wait()
+	assertStatuses(t, r.m, map[string]Status{
+		"first": StatusDownloading, "second": StatusDownloading, "last": StatusQueued,
+	})
+	if err := r.m.Pause("first"); err != nil {
+		t.Fatal(err)
+	}
+	assertStatuses(t, r.m, map[string]Status{"last": StatusDownloading})
+}
+
 func TestResumeWhileDownRollsBackOnAFailingPersist(t *testing.T) {
 	r := newNetRig(t, viaInterface)
 	r.reconcile(t)
