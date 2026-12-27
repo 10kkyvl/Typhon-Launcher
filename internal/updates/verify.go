@@ -153,6 +153,8 @@ func (s *Service) VerifyGame(gameID string) error {
 	if err != nil {
 		return fmt.Errorf("load manifest %s: %w", gameID, err)
 	}
+	// Recovery can restore the previous release after the next manifest was saved.
+	hasManifest = hasManifest && manifest.GameID == game.ID && manifest.ReleaseID == game.ReleaseID && manifest.Version == game.Version
 	if !hasTorrent && !hasManifest {
 		s.emitVerify(gameID, EventVerifyCompleted, func(v *VerifyState) {
 			*v = unavailableState(game)

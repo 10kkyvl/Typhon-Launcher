@@ -533,10 +533,11 @@ func TestCancelVerifyDoesNotShowAVerdictOfAnotherInstall(t *testing.T) {
 		name   string
 		change func(t *testing.T, h *harness)
 	}{
-		{name: "another version", change: func(_ *testing.T, h *harness) {
+		{name: "another version", change: func(t *testing.T, h *harness) {
 			h.library.mu.Lock()
 			h.library.games[0].Version = "1.1"
 			h.library.mu.Unlock()
+			h.seedManifest(t)
 		}},
 		{name: "another folder", change: func(t *testing.T, h *harness) {
 			moved := h.installDir + "-moved"
