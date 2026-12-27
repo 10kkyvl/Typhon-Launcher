@@ -669,7 +669,7 @@ func (m *Manager) teardownClient() {
 	cancelClient := m.clientCancel
 	m.clientCtx, m.clientCancel = nil, nil
 
-	// A download is trusted, and comes back without a recheck, only when it
+	// A download is trusted, and skips a full recheck, only when it
 	// was settled on this process's client and was not in the middle of
 	// checking or looking for metadata: whatever this process has not seen
 	// through still needs the check a start would give it.

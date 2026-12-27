@@ -2,12 +2,60 @@ package download
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"typhon/internal/settings"
 )
+
+func TestReconnectRecoversOnlyIntactPiecesOfAPartFile(t *testing.T) {
+	disableClientSockets(t)
+	const pieceSize = 256 << 10
+	for _, tc := range []struct {
+		name    string
+		corrupt bool
+		want    int64
+	}{
+		{"intact", false, pieceSize},
+		{"changed while offline", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newNetRig(t, viaInterface)
+			r.net.set(vpnIface("10.8.0.2"))
+			r.up(t)
+			d, _ := realDownload(t, r.m, "dl", StatusQueued, false)
+			setItem(r.m, "dl", func(d *Download) { d.InPlace = false })
+			path := filepath.Join(d.Destination, "payload.bin")
+			part := path + PartFileSuffix
+			if err := os.Rename(path, part); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(part, pieceSize); err != nil {
+				t.Fatal(err)
+			}
+			r.m.restoreNow()
+			waitUntil(t, "first piece verified", func() bool {
+				r.m.sample(t.Context(), time.Now())
+				return mustGet(t, r.m, "dl").Downloaded == pieceSize
+			})
+			r.net.set()
+			r.reconcile(t)
+			assertStatuses(t, r.m, map[string]Status{"dl": StatusQueued})
+			if tc.corrupt {
+				flipByte(t, d.Destination, filepath.Base(part), 0)
+			}
+			r.net.set(vpnIface("10.8.0.3"))
+			r.reconcile(t)
+			r.m.wg.Wait()
+			got := mustGet(t, r.m, "dl")
+			if got.Status != StatusDownloading || got.Downloaded != tc.want {
+				t.Fatalf("after reconnect: %s, %d verified bytes, want downloading with %d", got.Status, got.Downloaded, tc.want)
+			}
+		})
+	}
+}
 
 func TestPauseSurvivesAnInterruptedRestore(t *testing.T) {
 	for _, phase := range []Status{StatusMetadata, StatusVerifying} {
@@ -106,19 +154,26 @@ func TestStartupRestoreDoesNotUndoAnExplicitStart(t *testing.T) {
 
 func TestPauseSurvivesClientLossDuringRestore(t *testing.T) {
 	disableClientSockets(t)
-	r := newNetRig(t, viaInterface)
-	r.net.set(vpnIface("10.8.0.2"))
-	r.up(t)
-	r.m.addTestItem("a", StatusPaused)
-	job := plannedRestores(r.m)[0]
-	if !r.m.setStatus(job.id, StatusMetadata, job.gen) {
-		t.Fatal("could not start metadata recovery")
-	}
-	r.net.set()
-	r.reconcile(t)
-	assertStatuses(t, r.m, map[string]Status{"a": StatusPaused})
-	if got := persistedStatuses(t, r.m)["a"]; got != StatusPaused {
-		t.Fatalf("client loss saved %s over the pause", got)
+	for _, phase := range []Status{StatusMetadata, StatusVerifying} {
+		t.Run(string(phase), func(t *testing.T) {
+			r := newNetRig(t, viaInterface)
+			r.net.set(vpnIface("10.8.0.2"))
+			r.up(t)
+			r.m.addTestItem("a", StatusPaused)
+			job := plannedRestores(r.m)[0]
+			if !r.m.setStatus(job.id, StatusMetadata, job.gen) {
+				t.Fatal("could not start metadata recovery")
+			}
+			if phase == StatusVerifying && !r.m.setStatus(job.id, phase, job.gen) {
+				t.Fatal("could not start recovery of partial pieces")
+			}
+			r.net.set()
+			r.reconcile(t)
+			assertStatuses(t, r.m, map[string]Status{"a": StatusPaused})
+			if got := persistedStatuses(t, r.m)["a"]; got != StatusPaused {
+				t.Fatalf("client loss saved %s over the pause", got)
+			}
+		})
 	}
 }
 
