@@ -228,6 +228,21 @@ func (s *Service) Forget() error {
 	if err != nil {
 		return coded(err)
 	}
+	// A lost reply can leave a Steam turn-on active after the archive is
+	// gone. Record the batch before sending it, then drop confirmed keys.
+	// An unreadable state already blocks sync and must stay untouched.
+	if r.stateErr == nil && len(list.Games) > 0 {
+		if err := s.commitState(func(st *syncState) bool {
+			for _, g := range list.Games {
+				record := st.Games[g.GameID]
+				record.DeletePending = true
+				st.Games[g.GameID] = record
+			}
+			return true
+		}); err != nil {
+			return err
+		}
+	}
 	var errs []error
 	failed := map[string]bool{}
 	for _, g := range list.Games {

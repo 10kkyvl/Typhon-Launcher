@@ -146,3 +146,66 @@ func TestDeleteCanFinishAfterAnUnchangedListing(t *testing.T) {
 		})
 	}
 }
+
+func TestForgetWithoutReplySurvivesSignInAndReenable(t *testing.T) {
+	h := newHarness(t)
+	h.markExternal(gameLocal, library.ProviderSteam)
+	writeTree(t, h.saves(), baseFiles)
+	other := h.addGame("local-2", "cloud-2")
+	writeTree(t, other, baseFiles)
+	h.open()
+	if err := h.svc.SyncNow(gameLocal); err != nil {
+		t.Fatal(err)
+	}
+	h.pass()
+	h.setEnabled(false)
+	lost := &account.Error{Code: account.CodeNetwork}
+	h.client.deleteErr[gameCloud] = lost
+	h.client.deleteErr["cloud-2"] = lost
+	if err := h.svc.Forget(); !errors.Is(err, lost) || uierr.Code(err) != codeNetwork {
+		t.Fatalf("Forget = %v", err)
+	}
+	h.client.completeDelete(gameCloud)
+	h.client.completeDelete("cloud-2")
+	h.client.seed("cloud-2", "another-device", zipOf(t, otherDevice), contractDigest(otherDevice), h.tick())
+	writeTree(t, h.saves(), changedBase)
+	writeTree(t, other, changedBase)
+	h.setToken("")
+	h.restart()
+	h.setEnabled(true)
+	h.pass()
+	h.setToken("signed-in-again")
+	h.pass()
+	h.restart()
+	h.pass()
+
+	if _, ok := h.client.remoteOf(gameCloud); ok {
+		t.Fatal("turning cloud saves back on republished the deleted Steam archive")
+	}
+	h.wantSteamOff()
+	if r, ok := h.client.remoteOf("cloud-2"); !ok || !mapsEqual(unzip(t, r.zip), otherDevice) || len(h.client.deleted) != 2 {
+		t.Fatal("the replacement archive must survive without another DELETE")
+	}
+	if !mapsEqual(readTree(t, h.saves()), changedBase) || !mapsEqual(readTree(t, other), changedBase) || h.status("local-2").State != StateConflict {
+		t.Fatal("expected both local saves intact and a conflict for the replacement")
+	}
+}
+
+func TestForgetDoesNotDeleteBeforeSavingIntent(t *testing.T) {
+	h := newHarness(t)
+	writeTree(t, h.saves(), baseFiles)
+	h.pass()
+	h.open()
+	before := h.stateBytes()
+	full := errors.New("disk full")
+	h.failStateWrites(full)
+	if err := h.svc.Forget(); !errors.Is(err, full) {
+		t.Fatalf("Forget = %v", err)
+	}
+	if _, ok := h.client.remoteOf(gameCloud); !ok || len(h.client.deleted) != 0 {
+		t.Fatal("sent DELETE before saving the intent")
+	}
+	if string(h.stateBytes()) != string(before) || h.recorded(gameCloud).DeletePending {
+		t.Fatal("failed write changed deletion state")
+	}
+}
