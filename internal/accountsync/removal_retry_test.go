@@ -217,3 +217,45 @@ func TestSyncResumesFirstMultiChunkPushWithSameCounters(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncReaddsAfterBothDevicesRemovedTheGame(t *testing.T) {
+	h, _ := idleHarness(t)
+	if err := h.library.Remove("game-42"); err != nil {
+		t.Fatal(err)
+	}
+	older := time.Now().UTC().Add(-time.Minute)
+	serveCard(h, wireGame{IGDBID: 42, Removed: true, RemovedAt: &older})
+	putsAfterSync(t, h)
+	sent, ok := pushedFor(h.server.putBodies[len(h.server.putBodies)-1], 42)
+	if !ok || !sent.Removed || sent.RemovedAt == nil || !sent.RemovedAt.After(older) {
+		t.Fatalf("missing newer removal: %+v", sent)
+	}
+	serveCard(h, sent)
+	h.reopen()
+	h.library.setLocal("game-42", 5)
+	putsAfterSync(t, h)
+	if h.library.gameOf("game-42").CanonicalGameID == "" {
+		t.Fatal("the acknowledged removal was mistaken for a new one and erased a manual re-add")
+	}
+}
+
+func TestSyncAcknowledgesServerTimeWhenClockWasAhead(t *testing.T) {
+	h, _ := idleHarness(t)
+	if err := h.library.Remove("game-42"); err != nil {
+		t.Fatal(err)
+	}
+	serverTime := time.Now().UTC().Add(-time.Minute)
+	accepted := wireGame{IGDBID: 42, Removed: true, RemovedAt: &serverTime}
+	h.server.put = func(w http.ResponseWriter, req putRequest) {
+		writeJSON(w, http.StatusOK, snapshotBody{Games: []wireGame{accepted}})
+	}
+	putsAfterSync(t, h)
+	h.reopen()
+	serveCard(h, accepted)
+	h.server.put = echoPut(http.StatusOK)
+	h.library.setLocal("game-42", 5)
+	putsAfterSync(t, h)
+	if h.library.gameOf("game-42").CanonicalGameID == "" {
+		t.Fatal("the server-adjusted removal erased the local re-add")
+	}
+}
