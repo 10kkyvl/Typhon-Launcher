@@ -16,11 +16,16 @@ What is covered where, how (unit vs integration), and what is not. Snapshot: 202
 
 ## Interrupted operations
 
-- `download/restore_guards_test.go` checks a reconnect with an intact or altered partial file and loss of the client during a paused restore.
+- `download/restore_guards_test.go` checks reconnect with intact or altered partial data and loss of the client during a paused restore. `halt_test.go` and `netmanager_test.go` cover withdrawing file requests and queue limits after an offline force start.
 - `install/commit_windows_test.go` holds a staged file open, checks the final directory stays absent and retries after releasing the handle.
-- `accountsync/lost_reply_test.go` covers the first PUT, gateway errors, offline edits, re-adding a removed game and failure to persist a device ID.
-- `cloudsaves/delete_recovery_test.go` covers a lost DELETE acknowledgement, an unchanged listing before commit and explicit resync.
+- `library/shortcut_test.go` covers a failed library write before shortcut removal and a failed cleanup write when keeping the card.
+- `relocate/cleanup_ownership_test.go` checks the source and destination again before cleanup. `startup_snapshot_test.go` keeps new jobs out of startup recovery.
+- `updates/rollback_recovery_test.go` checks the rollback offer after a restart. `stop_verify_test.go` and `verify_test.go` reject manifests for a different release or version.
+- `accountsync/lost_reply_test.go` covers first and returning devices, gateway errors, settings conflicts, offline edits, removal, re-adding a game and failure to persist a device ID.
+- `achievementsync/service_test.go` checks sign-out and consent withdrawal during cancellation and after one game failed while another succeeded.
+- `cloudsaves/delete_recovery_test.go` covers a lost DELETE acknowledgement, an unchanged listing before commit, bulk removal and explicit resync. The frontend store tests in `cloudsaves.conflicts.test.ts` check late status replies across events and account changes.
 - `savebackup/restore_test.go` retries an already committed restore with one automatic slot and checks the previous files are still recoverable.
+- `sources/refresh_cache_test.go` covers a missing release list, stale validators, duplicate previews and late replies after removing and adding a source again.
 
 ## Go packages
 

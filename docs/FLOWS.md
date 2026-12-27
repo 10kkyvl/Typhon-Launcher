@@ -9,7 +9,7 @@ Each flow: entry point → key functions in order → state reads/writes → fil
 3. `wireSettings` connects the app and account to settings. `wireCore` connects the local services, catalog and metadata. `wireAccount` adds the sync and play paths, update services, watchers and account features. Constructors register their callbacks as the required services become available (ARCHITECTURE §4).
 4. `wireTelemetry` installs heartbeat, usage reporters and the diagnostics log handler if the installation identity loads. Support can run without a log uploader. `wireShell` sets up the remaining desktop services before it registers the complete list with Wails.
 5. `application.New` with all services, `SingleInstance` (second launch → `--play` forwarded to `PlayGameProfile` through `outsidePlayer` (§8 2d), or `tray.Open`), window (hidden when started via shortcut and `MinimizeToTray`), autostart/tray appliers, `WindowClosing` hook (tray hide vs `Quit`). The window is created 1440×900 with the 960×600 floor, the screen being unknown until `wails.Run`; unless the start is a hand-off successor, `windowhandoff.StartFitter` then fits it to its screen once (`StartSize`: the start size when it fits the work area with a margin, else the largest that does, never under the floor at the saved interface scale capped by the work area): on Windows `BeforeNative` sizes the options from the last service's `ServiceStartup` (`start_window.go::beforeWindow`), before the native window exists, holding the minimum at zero until `Try` gives it back; elsewhere, and as the check after it, `Try` runs from `ApplicationStarted`, the navigation-finished hook and `WindowRuntimeReady`, whichever first finds the native window and the screens. Windows can choose a smaller monitor after sizing the options. When that could shrink the window again, a visible start defers its first show to the navigation hook after `Try` returns. A manual open or close cancels that pending show. One INFO line per step: `start window measured against its screen` with `trigger`.
-6. `wails.Run` → each service's `ServiceStartup(ctx)` runs. Recovery work per service (see §14): `library/watch.go::ServiceStartup` detection loop; `download/manager.go::ServiceStartup` load → client → sweep metainfo → `restore` + `tick`; `install/service.go::ServiceStartup` resume/finalize/interrupt + sweeps; `updates/service.go::ServiceStartup` load six stores → demote states → `recoverJournals` → `housekeeping` → `checkAll`; `relocate/service.go::ServiceStartup` → `recoverAll`; `sources` schedule loop; `selfupdate` outcome pickup + periodic check; `metadata`, `accountsync`, `social`, `online`, `heartbeat`, `usagestats`, `diagnostics`, `compat.Sharer`, `lan`, `titlesdict`, `discord`.
+6. `wails.Run` → each service's `ServiceStartup(ctx)` runs. Recovery work per service (see §14): `library/watch.go::ServiceStartup` detection loop; `download/manager.go::ServiceStartup` load → client → sweep metainfo → `restore` + `tick`; `install/service.go::ServiceStartup` resume/finalize/interrupt + sweeps; `updates/service.go::ServiceStartup` load six stores → demote states → `recoverJournals` → `housekeeping` → `checkAll`; `relocate/service.go::ServiceStartup` → `recoverJobs`; `sources` schedule loop; `selfupdate` outcome pickup + periodic check; `metadata`, `accountsync`, `social`, `online`, `heartbeat`, `usagestats`, `diagnostics`, `compat.Sharer`, `lan`, `titlesdict`, `discord`.
 7. `ApplicationStarted` → `catalog_trim.go::catalogTrim.Start` (background, once): waits for startups the hand-over held back (`handoffgate.Wait`, `Settled`), then `trimCatalog` compacts the catalog against the lists of sources, library (`CanonicalGameID` and a console card's `Emulation.CatalogGameID`), watch list (entries and alerts), downloads and installs; a list that is not read (`download.state_unread`, the installs' not-loaded error) skips the trim for this start with a WARN. Shutdown cancels a trim not begun and waits (bounded) for a running one.
    Once compaction succeeds, `metadata.PruneCaches` waits for the variant sweep and reads `catalog.MetadataOwners`. Media and Steam information use game IDs, including server aliases and redirects. Save-path hints use the shared IGDB ID or `steam:<id>`. A failed or skipped trim leaves all three caches alone. The cleanup compares snapshots again before writing each index and removes pictures only after committing the media index.
 
@@ -22,6 +22,10 @@ Frontend: `App.svelte` runs `init*()` for every store (subscribe + initial fetch
 Entry: UI `sources.Service.AddSource(url)` / `AddSourceFile(path)` / `RefreshSource(id)` / `RefreshAll`, or `sources/service.go::scheduleLoop` (1 min tick, per-source interval from `SourceRefreshInterval`: manual/1h/6h/12h/24h; failures back off via `retryDelay` ≤ 1 h). `AddSource` saves the source before its first refresh; when that refresh fails it answers `sources.added_refresh_failed` wrapping the refresh error, and the source stays.
 
 1. `sources/service.go::refresh`: mark `StatusUpdating`, emit `source:updated`; `fetchFeed` → preview cache, or `feed.ReadFile` (file source), or `feed.Fetch` (conditional GET with ETag/Last-Modified through `feed/guard.go::NewClient`, private hosts refused, redirects re-validated, 64 MiB / 60 s limits, Cloudflare challenge → distinct error).
+   Only an add may consume a preview, and only once. Removing a source
+   invalidates its pending preview. A refresh with no local releases requests
+   a full feed. A replacement response replaces both HTTP validators even
+   when one or both headers are missing.
 2. `parseIncoming` reparses a snapshot for HTTP 304 or calls `parseFeedEntries` for a new feed. `resolveRemoteReleases` obtains any remote answers before the local merge.
 3. `sources/settle.go` merges by `DistributionID` with a legacy identity fallback, keeps manual matches and computes counts on a private list. When an edit changes the published list, the refresh repeats the local work with the same feed and answers. Progress callbacks run outside the mutex.
 4. `commitRefreshLocked` reserves writes and releases the mutex while it saves changed releases and then `sources.json`. Readers can still inspect the last published state. If the second file fails, publish only the durable releases and mark the source degraded. A successful refresh emits `source:updated` and release events, then notifies listeners.
@@ -61,6 +65,9 @@ On a network change, a settled download can skip a full recheck. Opening a
 `.part` file clears its completion bits. `recoverPartPieces` rechecks the
 previously verified pieces that lost their bits before resuming. An explicit
 pause survives another disconnect during metadata recovery or verification.
+A normal resume after pausing an offline force-start returns the download to
+the queue. When pausing an active transfer, the launcher also withdraws its
+file requests and restores the saved selection on resume.
 
 ## 5. Installation
 
@@ -191,6 +198,11 @@ unreadable directories and ambiguous copies block recovery and keep the journal.
 The normal path releases the hold before rebuilding the manifest, emits
 `update:rollback` and records `rolled_back`.
 
+After journal recovery the rollback offer follows the remaining rollback
+record. Verification accepts a manifest only for the installed game, release
+and version. A patch may have written a newer manifest just before a crash.
+Without a matching manifest or torrent, verification is unavailable.
+
 Verify/Repair (`verify.go`): `VerifyGame` → torrent identity (release still matches source+distribution+version with infohash) and/or stored manifest; torrent verdict only for `direct_files` layouts (`InspectReuse` in place), else `hashdir.Verify` against `manifests/<gameID>.json`; `emitVerify` persists `verify.json` before emitting; the end of a check or repair that cannot be saved is the exception (`endUnsavedLocked`, I-3). `RepairGame` needs a repairable torrent verdict → `.previous.repair` verified copy + `inplace` journal → in-place `AddTask(Verify, Purpose=repair)` → completion clears journal and deletes the backup. Stop: `CancelVerify(gameID)` cancels a check or repair job only and returns once the stop is asked, the run ends with its event (an update job or a rollback ⇒ `updates.busy`, nothing running ⇒ `updates.not_tracked`); a stopped check, or a repair stopped before its copy, restores the verify state from before the run (`settleStopped`, persisted, the previous verdict or "never checked"); a repair stopped after the journal stops its download, renames the copy back and only then clears the journal (`putBackRepair`, I-5); a failed put-back (the download will not stop, the copy is missing or cannot be looked at, the rename or the journal clear fails) ⇒ `updates.swap_failed`, journal kept for `recoverInplaceJournal`, and until the next start every new check, repair or update of that game says `updates.busy`. A failed undo of an update or a repair (`undoSwapAndClear`) is also `updates.swap_failed`, joined before the failure it was undoing (`undone`); `restoreSwapFiles` fails on a copy it cannot look at instead of reading it as gone (`present`). The window does not offer Stop yet (frontend stage pending). `verify:completed`/`repair:completed` carry `stopped: true` and no error for a stopped run. When the end of a run cannot be saved, the terminal event is still sent once: memory takes the last saved entry with `Running`/`Repairing` cleared, the payload is what `GetVerifyState` answers for the game (a verdict of another install reads as pending), and its error is `updates.verify_state_unsaved`, after the run's own error when it had one; a start or progress event that cannot be saved is still dropped.
 
 Hold: `StartUpdate`, `RepairGame` and `Rollback` take `holdGameFolder` → `library.BeginUpdate` after the job slot. Until release the library refuses a launch (`library.updating`), a move, a move recovery and a removal of the game (`ErrGameUpdating`; `install` answers a removal with `install.game_busy`, `install/removal.go::reserveRemoval`). `BeginUpdate` refuses a running or starting game in the lock that grants the hold (`ErrRelocateGameRunning`, here `updates.game_running`). `VerifyGame` (a plain check) takes no hold, so a launch during it is allowed.
@@ -216,7 +228,9 @@ The UI maps `relocate.*` through `lib/relocate/moveMessages.ts`.
    during copy or verification leaves the source in place. A leftover staging folder remains
    visible if cleanup fails.
 3. `library.Relocate` rebases the executable, saves and uninstall paths and writes the marker.
-   For a copy, `cleanupItem` records `cleanup` before removing the old tree. After commit a
+   For a copy, `cleanupItem` records `cleanup` before removing the old tree.
+   A rename and a completed `download.Repoint` already retired the old path.
+   Files that appear there later must survive cleanup. After commit a
    cancellation must not discard the destination. On completion the job leaves the journal.
 4. A library move reserves installs and downloads and drains the game queue, then `@downloads`,
    `@screenshots` and `@settings`. `download.Repoint` owns the torrent engines, destination
@@ -224,7 +238,8 @@ The UI maps `relocate.*` through `lib/relocate/moveMessages.ts`.
    `LibraryPath` through `settings.Update`. Every retry checks the latest path and later moves
    before writing. The settings service derives the three child paths from that root.
 
-**Startup and retry.** `recoverAll` starts from a snapshot. `reserveForRecovery` checks the
+**Startup and retry.** Startup snapshots the jobs under the service lock before accepting new moves.
+`recoverJobs` processes only that snapshot. `reserveForRecovery` checks the
 journal and the game again under the reservation. A shared folder can block a retry without
 spending an attempt. Before repoint, the card must still name the source or target. After
 repoint it must name the target. If the game disappeared or moved elsewhere, recovery leaves
@@ -240,6 +255,8 @@ the files alone and lists unclaimed copies. `RecoveryPending` protects unfinishe
 
 A failed `@downloads` or `@settings` repoint records the reason even during shutdown.
 `download.Repoint` verifies its own data. A refusal by the download manager spends no attempt.
+For a copied game the recovery check verifies the target even when the source
+is gone. It checks the source last to catch a save written during target verification.
 `resumeLibraryQueue` proceeds only if `libraryRoots` can reconstruct the roots and installed
 games still agree. A newer library move or a different selected root ends the superseded
 operation with `relocate.library_moved_on`. A queued remainder whose roots cannot be recovered
@@ -254,7 +271,10 @@ unchanged names, bottom up. A new save or a replaced directory must survive. See
 ## 12. Uninstall / delete
 
 Library-only `library.RemoveGame(id)` archives the record, excludes the directory from discovery
-and drops the shortcut. Game files stay on disk. The uninstall dialog uses `install.InspectRemoval`
+and drops the shortcuts only after saving the library. If the player keeps the
+card, the uninstall is saved with its existing shortcut paths before cleanup.
+A failed cleanup write leaves those paths available for retry.
+Game files stay on disk for a library-only removal. The uninstall dialog uses `install.InspectRemoval`
 then `install.RemoveGame` with `DeleteFiles`, `DeleteDownload` and `KeepInLibrary`.
 
 1. `removalPlan` resolves ownership and the available method (vendor uninstaller, owned files or
@@ -311,7 +331,7 @@ Invariants: I-7 (signature and hash before apply, re-verified at startup), I-5 f
 | download | startup (`loadLocked`); corrupt ⇒ startup fails | demote active → queued, `sweepMetainfo`, `restore` re-adds and re-verifies | `downloads.json`, `meta/piece-completion.json` (quarantined if corrupt) |
 | install | startup; corrupt ⇒ fails | resume live/done workers, finalize committed installs, interrupt the rest, `sweepPartial` (move-mode partials recovered), `sweepRemovals` | `installations.json`, `.partial`, `.removing`, worker state files, `removals.json` |
 | updates | startup (six files); corrupt ⇒ fails | demote in-flight states, `recoverJournals` (swap/patch/inplace/rollback/cleanup), remove consumed staging, `sweepPrevious` | `journal.json`, `.previous*`, `.staging/`, `.patch-backup`, `.replaced` |
-| relocate | constructor | `recoverAll` per stage (see §11) | `moves.json`, `moves/<jobID>.json`, `<target>.staging` |
+| relocate | constructor | `recoverJobs` per stage (see §11) | `moves.json`, `moves/<jobID>.json`, `<target>.staging` |
 | savebackup | scan the backup and legacy roots at startup | worker and later per-game calls recover under the game lock (§17) | `save-backups/<game>/restore.json`, sibling folders of the live saves |
 | cloudsaves | load the owner's records on demand | seed conflicts and run a fresh pass after startup | `cloud-saves-<sha256(owner)>.json`, temporary archives in `cloud-saves-tmp/` |
 | selfupdate | startup; corrupt ⇒ startup fails (launcher exits) | outcome pickup, stale worker/artifact cleanup | `selfupdate/state.json`, `worker/*` |
@@ -324,7 +344,10 @@ Required state semantics and documented cache/background exceptions: INVARIANTS 
 ### Account sync after a lost response
 
 Before the first PUT, `accountsync` saves the device ID and absolute playtime
-counters. A retry reuses the ID. An outgoing settings snapshot is stored as
+counters. A retry reuses the ID. Existing devices also persist pending counters
+for new, restored and changed games before sending them. A settings conflict
+on the first PUT keeps the playtime baseline from the first GET.
+An outgoing settings snapshot is stored as
 `pendingSettings` so a lost acknowledgement cannot undo a later local edit
 when the server echoes that snapshot. If the server advanced by multiple
 revisions, fields changed since that snapshot follow the server. A local
@@ -390,8 +413,14 @@ turn-ons. Before sending DELETE it persists `deletePending` for this account.
 After a lost response, an unchanged listing can still precede the deletion.
 An absent archive confirms exclusion. Background passes never repeat the
 DELETE. `SyncNow` can publish the local saves again by explicit request.
-`Forget` also attempts archives absent from the library and keeps records for
-deletions that failed. These deletions remain available with automatic sync off.
+`Forget` also attempts archives absent from the library. With readable state
+it records the batch in one write before sending any DELETE and keeps
+unconfirmed entries for reconciliation. An unreadable file stays untouched
+and blocks sync while manual deletion remains available.
+
+The cloud status store replays events received during a load over that
+snapshot. Switching accounts drops the previous account's pending loads and
+queued events, including loading indicators and error notifications.
 
 `transfers.go::lockOperation` serializes a pass or a manual request with active transfers.
 Only the network request on a private archive releases `opMu` via `startTransfer`. A launch
