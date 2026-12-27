@@ -2,6 +2,7 @@ package library
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -745,5 +746,56 @@ func TestLegacyHiddenEpochLosesToAnyRealStampAndBeatsNone(t *testing.T) {
 				t.Fatalf("hidden = %v, want %v", got.Hidden, tc.wantHidden)
 			}
 		})
+	}
+}
+
+func TestApplySyncTargetsExactCardBeforeRelatedEdition(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "library.json")
+	s := mustServiceAt(t, path)
+	// A later catalog update can link two editions that are already in the library.
+	for _, id := range []string{"base", "edition"} {
+		if _, err := s.AddCatalogGame(id, id, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.SetCanonicalIdentity(func(a, b string) bool {
+		return a == "base" && b == "edition" || a == "edition" && b == "base" || a == "edition" && b == "old-edition"
+	})
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	if err := s.ApplySync([]SyncGame{
+		{CanonicalGameID: "edition", PlaytimeSeconds: 91, Hidden: true, HiddenAt: &at},
+		{CanonicalGameID: "base", PlaytimeSeconds: 12, Favorite: true, FavoriteAt: &at},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cards := mustServiceAt(t, path).SyncSnapshot()
+	if len(cards) != 2 || cards[0].PlaytimeSeconds != 12 || !cards[0].Favorite || cards[0].Hidden || cards[1].PlaytimeSeconds != 91 || !cards[1].Hidden || cards[1].Favorite {
+		t.Fatalf("editions overwrote one another: %+v", cards)
+	}
+	if err := s.ApplySync([]SyncGame{{CanonicalGameID: "old-edition", PlaytimeSeconds: 99}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustServiceAt(t, path).SyncSnapshot()[1].PlaytimeSeconds; got != 99 {
+		t.Fatalf("unmatched alias, time=%d", got)
+	}
+}
+
+func TestApplySyncExactIDsAvoidPairwiseCatalogLookups(t *testing.T) {
+	s := mustServiceAt(t, filepath.Join(t.TempDir(), "library.json"))
+	const size = 1000
+	items := make([]SyncGame, size)
+	s.games = make([]Game, size)
+	for i := range size {
+		id := fmt.Sprintf("card-%d", i)
+		s.games[i] = Game{ID: id, CanonicalGameID: id, Title: id, PlaytimeSeconds: int64(i + 1)}
+		items[size-1-i] = SyncGame{CanonicalGameID: id, PlaytimeSeconds: int64(i + 1)}
+	}
+	comparisons := 0
+	s.SetCanonicalIdentity(func(a, b string) bool { comparisons++; return false })
+	if err := s.ApplySync(items); err != nil {
+		t.Fatal(err)
+	}
+	if comparisons > size {
+		t.Fatalf("used %d catalog comparisons for %d exact IDs", comparisons, size)
 	}
 }
