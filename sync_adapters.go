@@ -108,3 +108,19 @@ func (a syncMetadata) Title(ctx context.Context, igdbID string) (string, error) 
 	}
 	return meta.Title, nil
 }
+
+func (a syncLibrary) AddBatch(cards []library.SyncCard) error {
+	return a.svc.AddSyncCards(cards)
+}
+
+func (a syncCatalog) EnsureBatch(ids, titles []string) ([]library.SyncCard, error) {
+	games, err := a.svc.EnsureSyncGames(ids, titles)
+	if err != nil {
+		return nil, err
+	}
+	cards := make([]library.SyncCard, len(games))
+	for i, g := range games {
+		cards[i] = library.SyncCard{CanonicalID: g.ID, Aliases: g.AliasIDs, Title: titles[i]}
+	}
+	return cards, nil
+}

@@ -463,8 +463,12 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		s.mu.Unlock()
 	}
 
-	hydrated, deferred := s.hydrate(ctx, localByIGDB, snap.Games, pendingRemoved)
-	if hydrated > 0 {
+	batch, err := s.restoreBatch(snap, localByIGDB, pendingRemoved, ensureOwner)
+	if err != nil {
+		return fmt.Errorf("restore account games: %w", err)
+	}
+	hydrated, deferred := s.hydrate(ctx, localByIGDB, snap.Games, pendingRemoved, batch)
+	if hydrated > 0 || len(batch) > 0 {
 		localGames, err = s.library.Snapshot()
 		if err != nil {
 			return fmt.Errorf("snapshot local library after hydration: %w", err)
@@ -557,6 +561,15 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 	pushGames := make([]wireGame, 0, len(results)+len(pendingRemoved))
 	var pendingGames map[string]gameState
 	for igdbID, r := range results {
+		// A downloaded placeholder has no device contribution. Recheck the
+		// local snapshot so an edit during hydration still gets uploaded.
+		if _, added := batch[igdbID]; added {
+			local := localByIGDB[igdbID]
+			_, tracked := st.Games[igdbID]
+			if !tracked && local == (Game{IGDBID: igdbID, CanonicalGameID: local.CanonicalGameID}) {
+				continue
+			}
+		}
 		id, err := strconv.ParseInt(igdbID, 10, 64)
 		if err != nil {
 			return fmt.Errorf("parse igdb id %q: %w", igdbID, err)
@@ -610,7 +623,9 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 	if err != nil {
 		return err
 	}
-	idle := settled && st.DeviceID != "" && len(restored) == 0 && len(pendingRemoved) == 0 && upToDate(st, results, remoteByIGDB, feats)
+	downloadOnly := len(batch) > 0 && len(pushGames) == 0
+	idle := settled && len(restored) == 0 && len(pendingRemoved) == 0 &&
+		(downloadOnly || (st.DeviceID != "" && upToDate(st, results, remoteByIGDB, feats)))
 
 	for i, chunk := range chunkGames(pushGames, maxGamesPerRequest) {
 		if idle {
@@ -946,8 +961,9 @@ func (s *Service) applyRemoteRemovals(localByIGDB map[string]Game, remote []wire
 	return removedIDs
 }
 
-func (s *Service) hydrate(ctx context.Context, localByIGDB map[string]Game, remote []wireGame, pendingRemoved map[string]time.Time) (hydrated, deferred int) {
-	known := make(map[string]struct{}, len(localByIGDB))
+func (s *Service) hydrate(ctx context.Context, localByIGDB map[string]Game, remote []wireGame, pendingRemoved map[string]time.Time, batch map[string]struct{}) (hydrated, deferred int) {
+	known := make(map[string]struct{}, len(localByIGDB)+len(batch))
+	maps.Copy(known, batch)
 	for igdbID := range localByIGDB {
 		known[igdbID] = struct{}{}
 	}
