@@ -519,3 +519,91 @@ func TestStartShortcutRefreshRunsLauncherLinksAndSurvivesItsError(t *testing.T) 
 		t.Fatalf("launcherLinks calls = %d", calls)
 	}
 }
+
+func TestFailedLibraryRemovalPreservesShortcutsForRetry(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		name := "remove"
+		if keep {
+			name = "keep card"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, fake, path := shortcutService(t)
+			game := addShortcutGame(t, s)
+			profile := addProfile(t, s, game, "Mods", "mod.exe")
+			if err := s.CreateShortcut(game.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.CreateProfileShortcut(game.ID, profile.ID); err != nil {
+				t.Fatal(err)
+			}
+			before := mustFind(t, s, game.ID)
+			remove := s.RemoveGame
+			if keep {
+				remove = s.MarkUninstalled
+			}
+			// Make just the library file unavailable. The exclusion list still works.
+			if err := os.Rename(path, path+".saved"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := remove(game.ID); err == nil {
+				t.Fatal("removal succeeded without saving the library")
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(path+".saved", path); err != nil {
+				t.Fatal(err)
+			}
+			for _, service := range []*Service{s, mustServiceAt(t, path)} {
+				g := mustFind(t, service, game.ID)
+				if g.Uninstalled || g.ShortcutPath != before.ShortcutPath || len(g.Profiles) != 1 || g.Profiles[0].ShortcutPath != before.Profiles[0].ShortcutPath || len(fake.created) != 2 || len(fake.removed) != 0 {
+					t.Fatalf("failed save removed shortcuts: main=%q profiles=%v removed=%v", g.ShortcutPath, g.Profiles, fake.removed)
+				}
+			}
+			if err := remove(game.ID); err != nil {
+				t.Fatal(err)
+			}
+			if len(fake.created) != 0 || len(fake.removed) != 2 {
+				t.Fatalf("retry: created=%v removed=%v", fake.created, fake.removed)
+			}
+			games := mustServiceAt(t, path).GetGames()
+			if keep {
+				if len(games) != 1 || !games[0].Uninstalled || games[0].ShortcutPath != "" || len(games[0].Profiles) != 1 || games[0].Profiles[0].ShortcutPath != "" {
+					t.Fatalf("stale shortcuts after successful retry: %+v", games)
+				}
+			} else if len(games) != 0 {
+				t.Fatal("removed game survived restart")
+			}
+		})
+	}
+}
+
+func TestUninstallRetainsRetryPathWhenShortcutCleanupCannotBeSaved(t *testing.T) {
+	s, fake, path := shortcutService(t)
+	game := addShortcutGame(t, s)
+	if err := s.CreateShortcut(game.ID); err != nil {
+		t.Fatal(err)
+	}
+	link := mustFind(t, s, game.ID).ShortcutPath
+	s.shortcuts = blockingShortcuts{fakeShortcuts: fake, onRemove: func() { blockPersist(t, s) }}
+	if err := s.MarkUninstalled(game.ID); err == nil {
+		t.Fatal("missing cleanup save error")
+	}
+	for _, service := range []*Service{s, mustServiceAt(t, path)} {
+		g := mustFind(t, service, game.ID)
+		if !g.Uninstalled || g.ShortcutPath != link || len(fake.created) != 0 {
+			t.Fatalf("uninstalled=%v retry path=%q remaining=%v", g.Uninstalled, g.ShortcutPath, fake.created)
+		}
+	}
+	fresh := mustServiceAt(t, path)
+	fresh.shortcuts = fake
+	if err := fresh.MarkUninstalled(game.ID); err != nil {
+		t.Fatal(err)
+	}
+	if g := mustFind(t, mustServiceAt(t, path), game.ID); !g.Uninstalled || g.ShortcutPath != "" {
+		t.Fatalf("uninstalled=%v retry path=%q", g.Uninstalled, g.ShortcutPath)
+	}
+}

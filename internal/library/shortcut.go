@@ -392,7 +392,8 @@ func (s *Service) setShortcutAppID(ref shortcutRef, link shortcut.Link) error {
 // dropShortcutLocked убирает ярлык вместе с установкой. Заблокированный файл
 // ярлыка не повод отказать в удалении игры, поэтому путь остаётся в записи:
 // по нему удаление можно повторить, а очистить поле, потеряв путь, — нельзя.
-func (s *Service) dropShortcutLocked(game *Game) {
+func (s *Service) dropShortcutLocked(game *Game) bool {
+	changed := false
 	if game.Profiles != nil {
 		game.Profiles = cloneProfiles(game.Profiles)
 		for i := range game.Profiles {
@@ -405,16 +406,18 @@ func (s *Service) dropShortcutLocked(game *Game) {
 				continue
 			}
 			p.ShortcutPath = ""
+			changed = true
 		}
 	}
 	if game.ShortcutPath == "" {
-		return
+		return changed
 	}
 	if err := s.removeGameShortcut(game.ShortcutPath, game.ID, ""); err != nil {
 		slog.Warn("remove shortcut", "id", game.ID, "path", game.ShortcutPath, "error", err)
-		return
+		return changed
 	}
 	game.ShortcutPath = ""
+	return true
 }
 
 // safeCommandLineID отвергает идентификаторы, которые в аргументах ярлыка
