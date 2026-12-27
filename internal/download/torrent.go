@@ -198,11 +198,25 @@ func (c *client) halt() {
 }
 
 func haltTorrent(t *torrent.Torrent) {
-	t.DisallowDataDownload()
 	t.DisallowDataUpload()
 	// Dropping the connections is what closes the sockets; with the gates alone
 	// they stay open and the swarm keeps seeing the address.
 	t.SetMaxEstablishedConns(0)
+	stopRequests(t)
+}
+
+// DisallowDataDownload alone leaves the engine's pending pieces inconsistent
+// with its request order. Withdraw the file priorities before closing the gate
+// so a later connection check cannot panic. A magnet may still lack metadata.
+func stopRequests(t *torrent.Torrent) {
+	select {
+	case <-t.GotInfo():
+		for _, f := range t.Files() {
+			f.SetPriority(torrent.PiecePriorityNone)
+		}
+	default:
+	}
+	t.DisallowDataDownload()
 }
 
 func (c *client) addMetainfo(mi *metainfo.MetaInfo, destination string, opts storageOpts) (*liveTorrent, error) {
@@ -356,7 +370,7 @@ func (l *liveTorrent) setPriorities(selected []bool) {
 }
 
 func (l *liveTorrent) allowDownload()    { l.t.AllowDataDownload() }
-func (l *liveTorrent) disallowDownload() { l.t.DisallowDataDownload() }
+func (l *liveTorrent) disallowDownload() { stopRequests(l.t) }
 func (l *liveTorrent) allowUpload()      { l.t.AllowDataUpload() }
 func (l *liveTorrent) disallowUpload()   { l.t.DisallowDataUpload() }
 
