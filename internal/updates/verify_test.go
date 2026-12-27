@@ -3,14 +3,81 @@ package updates
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
 	"typhon/internal/download"
 	"typhon/internal/hashdir"
 	"typhon/internal/library"
+	"typhon/internal/platform"
 	"typhon/internal/sources"
 )
+
+func TestVerifyAfterPatchRecoveryIgnoresTheRevertedManifest(t *testing.T) {
+	h := newHarness(t)
+	game := h.library.GetInstalledGames()[0]
+	backup := game.InstallDir + patchBackupSuffix
+	if err := h.service.setJournal(SwapJournal{
+		GameID: game.ID, Kind: JournalPatch, InstallDir: game.InstallDir,
+		Previous: backup, Version: "1.1", Patch: "p1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	patch := t.TempDir()
+	writeFile(t, patch, "game.exe", "new executable")
+	if err := platform.MergeDirWithBackup(t.Context(), patch, game.InstallDir, backup, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.service.registerVersionAs(t.Context(), game, "1.1", "r2", nil, game.Executable, game.InstallDir); err != nil {
+		t.Fatal(err)
+	}
+
+	// The new manifest reached disk, but the patch journal was still open.
+	fresh := startedService(t, h.configDir, h.library)
+	if got := h.library.GetInstalledGames()[0]; got.Version != game.Version || got.ReleaseID != game.ReleaseID {
+		t.Fatalf("recovered game = %+v, want the original release", got)
+	}
+	if data, err := os.ReadFile(game.Executable); err != nil || string(data) != "old executable" {
+		t.Fatalf("recovered executable = %q, error = %v", data, err)
+	}
+	err := fresh.VerifyGame(game.ID)
+	(&harness{service: fresh}).awaitJob(t, game.ID)
+	state, stateErr := fresh.GetVerifyState(game.ID)
+	if stateErr != nil {
+		t.Fatal(stateErr)
+	}
+	if !errors.Is(err, errNoIdentity) || state.Method != MethodUnavailable || state.CorruptedPieces != 0 {
+		t.Fatalf("verification after recovery = %+v, error = %v, want unavailable without the original manifest", state, err)
+	}
+}
+
+func TestVerifyGameRejectsArchiveFallbackFromAnotherReleaseOrVersion(t *testing.T) {
+	h := newHarness(t)
+	h.withTorrent(archiveReport())
+	manifest, err := BuildManifest(t.Context(), h.installDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest.GameID = "local-1"
+	for _, old := range []struct{ release, version string }{{"r1", "0.9"}, {"r0", "1.0"}} {
+		manifest.ReleaseID, manifest.Version = old.release, old.version
+		if err := h.service.store.saveManifest(manifest); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.service.VerifyGame(manifest.GameID); err != nil {
+			t.Fatal(err)
+		}
+		h.awaitJob(t, manifest.GameID)
+		state, err := h.service.GetVerifyState(manifest.GameID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.Method != MethodUnavailable {
+			t.Errorf("verified r1 1.0 against %s %s using %s", old.release, old.version, state.Method)
+		}
+	}
+}
 
 func (h *harness) awaitJob(t *testing.T, gameID string) {
 	t.Helper()
@@ -29,13 +96,14 @@ func (h *harness) awaitJob(t *testing.T, gameID string) {
 
 func (h *harness) seedManifest(t *testing.T) {
 	t.Helper()
-	manifest, err := BuildManifest(context.Background(), h.installDir, nil)
+	game := h.library.GetInstalledGames()[0]
+	manifest, err := BuildManifest(context.Background(), game.InstallDir, nil)
 	if err != nil {
 		t.Fatalf("build manifest: %v", err)
 	}
-	manifest.GameID = "local-1"
-	manifest.ReleaseID = "r1"
-	manifest.Version = "1.0"
+	manifest.GameID = game.ID
+	manifest.ReleaseID = game.ReleaseID
+	manifest.Version = game.Version
 	if err := h.service.store.saveManifest(manifest); err != nil {
 		t.Fatalf("save manifest: %v", err)
 	}
