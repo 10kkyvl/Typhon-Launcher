@@ -86,9 +86,6 @@ type Service struct {
 	transfers map[string]chan struct{}
 	// A launch that acted during a pass supersedes that pass's older list.
 	launchedDuringPass map[string]bool
-	// cache maps a saves folder to its last digest; it is read and written
-	// under mu, the hashing itself runs outside any lock.
-	cache map[string]cachedTree
 	// refused holds, per game, the scan that already proved too large for the
 	// cloud; it is read and written under opMu.
 	refused map[string]refusal
@@ -127,11 +124,6 @@ type refusal struct {
 	sig   string
 	limit int64
 	err   error
-}
-
-type cachedTree struct {
-	sig    string
-	digest string
 }
 
 func NewService(
@@ -178,7 +170,6 @@ func NewService(
 		retryDelay:    defaultRetry,
 		launchTimeout: defaultLaunchTimeout,
 		enabled:       config().CloudSaves,
-		cache:         map[string]cachedTree{},
 		transfers:     map[string]chan struct{}{},
 		refused:       map[string]refusal{},
 		build:         buildArchive,

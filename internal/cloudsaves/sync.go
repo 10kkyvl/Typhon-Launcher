@@ -45,7 +45,7 @@ const (
 type action struct {
 	kind    actionKind
 	ifMatch string
-	force   bool
+	resolve bool
 	err     error
 }
 
@@ -53,12 +53,20 @@ type action struct {
 // last saw agree with the cloud (st), and what the cloud holds now (remote).
 // An empty local digest means the saves folder has no files.
 func decide(m mode, local string, st gameState, remote account.Save, hasRemote bool) action {
+	if c := st.Conflict; m != modeAuto && c != nil && hasRemote && local != "" {
+		if local == remote.Digest {
+			return action{kind: actSynced}
+		}
+		if local != c.LocalDigest || remote.Digest != c.RemoteDigest {
+			return action{kind: actConflict}
+		}
+	}
 	switch m {
 	case modeKeepLocal:
 		if local == "" {
 			return action{kind: actSkip, err: errEmpty}
 		}
-		return action{kind: actUpload, force: true}
+		return action{kind: actUpload, ifMatch: remote.Digest, resolve: true}
 	case modeKeepRemote:
 		if !hasRemote {
 			return action{kind: actSkip, err: errRemoteMissing}
@@ -261,31 +269,12 @@ func (s *Service) locate(ctx context.Context, id string) (string, error) {
 	return "", errSavesMissing
 }
 
-// treeOf hashes the saves folder, reusing the previous digest while no file
-// changed its name, size or modification time.
-func (s *Service) treeOf(ctx context.Context, root string) (tree, error) {
-	files, err := scanTree(ctx, root)
-	if err != nil {
+func (s *Service) localTree(ctx context.Context, g library.Game) (tree, error) {
+	root, missing, err := s.resolveRoot(ctx, g)
+	if err != nil || missing {
 		return tree{}, err
 	}
-	sig := signature(files)
-	s.mu.Lock()
-	c, ok := s.cache[root]
-	s.mu.Unlock()
-	if ok && c.sig == sig {
-		t := summarize(files)
-		t.digest, t.sig = c.digest, sig
-		return t, nil
-	}
-	t, err := hashFiles(ctx, files)
-	if err != nil {
-		return tree{}, err
-	}
-	t.sig = sig
-	s.mu.Lock()
-	s.cache[root] = cachedTree{sig: sig, digest: t.digest}
-	s.mu.Unlock()
-	return t, nil
+	return hashTree(ctx, root)
 }
 
 // syncGame brings one game's saves and its cloud copy together. It never
@@ -308,15 +297,9 @@ func (s *Service) syncGame(ctx context.Context, r *run, g library.Game, m mode) 
 	if s.isRunning(gameID) {
 		return fail(errGameRunning)
 	}
-	root, missing, err := s.resolveRoot(ctx, g)
+	t, err := s.localTree(ctx, g)
 	if err != nil {
 		return fail(err)
-	}
-	var t tree
-	if !missing {
-		if t, err = s.treeOf(ctx, root); err != nil {
-			return fail(err)
-		}
 	}
 	remote, hasRemote := r.remote[key]
 	act := decide(m, t.digest, st, remote, hasRemote)
@@ -328,9 +311,20 @@ func (s *Service) syncGame(ctx context.Context, r *run, g library.Game, m mode) 
 	case actUpload:
 		return s.upload(ctx, r, key, t, act)
 	case actDownload:
-		return s.download(ctx, r, gameID, key, remote, nil)
+		return s.download(ctx, r, g, t.digest, remote, nil)
+	}
+	if m != modeAuto {
+		return s.changedCopies(key, t, remote)
 	}
 	return s.conflict(key, t, st, remote)
+}
+
+// A stale choice or a change during transfer needs a fresh decision. Even
+// if recording it fails, a launch must stay blocked on the conflict.
+func (s *Service) changedCopies(key string, t tree, remote account.Save) outcome {
+	out := s.conflict(key, t, s.gameState(key), remote)
+	out.err = errors.Join(ErrConflictUnresolved, out.err)
+	return out
 }
 
 func (s *Service) markSynced(key, local, remote string, st gameState) outcome {
@@ -370,7 +364,8 @@ func (s *Service) upload(ctx context.Context, r *run, key string, t tree, act ac
 	if r.list.MaxBytes <= 0 {
 		return fail(errUnknownLimit)
 	}
-	if prev, ok := s.refused[key]; ok && prev.sig == t.sig && prev.limit == r.list.MaxBytes {
+	sig := signature(t.files)
+	if prev, ok := s.refused[key]; ok && prev.sig == sig && prev.limit == r.list.MaxBytes {
 		return fail(prev.err)
 	}
 	if t.size > maxUnpackedBytes {
@@ -380,13 +375,16 @@ func (s *Service) upload(ctx context.Context, r *run, key string, t tree, act ac
 	if errors.Is(err, errTooLarge) {
 		// The same files cannot fit the same limit: remember the refusal until
 		// a file or the limit changes, so no pass zips them again.
-		s.refused[key] = refusal{sig: t.sig, limit: r.list.MaxBytes, err: err}
+		s.refused[key] = refusal{sig: sig, limit: r.list.MaxBytes, err: err}
 	}
 	if err != nil {
 		return fail(err)
 	}
 	delete(s.refused, key)
 	defer removeTemp(a.path)
+	if a.digest != t.digest {
+		return fail(errDigest)
+	}
 
 	ctx = account.WithSaveSession(ctx, r.token)
 	saved, err := s.send(ctx, key, a, act)
@@ -407,6 +405,11 @@ func (s *Service) upload(ctx context.Context, r *run, key string, t tree, act ac
 	if errors.As(err, &clash) {
 		if clash.Current == nil {
 			return fail(errConflictRetry)
+		}
+		if act.resolve {
+			out := s.changedCopies(key, t, *clash.Current)
+			out.err = errors.Join(out.err, err)
+			return out
 		}
 		return s.conflict(key, t, s.gameState(key), *clash.Current)
 	}
@@ -441,7 +444,6 @@ func (s *Service) send(ctx context.Context, key string, a archive, act action) (
 		Digest:   a.digest,
 		DeviceID: s.deviceID(),
 		IfMatch:  act.ifMatch,
-		Force:    act.force,
 	})
 	if closeErr := f.Close(); closeErr != nil && err == nil {
 		err = closeErr
@@ -468,9 +470,29 @@ func removeTemp(path string) {
 	}
 }
 
+// Both the backup history and the restore target belong to the library
+// entry. The cloud archive belongs to its catalog game at request time.
+func (s *Service) checkDownloadTarget(g library.Game, check *launchCheck) error {
+	current, err := s.findGame(g.ID)
+	if err != nil {
+		return err
+	}
+	// A launch already holding the game may finish if its catalog link was
+	// cleared. A different link would restore another game's saves.
+	unlinkedLaunch := check != nil && current.CanonicalGameID == ""
+	if !unlinkedLaunch && current.CanonicalGameID != g.CanonicalGameID {
+		return errGameNotFound
+	}
+	if current.SavesDir != g.SavesDir {
+		return errSavesMissing
+	}
+	return nil
+}
+
 // download replaces the local saves with the cloud copy. check is the launch
 // check that runs it, nil for every other caller.
-func (s *Service) download(ctx context.Context, r *run, gameID, key string, remote account.Save, check *launchCheck) outcome {
+func (s *Service) download(ctx context.Context, r *run, g library.Game, local string, remote account.Save, check *launchCheck) outcome {
+	gameID, key := g.ID, g.CanonicalGameID
 	s.claimFetch(key)
 	defer s.releaseFetch(key)
 	limit, err := downloadLimit(r.list.MaxBytes, remote.SizeBytes)
@@ -508,6 +530,9 @@ func (s *Service) download(ctx context.Context, r *run, gameID, key string, remo
 	if err := s.checkSession(r); err != nil {
 		return fail(err)
 	}
+	if err := s.checkDownloadTarget(g, check); err != nil {
+		return fail(err)
+	}
 	snap, err := s.backups.SnapshotPath(ctx, gameID, files, savebackup.KindCloud)
 	if err != nil {
 		rotationOnly := snap.ID != "" && uierr.Code(err) == codeRotationFailed
@@ -521,8 +546,21 @@ func (s *Service) download(ctx context.Context, r *run, gameID, key string, remo
 		// past the hook until this download ends (RestoreBeforeLaunch).
 		restore = s.backups.RestoreBeforeLaunch
 	}
+	latest, err := s.localTree(ctx, g)
+	if err != nil {
+		return fail(err)
+	}
 	if err := s.checkSession(r); err != nil {
 		return fail(err)
+	}
+	if err := s.checkDownloadTarget(g, check); err != nil {
+		return fail(err)
+	}
+	if latest.digest != local && latest.digest != "" {
+		if latest.digest == remote.Digest {
+			return s.markSynced(key, latest.digest, remote.Digest, s.gameState(key))
+		}
+		return s.changedCopies(key, latest, remote)
 	}
 	if err := restore(ctx, gameID, snap.ID); err != nil {
 		if uierr.Code(err) == codeBackupRunning {

@@ -99,9 +99,8 @@ func (s *Service) SyncNow(gameID string) error {
 	return coded(out.err)
 }
 
-// ResolveConflict settles a recorded conflict: keepLocal overwrites the
-// cloud copy with this device's saves, otherwise the cloud copy replaces the
-// local saves after a safety snapshot of them.
+// ResolveConflict settles a recorded pair of saves. A change on either
+// side requires a fresh choice before replacing the other copy.
 func (s *Service) ResolveConflict(gameID string, keepLocal bool) error {
 	ctx, r, end, err := s.beginManual(true)
 	if err != nil {

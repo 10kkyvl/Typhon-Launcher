@@ -357,11 +357,14 @@ func (s *Service) runCheck(ctx context.Context, c *launchCheck, g library.Game, 
 	}
 	switch act.kind {
 	case actDownload:
-		out := s.download(ctx, r, g.ID, key, r.remote[key], c)
+		out := s.download(ctx, r, g, t.digest, r.remote[key], c)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		s.record(g.ID, out)
+		if errors.Is(out.err, ErrConflictUnresolved) {
+			return blocked(out.err)
+		}
 		if out.err != nil {
 			// The local saves are the ones the player last synced: the game
 			// may start on them, and the next pass records the conflict.
@@ -382,15 +385,9 @@ func (s *Service) runCheck(ctx context.Context, c *launchCheck, g library.Game, 
 }
 
 func (s *Service) decideAtLaunch(ctx context.Context, g library.Game, st gameState, r *run) (action, tree, error) {
-	root, missing, err := s.resolveRoot(ctx, g)
+	t, err := s.localTree(ctx, g)
 	if err != nil {
 		return action{}, tree{}, err
-	}
-	var t tree
-	if !missing {
-		if t, err = s.treeOf(ctx, root); err != nil {
-			return action{}, tree{}, err
-		}
 	}
 	remote, hasRemote := r.remote[g.CanonicalGameID]
 	return decide(modeAuto, t.digest, st, remote, hasRemote), t, nil
