@@ -191,6 +191,33 @@ func TestRestoreOfTheOldestSnapshotSurvivesItsOwnSafetyCopy(t *testing.T) {
 	}
 }
 
+func TestRetryCommittedRestoreKeepsTheOnlySafetyCopy(t *testing.T) {
+	h := newHarness(t)
+	h.setLimit(1)
+	snap := h.create()
+	writeFile(t, filepath.Join(h.saves, "slot1.sav"), "NEW")
+	writeFile(t, filepath.Join(h.saves, "later.sav"), "later progress")
+	before := tree(t, h.saves)
+
+	if err := h.svc.Restore(context.Background(), gameID, snap.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The swap and cleanup finished, but the process died before retiring the journal.
+	writeJournal(t, h, h.saves, true)
+	h.restart()
+	sameTree(t, tree(t, h.saves), original())
+
+	if err := h.svc.Restore(context.Background(), gameID, snap.ID); err != nil {
+		t.Fatal(err)
+	}
+	sameTree(t, tree(t, h.saves), original())
+	pre := snapshotsOfKind(h.list(), KindPreRestore)
+	if len(pre) != 1 {
+		t.Fatalf("got %d safety copies, want one", len(pre))
+	}
+	sameTree(t, tree(t, pre[0].Path), before)
+}
+
 func TestRestoreWithIdenticalSavesSkipsTheSafetyCopyButStillRestores(t *testing.T) {
 	h := newHarness(t)
 	snap := h.create()

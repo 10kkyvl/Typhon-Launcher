@@ -156,7 +156,7 @@ func (s *Service) capture(ctx context.Context, gameID, src string, kind Kind, op
 	// legacy folder in a migration). A session copy is different: skipping it
 	// only means no new copy, and the saves it would have protected are still
 	// on disk, so the recorded Digest is enough there.
-	for _, dup := range duplicates(existing, digest, kind, opts.dedup) {
+	for _, dup := range duplicates(existing, digest, kind, opts) {
 		if kind != KindPreRestore && opts.dedup != dedupAny {
 			if opts.cheap && dup.Path != "" {
 				// Same content under new times: record them so the next launch
@@ -244,18 +244,24 @@ func (s *Service) capture(ctx context.Context, gameID, src string, kind Kind, op
 	return snap, true, nil
 }
 
-func duplicates(existing []Snapshot, digest string, kind Kind, mode dedupMode) []Snapshot {
+func duplicates(existing []Snapshot, digest string, kind Kind, opts captureOpts) []Snapshot {
 	var out []Snapshot
+	latest := true
 	for _, snap := range existing {
 		if snap.Broken {
 			continue
 		}
-		switch mode {
+		switch opts.dedup {
 		case dedupLatest:
-			if snap.Digest == digest {
+			// Retrying a committed restore must not rotate out the player's
+			// prior saves for a duplicate of the protected restore source.
+			if (latest || snap.ID == opts.protect) && snap.Digest == digest {
 				out = append(out, snap)
 			}
-			return out
+			if opts.protect == "" || snap.ID == opts.protect {
+				return out
+			}
+			latest = false
 		case dedupAny:
 			if snap.Kind == kind && snap.Digest == digest {
 				out = append(out, snap)
