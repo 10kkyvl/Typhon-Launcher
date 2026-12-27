@@ -125,7 +125,8 @@ func (m *Manager) markResumeLocked(id string, trusted, force bool) {
 	if !ok {
 		e.trusted = trusted
 	}
-	e.force = e.force || force
+	// A normal resume after a pause supersedes an earlier offline ForceStart.
+	e.force = force
 	m.resume.ids[id] = e
 }
 
