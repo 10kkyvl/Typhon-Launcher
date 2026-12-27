@@ -105,7 +105,7 @@ type Service struct {
 	cancel  context.CancelFunc
 	closing bool
 	wg      sync.WaitGroup
-	// recovering is set while the startup's recoverAll runs.
+	// recovering is set while the startup's recoverJobs runs.
 	recovering bool
 
 	// reservedStaging holds the staging folders that are being deleted from
@@ -158,9 +158,11 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 	s.mu.Lock()
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	s.recovering = true
+	// Snapshot before opening the service to moves from this session.
+	jobs := cloneJobs(s.jobs)
+	s.wg.Add(1)
 	s.mu.Unlock()
 
-	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer func() {
@@ -168,7 +170,7 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 			s.recovering = false
 			s.mu.Unlock()
 		}()
-		s.recoverAll(s.ctx)
+		s.recoverJobs(s.ctx, jobs)
 	}()
 	return nil
 }
@@ -524,7 +526,7 @@ func cloneJobs(jobs []Job) []Job {
 // jobs are rolled back to their state before the call and the service enters
 // a degraded state (surfaced by move:degraded): a completed job that a
 // failed persist leaves behind in the on-disk journal is picked back up by
-// recoverAll on the next startup (see recover.go), which is why the removal
+// recoverJobs on the next startup (see recover.go), which is why the removal
 // itself must not be allowed to silently drift from disk.
 func (s *Service) removeJob(id string) error {
 	s.mu.Lock()
@@ -1239,11 +1241,16 @@ func (s *Service) stagingOwnerLocked(jobID, target, staging string) string {
 // is different — it cannot trust that the pre-crash verify actually
 // finished — and re-verifies itself in recover.go before calling this.
 func (s *Service) cleanupItem(jobID, source string) error {
-	if _, err := s.transition(jobID, StageCleanup, nil); err != nil {
+	job, err := s.transition(jobID, StageCleanup, nil)
+	if err != nil {
 		return err
 	}
-	if err := removeTree(source); err != nil {
-		return s.failOrCancel(jobID, fmt.Errorf("remove old %s: %w", source, err))
+	// A rename or download.Repoint already removed the old tree. Anything
+	// at that path now belongs to a different writer.
+	if !job.Renamed && job.GameID != itemDownloads {
+		if err := removeTree(source); err != nil {
+			return s.failOrCancel(jobID, fmt.Errorf("remove old %s: %w", source, err))
+		}
 	}
 	s.discardManifest(jobID)
 	return nil
@@ -1677,7 +1684,7 @@ func downloadsMoveError(err error) error {
 // it points settings.LibraryPath at the new root. Recording it as an
 // ordinary queue item (rather than a step taken after the loop) means its
 // own Source/Target land in the journal exactly like any other item, so
-// recoverAll can find them after a crash without having to remember the
+// recoverJobs can find them after a crash without having to remember the
 // operation's original arguments.
 func (s *Service) runSettingsItem(jobID string, rest []string, oldRoot, root string) error {
 	if _, err := s.transition(jobID, StagePrepare, func(j *Job) {

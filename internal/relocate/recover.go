@@ -19,19 +19,14 @@ import (
 	"typhon/internal/storage"
 )
 
-// recoverAll resumes or undoes every job left in moves.json from a previous
+// recoverJobs resumes or undoes every job left in moves.json from a previous
 // run. It runs once from ServiceStartup's goroutine, which sets the service's
 // context first: MoveGame and MoveLibrary are open while it works, and a new
-// move of a game ends that game's resumable job (supersedeLocked). recoverAll
-// works from a copy of the journal taken at its start, so every job is read
+// move of a game ends that game's resumable job (supersedeLocked). Recovery
+// works from the snapshot taken at startup, so every job is read
 // again under its reservation, and every change it makes to a job holds only
 // while the job is still where that copy had it (reserveForRecovery).
-func (s *Service) recoverAll(ctx context.Context) {
-	s.mu.Lock()
-	jobs := make([]Job, len(s.jobs))
-	copy(jobs, s.jobs)
-	s.mu.Unlock()
-
+func (s *Service) recoverJobs(ctx context.Context, jobs []Job) {
 	for _, job := range jobs {
 		if err := ctx.Err(); err != nil {
 			return
@@ -129,7 +124,7 @@ func (s *Service) surfaceStale(job Job) {
 	platform.Emit(eventForStage(job.Stage), job.clone())
 	if err := s.removeJob(job.ID); err != nil {
 		// Logged and surfaced via move:degraded inside removeJob already;
-		// recoverAll's goroutine has no synchronous caller to report to.
+		// recoverJobs's goroutine has no synchronous caller to report to.
 		return
 	}
 }
@@ -164,7 +159,7 @@ func (s *Service) reserveForRecovery(job Job) (func(), bool) {
 		slog.Warn("recovery skipped: game is busy", "job", job.ID, "game", job.GameID, "error", err)
 		return nil, false
 	}
-	// recoverAll works from a copy of the journal: a new move may have ended
+	// Recovery works from a copy of the journal: a new move may have ended
 	// the job, or moved the game, since. Under the reservation no move or
 	// removal changes either, so both are read again here.
 	current, err := s.jobSnapshot(job.ID)
@@ -420,16 +415,29 @@ func (s *Service) repointSafe(ctx context.Context, job Job) bool {
 		s.verifyInterrupted(ctx, job, err)
 		return false
 	}
-	if !sourceExists {
-		return true
-	}
-	if job.GameID == itemDownloads && s.dl != nil {
+	if job.GameID == itemDownloads && (!sourceExists || s.dl != nil) {
 		return true
 	}
 	manifest, err := s.st.loadManifest(job.ID)
 	if err != nil {
 		s.markRecoveryFailed(job.ID, fmt.Errorf("%w: %w", ErrSourceUnverifiable, err))
 		return false
+	}
+	// Verify the old tree last. A save can land there while hashing the
+	// destination, even if the old folder was absent when recovery started.
+	if job.GameID != itemDownloads {
+		result, err := checkManifest(ctx, job.Target, manifest)
+		if err != nil {
+			s.verifyInterrupted(ctx, job, err)
+			return false
+		}
+		if hasIssues(result) {
+			s.markRecoveryFailed(job.ID, fmt.Errorf("%w: %s", ErrVerifyFailed, describeVerify(result)))
+			return false
+		}
+	}
+	if !sourceExists && !present(job.Source) {
+		return true
 	}
 	result, err := checkManifest(ctx, job.Source, manifest)
 	if err != nil {
@@ -446,17 +454,6 @@ func (s *Service) repointSafe(ctx context.Context, job Job) bool {
 		}
 		s.markRecoveryFailed(job.ID, fmt.Errorf("%w: %s", ErrSourceChanged, describeVerify(result)))
 		return false
-	}
-	if job.GameID != itemDownloads {
-		result, err := checkManifest(ctx, job.Target, manifest)
-		if err != nil {
-			s.verifyInterrupted(ctx, job, err)
-			return false
-		}
-		if hasIssues(result) {
-			s.markRecoveryFailed(job.ID, fmt.Errorf("%w: %s", ErrVerifyFailed, describeVerify(result)))
-			return false
-		}
 	}
 	return true
 }
