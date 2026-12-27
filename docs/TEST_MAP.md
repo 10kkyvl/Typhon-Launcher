@@ -14,6 +14,14 @@ What is covered where, how (unit vs integration), and what is not. Snapshot: 202
 - Error codes: `internal/uierr/registry_test.go` scans the launcher and every internal package across platforms against `internal/uierr/codes.txt`. Producers need either a package `uicodes_test.go` or a reader in `uierr/frontend_test.go`. These check the actual translation tables or mappers. `lib/i18n/backendCodes.test.ts` independently checks the registry and both languages. Download's `TestRussianSentinelErrorsCarryACode` also fails on a Russian package-level error without a code.
 - The launcher attaches the installer's download origin check in `wire_core.go` (`wiring_test.go`). `install/image_auto_test.go` and `image_release_test.go` exercise both download entry points, including an existing guard and a mismatched game or console.
 
+## Interrupted operations
+
+- `download/restore_guards_test.go` checks a reconnect with an intact or altered partial file and loss of the client during a paused restore.
+- `install/commit_windows_test.go` holds a staged file open, checks the final directory stays absent and retries after releasing the handle.
+- `accountsync/lost_reply_test.go` covers the first PUT, gateway errors, offline edits, re-adding a removed game and failure to persist a device ID.
+- `cloudsaves/delete_recovery_test.go` covers a lost DELETE acknowledgement, an unchanged listing before commit and explicit resync.
+- `savebackup/restore_test.go` retries an already committed restore with one automatic slot and checks the previous files are still recoverable.
+
 ## Go packages
 
 | Subsystem | Test files | What is really covered | Critical invariants | Unit / integration | Known gaps |

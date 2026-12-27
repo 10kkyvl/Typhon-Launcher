@@ -57,6 +57,11 @@ Restart: `loadLocked` demotes downloading/verifying/metadata → queued; `restor
 
 Invariants: I-11 (one lock for check+act on infohash), I-6 (goroutines tracked, no start while closing), I-3 (persist before engine gating, rollback on failure), I-10 (`removeContent` root; flat handled separately). Errors: `download.*` codes → `frontend/src/lib/install/installErrors.ts`.
 
+On a network change, a settled download can skip a full recheck. Opening a
+`.part` file clears its completion bits. `recoverPartPieces` rechecks the
+previously verified pieces that lost their bits before resuming. An explicit
+pause survives another disconnect during metadata recovery or verification.
+
 ## 5. Installation
 
 `download.SetOnCompleted` calls `install/service.go::HandleDownloadCompleted` for a finished
@@ -85,7 +90,10 @@ download. Only `Origin.Purpose == PurposeRelease` can trigger automatic installa
      The job checks the temporary path is still free when it starts.
    - Portable installs use one rename for a same-volume move when possible.
      Otherwise `CopyDirVerified` copies to `.partial`, then `commit` and `finalize`
-     install and register the game. Move mode retires the source after registration.
+     install and register the game. Portable and archive installs publish the
+     staged tree with a rename on the destination volume. A locked staging
+     folder fails the commit so recovery cannot register an incomplete copy.
+     Move mode retires the source after registration.
      After a legacy move consumed the source, `recoverMovePartial` compares every
      file in the destination to the corresponding prefix in `.partial` by SHA-256.
      It rechecks the two directory trees and journals removal of the redundant
@@ -313,6 +321,16 @@ Invariants: I-7 (signature and hash before apply, re-verified at startup), I-5 f
 
 Required state semantics and documented cache/background exceptions: INVARIANTS I-2–I-3. Several services roll memory back and emit `*:degraded` after persist failures; inspect the owner rather than assuming uniform handling; `ServiceShutdown` order is closing flag → cancel jobs → cancel ctx → `wg.Wait` → final persist → close external resources.
 
+### Account sync after a lost response
+
+Before the first PUT, `accountsync` saves the device ID and absolute playtime
+counters. A retry reuses the ID. An outgoing settings snapshot is stored as
+`pendingSettings` so a lost acknowledgement cannot undo a later local edit
+when the server echoes that snapshot. If the server advanced by multiple
+revisions, fields changed since that snapshot follow the server. A local
+re-add can reverse the matching pending deletion. A different deletion
+timestamp still belongs to a separate operation.
+
 ## 15. Cancellation and error recovery
 
 - **Cancellation is ctx-based** in every service: UI `Cancel*` → per-job `cancel()`; long loops (`WalkDir`, `copyStream`, `hashdir`, poll loops) check `ctx.Err()`. A job that sees its own ctx cancelled reports "cancelled", not "failed" (download `discard`, install `fail` cancelled branch, updates ctx branch → `update_available` + interrupted text, relocate `failOrCancel`).
@@ -368,7 +386,11 @@ When both copies exist, a change to the recorded pair requires a fresh choice un
 already agree. Keeping local uses `If-Match` against the cloud digest. A competing upload can
 therefore return a new conflict. `PullRemote` needs a cloud copy and can run without a conflict.
 Neither choice opts a Steam entry in. `DeleteRemote` excludes the game and revokes its
-turn-ons. `Forget` also attempts archives absent from the library and keeps records for
+turn-ons. Before sending DELETE it persists `deletePending` for this account.
+After a lost response, an unchanged listing can still precede the deletion.
+An absent archive confirms exclusion. Background passes never repeat the
+DELETE. `SyncNow` can publish the local saves again by explicit request.
+`Forget` also attempts archives absent from the library and keeps records for
 deletions that failed. These deletions remain available with automatic sync off.
 
 `transfers.go::lockOperation` serializes a pass or a manual request with active transfers.
@@ -395,6 +417,9 @@ Other copy failures normally allow launch (§8). See `saves:backups` for the res
 A snapshot holds `files/` and `snapshot.json`. Copies over 500 MiB carry a `Large` warning. Capture checks space and verifies the copy
 before publishing it. The launch path can skip a tree matching the newest file metadata.
 Session, launch, cloud and pre-restore copies can reuse the latest matching digest.
+On a restore retry the protected source can also serve as the safety copy
+after verifying its files. This preserves the previous progress even with
+a limit of one automatic copy.
 Manual and update requests retain distinct copies. Rotation keeps at least one automatic
 snapshot (`SaveBackupLimit`), skips manual and broken entries and protects a restore source.
 A rotation error can accompany an already created snapshot. Deletion renames to `.partial`
