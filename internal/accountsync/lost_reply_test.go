@@ -181,3 +181,127 @@ func TestSyncLostRemovalReplyKeepsLocalReadd(t *testing.T) {
 		t.Fatalf("lost restore after retry: present=%v, upload=%+v", h.library.gameOf("game-42").CanonicalGameID != "", got)
 	}
 }
+
+func TestSyncLostReplyForNewGameRespectsLocalRemoval(t *testing.T) {
+	h, games := idleHarness(t)
+	h.catalog.link("game-7", "7")
+	h.library.setLocal("game-7", 15)
+	added, ok := pushedFor(losePutReply(t, h), 7)
+	if !ok || added.PlaytimeSeconds != 15 {
+		t.Fatalf("new game upload = %+v", added)
+	}
+
+	*games = append(*games, added)
+	h.reopen()
+	if err := h.library.Remove("game-7"); err != nil {
+		t.Fatal(err)
+	}
+	putsAfterSync(t, h)
+	g, ok := pushedFor(h.server.putBodies[len(h.server.putBodies)-1], 7)
+	if !ok || !g.Removed || g.RemovedAt == nil || h.library.gameOf("game-7").CanonicalGameID != "" {
+		t.Fatalf("lost reply resurrected a game removed locally: %+v", g)
+	}
+}
+
+func TestSyncRepeatedLostRepliesKeepPlaytimeThroughReadd(t *testing.T) {
+	h, games := idleHarness(t)
+	h.library.setLocal("game-42", 120)
+	first := losePutReply(t, h)
+	h.reopen()
+	// The first upload landed and another device played 80s.
+	(*games)[0].PlaytimeSeconds = 200
+	h.library.setLocal("game-42", 135)
+	second := losePutReply(t, h)
+	if g, ok := pushedFor(second, 42); !ok || g.PlaytimeSeconds != 135 || second.DeviceID != first.DeviceID {
+		t.Fatalf("second upload = %+v, want 135s on the same device", g)
+	}
+	h.reopen()
+	(*games)[0].PlaytimeSeconds = 215
+	if err := h.library.Remove("game-42"); err != nil {
+		t.Fatal(err)
+	}
+	putsAfterSync(t, h)
+	g, ok := pushedFor(h.server.putBodies[len(h.server.putBodies)-1], 42)
+	if !ok || !g.Removed || g.RemovedAt == nil {
+		t.Fatalf("missing removal: %+v", g)
+	}
+
+	h.reopen()
+	(*games)[0].Removed, (*games)[0].RemovedAt = true, g.RemovedAt
+	h.library.setLocal("game-42", 15)
+	putsAfterSync(t, h)
+	req := h.server.putBodies[len(h.server.putBodies)-1]
+	got, ok := pushedFor(req, 42)
+	if !ok || got.Removed || got.PlaytimeSeconds != 150 || req.DeviceID != first.DeviceID {
+		t.Fatalf("re-add = %+v, want 135+15s from this device", got)
+	}
+}
+
+func TestSyncLostRestoreReplyRespectsSecondLocalRemoval(t *testing.T) {
+	h, games := idleHarness(t)
+	if err := h.library.Remove("game-42"); err != nil {
+		t.Fatal(err)
+	}
+	putsAfterSync(t, h)
+	removed, ok := pushedFor(h.server.putBodies[len(h.server.putBodies)-1], 42)
+	if !ok || !removed.Removed || removed.RemovedAt == nil {
+		t.Fatalf("missing first removal: %+v", removed)
+	}
+	(*games)[0].Removed, (*games)[0].RemovedAt = true, removed.RemovedAt
+	h.library.setLocal("game-42", 0)
+	restored, ok := pushedFor(losePutReply(t, h), 42)
+	if !ok || restored.Removed || restored.RemovedAt == nil {
+		t.Fatalf("missing restore: %+v", restored)
+	}
+	h.reopen()
+	(*games)[0].Removed, (*games)[0].RemovedAt = false, nil
+	if err := h.library.Remove("game-42"); err != nil {
+		t.Fatal(err)
+	}
+	putsAfterSync(t, h)
+	g, ok := pushedFor(h.server.putBodies[len(h.server.putBodies)-1], 42)
+	if !ok || !g.Removed || g.RemovedAt == nil || h.library.gameOf("game-42").CanonicalGameID != "" {
+		t.Fatalf("lost restore reply erased second removal: %+v", g)
+	}
+	(*games)[0].Removed, (*games)[0].RemovedAt = true, g.RemovedAt
+	h.reopen()
+	if n := putsAfterSync(t, h); n != 0 {
+		t.Fatal("acknowledged removal did not settle")
+	}
+}
+
+func TestSyncFirstSettingsConflictKeepsInitialDeviceTime(t *testing.T) {
+	h := newHarness(t)
+	h.catalog.link("game-42", "42")
+	h.library.setLocal("game-42", 100)
+	other := h.settings.Get()
+	other.MinimizeToTray = !other.MinimizeToTray
+	h.server.get = func(w http.ResponseWriter) {
+		if h.server.putCalls == 0 {
+			writeJSON(w, http.StatusOK, snapshotBody{})
+			return
+		}
+		writeJSON(w, http.StatusOK, snapshotBody{
+			SettingsRevision: 1, Settings: settings.PortableOf(other),
+			Games: []wireGame{{IGDBID: 42, PlaytimeSeconds: 180}},
+		})
+	}
+	h.server.put = func(w http.ResponseWriter, req putRequest) {
+		if req.SettingsRevision == 0 {
+			writeSyncError(w, http.StatusConflict, "sync_conflict", "settingsRevision")
+			return
+		}
+		echoPut(http.StatusOK)(w, req)
+	}
+	if n := putsAfterSync(t, h); n != 2 {
+		t.Fatalf("conflict made %d uploads, want 2", n)
+	}
+	for _, req := range h.server.putBodies {
+		if g, ok := pushedFor(req, 42); !ok || g.PlaytimeSeconds != 100 {
+			t.Fatalf("device time at revision %d = %ds, want 100s", req.SettingsRevision, g.PlaytimeSeconds)
+		}
+	}
+	if h.settings.Get().MinimizeToTray != other.MinimizeToTray {
+		t.Fatal("lost the independent remote setting")
+	}
+}

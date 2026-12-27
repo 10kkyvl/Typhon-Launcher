@@ -445,6 +445,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		}
 		for id := range remoteRemovedIDs {
 			g := st.Games[id]
+			g.Pending = false
 			_, g.Retained = localByIGDB[id]
 			if g.Retained {
 				delete(st.Tombstones, id)
@@ -554,6 +555,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 	}
 
 	pushGames := make([]wireGame, 0, len(results)+len(pendingRemoved))
+	var pendingGames map[string]gameState
 	for igdbID, r := range results {
 		id, err := strconv.ParseInt(igdbID, 10, 64)
 		if err != nil {
@@ -576,6 +578,18 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			wire.HiddenAt = r.combined.HiddenAt
 		}
 		pushGames = append(pushGames, wire)
+		// A lost reply can be followed by a local removal before the
+		// next sync. Keep the card and its last sent counter across both.
+		prev, seen := st.Games[igdbID]
+		_, readded := st.Tombstones[igdbID]
+		if !seen || prev.DeviceSeconds != r.device || readded || prev.Retained {
+			if pendingGames == nil {
+				pendingGames = maps.Clone(st.Games)
+			}
+			pendingGames[igdbID] = gameState{
+				DeviceSeconds: r.device, Baseline: localByIGDB[igdbID].PlaytimeSeconds, Pending: true,
+			}
+		}
 	}
 	for igdbID, removedAt := range pendingRemoved {
 		id, err := strconv.ParseInt(igdbID, 10, 64)
@@ -613,16 +627,11 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		// The server can commit even if we never see a reply. Save the
 		// device and its absolute counters before the first request leaves.
 		before := st
-		staged := i == 0 && (st.DeviceID == "" || req.Settings != nil)
+		staged := i == 0 && (st.DeviceID == "" || pendingGames != nil || req.Settings != nil)
 		if staged {
-			if st.DeviceID == "" {
-				st.Owner, st.DeviceID = owner, deviceID
-				st.Games = maps.Clone(st.Games)
-				for id, r := range results {
-					st.Games[id] = gameState{
-						DeviceSeconds: r.device, Baseline: localByIGDB[id].PlaytimeSeconds, Pending: true,
-					}
-				}
+			st.Owner, st.DeviceID = owner, deviceID
+			if pendingGames != nil {
+				st.Games = pendingGames
 			}
 			st.PendingSettings = req.Settings
 			if err := s.store.save(st); err != nil {
@@ -643,6 +652,11 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			var rejected *account.StatusError
 			// A gateway failure does not say whether the origin committed.
 			if staged && errors.As(err, &rejected) && rejected.Status < http.StatusBadGateway {
+				// Another device can add playtime alongside its settings.
+				// Keep the first GET's baseline when retrying the conflict.
+				if errors.Is(err, ErrConflict) && before.DeviceID == "" {
+					before.Owner, before.DeviceID, before.Games = st.Owner, st.DeviceID, st.Games
+				}
 				if saveErr := s.store.save(before); saveErr != nil {
 					return errors.Join(fmt.Errorf("push account sync: %w", err), fmt.Errorf("roll back rejected account sync: %w", saveErr))
 				}
@@ -728,7 +742,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			if _, removed := newState.Tombstones[id]; !removed {
 				continue
 			}
-			g.Baseline, g.Retained = 0, false
+			g.Baseline, g.Retained, g.Pending = 0, false, false
 		}
 		newState.Games[id] = g
 	}
@@ -889,7 +903,8 @@ func detectLocalRemovals(st syncState, localByIGDB map[string]Game) (removed map
 	}
 	now := time.Now()
 	for igdbID, g := range st.Games {
-		if _, removed := st.Tombstones[igdbID]; removed || g.Retained {
+		// A pending restore may have superseded the old tombstone.
+		if _, removed := st.Tombstones[igdbID]; (removed && !g.Pending) || g.Retained {
 			continue
 		}
 		if _, stillLocal := localByIGDB[igdbID]; stillLocal {
