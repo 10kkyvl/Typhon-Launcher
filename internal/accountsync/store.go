@@ -31,6 +31,7 @@ type syncState struct {
 	DeviceID         string               `json:"deviceId"`
 	SettingsRevision int64                `json:"settingsRevision"`
 	LastSettings     *settings.Portable   `json:"lastSettings,omitempty"`
+	PendingSettings  *settings.Portable   `json:"pendingSettings,omitempty"`
 	Games            map[string]gameState `json:"games"`
 	// Removed holds this device's unconfirmed deletions, keyed by IGDB id.
 	// An entry stays here from the moment the game disappears from the
