@@ -579,6 +579,25 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		for _, id := range resp.Skipped {
 			skipped[strconv.FormatInt(id, 10)] = true
 		}
+		if i == 0 && st.DeviceID == "" && len(pushGames) > maxGamesPerRequest {
+			// The first chunk registered this device. A later failure must
+			// retry its absolute counters, including the still-unsent games.
+			partial := st
+			partial.Owner, partial.DeviceID = owner, deviceID
+			partial.SettingsRevision, partial.LastSettings = revision, &pushSettings
+			partial.Games = maps.Clone(st.Games)
+			for id, r := range results {
+				partial.Games[id] = gameState{
+					DeviceSeconds: r.device, Baseline: localByIGDB[id].PlaytimeSeconds, Pending: true,
+				}
+			}
+			if err := s.store.save(partial); err != nil {
+				return fmt.Errorf("save first sync chunk: %w", err)
+			}
+			s.mu.Lock()
+			s.state = partial
+			s.mu.Unlock()
+		}
 	}
 
 	if len(skipped) > 0 {

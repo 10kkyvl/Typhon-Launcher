@@ -3,6 +3,7 @@ package accountsync
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -170,5 +171,49 @@ func TestSyncCountsPlaytimeAfterFailedRemoteMerge(t *testing.T) {
 	g, ok := pushedFor(h.server.putBodies[len(h.server.putBodies)-1], 42)
 	if !ok || g.PlaytimeSeconds != 120 {
 		t.Fatalf("device time after retry = %+v, want 120s", g)
+	}
+}
+
+func TestSyncResumesFirstMultiChunkPushWithSameCounters(t *testing.T) {
+	h := newHarness(t)
+	var remote []wireGame
+	for i := 1; i <= maxGamesPerRequest+1; i++ {
+		id := strconv.Itoa(i)
+		h.catalog.link("game-"+id, id)
+		h.library.setLocal("game-"+id, 100)
+		remote = append(remote, wireGame{IGDBID: int64(i), PlaytimeSeconds: 60})
+	}
+	serveCard(h, remote...)
+	h.server.put = func(w http.ResponseWriter, req putRequest) {
+		if req.Games[0].IGDBID != 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		echoPut(http.StatusOK)(w, req)
+	}
+	if err := h.service.Sync(t.Context()); err == nil {
+		t.Fatal("last chunk failed but sync reported success")
+	}
+	first := h.server.putBodies[0]
+	for i := range maxGamesPerRequest {
+		remote[i].PlaytimeSeconds = 100
+	}
+	h.reopen()
+	h.library.setLocal("game-1", 120)
+	h.server.put = echoPut(http.StatusOK)
+	if n := putsAfterSync(t, h); n != 2 {
+		t.Fatalf("retried %d chunks, want 2", n)
+	}
+	retry := h.server.putBodies[len(h.server.putBodies)-2:]
+	for _, req := range retry {
+		for _, g := range req.Games {
+			want := int64(40)
+			if g.IGDBID == 1 {
+				want += 20
+			}
+			if req.DeviceID != first.DeviceID || g.PlaytimeSeconds != want {
+				t.Fatalf("game %d retry: same device=%v, sent %d seconds, want %d", g.IGDBID, req.DeviceID == first.DeviceID, g.PlaytimeSeconds, want)
+			}
+		}
 	}
 }
