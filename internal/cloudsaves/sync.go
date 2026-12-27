@@ -289,6 +289,14 @@ func (s *Service) syncGame(ctx context.Context, r *run, g library.Game, m mode) 
 		return fail(errInvalidID)
 	}
 	st := s.gameState(key)
+	remote, hasRemote := r.remote[key]
+	// Never replay a delete: another device may have put a new save here.
+	if st.DeletePending && !hasRemote {
+		if err := s.excludeDeleted(key); err != nil {
+			return fail(err)
+		}
+		return fail(skipReason(g, gameState{Excluded: true}, false))
+	}
 	if m == modeAuto {
 		if err := skipReason(g, st, s.steamOn(g)); err != nil {
 			return fail(err)
@@ -301,7 +309,6 @@ func (s *Service) syncGame(ctx context.Context, r *run, g library.Game, m mode) 
 	if err != nil {
 		return fail(err)
 	}
-	remote, hasRemote := r.remote[key]
 	act := decide(m, t.digest, st, remote, hasRemote)
 	switch act.kind {
 	case actSynced:
@@ -329,11 +336,14 @@ func (s *Service) changedCopies(key string, t tree, remote account.Save) outcome
 
 func (s *Service) markSynced(key, local, remote string, st gameState) outcome {
 	now := s.now()
+	// An unchanged listing can precede the completion of a pending DELETE.
+	// Only new evidence or an explicit sync can retire that intent.
 	if st.LocalDigest == local && st.RemoteDigest == remote && st.Conflict == nil {
 		return outcome{state: StateSynced, syncedAt: now}
 	}
 	err := s.commit(key, func(g *gameState) {
 		g.LocalDigest, g.RemoteDigest, g.SyncedAt, g.Conflict = local, remote, now, nil
+		g.DeletePending = false
 	})
 	if err != nil {
 		return fail(err)
@@ -353,7 +363,12 @@ func (s *Service) conflict(key string, t tree, st gameState, remote account.Save
 	}
 	same := st.Conflict != nil && st.Conflict.LocalDigest == c.LocalDigest && st.Conflict.RemoteDigest == c.RemoteDigest
 	if !same {
-		if err := s.commit(key, func(g *gameState) { g.Conflict = c }); err != nil {
+		if err := s.commit(key, func(g *gameState) {
+			if g.Conflict == nil || g.Conflict.RemoteDigest != remote.Digest {
+				g.DeletePending = false
+			}
+			g.Conflict = c
+		}); err != nil {
 			return fail(err)
 		}
 	}
@@ -390,6 +405,11 @@ func (s *Service) upload(ctx context.Context, r *run, key string, t tree, act ac
 	saved, err := s.send(ctx, key, a, act)
 	var clash *account.ErrSaveConflict
 	if errors.As(err, &clash) && clash.Current == nil && act.ifMatch != "" {
+		// Our own delete may have finished after the listing. Let the next
+		// pass confirm the absence instead of recreating the archive.
+		if s.gameState(key).DeletePending {
+			return fail(errors.Join(errRemoteMissing, err))
+		}
 		// The server has no record any more (deleted from another device), so the
 		// digest we remembered is void: forget it and upload as a first upload.
 		if cerr := s.commit(key, func(g *gameState) { g.RemoteDigest = "" }); cerr != nil {
@@ -422,6 +442,7 @@ func (s *Service) upload(ctx context.Context, r *run, key string, t tree, act ac
 	now := s.now()
 	if err := s.commit(key, func(g *gameState) {
 		g.LocalDigest, g.RemoteDigest, g.SyncedAt, g.Conflict = a.digest, saved.Digest, now, nil
+		g.DeletePending = false
 	}); err != nil {
 		return fail(err)
 	}
@@ -575,6 +596,7 @@ func (s *Service) download(ctx context.Context, r *run, g library.Game, local st
 	now := s.now()
 	if err := s.commit(key, func(g *gameState) {
 		g.LocalDigest, g.RemoteDigest, g.SyncedAt, g.Conflict = remote.Digest, remote.Digest, now, nil
+		g.DeletePending = false
 	}); err != nil {
 		return fail(err)
 	}

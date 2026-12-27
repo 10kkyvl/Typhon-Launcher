@@ -915,3 +915,13 @@ func (s *Service) steamTurnedOn(id string) bool {
 	_, ok := s.state.SteamOn[id]
 	return ok
 }
+
+func (h *harness) failStateWrites(err error) {
+	h.svc.store.write = func(string, int, any) error { return err }
+}
+
+func (c *fakeClient) completeDelete(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.remote, key)
+}

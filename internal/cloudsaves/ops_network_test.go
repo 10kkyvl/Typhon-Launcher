@@ -3,6 +3,7 @@ package cloudsaves
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"typhon/internal/account"
@@ -43,9 +44,13 @@ func TestOperationsAnswerAnUnreachableCloudWithTheNetworkCode(t *testing.T) {
 			h.recordConflict()
 			h.open()
 			before := h.stateBytes()
+			expected, err := h.svc.store.load(ownerID)
+			if err != nil {
+				t.Fatal(err)
+			}
 			tc.arm(h)
 
-			err := tc.op(h)
+			err = tc.op(h)
 
 			if code := uierr.Code(err); code != codeNetwork {
 				t.Fatalf("error = %v (code %q), want %s", err, code, codeNetwork)
@@ -53,6 +58,16 @@ func TestOperationsAnswerAnUnreachableCloudWithTheNetworkCode(t *testing.T) {
 			var api *account.Error
 			if !errors.As(err, &api) || api.Code != account.CodeNetwork {
 				t.Fatalf("error = %v, want the transport's account.Error kept as the cause", err)
+			}
+			if tc.name == "DeleteRemote" {
+				g := expected.Games[gameCloud]
+				g.DeletePending = true
+				expected.Games[gameCloud] = g
+				got, err := h.svc.store.load(ownerID)
+				if err != nil || !reflect.DeepEqual(got, expected) {
+					t.Fatalf("expected only the pending deletion to change: %+v, %v", got, err)
+				}
+				return
 			}
 			if tc.name != "SyncNow failing in the upload" {
 				if got := h.stateBytes(); string(got) != string(before) {
