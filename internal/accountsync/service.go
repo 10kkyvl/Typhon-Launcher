@@ -234,8 +234,32 @@ func (s *Service) ForgetRemote() error {
 	if err != nil {
 		return err
 	}
+	// Persist the opt-out before DELETE. A lost reply or a failed local
+	// reset must not let the next poll recreate a deleted snapshot.
+	disabled := false
+	if s.settings.Get().AccountSync {
+		if _, err := s.settings.Update(func(next *settings.Settings) error {
+			disabled = next.AccountSync
+			next.AccountSync = false
+			return nil
+		}); err != nil {
+			return fmt.Errorf("disable account sync before wipe: %w", err)
+		}
+	}
 	if err := s.client.remove(ctx); err != nil {
-		return fmt.Errorf("delete account sync data: %w", err)
+		failure := fmt.Errorf("delete account sync data: %w", err)
+		var rejected *account.StatusError
+		if disabled && errors.As(err, &rejected) {
+			if current, tokenErr := s.client.resolveToken(); tokenErr == nil && current == token {
+				if _, restoreErr := s.settings.Update(func(next *settings.Settings) error {
+					next.AccountSync = true
+					return nil
+				}); restoreErr != nil {
+					return errors.Join(failure, fmt.Errorf("restore account sync after rejected wipe: %w", restoreErr))
+				}
+			}
+		}
+		return failure
 	}
 
 	if current, err := s.client.resolveToken(); err != nil || current != token {
@@ -249,15 +273,6 @@ func (s *Service) ForgetRemote() error {
 	s.state = empty
 	s.mu.Unlock()
 
-	if !s.settings.Get().AccountSync {
-		return nil
-	}
-	if _, err := s.settings.Update(func(next *settings.Settings) error {
-		next.AccountSync = false
-		return nil
-	}); err != nil {
-		return fmt.Errorf("disable account sync after wipe: %w", err)
-	}
 	return nil
 }
 
@@ -338,6 +353,9 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		s.mu.Unlock()
 	}
 
+	if !s.settings.Get().AccountSync {
+		return context.Canceled
+	}
 	snap, err := s.client.get(ctx)
 	if err != nil {
 		return fmt.Errorf("fetch account sync snapshot: %w", err)
@@ -347,6 +365,9 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 
 	if err := ensureOwner(); err != nil {
 		return err
+	}
+	if !s.settings.Get().AccountSync {
+		return context.Canceled
 	}
 	if snap.SettingsRevision != st.SettingsRevision {
 		if delta := changedSettings(st.LastSettings, snap.Settings); delta != (settings.Portable{}) {
@@ -566,6 +587,9 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		if err := ensureOwner(); err != nil {
 			return err
 		}
+		if !s.settings.Get().AccountSync {
+			return context.Canceled
+		}
 		resp, err := s.client.put(ctx, req)
 		if err != nil {
 			if errors.Is(err, ErrConflict) && allowRetry {
@@ -592,16 +616,18 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 				}
 			}
 		}
-		if i == 0 && st.DeviceID == "" && len(pushGames) > maxGamesPerRequest {
-			// The first chunk registered this device. A later failure must
-			// retry its absolute counters, including the still-unsent games.
+		if i == 0 && len(pushGames) > maxGamesPerRequest && (st.DeviceID == "" || req.Settings != nil) {
+			// The server has already committed the first batch's settings.
 			partial := st
 			partial.Owner, partial.DeviceID = owner, deviceID
 			partial.SettingsRevision, partial.LastSettings = revision, &pushSettings
-			partial.Games = maps.Clone(st.Games)
-			for id, r := range results {
-				partial.Games[id] = gameState{
-					DeviceSeconds: r.device, Baseline: localByIGDB[id].PlaytimeSeconds, Pending: true,
+			// A new device must retry absolute counters, including unsent games.
+			if st.DeviceID == "" {
+				partial.Games = maps.Clone(st.Games)
+				for id, r := range results {
+					partial.Games[id] = gameState{
+						DeviceSeconds: r.device, Baseline: localByIGDB[id].PlaytimeSeconds, Pending: true,
+					}
 				}
 			}
 			if err := s.store.save(partial); err != nil {
@@ -785,6 +811,9 @@ func changedSettings(base *settings.Portable, remote settings.Portable) settings
 
 func (s *Service) applyRemoteSettings(remote settings.Portable) error {
 	if _, err := s.settings.Update(func(next *settings.Settings) error {
+		if !next.AccountSync {
+			return context.Canceled
+		}
 		*next = settings.ApplyPortable(*next, remote)
 		return nil
 	}); err != nil {
@@ -869,7 +898,7 @@ func (s *Service) hydrate(ctx context.Context, localByIGDB map[string]Game, remo
 		if _, ok := pendingRemoved[igdbID]; ok {
 			continue
 		}
-		if hydrated >= maxHydratePerSync || ctx.Err() != nil {
+		if hydrated >= maxHydratePerSync || ctx.Err() != nil || !s.settings.Get().AccountSync {
 			deferred++
 			continue
 		}
@@ -882,7 +911,7 @@ func (s *Service) hydrate(ctx context.Context, localByIGDB map[string]Game, remo
 		}
 		if pinned, ok := ctx.Value(syncTokenKey{}).(string); ok {
 			current, err := s.client.resolveToken()
-			if err != nil || current != pinned {
+			if err != nil || current != pinned || !s.settings.Get().AccountSync {
 				return hydrated, deferred + 1
 			}
 		}
