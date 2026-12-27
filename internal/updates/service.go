@@ -329,6 +329,14 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 
 	s.recoverJournals(startupCtx)
 
+	// The rollback record and its offer are saved separately. Recovery may
+	// have consumed a backup before the offer was updated.
+	s.mu.Lock()
+	for id, u := range s.updates {
+		u.CanRollback = s.rollbacks[id] != nil
+	}
+	s.mu.Unlock()
+
 	for _, gameID := range interrupted {
 		// A failed recovery can still need staging as its only intact copy.
 		s.mu.Lock()

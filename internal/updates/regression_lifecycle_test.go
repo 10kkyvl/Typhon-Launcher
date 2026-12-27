@@ -355,6 +355,11 @@ func TestServiceStartupNormalisesWhatTheLastRunLeftBehind(t *testing.T) {
 	if err := seed.store.saveUpdates(stored); err != nil {
 		t.Fatal(err)
 	}
+	previous := installOf("rollback") + previousSuffix
+	writeFile(t, previous, "game.exe", "previous executable")
+	if err := seed.store.saveRollbacks([]Rollback{{GameID: "rollback", InstallDir: installOf("rollback"), Path: previous}}); err != nil {
+		t.Fatal(err)
+	}
 	if err := seed.store.saveVerifications([]VerifyState{
 		{GameID: "idle", Method: MethodTorrent, Running: true, Repairing: true, Progress: 0.5},
 	}); err != nil {

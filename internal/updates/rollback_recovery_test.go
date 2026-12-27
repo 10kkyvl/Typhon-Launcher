@@ -13,6 +13,49 @@ import (
 	"typhon/internal/library"
 )
 
+func TestRollbackCleanupDoesNotOfferTheConsumedBackupAfterRestart(t *testing.T) {
+	c := newCrashScenario(t)
+	mkTree(t, c.installDir, "restored")
+	replaced := c.installDir + replacedSuffix
+	mkTree(t, replaced, "displaced")
+	// The rollback record was removed before cleanup, but updates.json still
+	// carries the offer from before the swap.
+	if err := c.svc.store.saveUpdates([]Update{{GameID: "g1", State: StateIdle, CanRollback: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.svc.store.saveJournals([]SwapJournal{{
+		GameID: "g1", Kind: JournalCleanup, InstallDir: c.installDir, Staging: c.previous,
+		Previous: replaced, RetainedPrevious: replaced,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	c.startup(t)
+	if readMarker(t, c.installDir) != "restored" || exists(t, replaced) || c.svc.HasRollback("g1") {
+		t.Fatal("rollback cleanup left unexpected files or metadata")
+	}
+	if u, err := c.svc.GetUpdate("g1"); err != nil || u.CanRollback {
+		t.Fatalf("rollback still offered after cleanup: %+v, error = %v", u, err)
+	}
+}
+
+func TestRestartOffersTheSavedRollbackBeforeTheNextUpdateCheck(t *testing.T) {
+	c := newCrashScenario(t)
+	mkTree(t, c.installDir, "current")
+	mkTree(t, c.previous, "old")
+	if err := c.svc.store.saveUpdates([]Update{{GameID: "g1", State: StateUpdating}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.svc.store.saveRollbacks([]Rollback{{
+		GameID: "g1", InstallDir: c.installDir, Path: c.previous, Version: "0.9",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	c.startup(t)
+	if u, err := c.svc.GetUpdate("g1"); err != nil || !u.CanRollback {
+		t.Fatalf("saved rollback missing after restart: %+v, error = %v", u, err)
+	}
+}
+
 func TestRecoveryAtEachRollbackBoundary(t *testing.T) {
 	for _, boundary := range []int{0, 1, 2} {
 		t.Run(strconv.Itoa(boundary), func(t *testing.T) {
