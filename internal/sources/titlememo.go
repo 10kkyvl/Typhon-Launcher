@@ -14,6 +14,9 @@ import (
 // MatchNames are the expensive part of all three. It lives for one refresh
 // goroutine and is not safe for concurrent use.
 type titleMemo struct {
+	dict       *titles.Dict
+	generation uint64
+	previous   map[titleInput]*Release
 	parse      func(string) titles.Parsed
 	matchNames func(string) []string
 	parsed     map[string]titles.Parsed
@@ -23,6 +26,8 @@ type titleMemo struct {
 
 func newTitleMemo() *titleMemo {
 	return &titleMemo{
+		generation: titles.Generation(),
+		dict:       titles.Active(),
 		parse:      titles.Parse,
 		matchNames: titles.MatchNames,
 		parsed:     map[string]titles.Parsed{},
@@ -51,6 +56,16 @@ func (m *titleMemo) MatchNames(raw string) []string {
 
 // Reparse cached rows too: HTTP 304 only says the feed bytes did not change.
 func (m *titleMemo) reparse(r *Release) {
+	if prev := m.cached(r); prev != nil {
+		if r.Platform != prev.Platform {
+			r.MatchEpoch = 0
+		}
+		r.Title, r.NormalizedTitle = prev.Title, prev.NormalizedTitle
+		r.Platform, r.Version, r.RawVersion = prev.Platform, prev.Version, prev.RawVersion
+		r.Edition, r.Languages, r.Year = prev.Edition, prev.Languages, prev.Year
+		r.Tags, r.DLCCount, r.Repacker = prev.Tags, prev.DLCCount, prev.Repacker
+		return
+	}
 	p := m.Parse(r.RawTitle)
 	r.Title, r.NormalizedTitle = p.Base, p.Normalized
 	platform := p.Platform
@@ -78,6 +93,9 @@ func (m *titleMemo) reparse(r *Release) {
 }
 
 func (m *titleMemo) queryKey(r *Release) string {
+	if prev := m.cached(r); prev != nil && prev.RemoteMatch != nil && prev.Year == r.Year && prev.Platform == r.Platform {
+		return prev.RemoteMatch.Key
+	}
 	key := strings.Join(m.releaseNames(r), "\x00") + "|" + strconv.Itoa(r.Year)
 	// Only a console release gets a new key, so a PC cache stays valid while a
 	// console row saved under the old key is asked again.

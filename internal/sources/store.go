@@ -74,18 +74,29 @@ func (s *store) saveMatchRules(version int) error {
 	return storage.Save(path, matchRulesStateVersion, matchRulesState{Version: version})
 }
 
+// Keep the optional cache validator out of the public Source model.
+type sourceRecord struct {
+	Source
+	TitleDigests []string `json:"titleDigests,omitempty"`
+}
+
 func (s *store) loadSources() ([]Source, error) {
 	path := s.sourcesPath()
 	if path == "" {
 		return nil, errors.New("sources path unavailable")
 	}
-	var list []Source
-	err := storage.Load(path, sourcesVersion, nil, &list)
+	var stored []sourceRecord
+	err := storage.Load(path, sourcesVersion, nil, &stored)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("load sources: %w", err)
+	}
+	list := make([]Source, len(stored))
+	for i, item := range stored {
+		list[i] = item.Source
+		list[i].titleDigests = item.TitleDigests
 	}
 	return list, nil
 }
@@ -95,7 +106,14 @@ func (s *store) saveSources(list []Source) error {
 	if path == "" {
 		return errors.New("sources path unavailable")
 	}
-	return storage.Save(path, sourcesVersion, list)
+	var stored []sourceRecord
+	if list != nil {
+		stored = make([]sourceRecord, len(list))
+		for i, src := range list {
+			stored[i] = sourceRecord{Source: src, TitleDigests: src.titleDigests}
+		}
+	}
+	return storage.Save(path, sourcesVersion, stored)
 }
 
 // loadReleases unmarshals straight into []*Release so the JSON decoder

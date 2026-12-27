@@ -12,7 +12,6 @@ import (
 	"typhon/internal/catalog"
 	"typhon/internal/emulators"
 	"typhon/internal/sources/feed"
-	"typhon/internal/titles"
 )
 
 // maxRemovedReleases bounds how many vanished-from-the-feed releases a
@@ -34,58 +33,30 @@ func parseFeedEntries(ctx context.Context, sourceID string, entries []feed.Entry
 		if progress != nil && i > 0 && i%progressStep == 0 {
 			progress(i, len(entries))
 		}
-		parsed := memo.Parse(e.Title)
 		kind := KindRelease
 		if e.Type == feed.TypePatch {
 			kind = KindPatch
 		}
-		base, normalized := parsed.Base, parsed.Normalized
-		year := parsed.Year
-		platform := parsed.Platform
-		if e.Game != "" {
-			hint := memo.Parse(e.Game)
-			base, normalized = hint.Base, hint.Normalized
-			if hint.Year != 0 {
-				year = hint.Year
-			}
-			if platform == "" {
-				platform = hint.Platform
-			}
-		}
-		version := parsed.Version
-		if e.ToVersion != "" {
-			version = e.ToVersion
-		}
 		r := &Release{
-			SourceID:        sourceID,
-			GameHint:        e.Game,
-			DistributionID:  e.DistributionID,
-			Kind:            kind,
-			RawTitle:        e.Title,
-			Title:           base,
-			NormalizedTitle: normalized,
-			Version:         version,
-			RawVersion:      parsed.RawVersion,
-			FromVersion:     e.FromVersion,
-			ToVersion:       e.ToVersion,
-			Sequence:        e.Sequence,
-			Edition:         parsed.Edition,
-			Platform:        platform,
-			Languages:       parsed.Languages,
-			Year:            year,
-			Tags:            parsed.Tags,
-			Repacker:        titles.Repacker(parsed.Tags),
-			DLCCount:        parsed.DLCCount,
-			Size:            e.Size,
-			SizeUnknown:     e.SizeUnknown,
-			UploadedAt:      e.UploadedAt,
-			URIs:            e.URIs,
-			Availability:    AvailabilityAvailable,
-			MatchStatus:     catalog.StatusUnmatched,
-			FirstSeenAt:     now,
-			LastSeenAt:      now,
-			CreatedAt:       now,
+			SourceID:       sourceID,
+			GameHint:       e.Game,
+			DistributionID: e.DistributionID,
+			Kind:           kind,
+			RawTitle:       e.Title,
+			FromVersion:    e.FromVersion,
+			ToVersion:      e.ToVersion,
+			Sequence:       e.Sequence,
+			Size:           e.Size,
+			SizeUnknown:    e.SizeUnknown,
+			UploadedAt:     e.UploadedAt,
+			URIs:           e.URIs,
+			Availability:   AvailabilityAvailable,
+			MatchStatus:    catalog.StatusUnmatched,
+			FirstSeenAt:    now,
+			LastSeenAt:     now,
+			CreatedAt:      now,
 		}
+		memo.reparse(r)
 		for _, uri := range e.URIs {
 			if hash, ok := feed.MagnetInfoHash(uri); ok {
 				r.InfoHash = hash

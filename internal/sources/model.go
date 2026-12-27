@@ -39,6 +39,7 @@ const (
 )
 
 type Source struct {
+	titleDigests  []string
 	ParseVersion  int        `json:"parseVersion,omitempty"`
 	ID            string     `json:"id"`
 	Name          string     `json:"name"`

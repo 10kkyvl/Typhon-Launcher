@@ -202,7 +202,6 @@ func (s *Service) resolveRemoteReleases(ctx context.Context, list []*Release, ru
 				Confidence: rm.Confidence,
 				Method:     catalog.Method(rm.Method),
 				Reason:     rm.Reason,
-				Candidates: matchCandidates(rm.Candidates),
 			}}
 			continue
 		}
