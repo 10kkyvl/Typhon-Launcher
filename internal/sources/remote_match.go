@@ -361,8 +361,8 @@ func remoteReleaseQueries(ctx context.Context, memo *titleMemo, list []*Release)
 	return keys, queries, nil
 }
 
-func (s *Service) previewWithCoverage(ctx context.Context, kind Type, location string, result feed.Result) (Preview, error) {
-	preview := s.preview(kind, location, result)
+func (s *Service) previewWithCoverage(ctx context.Context, slot *cachedFeed, result feed.Result) (Preview, error) {
+	preview := s.preview(slot, result)
 	if s.catalog == nil || !s.catalog.HasReleaseMatcher() {
 		return preview, nil
 	}

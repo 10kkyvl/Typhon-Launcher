@@ -245,12 +245,9 @@ func applyFeedResult(src *Source, result feed.Result, partial *catalog.PartialMa
 	}
 	src.LastError = ""
 	src.LastUpdatedAt = &now
-	if result.ETag != "" {
-		src.ETag = result.ETag
-	}
-	if result.LastModified != "" {
-		src.LastModified = result.LastModified
-	}
+	// Fetch carries validators forward on 304 only. A replacement body
+	// without validators must not keep those of the previous feed.
+	src.ETag, src.LastModified = result.ETag, result.LastModified
 	if src.Invalid > 0 || len(src.Warnings) > 0 {
 		src.Health = HealthWarning
 	} else {
