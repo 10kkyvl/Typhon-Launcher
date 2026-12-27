@@ -166,6 +166,20 @@ describe('the conflicts the player has not settled', () => {
 
     expect(get(store.cloudStatusLoading)).toBe(false);
   });
+
+  it('keeps a newer sync and quota when a late status brings details for another game', async () => {
+    const store = await init(status(inConflict()));
+    const late = deferred<CloudStatus>();
+    load = () => late.promise;
+    const loading = store.refreshCloudStatus();
+    emit({ gameId: 'g1', status: 'synced', code: '', message: '', usedBytes: 8, quotaBytes: 10 });
+    late.resolve(status(inConflict(copies('a', 'b')), inConflict(copies('c', 'd'), 'g2')));
+    await loading;
+
+    expect([...get(store.conflictedGames)]).toEqual(['g2']);
+    expect(get(store.cloudStatus)).toMatchObject({ usedBytes: 8, quotaBytes: 10 });
+    expect(get(store.unsettledConflicts).get('g2')).toEqual(copies('c', 'd'));
+  });
 });
 
 // A card or a row draws one game and marks its conflict: what it reads changes only when the games do.
@@ -198,6 +212,45 @@ describe('a conflict while cloud saves cannot settle it', () => {
 // One account's cloud status never reaches the next: cleared on the change, before the new first read.
 describe('the cloud status across a change of account', () => {
   const event = (gameId: string, state: CloudGameStatus['state']): CloudEvent => ({ gameId, status: state, code: '', message: '', usedBytes: 0, quotaBytes: 0 });
+
+  it('does not keep the next player waiting or show them a failure of the previous player', async () => {
+    const store = await init(status());
+    const user = await import('./user');
+    const { toast } = await import('./toasts');
+    const late = deferred<void>();
+    load = async () => {
+      await late.promise;
+      throw new Error('typhon:cloud.network');
+    };
+    const asked = store.refreshCloudStatus();
+    load = async () => status(inConflict());
+    user.currentUser.set(account('b'));
+    await vi.waitFor(() => expect(get(store.conflictedGames).has('g1')).toBe(true));
+    const waiting = get(store.cloudStatusLoading);
+    late.resolve();
+    expect(await asked).toBe(false);
+    expect.soft(waiting).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+    expect(get(store.cloudStatusLoading)).toBe(false);
+  });
+
+  it('keeps events received during the new player’s first load and drops the signed-out snapshot', async () => {
+    const store = await init(status());
+    const user = await import('./user');
+    const signedOut = deferred<CloudStatus>();
+    load = () => signedOut.promise;
+    user.currentUser.set(null);
+    const next = deferred<CloudStatus>();
+    load = () => next.promise;
+    user.currentUser.set(account('b'));
+    emit({ ...event('g1', 'failed'), accountId: 'b', code: 'cloud.quota' });
+    signedOut.resolve({ ...status(), signedIn: false });
+    await signedOut.promise;
+    expect.soft(get(store.cloudStatus)).toBeNull();
+    next.resolve(status(synced()));
+    await vi.waitFor(() => expect(get(store.cloudStatusLoading)).toBe(false));
+    expect(get(store.cloudStatus)?.games[0]).toMatchObject({ state: 'failed', code: 'cloud.quota' });
+  });
 
   it("shows nothing of the account that left before the next one's first status, and drops a load asked for before", async () => {
     const store = await init(status(inConflict(copies('a', 'b'))));
