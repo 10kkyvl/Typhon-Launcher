@@ -854,18 +854,28 @@ func (s *Service) commitExtracted(ctx context.Context, partial, destination stri
 }
 
 func (s *Service) commit(ctx context.Context, partial, destination string) error {
-	if entries, err := os.ReadDir(destination); err == nil && len(entries) == 0 {
-		// Best-effort: this only clears the way for the Rename below. If it
-		// fails, Rename fails too and falls back to MoveDir, which handles a
-		// non-empty (or still-present) destination on its own.
-		if err := os.Remove(destination); err != nil {
-			slog.Warn("remove empty destination before rename", "destination", destination, "error", err)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	state, err := destState(destination)
+	if err != nil {
+		return err
+	}
+	switch state {
+	case destEmpty:
+		if err := os.Remove(destination); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%w: %w", errFilesLocked, err)
 		}
+	case destMissing:
+	default:
+		return platform.ErrDestExists
 	}
-	if err := os.Rename(partial, destination); err == nil {
-		return nil
+	// Staging is on the destination volume. Copying into the final path
+	// would let recovery mistake a partial copy for a committed game.
+	if err := os.Rename(partial, destination); err != nil {
+		return fmt.Errorf("%w: %w", errFilesLocked, err)
 	}
-	return MoveDir(ctx, partial, destination, nil)
+	return nil
 }
 
 func (s *Service) cleanupPartial(partial string) {
