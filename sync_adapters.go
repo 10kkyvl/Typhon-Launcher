@@ -56,6 +56,7 @@ func (a syncLibrary) Apply(items []accountsync.Game) error {
 		merged = append(merged, library.SyncGame{
 			CanonicalGameID: item.CanonicalGameID,
 			PlaytimeSeconds: item.PlaytimeSeconds,
+			SnapshotSeconds: item.SnapshotSeconds,
 			LastPlayed:      item.LastPlayed,
 			Owned:           item.Owned,
 			Favorite:        item.Favorite,
