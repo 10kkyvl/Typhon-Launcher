@@ -120,3 +120,49 @@ describe("the guest's sign in and create account", () => {
     finish();
   });
 });
+
+const badge = (id: string, name: string) => ({ id, name, url: 'https://api.test/v1/profile-badges/' + id + '.svg' });
+
+it('shows server art and translated names in server order, independently of beta access', async () => {
+  const custom = { ...badge('pioneer', 'First wave'), names: { ru: 'Первая волна' } };
+  currentUser.set({ ...me, tester: true, badges: ['founder'], badgeDetails: [custom, custom, badge('admin', 'Moderator')] });
+  const { user } = renderDom(Profile);
+  const icons = screen.queryAllByRole('img', { name: /^(Founder|First wave|Moderator|Admin|Tester)$/ });
+  expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['First wave', 'Moderator']);
+  expect(icons[0].querySelector('img')?.getAttribute('src')).toBe(custom.url);
+  expect(screen.getByRole('heading', { name: 'Ann' })).toBeTruthy();
+  await user.tab();
+  expect(document.activeElement).toBe(icons[0]);
+  expect(document.querySelector('[data-part="tooltip"]')?.textContent?.trim()).toBe('First wave');
+  await user.keyboard('{Escape}');
+  expect(document.querySelector('[data-part="tooltip"]')).toBeNull();
+  locale.set('ru');
+  expect(await screen.findByRole('img', { name: 'Первая волна' })).toBe(icons[0]);
+  expect(screen.getByRole('img', { name: 'Moderator' })).toBeTruthy();
+  currentUser.set({ ...me, id: 'other', displayName: 'Other', tester: true, badges: ['admin'] });
+  await screen.findByRole('heading', { name: 'Other' });
+  expect(document.querySelector('.badges')).toBeNull();
+});
+
+it('drops broken artwork, retries a new profile read and replaces changed art without stale hints', async () => {
+  const original = badge('storm', 'Typhon Storm');
+  currentUser.set({ ...me, badgeDetails: [original] });
+  const { user } = renderDom(Profile);
+  const icon = screen.getByRole('img', { name: original.name });
+  await user.tab();
+  expect(document.activeElement).toBe(icon);
+  icon.querySelector('img')!.dispatchEvent(new Event('error'));
+  await vi.waitFor(() => expect(document.querySelector('.badges')).toBeNull());
+  expect(document.querySelector('[data-part="tooltip"]')).toBeNull();
+  currentUser.set({ ...me, badgeDetails: [{ ...original }] });
+  await screen.findByRole('img', { name: original.name });
+  const updated = { ...original, url: 'https://api.test/v1/profile-badges/v2.svg', name: 'Storm II' };
+  currentUser.set({ ...me, badgeDetails: [updated] });
+  const changed = await screen.findByRole('img', { name: updated.name });
+  expect(changed.querySelector('img')?.src).toBe(updated.url);
+  currentUser.set({ ...me, badgeDetails: [badge('spark', 'Typhon Spark')] });
+  await screen.findByRole('img', { name: 'Typhon Spark' });
+  expect(changed.isConnected).toBe(false);
+  currentUser.set(me);
+  await vi.waitFor(() => expect(document.querySelector('.badges')).toBeNull());
+});

@@ -2,6 +2,7 @@
   import { bpAction } from '../button';
   import { onMount, tick } from 'svelte';
   import { ArrowLeft, Clock3, Gamepad2, Pencil, Trophy, UserRound } from '@lucide/svelte';
+  import ProfileName from '../../components/profile/ProfileName.svelte';
   import Avatar from '../../components/Avatar.svelte';
   import { ownFrame } from '../../profile/frameSources';
   import Artwork from '../../components/Artwork.svelte';
@@ -110,7 +111,9 @@
       <Avatar size="lg" name={displayName} src={$currentUser?.avatarUrl} {...ownFrame($currentUser)} />
       <div class="identity-copy">
         <span class="eyebrow">{#if isGuest || !isAuthenticated}{$t('bp.profile.localLabel')}{:else}@{$currentUser?.username}{/if}</span>
-        <h2>{displayName}</h2>
+        <ProfileName badges={isGuest ? undefined : $currentUser?.badgeDetails}>
+          <h2>{displayName}</h2>
+        </ProfileName>
         {#if isGuest}
           <p>{$t('bp.profile.guestDescription')}</p>
         {:else if isOffline}

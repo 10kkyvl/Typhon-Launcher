@@ -109,6 +109,8 @@ type PresenceView struct {
 
 type PublicProfile struct {
 	UserCard
+	BadgeDetails     account.BadgeDetails       `json:"badgeDetails,omitempty"`
+	Badges           []string                   `json:"badges,omitempty"`
 	Appearance       *account.ProfileAppearance `json:"appearance,omitempty"`
 	AvatarFrameImage *account.FrameImage        `json:"avatarFrameImage,omitempty"`
 	StatusEmoji      string                     `json:"statusEmoji,omitempty"`

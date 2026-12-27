@@ -267,3 +267,13 @@ it.each(['accepted', 'failed'])('discards an Add answered as %s after the accoun
   expect(said()).toEqual([]);
   expect(refresh).not.toHaveBeenCalled();
 });
+
+it('uses the visited profile badges independently of the viewer', async () => {
+  await openAnn(player({ badgeDetails: [
+    { id: 'spark', name: 'Typhon Spark', url: 'https://api.test/v1/profile-badges/one.svg' },
+    { id: 'tester', name: 'Tester', url: 'https://api.test/v1/profile-badges/two.svg' },
+  ] }));
+  expect(screen.queryByRole('img', { name: 'Typhon Spark' })).toBeTruthy();
+  expect(screen.queryByRole('img', { name: 'Tester' })).toBeTruthy();
+  expect(screen.queryByRole('img', { name: 'Admin' })).toBeNull();
+});

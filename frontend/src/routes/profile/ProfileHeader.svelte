@@ -2,6 +2,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { get } from 'svelte/store';
   import { Calendar, EllipsisVertical, Gamepad2, LogIn } from '@lucide/svelte';
+  import ProfileName from '../../lib/components/profile/ProfileName.svelte';
   import Avatar from '../../lib/components/Avatar.svelte';
   import { frameLook } from '../../lib/profile/frameLook';
   import AvatarEditor from '../../lib/components/AvatarEditor.svelte';
@@ -285,7 +286,9 @@
           <h2 class="display-name">{msg('social.guestName')}</h2>
           <span class="username">{msg('social.guestProfileHint')}</span>
         {:else if $currentUser}
-          <h2 class="display-name"><StyledName name={$currentUser.displayName} styleName={look.nameStyle} nameColor={look.nameColor} /></h2>
+          <ProfileName badges={$currentUser.badgeDetails}>
+            <h2 class="display-name"><StyledName name={$currentUser.displayName} styleName={look.nameStyle} nameColor={look.nameColor} /></h2>
+          </ProfileName>
           <span class="username">@{$currentUser.username}</span>
           {#if statusEmoji || statusText}
             <p class="status">{#if statusEmoji}<span class="status-emoji">{statusEmoji}</span>{/if}{#if statusText}<span>{statusText}</span>{/if}</p>

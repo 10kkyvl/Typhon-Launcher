@@ -24,16 +24,18 @@ const (
 )
 
 type CurrentUser struct {
-	ID          string          `json:"id"`
-	Username    string          `json:"username"`
-	DisplayName string          `json:"displayName"`
-	Email       string          `json:"email"`
-	AvatarURL   string          `json:"avatarUrl"`
-	Bio         string          `json:"bio"`
-	Profile     ProfileSettings `json:"profile"`
-	Frames      []OwnedFrame    `json:"frames"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	Tester      bool            `json:"tester"`
+	BadgeDetails BadgeDetails    `json:"badgeDetails,omitempty"`
+	Badges       []string        `json:"badges,omitempty"`
+	ID           string          `json:"id"`
+	Username     string          `json:"username"`
+	DisplayName  string          `json:"displayName"`
+	Email        string          `json:"email"`
+	AvatarURL    string          `json:"avatarUrl"`
+	Bio          string          `json:"bio"`
+	Profile      ProfileSettings `json:"profile"`
+	Frames       []OwnedFrame    `json:"frames"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	Tester       bool            `json:"tester"`
 
 	TermsAccepted *TermsAcceptance `json:"termsAccepted"`
 }
