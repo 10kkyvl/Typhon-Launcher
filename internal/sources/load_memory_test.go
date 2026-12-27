@@ -20,12 +20,20 @@ func TestReleaseStoreDoesNotBufferTheEntireDocument(t *testing.T) {
 		rows[i] = &Release{ID: fmt.Sprint(i), URIs: []string{link}}
 	}
 	allocated := func(f func()) uint64 {
+		// Empty both generations of the JSON encoder's buffer pool.
+		runtime.GC()
+		runtime.GC()
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		f()
 		runtime.ReadMemStats(&after)
 		return after.TotalAlloc - before.TotalAlloc
 	}
+	whole := allocated(func() {
+		if err := storage.Save(st.releasesPath("reference"), releasesVersion, rows); err != nil {
+			t.Fatal(err)
+		}
+	})
 	write := allocated(func() {
 		if err := st.saveReleases("feed", rows); err != nil {
 			t.Fatal(err)
@@ -37,10 +45,11 @@ func TestReleaseStoreDoesNotBufferTheEntireDocument(t *testing.T) {
 			t.Fatalf("load: got %d rows, %v", len(got), err)
 		}
 	})
-	t.Logf("allocated %d bytes saving and %d loading", write, read)
-	// The links alone occupy 4 MiB. Allow the decoded objects and buffers
-	// but no second full copy of the file or whole-document encoder.
-	if write >= n*size || read >= 2*n*size {
+	t.Logf("allocated %d bytes saving (%d whole) and %d loading", write, whole, read)
+	// The race detector discards some pooled encoder buffers. Compare the
+	// two writers under the same instrumentation. On read the links alone
+	// occupy 4 MiB, leaving room for decoded objects but no full file copy.
+	if write*2 >= whole || read >= 2*n*size {
 		t.Fatalf("whole document buffered: write=%d read=%d", write, read)
 	}
 }
