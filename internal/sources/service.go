@@ -1139,7 +1139,8 @@ func sameLocationValue(kind Type, a, b string) bool {
 	if kind == TypeFile {
 		return samePath(a, b)
 	}
-	return strings.EqualFold(a, b)
+	// ValidateURL normalizes the scheme and host; paths and query values retain case.
+	return a == b
 }
 
 func samePath(a, b string) bool {

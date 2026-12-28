@@ -164,3 +164,38 @@ func TestLatePreviewCannotReplaceReaddedFeed(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewAndAddKeepCaseSensitiveURLsSeparate(t *testing.T) {
+	for _, pair := range [][2]string{{"/Feed", "/feed"}, {"/feed?list=A", "/feed?list=a"}} {
+		t.Run(pair[0], func(t *testing.T) {
+			s, cat, dir := testService(t)
+			first := feedBody(t, "First", previewEntries(t, "Lantern")...)
+			second := feedBody(t, "Second", previewEntries(t, "Moon")...)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := first
+				if r.URL.RequestURI() == pair[1] {
+					body = second
+				}
+				if _, err := w.Write([]byte(body)); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer server.Close()
+			a, b := server.URL+pair[0], server.URL+pair[1]
+			if _, err := s.TestSource(a); err != nil {
+				t.Fatal(err)
+			}
+			src := addSource(t, s, b)
+			rows := releasesOf(t, mustServiceAt(t, dir, cat), src.ID, "all")
+			if len(rows) != 1 || rows[0].Release.RawTitle != "Moon" {
+				t.Fatalf("second URL saved the wrong feed: %q", src.Name)
+			}
+			if preview, err := s.TestSource(a); err != nil || preview.Duplicate {
+				t.Fatalf("first URL marked duplicate: %+v, %v", preview, err)
+			}
+			if other := addSource(t, s, a); other.ID == src.ID || other.Name != "First" {
+				t.Fatalf("first URL lost its identity: %+v", other)
+			}
+		})
+	}
+}
