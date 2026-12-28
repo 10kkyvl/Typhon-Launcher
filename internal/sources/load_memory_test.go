@@ -4,11 +4,55 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"testing"
 	"time"
 
 	"typhon/internal/storage"
 )
+
+func TestReleaseStoreDoesNotBufferTheEntireDocument(t *testing.T) {
+	st := newStore(t.TempDir())
+	const n, size = 2048, 2048
+	link := strings.Repeat("x", size)
+	rows := make([]*Release, n)
+	for i := range rows {
+		rows[i] = &Release{ID: fmt.Sprint(i), URIs: []string{link}}
+	}
+	allocated := func(f func()) uint64 {
+		// Empty both generations of the JSON encoder's buffer pool.
+		runtime.GC()
+		runtime.GC()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		f()
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	whole := allocated(func() {
+		if err := storage.Save(st.releasesPath("reference"), releasesVersion, rows); err != nil {
+			t.Fatal(err)
+		}
+	})
+	write := allocated(func() {
+		if err := st.saveReleases("feed", rows); err != nil {
+			t.Fatal(err)
+		}
+	})
+	read := allocated(func() {
+		got, err := st.loadReleases("feed")
+		if err != nil || len(got) != n || got[n-1].URIs[0] != link {
+			t.Fatalf("load: got %d rows, %v", len(got), err)
+		}
+	})
+	t.Logf("allocated %d bytes saving (%d whole) and %d loading", write, whole, read)
+	// The race detector discards some pooled encoder buffers. Compare the
+	// two writers under the same instrumentation. On read the links alone
+	// occupy 4 MiB, leaving room for decoded objects but no full file copy.
+	if write*2 >= whole || read >= 2*n*size {
+		t.Fatalf("whole document buffered: write=%d read=%d", write, read)
+	}
+}
 
 // TestLoadDoesNotDoubleMaterializeReleases guards against service.load()
 // building both the []Release slice storage.Load unmarshals into and a
