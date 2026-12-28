@@ -12,6 +12,7 @@ import (
 	"typhon/internal/library"
 	"typhon/internal/platform"
 	"typhon/internal/sources"
+	"typhon/internal/usagestats"
 )
 
 func TestVerifyAfterPatchRecoveryIgnoresTheRevertedManifest(t *testing.T) {
@@ -380,5 +381,77 @@ func TestVerifyGameIgnoresRewrittenInstallMarker(t *testing.T) {
 	}
 	if state.Ratio != 1 || state.OkBytes != state.TotalBytes {
 		t.Fatalf("ratio = %v ok=%d total=%d, want a full match", state.Ratio, state.OkBytes, state.TotalBytes)
+	}
+}
+
+func TestVerifyFailureSurvivesRestart(t *testing.T) {
+	h := newHarness(t)
+	h.withTorrent(damagedTorrentReport())
+	h.verdict(t)
+	h.downloads.reuseErr = errors.New("torrent metadata unavailable")
+	if err := h.service.VerifyGame("local-1"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitJob(t, "local-1")
+	state, err := h.service.GetVerifyState("local-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range []VerifyState{state, h.restartedState(t)} {
+		if firstCode(got.Error) != "updates.verify_failed" || got.Running || got.CheckedAt != nil || got.Repairable {
+			t.Errorf("failed verification = %+v, want error without the old damage verdict", got)
+		}
+	}
+	h.withTorrent(damagedTorrentReport())
+	if retry := h.verdict(t); retry.Error != "" || !retry.Repairable {
+		t.Fatalf("retry = %+v", retry)
+	}
+}
+
+func TestSuccessfulRepairConsumesDamageVerdict(t *testing.T) {
+	h := newHarness(t)
+	h.withTorrent(damagedTorrentReport())
+	h.verdict(t)
+	if err := h.service.RepairGame("local-1"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitJob(t, "local-1")
+	if got := h.restartedState(t); got.Repairable || got.Ratio != 1 || got.MissingFiles != 0 || got.CorruptedPieces != 0 {
+		t.Errorf("repaired verdict after restart = %+v", got)
+	}
+	if err := h.service.RepairGame("local-1"); !errors.Is(err, errRepairUnavailable) {
+		t.Errorf("duplicate repair = %v, want repair unavailable", err)
+	}
+}
+
+func TestVerifyWithoutMetadataDoesNotInterruptRepair(t *testing.T) {
+	h := newHarness(t)
+	h.withTorrent(damagedTorrentReport())
+	h.verdict(t)
+	events := recordEmits(t, h)
+	repeated := make(chan error, 1)
+	h.service.SetUsageRecorder(func(ev usagestats.Event) {
+		if ev.Type == usagestats.TypeRepairStarted {
+			h.releases.edit(func([]sources.Release) []sources.Release { return nil })
+			repeated <- h.service.VerifyGame("local-1")
+		}
+	})
+	if err := h.service.RepairGame("local-1"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitJob(t, "local-1")
+	select {
+	case err := <-repeated:
+		if !errors.Is(err, errBusy) {
+			t.Errorf("verify while repairing = %v, want busy", err)
+		}
+	default:
+		t.Fatal("the repair never reached the second check")
+	}
+	if got := events.named(EventVerifyCompleted); len(got) != 0 {
+		t.Errorf("a second check overwrote the active repair: %+v", got)
+	}
+	if got := events.last(t, EventRepairCompleted); got.Method != MethodTorrent || got.Ratio != 1 || got.Error != "" {
+		t.Errorf("completed repair = %+v", got)
 	}
 }
