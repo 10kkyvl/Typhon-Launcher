@@ -3,12 +3,14 @@ package search
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"typhon/internal/catalog"
 	"typhon/internal/library"
 	"typhon/internal/sources"
+	"typhon/internal/storage"
 )
 
 var errNoGame = errors.New("game not found")
@@ -65,10 +67,10 @@ func containsAny(values []string, needle string) bool {
 type fakeSources struct {
 	matches sources.ReleaseMatches
 	queries []string
-	gameIDs [][]string
+	gameIDs []map[string]string
 }
 
-func (f *fakeSources) SearchReleaseMatches(query string, gameIDs []string, _ int) sources.ReleaseMatches {
+func (f *fakeSources) SearchReleaseMatches(query string, gameIDs map[string]string, _ int) sources.ReleaseMatches {
 	f.queries = append(f.queries, query)
 	f.gameIDs = append(f.gameIDs, gameIDs)
 	return f.matches
@@ -249,7 +251,7 @@ func TestInstalledGameMergesWithCanonicalHit(t *testing.T) {
 	if hit.Releases != 3 || hit.LatestVersion != "2.31" {
 		t.Fatalf("expected release aggregate on the installed hit, got %+v", hit)
 	}
-	if len(backend.gameIDs) != 1 || len(backend.gameIDs[0]) != 1 || backend.gameIDs[0][0] != "game-1" {
+	if len(backend.gameIDs) != 1 || len(backend.gameIDs[0]) != 1 || backend.gameIDs[0]["game-1"] != "game-1" {
 		t.Fatalf("expected canonical id forwarded to the release index, got %v", backend.gameIDs)
 	}
 }
@@ -573,5 +575,38 @@ func TestEditionDoesNotReplaceItsBaseGame(t *testing.T) {
 				t.Fatalf("games = %+v", got.Games)
 			}
 		})
+	}
+}
+
+func TestSearchCountsOneFeedAcrossCatalogAliases(t *testing.T) {
+	dir := t.TempDir()
+	src := sources.Source{ID: "feed", Enabled: true}
+	if err := storage.Save(filepath.Join(dir, "sources.json"), 1, []sources.Source{src}); err != nil {
+		t.Fatal(err)
+	}
+	current, old := "current", "old"
+	releases := []sources.Release{
+		{ID: "r1", SourceID: src.ID, CanonicalGameID: &current, Availability: sources.AvailabilityAvailable, Version: "1.1"},
+		{ID: "r2", SourceID: src.ID, CanonicalGameID: &old, Availability: sources.AvailabilityAvailable, Version: "2.0"},
+	}
+	if err := storage.Save(filepath.Join(dir, "releases", "feed.json"), 1, releases); err != nil {
+		t.Fatal(err)
+	}
+	index, err := sources.NewServiceAt(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat := fakeCatalog{games: []catalog.Game{{ID: current, Title: "Lantern", AliasIDs: []string{old}}}}
+	s := NewService(nil, cat, index)
+	got := mustSearch(t, s, "Lantern")
+	if len(got.Games) != 1 || got.Games[0].Sources != 1 || got.Games[0].Releases != 2 || got.Games[0].LatestVersion != "2.0" {
+		t.Fatalf("inconsistent release summary for one game in one feed: %+v", got.Games)
+	}
+	if err := index.SetSourceEnabled(src.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	got = mustSearch(t, s, "Lantern")
+	if len(got.Games) != 1 || got.Games[0].Sources != 0 || got.Games[0].Releases != 0 || got.Games[0].LatestVersion != "" {
+		t.Fatalf("disabled feed still annotated the game: %+v", got.Games)
 	}
 }

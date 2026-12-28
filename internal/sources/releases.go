@@ -706,7 +706,7 @@ type releaseAgg struct {
 }
 
 //wails:ignore
-func (s *Service) SearchReleaseMatches(query string, gameIDs []string, unmatchedLimit int) ReleaseMatches {
+func (s *Service) SearchReleaseMatches(query string, canonicalIDs map[string]string, unmatchedLimit int) ReleaseMatches {
 	search := strings.ToLower(strings.TrimSpace(query))
 	matches := ReleaseMatches{Games: map[string]GameReleaseInfo{}, Unmatched: []ReleaseView{}}
 	if search == "" {
@@ -716,12 +716,6 @@ func (s *Service) SearchReleaseMatches(query string, gameIDs []string, unmatched
 		unmatchedLimit = 0
 	}
 	normalized := titles.Normalize(search)
-	wanted := make(map[string]bool, len(gameIDs))
-	for _, id := range gameIDs {
-		if id != "" {
-			wanted[id] = true
-		}
-	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -745,7 +739,10 @@ func (s *Service) SearchReleaseMatches(query string, gameIDs []string, unmatched
 				continue
 			}
 			gameID := *r.CanonicalGameID
-			if !hit && !wanted[gameID] {
+			// Combine aliases before counting distinct feeds and selecting the newest version.
+			if canonical := canonicalIDs[gameID]; canonical != "" {
+				gameID = canonical
+			} else if !hit {
 				continue
 			}
 			a := agg[gameID]
