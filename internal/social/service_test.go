@@ -1456,3 +1456,49 @@ func TestService_FriendsBoundsRetriesDuringRepeatedChanges(t *testing.T) {
 		t.Fatalf("new read after changes settled: page=%+v err=%v", page, err)
 	}
 }
+
+func TestService_IncompleteRefreshKeepsFriendsAndRequestCount(t *testing.T) {
+	for name, body := range map[string]string{
+		"no content":       "",
+		"null page":        "null",
+		"missing friends":  `{"incoming":[],"outgoing":[]}`,
+		"missing requests": `{"friends":[],"incoming":null,"outgoing":[]}`,
+		"missing outgoing": `{"friends":[],"incoming":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, func(string) string { return "1942" }, func(h *harness, w http.ResponseWriter, _ *http.Request) {
+				switch h.reqs.Load() {
+				case 1:
+					writeJSON(h.t, w, pageWithIncoming(1))
+				case 2:
+					if body == "" {
+						w.WriteHeader(http.StatusNoContent)
+						return
+					}
+					writeJSON(h.t, w, body)
+				default:
+					writeJSON(h.t, w, `{"friends":[],"incoming":[],"outgoing":[]}`)
+				}
+			})
+			h.start()
+			h.awaitPoll()
+			if err := h.svc.Refresh(); !errors.Is(err, errBadResponse) {
+				t.Errorf("Refresh = %v, want bad response", err)
+			}
+			page, err := h.svc.Friends()
+			if err != nil || len(page.Friends) != 1 || len(page.Incoming) != 1 || h.reqs.Load() != 2 {
+				t.Fatalf("cached page after incomplete refresh = %+v, %v", page, err)
+			}
+			if countName(h.names(), EventFriends) != 1 || !slices.Equal(h.requestSignals(), []int{1}) {
+				t.Fatalf("incomplete page published: %v", h.names())
+			}
+			if err := h.svc.Refresh(); err != nil {
+				t.Fatalf("retry: %v", err)
+			}
+			page, err = h.svc.Friends()
+			if err != nil || len(page.Friends) != 0 || !slices.Equal(h.requestSignals(), []int{1, 0}) {
+				t.Fatalf("valid empty page = %+v, %v, signals %v", page, err, h.requestSignals())
+			}
+		})
+	}
+}
