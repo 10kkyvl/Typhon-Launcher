@@ -25,6 +25,7 @@ func TestRetrySameTorrentDuringCancellation(t *testing.T) {
 			m.addTestItem("old", StatusDownloading)
 			setItem(m, "old", func(d *Download) {
 				d.InfoHash, d.Destination, d.root = hash, dest, "payload.bin"
+				d.rootKind = payloadFile
 			})
 			release := holdDownloadDrop(t, m, "old")
 			if err := m.Cancel("old"); err != nil {
