@@ -72,7 +72,7 @@ func (s *Service) addReady() bool {
 	return s.d.Releases != nil && s.d.Starter != nil && s.d.DownloadsPath != nil && s.d.AddEnabled != nil
 }
 
-func (s *Service) search(target string) account.RemoteAnswer {
+func (s *Service) search(session account.RemoteSession, target string) account.RemoteAnswer {
 	if !s.addReady() {
 		return failed(codeAddUnavailable)
 	}
@@ -82,6 +82,12 @@ func (s *Service) search(target string) account.RemoteAnswer {
 		return failed(codeAddOff)
 	}
 	found := s.d.Releases.SearchDownloadable(target, maxFound)
+	if !s.d.Enabled() || !session.Current() {
+		return failed(codeDisabled)
+	}
+	if !s.d.AddEnabled() {
+		return failed(codeAddOff)
+	}
 	res := searchResult{Releases: make([]FoundRelease, 0, len(found))}
 	for _, v := range found {
 		r := v.Release
@@ -119,6 +125,12 @@ func (s *Service) add(session account.RemoteSession, all []download.Download, re
 		return failed(codeReleaseMissing)
 	}
 	req, err := s.d.Releases.PrepareDownloadable(releaseID)
+	if !s.d.Enabled() || !session.Current() {
+		return failed(codeDisabled)
+	}
+	if !s.d.AddEnabled() {
+		return failed(codeAddOff)
+	}
 	if err != nil {
 		return failed(codeReleaseMissing)
 	}
