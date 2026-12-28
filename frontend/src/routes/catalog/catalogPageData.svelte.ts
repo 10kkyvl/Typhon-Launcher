@@ -148,6 +148,7 @@ export function createCatalogPageData() {
       sort,
       compatOnly,
       items: [...pages.items],
+      compatByGame: pages.compatByGame,
       total: pages.total,
       page: pages.page,
       failed: pages.failed,
