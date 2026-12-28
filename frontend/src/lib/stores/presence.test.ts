@@ -218,3 +218,21 @@ describe('presence across sessions', () => {
     expect(get(store.shownPresence)).toBe('invisible');
   });
 });
+
+it.each([false, true])('restores the confirmed status if both choices fail (last fails first: %s)', async (reverse) => {
+  const store = await load();
+  const { setStatus } = await import('../services/online');
+  const failures: Array<() => void> = [];
+  vi.mocked(setStatus).mockImplementation(() => new Promise((_, reject) => {
+    failures.push(() => reject(new Error('save refused')));
+  }));
+  const saves = [store.updatePresenceStatus('busy'), store.updatePresenceStatus('invisible')];
+  const settled = Promise.allSettled(saves);
+  for (const index of reverse ? [1, 0] : [0, 1]) {
+    failures[index]();
+    await saves[index].catch(() => {});
+  }
+  await settled;
+  expect(get(store.presenceStatus)).toBe('online');
+  expect(get(store.shownPresence)).toBe('online');
+});
