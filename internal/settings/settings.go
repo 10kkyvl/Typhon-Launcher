@@ -715,6 +715,7 @@ type Service struct {
 	subs        map[int]func(Settings)
 	nextSub     int
 	appliers    []func(prev, next Settings) error
+	saveOnly    []func(prev, next Settings) error
 	version     uint64
 
 	storageInfo func(path string) (platform.StorageInfo, error)
@@ -780,6 +781,21 @@ func (s *Service) AddApplier(fn func(prev, next Settings) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.appliers = append(s.appliers, fn)
+	return nil
+}
+
+// AddSaveApplier runs only for edits to the current profile. While switching
+// profiles the credential still belongs to the previous account, so applying
+// account-bound changes there could edit the wrong account or prevent login.
+//
+//wails:ignore
+func (s *Service) AddSaveApplier(fn func(prev, next Settings) error) error {
+	if fn == nil {
+		return errors.New("settings: nil applier")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.saveOnly = append(s.saveOnly, fn)
 	return nil
 }
 
@@ -870,8 +886,9 @@ func (s *Service) Update(mutate func(*Settings) error) (Settings, error) {
 // otherwise stale is true and no applier is left applied.
 func (s *Service) publish(prev, next Settings, base *uint64) (saved Settings, stale bool, err error) {
 	s.mu.Lock()
-	appliers := make([]func(prev, next Settings) error, len(s.appliers))
-	copy(appliers, s.appliers)
+	appliers := make([]func(prev, next Settings) error, 0, len(s.appliers)+len(s.saveOnly))
+	appliers = append(appliers, s.appliers...)
+	appliers = append(appliers, s.saveOnly...)
 	s.mu.Unlock()
 
 	for i, apply := range appliers {
