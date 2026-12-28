@@ -55,7 +55,21 @@ so a pending admission, removal or reorder stays private. Background progress
 and terminal states remain visible if the disk fails. `download:degraded`
 reports the failure and clears on the next successful save.
 
-Pause/Resume/ForceStart: state check → save candidate (corrective event on failure) → engine gate → emit → `schedule`. `MoveUp`/`MoveDown`/`MoveTo(id, position)` (queued downloads only; `MoveTo` places among the queued ones in one write): publish the new order after saving it, then `download:reordered` `ReorderedEvent{IDs}` (every download id in the manager's order), emitted under `m.mu` so the last event carries the final order; a move to the place already held writes and emits nothing. The frontend (`lib/stores/downloads.ts`, `lib/downloads/order.ts::followOrder`) sorts its list by the ids and reads nothing again; its first read of the list is `initDownloads` (listeners first, then `List`: `downloadsLoaded`; a failed first read is kept in `downloadsLoadError`, Retry = `reloadDownloads`). Cancel (`discard(id, true)`): `dropLocked` (persist first, then `onGone` → `install.DropBroker`) → cancel job → detach engine → `download:removed` → tracked teardown deletes payload only if unfinished and not in-place (`removeContent(destination, name)`). Remove keeps files. `DeleteData` (completed only, not seeding, not in-place): flat ⇒ only own files via `os.OpenRoot`; else `removeContent`.
+Pause/Resume/ForceStart: state check → save candidate (corrective event on failure) → engine gate → emit → `schedule`. `MoveUp`/`MoveDown`/`MoveTo(id, position)` (queued downloads only; `MoveTo` places among the queued ones in one write): publish the new order after saving it, then `download:reordered` `ReorderedEvent{IDs}` (every download id in the manager's order), emitted under `m.mu` so the last event carries the final order; a move to the place already held writes and emits nothing. The frontend (`lib/stores/downloads.ts`, `lib/downloads/order.ts::followOrder`) sorts its list by the ids and reads nothing again; its first read of the list is `initDownloads` (listeners first, then `List`: `downloadsLoaded`; a failed first read is kept in `downloadsLoadError`, Retry = `reloadDownloads`).
+
+`Cancel` calls `discard(id, true)`. It saves the queue without the task, releases the
+installer broker, cancels the job and emits `download:removed`. The tracked teardown
+drops the engine. It removes unfinished data only when the download has an exclusive
+root outside an in-place installation. `Remove` always keeps the files.
+
+`DeleteData` accepts completed downloads outside in-place installations. It journals
+the paths in `cleanup.json` before dropping the queue record and stopping any seed.
+A flat download removes only its own files via `os.OpenRoot`. For other downloads,
+`root` and `rootKind` identify what the torrent wrote. A directory owns its tree.
+Only a single-file torrent can own a sibling `.part`, and neither of its two paths
+can authorize recursive removal. A legacy record needs matching torrent metadata
+to recover a missing type. Otherwise cancellation keeps the data and `DeleteData`
+returns `download.root_unknown`. Disk cleanup also refuses untyped journal entries.
 
 Restart: `loadLocked` demotes downloading/verifying/metadata → queued; `restore` → `restoreOne` (`reserveHashExcept`, `reattach` from cached metainfo or magnet, `settleRestored` re-verifies outside the lock) → paused/queued/downloading. No client ⇒ everything non-terminal `failed` (`download.no_client`).
 
@@ -171,7 +185,10 @@ Apply (`apply.go::StartUpdate` → `runUpdate`): `validatePlan` twice (identity,
 - **Full release** (`applyFullRelease`) clears `<Library>/Games/.staging/<gameID>`,
   calls `downloadRelease` with `Purpose=update`, `UpdatePlanID` and `LibraryID`,
   and reuses an `existingTask` where possible. `waitDownload` checks once a
-  second with a 15-minute stall timeout. `installInto` waits for the unattended
+  second. It reports a stall after 15 continuous minutes of downloading without
+  byte progress. Waiting in the queue, verification and pauses reset the timer.
+  This includes pauses during play and enforced schedule pauses.
+  `installInto` waits for the unattended
   installation with `SkipRegister` through `HandleInstallFinished`.
   With non-empty staging and the game stopped, `swapDirectories` journals the
   swap before the first rename. It retains any older rollback, moves the
@@ -223,10 +240,11 @@ The UI maps `relocate.*` through `lib/relocate/moveMessages.ts`.
    `startJob` checks shutdown
    and conflicts, persists the job and counts the worker under the same lock before `move:started`.
 2. `runPipeline` first tries a rename. On success it records `Renamed` and goes to `repoint`.
-   The copy path writes the manifest, copies to `<target>.staging`, verifies the tree including
-   unexpected files, then journals `commit` before renaming staging to target. A cancellation
-   during copy or verification leaves the source in place. A leftover staging folder remains
-   visible if cleanup fails.
+   The copy path copies to `<target>.staging`, writes a hash manifest of that copy and checks
+   the live source against it. Added or changed files detected during verification block the
+   move. If the source disappears during verification, staging stays on disk. Cancellation
+   during copy or verification leaves the source in place. After a successful check the
+   worker journals `commit` before renaming staging to the target.
 3. `library.Relocate` rebases the executable, saves and uninstall paths and writes the marker.
    For a copy, `cleanupItem` records `cleanup` before removing the old tree.
    A rename and a completed `download.Repoint` already retired the old path.
