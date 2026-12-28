@@ -20,6 +20,10 @@ func (s *Service) RetryInteractive(id string) error {
 	return s.retry(id, true)
 }
 
+func canRetry(item *Installation, interactive bool) bool {
+	return retryable(item.Status) && (!interactive || (external(item.Type) && item.Status != StatusCancelled))
+}
+
 func (s *Service) retry(id string, forceInteractive bool) error {
 	s.mu.Lock()
 	item := s.findLocked(id)
@@ -27,7 +31,7 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		s.mu.Unlock()
 		return errNotFound
 	}
-	if !retryable(item.Status) || s.jobs[id] != nil {
+	if !canRetry(item, forceInteractive) || s.jobs[id] != nil {
 		s.mu.Unlock()
 		return errUnavailable
 	}
@@ -38,10 +42,6 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 	if s.usedByOtherLocked(item) != nil {
 		s.mu.Unlock()
 		return errBusy
-	}
-	if forceInteractive && (!external(item.Type) || item.Status == StatusCancelled) {
-		s.mu.Unlock()
-		return errUnavailable
 	}
 	interactive := item.Interactive || forceInteractive
 	base, err := s.baseLocked()
@@ -179,7 +179,7 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		s.mu.Unlock()
 		return errNotFound
 	}
-	if !retryable(item.Status) || s.jobs[id] != nil {
+	if !canRetry(item, forceInteractive) || s.jobs[id] != nil {
 		s.mu.Unlock()
 		return errUnavailable
 	}
