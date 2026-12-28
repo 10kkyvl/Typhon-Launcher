@@ -181,11 +181,14 @@ func normalizeRoots(paths []string) ([]string, error) {
 	return out, nil
 }
 
-func (s *Service) resolveMetadata(ids []string, result *Result) {
+func (s *Service) resolveMetadata(ctx context.Context, ids []string, result *Result) {
 	if s.metadata == nil || len(ids) == 0 {
 		return
 	}
 	for _, id := range ids {
+		if ctx.Err() != nil {
+			return
+		}
 		if _, err := s.metadata.EnsureFresh(id); err != nil {
 			slog.Warn("discovery metadata", "game", id, "error", err)
 			result.note(id, fmt.Sprintf("метаданные не запрошены: %v", err))
