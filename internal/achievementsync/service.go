@@ -221,6 +221,9 @@ func (s *Service) Report(gameID, appID string, unlocks []achievements.Unlock) er
 	if len(items) == 0 {
 		return nil
 	}
+	if !s.consent() {
+		return s.discard()
+	}
 	s.mu.Lock()
 	err = s.box.add(items, now)
 	s.mu.Unlock()
@@ -296,17 +299,20 @@ func (s *Service) flush(ctx context.Context, ready bool) error {
 		if err := ctx.Err(); err != nil {
 			return s.finishFlush(err)
 		}
-		if !s.consent() {
-			return errors.Join(firstErr, s.discard())
-		}
 		g := game{batch[0].IGDBID, batch[0].SteamAppID}
 		if _, skip := failed[g]; skip {
 			continue
 		}
-		if current, err := s.token(); err == nil && current == "" {
+		// Reading the credential can block while account sync is disabled.
+		current, tokenErr := s.token()
+		if !s.consent() {
+			return errors.Join(firstErr, tokenErr, s.discard())
+		}
+		if tokenErr == nil && current == "" {
 			return errors.Join(firstErr, errSessionChanged, s.discard())
-		} else if err != nil || current != tok {
-			return errors.Join(firstErr, errSessionChanged, err)
+		}
+		if tokenErr != nil || current != tok {
+			return errors.Join(firstErr, errSessionChanged, tokenErr)
 		}
 		req := request{IGDBID: g.igdb, SteamAppID: g.steam}
 		for _, e := range batch {

@@ -955,3 +955,58 @@ func TestReportInvalidTimeDoesNotMaskFreshDuplicate(t *testing.T) {
 		t.Fatalf("reported %+v, want %+v", got, want)
 	}
 }
+
+func TestOptOutDuringCredentialReadStopsAchievementDelivery(t *testing.T) {
+	for _, phase := range []string{"report", "flush"} {
+		t.Run(phase, func(t *testing.T) {
+			r := newRig(t)
+			checkingBatch := false
+			cfg := Config{
+				ConfigDir: r.dir,
+				BaseURL:   r.svc.client.baseURL,
+				Session: account.SessionAccess{Token: func() (string, error) {
+					if phase == "report" || checkingBatch {
+						r.consent = false
+					}
+					return r.token, nil
+				}},
+				AccountID: func(string) (string, error) {
+					checkingBatch = true
+					return r.account, nil
+				},
+				Consent: func() bool { return r.consent },
+				Games:   r.svc.games,
+				IGDBID:  r.svc.igdbID,
+				Clock:   r.svc.now,
+			}
+			svc, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.Report("g1", "620", manyUnlocks(1)); err != nil {
+				t.Fatal(err)
+			}
+			if phase == "flush" {
+				checkingBatch = false
+				if err := svc.Flush(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if r.consent {
+				t.Fatal("did not reach opt-out")
+			}
+			r.consent = true
+			cfg.Session.Token = r.svc.token
+			restarted, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := restarted.Flush(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if n := r.srv.count(); n != 0 {
+				t.Fatalf("sent %d reports after permission was withdrawn", n)
+			}
+		})
+	}
+}
