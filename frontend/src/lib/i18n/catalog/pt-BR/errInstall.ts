@@ -162,7 +162,7 @@ export const errInstall: Record<ErrInstallKey, Message> = {
   'errInstall.diskusageNotDeletable': 'Este item não pode ser excluído',
   'errInstall.diskusageUnsafePath': 'O caminho leva para fora das pastas do launcher ou é um link',
   'errInstall.diskusageNoGame': 'Nenhum jogo especificado',
-  'errInstall.wineBottleCreateFailed': 'Não foi possível preparar o ambiente CrossOver para este jogo',
+  'errInstall.wineBottleCreateFailed': 'Não foi possível preparar o ambiente de execução deste jogo',
   'errInstall.installImageAmbiguous': 'O download contém imagens de diferentes jogos, portanto não pode ser escolhido automaticamente',
   'errInstall.installImageDestination': 'Uma imagem de jogo só pode ser instalada na pasta Consoles de uma pasta de jogos',
   'errInstall.installImageNotFound': 'Nenhuma imagem do jogo para este console foi encontrada no download',
@@ -171,5 +171,5 @@ export const errInstall: Record<ErrInstallKey, Message> = {
   'errInstall.installImageUpdateOnly': 'O download contém apenas uma atualização, não o próprio jogo',
   'errInstall.installImageAddonOnly': 'O download contém apenas um complemento, não o próprio jogo',
   'errInstall.installImageReleaseMismatch': 'Este lançamento pertence a outro jogo ou console. Baixe-o da página do jogo a que pertence ou adicione uma imagem já baixada à mão: Instalado → Adicionar imagem do console.',
-  'errInstall.wineNotInstalled': 'O CrossOver é necessário para instalar e executar jogos no macOS',
+  'errInstall.wineNotInstalled': 'Para instalar e executar jogos de Windows no macOS, instale o CrossOver ou obtenha o Wine Stable gratuitamente pelo WineHQ',
 };

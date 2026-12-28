@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -43,4 +44,25 @@ func TestSaveEnvsFromWithoutBottlesStillHasHostEnv(t *testing.T) {
 	if len(envs) != 1 || envs[0][TokenDocuments] == "" {
 		t.Fatalf("envs = %+v, want the host env so that {game} hints still resolve", envs)
 	}
+}
+
+func TestWineSavePathsUseThePrefixProfile(t *testing.T) {
+	b := wine.Bottle{Path: t.TempDir()}
+	profile := filepath.Join(b.Path, "drive_c", "users", "local-player")
+	for _, dir := range []string{filepath.Join(profile, "Documents"), filepath.Join(profile, "AppData", "Roaming"), filepath.Join(b.Path, "drive_c", "users", "Public")} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := saveEnvsFrom(t.TempDir(), []wine.Bottle{b})[1]
+	if env[TokenUserProfile] != profile || env[TokenDocuments] != filepath.Join(profile, "Documents") {
+		t.Fatalf("profile: %+v", env)
+	}
+	want := filepath.Join(profile, "Saved Games")
+	for _, r := range saveRootsFrom(t.TempDir(), []wine.Bottle{b}) {
+		if r.Path == want {
+			return
+		}
+	}
+	t.Fatalf("missing %s", want)
 }

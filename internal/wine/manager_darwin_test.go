@@ -69,7 +69,7 @@ func TestEnsureCreatesBottleOnce(t *testing.T) {
 		t.Fatalf("MkdirAll: %v", err)
 	}
 
-	first, err := m.Ensure(dest, games)
+	first, err := m.EnsureContext(t.Context(), dest, games)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestEnsureCreatesBottleOnce(t *testing.T) {
 		t.Fatalf("drive target = %q, want %q", target, games)
 	}
 
-	second, err := m.Ensure(dest, games)
+	second, err := m.EnsureContext(t.Context(), dest, games)
 	if err != nil {
 		t.Fatalf("Ensure again: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestEnsurePassesTemplate(t *testing.T) {
 	games := t.TempDir()
 	dest := filepath.Join(games, "Demo")
 
-	if _, err := m.Ensure(dest, games); err != nil {
+	if _, err := m.EnsureContext(t.Context(), dest, games); err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
 	data, err := os.ReadFile(log)
@@ -125,7 +125,7 @@ func TestEnsurePassesTemplate(t *testing.T) {
 
 func TestEnsureNeedsGamesPath(t *testing.T) {
 	m, _, _ := newTestManager(t)
-	if _, err := m.Ensure(filepath.Join(t.TempDir(), "Demo"), "  "); err == nil {
+	if _, err := m.EnsureContext(t.Context(), filepath.Join(t.TempDir(), "Demo"), "  "); err == nil {
 		t.Fatal("Ensure without a games path: want error")
 	}
 }
@@ -135,7 +135,7 @@ func TestListAndLookup(t *testing.T) {
 	games := t.TempDir()
 	dest := filepath.Join(games, "Demo")
 
-	created, err := m.Ensure(dest, games)
+	created, err := m.EnsureContext(t.Context(), dest, games)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestRemoveDeletesBottle(t *testing.T) {
 	games := t.TempDir()
 	dest := filepath.Join(games, "Demo")
 
-	created, err := m.Ensure(dest, games)
+	created, err := m.EnsureContext(t.Context(), dest, games)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestEnsureRemovesOrphanOnDriveFailure(t *testing.T) {
 	}
 	cxbottleTakingEveryDrive(t, m.rt.CxBottle, bottles)
 
-	if _, err := m.Ensure(dest, games); !errors.Is(err, ErrNoFreeDrive) {
+	if _, err := m.EnsureContext(t.Context(), dest, games); !errors.Is(err, ErrNoFreeDrive) {
 		t.Fatalf("Ensure with every drive letter taken: err = %v, want ErrNoFreeDrive", err)
 	}
 
@@ -268,7 +268,7 @@ func TestEnsureKeepsExistingBottleOnDriveFailure(t *testing.T) {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	created, err := m.Ensure(dest, games)
+	created, err := m.EnsureContext(t.Context(), dest, games)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -286,7 +286,7 @@ func TestEnsureKeepsExistingBottleOnDriveFailure(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	if _, err := m.Ensure(dest, games); err == nil {
+	if _, err := m.EnsureContext(t.Context(), dest, games); err == nil {
 		t.Fatal("Ensure on an existing bottle with a broken drive letter: want error")
 	}
 
@@ -356,7 +356,7 @@ func TestEnsureRefusesAnUnclaimedDirectoryBeforeCreation(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Ensure(key, games); !errors.Is(err, os.ErrExist) {
+	if _, err := m.EnsureContext(t.Context(), key, games); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("unclaimed bottle went to the CLI: %v", err)
 	}
 }

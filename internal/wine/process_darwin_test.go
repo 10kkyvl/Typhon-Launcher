@@ -44,7 +44,7 @@ func TestProcessesFiltersByBottle(t *testing.T) {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	b, err := m.Ensure(dest, games)
+	b, err := m.EnsureContext(t.Context(), dest, games)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -81,11 +81,11 @@ func TestAllProcessesCoversEveryBottle(t *testing.T) {
 			t.Fatalf("MkdirAll: %v", err)
 		}
 	}
-	a, err := m.Ensure(first, games)
+	a, err := m.EnsureContext(t.Context(), first, games)
 	if err != nil {
 		t.Fatalf("Ensure first: %v", err)
 	}
-	if _, err := m.Ensure(second, games); err != nil {
+	if _, err := m.EnsureContext(t.Context(), second, games); err != nil {
 		t.Fatalf("Ensure second: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join("testdata", "ps.txt"))

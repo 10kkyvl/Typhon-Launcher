@@ -55,7 +55,7 @@ vi.mock('../../lib/stores/router', async (importOriginal) => ({
 }));
 
 import { Clipboard } from '@wailsio/runtime';
-import { msg, type MessageKey } from '../../lib/i18n';
+import { locale, msg, type MessageKey } from '../../lib/i18n';
 import { getLegalDocument, listLegalDocuments } from '../../lib/services/legal';
 import { sendLogs, type LogUploadStatus } from '../../lib/services/logsUpload';
 import { applyRollback, checkForUpdate, emptyReleaseNotes, noRollback, SelfUpdateError, type SelfUpdateStatus } from '../../lib/services/selfupdate';
@@ -210,19 +210,40 @@ describe('the about tab: the version and the machine', () => {
     expect(await said('settings.aboutMemoryLabel')).toBe(msg('settings.aboutUnknown'));
   });
 
-  it('says the CrossOver version where games need it, and that it is missing', async () => {
+  it('keeps the CrossOver version for older hosts without a runtime field', async () => {
     vi.mocked(getWineStatus).mockResolvedValue({ required: true, installed: true, version: '24.0.5' });
     open();
     expect(await said('settings.aboutRuntimeLabel')).toBe('CrossOver 24.0.5');
   });
 
-  it('says CrossOver is missing', async () => {
-    vi.mocked(getWineStatus).mockResolvedValue({ required: true, installed: false, version: '' });
-    open();
-    expect(await said('settings.aboutRuntimeLabel')).toBe(msg('settings.aboutRuntimeMissing'));
+  it.each([
+    ['ru', 'wine', '10.0', 'Wine 10.0'],
+    ['en', 'wine', '', 'Wine'],
+    ['pt-BR', 'crossover', '', 'CrossOver'],
+    ['es', 'crossover', '26.3', 'CrossOver 26.3'],
+    ['de', 'crossover', '26.3', 'CrossOver 26.3'],
+  ] as const)('shows the detected runtime in %s even without a version', async (language, runtime, version, expected) => {
+    const previous = get(locale);
+    locale.set(language);
+    try {
+      vi.mocked(getWineStatus).mockResolvedValue({ required: true, installed: true, runtime, version });
+      open();
+      expect(await said('settings.aboutRuntimeLabel')).toBe(expected);
+    } finally {
+      locale.set(previous);
+    }
   });
 
-  it('has no runtime row where games need no CrossOver', async () => {
+  it('offers both alternatives when no runtime is installed', async () => {
+    vi.mocked(getWineStatus).mockResolvedValue({ required: true, installed: false, version: '' });
+    open();
+    const hint = await said('settings.aboutRuntimeLabel');
+    expect(hint).toContain('CrossOver');
+    expect(hint).toContain('Wine Stable');
+    expect(hint).toContain('WineHQ');
+  });
+
+  it('has no runtime row where games run natively', async () => {
     open();
     await screen.findByText(msg('settings.aboutSystemLabel'));
     expect(screen.queryByText(msg('settings.aboutRuntimeLabel'))).toBeNull();

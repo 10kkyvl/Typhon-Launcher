@@ -217,8 +217,21 @@ func (m *Manager) SteamRunning(ctx context.Context, b Bottle) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, entry := range parsePS(out) {
+	for _, entry := range m.entries(out) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
 		if !steamProcess(entry.winPath) {
+			continue
+		}
+		if m.rt.Wine != "" {
+			prefix, err := m.prefix(entry.pid)
+			if err != nil {
+				return false, fmt.Errorf("wine: Steam process %d: %w", entry.pid, err)
+			}
+			if filepath.IsAbs(prefix) && prefix == b.Path {
+				return true, nil
+			}
 			continue
 		}
 		env, envErr := m.processEnvironment(ctx, entry.pid)
@@ -335,7 +348,10 @@ func (m *Manager) killOwned(ctx context.Context, b Bottle, winPaths ...string) e
 		return err
 	}
 	found := make([]Process, 0, 4)
-	for _, entry := range parsePS(out) {
+	for _, entry := range m.entries(out) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if p, ok := match(entry, b); ok {
 			found = append(found, p)
 			continue
@@ -346,6 +362,19 @@ func (m *Manager) killOwned(ctx context.Context, b Bottle, winPaths ...string) e
 	}
 	var failed []string
 	for _, p := range found {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if m.rt.Wine != "" {
+			prefix, err := m.prefix(p.PID)
+			if err != nil {
+				failed = append(failed, fmt.Sprintf("%d: %v", p.PID, err))
+				continue
+			}
+			if !filepath.IsAbs(prefix) || prefix != b.Path || !sameWineProcess(p.PID, p.CreatedAt) {
+				continue
+			}
+		}
 		proc, err := os.FindProcess(p.PID)
 		if err != nil {
 			failed = append(failed, fmt.Sprintf("%d: %v", p.PID, err))

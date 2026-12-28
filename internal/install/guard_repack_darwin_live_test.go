@@ -62,7 +62,7 @@ func runRepackLive(t *testing.T, full bool) {
 		}
 	}
 	manager := wine.NewManager(rt)
-	b, err := manager.Ensure(dest, root)
+	b, err := manager.EnsureContext(t.Context(), dest, root)
 	if err != nil {
 		t.Fatal(err)
 	}

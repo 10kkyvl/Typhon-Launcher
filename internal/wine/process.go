@@ -28,7 +28,7 @@ type psEntry struct {
 	createdAt time.Time
 }
 
-// psLine разбирает строку `ps -ax -o pid,lstart,command`: pid, время старта в
+// psLine разбирает строку `ps -axww -o pid,lstart,command`: pid, время старта в
 // формате lstart, затем команда. Нас интересуют только строки, где команда
 // начинается с буквы диска — так wine печатает windows-программы, и это
 // единственный признак, отличающий их от нативных процессов.
@@ -53,8 +53,8 @@ func parseCommands(out string, pattern *regexp.Regexp) []psEntry {
 		if match == nil {
 			continue
 		}
-		pid, err := strconv.Atoi(match[1])
-		if err != nil {
+		pid, err := strconv.ParseInt(match[1], 10, 32)
+		if err != nil || pid <= 0 {
 			continue
 		}
 		started, err := time.ParseInLocation(lstartLayout, normalizeSpaces(match[2]), time.Local)
@@ -65,7 +65,7 @@ func parseCommands(out string, pattern *regexp.Regexp) []psEntry {
 		if exe := psExeSuffix.FindStringSubmatch(path); exe != nil {
 			path = exe[1]
 		}
-		entries = append(entries, psEntry{pid: pid, winPath: path, createdAt: started})
+		entries = append(entries, psEntry{pid: int(pid), winPath: path, createdAt: started})
 	}
 	return entries
 }
@@ -82,7 +82,7 @@ func (m *Manager) processList(ctx context.Context) (string, error) {
 	if m.psOutput != nil {
 		return m.psOutput()
 	}
-	out, err := psOutput(ctx, "-ax", "-o", "pid,lstart,command")
+	out, err := psOutput(ctx, "-axww", "-o", "pid,lstart,command")
 	if err != nil {
 		return "", fmt.Errorf("перечисление процессов: %w", err)
 	}
@@ -96,6 +96,8 @@ func (m *Manager) processList(ctx context.Context) (string, error) {
 func psOutput(ctx context.Context, args ...string) (string, error) {
 	//nolint:gosec // G204: аргументы ps собраны внутри пакета из констант и pid
 	cmd := exec.CommandContext(ctx, "ps", args...)
+	// lstart uses English month names, while game paths may use non-ASCII characters.
+	cmd.Env = append(os.Environ(), "LC_ALL=en_US.UTF-8")
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	if err != nil {
@@ -142,6 +144,47 @@ func processEnvironmentValue(environment, key string) (string, bool) {
 	return strings.TrimSpace(value), true
 }
 
+func (m *Manager) entries(snapshot string) []psEntry {
+	if m.rt.Wine == "" {
+		return parsePS(snapshot)
+	}
+	// Only allow the selected loader before the Windows path. A shell
+	// mentioning the whole Wine command in its arguments is not the game.
+	bin := regexp.QuoteMeta(filepath.Dir(m.rt.Wine))
+	loader := `(?:"?(?:` + bin + `/)?wine(?:64)?(?:-preloader)?"?\s+)?`
+	return parseCommands(snapshot, regexp.MustCompile("(?i)"+psHeader+loader+`"?([A-Za-z]:\\[^"]+)(?:".*)?$`))
+}
+
+func (m *Manager) prefix(pid int) (string, error) {
+	if m.processEnv != nil {
+		env, err := m.processEnv(pid)
+		prefix, _ := processEnvironmentValue(env, "WINEPREFIX")
+		return prefix, err
+	}
+	return wineProcessPrefix(pid)
+}
+
+// A drive letter can refer to different directories in different prefixes.
+// Restrict each candidate before translating its path, including the shared Z: drive.
+func (m *Manager) processDrives(pid int, bottles []Bottle, shared driveMap) ([]Bottle, driveMap) {
+	if m.rt.Wine == "" {
+		return bottles, shared
+	}
+	prefix, err := m.prefix(pid)
+	if err != nil || !filepath.IsAbs(prefix) {
+		return nil, nil
+	}
+	if shared != nil && prefix == filepath.Join(m.BottlesDir, SharedBottleName()) {
+		return nil, shared
+	}
+	for i, b := range bottles {
+		if prefix == b.Path {
+			return bottles[i : i+1], nil
+		}
+	}
+	return nil, nil
+}
+
 // Processes отбирает процессы, чей путь после перевода в native лежит внутри
 // каталога установки этого бутыля. Буква сама по себе не признак: разные
 // бутыли могут независимо выбрать одну и ту же свободную букву.
@@ -154,12 +197,18 @@ func (m *Manager) Processes(ctx context.Context, b Bottle) ([]Process, error) {
 		return nil, err
 	}
 	result := make([]Process, 0, 4)
-	for _, entry := range parsePS(out) {
+	for _, entry := range m.entries(out) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if p, ok := match(entry, b); ok {
-			result = append(result, p)
+			owned, _ := m.processDrives(entry.pid, []Bottle{b}, nil)
+			if len(owned) > 0 {
+				result = append(result, p)
+			}
 		}
 	}
-	return result, nil
+	return result, ctx.Err()
 }
 
 // AllProcesses перечисляет процессы всех наших бутылей: цикл детекта игр
@@ -185,10 +234,21 @@ func (m *Manager) AllProcesses(ctx context.Context) ([]Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries := parsePS(out)
+	if len(bottles) == 0 && len(shared) == 0 {
+		return nil, ctx.Err()
+	}
+	entries := m.entries(out)
 	result := make([]Process, 0, len(entries))
 	for _, entry := range entries {
-		if p, ok := matchAny(entry, bottles); ok {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		onC := strings.HasPrefix(entry.winPath, `C:\`) || strings.HasPrefix(entry.winPath, `c:\`)
+		if m.rt.Wine != "" && onC {
+			continue
+		}
+		owned, common := m.processDrives(entry.pid, bottles, shared)
+		if p, ok := matchAny(entry, owned); ok {
 			result = append(result, p)
 			continue
 		}
@@ -199,16 +259,16 @@ func (m *Manager) AllProcesses(ctx context.Context) ([]Process, error) {
 		// Диск c: пропускается: за ним внутренности самого бутыля — Steam,
 		// системные службы, explorer, — а игры в общем бутыле лежат
 		// снаружи. Без этого каждый снимок приносил бы десяток чужих строк.
-		if strings.HasPrefix(strings.ToLower(entry.winPath), `c:\`) {
+		if onC {
 			continue
 		}
-		if native, ok := shared.toNative(entry.winPath); ok {
+		if native, ok := common.toNative(entry.winPath); ok {
 			result = append(result, Process{
 				PID: entry.pid, WinPath: entry.winPath, Path: native, CreatedAt: entry.createdAt,
 			})
 		}
 	}
-	relative, err := relativeGames(ctx, out, m.rt.Root, bottles, shared, wineImage)
+	relative, err := m.relativeGames(ctx, out, bottles, shared, wineImage)
 	if err != nil {
 		return nil, err
 	}
@@ -258,6 +318,27 @@ const defaultKillTimeout = 10 * time.Second
 // его дольше нечего: вызывающему всё равно вернётся ошибка таймаута.
 const killReapGrace = 200 * time.Millisecond
 
+func (m *Manager) serverEnv(b Bottle) ([]string, error) {
+	if b.Shared {
+		return nil, errors.New("wine: refusing to stop a shared bottle")
+	}
+	if m.rt.Wine == "" {
+		return append(os.Environ(), "WINEPREFIX="+b.Path, "CX_BOTTLE="+b.Name), nil
+	}
+	if !filepath.IsAbs(b.Path) || filepath.Dir(b.Path) != m.BottlesDir || filepath.Base(b.Path) != b.Name ||
+		strings.EqualFold(b.Name, SharedBottleName()) || filepath.Clean(b.Path) != b.Path {
+		return nil, fmt.Errorf("wine: invalid private prefix %q", b.Path)
+	}
+	info, err := os.Lstat(b.Path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("wine: invalid prefix directory %q", b.Path)
+	}
+	return m.wineEnv(b), nil
+}
+
 // Kill валит бутыль целиком. Это безопасно ровно потому, что бутыль заведён
 // под одну установку: чужого в нём нет.
 //
@@ -272,9 +353,13 @@ func (m *Manager) Kill(b Bottle) error {
 	if timeout <= 0 {
 		timeout = defaultKillTimeout
 	}
+	env, err := m.serverEnv(b)
+	if err != nil {
+		return err
+	}
 	//nolint:gosec // G204: путь до wineserver получен из Detect
 	cmd := exec.Command(m.rt.WineServer, "-k")
-	cmd.Env = append(os.Environ(), "WINEPREFIX="+b.Path, "CX_BOTTLE="+b.Name)
+	cmd.Env = env
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -318,9 +403,14 @@ func (m *Manager) KillContext(ctx context.Context, b Bottle) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	env, err := m.serverEnv(b)
+	if err != nil {
+		return err
+	}
 	//nolint:gosec // G204: путь до wineserver получен из Detect
 	cmd := exec.CommandContext(ctx, m.rt.WineServer, "-k")
-	cmd.Env = append(os.Environ(), "WINEPREFIX="+b.Path, "CX_BOTTLE="+b.Name)
+	cmd.Env = env
+	cmd.WaitDelay = killReapGrace
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {

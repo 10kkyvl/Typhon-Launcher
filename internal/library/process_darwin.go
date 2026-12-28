@@ -17,8 +17,8 @@ import (
 )
 
 var (
-	errNoBottle     = errors.New("для этой игры нет бутыля CrossOver")
-	errNoRuntime    = errors.New("для запуска игр на macOS нужен CrossOver")
+	errNoBottle     = errors.New("для этой игры нет префикса CrossOver или Wine")
+	errNoRuntime    = errors.New("для запуска игр на macOS нужен CrossOver или Wine")
 	errGameNotSeen  = errors.New("процесс игры не появился в бутыле")
 	errNoContext    = errors.New("сервис библиотеки ещё не запущен")
 	errNoSharedStop = errors.New("остановка игры в общем бутыле недоступна")

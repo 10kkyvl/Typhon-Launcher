@@ -28,7 +28,7 @@ func attemptDiscovery(ctx context.Context, in discoverySpec) (discoveryOutcome, 
 	}
 	rt, err := wine.Detect()
 	if errors.Is(err, wine.ErrNotInstalled) {
-		return discoveryOutcome{reason: "CrossOver не найден"}, nil
+		return discoveryOutcome{reason: "CrossOver и Wine не найдены"}, nil
 	}
 	if err != nil {
 		return discoveryOutcome{}, err

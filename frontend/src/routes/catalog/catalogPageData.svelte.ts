@@ -72,8 +72,7 @@ export function createCatalogPageData() {
   let genre = $state(restored?.genre ?? '');
   let sort = $state<Sort>(restored?.sort ?? 'auto');
   let compatOnly = $state(restored?.compatOnly ?? false);
-  // Бейдж и фильтр имеют смысл только там, где игры идут через CrossOver: на
-  // Windows они запускаются нативно, и цифра «94% запускается» там ни о чём.
+  // Отчёты о запуске на macOS не показывают совместимость с конкретной средой.
   let compatRelevant = $state(false);
   let sentinel = $state<HTMLElement>();
   let platform = $state(restored?.platform ?? "");

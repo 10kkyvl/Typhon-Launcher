@@ -38,7 +38,7 @@ func TestLiveBottleLifecycle(t *testing.T) {
 		t.Fatalf("MkdirAll: %v", err)
 	}
 
-	bottle, err := m.Ensure(dest, games)
+	bottle, err := m.EnsureContext(t.Context(), dest, games)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestLiveProcessesSeeARealWindowsProgram(t *testing.T) {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	bottle, err := m.Ensure(dest, games)
+	bottle, err := m.EnsureContext(t.Context(), dest, games)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}

@@ -2,9 +2,9 @@
 
 package platform
 
-// WineStatus отвечает интерфейсу на вопрос «нужен ли здесь CrossOver и есть
-// ли он». Required=false значит, что и спрашивать не о чем.
+// WineStatus identifies the active Windows runtime, even without a bundle version.
 type WineStatus struct {
+	Runtime   string `json:"runtime"`
 	Required  bool   `json:"required"`
 	Installed bool   `json:"installed"`
 	Version   string `json:"version"`

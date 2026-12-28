@@ -28,9 +28,10 @@ afterEach(() => {
 });
 
 describe('GameInstall: the Steam bottle switch while its choice saves', () => {
-  it('is held: in the Tab order, described by why, and a press changes nothing', async () => {
+  it.each(['crossover', 'wine'])('is held for %s: in the Tab order, described by why, and a press changes nothing', async (runtime) => {
     const toggleRequiresSteam = vi.fn(async () => {});
-    const data = { wineStatus: { required: true }, requiresSteam: true, requiresSteamSaving: true, imageBusy: false, toggleRequiresSteam } as unknown as GamePageData;
+    const wineStatus = { required: true, installed: true, runtime, version: '' };
+    const data = { wineStatus, requiresSteam: true, requiresSteamSaving: true, imageBusy: false, toggleRequiresSteam } as unknown as GamePageData;
     const { user } = renderDom(GameInstall, {
       data,
       uid: 'g',

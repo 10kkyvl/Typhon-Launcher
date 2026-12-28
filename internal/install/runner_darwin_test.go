@@ -112,7 +112,7 @@ func TestWineRunnerBottlePrefersSharedBottle(t *testing.T) {
 		detect:    func() (wine.Runtime, error) { return rt, nil },
 	}
 
-	bottle, err := r.bottle(runSpec{Destination: dest})
+	bottle, err := r.bottle(t.Context(), runSpec{Destination: dest})
 	if err != nil {
 		t.Fatalf("bottle: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestWineRunnerBottleFallsBackWithoutSharedBottle(t *testing.T) {
 		detect:    func() (wine.Runtime, error) { return rt, nil },
 	}
 
-	bottle, err := r.bottle(runSpec{Destination: dest})
+	bottle, err := r.bottle(t.Context(), runSpec{Destination: dest})
 	if err != nil {
 		t.Fatalf("bottle: %v", err)
 	}
@@ -177,7 +177,7 @@ func TestWineRunnerBottleSharedNameFromEnv(t *testing.T) {
 		detect:    func() (wine.Runtime, error) { return rt, nil },
 	}
 
-	bottle, err := r.bottle(runSpec{Destination: dest})
+	bottle, err := r.bottle(t.Context(), runSpec{Destination: dest})
 	if err != nil {
 		t.Fatalf("bottle: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestWineRunnerBottleSharedHandlesSpecialPath(t *testing.T) {
 		detect:    func() (wine.Runtime, error) { return rt, nil },
 	}
 
-	bottle, err := r.bottle(runSpec{Destination: dest})
+	bottle, err := r.bottle(t.Context(), runSpec{Destination: dest})
 	if err != nil {
 		t.Fatalf("bottle: %v", err)
 	}
@@ -491,5 +491,48 @@ func TestVerifyRepackSettingReachesTheBridgeOnMac(t *testing.T) {
 				t.Fatalf("bridge mode = %q, want %q", mode, tc.want)
 			}
 		})
+	}
+}
+
+func TestStandaloneWineInstallerUsesGuardAndMappedPaths(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	games, dest, setup := bridgeFixture(t)
+	bin := t.TempDir()
+	rt := wine.Runtime{Wine: filepath.Join(bin, "wine"), WineServer: filepath.Join(bin, "wineserver")}
+	script := `#!/bin/sh
+set -eu
+if [ "$1" = wineboot.exe ]; then
+ mkdir -p "$WINEPREFIX/drive_c" "$WINEPREFIX/dosdevices"
+ ln -s ../drive_c "$WINEPREFIX/dosdevices/c:"
+ ln -s / "$WINEPREFIX/dosdevices/z:"
+ exit 0
+fi
+test "$4" = '--'
+test "$5" = 'T:\Demo\setup.exe'
+test "$6" = '/S'
+test "$7" = '/D=T:\Demo'
+test -f setup.exe
+guard=$(printf '%s' "$1" | tr '\\' '/')
+cancel=$(printf '%s' "$3" | tr '\\' '/')
+test -s "$WINEPREFIX/drive_c/${guard#C:/}"
+printf 'stopped\n' > "$WINEPREFIX/drive_c/${cancel#C:/}.stopped"
+exit 19
+`
+	if err := os.WriteFile(rt.Wine, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	r := wineRunner{gamesPath: func() string { return games }, detect: func() (wine.Runtime, error) { return rt, nil }}
+	spec := runSpec{Path: setup, Dir: dest, Destination: dest, Engine: EngineNsis, Hidden: true}
+	code, err := r.run(t.Context(), spec)
+	if err != nil || code != 19 {
+		t.Fatalf("guard exit = %d, error %v", code, err)
+	}
+	b, ok := wine.NewManager(rt).Lookup(dest)
+	if !ok {
+		t.Fatal("installed game has no prefix")
+	}
+	entries, err := os.ReadDir(filepath.Join(b.Path, "drive_c"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("guard cleanup: %v %v", entries, err)
 	}
 }

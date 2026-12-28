@@ -361,7 +361,7 @@ describe('actionErrorText over every clause code and every action its callers pa
     ['ru', 'emulators.not_exe', 'emul.saveFailed', 'Не удалось сохранить путь к эмулятору: нужен исполняемый файл эмулятора (.exe)'],
     ['en', 'emulators.not_exe', 'emul.saveFailed', 'Could not save the emulator path. An emulator executable (.exe) is required'],
     ['en', 'library.no_executable', 'modals.propertiesExeSaveFailed', 'Could not save the executable. Executable file not found'],
-    ['ru', 'library.crossover_unavailable', 'modals.propertiesExeSaveFailed', 'Не удалось сохранить исполняемый файл. CrossOver не установлен или недоступен'],
+    ['ru', 'library.crossover_unavailable', 'modals.propertiesExeSaveFailed', 'Не удалось сохранить исполняемый файл. CrossOver и Wine недоступны'],
     ['en', 'library.moving', 'emul.saveFailed', 'Could not save the emulator path. The game is being moved. Wait until the move finishes'],
     [
       'ru',

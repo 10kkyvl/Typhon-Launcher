@@ -112,7 +112,7 @@ export function createSettingsPage() {
       try {
         wineStatus = await getWineStatus();
       } catch (err) {
-        console.warn('settings: CrossOver status', err);
+        console.warn('settings: game runtime status', err);
       }
       try {
         legalDocs = await listLegalDocuments();

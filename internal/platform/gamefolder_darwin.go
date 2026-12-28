@@ -35,7 +35,7 @@ func OpenGameFolder(path, executable string) error {
 		var ok bool
 		bottle, ok = manager.Lookup(path)
 		if !ok {
-			return fmt.Errorf("CrossOver bottle not found for %s", path)
+			return fmt.Errorf("Windows prefix not found for %s", path)
 		}
 	}
 	winPath, err := bottle.ToWindows(path)

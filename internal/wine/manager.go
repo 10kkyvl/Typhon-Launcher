@@ -1,6 +1,7 @@
 package wine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -33,24 +34,31 @@ type Manager struct {
 }
 
 func NewManager(rt Runtime) *Manager {
-	return &Manager{rt: rt, BottlesDir: defaultBottlesDir()}
+	return &Manager{rt: rt, BottlesDir: defaultBottlesDir(rt)}
 }
 
-func defaultBottlesDir() string {
+func defaultBottlesDir(rt Runtime) string {
 	home, err := os.UserHomeDir()
-	if err != nil {
+	if err != nil || !filepath.IsAbs(home) {
 		return ""
 	}
-	return filepath.Join(home, "Library", "Application Support", "CrossOver", "Bottles")
+	support := filepath.Join(home, "Library", "Application Support")
+	if rt.Wine != "" {
+		return filepath.Join(support, "Typhon", "Wine", "Bottles")
+	}
+	return filepath.Join(support, "CrossOver", "Bottles")
 }
 
 // Runtime отдаёт рантайм, с которым менеджер работает: версия нужна
 // вызывающим для диагностики.
 func (m *Manager) Runtime() Runtime { return m.rt }
 
-// Ensure возвращает бутыль под этот каталог установки, заводя его при первом
+// EnsureContext возвращает бутыль под этот каталог установки, заводя его при первом
 // обращении. Буква диска возвращается на папку игр при каждом вызове.
-func (m *Manager) Ensure(destDir, gamesPath string) (Bottle, error) {
+func (m *Manager) EnsureContext(ctx context.Context, destDir, gamesPath string) (Bottle, error) {
+	if err := ctx.Err(); err != nil {
+		return Bottle{}, err
+	}
 	if strings.TrimSpace(gamesPath) == "" {
 		return Bottle{}, errNoGamesPath
 	}
@@ -83,11 +91,17 @@ func (m *Manager) Ensure(destDir, gamesPath string) (Bottle, error) {
 		}
 		return Bottle{}, fmt.Errorf("wine: cannot create bottle %s: %w", path, err)
 	}
-	//nolint:gosec // G204: путь до cxbottle получен из Detect, имя бутыля построено bottleName
-	cmd := exec.Command(m.rt.CxBottle, "--bottle", name, "--create",
-		"--template", bottleTemplate, "--description", "Typhon: "+filepath.Base(dest))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return Bottle{}, fmt.Errorf("создание бутыля %s: %w: %s", name, err, strings.TrimSpace(string(out)))
+	if m.rt.Wine != "" {
+		if err := m.initPrefix(ctx, path); err != nil {
+			return Bottle{}, err
+		}
+	} else {
+		//nolint:gosec // G204: путь до cxbottle получен из Detect, имя бутыля построено bottleName
+		cmd := exec.Command(m.rt.CxBottle, "--bottle", name, "--create",
+			"--template", bottleTemplate, "--description", "Typhon: "+filepath.Base(dest))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return Bottle{}, fmt.Errorf("создание бутыля %s: %w: %s", name, err, strings.TrimSpace(string(out)))
+		}
 	}
 
 	letter, err := freeDrive(filepath.Join(path, "dosdevices"))
@@ -184,6 +198,15 @@ func (m *Manager) Remove(destDir string) error {
 	}
 	b, ok := m.Lookup(dest)
 	if !ok || b.Key != dest {
+		return nil
+	}
+	if m.rt.Wine != "" {
+		if b.Name != bottleName(dest) {
+			return fmt.Errorf("wine: unexpected prefix %s", b.Name)
+		}
+		if err := os.RemoveAll(b.Path); err != nil {
+			return fmt.Errorf("wine: remove prefix %s: %w", b.Name, err)
+		}
 		return nil
 	}
 	//nolint:gosec // G204: имя бутыля прочитано из нашей же метки

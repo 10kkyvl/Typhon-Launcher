@@ -17,7 +17,7 @@ import (
 	"typhon/internal/wine"
 )
 
-var errWineMissing = uierr.New("wine.not_installed", "для установки игр на macOS нужен CrossOver")
+var errWineMissing = uierr.New("wine.not_installed", "для установки игр на macOS нужен CrossOver или Wine")
 
 // wineRunner ставит игру в её собственном бутыле. Повышения прав здесь нет:
 // UAC на macOS не существует; повышение прав через Windows-воркер не
@@ -38,7 +38,7 @@ func newRunner(gamesPath func() string) runner {
 }
 
 func (r wineRunner) run(ctx context.Context, spec runSpec) (int, error) {
-	bottle, err := r.bottle(spec)
+	bottle, err := r.bottle(ctx, spec)
 	if err != nil {
 		return 0, err
 	}
@@ -68,7 +68,7 @@ func (r wineRunner) run(ctx context.Context, spec runSpec) (int, error) {
 // найдёт её в том же префиксе, и Steam API, оверлей и достижения будут
 // рабочими. Разные бутыли для установки и запуска развели бы VC-редисты,
 // ассоциации и запись удаления не туда, куда реально легла игра.
-func (r wineRunner) bottle(spec runSpec) (wine.Bottle, error) {
+func (r wineRunner) bottle(ctx context.Context, spec runSpec) (wine.Bottle, error) {
 	dest := spec.Destination
 	if dest == "" {
 		dest = filepath.Dir(spec.Path)
@@ -98,7 +98,7 @@ func (r wineRunner) bottle(spec runSpec) (wine.Bottle, error) {
 	if r.gamesPath != nil {
 		games = r.gamesPath()
 	}
-	bottle, err := manager.Ensure(dest, games)
+	bottle, err := manager.EnsureContext(ctx, dest, games)
 	if err != nil {
 		return wine.Bottle{}, uierr.Wrap("wine.bottle_create_failed", err)
 	}

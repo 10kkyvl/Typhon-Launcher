@@ -259,7 +259,7 @@ func main() {
 	// Отсутствие CrossOver — не повод не стартовать: каталог и загрузки
 	// работают и без него, а установка и запуск отдадут понятную ошибку.
 	if status := platform.Wine(); status.Required {
-		slog.Info("wine runtime", "installed", status.Installed, "version", status.Version)
+		slog.Info("wine runtime", "runtime", status.Runtime, "installed", status.Installed, "version", status.Version)
 	}
 
 	// Read the live slot in case the panic happens after telemetry starts.
@@ -584,10 +584,12 @@ func compatEnvFrom(
 	rt, err := detect()
 	switch {
 	case err == nil:
-		env.CrossOver = rt.Version
+		if rt.Wine == "" {
+			env.CrossOver = rt.Version
+		}
 	case errors.Is(err, wine.ErrNotInstalled):
 	default:
-		return compat.Env{}, fmt.Errorf("detect CrossOver: %w", err)
+		return compat.Env{}, fmt.Errorf("detect Windows runtime: %w", err)
 	}
 	return env, nil
 }

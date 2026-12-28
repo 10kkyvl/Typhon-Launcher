@@ -29,6 +29,12 @@ func TestCompatEnvFrom(t *testing.T) {
 			want:       compat.Env{OSVersion: "macOS 26.6.2", CrossOver: "26.3", Chip: "Apple M4 Pro"},
 		},
 		{
+			name:       "standalone Wine is not a CrossOver version",
+			systemInfo: func() (platform.SystemInfo, error) { return info, nil },
+			detect:     func() (wine.Runtime, error) { return wine.Runtime{Wine: "/bin/wine", Version: "11.0"}, nil },
+			want:       compat.Env{OSVersion: "macOS 26.6.2", Chip: "Apple M4 Pro"},
+		},
+		{
 			name:       "CrossOver is not installed",
 			systemInfo: func() (platform.SystemInfo, error) { return info, nil },
 			detect: func() (wine.Runtime, error) {

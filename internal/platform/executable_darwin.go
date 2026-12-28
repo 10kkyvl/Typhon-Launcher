@@ -25,7 +25,7 @@ func SelectGameExecutable(title, installDir, current, language string) (string, 
 	}
 	rt, err := wine.Detect()
 	if err != nil {
-		return "", uierr.Wrap("library.crossover_unavailable", fmt.Errorf("CrossOver недоступен: %w", err))
+		return "", uierr.Wrap("library.crossover_unavailable", fmt.Errorf("CrossOver и Wine недоступны: %w", err))
 	}
 	manager := wine.NewManager(rt)
 	bottle, err := manager.SharedBottle(installDir)
@@ -36,7 +36,7 @@ func SelectGameExecutable(title, installDir, current, language string) (string, 
 		var ok bool
 		bottle, ok = manager.Lookup(installDir)
 		if !ok {
-			return "", uierr.New("library.bottle_unavailable", "бутыль CrossOver для игры не найден")
+			return "", uierr.New("library.bottle_unavailable", "префикс для игры не найден")
 		}
 	}
 	initial := installDir
@@ -48,7 +48,7 @@ func SelectGameExecutable(title, installDir, current, language string) (string, 
 	}
 	winInitial, err := bottle.ToWindows(initial)
 	if err != nil {
-		return "", uierr.Wrap("library.bottle_unavailable", fmt.Errorf("начальная папка CrossOver: %w", err))
+		return "", uierr.Wrap("library.bottle_unavailable", fmt.Errorf("начальная папка: %w", err))
 	}
 	helper, cleanup, err := asset.Extract(filepath.Join(bottle.Path, "drive_c"))
 	if err != nil {
@@ -70,7 +70,7 @@ func SelectGameExecutable(title, installDir, current, language string) (string, 
 		return "", uierr.Wrap("library.executable_picker_failed", err)
 	}
 	if code != 0 {
-		return "", uierr.New("library.executable_picker_failed", fmt.Sprintf("диалог CrossOver завершился с кодом %d", code))
+		return "", uierr.New("library.executable_picker_failed", fmt.Sprintf("диалог выбора завершился с кодом %d", code))
 	}
 	data, err := os.ReadFile(result)
 	if os.IsNotExist(err) {
@@ -82,7 +82,7 @@ func SelectGameExecutable(title, installDir, current, language string) (string, 
 	winSelected := strings.TrimSpace(string(data))
 	selected, err := bottle.ToNative(winSelected)
 	if err != nil {
-		return "", uierr.Wrap("library.executable_outside_install", fmt.Errorf("выбранный путь CrossOver: %w", err))
+		return "", uierr.Wrap("library.executable_outside_install", fmt.Errorf("выбранный путь: %w", err))
 	}
 	//nolint:gosec // G703: local user-selected game/helper path; no network path input or privileged filesystem access.
 	selectedInfo, err := os.Stat(selected)

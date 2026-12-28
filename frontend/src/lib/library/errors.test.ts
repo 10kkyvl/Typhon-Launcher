@@ -25,7 +25,7 @@ afterEach(() => locale.set('ru'));
 // Go's codes of the two domains, with their Russian words (errLibrary also holds other domains').
 const words: Record<string, string> = { ...errLibrary, ...errEmulators };
 const goCodes = Object.keys(words).filter((key) => /^(library|emulators)\./.test(key));
-// A proper name may open a clause: "CrossOver не установлен".
+// A proper name may open a clause.
 const opensLowerCase = (text: string) => /^(\p{Ll}|CrossOver )/u.test(text);
 
 // The words above are the catalog's; Go is the side that declares the codes. Both must name the same set.
@@ -104,7 +104,7 @@ describe('actionErrorText', () => {
     expect(actionErrorText(failure('emulators.not_exe'), msg('emul.saveFailed'))).toBe('Could not save the emulator path. An emulator executable (.exe) is required');
     locale.set('ru');
     expect(actionErrorText(failure('library.crossover_unavailable'), msg('emul.saveFailed'))).toBe(
-      'Не удалось сохранить путь к эмулятору. CrossOver не установлен или недоступен',
+      'Не удалось сохранить путь к эмулятору. CrossOver и Wine недоступны',
     );
   });
 

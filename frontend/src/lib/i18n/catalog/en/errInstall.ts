@@ -173,7 +173,7 @@ export const errInstall: Record<ErrInstallKey, Message> = {
   'errInstall.diskusageUnsafePath': 'The path leads outside the launcher folders or is a link',
   'errInstall.diskusageNoGame': 'No game specified',
 
-  'errInstall.wineBottleCreateFailed': 'Could not prepare the CrossOver environment for this game',
+  'errInstall.wineBottleCreateFailed': 'Could not prepare the runtime environment for this game',
   'errInstall.installImageAmbiguous': 'The download holds images of different games, so one cannot be picked automatically',
   'errInstall.installImageDestination': 'A game image can only be installed into the Consoles folder of a games folder',
   'errInstall.installImageNotFound': 'No game image for this console was found in the download',
@@ -182,5 +182,5 @@ export const errInstall: Record<ErrInstallKey, Message> = {
   'errInstall.installImageUpdateOnly': 'The download holds only an update, not the game itself',
   'errInstall.installImageAddonOnly': 'The download holds only an add-on, not the game itself',
   'errInstall.installImageReleaseMismatch': 'This release belongs to another game or console. Download it from the page of the game it belongs to, or add an image already downloaded by hand: Installed → Add console image.',
-  'errInstall.wineNotInstalled': 'CrossOver is required to install and run games on macOS',
+  'errInstall.wineNotInstalled': 'To install and run Windows games on macOS, install CrossOver or get Wine Stable for free from WineHQ',
 };

@@ -162,7 +162,7 @@ export const errInstall: Record<ErrInstallKey, Message> = {
   'errInstall.diskusageNotDeletable': 'Dieser Eintrag kann nicht gelöscht werden',
   'errInstall.diskusageUnsafePath': 'Der Pfad führt außerhalb der Launcher-Ordner oder ist ein Link',
   'errInstall.diskusageNoGame': 'Kein Spiel angegeben',
-  'errInstall.wineBottleCreateFailed': 'Konnte nicht die CrossOver-Umgebung für dieses Spiel vorbereiten',
+  'errInstall.wineBottleCreateFailed': 'Die Laufzeitumgebung für dieses Spiel konnte nicht eingerichtet werden',
   'errInstall.installImageAmbiguous': 'Der Download enthält Bilder von verschiedenen Spielen, so dass man nicht automatisch ausgewählt werden kann',
   'errInstall.installImageDestination': 'Ein Spielbild kann nur in den Konsolenordner eines Spieleordners installiert werden',
   'errInstall.installImageNotFound': 'Kein Spielbild für diese Konsole wurde im Download gefunden',
@@ -171,5 +171,5 @@ export const errInstall: Record<ErrInstallKey, Message> = {
   'errInstall.installImageUpdateOnly': 'Der Download enthält nur ein Update, nicht das Spiel selbst',
   'errInstall.installImageAddonOnly': 'Der Download enthält nur ein Add-on, nicht das Spiel selbst',
   'errInstall.installImageReleaseMismatch': 'Diese Version gehört zu einem anderen Spiel oder einer anderen Konsole. Laden Sie es von der Seite des Spiels herunter, zu dem es gehört, oder fügen Sie ein bereits von Hand heruntergeladenes Bild hinzu: Installiert → Konsolenbild hinzufügen.',
-  'errInstall.wineNotInstalled': 'CrossOver ist erforderlich, um Spiele auf macOS zu installieren und auszuführen',
+  'errInstall.wineNotInstalled': 'Installiere CrossOver oder das kostenlose Wine Stable von WineHQ, um Windows-Spiele unter macOS zu installieren und zu starten',
 };

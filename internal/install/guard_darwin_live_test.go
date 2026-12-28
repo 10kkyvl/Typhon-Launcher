@@ -37,7 +37,7 @@ func TestLiveInstallerGuardFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := wine.NewManager(rt)
-	b, err := manager.Ensure(dest, root)
+	b, err := manager.EnsureContext(t.Context(), dest, root)
 	if err != nil {
 		t.Fatal(err)
 	}

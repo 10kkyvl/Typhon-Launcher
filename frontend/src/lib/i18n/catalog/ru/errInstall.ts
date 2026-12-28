@@ -170,7 +170,7 @@ export const errInstall = {
   'errInstall.diskusageUnsafePath': 'Путь ведёт за пределы папок лаунчера или является ссылкой',
   'errInstall.diskusageNoGame': 'Не указана игра',
 
-  'errInstall.wineBottleCreateFailed': 'не удалось подготовить окружение CrossOver для этой игры',
+  'errInstall.wineBottleCreateFailed': 'не удалось подготовить среду запуска для этой игры',
   'errInstall.installImageAmbiguous': 'в загрузке лежат образы разных игр, выбрать один автоматически нельзя',
   'errInstall.installImageDestination': 'образ игры ставится только в папку Consoles каталога игр',
   'errInstall.installImageNotFound': 'в загрузке не найден образ игры для этой консоли',
@@ -179,7 +179,7 @@ export const errInstall = {
   'errInstall.installImageUpdateOnly': 'в загрузке только обновление игры, самой игры нет',
   'errInstall.installImageAddonOnly': 'в загрузке только дополнение к игре, самой игры нет',
   'errInstall.installImageReleaseMismatch': 'Этот релиз относится к другой игре или консоли. Скачайте его со страницы той игры, к которой он относится, а уже скачанный образ добавьте вручную: «Установлено» → «Добавить образ консоли».',
-  'errInstall.wineNotInstalled': 'для установки и запуска игр на macOS нужен CrossOver',
+  'errInstall.wineNotInstalled': 'для установки и запуска игр Windows на macOS нужен CrossOver или бесплатный Wine Stable с сайта WineHQ',
 } as const;
 
 export type ErrInstallKey = keyof typeof errInstall;

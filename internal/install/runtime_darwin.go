@@ -48,7 +48,7 @@ func prepareRuntime(ctx context.Context, installDir, executable string) error {
 	if _, ok := manager.Lookup(installDir); ok {
 		return nil
 	}
-	bottle, err := manager.Ensure(installDir, filepath.Dir(installDir))
+	bottle, err := manager.EnsureContext(ctx, installDir, filepath.Dir(installDir))
 	if err != nil {
 		return err
 	}

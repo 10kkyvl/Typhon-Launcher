@@ -101,10 +101,11 @@
         <SettingsRow label={msg('settings.aboutSystemLabel')} hint={msg('settings.aboutSystemFailed')} />
       {/if}
       {#if page.wineStatus?.required}
+        {@const runtimeKey = page.wineStatus.runtime === 'wine' ? 'settings.aboutRuntimeWine' : 'settings.aboutRuntimeCrossOver'}
         <SettingsRow
           label={msg('settings.aboutRuntimeLabel')}
           hint={page.wineStatus.installed
-            ? msg('settings.aboutRuntimeCrossOver', { version: page.wineStatus.version })
+            ? msg(runtimeKey, { version: page.wineStatus.version }).trimEnd()
             : msg('settings.aboutRuntimeMissing')}
         />
       {/if}

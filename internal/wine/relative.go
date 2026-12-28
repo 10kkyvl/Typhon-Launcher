@@ -13,25 +13,29 @@ import (
 // reported by the OS. Steam and stop commands still require absolute paths.
 var relativeCommand = regexp.MustCompile("(?i)" + psHeader + `((?:\.\\[^/:]+|[^/:\s]+)\.exe)(?:\s.*)?$`)
 
-func relativeGames(ctx context.Context, snapshot, root string, bottles []Bottle, shared driveMap, lookup func(int, time.Time) (string, string)) ([]Process, error) {
-	if root == "" || len(bottles) == 0 && len(shared) == 0 {
+func (m *Manager) relativeGames(ctx context.Context, snapshot string, bottles []Bottle, shared driveMap, lookup func(int, time.Time) (string, string)) ([]Process, error) {
+	if m.rt.Root == "" || len(bottles) == 0 && len(shared) == 0 {
 		return nil, ctx.Err()
 	}
-	cx := filepath.Join(root, "Contents", "SharedSupport", "CrossOver")
+	root := m.rt.Root
+	if m.rt.Wine == "" {
+		root = filepath.Join(root, "Contents", "SharedSupport", "CrossOver")
+	}
 	var found []Process
 	for _, entry := range parseCommands(snapshot, relativeCommand) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		loader, image := lookup(entry.pid, entry.createdAt)
-		if !underKey(loader, cx) || filepath.Clean(loader) != loader || !filepath.IsAbs(image) || filepath.Clean(image) != image {
+		if !underKey(loader, root) || filepath.Clean(loader) != loader || !filepath.IsAbs(image) || filepath.Clean(image) != image {
 			continue
 		}
 		rel := filepath.Clean(strings.ReplaceAll(entry.winPath, "\\", "/"))
 		if !filepath.IsLocal(rel) || !strings.HasSuffix(strings.ToLower(image), "/"+strings.ToLower(rel)) {
 			continue
 		}
-		win := imageWindowsPath(image, bottles, shared)
+		owned, common := m.processDrives(entry.pid, bottles, shared)
+		win := imageWindowsPath(image, owned, common)
 		if win != "" {
 			found = append(found, Process{PID: entry.pid, Path: image, WinPath: win, CreatedAt: entry.createdAt})
 		}

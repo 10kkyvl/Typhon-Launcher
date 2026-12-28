@@ -74,8 +74,10 @@ var ErrTreeNotStopped = errors.New("wine: не удалось остановит
 // Run ждёт завершения и отдаёт код возврата установщика. Ненулевой код — не
 // ошибка Go: разбирать его умеет вызывающий, у которого есть движок и лог.
 func (m *Manager) Run(ctx context.Context, b Bottle, c Cmd) (int, error) {
-	//nolint:gosec // G204: путь до cxstart получен из Detect, аргументы собраны cxstartArgs
-	cmd := exec.CommandContext(ctx, m.rt.CxStart, cxstartArgs(b, c, true)...)
+	cmd, err := m.command(ctx, b, c, true)
+	if err != nil {
+		return 0, err
+	}
 	// Never let inherited output pipes postpone cancellation indefinitely.
 	cmd.WaitDelay = 5 * time.Second
 	if c.CancelFile != "" {
@@ -150,11 +152,13 @@ func (m *Manager) Run(ctx context.Context, b Bottle, c Cmd) (int, error) {
 // бутыля: Wait в фоне нужен только чтобы не оставлять зомби. Диагностика идёт
 // в файл через Cmd.Log (--cx-log), а не через перехват потоков.
 func (m *Manager) StartDetached(ctx context.Context, b Bottle, c Cmd) error {
-	//nolint:gosec // G204: путь до cxstart получен из Detect, аргументы собраны cxstartArgs
-	cmd := exec.CommandContext(ctx, m.rt.CxStart, cxstartArgs(b, c, false)...)
+	cmd, err := m.command(ctx, b, c, false)
+	if err != nil {
+		return err
+	}
 	// Путь и launch options нужны для диагностики, но сами аргументы игры
 	// могут содержать токены или пароль и в журнал попадать не должны.
-	slog.Info("cxstart", "bottle", b.Name, "path", c.Path, "workDir", c.WorkDir,
+	slog.Info("launch Windows program", "bottle", b.Name, "path", c.Path, "workDir", c.WorkDir,
 		"dllOverrides", c.DLLOverrides, "argCount", len(c.Args))
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("запуск %s в бутыле %s: %w", c.Path, b.Name, err)
@@ -164,7 +168,7 @@ func (m *Manager) StartDetached(ctx context.Context, b Bottle, c Cmd) error {
 		// запуска подтверждает появление процесса в бутыле. Записываем её на
 		// debug, чтобы «игра закрылась сама» осталось объяснимым.
 		if err := cmd.Wait(); err != nil {
-			slog.Debug("cxstart wrapper exited", "bottle", b.Name, "path", c.Path, "error", err)
+			slog.Debug("Windows runtime exited", "bottle", b.Name, "path", c.Path, "error", err)
 		}
 	}()
 	return nil
@@ -175,6 +179,10 @@ func (m *Manager) StartDetached(ctx context.Context, b Bottle, c Cmd) error {
 // минуты. Делать это в момент, когда пользователь нажал «Играть», нельзя:
 // прогрев уходит туда, где ожидание уместно, то есть в установку.
 func (m *Manager) Boot(ctx context.Context, b Bottle) error {
+	// Standalone prefixes are booted before assigning their game drive.
+	if m.rt.Wine != "" {
+		return ctx.Err()
+	}
 	//nolint:gosec // G204: путь до cxstart получен из Detect, имя бутыля из нашей метки
 	cmd := exec.CommandContext(ctx, m.rt.CxStart, "--bottle", b.Name, "--no-gui", "--wait", "--", "wineboot", "-u")
 	if out, err := cmd.CombinedOutput(); err != nil {

@@ -4,11 +4,9 @@ package platform
 
 import "typhon/internal/wine"
 
-// WineStatus отвечает интерфейсу на вопрос «нужен ли здесь CrossOver и есть
-// ли он». На macOS без него можно скачивать игры, но нельзя ставить и
-// запускать, поэтому интерфейсу нужно уметь показать это заранее, а не
-// ошибкой в момент нажатия.
+// WineStatus identifies the active Windows runtime, even without a bundle version.
 type WineStatus struct {
+	Runtime   string `json:"runtime"`
 	Required  bool   `json:"required"`
 	Installed bool   `json:"installed"`
 	Version   string `json:"version"`
@@ -19,5 +17,9 @@ func Wine() WineStatus {
 	if err != nil {
 		return WineStatus{Required: true}
 	}
-	return WineStatus{Required: true, Installed: true, Version: rt.Version}
+	name := "crossover"
+	if rt.Wine != "" {
+		name = "wine"
+	}
+	return WineStatus{Runtime: name, Required: true, Installed: true, Version: rt.Version}
 }

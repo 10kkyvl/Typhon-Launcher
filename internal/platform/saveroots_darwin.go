@@ -38,7 +38,10 @@ func SaveRoots() ([]SaveRoot, error) {
 func saveRootsFrom(home string, bottles []wine.Bottle) []SaveRoot {
 	roots := make([]SaveRoot, 0, len(bottles)*4+2)
 	for _, bottle := range bottles {
-		user := filepath.Join(bottle.Path, "drive_c", "users", "crossover")
+		user := prefixProfile(bottle)
+		if docs := prefixDocuments(user); docs != "" {
+			roots = append(roots, SaveRoot{Path: filepath.Join(docs, "My Games"), Depth: 2}, SaveRoot{Path: docs, Depth: 1})
+		}
 		roots = append(roots,
 			SaveRoot{Path: filepath.Join(user, "Saved Games"), Depth: 1},
 			SaveRoot{Path: filepath.Join(user, "AppData", "Roaming"), Depth: 2},

@@ -39,6 +39,7 @@ export interface SystemInfo {
 export interface WineStatus {
   required: boolean;
   installed: boolean;
+  runtime?: string;
   version: string;
 }
 
