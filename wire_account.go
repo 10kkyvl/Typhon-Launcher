@@ -36,12 +36,31 @@ import (
 
 func (d *launcherDeps) wireAccount() {
 	var err error
+	d.achievementsReporter, err = achievementsync.New(achievementsync.Config{
+		ConfigDir: d.configDir,
+		BaseURL:   account.BaseURL(),
+		Session:   d.accountService.SessionAccess(),
+		AccountID: func(token string) (string, error) {
+			id := d.accountService.DurableAccountID(token)
+			if id == "" {
+				return "", errors.New("account id is not known yet")
+			}
+			return id, nil
+		},
+		Consent: func() bool { return d.settingsService.GetSettings().AccountSync },
+		Games:   d.libraryService,
+		IGDBID:  d.catalogService.IGDBIDOf,
+	})
+	if err != nil {
+		fatal("start achievements sync", err)
+	}
+	d.achievementsService = newAchievementsService(d.profileDir, d.accountService, d.libraryService, d.catalogService, d.appService, d.achievementsReporter)
 	d.accountSyncService, err = accountsync.NewService(
 		d.configDir,
 		account.BaseURL(),
 		d.accountService.SessionAccess(),
 		syncSettings{d.settingsService},
-		syncLibrary{svc: d.libraryService, log: d.playlogService},
+		syncLibrary{svc: d.libraryService, log: d.playlogService, unlocks: d.achievementsService},
 		syncCatalog{d.catalogService},
 		syncMetadata{d.provider},
 	)
@@ -99,25 +118,6 @@ func (d *launcherDeps) wireAccount() {
 	if err != nil {
 		fatal("start cloud saves service", err)
 	}
-	d.achievementsReporter, err = achievementsync.New(achievementsync.Config{
-		ConfigDir: d.configDir,
-		BaseURL:   account.BaseURL(),
-		Session:   d.accountService.SessionAccess(),
-		AccountID: func(token string) (string, error) {
-			id := d.accountService.DurableAccountID(token)
-			if id == "" {
-				return "", errors.New("account id is not known yet")
-			}
-			return id, nil
-		},
-		Consent: func() bool { return d.settingsService.GetSettings().AccountSync },
-		Games:   d.libraryService,
-		IGDBID:  d.catalogService.IGDBIDOf,
-	})
-	if err != nil {
-		fatal("start achievements sync", err)
-	}
-	d.achievementsService = newAchievementsService(d.configDir, d.accountService, d.libraryService, d.catalogService, d.appService, d.achievementsReporter)
 	d.updateService, err = updates.NewService(d.settingsService, d.libraryService, d.sourcesService, d.downloadManager, d.installService, d.saveBackupService)
 	if err != nil {
 		fatal("start updates service", err)

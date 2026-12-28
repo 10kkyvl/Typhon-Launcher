@@ -79,7 +79,7 @@ func TestSyncProfilesStaySeparateAcrossLoginAndRestart(t *testing.T) {
 		must(err)
 		log, err := playlog.NewServiceAt(filepath.Join(dir, "playlog.json"))
 		must(err)
-		svc, err = accountsync.NewService(dir, srv.URL, account.SessionAccess{Token: func() (string, error) { return owner, nil }}, syncSettings{cfg}, syncLibrary{svc: lib, log: log}, syncCatalog{cat}, syncMetadata{})
+		svc, err = accountsync.NewService(dir, srv.URL, account.SessionAccess{Token: func() (string, error) { return owner, nil }}, syncSettings{cfg}, syncLibrary{svc: lib, log: log, unlocks: testProfileUnlocks(t, dir, &profileUnlocks{})}, syncCatalog{cat}, syncMetadata{})
 		must(err)
 		svc.SetAccountID(func(token string) string { return token })
 	}
@@ -205,7 +205,7 @@ func TestProfileSwitchKeepsPlayHistoryWithItsLibrary(t *testing.T) {
 		must(err)
 		log, err := playlog.NewServiceAt(filepath.Join(path, "playlog.json"))
 		must(err)
-		return syncLibrary{svc: lib, log: log}
+		return syncLibrary{svc: lib, log: log, unlocks: testProfileUnlocks(t, path, &profileUnlocks{})}
 	}
 	adapter := open(first)
 	check := func(want int64) {

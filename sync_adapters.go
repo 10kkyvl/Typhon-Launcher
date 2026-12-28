@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"typhon/internal/accountsync"
+	"typhon/internal/achievements"
 	"typhon/internal/catalog"
 	"typhon/internal/library"
 	"typhon/internal/metadata"
@@ -30,8 +31,9 @@ func (a socialSettings) Subscribe(fn func(accountSync bool)) func() {
 }
 
 type syncLibrary struct {
-	svc *library.Service
-	log *playlog.Service
+	svc     *library.Service
+	log     *playlog.Service
+	unlocks *achievements.Service
 }
 
 func (a syncLibrary) Snapshot() ([]accountsync.Game, error) {
@@ -134,7 +136,9 @@ func (a syncLibrary) HasSnapshot() (bool, error) { return a.svc.HasSnapshot() }
 
 func (a syncLibrary) UseProfile(dir string, commit func() error) error {
 	return a.svc.UseProfile(filepath.Join(dir, "library.json"), func() error {
-		return a.log.UseProfile(filepath.Join(dir, "playlog.json"), commit)
+		return a.log.UseProfile(filepath.Join(dir, "playlog.json"), func() error {
+			return a.unlocks.UseProfile(dir, commit)
+		})
 	})
 }
 

@@ -1,6 +1,7 @@
 package achievements
 
 import (
+	"context"
 	"sort"
 	"time"
 )
@@ -27,6 +28,7 @@ func (s *Service) RecentUnlocks(limit int) ([]RecentUnlock, error) {
 	limit = min(max(limit, 1), recentMax)
 
 	s.mu.Lock()
+	owner := s.store
 	if err := s.store.broken; err != nil {
 		s.mu.Unlock()
 		return nil, err
@@ -75,6 +77,9 @@ func (s *Service) RecentUnlocks(limit int) ([]RecentUnlock, error) {
 		}
 	}
 	titles := s.games.Titles(ids)
+	if owner != s.currentStore() {
+		return nil, context.Canceled
+	}
 	for i := range out {
 		out[i].Title = titles[out[i].GameID]
 	}
