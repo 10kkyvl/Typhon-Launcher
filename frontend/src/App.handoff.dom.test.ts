@@ -6,7 +6,14 @@ import { loadHandoff } from './lib/stores/handoff';
 import type { Settings } from './lib/services/settings';
 import { settings } from './lib/stores/settings';
 import { currentTelemetryConsent } from './lib/stores/telemetryConsent';
-import { authState } from './lib/stores/user';
+import { authState, currentUser, enterAsGuest } from './lib/stores/user';
+import { AppEvents } from './lib/events';
+import { msg } from './lib/i18n';
+import { navigate, resetHistory } from './lib/stores/router';
+import { closeGameMenu, openGameMenu } from './lib/stores/gameMenu';
+import { DEFAULT_CHOICES, libraryChoices } from './lib/stores/libraryPrefs';
+import { closeSaveBackups, openSaveBackups } from './lib/stores/savebackup';
+import { stubResizeObserver } from './lib/testing/resizeObserver';
 import App from './App.svelte';
 
 // The successor of a seamless restart, seen at the edge to Go: every store and service is the real
@@ -30,6 +37,7 @@ vi.mock('@wailsio/runtime', async () => {
   });
   return {
     ...runtime,
+    Window: { ...runtime.Window, IsFullscreen: vi.fn(async () => false) },
     Call: {
       ByID: vi.fn((id: number) => {
         if (mapping.on) mapping.last = id;
@@ -118,6 +126,7 @@ describe('a successor of a seamless restart, before the old launcher is gone', (
     expect(id('selfupdate.HandoffInfo')).toBeGreaterThan(-1);
     expect(id('social.Friends')).toBeGreaterThan(-1);
     answers.set(id('selfupdate.HandoffInfo'), ACTIVE);
+    answers.set(id('gamemode.Status'), { blocked: false });
     answers.set(id('account.Bootstrap'), { status: 'authenticated', user: USER, reason: '' });
     // Answers Go never gives as null: one would throw in a store subscriber and stop every store.
     answers.set(id('selfupdate.GetStatus'), { state: 'idle', currentVersion: '1.5.0' });
@@ -143,5 +152,83 @@ describe('a successor of a seamless restart, before the old launcher is gone', (
     expect(named(calls.slice(before), methods).filter((name) => name === 'account.Bootstrap')).toHaveLength(1);
     expect(named(calls.slice(before), methods)).toEqual(expect.arrayContaining(['download.List', 'install.List', 'library.GetGames', 'social.Kick', 'online.Kick']));
     view.unmount();
+  }, 60_000);
+});
+
+describe('a session rejected while the launcher is open', () => {
+  it.each(['menu', 'saves', 'stats'])('drops the old player’s %s and filters before opening the guest library', async (opening) => {
+    const methods = boundMethods();
+    const id = (name: string) => [...methods].find(([, method]) => method === name)?.[0] ?? -1;
+    const emit = (name: string, data: unknown) => {
+      for (const handler of [...(handlers.get(name) ?? [])]) handler({ data });
+    };
+    stubResizeObserver();
+    const game = { id: 'game-1', title: 'Previous title', installDir: '/test/game', executable: '' };
+    const group = { id: 'group-1', name: 'Previous collection' };
+    resetHistory();
+    authState.set('bootstrapping');
+    currentUser.set(null);
+    answers.set(id('selfupdate.HandoffInfo'), { ...ACTIVE, active: false });
+    answers.set(id('gamemode.Status'), { blocked: false });
+    answers.set(id('account.Bootstrap'), { status: 'authenticated', user: USER, reason: '' });
+    answers.set(id('selfupdate.GetStatus'), { state: 'idle', currentVersion: '1.5.0' });
+    answers.set(id('navigationservice.TakePendingLink'), { query: '', invalid: false });
+    answers.set(id('legal.Version'), 'test');
+    answers.set(id('library.GetGames'), [game]);
+    answers.set(id('library.GetCollections'), [group]);
+    const days = Array.from({ length: 7 }, (_, day) => ({ date: `2026-11-${String(day + 5).padStart(2, '0')}`, seconds: 0 }));
+    const week = { period: 'week', from: '2026-11-05', to: '2026-11-11', days, longest: null };
+    answers.set(id('playlog.Stats'), {
+      ...week, days: days.map((day, i) => ({ ...day, seconds: i === 3 ? 120 : 0 })), totalSeconds: 120, sessions: 1,
+      top: [{ gameId: 'deleted', title: 'Previous chart', seconds: 120, sessions: 1 }],
+    });
+    answers.set(id('playlog.Sessions'), { ...week, sessions: [], count: 0, olderNotKept: false });
+    libraryChoices.set({ ...DEFAULT_CHOICES, search: 'Previous', collection: group.id });
+    settings.set({ accountSync: true, legalAcceptedVersion: 'test', telemetryConsentVersion: currentTelemetryConsent } as Settings);
+    await loadHandoff();
+    const view = render(App);
+    try {
+      await vi.waitFor(() => expect(document.body.textContent).toContain(group.name));
+      const search = () => document.querySelector<HTMLInputElement>(`input[placeholder="${msg('games.librarySearchPlaceholder')}"]`);
+      expect(search()?.value).toBe('Previous');
+      if (opening === 'menu') {
+        expect(openGameMenu(game.id, { at: { x: 4, y: 4 }, focus: 'menu', trigger: null, source: null })).toBe(true);
+        await vi.waitFor(() => expect(document.querySelector('#game-menu')).not.toBeNull());
+      } else if (opening === 'stats') {
+        navigate('stats');
+        await vi.waitFor(() => expect(document.body.textContent).toContain('Previous chart'));
+        expect(document.querySelectorAll('.chart-box [role="radio"]')).toHaveLength(7);
+      } else {
+        openSaveBackups(game.id);
+        await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain(game.title));
+      }
+
+      answers.set(id('account.Bootstrap'), { status: 'unauthenticated', reason: '' });
+      emit(AppEvents.AccountSessionRejected, null);
+      await vi.waitFor(() => expect(get(authState)).toBe('unauthenticated'));
+      emit(AppEvents.LibraryUpdated, [{ ...game, title: 'Guest title' }]);
+      emit(AppEvents.LibraryCollections, []);
+      await enterAsGuest();
+      await vi.waitFor(() => expect(document.querySelector('nav')).not.toBeNull());
+
+      expect(document.body.textContent).not.toContain(group.name);
+      expect(document.body.textContent).not.toContain(game.title);
+      expect(document.querySelector('#game-menu')).toBeNull();
+      expect(search()?.value).toBe('');
+      if (opening === 'stats') {
+        answers.set(id('playlog.Stats'), { ...week, totalSeconds: 0, sessions: 0, top: [] });
+        navigate('stats');
+        await vi.waitFor(() => expect(document.body.textContent).toContain(msg('stats.empty')));
+        expect(document.body.textContent).not.toContain('Previous chart');
+        expect(document.querySelector('.chart-box')).toBeNull();
+      }
+      expect(get(libraryChoices)).toEqual(DEFAULT_CHOICES);
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+      closeSaveBackups();
+      closeGameMenu();
+      libraryChoices.set(DEFAULT_CHOICES);
+    }
   }, 60_000);
 });
