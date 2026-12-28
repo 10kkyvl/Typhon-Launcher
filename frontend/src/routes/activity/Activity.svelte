@@ -37,7 +37,7 @@
   } from '../../lib/stores/feed';
   import { loadArt } from '../../lib/stores/metadata';
   import { shownPresence } from '../../lib/stores/presence';
-  import { initProfile, profileFailed, profileSnapshot } from '../../lib/stores/profile';
+  import { initProfile, profileFailed, profileLoaded, profileSnapshot } from '../../lib/stores/profile';
   import { navigate } from '../../lib/stores/router';
   import { friendsPage, needsSocialConsent } from '../../lib/stores/social';
   import { toast } from '../../lib/stores/toasts';
@@ -166,14 +166,18 @@
             {#if user}<span class="handle">@{user.username}</span>{/if}
             {#if user?.bio}<p class="bio">{user.bio}</p>{/if}
           </div>
-          <div class="stats">
-            <StatTile align="center" value={formatCount(stats.games)} label={msg('transfers.activityStatGames')} />
-            <StatTile align="center" value={formatCount(stats.hours)} label={msg('transfers.activityStatHours')} />
-            <StatTile align="center" value={formatCount(stats.completed)} label={msg('transfers.activityStatCompleted')} />
-          </div>
+          {#if $profileLoaded}
+            <div class="stats">
+              <StatTile align="center" value={formatCount(stats.games)} label={msg('transfers.activityStatGames')} />
+              <StatTile align="center" value={formatCount(stats.hours)} label={msg('transfers.activityStatHours')} />
+              <StatTile align="center" value={formatCount(stats.completed)} label={msg('transfers.activityStatCompleted')} />
+            </div>
+          {:else if !$profileFailed}
+            <Spinner label={msg('profile.loadingStats')} />
+          {/if}
         </Card>
 
-        <WeekActivity {week} />
+        {#if $profileLoaded}<WeekActivity {week} />{/if}
       </div>
 
       <div class="center" bind:this={feedColumn}>

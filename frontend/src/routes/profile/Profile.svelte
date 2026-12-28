@@ -36,10 +36,10 @@
   import { ownAutoArt, resolveOwn, type GridBlock } from '../../lib/profile/layoutView';
   import { type ProfileSettings, type ProfileSettingsPatch, type BlockWidth, DEFAULT_PROFILE } from '../../lib/services/account';
   import { accountErrorText } from '../../lib/services/accountMessages';
-  import { EMPTY_SNAPSHOT, getProfilePreview, type GameRef, type ProfileSnapshot } from '../../lib/services/profile';
+  import { getProfilePreview, type GameRef, type ProfileSnapshot } from '../../lib/services/profile';
   import { libraryGames } from '../../lib/stores/library';
   import { gameArt, loadArt } from '../../lib/stores/metadata';
-  import { initProfile, profileDraft, profileFailed, profileSnapshot, refreshProfile } from '../../lib/stores/profile';
+  import { initProfile, profileDraft, profileFailed, profileLoaded, profileSnapshot, refreshProfile } from '../../lib/stores/profile';
   import { navigate, registerLeaveGuard } from '../../lib/stores/router';
   import { toast } from '../../lib/stores/toasts';
   import { focusHandOff } from '../../lib/utils/focusHandOff';
@@ -79,10 +79,6 @@
   let snapshotRetrying = $state(false);
   // The header's own editor holds typed text: it keeps no draft, so leaving loses it.
   let headerUnsaved = $state(false);
-  // The store starts on an empty snapshot and says nothing of having been answered: the figures are
-  // known once it holds another one (a read of an earlier visit) or once a read set it while the page
-  // is on screen.
-  let answered = $state(get(profileSnapshot) !== EMPTY_SNAPSHOT);
   let settingsOpen = $state(false);
   let pending = $state<{ prompt: ConfirmPrompt; run: () => void; returnFocus?: () => HTMLElement | null | undefined } | null>(null);
   let workspace = $state<HTMLElement>();
@@ -352,18 +348,10 @@
   });
 
   onMount(() => {
-    let first = true;
-    const stop = profileSnapshot.subscribe(() => {
-      if (first) first = false;
-      else answered = true;
-    });
     const release = initProfile();
     const stash = get(profileDraft);
     if (stash && stash.owner === get(currentUser)?.id) startEditing();
-    return () => {
-      stop();
-      release();
-    };
+    return release;
   });
 
   onDestroy(() => {
@@ -426,7 +414,7 @@
         <ProfileCover {appearance} {autoArt} landscape />
         <ProfileHeader
           running={$profileSnapshot.running}
-          stats={answered ? $profileSnapshot.stats : null}
+          stats={$profileLoaded ? $profileSnapshot.stats : null}
           statsFailed={$profileFailed || snapshotRetrying}
           showOnline={shown.showOnline}
           showPlaying={shown.showPlaying}
@@ -439,12 +427,12 @@
           bind:unsaved={headerUnsaved}
         />
 
-        {#if !isGuest && !answered && !editing}
+        {#if !isGuest && !$profileLoaded && !editing}
           {#if !$profileFailed && !snapshotRetrying}
             <div class="blocks"><Spinner label={msg('profile.loadingStats')} /></div>
           {/if}
         {:else if !isGuest && !editing && !settings.layout}
-          {#if answered}
+          {#if $profileLoaded}
             <ProfileOverview blocks={gridBlocks} {external} {flag} />
           {/if}
         {:else if !isGuest}
