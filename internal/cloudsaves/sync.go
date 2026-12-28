@@ -71,6 +71,11 @@ func decide(m mode, local string, st gameState, remote account.Save, hasRemote b
 		if !hasRemote {
 			return action{kind: actSkip, err: errRemoteMissing}
 		}
+		// A previous pull may have restored the files but failed to save
+		// its record. Importing them again can evict the only safety copy.
+		if local != "" && local == remote.Digest {
+			return action{kind: actSynced}
+		}
 		return action{kind: actDownload}
 	}
 	if !hasRemote {
