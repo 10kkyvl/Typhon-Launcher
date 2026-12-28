@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { get } from 'svelte/store';
   import { initNativeLanguage } from './lib/services/system';
   import AppShell from './lib/components/AppShell.svelte';
   import BigPictureShell from './lib/components/BigPictureShell.svelte';
@@ -42,11 +43,16 @@
   import ConfirmModal from './lib/components/ConfirmModal.svelte';
   import { initCollections } from './lib/stores/collections';
   import { initLibrary } from './lib/stores/library';
+  import { DEFAULT_CHOICES, libraryChoices } from './lib/stores/libraryPrefs';
+  import { closeGameMenu } from './lib/stores/gameMenu';
+  import { closeGameProperties } from './lib/stores/gameProperties';
+  import { closeRedist } from './lib/stores/redist';
+  import { resetCrashes } from './lib/stores/crash';
   import { initMetadata } from './lib/stores/metadata';
   import { initMessaging } from './lib/stores/messaging';
-  import { initMoves } from './lib/stores/relocate';
+  import { closeMoveGame, initMoves } from './lib/stores/relocate';
   import { initPresence } from './lib/stores/presence';
-  import { initSaveBackups } from './lib/stores/savebackup';
+  import { closeSaveBackups, initSaveBackups } from './lib/stores/savebackup';
   import { initCloudSaves } from './lib/stores/cloudsaves';
   import { initSelfUpdate } from './lib/stores/selfupdate';
   import { initSocial } from './lib/stores/social';
@@ -58,7 +64,7 @@
   import { showTelemetryConsent } from './lib/stores/telemetryConsent';
   import { initUpdates } from './lib/stores/updates';
   import { initWindowState } from './lib/stores/window';
-  import { authState, bootSplash, initAuth } from './lib/stores/user';
+  import { authState, bootSplash, initAuth, userSession } from './lib/stores/user';
   import { refreshStorage, refreshStorageOnFolderChange } from './lib/stores/storage';
   import Activity from './routes/activity/Activity.svelte';
   import AuthScreen from './routes/auth/AuthScreen.svelte';
@@ -116,6 +122,22 @@
   onDestroy(initPendingLaunch());
   onDestroy(initProfileAccentSync());
   onDestroy(initLegalAcceptance());
+
+  // A rejected session can unmount the shell with a game menu or dialog still open.
+  // The next library may even have the same game id. Keep the first bootstrap's saved filters.
+  const initialSession = get(userSession);
+  onDestroy(userSession.subscribe((session) => {
+    if (session === initialSession) return;
+    const state = get(authState);
+    if (state !== 'authenticated' && state !== 'guest' && state !== 'offline') return;
+    libraryChoices.set(DEFAULT_CHOICES);
+    closeGameMenu();
+    closeGameProperties();
+    closeMoveGame();
+    closeSaveBackups();
+    closeRedist();
+    resetCrashes();
+  }));
 
   const linksReady = $derived(
     !$showLegalAcceptance &&
