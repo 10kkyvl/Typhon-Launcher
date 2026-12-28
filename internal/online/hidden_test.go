@@ -120,3 +120,33 @@ func TestVisibilityReturnsInOriginalSessionOrder(t *testing.T) {
 	h.svc.SessionChanged(b, time.Time{})
 	check("111")
 }
+
+func TestPresenceChecksPrivacyAfterCredentialRead(t *testing.T) {
+	for _, action := range []string{"opt out", "hide", "stop"} {
+		t.Run(action, func(t *testing.T) {
+			var h *harness
+			game := library.Game{ID: "a", CanonicalGameID: "111"}
+			h = newHarness(t, func() (string, error) {
+				switch action {
+				case "opt out":
+					h.setSync(false)
+				case "hide":
+					game.Hidden = true
+					h.svc.SessionChanged(game, time.Time{})
+				case "stop":
+					h.svc.SessionStopped(game.ID)
+				}
+				return "tok", nil
+			}, http.StatusNoContent, func(id string) string { return id })
+			h.svc.SessionStarted(game)
+			h.svc.send(t.Context(), true)
+			if action == "opt out" {
+				h.noRequest()
+				return
+			}
+			if got := decodeBody(t, h.nextRequest()).GameID; got != "" {
+				t.Fatalf("reported a game after %s: %q", action, got)
+			}
+		})
+	}
+}

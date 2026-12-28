@@ -85,20 +85,19 @@ func newClient(baseURL string, token func() (string, error)) (*client, error) {
 	}, nil
 }
 
-func (c *client) report(ctx context.Context, p payload) error {
-	return c.do(ctx, http.MethodPut, p)
+func (c *client) report(ctx context.Context, tok string, p payload) error {
+	return c.do(ctx, http.MethodPut, tok, p)
 }
 
 func (c *client) clear(ctx context.Context) error {
-	return c.do(ctx, http.MethodDelete, nil)
-}
-
-func (c *client) do(ctx context.Context, method string, body any) error {
 	tok, err := c.resolveToken()
 	if err != nil {
 		return err
 	}
+	return c.do(ctx, http.MethodDelete, tok, nil)
+}
 
+func (c *client) do(ctx context.Context, method, tok string, body any) error {
 	req, err := account.NewJSONRequest(ctx, method, c.baseURL+account.APIPrefix+"/me/presence", tok, body)
 	if err != nil {
 		return fmt.Errorf("build presence request: %w", err)
