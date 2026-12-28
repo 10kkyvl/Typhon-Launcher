@@ -155,17 +155,18 @@ func (s *Service) VerifyGame(gameID string) error {
 	}
 	// Recovery can restore the previous release after the next manifest was saved.
 	hasManifest = hasManifest && manifest.GameID == game.ID && manifest.ReleaseID == game.ReleaseID && manifest.Version == game.Version
+	ctx, started := s.beginJobOf(gameID, jobVerify)
+	if !started {
+		return errBusy
+	}
 	if !hasTorrent && !hasManifest {
+		defer s.finishJob(gameID)
 		s.emitVerify(gameID, EventVerifyCompleted, func(v *VerifyState) {
 			*v = unavailableState(game)
 		})
 		return errNoIdentity
 	}
 
-	ctx, started := s.beginJobOf(gameID, jobVerify)
-	if !started {
-		return errBusy
-	}
 	go func() {
 		defer s.finishJob(gameID)
 		s.verify(ctx, game, release, hasTorrent, manifest, hasManifest)
@@ -204,7 +205,7 @@ func (s *Service) verify(
 			return
 		case err != nil && !hasManifest:
 			s.recordVerifyFailure(game.CanonicalGameID, started, err)
-			s.failVerify(ctx, game.ID, err)
+			s.failVerify(ctx, game, MethodTorrent, err)
 			return
 		case err != nil:
 			slog.Warn("torrent verify unavailable", "game", game.ID, "error", err)
@@ -301,12 +302,12 @@ func (s *Service) recordVerifyFailure(canonicalID string, started time.Time, cau
 	})
 }
 
-func (s *Service) failVerify(ctx context.Context, gameID string, cause error) {
-	s.emitVerify(gameID, EventVerifyCompleted, func(v *VerifyState) {
-		v.Running = false
-		v.Progress = 0
-		v.Repairable = false
-		v.CheckedAt = nil
+func (s *Service) failVerify(ctx context.Context, game library.Game, method VerifyMethod, cause error) {
+	s.emitVerify(game.ID, EventVerifyCompleted, func(v *VerifyState) {
+		*v = VerifyState{
+			GameID: game.ID, Method: method,
+			ReleaseID: game.ReleaseID, Version: game.Version, InstallDir: game.InstallDir,
+		}
 		if ctx.Err() == nil && cause != nil {
 			if uierr.Code(cause) == "" {
 				cause = uierr.Wrap("updates.verify_failed", cause)
@@ -386,7 +387,7 @@ func (s *Service) verifyByManifest(
 			s.settleStopped(game, EventVerifyCompleted, before)
 			return
 		}
-		s.failVerify(ctx, game.ID, err)
+		s.failVerify(ctx, game, MethodManifest, err)
 		return
 	}
 	now := time.Now()
@@ -579,6 +580,7 @@ func (s *Service) finishRepairOK(game library.Game, started time.Time, releaseID
 	now := time.Now()
 	s.emitVerify(game.ID, EventRepairCompleted, func(v *VerifyState) {
 		v.Repairing = false
+		v.Repairable = false
 		v.Progress = 1
 		v.Ratio = 1
 		v.OkBytes = v.TotalBytes
@@ -832,7 +834,7 @@ func (s *Service) BuildManifest(gameID string) error {
 // whatever it was doing, but nothing may claim the installation is described.
 func (s *Service) runManifest(ctx context.Context, game library.Game) {
 	if game.InstallDir == "" {
-		s.failVerify(ctx, game.ID, errEmptyInstallDir)
+		s.failVerify(ctx, game, MethodManifest, errEmptyInstallDir)
 		return
 	}
 	s.emitVerify(game.ID, EventVerifyStarted, func(v *VerifyState) {
@@ -852,14 +854,14 @@ func (s *Service) runManifest(ctx context.Context, game library.Game) {
 		})
 	})
 	if err != nil {
-		s.failVerify(ctx, game.ID, err)
+		s.failVerify(ctx, game, MethodManifest, err)
 		return
 	}
 	manifest.GameID = game.ID
 	manifest.ReleaseID = game.ReleaseID
 	manifest.Version = game.Version
 	if err := s.store.saveManifest(manifest); err != nil {
-		s.failVerify(ctx, game.ID, uierr.Wrap("updates.manifest_unsaved", err))
+		s.failVerify(ctx, game, MethodManifest, uierr.Wrap("updates.manifest_unsaved", err))
 		return
 	}
 	now := time.Now()
