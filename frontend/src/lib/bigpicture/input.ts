@@ -367,14 +367,10 @@ export function startBigPictureInput(options: StartBigPictureInputOptions): () =
       return;
     }
 
-    // Browsers may deliver a repeat keydown after a WebView regains focus. A
-    // key with no tracked initial press must not resurrect a held command.
-    if (event.repeat && !keyboardKeys.has(key)) return;
-
-    const alreadyPressed = keyboardKeys.has(key);
-    keyboardKeys.add(key);
+    // Even an untracked repeat after focus returns can natively click a button.
     event.preventDefault?.();
-    if (alreadyPressed) return;
+    if (event.repeat || keyboardKeys.has(key)) return;
+    keyboardKeys.add(key);
 
     if (direction) {
       emit(direction, 'keyboard');
@@ -548,9 +544,8 @@ export function startBigPictureInput(options: StartBigPictureInputOptions): () =
     try {
       pads = getGamepads.call(navigatorSafe) ?? [];
     } catch {
-      // A temporarily unavailable browser API must release any repeat loop;
-      // otherwise a stale axis can keep moving the UI after disconnect.
-      suspendInputs();
+      // Stop stale axes without interrupting independent keyboard repeats.
+      markMissingGamepads(new Set());
       return;
     }
 
