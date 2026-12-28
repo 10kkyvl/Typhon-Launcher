@@ -175,3 +175,36 @@ func TestForgetRemoteKeepsSyncOffOnResetFailure(t *testing.T) {
 		t.Fatal("next poll attempted to put deleted data back")
 	}
 }
+
+func TestForgetRemoteKeepsUploadsOffAfterGatewayFailure(t *testing.T) {
+	for _, status := range []int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			h := startedHarness(t)
+			before := seedState(t, h)
+			h.server.del = func(w http.ResponseWriter) { w.WriteHeader(status) }
+			var gateway *ServerError
+			if err := h.service.ForgetRemote(); !errors.As(err, &gateway) || gateway.Status != status {
+				t.Fatalf("DELETE error = %v", err)
+			}
+			h.catalog.link("game-42", "42")
+			h.library.setLocal("game-42", 60)
+			gets, puts := h.server.getCalls, h.server.putCalls
+			if err := h.service.Sync(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if h.settings.Get().AccountSync || h.server.getCalls != gets || h.server.putCalls != puts {
+				t.Fatalf("after DELETE: sync=%v, GETs=%d, PUTs=%d", h.settings.Get().AccountSync, h.server.getCalls-gets, h.server.putCalls-puts)
+			}
+			if !stateEqual(before, h.readState()) {
+				t.Fatal("cleared the ledger before confirmation")
+			}
+			h.server.del = nil
+			if err := h.service.ForgetRemote(); err != nil {
+				t.Fatal(err)
+			}
+			if h.readState().DeviceID != "" || h.settings.Get().AccountSync {
+				t.Fatal("retry left the old ledger or enabled uploads")
+			}
+		})
+	}
+}
