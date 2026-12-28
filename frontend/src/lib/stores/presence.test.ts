@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
+import type { CurrentUser } from '../services/account';
 
 vi.mock('@wailsio/runtime', () => ({
   Events: { On: vi.fn(() => vi.fn()) },
@@ -51,7 +52,7 @@ async function load() {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 describe('updatePresenceStatus', () => {
@@ -184,5 +185,36 @@ describe('вход в аккаунт', () => {
     authState.set('authenticated');
 
     expect(kick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('presence across sessions', () => {
+  it('loads the new profile status and ignores a failed update from the previous login', async () => {
+    const store = await load();
+    const { currentUser } = await import('./user');
+    const service = await import('../services/online');
+    let fail!: (error: Error) => void;
+    vi.mocked(service.setStatus).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const old = store.updatePresenceStatus('busy').catch(() => {});
+    vi.mocked(service.status).mockResolvedValueOnce('invisible');
+    currentUser.set({ id: 'new' } as CurrentUser);
+    await Promise.resolve();
+    fail(new Error('old login expired'));
+    await old;
+    expect(get(store.presenceStatus)).toBe('invisible');
+    expect(get(store.shownPresence)).toBe('invisible');
+    expect(get(store.autoAway)).toBe(false);
+  });
+
+  it('keeps a newer successful choice if an earlier save fails late', async () => {
+    const store = await load();
+    const service = await import('../services/online');
+    let fail!: (error: Error) => void;
+    vi.mocked(service.setStatus).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const old = store.updatePresenceStatus('busy').catch(() => {});
+    await store.updatePresenceStatus('invisible');
+    fail(new Error('old choice failed'));
+    await old;
+    expect(get(store.shownPresence)).toBe('invisible');
   });
 });
