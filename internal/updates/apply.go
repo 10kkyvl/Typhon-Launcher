@@ -1327,6 +1327,13 @@ func (s *Service) recoverJournals(ctx context.Context) {
 			s.failJournalRecovery(j, fmt.Errorf("%w: inconsistent original installation", errSwapFailed))
 			continue
 		}
+		if j.Kind == JournalSwap || j.Kind == JournalInplace {
+			previous := j.InstallDir + previousSuffix
+			if j.Previous != previous && !(j.Kind == JournalInplace && j.Previous == previous+".repair") {
+				s.failJournalRecovery(j, fmt.Errorf("%w: unexpected backup directory", errSwapFailed))
+				continue
+			}
+		}
 		if j.Kind == JournalInplace && s.downloads != nil {
 			stopped := true
 			for _, purpose := range []download.Purpose{download.PurposeRepair, download.PurposeUpdate} {
