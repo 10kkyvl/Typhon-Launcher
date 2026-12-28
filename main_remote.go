@@ -62,7 +62,7 @@ func startRemoteControl(parent context.Context, d remoteControlDeps) (func(), er
 		Releases:       d.releases,
 		DownloadsPath:  func() string { return d.settings.GetSettings().DownloadsPath },
 		AddEnabled:     func() bool { return d.settings.GetSettings().DiscordRemoteDownloads },
-		Notify:         notifier.Send,
+		Notify:         notifier.SendFor,
 	}
 	if d.manager != nil {
 		deps.Starter = d.manager
