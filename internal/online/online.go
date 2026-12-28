@@ -70,6 +70,7 @@ func awayAfterFrom(raw string, mocked bool) time.Duration {
 type runningGame struct {
 	gameID string
 	seq    int64
+	hidden bool
 }
 
 type settingsSource interface {
@@ -154,14 +155,6 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 	s.mu.Unlock()
 
 	unsubscribe := s.settings.Subscribe(s.applySettings)
-	if app := application.Get(); app != nil {
-		unwatch := app.Event.On(library.EventUpdated, s.onLibraryEvent)
-		stopSettings := unsubscribe
-		unsubscribe = func() {
-			unwatch()
-			stopSettings()
-		}
-	}
 	s.mu.Lock()
 	s.unsubscribe = unsubscribe
 	s.mu.Unlock()
@@ -234,36 +227,38 @@ func (s *Service) Status() string {
 
 //wails:ignore
 func (s *Service) SessionStarted(game library.Game) {
-	if !reportable(game) {
-		return
-	}
 	resolved := s.resolveIGDBID(game.CanonicalGameID)
 	if !igdbIDPattern.MatchString(resolved) {
 		resolved = ""
 	}
 	s.mu.Lock()
 	s.seq++
-	s.running[game.ID] = runningGame{gameID: resolved, seq: s.seq}
+	s.running[game.ID] = runningGame{gameID: resolved, seq: s.seq, hidden: !reportable(game)}
 	s.mu.Unlock()
-	s.poke()
+	if reportable(game) {
+		s.poke()
+	}
 }
 
 func reportable(game library.Game) bool {
 	return !game.Hidden && !game.HidePresence
 }
 
+// The library delivers session changes in commit order. A delayed Wails
+// library snapshot could undo a newer privacy choice.
+//
 //wails:ignore
-func (s *Service) LibraryUpdated(games []library.Game) {
+func (s *Service) SessionChanged(game library.Game, _ time.Time) {
 	s.mu.Lock()
-	dropped := false
-	for _, game := range games {
-		if _, running := s.running[game.ID]; running && !reportable(game) {
-			delete(s.running, game.ID)
-			dropped = true
-		}
+	g, running := s.running[game.ID]
+	hidden := !reportable(game)
+	changed := running && g.hidden != hidden
+	if changed {
+		g.hidden = hidden
+		s.running[game.ID] = g
 	}
 	s.mu.Unlock()
-	if dropped {
+	if changed {
 		s.poke()
 	}
 }
@@ -274,15 +269,6 @@ func (s *Service) SessionStopped(gameID string) {
 	delete(s.running, gameID)
 	s.mu.Unlock()
 	s.poke()
-}
-
-func (s *Service) onLibraryEvent(event *application.CustomEvent) {
-	games, ok := event.Data.([]library.Game)
-	if !ok {
-		slog.Warn("online: unexpected library update payload", "type", fmt.Sprintf("%T", event.Data))
-		return
-	}
-	s.LibraryUpdated(games)
 }
 
 func (s *Service) applySettings(next settings.Settings) {
@@ -368,12 +354,12 @@ func (s *Service) snapshot() (payload, bool) {
 	defer s.mu.Unlock()
 	var latest runningGame
 	for _, g := range s.running {
-		if g.seq > latest.seq {
+		if !g.hidden && g.seq > latest.seq {
 			latest = g
 		}
 	}
 	status := s.status
-	auto := away && len(s.running) == 0 && status == settings.PresenceOnline
+	auto := away && latest.seq == 0 && status == settings.PresenceOnline
 	if auto {
 		status = settings.PresenceAway
 	}
