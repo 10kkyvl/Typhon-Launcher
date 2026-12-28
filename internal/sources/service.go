@@ -167,6 +167,9 @@ func (s *Service) load() error {
 		return err
 	}
 	for _, src := range srcs {
+		if _, exists := s.releases[src.ID]; exists || !safeSourceID(src.ID) {
+			return errors.New("invalid or duplicate source ID")
+		}
 		item := src
 		if item.Type == "" {
 			item.Type = TypeURL
@@ -178,6 +181,11 @@ func (s *Service) load() error {
 		list, err := s.store.loadReleases(item.ID)
 		if err != nil {
 			return err
+		}
+		for i, row := range list {
+			if row == nil || row.SourceID != item.ID {
+				return fmt.Errorf("load releases %s: invalid source at row %d", item.ID, i+1)
+			}
 		}
 		s.releases[item.ID] = list
 	}
