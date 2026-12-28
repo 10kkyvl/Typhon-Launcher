@@ -1233,10 +1233,16 @@ func restoreSwapFiles(j SwapJournal) (bool, error) {
 			return false, err
 		}
 		if !shifted {
+			if !state.Current || !state.Previous {
+				return false, fmt.Errorf("%w: missing retained or original installation", errSwapFailed)
+			}
 			// The first rename has not happened, or recovery already
 			// restored the older backup. Leave previous in place.
 			return false, nil
 		}
+	}
+	if !state.Current && !state.Previous && !state.Staging {
+		return false, fmt.Errorf("%w: no swap directories available", errSwapFailed)
 	}
 	if state.Current && state.Previous && state.Staging {
 		return false, fmt.Errorf("%w: ambiguous swap directories", errSwapFailed)
@@ -1317,6 +1323,10 @@ func (s *Service) recoverJournals(ctx context.Context) {
 	s.mu.Unlock()
 
 	for _, j := range journals {
+		if j.Original != nil && (j.Original.ID != j.GameID || j.Original.InstallDir != j.InstallDir) {
+			s.failJournalRecovery(j, fmt.Errorf("%w: inconsistent original installation", errSwapFailed))
+			continue
+		}
 		if j.Kind == JournalInplace && s.downloads != nil {
 			stopped := true
 			for _, purpose := range []download.Purpose{download.PurposeRepair, download.PurposeUpdate} {
@@ -1356,6 +1366,17 @@ func (s *Service) recoverJournals(ctx context.Context) {
 }
 
 func (s *Service) recoverPatchJournal(ctx context.Context, j SwapJournal) {
+	// A patch backup contains only overwritten files. It cannot replace
+	// a missing game, and restoring it consumes the entire backup tree.
+	state, err := j.directories().Inspect()
+	if err != nil {
+		s.failJournalRecovery(j, err)
+		return
+	}
+	if !state.Current || j.Previous != j.InstallDir+patchBackupSuffix {
+		s.failJournalRecovery(j, fmt.Errorf("%w: invalid patch recovery directories", errSwapFailed))
+		return
+	}
 	if err := platform.RestoreMergeBackup(j.InstallDir, j.Previous); err != nil {
 		s.failJournalRecovery(j, err)
 		return
@@ -1384,6 +1405,10 @@ func (s *Service) recoverInplaceJournal(ctx context.Context, j SwapJournal) {
 		s.failJournalRecovery(j, err)
 		return
 	}
+	if !state.Current && !state.Previous {
+		s.failJournalRecovery(j, fmt.Errorf("%w: no in-place update directories available", errSwapFailed))
+		return
+	}
 	if state.Previous {
 		if _, err := restoreVersion(swap, state); err != nil {
 			s.failJournalRecovery(j, err)
@@ -1410,6 +1435,17 @@ func (s *Service) recoverInplaceJournal(ctx context.Context, j SwapJournal) {
 }
 
 func (s *Service) recoverSwapJournal(ctx context.Context, j SwapJournal) {
+	if j.Staging != "" && j.Staging != j.InstallDir+".staging" {
+		staging, err := stagingDir(j.InstallDir, j.GameID)
+		if err != nil {
+			s.failJournalRecovery(j, err)
+			return
+		}
+		if j.Staging != staging {
+			s.failJournalRecovery(j, fmt.Errorf("%w: unexpected staging directory", errSwapFailed))
+			return
+		}
+	}
 	promoted, err := restoreSwapFiles(j)
 	if err != nil {
 		s.failJournalRecovery(j, err)
