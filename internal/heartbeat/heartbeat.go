@@ -34,6 +34,7 @@ func validGameID(id string) bool {
 type runningGame struct {
 	gameID string
 	seq    int64
+	hidden bool
 }
 
 type Policy struct {
@@ -136,18 +137,40 @@ func (s *Service) ServiceShutdown() error {
 
 //wails:ignore
 func (s *Service) SessionStarted(game library.Game) {
-	if game.Hidden || game.HidePresence {
+	s.updateSession(game, true)
+}
+
+//wails:ignore
+func (s *Service) SessionChanged(game library.Game, _ time.Time) {
+	s.updateSession(game, false)
+}
+
+func (s *Service) updateSession(game library.Game, start bool) {
+	hidden := game.Hidden || game.HidePresence
+	var resolved string
+	if !hidden {
+		if id := s.resolveGameID(game.CanonicalGameID); validGameID(id) {
+			resolved = id
+		}
+	}
+
+	s.mu.Lock()
+	g, running := s.running[game.ID]
+	if start {
+		// Retain launch order even when a game starts hidden and becomes visible later.
+		s.seq++
+		g.seq = s.seq
+	} else if !running {
+		s.mu.Unlock()
 		return
 	}
-	resolved := s.resolveGameID(game.CanonicalGameID)
-	if !validGameID(resolved) {
-		resolved = ""
-	}
-	s.mu.Lock()
-	s.seq++
-	s.running[game.ID] = runningGame{gameID: resolved, seq: s.seq}
+	changed := g.hidden != hidden || g.gameID != resolved
+	g.hidden, g.gameID = hidden, resolved
+	s.running[game.ID] = g
 	s.mu.Unlock()
-	account.WakePoll(s.kick)
+	if (start && !hidden) || (running && changed) {
+		account.WakePoll(s.kick)
+	}
 }
 
 //wails:ignore
@@ -183,14 +206,14 @@ func (s *Service) snapshot() (policy Policy, state string, gameID string) {
 	if !s.backoff.Ready(time.Now()) {
 		return Policy{}, stateIdle, ""
 	}
-	if len(s.running) == 0 {
-		return s.policy, stateIdle, ""
-	}
 	var latest runningGame
 	for _, g := range s.running {
-		if g.seq > latest.seq {
+		if !g.hidden && g.seq > latest.seq {
 			latest = g
 		}
+	}
+	if latest.seq == 0 {
+		return s.policy, stateIdle, ""
 	}
 	return s.policy, statePlaying, latest.gameID
 }
