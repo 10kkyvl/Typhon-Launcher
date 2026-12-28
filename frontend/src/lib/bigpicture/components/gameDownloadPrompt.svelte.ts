@@ -17,6 +17,7 @@ export function createGameDownloadPrompt(host: {
   readonly root: HTMLElement | undefined;
   readonly open: boolean;
   show(): void;
+  capture(): () => boolean;
   close(): Promise<void>;
   requestText: RequestText;
 }) {
@@ -78,20 +79,25 @@ export function createGameDownloadPrompt(host: {
     platform = null;
     elevationCheckFailed = false;
     host.show();
-    void loadPlatform();
+    const current = host.capture();
+    void loadPlatform(current);
     const result = await downloadFlow.prepare(releaseId, (phase) => { downloadStep = phase; });
-    applyDownloadResult(result);
+    if (current()) applyDownloadResult(result);
   }
 
   async function retry() {
+    if (downloadStep !== 'fetch-error' && downloadStep !== 'prepare-error') return;
+    const current = host.capture();
     const result = await downloadFlow.retry((phase) => { downloadStep = phase; });
-    applyDownloadResult(result);
+    if (current()) applyDownloadResult(result);
   }
 
-  async function loadPlatform() {
+  async function loadPlatform(current: () => boolean) {
     try {
-      platform = await appInfo();
+      const info = await appInfo();
+      if (current()) platform = info;
     } catch {
+      if (!current()) return;
       platform = null;
       elevationCheckFailed = true;
     }
@@ -120,8 +126,9 @@ export function createGameDownloadPrompt(host: {
   let parkedFocus: Element | null = null;
 
   async function keepDialogFocus(key = '') {
+    const current = host.capture();
     await tick();
-    if (!host.open || !host.root) return;
+    if (!current() || !host.open || !host.root) return;
     const active = document.activeElement;
     const lost = !active || active === document.body || active === host.root || !active.isConnected;
     if (!lost && active !== parkedFocus) return;
@@ -131,21 +138,23 @@ export function createGameDownloadPrompt(host: {
   }
 
   async function changeDestination() {
+    const current = host.capture();
     const value = await host.requestText({
       title: msg('bp.game.downloadDestinationTitle'),
       initialValue: destination,
       maxLength: 2048,
     });
-    if (value === null) return;
+    if (!current() || value === null) return;
     customDestination = value.trim();
   }
 
   async function browseDestination() {
+    const current = host.capture();
     try {
       const path = await selectFolder(msg('bp.game.downloadDestinationTitle'));
-      if (path) customDestination = path;
+      if (current() && path) customDestination = path;
     } catch {
-      dialogError = msg('bp.game.errorFallback');
+      if (current()) dialogError = msg('bp.game.errorFallback');
     }
   }
 
@@ -157,6 +166,7 @@ export function createGameDownloadPrompt(host: {
 
   async function startDownload() {
     if (!torrent || startReason || startingDownload) return;
+    const current = host.capture();
     const indices = selectedFiles.map((selected, index) => selected ? index : -1).filter((index) => index >= 0);
     startingDownload = true;
     restartNeeded = false;
@@ -168,11 +178,13 @@ export function createGameDownloadPrompt(host: {
         indices,
         consoleDownload.platform ? { ...consoleDownload } : { autoInstall, elevateAhead: autoInstall && canElevate && elevateAhead },
         (phase) => {
+          if (!current()) return;
           startingDownload = false;
           downloadStep = phase;
           void keepDialogFocus();
         },
       );
+      if (!current()) return;
       startingDownload = false;
       if (result.kind === 'started') {
         await host.close();
@@ -181,9 +193,9 @@ export function createGameDownloadPrompt(host: {
       applyDownloadResult(result);
       await keepDialogFocus('game:dialog:start');
     } catch (error) {
-      dialogError = installErrorText(error, msg('bp.game.downloadStartFailed'));
+      if (current()) dialogError = installErrorText(error, msg('bp.game.downloadStartFailed'));
     } finally {
-      startingDownload = false;
+      if (current()) startingDownload = false;
     }
   }
 
