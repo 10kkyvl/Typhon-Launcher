@@ -139,6 +139,9 @@ func (s *Service) Wait() { s.wg.Wait() }
 
 func (s *Service) pass() {
 	session := s.d.API.RemoteSession()
+	if !s.d.Enabled() {
+		return
+	}
 	ctx, cancel := context.WithTimeout(session.Bind(s.ctx), requestTimeout)
 	defer cancel()
 	commands, err := s.d.API.RemoteCommands(ctx, s.d.InstallationID)
@@ -151,6 +154,9 @@ func (s *Service) pass() {
 			return
 		}
 		answer := s.run(session, c)
+		if !s.d.Enabled() {
+			answer = failed(codeDisabled)
+		}
 		if err := s.d.API.FinishRemoteCommand(ctx, s.d.InstallationID, c.ID, answer); err != nil {
 			s.d.Log.Warn("answer remote command", "component", "remote", "action", c.Action, "error", err)
 			continue
@@ -236,7 +242,7 @@ func (s *Service) run(session account.RemoteSession, c account.RemoteCommand) ac
 			return d.Status == download.StatusQueued || d.Status == download.StatusPaused
 		}, s.d.Downloads.ForceStart)
 	case actionSearch:
-		return s.search(c.Target)
+		return s.search(session, c.Target)
 	case actionAdd:
 		return s.add(session, all, c.Target)
 	case actionCancel:
@@ -324,15 +330,22 @@ func pick(all []download.Download, target string) (download.Download, string) {
 		}
 	}
 	needle := strings.ToLower(target)
+	var exact *download.Download
 	var found []download.Download
 	for _, d := range all {
 		name := strings.ToLower(d.Name)
 		if name == needle {
-			return d, ""
+			if exact != nil {
+				return download.Download{}, codeAmbiguous
+			}
+			exact = &d
 		}
 		if strings.Contains(name, needle) {
 			found = append(found, d)
 		}
+	}
+	if exact != nil {
+		return *exact, ""
 	}
 	switch len(found) {
 	case 0:

@@ -255,3 +255,38 @@ func TestActionReportsTheStateAfterIt(t *testing.T) {
 		t.Fatalf("affected %s: %v", a.Result, err)
 	}
 }
+
+func TestCancelNeedsUniqueExactName(t *testing.T) {
+	dl := queue()
+	dl.items = append(dl.items, download.Download{ID: "e5", Name: "CELESTE", Status: download.StatusDownloading})
+	s := newTestService(t, true, dl)
+	a := s.Run(account.RemoteCommand{Action: actionCancel, Target: "Celeste"})
+	if a.ErrorCode != codeAmbiguous || len(dl.calls) != 0 {
+		t.Fatalf("duplicate names: answer %q, calls %v", a.ErrorCode, dl.calls)
+	}
+	a = s.Run(account.RemoteCommand{Action: actionCancel, Target: "e5"})
+	if a.Status != "done" || len(dl.calls) != 1 || dl.calls[0] != "cancel:e5" {
+		t.Fatalf("unique id: answer %q, calls %v", a.Status, dl.calls)
+	}
+}
+
+func TestWakeStopsReportingAndPollingWhenDisabledDuringStatus(t *testing.T) {
+	api := &fakeAPI{commands: []account.RemoteCommand{{ID: "c", Action: actionStatus}}}
+	enabled := true
+	s := newTestService(t, true, queue())
+	s.d.API = api
+	s.d.Enabled = func() bool { return enabled }
+	s.d.Running = func() []string {
+		s.Wake()
+		enabled = false
+		return []string{"private game"}
+	}
+	s.Wake()
+	s.Wait()
+	if a := api.answers["c"]; a.ErrorCode != codeDisabled || len(a.Result) != 0 {
+		t.Errorf("control disabled while taking snapshot, answer %+v", a)
+	}
+	if n := api.fetches.Load(); n != 1 {
+		t.Errorf("made %d requests including a queued wake after opt-out", n)
+	}
+}

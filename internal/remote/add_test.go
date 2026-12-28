@@ -389,3 +389,32 @@ func TestWithdrawingPermissionStopsAnAddInFlight(t *testing.T) {
 		t.Fatalf("messages %+v", got)
 	}
 }
+
+type revokingReleases struct {
+	Releases
+	revoke func()
+}
+
+func (r revokingReleases) SearchDownloadable(q string, limit int) []sources.ReleaseView {
+	r.revoke()
+	return r.Releases.SearchDownloadable(q, limit)
+}
+
+func (r revokingReleases) PrepareDownloadable(id string) (sources.DownloadRequest, error) {
+	r.revoke()
+	return r.Releases.PrepareDownloadable(id)
+}
+
+func TestRemoteRevokedWhileReadingReleases(t *testing.T) {
+	for _, c := range []account.RemoteCommand{{Action: actionSearch, Target: "celeste"}, {Action: actionAdd, Target: "rel-1"}} {
+		t.Run(c.Action, func(t *testing.T) {
+			e := newAddEnv(t)
+			e.svc.d.Releases = revokingReleases{e.svc.d.Releases, func() { e.addOn = false }}
+			a := e.svc.Run(c)
+			e.svc.Wait()
+			if a.ErrorCode != codeAddOff || len(a.Result) != 0 || len(e.starter.started)+len(e.starter.discarded)+len(e.messages()) != 0 {
+				t.Fatalf("got %q, result %s, started %v, discarded %v, messages %v", a.ErrorCode, a.Result, e.starter.started, e.starter.discarded, e.messages())
+			}
+		})
+	}
+}
