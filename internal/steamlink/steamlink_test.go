@@ -486,3 +486,57 @@ func TestRunningFromList(t *testing.T) {
 		})
 	}
 }
+
+func TestAddKeepsOldCoverIfReplacementFails(t *testing.T) {
+	s := newStand(t, "111")
+	sc := sampleShortcut()
+	base := strconv.FormatUint(uint64(sc.AppID), 10) + "p"
+	original := s.grid("111", base+".png")
+	s.put(original, []byte("old cover"))
+	full := errors.New("disk full")
+	s.write = func(path string, data []byte) error {
+		if path == s.grid("111", base+".jpg") {
+			return full
+		}
+		return storage.WriteAtomic(path, data)
+	}
+	art := Art{Cover: s.image("cover.jpg")}
+	if err := s.manager().add(t.Context(), sc, art, Sync{}); !errors.Is(err, full) {
+		t.Fatalf("expected failed replacement, got %v", err)
+	}
+	if !s.exists(original) || string(s.read(original)) != "old cover" {
+		t.Fatal("lost original cover")
+	}
+	s.write = nil
+	if err := s.manager().add(t.Context(), sc, art, Sync{}); err != nil {
+		t.Fatal(err)
+	}
+	if s.exists(original) || string(s.read(s.grid("111", base+".jpg"))) != "image:cover.jpg" {
+		t.Fatal("retry did not replace the cover")
+	}
+}
+
+func TestAddPreservesBackupWhenShortcutsFileIsEmpty(t *testing.T) {
+	s := newStand(t, "111")
+	backup := sampleFile(foreignEntry("0", 0x80000001, "Other"))
+	s.put(s.vdf("111")+backupSuffix, backup)
+	s.put(s.vdf("111"), nil)
+	if err := s.manager().add(t.Context(), sampleShortcut(), Art{}, Sync{}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(s.read(s.vdf("111")+backupSuffix), backup) {
+		t.Fatal("existing backup overwritten with zero bytes")
+	}
+}
+
+func TestAddRejectsUnreadableOutputSize(t *testing.T) {
+	s := newStand(t, "111", "222")
+	old := sampleFile(foreignEntry("0", 0x80000001, strings.Repeat("a", maxVDFBytes-256)))
+	s.put(s.vdf("222"), old)
+	if err := s.manager().add(t.Context(), sampleShortcut(), Art{Cover: s.image("cover.jpg")}, Sync{}); !errors.Is(err, errVDFTooLarge) {
+		t.Errorf("expected size limit error, got %v", err)
+	}
+	if s.exists(s.vdf("111")) || s.exists(filepath.Dir(s.grid("111", "cover.jpg"))) || !bytes.Equal(s.read(s.vdf("222")), old) {
+		t.Fatal("changed Steam data despite output exceeding the reader limit")
+	}
+}
