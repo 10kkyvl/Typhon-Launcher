@@ -117,6 +117,10 @@ type Download struct {
 	// into: the name the torrent itself carries. Name is only the title the
 	// download is shown under, and AddTask takes it from a feed.
 	root string
+
+	// Only a single-file torrent writes a .part next to the root. A
+	// directory torrent keeps every partial file inside the directory.
+	singleFile bool
 }
 
 type TorrentInfo struct {
