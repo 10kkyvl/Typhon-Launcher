@@ -120,11 +120,18 @@ func (s *Service) profileClient() (*Client, profileRevision) {
 }
 
 func (s *Service) saveSession(session Session) (profileRevision, error) {
+	if session.User.ID == "" {
+		return profileRevision{}, &Error{Code: CodeServer, cause: errors.New("session reply has no user id")}
+	}
 	s.profileMu.Lock()
 	defer s.profileMu.Unlock()
+	wasGuest := s.isGuest()
 	previous := s.currentProfile()
 	changed := previous.User.ID != "" && previous.User.ID != session.User.ID
 	err := s.withLocalProfile(session.User.ID, func() error {
+		if err := s.setGuest(false); err != nil {
+			return err
+		}
 		// A crash between the OS credential write and the avatar download
 		// must never leave the new token paired with the old offline user.
 		if changed {
@@ -141,6 +148,9 @@ func (s *Service) saveSession(session Session) (profileRevision, error) {
 		return err
 	})
 	if err != nil {
+		if wasGuest {
+			err = errors.Join(err, s.setGuest(true))
+		}
 		return profileRevision{}, err
 	}
 	s.mu.Lock()

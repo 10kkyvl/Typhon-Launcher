@@ -361,9 +361,6 @@ func (s *Service) Register(input RegisterInput) (CurrentUser, error) {
 	if err != nil {
 		return CurrentUser{}, err
 	}
-	if err := s.setGuest(false); err != nil {
-		return CurrentUser{}, err
-	}
 	return s.adopt(ctx, session)
 }
 
@@ -376,9 +373,6 @@ func (s *Service) Login(input LoginInput) (CurrentUser, error) {
 
 	session, err := s.client.Login(ctx, input)
 	if err != nil {
-		return CurrentUser{}, err
-	}
-	if err := s.setGuest(false); err != nil {
 		return CurrentUser{}, err
 	}
 	return s.adopt(ctx, session)
@@ -418,9 +412,6 @@ func (s *Service) revoke(token string) error {
 
 func (s *Service) Logout() error {
 	cred, epoch, err := s.sessionSnapshot()
-	if err := s.setGuest(false); err != nil {
-		return err
-	}
 	if err != nil && !errors.Is(err, ErrNoCredential) {
 		return fmt.Errorf("load stored credential: %w", err)
 	}
@@ -439,6 +430,7 @@ func (s *Service) Logout() error {
 	if epoch.session != s.profileEpoch.session {
 		return revokeErr
 	}
+	guestErr := s.setGuest(false)
 	deleteErr := s.store.Delete()
 	if deleteErr != nil {
 		deleteErr = fmt.Errorf("delete stored credential: %w", deleteErr)
@@ -449,7 +441,7 @@ func (s *Service) Logout() error {
 		forgetErr = fmt.Errorf("delete cached profile: %w", forgetErr)
 	}
 
-	return errors.Join(revokeErr, deleteErr, forgetErr)
+	return errors.Join(revokeErr, guestErr, deleteErr, forgetErr)
 }
 
 func (s *Service) DeleteAccount(password string) error {
