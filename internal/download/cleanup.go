@@ -35,6 +35,7 @@ type Cleanup struct {
 	Path       string    `json:"path"`
 	At         time.Time `json:"at"`
 	DownloadID string    `json:"downloadId,omitempty"`
+	FileOnly   bool      `json:"fileOnly,omitempty"`
 }
 
 func (s *store) cleanupPath() string {
@@ -73,13 +74,16 @@ func (s *store) saveCleanups(list []Cleanup) error {
 	return storage.WriteAtomic(s.cleanupPath(), data)
 }
 
-func cleanupPaths(destination, root string, flat bool, files []FileState) []string {
+func cleanupPaths(destination, root string, flat, singleFile bool, files []FileState) []string {
 	if destination == "" {
 		return nil
 	}
 	if !flat {
 		base := filepath.Join(destination, root)
-		return []string{base, base + PartFileSuffix}
+		if singleFile {
+			return []string{base, base + PartFileSuffix}
+		}
+		return []string{base}
 	}
 	out := make([]string, 0, len(files))
 	for _, f := range files {
@@ -102,9 +106,11 @@ func (m *Manager) addCleanupLocked(downloadID string, paths []string) error {
 		return fmt.Errorf("список оставшихся файлов не прочитан: %w", m.cleanupErr)
 	}
 	previous := slices.Clone(m.cleanups)
+	d := m.findLocked(downloadID)
+	fileOnly := d != nil && (d.singleFile || d.Flat)
 	now := time.Now()
 	for _, p := range paths {
-		m.cleanups = append(m.cleanups, Cleanup{Path: p, At: now, DownloadID: downloadID})
+		m.cleanups = append(m.cleanups, Cleanup{Path: p, At: now, DownloadID: downloadID, FileOnly: fileOnly})
 	}
 	if err := m.saveCleanupsLocked(); err != nil {
 		m.cleanups = previous
@@ -398,7 +404,26 @@ func (m *Manager) RemoveCleanup(path string) error {
 	case info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0:
 		return errCleanupUnsafe
 	}
-	if err := removeAll(path); err != nil {
+	// A second cleanup may have completed while the directory entry
+	// was being read. Never fall back to a tree removal without a record.
+	found, fileOnly := false, false
+	for _, c := range m.PendingCleanups() {
+		if platform.SamePath(c.Path, path) {
+			found = true
+			fileOnly = fileOnly || c.FileOnly
+		}
+	}
+	if !found {
+		return errCleanupUnknown
+	}
+	remove := removeAll
+	if fileOnly {
+		if !info.Mode().IsRegular() {
+			return errCleanupUnsafe
+		}
+		remove = storage.RemoveIfExists
+	}
+	if err := remove(path); err != nil {
 		return fmt.Errorf("remove %s: %w", path, err)
 	}
 	return m.dropCleanup([]string{path})

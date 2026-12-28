@@ -1,6 +1,8 @@
 package download
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 
 	"typhon/internal/diskreason"
@@ -16,6 +18,9 @@ const partNotOurs = "файл не принадлежит лаунчеру — �
 //
 //wails:ignore
 func (m *Manager) PartFileVerdict(path string) (ok bool, code, reason string) {
+	if info, err := os.Lstat(path); (err == nil && !info.Mode().IsRegular()) || (err != nil && !errors.Is(err, os.ErrNotExist)) {
+		return false, diskreason.ForeignPart, partNotOurs
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, d := range m.items {
@@ -34,7 +39,10 @@ func (m *Manager) PartFileVerdict(path string) (ok bool, code, reason string) {
 }
 
 func ownsPart(d *Download, path string) bool {
-	if root, ok := removalRoot(d); ok && d.Destination != "" &&
+	if d.InPlace {
+		return false
+	}
+	if root, ok := removalRoot(d); ok && d.singleFile && d.Destination != "" &&
 		platform.SamePath(filepath.Join(d.Destination, root)+PartFileSuffix, path) {
 		return true
 	}

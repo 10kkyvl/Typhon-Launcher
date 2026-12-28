@@ -491,6 +491,7 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 		ETASeconds:  -1,
 		Files:       files,
 		root:        info.BestName(),
+		singleFile:  !info.IsDir(),
 		Origin:      snapshotOrigin(origin),
 		AddedAt:     time.Now(),
 	}

@@ -260,8 +260,11 @@ func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTo
 		eng.drop()
 		return
 	}
-	if d.root == "" && info != nil {
-		d.root = info.BestName()
+	if info != nil {
+		if d.root == "" {
+			d.root = info.BestName()
+		}
+		d.singleFile = !info.IsDir()
 	}
 	if len(d.Files) == 0 && info != nil {
 		files, err := applySelection(info, d.heldSelection)

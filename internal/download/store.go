@@ -35,6 +35,7 @@ type record struct {
 	Flat        bool       `json:"flat,omitempty"`
 	InPlace     bool       `json:"inPlace,omitempty"`
 	Root        string     `json:"root,omitempty"`
+	SingleFile  bool       `json:"singleFile,omitempty"`
 	Origin      Origin     `json:"origin,omitempty"`
 	AddedAt     time.Time  `json:"addedAt"`
 	CompletedAt *time.Time `json:"completedAt"`
@@ -63,6 +64,7 @@ func fromRecord(r record) *Download {
 		Flat:          r.Flat,
 		InPlace:       r.InPlace,
 		root:          r.Root,
+		singleFile:    r.SingleFile,
 		Origin:        r.Origin,
 		AddedAt:       r.AddedAt,
 		CompletedAt:   r.CompletedAt,
@@ -97,6 +99,7 @@ func toRecord(d *Download) record {
 		Flat:        d.Flat,
 		InPlace:     d.InPlace,
 		Root:        d.root,
+		SingleFile:  d.singleFile,
 		Origin:      snapshotOrigin(d.Origin),
 		AddedAt:     d.AddedAt,
 		CompletedAt: copyPointer(d.CompletedAt),

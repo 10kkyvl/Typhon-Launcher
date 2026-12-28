@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"typhon/internal/storage"
 	"typhon/internal/usagestats"
 )
 
@@ -124,9 +125,9 @@ func (m *Manager) DeleteData(id string) error {
 	}
 	root, _ := removalRoot(d)
 	destination, name := d.Destination, d.Name
-	flat := d.Flat
+	flat, singleFile := d.Flat, d.singleFile
 	files := append([]FileState(nil), d.Files...)
-	paths := cleanupPaths(destination, root, flat, files)
+	paths := cleanupPaths(destination, root, flat, singleFile, files)
 	if slices.ContainsFunc(paths, func(p string) bool { return m.folderTakenLocked(p, id) }) {
 		m.mu.Unlock()
 		return errFolderTaken
@@ -177,7 +178,7 @@ func (m *Manager) DeleteData(id string) error {
 			if flat {
 				return removeFlatFiles(destination, files)
 			}
-			return deleteContent(destination, root)
+			return deleteContent(destination, root, singleFile)
 		}
 		var err error
 		if eng != nil {
@@ -256,7 +257,7 @@ func (m *Manager) discard(id string, deleteData bool) error {
 	destination, name := d.Destination, d.Name
 	purge := deleteData && d.Status != StatusCompleted && !d.InPlace
 	root, haveRoot := removalRoot(d)
-	flat := d.Flat
+	flat, singleFile := d.Flat, d.singleFile
 	shared := purge && haveRoot && destination != "" && m.folderTakenLocked(filepath.Join(destination, root), id)
 
 	// What an interrupted DeleteData wrote down for this record must not
@@ -304,7 +305,7 @@ func (m *Manager) discard(id string, deleteData bool) error {
 		case shared:
 			slog.Warn("download folder owned by another download, data kept", "download_id", id)
 		case haveRoot:
-			removeContent(destination, root)
+			removeContent(destination, root, singleFile)
 		default:
 			// Cancel has to stop the download whatever it finds; what it cannot
 			// do is guess which folder is the download's, so the data stays.
@@ -409,8 +410,8 @@ func removalRoot(d *Download) (string, bool) {
 	return d.root, true
 }
 
-func removeContent(destination, name string) {
-	if err := deleteContent(destination, name); err != nil {
+func removeContent(destination, name string, singleFile bool) {
+	if err := deleteContent(destination, name, singleFile); err != nil {
 		slog.Warn("remove download data", "error", err)
 	}
 }
@@ -440,14 +441,28 @@ func retryBusy(done <-chan struct{}, remove func() error) error {
 	return err
 }
 
-func deleteContent(destination, name string) error {
+func deleteContent(destination, name string, singleFile bool) error {
 	if destination == "" || !isSafeTorrentPath(name) {
 		return nil
 	}
 	root := filepath.Join(destination, name)
+	if !singleFile {
+		return removeAll(root)
+	}
 	var errs []error
 	for _, path := range []string{root, root + PartFileSuffix} {
-		if err := removeAll(path); err != nil {
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if err := storage.RemoveIfExists(path); err != nil {
 			errs = append(errs, err)
 		}
 	}

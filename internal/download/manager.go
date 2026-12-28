@@ -450,6 +450,7 @@ func (m *Manager) loadFilesLocked(d *Download) {
 	if d.root == "" {
 		d.root = info.BestName()
 	}
+	d.singleFile = !info.IsDir()
 	files, err := applySelection(&info, d.heldSelection)
 	if err != nil {
 		slog.Warn("apply stored selection", "download_id", d.ID, "error", err)
