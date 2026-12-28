@@ -126,3 +126,62 @@ func TestRecoveryKeepsSaveWrittenDuringTargetVerification(t *testing.T) {
 		t.Fatalf("card left the updated source: %q, %v", card.InstallDir, err)
 	}
 }
+
+func TestMoveRechecksSourceAfterCopy(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		lib := newTestLibrary(t)
+		game, source := addTestGame(t, lib)
+		s := newTestService(t, nil, lib, nil, nil, nil)
+		waitUntil(t, "startup recovery", func() bool { return !s.WorkRunning() })
+		forceCopyPath(t)
+		if existing {
+			mustMkdirFile(t, source, "save.dat", "older")
+		}
+		prev := afterCopyBeforeVerify
+		afterCopyBeforeVerify = func(string) {
+			if err := createNewSave(source); err != nil {
+				t.Error(err)
+			}
+		}
+		t.Cleanup(func() { afterCopyBeforeVerify = prev })
+
+		job, err := s.MoveGame(game.ID, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		final := s.wait(job.ID)
+		if b, err := os.ReadFile(filepath.Join(source, "save.dat")); err != nil || string(b) != "fresh" {
+			t.Errorf("existing=%t: source save = %q, %v", existing, b, err)
+		}
+		if card, err := lib.Find(game.ID); err != nil || !samePathT(card.InstallDir, source) || final.Stage != StageFailed {
+			t.Errorf("existing=%t: expected move to stop at original game, got %s, %q, %v", existing, final.Stage, card.InstallDir, err)
+		}
+	}
+}
+
+func TestMoveKeepsStagingWhenSourceDisappearsAfterCopy(t *testing.T) {
+	lib := newTestLibrary(t)
+	game, source := addTestGame(t, lib)
+	s := newTestService(t, nil, lib, nil, nil, nil)
+	waitUntil(t, "startup recovery", func() bool { return !s.WorkRunning() })
+	forceCopyPath(t)
+	prev := afterCopyBeforeVerify
+	afterCopyBeforeVerify = func(string) {
+		if err := os.Rename(source, source+".offline"); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { afterCopyBeforeVerify = prev })
+
+	job, err := s.MoveGame(game.ID, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	final := s.wait(job.ID)
+	if final.Stage != StageFailed || exists(job.Target) {
+		t.Fatalf("missing source should prevent the commit, got %+v", final)
+	}
+	if data, err := os.ReadFile(filepath.Join(job.Target+stagingSuffix, "game.exe")); err != nil || string(data) != "stub" {
+		t.Fatalf("staging copy = %q, %v", data, err)
+	}
+}
