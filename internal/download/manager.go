@@ -447,10 +447,7 @@ func (m *Manager) loadFilesLocked(d *Download) {
 		slog.Warn("read info of cached torrent", "download_id", d.ID, "error", err)
 		return
 	}
-	if d.root == "" {
-		d.root = info.BestName()
-	}
-	d.singleFile = !info.IsDir()
+	d.restoreRoot(&info)
 	files, err := applySelection(&info, d.heldSelection)
 	if err != nil {
 		slog.Warn("apply stored selection", "download_id", d.ID, "error", err)

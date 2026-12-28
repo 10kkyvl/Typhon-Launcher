@@ -42,7 +42,7 @@ func ownsPart(d *Download, path string) bool {
 	if d.InPlace {
 		return false
 	}
-	if root, ok := removalRoot(d); ok && d.singleFile && d.Destination != "" &&
+	if root, ok := removalRoot(d); ok && d.rootKind == payloadFile && d.Destination != "" &&
 		platform.SamePath(filepath.Join(d.Destination, root)+PartFileSuffix, path) {
 		return true
 	}

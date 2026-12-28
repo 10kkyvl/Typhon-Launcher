@@ -67,7 +67,7 @@ func deleteChecks(d *Download, id string) error {
 	case d.InPlace || (d.Flat && len(d.Files) == 0):
 		return errUnavailable
 	}
-	if _, haveRoot := removalRoot(d); !d.Flat && !haveRoot {
+	if _, haveRoot := removalRoot(d); !d.Flat && (!haveRoot || !d.rootKind.known()) {
 		slog.Warn("download folder unknown, data kept", "download_id", id, "root", d.root)
 		return errRootUnknown
 	}
@@ -125,7 +125,7 @@ func (m *Manager) DeleteData(id string) error {
 	}
 	root, _ := removalRoot(d)
 	destination, name := d.Destination, d.Name
-	flat, singleFile := d.Flat, d.singleFile
+	flat, singleFile := d.Flat, d.rootKind == payloadFile
 	files := append([]FileState(nil), d.Files...)
 	paths := cleanupPaths(destination, root, flat, singleFile, files)
 	if slices.ContainsFunc(paths, func(p string) bool { return m.folderTakenLocked(p, id) }) {
@@ -145,7 +145,11 @@ func (m *Manager) DeleteData(id string) error {
 		}
 		return fmt.Errorf("удалить данные загрузки: %w", err)
 	}
-	if err := m.addCleanupLocked(id, paths); err != nil {
+	kind := d.rootKind
+	if flat {
+		kind = payloadFile
+	}
+	if err := m.addCleanupLocked(id, paths, kind); err != nil {
 		m.mu.Unlock()
 		return failed(err)
 	}
@@ -257,7 +261,8 @@ func (m *Manager) discard(id string, deleteData bool) error {
 	destination, name := d.Destination, d.Name
 	purge := deleteData && d.Status != StatusCompleted && !d.InPlace
 	root, haveRoot := removalRoot(d)
-	flat, singleFile := d.Flat, d.singleFile
+	haveRoot = haveRoot && d.rootKind.known()
+	flat, singleFile := d.Flat, d.rootKind == payloadFile
 	shared := purge && haveRoot && destination != "" && m.folderTakenLocked(filepath.Join(destination, root), id)
 
 	// What an interrupted DeleteData wrote down for this record must not
