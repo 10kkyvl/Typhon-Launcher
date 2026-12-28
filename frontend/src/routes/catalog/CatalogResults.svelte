@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity';
   import { Ellipsis, Heart, ThumbsDown, Undo2 } from '@lucide/svelte';
   import { mergeCatalogDisplay } from '../../lib/catalog/display';
   import Artwork from '../../lib/components/Artwork.svelte';
@@ -9,7 +10,7 @@
   import IconButton from '../../lib/components/IconButton.svelte';
   import Spinner from '../../lib/components/Spinner.svelte';
   import StatusBadge from '../../lib/components/StatusBadge.svelte';
-  import { playGame, stopGame } from '../../lib/services/library';
+  import { launchesInFlight, playGame, stopGame } from '../../lib/services/library';
   import { canPlay } from '../../lib/library/launch';
   import type { CatalogGame } from '../../lib/services/sources';
   import { gameMenu, gameMenuButton } from '../../lib/stores/gameMenu';
@@ -111,13 +112,20 @@
     return [moreAction, dismissAction, favoriteAction];
   }
 
+  const pressed = new SvelteSet<string>();
+  const busy = (id: string) => pressed.has(id) || $launchesInFlight.has(id);
+
   async function toggleRun(libraryId: string, title: string) {
+    if (busy(libraryId)) return;
+    pressed.add(libraryId);
     const stopping = $runningGames.has(libraryId);
     try {
       if (stopping) await stopGame(libraryId);
       else await playGame(libraryId);
     } catch (err) {
       toast(lateErrorText(err, msg(stopping ? 'games.errorStopFailedFor' : 'games.errorPlayFailedFor', { title })), 'danger');
+    } finally {
+      pressed.delete(libraryId);
     }
   }
 </script>
@@ -165,7 +173,7 @@
           {@const shown = mergeCatalogDisplay(game, $gameInfo[game.id])}
           {@const libId = libraryByGame.get(game.id)}
           {@const isFav = libId ? Boolean(favoriteByLibraryId.get(libId)) : false}
-          {@const isInstalled = installedByGame.has(game.id)}
+          {@const installedId = installedByGame.get(game.id) ?? ''}
           <div class="cell" data-index={row.placeholder ? undefined : index}>
             <GameCard
               id={game.id}
@@ -173,13 +181,14 @@
               title={shown.title}
               cover={game.coverUrl || $gameArt[game.id]?.cover || ''}
               artWidth={GRID_CARD_MAX}
-              installed={isInstalled}
-              running={$runningGames.has(installedByGame.get(game.id) ?? '')}
+              installed={!!installedId}
+              launching={busy(installedId)}
+              running={$runningGames.has(installedId)}
               meta={catalogMeta(shown)}
               compat={data.compatRelevant ? data.pages.compatByGame[game.id] : undefined}
               actions={cardActions(game, shown.title, libId, isFav)}
-              footer={isInstalled ? installedStatus : undefined}
-              onplay={playableIds.has(installedByGame.get(game.id) ?? '') ? () => toggleRun(installedByGame.get(game.id) ?? '', shown.title) : undefined}
+              footer={installedId ? installedStatus : undefined}
+              onplay={playableIds.has(installedId) ? () => toggleRun(installedId, shown.title) : undefined}
             />
           </div>
         {/each}
