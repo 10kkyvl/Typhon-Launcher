@@ -171,6 +171,13 @@ func buildArchive(ctx context.Context, dir string, files []treeFile, maxBytes in
 	if len(files) > maxEntries {
 		return archive{}, fmt.Errorf("%w: файлов %d, допустимо %d", errTooLarge, len(files), maxEntries)
 	}
+	// A local name can be legal on disk but rejected by the receiving launcher.
+	seen := make(map[string]bool, len(files))
+	for _, f := range files {
+		if _, _, err := entryParts(f.rel, seen); err != nil {
+			return archive{}, err
+		}
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return archive{}, err
 	}
@@ -261,7 +268,7 @@ func copyHashed(ctx context.Context, zw *zip.Writer, src *os.File, f treeFile, b
 	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
-func entryParts(name string) ([]string, bool, error) {
+func entryParts(name string, seen map[string]bool) ([]string, bool, error) {
 	if name == "" || strings.ContainsAny(name, "\\:\x00") || strings.HasPrefix(name, "/") {
 		return nil, false, fmt.Errorf("%w: недопустимое имя записи %q", errInvalid, name)
 	}
@@ -272,6 +279,11 @@ func entryParts(name string) ([]string, bool, error) {
 			return nil, false, fmt.Errorf("%w: недопустимое имя записи %q", errInvalid, name)
 		}
 	}
+	key := strings.ToLower(strings.TrimSuffix(name, "/"))
+	if seen[key] {
+		return nil, false, fmt.Errorf("%w: запись %q повторяется", errInvalid, name)
+	}
+	seen[key] = true
 	return parts, isDir, nil
 }
 
@@ -298,7 +310,7 @@ func extractArchive(ctx context.Context, zipPath, dest string) (err error) {
 	}
 	items := make([]item, 0, len(zr.File))
 	for _, f := range zr.File {
-		parts, isDir, err := entryParts(f.Name)
+		parts, isDir, err := entryParts(f.Name, seen)
 		if err != nil {
 			return err
 		}
@@ -306,11 +318,6 @@ func extractArchive(ctx context.Context, zipPath, dest string) (err error) {
 		if mode&fs.ModeSymlink != 0 || (!isDir && !mode.IsRegular()) {
 			return fmt.Errorf("%w: запись %q не обычный файл", errInvalid, f.Name)
 		}
-		key := strings.ToLower(strings.Join(parts, "/"))
-		if seen[key] {
-			return fmt.Errorf("%w: запись %q повторяется", errInvalid, f.Name)
-		}
-		seen[key] = true
 		target := filepath.Join(dest, filepath.Join(parts...))
 		rel, err := filepath.Rel(dest, target)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

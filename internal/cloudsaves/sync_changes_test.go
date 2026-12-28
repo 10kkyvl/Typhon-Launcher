@@ -240,3 +240,40 @@ func TestSyncNoticesNewBytesWithSameSizeAndModTime(t *testing.T) {
 		}
 	})
 }
+
+func TestUploadPreservesCloudCopyWhenFilenameCannotBeRestored(t *testing.T) {
+	if os.PathSeparator == '\\' {
+		t.Skip("backslash is a path separator")
+	}
+	h := newHarness(t)
+	h.open()
+	writeTree(t, h.saves(), baseFiles)
+	h.pass()
+	name := "slot\\extra.sav"
+	writeTree(t, h.saves(), map[string]string{name: "extra"})
+	if err := h.svc.SyncNow(gameLocal); !errors.Is(err, errInvalid) {
+		t.Errorf("sync of a name refused on extraction: %v", err)
+	}
+	if saved, ok := h.client.remoteOf(gameCloud); !ok || saved.save.Digest != contractDigest(baseFiles) {
+		t.Fatal("replaced working cloud saves with an unrestorable archive")
+	}
+	if err := os.Rename(filepath.Join(h.saves(), name), filepath.Join(h.saves(), "extra.sav")); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.svc.SyncNow(gameLocal); err != nil {
+		t.Fatal(err)
+	}
+	if saved, ok := h.client.remoteOf(gameCloud); !ok || unzip(t, saved.zip)["extra.sav"] != "extra" {
+		t.Fatal("retry missed the renamed save")
+	}
+}
+
+func TestUploadRejectsNamesThatCollideOnExtraction(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "source.sav")
+	writeTree(t, dir, map[string]string{"source.sav": "data"})
+	files := []treeFile{{rel: "A/slot.sav", abs: path}, {rel: "a/SLOT.sav", abs: path}}
+	if _, err := buildArchive(t.Context(), dir, files, 1<<20); !errors.Is(err, errInvalid) {
+		t.Fatalf("archive with case-insensitive duplicates: %v", err)
+	}
+}
