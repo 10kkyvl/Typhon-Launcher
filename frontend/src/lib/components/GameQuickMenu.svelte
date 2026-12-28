@@ -38,6 +38,7 @@
   import { openSaveBackups, saveBackupsEnabled } from '../stores/savebackup';
   import { get } from 'svelte/store';
   import { toast } from '../stores/toasts';
+  import { userSession } from '../stores/user';
   import { verify } from '../stores/updates';
   import { actionErrorText, lateErrorText, lateGameErrorText } from '../library/errors';
   import { lateMarkError } from '../game/markMessages';
@@ -274,10 +275,11 @@
 
   // An action fails after the menu that asked for it has closed: its words name the game, then the reason.
   async function guard(action: () => Promise<unknown>, failed: (err: unknown) => string) {
+    const started = get(userSession);
     try {
       await action();
     } catch (err) {
-      toast(failed(err), 'danger');
+      if (started === get(userSession)) toast(failed(err), 'danger');
     }
   }
 
@@ -309,13 +311,15 @@
   }
 
   async function openSaves(current: LibraryGame) {
+    const started = get(userSession);
     let found: SavesResult;
     try {
       found = await locateSaves(current.id);
     } catch (err) {
-      toast(lateErrorText(err, msg('library.menuSavesFailedFor', { title: current.title })), 'danger');
+      if (started === get(userSession)) toast(lateErrorText(err, msg('library.menuSavesFailedFor', { title: current.title })), 'danger');
       return;
     }
+    if (started !== get(userSession)) return;
     const { path, candidates, unreadable } = found;
     if (path) {
       await guard(() => openFolder(path), (err) => lateErrorText(err, msg('library.menuSavesFailedFor', { title: current.title })));
@@ -366,8 +370,9 @@
     const current = target;
     savesOpen = false;
     await writingSaves(current, async () => {
+      const started = get(userSession);
       await setSavesDir(current.id, dir);
-      await openFolder(dir);
+      if (started === get(userSession)) await openFolder(dir);
     });
   }
 

@@ -2,16 +2,17 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
-import { cloudSyncNow, loadCloudStatus, type CloudStatus } from '../services/cloudsaves';
+import { cloudSyncNow, cloudDeleteRemote, loadCloudStatus, type CloudStatus } from '../services/cloudsaves';
 import { locateSaves, type LibraryGame, type SavesResult } from '../services/library';
 import { createBackup, listBackups, restoreBackup, type Snapshot } from '../services/savebackup';
 import type { Settings } from '../services/settings';
 import { cloudStatus } from '../stores/cloudsaves';
 import { libraryGames } from '../stores/library';
-import { closeSaveBackups, openSaveBackups, saveBackupsEnabled } from '../stores/savebackup';
+import { closeSaveBackups, openSaveBackups, saveBackupsEnabled, savesInFlight } from '../stores/savebackup';
 import { settings } from '../stores/settings';
 import { queuedToasts, toasts } from '../stores/toasts';
-import { authState } from '../stores/user';
+import { authState, currentUser } from '../stores/user';
+import type { CurrentUser } from '../services/account';
 import { user } from '../testing/dom';
 import { resetBindings } from '../testing/fakeBinding';
 import { sentToGo } from '../testing/gameDialogsTesting';
@@ -33,6 +34,7 @@ vi.mock('../services/savebackup', async (importOriginal) => ({
 vi.mock('../services/cloudsaves', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/cloudsaves')>()),
   cloudSyncNow: vi.fn(),
+  cloudDeleteRemote: vi.fn(),
   loadCloudStatus: vi.fn(),
 }));
 
@@ -65,6 +67,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  currentUser.set(null);
   const sent = sentToGo();
   resetBindings();
   closeSaveBackups();
@@ -79,6 +82,7 @@ afterEach(() => {
   vi.mocked(createBackup).mockReset();
   vi.mocked(restoreBackup).mockReset();
   vi.mocked(cloudSyncNow).mockReset();
+  vi.mocked(cloudDeleteRemote).mockReset();
   vi.mocked(loadCloudStatus).mockReset();
   document.body.replaceChildren();
   expect(sent).toEqual([]);
@@ -87,6 +91,37 @@ afterEach(() => {
 const createButton = () => screen.getByRole('button', { name: new RegExp(`${msg('saves.createBackup')}|${msg('saves.creating')}`) });
 
 describe('a saves action outlives the view that started it', () => {
+  it.each(['sync error', 'cloud deletion', 'backup error', 'backup success'] as const)('keeps a late %s out of the next session', async (result) => {
+    currentUser.set({ id: 'first' } as CurrentUser);
+    const action = Promise.withResolvers<void>();
+    const keys = user();
+    const view = render(GameSaves, { target: app, props: { gameId: 'g1' } });
+    await screen.findByText(msg('saves.empty'));
+    if (result === 'cloud deletion') {
+      vi.mocked(cloudDeleteRemote).mockReturnValueOnce(action.promise);
+      await keys.click(screen.getByRole('button', { name: msg('cloudsaves.deleteRemote') }));
+      await keys.click(within(await screen.findByRole('dialog')).getByRole('button', { name: msg('cloudsaves.deleteRemote') }));
+    } else if (result === 'backup error' || result === 'backup success') {
+      vi.mocked(createBackup).mockReturnValueOnce(action.promise.then(() => snapshot('new')));
+      await keys.click(createButton());
+    } else {
+      vi.mocked(cloudSyncNow).mockReturnValueOnce(action.promise);
+      await keys.click(screen.getByRole('button', { name: msg('cloudsaves.syncNow') }));
+    }
+    expect(get(savesInFlight).has('g1')).toBe(true);
+
+    currentUser.set(null);
+    view.unmount();
+    currentUser.set({ id: 'next' } as CurrentUser);
+    vi.mocked(loadCloudStatus).mockClear();
+    if (result === 'cloud deletion' || result === 'backup success') action.resolve();
+    else if (result === 'backup error') action.reject(new Error('typhon:savebackup.disabled'));
+    else action.reject(new Error('typhon:cloud.quota'));
+    await waitFor(() => expect(get(savesInFlight).size).toBe(0));
+    expect([...get(toasts), ...queuedToasts()]).toEqual([]);
+    expect(loadCloudStatus).not.toHaveBeenCalled();
+  });
+
   it('through the dialog: "Back up now" stays busy when the dialog is closed and opened again, a second press sends nothing, and its answer refreshes the list', async () => {
     const made = deferred<Snapshot>();
     vi.mocked(createBackup).mockReturnValue(made.promise);

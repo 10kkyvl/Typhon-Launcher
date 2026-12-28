@@ -10,6 +10,8 @@ import { libraryGames } from '../stores/library';
 import { saveBackupsEnabled } from '../stores/savebackup';
 import { settings } from '../stores/settings';
 import { toasts } from '../stores/toasts';
+import { currentUser } from '../stores/user';
+import type { CurrentUser } from '../services/account';
 import { renderDom } from '../testing/dom';
 import { description, tabbable } from '../testing/hints';
 import GameSaves from './GameSaves.svelte';
@@ -61,6 +63,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  currentUser.set(null);
   for (const end of ends) end();
   ends = [];
   libraryGames.set([]);
@@ -105,6 +108,23 @@ describe("GameSaves: the saves folder and the game's file write slot", () => {
 
     expect(choose.getAttribute('aria-disabled')).toBe('true');
     expect(description(choose)).toBe(msg(fileWriteHeld.compat));
+  });
+
+  it('does not write a folder chosen before signing out, even when the same account returns', async () => {
+    currentUser.set({ id: 'first' } as CurrentUser);
+    const choosing = deferred<string>();
+    vi.mocked(selectFolder).mockReturnValueOnce(choosing.promise);
+    const { user, unmount } = renderDom(GameSaves, { gameId: 'g1' });
+    await user.click(await screen.findByRole('button', { name: msg('saves.change') }));
+    expect(selectFolder).toHaveBeenCalledTimes(1);
+
+    currentUser.set(null);
+    unmount();
+    currentUser.set({ id: 'first' } as CurrentUser);
+    choosing.resolve('/old/saves');
+    await vi.waitFor(() => expect(fileWrites.of('g1')).toBeNull());
+    expect(setSavesDir).not.toHaveBeenCalled();
+    expect(get(toasts)).toEqual([]);
   });
 
   it('Change takes the slot from the press to the answer', async () => {

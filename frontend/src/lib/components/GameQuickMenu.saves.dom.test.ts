@@ -8,6 +8,8 @@ import { openFolder, selectFolder } from '../services/settings';
 import { closeGameMenu } from '../stores/gameMenu';
 import { libraryGames } from '../stores/library';
 import { toasts } from '../stores/toasts';
+import { currentUser } from '../stores/user';
+import type { CurrentUser } from '../services/account';
 import { user } from '../testing/dom';
 import GameMenuHarness from '../testing/GameMenuHarness.svelte';
 
@@ -59,6 +61,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  currentUser.set(null);
   for (const end of ends) end();
   ends = [];
   closeGameMenu();
@@ -78,6 +81,23 @@ async function openMenu() {
 // The saves folder is one of the game's file writes (lib/game/fileWrites): the properties dialog, the
 // saves view and this menu take the same slot, so two of them never write the folder at once.
 describe('the game menu and the saves folder', () => {
+  it.each(['known', 'missing'])('does not open a %s folder or a picker for the previous account', async (result) => {
+    currentUser.set({ id: 'first' } as CurrentUser);
+    const locating = deferred<SavesResult>();
+    vi.mocked(locateSaves).mockReturnValueOnce(locating.promise);
+    await user().click(await openMenu());
+    expect(locateSaves).toHaveBeenCalledWith('g1');
+
+    currentUser.set(null);
+    currentUser.set({ id: 'next' } as CurrentUser);
+    locating.resolve({ ...nothingFound, path: result === 'known' ? '/previous/saves' : '' });
+    await locating.promise;
+    await vi.waitFor(() => expect(fileWrites.of('g1')).toBeNull());
+    expect(openFolder).not.toHaveBeenCalled();
+    expect(selectFolder).not.toHaveBeenCalled();
+    expect(get(toasts)).toEqual([]);
+  });
+
   it('opens a known saves folder while another write of the game runs: opening is not a write', async () => {
     running({ kind: 'saves', how: 'browse' });
     vi.mocked(locateSaves).mockResolvedValueOnce({ path: 'C:/Saves/Hades', candidates: null, unreadable: 0 } as unknown as SavesResult);
