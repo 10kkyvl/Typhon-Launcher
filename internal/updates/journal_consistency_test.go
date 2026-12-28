@@ -153,3 +153,25 @@ func TestSwapRecoveryLeavesUnrelatedStagingAlone(t *testing.T) {
 		t.Fatal("consumed unrelated staging")
 	}
 }
+
+func TestRecoveryRefusesUnrelatedPreviousDirectory(t *testing.T) {
+	for _, kind := range []string{JournalSwap, JournalInplace} {
+		t.Run(kind, func(t *testing.T) {
+			c := newCrashScenario(t)
+			mkTree(t, c.installDir, "live")
+			other := filepath.Join(c.root, "Other"+previousSuffix)
+			mkTree(t, other, "keep")
+			j := SwapJournal{GameID: "g1", Kind: kind, InstallDir: c.installDir, Previous: other}
+			if kind == JournalSwap {
+				j.Staging = c.staging
+			}
+			if err := c.svc.store.saveJournals([]SwapJournal{j}); err != nil {
+				t.Fatal(err)
+			}
+			c.startup(t)
+			if readMarker(t, c.installDir) != "live" || readMarker(t, other) != "keep" || len(journalsOnDisk(t, c.svc)) != 1 {
+				t.Fatal("unrelated files replaced the live game")
+			}
+		})
+	}
+}
