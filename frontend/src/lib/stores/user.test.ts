@@ -886,7 +886,11 @@ describe('offline mode and reconnect', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     const settled = vi.mocked(accountMock.bootstrapSession).mock.calls.length;
-    await vi.advanceTimersByTimeAsync(60000);
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(accountMock.bootstrapSession).toHaveBeenCalledTimes(settled);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(accountMock.bootstrapSession).toHaveBeenCalledTimes(settled + 1);
+    await vi.advanceTimersByTimeAsync(30000);
     expect(accountMock.bootstrapSession).toHaveBeenCalledTimes(settled + 1);
   });
 });

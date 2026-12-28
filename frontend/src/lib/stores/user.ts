@@ -193,7 +193,8 @@ async function performReconnectAttempt(): Promise<void> {
   clearReconnectTimer();
   const windowId = authWindow;
   await bootstrap();
-  if (windowId === authWindow && get(authState) === 'offline') scheduleReconnect();
+  // The timer and an online event can share one bootstrap. Advance its backoff only once.
+  if (windowId === authWindow && reconnectTimer === null && get(authState) === 'offline') scheduleReconnect();
 }
 
 function onWindowOnline(): void {
