@@ -184,6 +184,46 @@ describe('Friends: the friend code', () => {
     expect(friendCode).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the rotated code when a read from a closed card answers late', async () => {
+    const old = Promise.withResolvers<string>();
+    vi.mocked(friendCode).mockReturnValueOnce(old.promise);
+    const keys = mount();
+    const toggle = screen.getByRole('button', { name: msg('social.friendsMyCodeButton') });
+    await keys.click(toggle);
+    expect(friendCode).toHaveBeenCalledOnce();
+    await keys.click(toggle);
+    await keys.click(toggle);
+    await screen.findByText(FRIEND_CODE);
+    await keys.click(screen.getByRole('button', { name: msg('social.friendsGenerateNew') }));
+    await keys.click(within(screen.getByRole('dialog')).getByRole('button', { name: msg('social.friendsGenerateNew') }));
+    await screen.findByText(NEW_FRIEND_CODE);
+
+    old.resolve(FRIEND_CODE);
+    await old.promise;
+    await tick();
+    expect(screen.queryByText(FRIEND_CODE)).toBeNull();
+    expect(screen.getByText(NEW_FRIEND_CODE)).toBeTruthy();
+  });
+
+  it('does not mark a new code as copied when an old clipboard request finishes', async () => {
+    const { keys } = await openCode();
+    const old = Promise.withResolvers<void>();
+    const writeText = vi.fn(() => old.promise);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const copy = screen.getByRole('button', { name: msg('social.friendsCopyCode') });
+    await keys.click(copy);
+    expect(writeText).toHaveBeenCalledWith(FRIEND_CODE);
+    await keys.click(screen.getByRole('button', { name: msg('social.friendsGenerateNew') }));
+    await keys.click(within(screen.getByRole('dialog')).getByRole('button', { name: msg('social.friendsGenerateNew') }));
+    await screen.findByText(NEW_FRIEND_CODE);
+
+    old.resolve();
+    await old.promise;
+    await tick();
+    expect(copy.textContent?.trim()).toBe(msg('social.friendsCopyCode'));
+    expect(vi.mocked(toast).mock.calls).toEqual([[msg('social.friendsCodeRotated'), 'success']]);
+  });
+
   it('copies itself, says so once and keeps the focus on Copy', async () => {
     const { keys } = await openCode();
     const writeText = vi.fn(async () => {});
