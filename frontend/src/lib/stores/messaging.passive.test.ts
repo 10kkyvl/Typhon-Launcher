@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { get, writable } from 'svelte/store';
 
 const handlers = new Map<string, (event: { data: unknown }) => void>();
@@ -111,6 +111,58 @@ beforeEach(() => {
   });
 });
 
+describe('changing the chat session', () => {
+  it.each([true, false])('drops an open chat and its send while the initial list is pending (passive: %s)', async (passive) => {
+    const { user, messaging, dispose } = await load(passive);
+    dispose();
+    await flush();
+    let finish!: () => void;
+    api.conversations.mockReturnValueOnce(new Promise((resolve) => {
+      finish = () => resolve([{ peer, lastMessage: message(), unread: 1, canSend: true }]);
+    }));
+    const close = messaging.initMessaging({ passive });
+    onTestFinished(close);
+    await flush();
+    expect(api.conversations).toHaveBeenCalledTimes(2);
+    messaging.openChat(peer);
+    const token = messaging.beginSend(peer.id)!;
+    const live = messaging.sessionWatch();
+
+    user.currentUser.set(null);
+    user.authState.set('unauthenticated');
+    expect(live()).toBe(false);
+    expect(messaging.sendLive(peer.id, token)).toBe(false);
+    expect(get(messaging.chatOpen)).toBe(false);
+
+    api.conversations.mockResolvedValueOnce([]);
+    user.currentUser.set({ id: 'another' } as never);
+    user.authState.set('authenticated');
+    await flush();
+    expect(api.conversations).toHaveBeenCalledTimes(3);
+    finish();
+    await flush();
+    expect(get(messaging.conversations)).toEqual([]);
+    expect(get(messaging.activePeer)).toBeNull();
+  });
+
+  it('ignores late events for the signed-in user after consent is withdrawn', async () => {
+    const { messaging, dispose } = await load(false);
+    const { needsSocialConsent } = await import('./social');
+    const consent = needsSocialConsent as ReturnType<typeof writable<boolean>>;
+    onTestFinished(() => {
+      dispose();
+      consent.set(false);
+    });
+    consent.set(true);
+    await flush();
+    await emit('chat:event', { ownerId: 'me', kind: 'message', peerId: peer.id, message: message() });
+    await emit('chat:open', { ownerId: 'me', peerId: peer.id });
+    expect(api.conversations).toHaveBeenCalledOnce();
+    expect(api.notify).not.toHaveBeenCalled();
+    expect(get(messaging.chatOpen)).toBe(false);
+  });
+});
+
 describe('closing the chat window', () => {
   it.each([true, false])('releases listeners and timers, preserving the overlay boundary (passive: %s)', async (passive) => {
     const { user, messaging, dispose } = await load(passive);
@@ -167,6 +219,8 @@ describe('closing the chat window', () => {
     await flush();
     expect(api.start).toHaveBeenCalledTimes(2);
     close();
+    await flush();
+    expect(api.stop).toHaveBeenCalledTimes(2);
     finish();
     await flush();
     expect(get(messaging.chatConnected)).toBe(false);
