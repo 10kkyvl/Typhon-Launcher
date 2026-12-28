@@ -242,6 +242,9 @@ func FindExecutables(ctx context.Context, root, title string) ([]Candidate, erro
 		if err != nil {
 			return fmt.Errorf("stat %s: %w", path, err)
 		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return fmt.Errorf("relative path %s: %w", path, err)
