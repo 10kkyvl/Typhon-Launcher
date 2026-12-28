@@ -386,7 +386,7 @@ func (s *Service) sweepPartialItem(ctx context.Context, item Installation, held 
 		slog.Warn("partial cleanup deferred", "id", item.ID, "error", err)
 		return
 	}
-	if err := s.removeReservedDir(partial, releasePartial); err != nil {
+	if err := s.removeReservedDir(ctx, partial, releasePartial); err != nil {
 		slog.Warn("remove partial install", "path", partial, "error", err)
 		return
 	}
