@@ -119,3 +119,21 @@ func TestAddSourceThatCannotBeSavedSaysNoRefreshFailed(t *testing.T) {
 		t.Fatalf("an add that saved nothing says it saved the source: %v", err)
 	}
 }
+
+func TestAddSourceRejectsUnsolicitedNotModified(t *testing.T) {
+	s, cat, dir := testService(t)
+	server := newFeedServer(t, feedBody(t, "Feed", previewEntries(t, "Lantern")...))
+	server.fail(http.StatusNotModified)
+	if _, err := s.TestSource(server.url()); uierr.Code(err) != "sources.feed_bad_status" {
+		t.Errorf("preview without a body: %v", err)
+	}
+	src, err := s.AddSource(server.url())
+	if uierr.Code(err) != codeAddedRefreshFailed || src.Health != HealthError || src.LastUpdatedAt != nil {
+		t.Fatalf("first refresh without a body: %+v, %v", src, err)
+	}
+	server.fail(0)
+	s = mustServiceAt(t, dir, cat)
+	if summary, err := s.RefreshSource(src.ID); err != nil || summary.Entries != 1 {
+		t.Fatalf("retry: %+v, %v", summary, err)
+	}
+}

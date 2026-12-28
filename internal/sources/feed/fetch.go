@@ -137,7 +137,7 @@ func Fetch(ctx context.Context, client *http.Client, raw string, cond Conditiona
 	etag := resp.Header.Get("ETag")
 	lastMod := resp.Header.Get("Last-Modified")
 
-	if resp.StatusCode == http.StatusNotModified {
+	if resp.StatusCode == http.StatusNotModified && (cond.ETag != "" || cond.LastModified != "") {
 		if etag == "" {
 			etag = cond.ETag
 		}
