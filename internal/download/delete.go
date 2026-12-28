@@ -409,7 +409,7 @@ func (m *Manager) dropLocked(id string) error {
 // itself and has no folder of its own to delete, and a stored value that is
 // not a plain name is not trusted.
 func removalRoot(d *Download) (string, bool) {
-	if d.Flat || !isSafeTorrentPath(d.root) {
+	if d.Flat || strings.Contains(d.root, "/") || !isSafeTorrentPath(d.root) {
 		return "", false
 	}
 	return d.root, true
@@ -452,6 +452,18 @@ func deleteContent(destination, name string, singleFile bool) error {
 	}
 	root := filepath.Join(destination, name)
 	if !singleFile {
+		// A moved torrent folder may have been replaced by an unrelated
+		// file or link. Its old name does not make that entry ours.
+		info, err := os.Lstat(root)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return nil
+		}
 		return removeAll(root)
 	}
 	var errs []error

@@ -170,6 +170,7 @@ func TestNothingIsDeletedWhenTheFolderOfADownloadCannotBeDetermined(t *testing.T
 	}{
 		{"an old record whose torrent is not cached", func(r *record) {}},
 		{"a stored root that climbs out of the destination", func(r *record) { r.Root = "../Feed Title" }},
+		{"a nested path instead of a root name", func(r *record) { r.Root, r.RootKind = "Game/a.bin", payloadDirectory }},
 		{"a stored root with a separator in it", func(r *record) { r.Root = "Game/../Feed Title" }},
 		{"a flat download has no folder of its own", func(r *record) { r.Flat, r.Root = true, "Game" }},
 	}
@@ -439,5 +440,29 @@ func TestLegacyDownloadCannotTakeTheKindFromADifferentRoot(t *testing.T) {
 	m.wg.Wait()
 	if !exists(t, filepath.Join(dest, "Other", "keep.txt")) {
 		t.Fatal("another folder was deleted using the type of the cached torrent")
+	}
+}
+
+func TestDirectoryTorrentDoesNotRemoveAReplacementFile(t *testing.T) {
+	for _, action := range []string{"cancel", "delete"} {
+		t.Run(action, func(t *testing.T) {
+			m, root := completedWithFolder(t)
+			if err := os.Rename(root, root+".moved"); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, root, "unrelated")
+			if action == "cancel" {
+				setItem(m, "a", func(d *Download) { d.Status = StatusPaused })
+				if err := m.Cancel("a"); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := m.DeleteData("a"); err != nil {
+				t.Fatal(err)
+			}
+			m.wg.Wait()
+			if data, err := os.ReadFile(root); err != nil || string(data) != "unrelated" {
+				t.Fatalf("replacement file changed: %q, %v", data, err)
+			}
+		})
 	}
 }
