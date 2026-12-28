@@ -151,7 +151,8 @@ func (d driveMap) drive(native string) (letter, target string, ok bool) {
 	for candidate, root := range d {
 		// The root drive already ends in a separator. Keep this exception
 		// local to drive mapping, never to bottle ownership checks.
-		if !underKey(native, root) && !(root == "/" && filepath.IsAbs(native)) {
+		rootDrive := root == "/" && filepath.IsAbs(native)
+		if !underKey(native, root) && !rootDrive {
 			continue
 		}
 		if !ok || len(root) > len(target) {
