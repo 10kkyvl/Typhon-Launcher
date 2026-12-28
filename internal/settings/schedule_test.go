@@ -164,3 +164,32 @@ func TestSchedulePatchRefusesABadWindowAndKeepsTheOldOne(t *testing.T) {
 		t.Fatalf("schedule after a refused save = %+v, want the earlier one", got)
 	}
 }
+
+func TestNextScheduleOpenFollowsClockChanges(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, now, from, to, want string }{
+		{"skipped start", "2026-03-08T01:30:00-05:00", "02:15", "03:30", "2026-03-08T03:00:00-04:00"},
+		{"skipped window", "2026-03-08T01:30:00-05:00", "02:15", "02:45", "2026-03-15T02:15:00-04:00"},
+		{"second opening", "2026-11-01T01:45:00-04:00", "01:10", "01:30", "2026-11-01T01:10:00-05:00"},
+		{"rollback reopens overnight window", "2026-11-01T01:45:00-04:00", "23:00", "01:20", "2026-11-01T01:00:00-05:00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now, err := time.Parse(time.RFC3339, tc.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			day := int(time.Sunday)
+			if tc.from == "23:00" {
+				day = int(time.Saturday)
+			}
+			s := withSchedule(ScheduleWindow{Days: []int{day}, From: tc.from, To: tc.to})
+			got, ok := s.NextScheduleOpen(now.In(loc))
+			if !ok || got.Format(time.RFC3339) != tc.want || !s.ScheduleAllows(got) {
+				t.Fatalf("next = %v, want %s", got, tc.want)
+			}
+		})
+	}
+}

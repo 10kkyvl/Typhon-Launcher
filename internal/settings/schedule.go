@@ -89,28 +89,49 @@ func (s Settings) ScheduleAllows(now time.Time) bool {
 // NextScheduleOpen returns the first start of a window after now. It reports
 // false when there is no schedule or no window that can ever start.
 func (s Settings) NextScheduleOpen(now time.Time) (time.Time, bool) {
-	var best time.Time
-	found := false
+	// Work in stretches of constant UTC offset. time.Date can silently
+	// pick the wrong occurrence of a repeated hour or skip a missing one.
+	for {
+		wait, ok := s.minutesToStart(now)
+		if !ok {
+			return time.Time{}, false
+		}
+		next := now.Truncate(time.Minute).Add(time.Duration(wait) * time.Minute)
+		_, change := now.ZoneBounds()
+		if change.IsZero() || !change.After(now) || next.Before(change) {
+			return next, true
+		}
+		// The clock can jump straight into the middle of a window.
+		if s.ScheduleAllows(change) && !s.ScheduleAllows(change.Add(-time.Nanosecond)) {
+			return change, true
+		}
+		now = change
+	}
+}
+
+func (s Settings) minutesToStart(now time.Time) (int, bool) {
+	const dayMinutes = 24 * 60
+	minute := now.Hour()*60 + now.Minute()
+	best := 0
 	for _, w := range s.DownloadSchedule {
 		from, _, ok := w.bounds()
 		if !ok {
 			continue
 		}
-		for offset := 0; offset <= 7; offset++ {
-			day := now.AddDate(0, 0, offset)
-			if !w.onDay(int(day.Weekday())) {
+		for _, day := range w.Days {
+			if day < 0 || day > 6 {
 				continue
 			}
-			start := time.Date(day.Year(), day.Month(), day.Day(), from/60, from%60, 0, 0, now.Location())
-			if !start.After(now) {
-				continue
+			wait := (day-int(now.Weekday()))*dayMinutes + from - minute
+			if wait <= 0 {
+				wait += 7 * dayMinutes
 			}
-			if !found || start.Before(best) {
-				best, found = start, true
+			if best == 0 || wait < best {
+				best = wait
 			}
 		}
 	}
-	return best, found
+	return best, best != 0
 }
 
 func sanitizeSchedule(s *Settings) error {
