@@ -30,7 +30,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
   import { isFriendCode } from '../../social/view';
   import { friendsPage as sharedFriendsPage, needsSocialConsent, saveSocialConsent } from '../../stores/social';
   import { presenceStatus, updatePresenceStatus } from '../../stores/presence';
-  import { authState, currentUser } from '../../stores/user';
+  import { authState, currentUser, userSession } from '../../stores/user';
   import { t } from '../../i18n';
   import { playtime } from '../../utils/format';
   import { focusControl } from '../navigation';
@@ -72,7 +72,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
   let openingGame = $state(false);
   let openGameError = $state('');
   let actionRevision = 0;
-  let previousOwner = '';
+  let previousSession = -1;
   let lastObservedSharedPage: FriendsPage | null = null;
 
   const friendRequests = createRequestGate();
@@ -109,13 +109,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
     else await focusDefault();
   }
 
-  function applyOwnedFriends(owner: string, result: FriendsPage) {
-    friendsPage = result;
-    friendsOwner = owner;
-    lastObservedSharedPage = $sharedFriendsPage;
-  }
-
-  async function loadFriends(owner = $currentUser?.id ?? '') {
+  async function loadFriends(owner: string, refresh = false) {
     if (!owner || availability !== 'available' || needsConsent) return;
     const request = friendRequests.begin();
     friendsOwner = owner;
@@ -123,9 +117,15 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
     friendsLoading = true;
     friendsError = '';
     try {
+      if (refresh) {
+        await refreshSocial();
+        if (!friendRequests.isCurrent(request) || !stillOwner(owner)) return;
+      }
+      // A snapshot sent while this read is in flight takes precedence over its answer.
+      const before = $sharedFriendsPage;
       const result = await fetchFriends();
-      if (!friendRequests.isCurrent(request) || !stillOwner(owner)) return;
-      applyOwnedFriends(owner, result);
+      if (!friendRequests.isCurrent(request) || !stillOwner(owner) || before !== $sharedFriendsPage) return;
+      friendsPage = result;
     } catch (err) {
       if (!friendRequests.isCurrent(request) || !stillOwner(owner)) return;
       friendsError = accountErrorText(err, $t('bp.social.loadFailed'));
@@ -134,27 +134,8 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
     }
   }
 
-  async function refreshFriendsPage() {
-    if (friendsLoading || availability !== 'available' || needsConsent) return;
-    const owner = $currentUser?.id ?? '';
-    if (!owner) return;
-    const request = friendRequests.begin();
-    friendsOwner = owner;
-    lastObservedSharedPage = $sharedFriendsPage;
-    friendsLoading = true;
-    friendsError = '';
-    try {
-      await refreshSocial();
-      const result = await fetchFriends();
-      if (!friendRequests.isCurrent(request) || !stillOwner(owner)) return;
-      applyOwnedFriends(owner, result);
-    } catch (err) {
-      if (!friendRequests.isCurrent(request) || !stillOwner(owner)) return;
-      // Keep the last displayed page so an API failure does not hide usable data.
-      friendsError = accountErrorText(err, $t('bp.social.loadFailed'));
-    } finally {
-      if (friendRequests.isCurrent(request)) friendsLoading = false;
-    }
+  function refreshFriendsPage() {
+    if (!friendsLoading) void loadFriends(accountId, true);
   }
 
   // Reads on entry and when the account or the right to read changes, nothing else: the pages Go
@@ -165,51 +146,31 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
     const owner = accountId;
     const consent = $needsSocialConsent;
     const enabling = consentBusy;
-    untrack(() => apply(mode, owner, consent, enabling));
+    const session = $userSession;
+    untrack(() => apply(mode, owner, consent, enabling, session));
     return () => friendRequests.invalidate();
   });
 
-  function apply(mode: typeof availability, owner: string, consent: boolean, enabling: boolean) {
-    if (owner !== previousOwner) {
-      previousOwner = owner;
-      consentError = '';
+  function apply(mode: typeof availability, owner: string, consent: boolean, enabling: boolean, session: number) {
+    const unavailable = mode !== 'available' || consent || enabling;
+    if (session !== previousSession || unavailable) {
+      if (session !== previousSession) consentError = '';
+      previousSession = session;
       actionRevision += 1;
       actionBusy = '';
+      actionMessage = '';
+      searchBusy = false;
+      searchError = '';
+      presenceError = '';
       friendRequests.invalidate();
-      profileRequests.invalidate();
-      gameRequests.invalidate();
-      friendsOwner = '';
       friendsPage = emptyFriendsPage();
+      friendsOwner = '';
       friendsLoading = false;
       friendsError = '';
-      viewingProfile = false;
-      viewedProfile = null;
-      displayedProfileRequest = 0;
+      invalidatePublicProfile();
       profileOriginFocus = 'social-add';
-      profileRetry = null;
-      profileGames = [];
-      profileLoading = false;
-      gamesLoading = false;
     }
-    if (mode !== 'available' || consent || enabling) {
-      actionRevision += 1;
-      actionBusy = '';
-      friendRequests.invalidate();
-      profileRequests.invalidate();
-      gameRequests.invalidate();
-      friendsPage = emptyFriendsPage();
-      friendsOwner = '';
-      friendsLoading = false;
-      friendsError = '';
-      viewingProfile = false;
-      viewedProfile = null;
-      displayedProfileRequest = 0;
-      profileRetry = null;
-      profileGames = [];
-      profileLoading = false;
-      gamesLoading = false;
-      return;
-    }
+    if (unavailable) return;
     void loadFriends(owner);
   }
 
@@ -281,6 +242,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
     profileRequests.invalidate();
     gameRequests.invalidate();
     displayedProfileRequest = 0;
+    openingGame = false;
     profileRetry = null;
     viewingProfile = false;
     viewedProfile = null;
@@ -311,7 +273,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
   }
 
   async function loadUserGames(target: PublicProfile, owner: string, reset = false) {
-    if (!stillOwner(owner) || !profileCanShowGames(target) || (!reset && (!gamesCursor || gamesLoading))) return;
+    if (!stillOwner(owner) || !profileCanShowGames(target) || gamesLoading || (!reset && !gamesCursor)) return;
     const request = gameRequests.begin();
     const cursor = reset ? '' : gamesCursor;
     gamesLoading = true;
@@ -371,18 +333,19 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
 
   async function findFriend(originFocus = 'social-add') {
     if (searchBusy || availability !== 'available' || needsConsent) return;
+    const session = $userSession;
     searchBusy = true;
     searchError = '';
     try {
       const input = await requestText({ title: $t('bp.social.searchPrompt'), maxLength: 80 });
       const query = input?.trim();
       const owner = $currentUser?.id ?? '';
-      if (!query || !owner || !stillOwner(owner)) return;
+      if (!query || session !== $userSession || !owner || !stillOwner(owner)) return;
       await showProfile(() => isFriendCode(query) ? profileByCode(query) : fetchProfile(query.replace(/^@/, '')), originFocus);
     } catch (err) {
-      searchError = accountErrorText(err, $t('bp.social.searchFailed'));
+      if (session === $userSession) searchError = accountErrorText(err, $t('bp.social.searchFailed'));
     } finally {
-      searchBusy = false;
+      if (session === $userSession) searchBusy = false;
     }
   }
 
@@ -431,19 +394,20 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
   }
 
   async function openGame(igdbId: number, title: string) {
-    if (openingGame || availability !== 'available') return;
+    const request = displayedProfileRequest;
+    if (!request || openingGame || availability !== 'available') return;
     const owner = $currentUser?.id ?? '';
     openingGame = true;
     openGameError = '';
     try {
       const resolved = await openByIGDB(igdbId, title);
-      if (!stillOwner(owner)) return;
+      if (!profileRequests.isCurrent(request) || !stillOwner(owner)) return;
       if (!resolved?.id) throw new Error('game_not_found');
       ongame(resolved.id);
     } catch {
-      if (stillOwner(owner)) openGameError = $t('bp.social.openGameFailed');
+      if (profileRequests.isCurrent(request) && stillOwner(owner)) openGameError = $t('bp.social.openGameFailed');
     } finally {
-      openingGame = false;
+      if (profileRequests.isCurrent(request)) openingGame = false;
     }
   }
 
@@ -454,7 +418,13 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
     return $t('bp.social.invisible');
   }
 
-  onMount(() => { void focusDefault(); });
+  onMount(() => {
+    void focusDefault();
+    return () => {
+      profileRequests.invalidate();
+      gameRequests.invalidate();
+    };
+  });
 </script>
 
 <div class="bp-page social-page" bind:this={page}>
@@ -468,7 +438,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
       <button class="bp-button back-button" data-bp-focus="social-back" data-bp-default onclick={back}><ArrowLeft size="1.1em" />{$t('bp.social.back')}</button>
       {#if availability === 'available' && !needsConsent && !viewingProfile}
         <button class="bp-button bp-primary" data-bp-focus="social-add" {...bpAction(searchBusy, () => void findFriend('social-add'))}><Search size="1.05em" />{searchBusy ? $t('bp.social.searching') : $t('bp.social.addFriend')}</button>
-        <button class="bp-button" data-bp-focus="social-refresh" {...bpAction(friendsLoading, () => void refreshFriendsPage())}><RefreshCw size="1.05em" />{$t('bp.social.refresh')}</button>
+        <button class="bp-button" data-bp-focus="social-refresh" {...bpAction(friendsLoading, refreshFriendsPage)}><RefreshCw size="1.05em" />{$t('bp.social.refresh')}</button>
       {/if}
     </div>
   </header>
@@ -544,7 +514,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
             </div>
           </section>
         {/if}
-        {#if profileGames.length > 0 || gamesLoading}
+        {#if profileGames.length > 0 || gamesLoading || gamesError}
           <section class="games-section">
             <h2>{$t('bp.social.allGames')}</h2>
             <div class="game-grid">
@@ -556,10 +526,14 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
               {/each}
             </div>
             {#if gamesError}<p class="error-text" role="alert">{gamesError}</p>{/if}
-            {#if gamesCursor}<button class="bp-button" data-bp-focus="social-load-more" {...bpAction(gamesLoading, () => viewedProfile && void loadUserGames(viewedProfile, $currentUser?.id ?? ''))}>{gamesLoading ? $t('bp.social.searching') : $t('bp.social.loadMore')}</button>{/if}
+            {#if gamesCursor || gamesError || gamesLoading}
+              <button class="bp-button" data-bp-focus="social-load-more" {...bpAction(gamesLoading, () => viewedProfile && void loadUserGames(viewedProfile, accountId, !gamesCursor))}>
+                {gamesLoading ? $t('bp.social.searching') : gamesError ? $t('bp.social.retry') : $t('bp.social.loadMore')}
+              </button>
+            {/if}
           </section>
         {/if}
-        {#if viewedProfile.recentlyPlayed.length === 0 && viewedProfile.favorites.length === 0 && profileGames.length === 0 && !gamesLoading}
+        {#if viewedProfile.recentlyPlayed.length === 0 && viewedProfile.favorites.length === 0 && profileGames.length === 0 && !gamesLoading && !gamesError}
           <div class="bp-empty"><Gamepad2 size="2.5rem" /><h2>{$t('bp.social.noGamesTitle')}</h2><p>{$t('bp.social.noGamesDescription')}</p></div>
         {/if}
         {#if openGameError}<p class="error-text" role="alert">{openGameError}</p>{/if}
@@ -584,7 +558,7 @@ import { createRequestGate, ownsFriendsSnapshot, socialAvailability } from '../s
       <button class="bp-button bp-primary" data-bp-focus="social-enable-sync" {...bpAction(consentBusy, enableSocial)}>{consentBusy ? $t('modals.socialConsentEnabling') : $t('modals.socialConsentEnable')}</button>
     </section>
   {:else}
-    {#if friendsError}<div class="bp-error" role="alert"><p>{friendsError}</p><button class="bp-button" data-bp-focus="social-retry" {...bpAction(friendsLoading, () => void refreshFriendsPage())}>{$t('bp.social.retry')}</button></div>{/if}
+    {#if friendsError}<div class="bp-error" role="alert"><p>{friendsError}</p><button class="bp-button" data-bp-focus="social-retry" {...bpAction(friendsLoading, refreshFriendsPage)}>{$t('bp.social.retry')}</button></div>{/if}
     {#if searchError}<p class="error-text" role="alert">{searchError}</p>{/if}
 
     <section class="presence-card bp-card">
