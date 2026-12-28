@@ -1256,3 +1256,47 @@ func TestEmulatorExitAllowsReplayAndProfileSwitchDuringScanFailure(t *testing.T)
 		t.Fatalf("original profile: %v, %d seconds", err, stored.PlaytimeSeconds)
 	}
 }
+
+func TestCancelDuringEmulatorCheckSkipsPackageInstallerUntilRetry(t *testing.T) {
+	s := newLibrary(t)
+	game, err := s.AddEmulatedGame(t.Context(), ps3Package(t, "NP0APOLLO"), emulators.PS3, "Apollo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordLaunches(t, s)
+	s.emulatorCopies = func(ctx context.Context, _ string) ([]int, error) {
+		if err := s.StopGame(game.ID); err != nil {
+			t.Fatal(err)
+		}
+		return nil, ctx.Err()
+	}
+	installs := 0
+	s.installPackage = func(string, string) error {
+		installs++
+		return nil
+	}
+	if err := s.PlayGame(game.ID); uierr.Code(err) != "library.launch_cancelled" || !errors.Is(err, context.Canceled) || installs != 0 || s.IsRunning(game.ID) {
+		t.Fatalf("cancelled launch: err %v, installs %d, busy %v", err, installs, s.IsRunning(game.ID))
+	}
+	// A second stop can arrive later, during the installed-game lookup.
+	checkedCopies := false
+	s.emulatorCopies = func(context.Context, string) ([]int, error) {
+		checkedCopies = true
+		return nil, nil
+	}
+	s.biosEnv = func() emulators.BIOSEnv {
+		if checkedCopies {
+			if err := s.StopGame(game.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return emulators.BIOSEnv{}
+	}
+	if err := s.PlayGame(game.ID); !errors.Is(err, context.Canceled) || installs != 0 {
+		t.Fatalf("late cancellation: err %v, installs %d", err, installs)
+	}
+	s.biosEnv = func() emulators.BIOSEnv { return emulators.BIOSEnv{} }
+	if err := s.PlayGame(game.ID); !errors.Is(err, emulators.ErrPKGInstalling) || installs != 1 || s.IsRunning(game.ID) {
+		t.Fatalf("retry: err %v, installs %d, busy %v", err, installs, s.IsRunning(game.ID))
+	}
+}
