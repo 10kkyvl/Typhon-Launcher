@@ -27,9 +27,13 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		s.mu.Unlock()
 		return errNotFound
 	}
-	if !retryable(item.Status) || s.jobs[id] != nil || s.closing {
+	if !retryable(item.Status) || s.jobs[id] != nil {
 		s.mu.Unlock()
 		return errUnavailable
+	}
+	if err := s.startBlockedLocked(item, item.DownloadID); err != nil {
+		s.mu.Unlock()
+		return err
 	}
 	if s.usedByOtherLocked(item) != nil {
 		s.mu.Unlock()
@@ -175,7 +179,7 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		s.mu.Unlock()
 		return errNotFound
 	}
-	if !retryable(item.Status) || s.jobs[id] != nil || s.closing {
+	if !retryable(item.Status) || s.jobs[id] != nil {
 		s.mu.Unlock()
 		return errUnavailable
 	}
@@ -183,11 +187,9 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		s.mu.Unlock()
 		return errBusy
 	}
-	if placeImage {
-		if err := s.startBlockedLocked(&Installation{Destination: destination}, downloadID); err != nil {
-			s.mu.Unlock()
-			return err
-		}
+	if err := s.startBlockedLocked(&Installation{Destination: destination}, downloadID); err != nil {
+		s.mu.Unlock()
+		return err
 	}
 	switch s.workerLiveness(id) {
 	case workerAlive:
