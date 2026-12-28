@@ -97,3 +97,31 @@ func TestShutdownWaitsForThePartialSweep(t *testing.T) {
 		})
 	}
 }
+
+func TestRetryWhileOldPartialIsAlreadyStaged(t *testing.T) {
+	r := newRig(t)
+	dest := archiveSource(t, r, "game.zip", func(path string) { writeZip(t, path, gameZipEntries()) })
+	item := Installation{ID: "retry", DownloadID: "d1", Name: "Game", Type: TypeArchiveZip,
+		Status: StatusInterrupted, Destination: dest, Owned: true}
+	r.add(item)
+	mkFile(t, filepath.Join(dest+partialSuffix, "old.bin"), 16)
+	started, release := blockPartialRemoval(t, r.s)
+	defer release()
+	r.s.spawnSweep(t.Context(), item)
+	select {
+	case path := <-started:
+		if path != dest+partialSuffix+removingSuffix {
+			t.Fatalf("staged %q", path)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("old partial never staged")
+	}
+	if err := r.s.Retry(item.ID); err != nil {
+		t.Fatalf("retry after staging: %v", err)
+	}
+	release()
+	done := r.settle(item.ID)
+	if done.Status != StatusCompleted || !exists(filepath.Join(dest, "Game.exe")) {
+		t.Fatalf("retry did not survive cleanup: %s, %s", done.Status, done.Error)
+	}
+}
