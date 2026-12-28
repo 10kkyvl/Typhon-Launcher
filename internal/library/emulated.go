@@ -738,6 +738,9 @@ func emulatedLaunch(ctx context.Context, env emulatorEnv, game Game, chosen chos
 	}
 	if target.SingleInstance() {
 		copies, err := env.copies(ctx, program)
+		if cancelled := ctx.Err(); cancelled != nil {
+			return uierr.Wrap("library.launch_cancelled", cancelled)
+		}
 		switch {
 		case err != nil:
 			// Not knowing is no reason to hold the game back: the emulator
@@ -752,7 +755,7 @@ func emulatedLaunch(ctx context.Context, env emulatorEnv, game Game, chosen chos
 		return fmt.Errorf("рабочая папка эмулятора: %w", err)
 	}
 	if target.AcceptsPackage(chosen.executable) {
-		return packageLaunch(env, target, program, workDir, chosen, req)
+		return packageLaunch(ctx, env, target, program, workDir, chosen, req)
 	}
 	command, run, err := emulatorCommand(ctx, target, game, chosen.executable, target.FindStorage(program, env.home))
 	if err != nil {
@@ -769,7 +772,7 @@ func emulatedLaunch(ctx context.Context, env emulatorEnv, game Game, chosen chos
 // packageLaunch starts what the emulator installed from the package, or hands
 // the package to its installer and says so: the game can only start after the
 // player has confirmed the installation in the emulator.
-func packageLaunch(env emulatorEnv, target emulators.Platform, program, workDir string, chosen chosenProfile, req *launch) error {
+func packageLaunch(ctx context.Context, env emulatorEnv, target emulators.Platform, program, workDir string, chosen chosenProfile, req *launch) error {
 	id, err := emulators.PackageTitleID(chosen.executable)
 	if err != nil {
 		return err
@@ -781,6 +784,9 @@ func packageLaunch(env emulatorEnv, target emulators.Platform, program, workDir 
 		req.elevated = false
 		req.emulator = emulatorRun{}
 		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return uierr.Wrap("library.launch_cancelled", err)
 	}
 	if err := env.install(program, chosen.executable); err != nil {
 		return err
