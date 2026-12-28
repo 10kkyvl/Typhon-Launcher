@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -389,5 +390,54 @@ func TestService_NetworkFailureReachesTheUIAsCode(t *testing.T) {
 	var network *NetworkError
 	if err == nil || err.Error() != "network_error" || !errors.As(err, &network) {
 		t.Fatalf("error = %v, want network_error wrapping NetworkError", err)
+	}
+}
+
+func TestReviewMutationDoesNotFollowAccountSwitchDuringLookup(t *testing.T) {
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != method || r.Header.Get("Authorization") != "Bearer second" {
+					t.Errorf("unexpected request method or account")
+				}
+				if _, err := io.WriteString(w, `{"id":1}`); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer srv.Close()
+			token := "first"
+			s, err := NewService(srv.URL, account.SessionAccess{Token: func() (string, error) {
+				return token, nil
+			}}, func(string) string {
+				token = "second"
+				return "42"
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := s.ServiceShutdown(); err != nil {
+					t.Error(err)
+				}
+			}()
+			mutate := func() error {
+				if method == http.MethodDelete {
+					return s.Delete("game")
+				}
+				_, err := s.Save("game", true, "A sufficiently long review.")
+				return err
+			}
+			if err := mutate(); !errors.Is(err, ErrUnauthorized) || requests.Load() != 0 {
+				t.Fatalf("mutation crossed account switch: err=%v requests=%d", err, requests.Load())
+			}
+			if err := mutate(); err != nil || requests.Load() != 1 {
+				t.Fatalf("fresh request: err=%v requests=%d", err, requests.Load())
+			}
+		})
 	}
 }

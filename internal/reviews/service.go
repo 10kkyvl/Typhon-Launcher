@@ -189,10 +189,35 @@ func (s *Service) Mine(canonicalGameID string) (Mine, error) {
 	return mine, toUI(err)
 }
 
-func (s *Service) Save(canonicalGameID string, recommended bool, body string) (Review, error) {
-	igdbID, err := s.igdbID(canonicalGameID)
+// The catalog lookup can wait behind a refresh. A write to /mine must
+// still belong to the account that initiated it when that wait ends.
+func (s *Service) mutationTarget(canonicalGameID string) (*client, string, error) {
+	owner, guest, err := s.client.resolveToken()
 	if err != nil {
-		return Review{}, err
+		return nil, "", err
+	}
+	if guest {
+		return nil, "", ErrUnauthorized
+	}
+	id, err := s.igdbID(canonicalGameID)
+	if err != nil {
+		return nil, "", err
+	}
+	pinned := *s.client
+	pinned.token = func() (string, error) {
+		current, err := s.client.token()
+		if err == nil && current != owner {
+			return "", ErrUnauthorized
+		}
+		return current, err
+	}
+	return &pinned, id, nil
+}
+
+func (s *Service) Save(canonicalGameID string, recommended bool, body string) (Review, error) {
+	pinned, igdbID, err := s.mutationTarget(canonicalGameID)
+	if err != nil {
+		return Review{}, toUI(err)
 	}
 
 	ctx, cancel, err := s.requestContext()
@@ -200,14 +225,14 @@ func (s *Service) Save(canonicalGameID string, recommended bool, body string) (R
 		return Review{}, err
 	}
 	defer cancel()
-	review, err := s.client.save(ctx, igdbID, recommended, body)
+	review, err := pinned.save(ctx, igdbID, recommended, body)
 	return review, toUI(err)
 }
 
 func (s *Service) Delete(canonicalGameID string) error {
-	igdbID, err := s.igdbID(canonicalGameID)
+	pinned, igdbID, err := s.mutationTarget(canonicalGameID)
 	if err != nil {
-		return err
+		return toUI(err)
 	}
 
 	ctx, cancel, err := s.requestContext()
@@ -215,7 +240,7 @@ func (s *Service) Delete(canonicalGameID string) error {
 		return err
 	}
 	defer cancel()
-	return toUI(s.client.delete(ctx, igdbID))
+	return toUI(pinned.delete(ctx, igdbID))
 }
 
 func (s *Service) Vote(reviewID int64, vote string) (VoteResult, error) {
