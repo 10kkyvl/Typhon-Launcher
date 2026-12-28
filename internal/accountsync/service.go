@@ -327,10 +327,13 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 	if !s.settings.Get().AccountSync {
 		return nil
 	}
-	ensureOwner := func() error {
+	ensureActive := func() error {
 		current, err := s.client.resolveToken()
 		if err != nil || current != token {
 			return ErrUnauthorized
+		}
+		if !s.settings.Get().AccountSync {
+			return context.Canceled
 		}
 		return ctx.Err()
 	}
@@ -407,11 +410,8 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 	feats := s.client.features()
 	hiddenSync := feats.hidden
 
-	if err := ensureOwner(); err != nil {
+	if err := ensureActive(); err != nil {
 		return err
-	}
-	if !s.settings.Get().AccountSync {
-		return context.Canceled
 	}
 	if snap.SettingsRevision != st.SettingsRevision {
 		// One revision can be our own lost reply or an independent write.
@@ -455,7 +455,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		}
 	}
 	remoteByIGDB := indexRemoteByIGDB(snap.Games)
-	remoteRemovedIDs := s.applyRemoteRemovals(localByIGDB, snap.Games)
+	remoteRemovedIDs, removeErr := s.applyRemoteRemovals(localByIGDB, snap.Games, ensureActive)
 	if len(remoteRemovedIDs) > 0 {
 		localGames, err = s.library.Snapshot()
 		if err != nil {
@@ -489,11 +489,20 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		s.mu.Unlock()
 	}
 
-	batch, err := s.restoreBatch(snap, localByIGDB, pendingRemoved, ensureOwner)
+	// Acknowledge completed removals before stopping so they cannot be
+	// mistaken for local deletions on the next sync.
+	if removeErr != nil {
+		return removeErr
+	}
+
+	batch, err := s.restoreBatch(snap, localByIGDB, pendingRemoved, ensureActive)
 	if err != nil {
 		return fmt.Errorf("restore account games: %w", err)
 	}
-	hydrated, deferred := s.hydrate(ctx, localByIGDB, snap.Games, pendingRemoved, batch)
+	hydrated, deferred, err := s.hydrate(ctx, localByIGDB, snap.Games, pendingRemoved, batch, ensureActive)
+	if err != nil {
+		return err
+	}
 	if hydrated > 0 || len(batch) > 0 {
 		localGames, err = s.library.Snapshot()
 		if err != nil {
@@ -682,11 +691,8 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 			s.state = st
 			s.mu.Unlock()
 		}
-		if err := ensureOwner(); err != nil {
+		if err := ensureActive(); err != nil {
 			return err
-		}
-		if !s.settings.Get().AccountSync {
-			return context.Canceled
 		}
 		resp, err := s.client.put(ctx, req)
 		if err != nil {
@@ -743,7 +749,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		slog.Info("account sync server skipped games the catalog does not know", "count", len(skipped))
 	}
 
-	if err := ensureOwner(); err != nil {
+	if err := ensureActive(); err != nil {
 		return err
 	}
 	newState := syncState{
@@ -965,7 +971,7 @@ func detectLocalRemovals(st syncState, localByIGDB map[string]Game) (removed map
 // and resurrect a deletion made from another device. Per-game failures are
 // logged and skipped rather than aborting the whole sync, matching how
 // hydrate treats per-game failures below.
-func (s *Service) applyRemoteRemovals(localByIGDB map[string]Game, remote []wireGame) map[string]struct{} {
+func (s *Service) applyRemoteRemovals(localByIGDB map[string]Game, remote []wireGame, check func() error) (map[string]struct{}, error) {
 	removedIDs := make(map[string]struct{})
 	for _, rg := range remote {
 		if !rg.Removed {
@@ -976,16 +982,19 @@ func (s *Service) applyRemoteRemovals(localByIGDB map[string]Game, remote []wire
 		if !ok {
 			continue
 		}
+		if err := check(); err != nil {
+			return removedIDs, err
+		}
 		if err := s.library.Remove(local.CanonicalGameID); err != nil {
 			slog.Warn("account sync apply remote removal failed", "igdb_id", igdbID, "error", err)
 			continue
 		}
 		removedIDs[igdbID] = struct{}{}
 	}
-	return removedIDs
+	return removedIDs, nil
 }
 
-func (s *Service) hydrate(ctx context.Context, localByIGDB map[string]Game, remote []wireGame, pendingRemoved map[string]time.Time, batch map[string]struct{}) (hydrated, deferred int) {
+func (s *Service) hydrate(ctx context.Context, localByIGDB map[string]Game, remote []wireGame, pendingRemoved map[string]time.Time, batch map[string]struct{}, check func() error) (hydrated, deferred int, err error) {
 	known := make(map[string]struct{}, len(localByIGDB)+len(batch))
 	maps.Copy(known, batch)
 	for igdbID := range localByIGDB {
@@ -1014,17 +1023,17 @@ func (s *Service) hydrate(ctx context.Context, localByIGDB map[string]Game, remo
 			deferred++
 			continue
 		}
-		if pinned, ok := ctx.Value(syncTokenKey{}).(string); ok {
-			current, err := s.client.resolveToken()
-			if err != nil || current != pinned || !s.settings.Get().AccountSync {
-				return hydrated, deferred + 1
-			}
+		if err := check(); err != nil {
+			return hydrated, deferred, err
 		}
 		canonicalID, err := s.catalog.EnsureByIGDB(igdbID, title)
 		if err != nil {
 			slog.Warn("account sync ensure catalog entry failed", "igdb_id", igdbID, "error", err)
 			deferred++
 			continue
+		}
+		if err := check(); err != nil {
+			return hydrated, deferred, err
 		}
 		if err := s.library.Add(canonicalID, title); err != nil {
 			slog.Warn("account sync add library entry failed", "igdb_id", igdbID, "error", err)
@@ -1034,7 +1043,7 @@ func (s *Service) hydrate(ctx context.Context, localByIGDB map[string]Game, remo
 		known[igdbID] = struct{}{}
 		hydrated++
 	}
-	return hydrated, deferred
+	return hydrated, deferred, nil
 }
 
 func deviceIDOr(existing string) (string, error) {
