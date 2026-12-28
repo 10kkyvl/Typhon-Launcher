@@ -212,6 +212,27 @@ describe('library store', () => {
 });
 
 describe('running sessions', () => {
+  it('keeps starts and stops received while a retry is reading the running games', async () => {
+    gamesError = new Error('offline');
+    const { store } = await load();
+    gamesError = null;
+    games = ['starting', 'stopping', 'unrelated'].map((id) => game({ id }));
+    const binding = await import('../../../bindings/typhon/internal/library');
+    const snapshot = Promise.withResolvers<string[] | null>();
+    const read = vi.mocked(binding.Service.GetRunningGames).mockReturnValueOnce(
+      snapshot.promise as ReturnType<typeof binding.Service.GetRunningGames>,
+    );
+    const retry = store.loadLibrary();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    handlers['game:started']({ data: { gameId: 'starting', sessionSeconds: 0, playtimeSeconds: 0 } });
+    handlers['game:stopped']({ data: { gameId: 'stopping', sessionSeconds: 5, playtimeSeconds: 5 } });
+    snapshot.resolve(['unrelated', 'stopping']);
+
+    expect(await retry).toBe(true);
+    expect(get(store.runningGames)).toEqual(new Set(['unrelated', 'starting']));
+    expect([...get(store.sessionStarts).keys()]).toEqual(['starting']);
+  });
+
   it('marks a game as running when it starts', async () => {
     const { store } = await load();
 
