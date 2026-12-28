@@ -275,10 +275,10 @@ func Apply(dir string, report Report) error {
 			return fmt.Errorf("new data file since report: %s", name)
 		}
 	}
-	for old, target := range report.Redirects {
-		if fresh.Redirects[old] != target {
-			return errors.New("redirect lacks current provider evidence")
-		}
+	// A report can predate the first redirect file. A subset would silently
+	// drop later mappings when the whole file is replaced.
+	if !reflect.DeepEqual(report.Redirects, fresh.Redirects) {
+		return errors.New("redirects differ from the current migration plan")
 	}
 	backup := filepath.Join(dir, "catalog-migration-backups", digest([]byte(fmt.Sprint(report.CreatedAt.UnixNano()))))
 	if err = os.MkdirAll(backup, 0o700); err != nil {
