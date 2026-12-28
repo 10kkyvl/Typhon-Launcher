@@ -487,9 +487,11 @@ func (s *Service) forgetInstallations(gameID string) error {
 // gone, nothing of the removal is left to finish.
 func (s *Service) removeInstallDir(dir string) error {
 	// A cancelled job can still clean up until the service shuts down.
-	ctx, err := s.baseContext()
-	if err != nil {
-		return err
+	s.mu.Lock()
+	ctx := s.ctx
+	s.mu.Unlock()
+	if ctx == nil {
+		return errNotStarted
 	}
 	return s.removeReservedDir(ctx, dir, nil)
 }
