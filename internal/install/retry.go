@@ -92,6 +92,19 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 	refused := snapshotOf(item)
 	s.mu.Unlock()
 
+	// The new download may have a different root. Check the original
+	// move before replacing its only record with the retry's source.
+	if partial := partialPath(&refused); partial != "" && storedMode == ModeMove {
+		missing, err := dirMissing(partial)
+		if err != nil {
+			return err
+		}
+		if !missing {
+			if ok, _, reason := s.PartialVerdict(partial); !ok {
+				return fmt.Errorf("%w: %s", errPartialRefused, reason)
+			}
+		}
+	}
 	if err := s.checkImageInstall(refused.Origin, console); err != nil {
 		return err
 	}
@@ -241,7 +254,7 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 	snap := snapshotOf(item)
 	s.mu.Unlock()
 
-	s.sweepPartialItem(base, snap)
+	s.sweepPartialItem(base, snap, false)
 
 	s.mu.Lock()
 	claimed := s.findLocked(id)

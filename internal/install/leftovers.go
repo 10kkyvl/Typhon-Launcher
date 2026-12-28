@@ -29,18 +29,18 @@ var errPartialRefused = uierr.New("install.partial_refused", "эту време�
 //
 //wails:ignore
 func (s *Service) PartialVerdict(path string) (ok bool, code, reason string) {
-	return s.decidePartial(path, nil)
+	return s.decidePartial(path, nil, false, nil)
 }
 
 // decidePartial reads the disk outside s.mu and decides under it: a source
 // folder that has not been looked at yet is stat-ed with the lock released and
 // the decision is taken again, so a record that changed meanwhile is judged on
 // what it says now. onOK runs under the lock that took the decision.
-func (s *Service) decidePartial(path string, onOK func()) (ok bool, code, reason string) {
+func (s *Service) decidePartial(path string, sweep *Installation, held bool, onOK func()) (ok bool, code, reason string) {
 	exists := map[string]bool{}
 	for attempt := 0; attempt < 4; attempt++ {
 		s.mu.Lock()
-		ok, code, reason, unseen := s.partialVerdictLocked(path, exists)
+		ok, code, reason, unseen := s.partialVerdictLocked(path, sweep, held, exists)
 		if len(unseen) == 0 {
 			if ok && onOK != nil {
 				onOK()
@@ -56,21 +56,25 @@ func (s *Service) decidePartial(path string, onOK func()) (ok bool, code, reason
 	return false, diskreason.Unknown, "состояние установок меняется, повторите позже"
 }
 
-func (s *Service) partialVerdictLocked(path string, exists map[string]bool) (ok bool, code, reason string, unseen []string) {
+func (s *Service) partialVerdictLocked(path string, sweep *Installation, held bool, exists map[string]bool) (ok bool, code, reason string, unseen []string) {
 	if s.moveBlocksLocked(&Installation{Destination: strings.TrimSuffix(path, partialSuffix), Type: TypePortable}) {
 		return false, diskreason.OwnedByInstall, "идёт перенос", nil
 	}
-	if s.partialReservedLocked(path) {
+	if s.partialReservedLocked(path) && !held {
 		return false, diskreason.OwnedByInstall, errPartialReserved.Error(), nil
 	}
-	found := false
+	// Dismiss removes its own record before sweeping. Other owners must
+	// still be checked, including an interrupted move with no source.
+	found := sweep != nil
 	for _, item := range s.items {
 		partial := partialPath(item)
 		if partial == "" || !samePath(partial, path) {
 			continue
 		}
 		found = true
-		if active(item.Status) {
+		retrying := sweep != nil && sweep.ID == item.ID && sweep.Status == StatusPending &&
+			item.Status == StatusPending && s.jobs[item.ID] == nil
+		if active(item.Status) && !retrying {
 			return false, diskreason.OwnedByInstall, "идёт установка", nil
 		}
 		if item.Mode != ModeMove {
@@ -100,11 +104,15 @@ func (s *Service) partialVerdictLocked(path string, exists map[string]bool) (ok 
 //
 //wails:ignore
 func (s *Service) ReservePartial(path string) (func(), error) {
+	return s.reservePartial(path, nil, false)
+}
+
+func (s *Service) reservePartial(path string, sweep *Installation, held bool) (func(), error) {
 	key, err := platform.PathKey(path)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errPartialRefused, err)
 	}
-	ok, _, reason := s.decidePartial(path, func() {
+	ok, _, reason := s.decidePartial(path, sweep, held, func() {
 		if s.reservedPartials == nil {
 			s.reservedPartials = map[string]int{}
 		}
