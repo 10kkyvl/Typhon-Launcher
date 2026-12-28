@@ -222,6 +222,10 @@ func (s *Service) capture(ctx context.Context, hwnd uintptr) (Saved, error) {
 	if err != nil {
 		return Saved{}, err
 	}
+	// Windows can reuse a handle while we look up the original process.
+	if shot.pid != pid {
+		return Saved{}, ErrNoGame
+	}
 	if err := ctx.Err(); err != nil {
 		return Saved{}, err
 	}
@@ -369,8 +373,15 @@ func saveImage(root, gameID string, img *image.RGBA, at time.Time) (string, erro
 	}
 	dir := filepath.Join(root, gameID)
 	mode := info.Mode().Perm()
-	if err := os.MkdirAll(dir, mode); err != nil {
+	if err := os.Mkdir(dir, mode); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", fmt.Errorf("%w: create %s: %w", ErrWrite, dir, err)
+	}
+	gameInfo, err := os.Lstat(dir)
+	if err != nil {
+		return "", fmt.Errorf("%w: stat %s: %w", ErrWrite, dir, err)
+	}
+	if !gameInfo.IsDir() {
+		return "", fmt.Errorf("%w: %s is not a folder", ErrWrite, dir)
 	}
 	if err := os.Chmod(dir, mode); err != nil {
 		return "", fmt.Errorf("%w: chmod %s: %w", ErrWrite, dir, err)
@@ -440,7 +451,7 @@ func (s *Service) List(gameID string) ([]Shot, error) {
 		return nil, err
 	}
 	dir := filepath.Join(root, gameID)
-	info, err := os.Stat(dir)
+	info, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return []Shot{}, nil
 	}
@@ -486,7 +497,7 @@ func (s *Service) List(gameID string) ([]Shot, error) {
 	return shots, nil
 }
 
-func (s *Service) Delete(gameID, name string) error {
+func (s *Service) Delete(gameID, name string) (err error) {
 	if !validSegment(gameID) || !validShotName(name) {
 		return fmt.Errorf("%w: %q/%q", ErrBadName, gameID, name)
 	}
@@ -494,8 +505,27 @@ func (s *Service) Delete(gameID, name string) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(root, gameID, name)
-	if err := os.Remove(path); err != nil {
+	base, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, base.Close()) }()
+	dir, err := base.Lstat(gameID)
+	if err != nil {
+		return err
+	}
+	if !dir.IsDir() {
+		return ErrBadName
+	}
+	path := filepath.Join(gameID, name)
+	info, err := base.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return ErrBadName
+	}
+	if err := base.Remove(path); err != nil {
 		return fmt.Errorf("delete screenshot %s: %w", name, err)
 	}
 	return nil
@@ -510,7 +540,7 @@ func (s *Service) OpenFolder(gameID string) error {
 		return err
 	}
 	dir := filepath.Join(root, gameID)
-	info, err := os.Stat(dir)
+	info, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ErrNoShots
 	}
