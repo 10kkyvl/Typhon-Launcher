@@ -154,7 +154,9 @@ describe('startBigPictureInput', () => {
     browserDocument.visibilityState = 'visible';
     browserDocument.hidden = false;
 
-    browserWindow.dispatch('keydown', { key: 'Enter', code: 'Enter', repeat: true });
+    const heldEnter = keyEvent('Enter', { repeat: true });
+    browserWindow.dispatch('keydown', heldEnter);
+    expect(heldEnter.wasPrevented()).toBe(true);
     expect(commands).toEqual(['confirm']);
     browserWindow.dispatch('keyup', { key: 'Enter', code: 'Enter' });
     browserWindow.dispatch('keydown', { key: 'Enter', code: 'Enter', repeat: false });
@@ -178,6 +180,18 @@ describe('startBigPictureInput', () => {
     browserWindow.dispatch('keydown', { key: 'Enter', code: 'Enter', repeat: false });
     expect(commands).toEqual(['confirm', 'confirm']);
     stop();
+  });
+
+  it('keeps keyboard navigation working when the WebView denies gamepad access', () => {
+    vi.stubGlobal('navigator', { getGamepads() { throw new Error('unavailable'); } });
+    const commands: BigPictureCommand[] = [];
+    const stop = startBigPictureInput({ onCommand: (command) => commands.push(command), isEnabled: () => true });
+    browserWindow.dispatch('keydown', keyEvent('ArrowRight'));
+    vi.advanceTimersByTime(BIG_PICTURE_DIRECTION_REPEAT_DELAY_MS);
+    browserWindow.dispatch('keyup', keyEvent('ArrowRight'));
+    vi.advanceTimersByTime(BIG_PICTURE_DIRECTION_REPEAT_INTERVAL_MS);
+    stop();
+    expect(commands).toEqual(['right', 'right']);
   });
 
   it('emits standard gamepad button edges, identifies devices, and ignores unsupported mappings', () => {
