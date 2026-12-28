@@ -26,10 +26,15 @@ import (
 // visible folder would be adopted with that marker's uninstall command.
 const receivingPrefix = ".typhon-receiving-"
 
-// removeReceiving refuses anything but a real directory with the prefix, so a
+func receivingName(name string) bool {
+	id, ok := strings.CutPrefix(name, receivingPrefix)
+	return ok && idRe.MatchString(id)
+}
+
+// removeReceiving refuses anything but a real directory with a transfer ID, so a
 // wrong path or a planted link cannot turn this into a delete elsewhere.
 func removeReceiving(dir string) error {
-	if !strings.HasPrefix(filepath.Base(dir), receivingPrefix) {
+	if !receivingName(filepath.Base(dir)) {
 		return fmt.Errorf("lan: %s is not a receiving folder", dir)
 	}
 	info, err := os.Lstat(dir)
@@ -73,7 +78,7 @@ func sweepReceiving(ctx context.Context, gamesPath string) {
 		if ctx.Err() != nil {
 			return
 		}
-		if !strings.HasPrefix(entry.Name(), receivingPrefix) {
+		if !receivingName(entry.Name()) {
 			continue
 		}
 		path := filepath.Join(gamesPath, entry.Name())

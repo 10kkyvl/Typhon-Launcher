@@ -402,9 +402,11 @@ func TestReceiveFailsWhenFilesCannotBeMadeWritable(t *testing.T) {
 	}
 }
 
+const testReceivingName = receivingPrefix + "0123456789abcdef0123456789abcdef"
+
 func stagingDir(t *testing.T) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), receivingPrefix+"test")
+	dir := filepath.Join(t.TempDir(), testReceivingName)
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -701,13 +703,31 @@ func TestSenderTitleCannotHideReceivedFolder(t *testing.T) {
 	}
 }
 
+func TestSweepReceivingKeepsUnrelatedFoldersWithSharedPrefix(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{receivingPrefix + "backup", testReceivingName + ".old", receivingPrefix + strings.Repeat("z", 32)} {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(dir, "save.dat")
+		if err := os.WriteFile(file, []byte("save"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sweepReceiving(t.Context(), root)
+		if data, err := os.ReadFile(file); err != nil || string(data) != "save" {
+			t.Errorf("unrelated save in %s = %q, %v", name, data, err)
+		}
+	}
+}
+
 func TestSweepReceiving(t *testing.T) {
 	root := t.TempDir()
-	leftover := filepath.Join(root, receivingPrefix+"dead")
-	nested := filepath.Join(root, "Game", receivingPrefix+"inner")
+	leftover := filepath.Join(root, testReceivingName)
+	nested := filepath.Join(root, "Game", testReceivingName)
 	game := filepath.Join(root, "Game")
 	lookalike := filepath.Join(root, "typhon-receiving-game")
-	stray := filepath.Join(root, receivingPrefix+"file")
+	stray := filepath.Join(root, receivingPrefix+"fedcba9876543210fedcba9876543210")
 	for _, dir := range []string{leftover, nested, lookalike} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
@@ -738,7 +758,7 @@ func TestSweepReceiving(t *testing.T) {
 
 func TestSweepReceivingLeavesEverythingOnCancelledContext(t *testing.T) {
 	root := t.TempDir()
-	leftover := filepath.Join(root, receivingPrefix+"dead")
+	leftover := filepath.Join(root, testReceivingName)
 	if err := os.Mkdir(leftover, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -764,7 +784,7 @@ func TestSweepReceivingDoesNotFollowSymlink(t *testing.T) {
 	if err := os.WriteFile(keep, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(root, receivingPrefix+"link")
+	link := filepath.Join(root, testReceivingName)
 	if runtime.GOOS == "windows" {
 		//nolint:gosec // G204: аргументы — пути из t.TempDir(); внешнего ввода, который требует валидации по инварианту 32, здесь нет
 		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, outside).CombinedOutput(); err != nil {
@@ -792,14 +812,14 @@ func TestRemoveReceivingRefusesForeignPaths(t *testing.T) {
 	if _, err := os.Stat(plain); err != nil {
 		t.Fatalf("folder was removed: %v", err)
 	}
-	file := filepath.Join(t.TempDir(), receivingPrefix+"file")
+	file := filepath.Join(t.TempDir(), testReceivingName)
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := removeReceiving(file); err == nil {
 		t.Fatal("removeReceiving accepted a file")
 	}
-	if err := removeReceiving(filepath.Join(t.TempDir(), receivingPrefix+"gone")); err != nil {
+	if err := removeReceiving(filepath.Join(t.TempDir(), testReceivingName)); err != nil {
 		t.Fatalf("missing folder: %v", err)
 	}
 }
@@ -820,7 +840,7 @@ func TestEnableSweepsLeftoversAndScanCannotSeeThem(t *testing.T) {
 	svc.newTransport = transport
 	svc.torrentPort = 46047
 
-	leftover := filepath.Join(gamesPath, receivingPrefix+"crashed")
+	leftover := filepath.Join(gamesPath, testReceivingName)
 	if err := os.MkdirAll(leftover, 0o755); err != nil {
 		t.Fatal(err)
 	}
