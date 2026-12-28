@@ -409,10 +409,6 @@ func (s *Service) SteamProfileStatus(id, profileID string) (SteamStatus, error) 
 // or unreadable must not turn that into a failure; the shortcut stays and the
 // next Steam operation or the startup reconcile removes it.
 func (s *Service) dropSteam(ctx context.Context, id string) {
-	s.dropSteamApp(ctx, steamlink.AppID(id), id)
-}
-
-func (s *Service) dropSteamApp(ctx context.Context, appID uint32, id string) {
 	if !s.steam.Supported() {
 		return
 	}
@@ -420,7 +416,26 @@ func (s *Service) dropSteamApp(ctx context.Context, appID uint32, id string) {
 		slog.Warn("steam shortcut left behind: library not started", "id", id)
 		return
 	}
-	logSteamReconcile("drop", id, s.steam.Reconcile(ctx, nil, []uint32{appID}))
+	s.mu.Lock()
+	game := s.findLocked(id)
+	if game == nil {
+		for i := range s.archived {
+			if s.archived[i].ID == id {
+				game = &s.archived[i]
+				break
+			}
+		}
+	}
+	if game == nil || (!game.Archived && !game.Uninstalled) {
+		s.mu.Unlock()
+		return
+	}
+	drop := []uint32{steamlink.AppID(id)}
+	for _, p := range game.Profiles {
+		drop = append(drop, steamlink.ProfileAppID(id, p.ID))
+	}
+	s.mu.Unlock()
+	logSteamReconcile("drop", id, s.steam.Reconcile(ctx, nil, drop))
 }
 
 // reconcileSteam brings the shortcuts in Steam in line with the library:
