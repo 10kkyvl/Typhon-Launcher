@@ -82,7 +82,7 @@ func TestSyncRestoresCatalogBatchOnEmptyDevice(t *testing.T) {
 			check(err)
 			lib.SetCanonicalIdentity(cat.SameGame)
 			meta := &unavailableSyncTitles{}
-			svc, err := accountsync.NewService(dir, srv.URL, account.SessionAccess{Token: func() (string, error) { return "local", nil }}, syncSettings{cfg}, syncLibrary{lib}, syncCatalog{cat}, meta)
+			svc, err := accountsync.NewService(dir, srv.URL, account.SessionAccess{Token: func() (string, error) { return "local", nil }}, syncSettings{cfg}, syncLibrary{svc: lib}, syncCatalog{cat}, meta)
 			check(err)
 			if blocked != "" {
 				p := filepath.Join(dir, blocked)

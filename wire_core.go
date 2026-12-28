@@ -175,7 +175,7 @@ func (d *launcherDeps) wireCore(ctx context.Context) {
 		emitLaunchPending(application.Get(), needed)
 	})
 	d.outsidePlayer = promptingPlayer{player: d.libraryService, prompts: d.pendingLaunches}
-	d.playlogService, err = playlog.NewService()
+	d.playlogService, err = playlog.NewServiceAt(filepath.Join(d.profileDir, "playlog.json"))
 	if err != nil {
 		fatal("start playlog service", err)
 	}

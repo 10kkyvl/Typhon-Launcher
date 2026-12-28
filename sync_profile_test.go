@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"typhon/internal/account"
 	"typhon/internal/accountsync"
 	"typhon/internal/catalog"
 	"typhon/internal/library"
+	"typhon/internal/playlog"
 	"typhon/internal/settings"
 )
 
@@ -75,7 +77,9 @@ func TestSyncProfilesStaySeparateAcrossLoginAndRestart(t *testing.T) {
 		must(err)
 		cfg, err = settings.NewServiceAt(filepath.Join(dir, "settings.json"))
 		must(err)
-		svc, err = accountsync.NewService(dir, srv.URL, account.SessionAccess{Token: func() (string, error) { return owner, nil }}, syncSettings{cfg}, syncLibrary{lib}, syncCatalog{cat}, syncMetadata{})
+		log, err := playlog.NewServiceAt(filepath.Join(dir, "playlog.json"))
+		must(err)
+		svc, err = accountsync.NewService(dir, srv.URL, account.SessionAccess{Token: func() (string, error) { return owner, nil }}, syncSettings{cfg}, syncLibrary{svc: lib, log: log}, syncCatalog{cat}, syncMetadata{})
 		must(err)
 		svc.SetAccountID(func(token string) string { return token })
 	}
@@ -180,4 +184,92 @@ func TestSyncKeepOtherProfileDuringStartupTrim(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantRecords(t, cat, []string{"old", "guest"}, []string{"unused"})
+}
+
+func TestProfileSwitchKeepsPlayHistoryWithItsLibrary(t *testing.T) {
+	root := t.TempDir()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := func(owner string) string {
+		path, err := accountsync.ProfileDir(root, owner)
+		must(err)
+		return path
+	}
+	first, second, guest := dir("A"), dir("B"), dir("")
+	open := func(path string) syncLibrary {
+		lib, err := library.NewServiceAt(filepath.Join(path, "library.json"))
+		must(err)
+		log, err := playlog.NewServiceAt(filepath.Join(path, "playlog.json"))
+		must(err)
+		return syncLibrary{svc: lib, log: log}
+	}
+	adapter := open(first)
+	check := func(want int64) {
+		t.Helper()
+		stats, err := adapter.log.Stats("week")
+		must(err)
+		sessions, err := adapter.log.Sessions("week")
+		must(err)
+		count := 1
+		if want == 0 {
+			count = 0
+		}
+		if stats.TotalSeconds != want || stats.Sessions != count || sessions.Count != count || len(sessions.Sessions) != count || len(adapter.log.Since(time.Time{})) != count {
+			t.Fatalf("want %d seconds and %d sessions, got %+v, %+v", want, count, stats, sessions)
+		}
+	}
+	game, err := adapter.svc.AddCatalogGame("card", "Original", "")
+	must(err)
+	now := time.Now()
+	adapter.log.Record(game.ID, now.Add(-time.Minute), now)
+	must(adapter.svc.RemoveGame(game.ID))
+	check(60)
+	original, err := os.ReadFile(filepath.Join(first, "playlog.json"))
+	must(err)
+
+	accept := func() error { return nil }
+	must(adapter.UseProfile(second, accept))
+	check(0)
+	adapter.log.Record(game.ID, now.Add(-2*time.Minute), now)
+	check(120)
+	refused := errors.New("credential refused")
+	if err := adapter.UseProfile(first, func() error { return refused }); !errors.Is(err, refused) {
+		t.Fatalf("switch failure: %v", err)
+	}
+	check(120)
+	must(adapter.UseProfile(guest, accept))
+	check(0)
+	adapter.log.Record("deleted", now.Add(-3*time.Minute), now)
+	must(adapter.UseProfile(first, accept))
+	check(60)
+	if history := adapter.svc.GetHistoryGames(); len(history) != 1 || !history[0].Archived {
+		t.Fatal("lost archived game")
+	}
+	after, err := os.ReadFile(filepath.Join(first, "playlog.json"))
+	must(err)
+	if string(after) != string(original) {
+		t.Fatal("profile switch changed the original journal")
+	}
+	adapter = open(second)
+	check(120)
+	must(adapter.UseProfile(guest, accept))
+	check(180)
+	broken := dir("broken")
+	must(os.MkdirAll(broken, 0700))
+	path := filepath.Join(broken, "playlog.json")
+	must(os.WriteFile(path, []byte("{"), 0600))
+	committed := false
+	if err := adapter.UseProfile(broken, func() error { committed = true; return nil }); err == nil || committed {
+		t.Fatal("accepted profile with unreadable history")
+	}
+	check(180)
+	data, err := os.ReadFile(path)
+	must(err)
+	if string(data) != "{" {
+		t.Fatal("corrupt history was overwritten")
+	}
 }

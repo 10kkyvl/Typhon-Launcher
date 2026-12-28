@@ -9,6 +9,7 @@ import (
 	"typhon/internal/catalog"
 	"typhon/internal/library"
 	"typhon/internal/metadata"
+	"typhon/internal/playlog"
 	"typhon/internal/settings"
 )
 
@@ -28,7 +29,10 @@ func (a socialSettings) Subscribe(fn func(accountSync bool)) func() {
 	return a.svc.Subscribe(func(next settings.Settings) { fn(next.AccountSync) })
 }
 
-type syncLibrary struct{ svc *library.Service }
+type syncLibrary struct {
+	svc *library.Service
+	log *playlog.Service
+}
 
 func (a syncLibrary) Snapshot() ([]accountsync.Game, error) {
 	items := a.svc.SyncSnapshot()
@@ -129,7 +133,9 @@ func (a syncCatalog) EnsureBatch(ids, titles []string) ([]library.SyncCard, erro
 func (a syncLibrary) HasSnapshot() (bool, error) { return a.svc.HasSnapshot() }
 
 func (a syncLibrary) UseProfile(dir string, commit func() error) error {
-	return a.svc.UseProfile(filepath.Join(dir, "library.json"), commit)
+	return a.svc.UseProfile(filepath.Join(dir, "library.json"), func() error {
+		return a.log.UseProfile(filepath.Join(dir, "playlog.json"), commit)
+	})
 }
 
 func (a syncSettings) UseProfile(dir string, activate func() error) error {

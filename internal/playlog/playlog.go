@@ -90,6 +90,38 @@ func newServiceAt(path string, now func() time.Time) (*Service, error) {
 	return s, nil
 }
 
+// UseProfile runs inside the library's profile switch, after the final
+// play record has drained. Keep the old log if activation fails.
+//
+//wails:ignore
+func (s *Service) UseProfile(path string, commit func() error) error {
+	s.mu.Lock()
+	current, loadErr, now := s.path, s.loadErr, s.now
+	s.mu.Unlock()
+	if current == path {
+		if loadErr != nil {
+			return loadErr
+		}
+		return commit()
+	}
+	sessions, days, err := readLog(path, now)
+	if err != nil {
+		return err
+	}
+	if err := commit(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.path, s.sessions, s.days = path, sessions, days
+	s.loadErr = nil
+	recovered := s.status.Clear()
+	s.mu.Unlock()
+	if recovered {
+		platform.Emit(EventDegraded, DegradedStatus{})
+	}
+	return nil
+}
+
 // readLog is the constructor's reading of the log: the file migrated to the
 // current version, then pruned to the retention.
 func readLog(path string, now func() time.Time) ([]Session, []DayEntry, error) {

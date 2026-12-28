@@ -41,7 +41,7 @@ func (d *launcherDeps) wireAccount() {
 		account.BaseURL(),
 		d.accountService.SessionAccess(),
 		syncSettings{d.settingsService},
-		syncLibrary{d.libraryService},
+		syncLibrary{svc: d.libraryService, log: d.playlogService},
 		syncCatalog{d.catalogService},
 		syncMetadata{d.provider},
 	)

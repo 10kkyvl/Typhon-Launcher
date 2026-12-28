@@ -34,7 +34,7 @@ func (s *Service) UseProfile(path string, commit func() error) error {
 		}
 		return commit()
 	}
-	if len(s.running)+len(s.starting)+len(s.relocating)+len(s.removing)+len(s.updating)+len(s.wrapping)+len(s.holds) != 0 {
+	if s.notices.draining || len(s.running)+len(s.starting)+len(s.relocating)+len(s.removing)+len(s.updating)+len(s.wrapping)+len(s.holds) != 0 {
 		return errors.New("library: finish current work before switching profiles")
 	}
 	fresh, err := NewServiceAt(path)
