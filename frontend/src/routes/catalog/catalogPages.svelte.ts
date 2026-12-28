@@ -27,6 +27,7 @@ export interface CatalogPagesSnapshot {
   snapshot: string;
   sourceState: Source[] | undefined;
   items: CatalogGame[];
+  compatByGame: Record<string, CompatInfo>;
   total: number;
   page: number;
   failed: boolean;
@@ -62,7 +63,7 @@ export function createCatalogPages(restored: CatalogPagesSnapshot | undefined, v
   let sourceState = restored?.sourceState;
   let snapshot = $state(restored?.snapshot ?? '');
 
-  let compatByGame = $state<Record<string, CompatInfo>>({});
+  let compatByGame = $state.raw<Record<string, CompatInfo>>(restored?.compatByGame ?? {});
   // A page replaces the array as a whole. Avoid allocating reactive proxies for offscreen games.
   let items = $state.raw<CatalogGame[]>(restored?.items ?? []);
   let total = $state(restored?.total ?? 0);
