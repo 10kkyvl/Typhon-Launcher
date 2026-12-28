@@ -149,7 +149,9 @@ func drives(bottlePath string) (driveMap, error) {
 // и только совпав с ним, мы узнаем игру в таблице процессов.
 func (d driveMap) drive(native string) (letter, target string, ok bool) {
 	for candidate, root := range d {
-		if !underKey(native, root) {
+		// The root drive already ends in a separator. Keep this exception
+		// local to drive mapping, never to bottle ownership checks.
+		if !underKey(native, root) && !(root == "/" && filepath.IsAbs(native)) {
 			continue
 		}
 		if !ok || len(root) > len(target) {
