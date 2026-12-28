@@ -30,6 +30,7 @@ const (
 
 // NotifyAPI is the backend side of notifications.
 type NotifyAPI interface {
+	RemoteSession() account.RemoteSession
 	PostRemoteNotification(ctx context.Context, n account.RemoteNotification) error
 }
 
@@ -43,7 +44,7 @@ type NotifierDeps struct {
 }
 
 // Notifier asks the Typhon bot to message the owner's Discord account. It
-// never blocks the caller and never fails it: a message that cannot be sent
+// performs HTTP requests in the background: a message that cannot be sent
 // is logged and dropped.
 type Notifier struct {
 	d      NotifierDeps
@@ -65,6 +66,13 @@ func NewNotifier(ctx context.Context, d NotifierDeps) (*Notifier, error) {
 
 // Send queues one message in the background.
 func (n *Notifier) Send(kind, title, code string) {
+	if n.d.Enabled() {
+		n.SendFor(n.d.API.RemoteSession(), kind, title, code)
+	}
+}
+
+// SendFor keeps a delayed command outcome bound to the original account.
+func (n *Notifier) SendFor(session account.RemoteSession, kind, title, code string) {
 	if !n.d.Enabled() {
 		return
 	}
@@ -88,7 +96,7 @@ func (n *Notifier) Send(kind, title, code string) {
 			n.mu.Unlock()
 			n.wg.Done()
 		}()
-		ctx, cancel := context.WithTimeout(n.ctx, notifyTimeout)
+		ctx, cancel := context.WithTimeout(session.Bind(n.ctx), notifyTimeout)
 		defer cancel()
 		err := n.d.API.PostRemoteNotification(ctx, account.RemoteNotification{
 			InstallationID: n.d.InstallationID, Kind: kind, Title: title, Code: code,

@@ -26,12 +26,45 @@ type RemoteAnswer struct {
 	ErrorCode string          `json:"errorCode,omitempty"`
 }
 
+// RemoteSession binds a batch, its background work and replies to one login.
+// The token must never enter a command, a response or a log.
+type RemoteSession struct {
+	token string
+	read  func() (string, error)
+}
+
+func (c *Client) RemoteSession() RemoteSession {
+	token, err := c.resolveToken()
+	if err != nil {
+		return RemoteSession{}
+	}
+	return RemoteSession{token: token, read: c.token}
+}
+
+func (s RemoteSession) Current() bool {
+	if s.token == "" {
+		return false
+	}
+	token, err := s.read()
+	return err == nil && token == s.token
+}
+
+type remoteSessionKey struct{}
+
+func (s RemoteSession) Bind(ctx context.Context) context.Context {
+	return context.WithValue(ctx, remoteSessionKey{}, s)
+}
+
 const remotePath = APIPrefix + "/me/remote"
 
 func (c *Client) remoteRequest(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	tok, err := c.resolveToken()
 	if err != nil {
 		return nil, err
+	}
+	session, pinned := ctx.Value(remoteSessionKey{}).(RemoteSession)
+	if tok == "" || (pinned && tok != session.token) {
+		return nil, &Error{Code: CodeUnauthenticated, Status: http.StatusUnauthorized}
 	}
 	var reader io.Reader
 	contentType := ""

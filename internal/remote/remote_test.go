@@ -171,6 +171,16 @@ type fakeAPI struct {
 	gate     chan struct{}
 }
 
+func (f *fakeAPI) RemoteSession() account.RemoteSession {
+	client, err := account.NewClient("https://example.test", account.SessionAccess{
+		Token: func() (string, error) { return "test", nil },
+	})
+	if err != nil {
+		panic(err)
+	}
+	return client.RemoteSession()
+}
+
 func (f *fakeAPI) RemoteCommands(ctx context.Context, inst string) ([]account.RemoteCommand, error) {
 	f.fetches.Add(1)
 	if f.gate != nil {

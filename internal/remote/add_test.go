@@ -114,7 +114,7 @@ func newAddEnv(t *testing.T) *addEnv {
 			defer e.mu.Unlock()
 			return e.addOn
 		},
-		Notify: func(kind, title, code string) {
+		Notify: func(_ account.RemoteSession, kind, title, code string) {
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			e.sent = append(e.sent, sent{kind, title, code})
@@ -246,6 +246,7 @@ func TestAddNeedsControlOnToo(t *testing.T) {
 }
 
 type fakeNotifyAPI struct {
+	fakeAPI
 	mu   sync.Mutex
 	got  []account.RemoteNotification
 	gate chan struct{}
