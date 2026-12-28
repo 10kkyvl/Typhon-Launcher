@@ -10,24 +10,49 @@ import {
   toPresenceStatus,
   type PresenceStatus,
 } from '../services/online';
-import { authState } from './user';
+import { authState, userSession } from './user';
 
 export const presenceStatus = writable<PresenceStatus>(DEFAULT_PRESENCE);
 export const shownPresence = writable<PresenceStatus>(DEFAULT_PRESENCE);
 export const autoAway = writable(false);
 
 let started = false;
+// Reads and optimistic writes share the same ordering as live status events.
+let revision = 0;
+
+function applyStatus(chosen: PresenceStatus, shown = chosen, auto = false) {
+  presenceStatus.set(chosen);
+  shownPresence.set(shown);
+  autoAway.set(auto);
+}
+
+async function refreshStatus() {
+  const read = ++revision;
+  try {
+    const current = await fetchStatus();
+    if (read === revision) applyStatus(current);
+  } catch (err) {
+    if (read === revision) console.warn('presence status request failed', err);
+  }
+}
 
 export async function initPresence(signal?: AbortSignal) {
   if (started || signal?.aborted) return () => {};
   started = true;
   const { track, dispose } = subscriptions(signal);
-  let observed = false;
   track(() => {
+    revision++;
     started = false;
   });
 
   if (inWails) {
+    let owner = get(userSession);
+    track(userSession.subscribe((session) => {
+      if (owner === session) return;
+      owner = session;
+      applyStatus(DEFAULT_PRESENCE);
+      void refreshStatus();
+    }));
     let previous: string | undefined;
     track(authState.subscribe((state) => {
       const changed = previous !== state;
@@ -36,24 +61,14 @@ export async function initPresence(signal?: AbortSignal) {
       kick().catch((err) => console.warn('presence kick failed', err));
     }));
     track(on(AppEvents.PresenceStatus, (event) => {
-      observed = true;
+      revision++;
       const data = event.data ?? {};
-      presenceStatus.set(toPresenceStatus(data.chosen ?? get(presenceStatus)));
-      shownPresence.set(toPresenceStatus(data.status ?? get(presenceStatus)));
-      autoAway.set(data.auto === true);
+      const chosen = toPresenceStatus(data.chosen ?? get(presenceStatus));
+      applyStatus(chosen, toPresenceStatus(data.status ?? chosen), data.auto === true);
     }));
   }
 
-  try {
-    const current = await fetchStatus();
-    if (!signal?.aborted && !observed) {
-      presenceStatus.set(current);
-      shownPresence.set(current);
-      autoAway.set(false);
-    }
-  } catch (err) {
-    if (!signal?.aborted) console.warn('presence status request failed', err);
-  }
+  await refreshStatus();
   return dispose;
 }
 
@@ -62,15 +77,13 @@ export async function updatePresenceStatus(next: PresenceStatus): Promise<void> 
   const previousShown = get(shownPresence);
   const previousAuto = get(autoAway);
   if (previous === next && !previousAuto) return;
-  presenceStatus.set(next);
-  shownPresence.set(next);
-  autoAway.set(false);
+  const write = ++revision;
+  applyStatus(next);
   try {
     await setStatus(next);
   } catch (err) {
-    presenceStatus.set(previous);
-    shownPresence.set(previousShown);
-    autoAway.set(previousAuto);
+    if (write !== revision) return;
+    applyStatus(previous, previousShown, previousAuto);
     throw err;
   }
 }
