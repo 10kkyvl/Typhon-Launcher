@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"typhon/internal/steamlink"
+	"typhon/internal/storage"
 )
 
 func profileGame(t *testing.T) (*Service, Game, string) {
@@ -646,4 +647,59 @@ func mustFind(t *testing.T, s *Service, id string) Game {
 		t.Fatal(err)
 	}
 	return g
+}
+
+func TestRemoveProfileCleansShortcutCreatedDuringSteamCheck(t *testing.T) {
+	s, desktop, path := shortcutService(t)
+	game := addShortcutGame(t, s)
+	profile := addProfile(t, s, game, "Mods", "mods.exe")
+	steam := duringSteamCheck(t, s, func() error {
+		return s.CreateProfileShortcut(game.ID, profile.ID)
+	})
+	if err := s.RemoveProfile(game.ID, profile.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(steam.checked) != 1 || len(desktop.created) != 0 {
+		t.Fatalf("Steam checks = %v, remaining shortcuts = %v", steam.checked, desktop.created)
+	}
+	if views := mustProfiles(t, mustServiceAt(t, path), game.ID); len(views) != 1 || !views[0].IsDefault {
+		t.Fatalf("profiles after removal: %+v", views)
+	}
+}
+
+func duringSteamCheck(t *testing.T, s *Service, action func() error) *stateSteam {
+	t.Helper()
+	steam := newStateSteam()
+	useStateSteam(t, s, steam)
+	unlocked := steam.lockProbe
+	steam.lockProbe = func() bool {
+		if !unlocked() {
+			t.Fatal("checked Steam with the library locked")
+		}
+		if err := action(); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}
+	return steam
+}
+
+func TestRemoveProfileDoesNotFollowLibrarySwitch(t *testing.T) {
+	s, game, path := profileGame(t)
+	profile := addProfile(t, s, game, "Mods", "mods.exe")
+	other := filepath.Join(t.TempDir(), "library.json")
+	if err := storage.WriteAtomic(other, readFile(t, path)); err != nil {
+		t.Fatal(err)
+	}
+	duringSteamCheck(t, s, func() error {
+		return s.UseProfile(other, func() error { return nil })
+	})
+	if err := s.RemoveProfile(game.ID, profile.ID); !errors.Is(err, errInstallationChanged) {
+		t.Fatalf("expected refusal after switching libraries, got %v", err)
+	}
+	for _, library := range []string{path, other} {
+		if views := mustProfiles(t, mustServiceAt(t, library), game.ID); len(views) != 2 || views[1].ID != profile.ID {
+			t.Fatalf("changed profiles in %q: %+v", library, views)
+		}
+	}
 }
