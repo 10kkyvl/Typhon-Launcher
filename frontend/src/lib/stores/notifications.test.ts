@@ -280,9 +280,42 @@ describe('markAllRead', () => {
 });
 
 describe('прочитанные id и localStorage', () => {
+  it('keeps a read source error across a restart and a failed first list until the source recovers', async () => {
+    const storage = makeStorage();
+    const source = { id: 's1', name: 'A', lastError: 'offline' } as never;
+    const first = await load(storage);
+    first.sources.set([source]);
+    first.notifications.markAllRead();
+
+    const next = await load(storage);
+    const { initSources, reloadSources } = await import('./sources');
+    const { listSources } = await import('../services/sources');
+    vi.mocked(listSources).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([source]);
+    const dispose = await initSources();
+    expect(await reloadSources()).toBe(true);
+    expect(get(next.notifications.notifications)).toEqual([]);
+    next.sources.set([]);
+    expect(JSON.parse(storage.getItem(READ_KEY) as string)).toEqual([]);
+    next.sources.set([source]);
+    expect(get(next.notifications.notifications)).toHaveLength(1);
+    dispose();
+  });
+
+  it('cleans up stale source reads as soon as a complete empty list arrives', async () => {
+    const storage = makeStorage({ [READ_KEY]: JSON.stringify(['source:s1:f196s']) });
+    await load(storage);
+    const { initSources } = await import('./sources');
+    const { listSources } = await import('../services/sources');
+    vi.mocked(listSources).mockResolvedValueOnce([]);
+    const dispose = await initSources();
+    expect(JSON.parse(storage.getItem(READ_KEY) as string)).toEqual([]);
+    dispose();
+  });
+
   it('вычищаются, когда уведомление исчезает из живого списка', async () => {
     const storage = makeStorage();
     const { sources, notifications } = await load(storage);
+    (await import('./sources')).sourcesLoaded.set(true);
     sources.set([{ id: 's1', name: 'A', lastError: 'x' } as never]);
     notifications.markAllRead();
     expect(JSON.parse(storage.getItem(READ_KEY) as string)).toHaveLength(1);
@@ -390,6 +423,7 @@ describe('раздачи отслеживаемых игр в списке ув�
     const { sources, notifications } = await load(storage);
     const { watchAlerts, watchAlertsLoaded } = await import('./watchlist');
     sources.set([]);
+    (await import('./sources')).sourcesLoaded.set(true);
 
     expect(JSON.parse(storage.getItem(READ_KEY) as string)).toEqual(['watch:a1']);
 
@@ -504,6 +538,7 @@ describe('конфликты сохранений в списке уведомл
   it('прочитанный конфликт не вычищается, пока не загружены статус облака и библиотека', async () => {
     const storage = makeStorage({ [READ_KEY]: JSON.stringify(['cloud-conflict:g1:a:b', 'source:gone']) });
     const { notifications, cloudsaves, library } = await setup(storage, false);
+    (await import('./sources')).sourcesLoaded.set(true);
     expect(JSON.parse(storage.getItem(READ_KEY) as string)).toEqual(['cloud-conflict:g1:a:b']);
 
     cloudsaves.cloudStatus.set(cloud());
