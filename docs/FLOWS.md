@@ -161,7 +161,14 @@ Entry: UI `library.Service.PlayGame(id)`; shortcut `typhon --play <id>` (`main.g
 5. `watch.go::detectTick` scans immediately at startup, then every three seconds while idle or every second during a launch, a pending directory match or an active session. Direct launches and exact executable matches start immediately. For other programs in the deepest matching installation folder, `processMatch.confirm` requires two seconds of observation of the same process or three seconds of process age (Wine reports whole seconds). Confirmation keeps the original start or the first sighting when the start is unknown. An active session can pass directly to a child. Uninstallers are ignored.
    - On macOS a child can appear in `ps` as `.\Game.exe`. For detection only, `wine.relativeGames` checks the CrossOver loader, PID, start time and mapped executable against known drives. File names alone cannot select a game. Unknown paths can retain a session by PID and creation time. A failed scan changes nothing. Only a scan begun after registration can close a session. A detached process has no exit code to collect.
 6. `StopGame`: kill process (darwin: `wine.Manager.KillProcesses` by install dir; never `wineserver -k` in the shared bottle) → `finishSession`.
-7. `finishSessionLocked` queues `SessionStopped` and schedules callbacks on `wg` goroutines. `onOutcome` → `compat.RecordSession`, `onSession` → `updates.HandleSessionEnded` (≥60 s drops `AwaitLaunch` rollback and its `.previous`), `playRecord` → `playlog.Record`; usage `game_stopped`; `LastPlayed`/`PlaytimeSeconds` persisted to `library.json` (rollback on failure, logged — no caller to return to); `game:stopped`, `library:updated`.
+7. `finishSessionLocked` queues `SessionStopped` and the play log write. The library
+   drains both callbacks before another profile can take over. It schedules
+   `onOutcome` and `onSession` separately. They call `compat.RecordSession`
+   and `updates.HandleSessionEnded` respectively. After at least 60 seconds
+   of play the latter retires the `AwaitLaunch` rollback and its `.previous`.
+   The library queues the `game_stopped` usage event and saves `LastPlayed` and
+   `PlaytimeSeconds` to `library.json`. A failed save rolls back the changes
+   and logs the error. The UI receives `game:stopped` and `library:updated`.
 
 Invariants: I-6 (games outlive the launcher), I-12 (session observers and launch hooks run outside the library lock). Errors: `library.*` codes; launch blocks `cloud.conflict_unresolved`, `cloud.syncing` (`cloudsaves`) and `savebackup.recovery_pending` (`savebackup`) come through `LaunchBlockedError` and are not in the compat journal; `compat.json` records the other failures per game.
 
@@ -372,15 +379,20 @@ revisions, fields changed since that snapshot follow the server. A local
 re-add can reverse the matching pending deletion. A different deletion
 timestamp still belongs to a separate operation.
 
-The account selects its library, collections, exclusions, settings and sync
-ledger before sign-in completes, even with sync disabled. Guest mode has
-its own selection. The original files stay in place. `library-owner.json`
+The account selects its library, collections, exclusions, settings, play log,
+achievement cache and sync ledger before sign-in completes, even with sync
+disabled. Guest mode has its own selection. The original files stay in place. `library-owner.json`
 records their owner key. Further profiles live under `profiles/<key>/`.
 If multiple accounts already used the original files, they stay unclaimed
 for manual recovery. Each account starts with a fresh ledger so its empty
 library cannot submit deletions based on the old shared files. Keep the
 original files and owner marker together when backing up. Startup catalog
 compaction collects references from all profiles, including unclaimed files.
+
+Each profile keeps `playlog.json` and `achievements.json` beside its library.
+Switching profiles refreshes collections and invalidates outstanding title
+and achievement lookups. Existing history without per-entry ownership stays
+in its original directory. Games keep their own progress files.
 
 The client sends at most 500 games per request. `GET /me/sync?titles=1`
 returns catalog names for bulk restoration. Missing cards with names are
