@@ -12,15 +12,19 @@ import (
 func losePutReply(t *testing.T, h *harness) putRequest {
 	t.Helper()
 	accepted := make(chan putRequest, 1)
+	h.server.mu.Lock()
 	h.server.put = func(_ http.ResponseWriter, req putRequest) {
 		accepted <- req
 		panic(http.ErrAbortHandler)
 	}
+	h.server.mu.Unlock()
 	var network *NetworkError
 	if err := h.service.Sync(t.Context()); !errors.As(err, &network) {
 		t.Fatalf("lost PUT reply: %v", err)
 	}
+	h.server.mu.Lock()
 	h.server.put = echoPut(http.StatusOK)
+	h.server.mu.Unlock()
 	select {
 	case req := <-accepted:
 		return req

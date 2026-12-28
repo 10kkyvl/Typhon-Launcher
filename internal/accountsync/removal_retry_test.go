@@ -9,6 +9,8 @@ import (
 )
 
 func serveCard(h *harness, games ...wireGame) {
+	h.server.mu.Lock()
+	defer h.server.mu.Unlock()
 	h.server.get = func(w http.ResponseWriter) {
 		writeJSON(w, http.StatusOK, snapshotBody{Games: games})
 	}
