@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -306,5 +307,30 @@ func TestStartupDoesNotWaitForRecoveryOfAGame(t *testing.T) {
 	cancel()
 	if err := svc.ServiceShutdown(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSafetyCopyCanBeRestoredWhenDuplicateMetadataIsDamaged(t *testing.T) {
+	h := newHarness(t)
+	before := snapOf(t, h, KindManual)
+	writeFile(t, filepath.Join(h.saves, "slot1.sav"), "progress")
+	latest := snapOf(t, h, KindManual)
+	metadata := filepath.Join(filepath.Dir(latest.Path), snapshotFile)
+	contents := readFile(t, metadata)
+	writeFile(t, metadata, strings.Replace(contents, `"files": 2`, `"files": 1`, 1))
+
+	if err := h.svc.Restore(t.Context(), gameID, before.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.restart()
+	pre := snapshotsOfKind(h.list(), KindPreRestore)
+	if len(pre) != 1 {
+		t.Fatal("missing usable safety copy after restoring over progress")
+	}
+	if err := h.svc.Restore(t.Context(), gameID, pre[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(h.saves, "slot1.sav")); got != "progress" {
+		t.Fatalf("recovered %q, want progress", got)
 	}
 }
