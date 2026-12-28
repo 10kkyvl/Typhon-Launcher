@@ -765,3 +765,40 @@ func TestCaptureBeforeStartupIsIgnored(t *testing.T) {
 		t.Fatalf("events before startup: %+v", r.events)
 	}
 }
+
+func TestCaptureDropsWindowWhoseOwnerChanged(t *testing.T) {
+	r := newRig(t, fakeGames{byPID: map[uint32]string{10: "g1"}})
+	r.svc.pidOf = func(uintptr) (uint32, error) { return 10, nil }
+	r.svc.grab = grabber(99, nil)
+	if _, err := r.svc.capture(t.Context(), 1); !errors.Is(err, ErrNoGame) {
+		t.Errorf("changed window owner: %v", err)
+	}
+	if entries, err := os.ReadDir(r.root); err != nil || len(entries) != 0 {
+		t.Fatalf("saved a foreign window: %v, %v", entries, err)
+	}
+}
+
+func TestScreenshotFolderLinkRefused(t *testing.T) {
+	r := newRig(t, fakeGames{byPID: map[uint32]string{10: "g1"}})
+	r.svc.grab = grabber(10, nil)
+	other := t.TempDir()
+	writeFile(t, filepath.Join(other, "outside.png"), time.Now())
+	if err := os.Symlink(other, filepath.Join(r.root, "g1")); err != nil {
+		t.Skipf("directory links unavailable: %v", err)
+	}
+	if shots, err := r.svc.List("g1"); err == nil || len(shots) != 0 {
+		t.Errorf("listed linked folder: %v, %v", shots, err)
+	}
+	if err := r.svc.OpenFolder("g1"); err == nil || len(r.opened) != 0 {
+		t.Errorf("opened linked folder: %v, %v", r.opened, err)
+	}
+	if _, err := r.svc.capture(t.Context(), 1); err == nil {
+		t.Error("capture followed linked folder")
+	}
+	if err := r.svc.Delete("g1", "outside.png"); err == nil {
+		t.Error("delete followed linked folder")
+	}
+	if entries, err := os.ReadDir(other); err != nil || len(entries) != 1 || entries[0].Name() != "outside.png" {
+		t.Fatalf("changed unrelated files: %v, %v", entries, err)
+	}
+}
