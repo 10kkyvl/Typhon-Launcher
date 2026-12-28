@@ -233,6 +233,26 @@ func torrentInfoOf(infoHash string, info *metainfo.Info) TorrentInfo {
 	}
 }
 
+func kindOfRoot(info *metainfo.Info) payloadKind {
+	if info.IsDir() {
+		return payloadDirectory
+	}
+	return payloadFile
+}
+
+// Restore the deletion scope only when the saved name and the torrent
+// agree. A cached folder torrent says nothing about a different path.
+func (d *Download) restoreRoot(info *metainfo.Info) {
+	if d.root == "" {
+		d.root = info.BestName()
+	}
+	if d.root != info.BestName() {
+		d.rootKind = ""
+		return
+	}
+	d.rootKind = kindOfRoot(info)
+}
+
 func fileStates(info *metainfo.Info, selected []int) []FileState {
 	all := selected == nil
 	chosen := make(map[int]bool, len(selected))
@@ -491,7 +511,7 @@ func (m *Manager) StartDownloadFrom(infoHash, destination string, selectedIndice
 		ETASeconds:  -1,
 		Files:       files,
 		root:        info.BestName(),
-		singleFile:  !info.IsDir(),
+		rootKind:    kindOfRoot(info),
 		Origin:      snapshotOrigin(origin),
 		AddedAt:     time.Now(),
 	}

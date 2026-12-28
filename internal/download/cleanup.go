@@ -32,10 +32,10 @@ var (
 // It is written to disk before the record goes, so a failed or interrupted
 // removal never leaves files nobody knows about.
 type Cleanup struct {
-	Path       string    `json:"path"`
-	At         time.Time `json:"at"`
-	DownloadID string    `json:"downloadId,omitempty"`
-	FileOnly   bool      `json:"fileOnly,omitempty"`
+	Path       string      `json:"path"`
+	At         time.Time   `json:"at"`
+	DownloadID string      `json:"downloadId,omitempty"`
+	Kind       payloadKind `json:"kind,omitempty"`
 }
 
 func (s *store) cleanupPath() string {
@@ -101,16 +101,14 @@ func (m *Manager) saveCleanupsLocked() error {
 	return nil
 }
 
-func (m *Manager) addCleanupLocked(downloadID string, paths []string) error {
+func (m *Manager) addCleanupLocked(downloadID string, paths []string, kind payloadKind) error {
 	if m.cleanupErr != nil {
 		return fmt.Errorf("список оставшихся файлов не прочитан: %w", m.cleanupErr)
 	}
 	previous := slices.Clone(m.cleanups)
-	d := m.findLocked(downloadID)
-	fileOnly := d != nil && (d.singleFile || d.Flat)
 	now := time.Now()
 	for _, p := range paths {
-		m.cleanups = append(m.cleanups, Cleanup{Path: p, At: now, DownloadID: downloadID, FileOnly: fileOnly})
+		m.cleanups = append(m.cleanups, Cleanup{Path: p, At: now, DownloadID: downloadID, Kind: kind})
 	}
 	if err := m.saveCleanupsLocked(); err != nil {
 		m.cleanups = previous
@@ -318,12 +316,23 @@ func (m *Manager) CleanupVerdict(path string) (ok bool, code, reason string) {
 }
 
 func (m *Manager) cleanupVerdictLocked(path string) (ok bool, code, reason string) {
-	idx := slices.IndexFunc(m.cleanups, func(c Cleanup) bool { return platform.SamePath(c.Path, path) })
-	if idx < 0 {
-		return false, diskreason.NoRecord, "нет записи об оставшихся файлах"
+	var kind payloadKind
+	for _, c := range m.cleanups {
+		if !platform.SamePath(c.Path, path) {
+			continue
+		}
+		if c.DownloadID != "" && m.findLocked(c.DownloadID) != nil {
+			return false, diskreason.OwnedByDownload, "запись загрузки ещё существует"
+		}
+		// Older journals listed both a root and its alleged .part even
+		// for a folder torrent. Neither entry proves ownership of a tree.
+		if !c.Kind.known() || (kind != "" && c.Kind != kind) {
+			return false, diskreason.Unknown, "неизвестен тип данных загрузки"
+		}
+		kind = c.Kind
 	}
-	if id := m.cleanups[idx].DownloadID; id != "" && m.findLocked(id) != nil {
-		return false, diskreason.OwnedByDownload, "запись загрузки ещё существует"
+	if kind == "" {
+		return false, diskreason.NoRecord, "нет записи об оставшихся файлах"
 	}
 	if m.coveredLocked(path) {
 		return false, diskreason.OwnedByDownload, "файлы принадлежат текущей загрузке"
@@ -406,22 +415,18 @@ func (m *Manager) RemoveCleanup(path string) error {
 	}
 	// A second cleanup may have completed while the directory entry
 	// was being read. Never fall back to a tree removal without a record.
-	found, fileOnly := false, false
-	for _, c := range m.PendingCleanups() {
-		if platform.SamePath(c.Path, path) {
-			found = true
-			fileOnly = fileOnly || c.FileOnly
-		}
-	}
-	if !found {
+	pending := m.PendingCleanups()
+	idx := slices.IndexFunc(pending, func(c Cleanup) bool { return platform.SamePath(c.Path, path) })
+	if idx < 0 {
 		return errCleanupUnknown
 	}
 	remove := removeAll
-	if fileOnly {
-		if !info.Mode().IsRegular() {
-			return errCleanupUnsafe
-		}
+	switch {
+	case pending[idx].Kind == payloadFile && info.Mode().IsRegular():
 		remove = storage.RemoveIfExists
+	case pending[idx].Kind == payloadDirectory && info.IsDir():
+	default:
+		return errCleanupUnsafe
 	}
 	if err := remove(path); err != nil {
 		return fmt.Errorf("remove %s: %w", path, err)

@@ -17,7 +17,7 @@ func TestPartFileVerdict(t *testing.T) {
 	for _, id := range []string{"active", "done", "seed"} {
 		setItem(m, id, func(d *Download) {
 			d.Destination = dest
-			d.singleFile = true
+			d.rootKind = payloadFile
 			d.Seeding = id == "seed"
 		})
 	}

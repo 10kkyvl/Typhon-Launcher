@@ -131,7 +131,7 @@ func (m *Manager) AddTask(ctx context.Context, req AddRequest) (Download, error)
 		Flat:        req.Flat,
 		InPlace:     req.InPlace,
 		root:        info.BestName(),
-		singleFile:  !info.IsDir(),
+		rootKind:    kindOfRoot(&info),
 		Origin:      snapshotOrigin(req.Origin),
 		AddedAt:     time.Now(),
 	}

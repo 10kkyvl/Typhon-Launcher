@@ -64,6 +64,17 @@ type FileState struct {
 	BytesDone int64  `json:"bytesDone"`
 }
 
+// A legacy record without cached metainfo has no proof of the type
+// of its root. Only a known directory may be removed recursively.
+type payloadKind string
+
+const (
+	payloadFile      payloadKind = "file"
+	payloadDirectory payloadKind = "directory"
+)
+
+func (k payloadKind) known() bool { return k == payloadFile || k == payloadDirectory }
+
 type Download struct {
 	ID            string      `json:"id"`
 	Name          string      `json:"name"`
@@ -120,7 +131,7 @@ type Download struct {
 
 	// Only a single-file torrent writes a .part next to the root. A
 	// directory torrent keeps every partial file inside the directory.
-	singleFile bool
+	rootKind payloadKind
 }
 
 type TorrentInfo struct {

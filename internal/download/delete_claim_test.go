@@ -157,7 +157,7 @@ func TestRemoveCleanup(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.mu.Lock()
-		err := m.addCleanupLocked("", []string{dir})
+		err := m.addCleanupLocked("", []string{dir}, payloadDirectory)
 		m.mu.Unlock()
 		if err != nil {
 			t.Fatal(err)
