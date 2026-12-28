@@ -83,12 +83,26 @@ describe('the first read of the profile', () => {
   });
 
   it('a snapshot held from an earlier visit is shown at once, while the page reads it again', async () => {
-    vi.mocked(getProfileSnapshot).mockReturnValue(pending<ProfileSnapshot>().promise);
-    profileSnapshot.set(SNAPSHOT);
     signIn();
+    vi.mocked(getProfileSnapshot).mockResolvedValueOnce(SNAPSHOT).mockReturnValue(pending<ProfileSnapshot>().promise);
+    await refreshProfile();
     renderDom(Profile);
 
     expect(screen.getAllByText('12').length).toBeGreaterThan(0);
+    expect(loading()).toBeFalsy();
+  });
+
+  it('does not show old figures or zeros when a different account takes over the open page', async () => {
+    signIn();
+    vi.mocked(getProfileSnapshot).mockResolvedValueOnce(SNAPSHOT);
+    renderDom(Profile);
+    await waitFor(() => expect(values()).toContain('12'));
+    currentUser.set({ ...withBlocks('stats'), id: 'other' });
+    await waitFor(() => expect(values()).toEqual([]));
+    expect(loading()).toBeTruthy();
+    vi.mocked(getProfileSnapshot).mockResolvedValueOnce({ ...SNAPSHOT, stats: { ...SNAPSHOT.stats, games: 8 } });
+    await refreshProfile();
+    await waitFor(() => expect(values()).toContain('8'));
     expect(loading()).toBeFalsy();
   });
 

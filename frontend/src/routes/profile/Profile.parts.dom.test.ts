@@ -131,12 +131,13 @@ describe('Profile: the bodies of the page’s own blocks', () => {
 
   it('an activity row opens its game; a row of a game gone from the library is no control and says why', async () => {
     signIn();
-    profileSnapshot.set({
+    vi.mocked(getProfileSnapshot).mockResolvedValueOnce({
       ...SNAPSHOT,
       activity: [{ date: '2026-11-20', entries: [{ game: ref('g2', 'Celeste'), seconds: 3600 }, { game: ref('g4', 'Limbo', { archived: true }), seconds: 600 }] }],
     });
     const { user } = renderDom(Profile);
-    const card = await vi.waitFor(() => blockCard(msg('social.recentActivityTitle')) as HTMLElement);
+    await vi.waitFor(() => expect(blockCard(msg('social.recentActivityTitle'))).not.toBeNull());
+    const card = blockCard(msg('social.recentActivityTitle')) as HTMLElement;
     const rows = [...card.querySelectorAll('li')];
     expect(rows).toHaveLength(2);
 

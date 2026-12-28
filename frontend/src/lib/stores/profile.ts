@@ -1,5 +1,5 @@
 import { AppEvents, on } from '../events';
-import { get, writable } from 'svelte/store';
+import { writable } from 'svelte/store';
 import { inWails } from '../services/backend';
 import { EMPTY_SNAPSHOT, getProfileSnapshot, type ProfileSnapshot } from '../services/profile';
 import { subscriptions } from './listenFirst';
@@ -7,6 +7,8 @@ import { currentUser } from './user';
 import type { CurrentUser, ProfileSettings } from '../services/account';
 
 export const profileSnapshot = writable<ProfileSnapshot>(EMPTY_SNAPSHOT);
+// A successful read may itself be an empty snapshot. Until then, zeroes are placeholders.
+export const profileLoaded = writable(false);
 export const profileFailed = writable(false);
 
 export interface ProfileDraft {
@@ -43,6 +45,7 @@ export function refreshProfile(): Promise<boolean> {
       const snap = await getProfileSnapshot();
       if (id !== seq) return newest;
       profileSnapshot.set(snap);
+      profileLoaded.set(true);
       profileFailed.set(false);
       return true;
     } catch {
@@ -59,26 +62,38 @@ function snapshotKey(user: CurrentUser | null): string | null {
   return user ? JSON.stringify([user.profile?.showcase ?? [], user.profile?.layout ?? null]) : null;
 }
 
+// The snapshot outlives its readers. A sign-out while the page is closed must still discard it.
+let owner: string | undefined;
+let seen: string | null = null;
+currentUser.subscribe((user) => {
+  const changed = owner !== user?.id;
+  if (changed) {
+    owner = user?.id;
+    seq += 1;
+    newest = Promise.resolve(false);
+    profileLoaded.set(false);
+    profileSnapshot.set(EMPTY_SNAPSHOT);
+    profileFailed.set(false);
+  }
+  const key = snapshotKey(user);
+  const refresh = changed || key !== seen;
+  seen = key;
+  if (refresh && readers && inWails) void refreshProfile();
+});
+
 function listenForProfileChanges() {
   const { track, dispose } = subscriptions();
   for (const name of [AppEvents.LibraryUpdated, AppEvents.GameStarted, AppEvents.GameStopped, AppEvents.PlaylogRecorded] as const) {
     track(on(name, () => void refreshProfile()));
   }
-  let seen = snapshotKey(get(currentUser));
-  track(currentUser.subscribe((user) => {
-    const key = snapshotKey(user);
-    if (key === seen) return;
-    seen = key;
-    void refreshProfile();
-  }));
   return dispose;
 }
 
 // The profile, activity and Big Picture views can overlap during navigation.
 export function initProfile() {
-  void refreshProfile();
   if (inWails && !unsubscribe) unsubscribe = listenForProfileChanges();
   readers += 1;
+  void refreshProfile();
   let active = true;
   return () => {
     if (!active) return;

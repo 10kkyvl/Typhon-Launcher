@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@wailsio/runtime', async () => (await import('../../lib/testing/dom')).wailsRuntime());
 vi.mock('../../lib/services/backend', () => ({ inWails: false }));
+vi.mock('../../lib/services/profile', async (original) => {
+  const service = await original<typeof import('../../lib/services/profile')>();
+  return { ...service, getProfileSnapshot: vi.fn(service.getProfileSnapshot) };
+});
 vi.mock('../../lib/services/social', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/social')>()),
   feed: vi.fn(),
@@ -13,15 +17,17 @@ vi.mock('../../lib/stores/router', async (importOriginal) => ({
   navigate: vi.fn(),
 }));
 
+import { EMPTY_SNAPSHOT, getProfileSnapshot } from '../../lib/services/profile';
 import { msg } from '../../lib/i18n';
 import { weekSummary } from '../../lib/profile/week';
+import type { CurrentUser } from '../../lib/services/account';
 import type { Settings } from '../../lib/services/settings';
 import { feed, type FeedEvent, type FeedPage } from '../../lib/services/social';
 import { resetFeed } from '../../lib/stores/feed';
 import { navigate } from '../../lib/stores/router';
 import { settings } from '../../lib/stores/settings';
 import { toasts } from '../../lib/stores/toasts';
-import { authState, authView } from '../../lib/stores/user';
+import { authState, authView, currentUser } from '../../lib/stores/user';
 import { renderDom } from '../../lib/testing/dom';
 import { applyStyles } from '../../lib/testing/styles';
 import statTileSource from '../../lib/components/StatTile.svelte?raw';
@@ -68,6 +74,7 @@ afterEach(() => {
   // Unmounted first: a reset under the open screen reads the feed again.
   cleanup();
   resetFeed();
+  currentUser.set(null);
   authState.set('bootstrapping');
   settings.set(null);
   toasts.set([]);
@@ -102,6 +109,24 @@ describe('Activity: before the feed can be shown', () => {
 
     expect(await screen.findByRole('dialog', { name: msg('modals.socialConsentTitle') })).toBeTruthy();
   });
+});
+
+it('holds the figures and the week until the profile answers, including a real zero', async () => {
+  authState.set('authenticated');
+  vi.mocked(feed).mockResolvedValueOnce(page([]));
+  currentUser.set({ id: 'new-account' } as CurrentUser);
+  let finish!: () => void;
+  vi.mocked(getProfileSnapshot).mockReturnValueOnce(new Promise((resolve) => {
+    finish = () => resolve(EMPTY_SNAPSHOT);
+  }));
+  const { container } = renderDom(Activity);
+  expect(container.querySelector('.left .stats')).toBeNull();
+  expect(screen.queryByText(msg('transfers.activityWeekEmpty'))).toBeNull();
+  expect(screen.getByText(msg('profile.loadingStats'))).toBeTruthy();
+  finish();
+  await vi.waitFor(() => expect(container.querySelector('.left .stats')?.textContent).toContain('0'));
+  expect(screen.queryByText(msg('profile.loadingStats'))).toBeNull();
+  expect(screen.getByText(msg('transfers.activityWeekEmpty'))).toBeTruthy();
 });
 
 describe('Activity: the feed', () => {

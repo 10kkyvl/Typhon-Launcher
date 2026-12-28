@@ -10,7 +10,7 @@
   import type { RequestText } from '../contracts';
   import { focusControl } from '../navigation';
   import { recentLocalGames } from '../profile';
-  import { profileFailed, profileSnapshot, initProfile } from '../../stores/profile';
+  import { profileFailed, profileLoaded, profileSnapshot, initProfile } from '../../stores/profile';
   import { libraryGames } from '../../stores/library';
   import { authState, currentUser, saveProfile } from '../../stores/user';
   import { t } from '../../i18n';
@@ -134,11 +134,15 @@
     <section class="stats-section">
       <h2>{$t('bp.profile.stats')}</h2>
       {#if $profileFailed}<p class="load-error" role="alert">{$t('bp.profile.loadFailed')}</p>{/if}
-      <div class="stat-grid">
-        <article class="bp-card stat-card"><Gamepad2 size="1.45em" /><strong>{stats.games}</strong><span>{$t('bp.profile.gamesCount')}</span></article>
-        <article class="bp-card stat-card"><Clock3 size="1.45em" /><strong>{stats.hours}</strong><span>{$t('bp.profile.hoursCount')}</span></article>
-        <article class="bp-card stat-card"><Trophy size="1.45em" /><strong>{stats.completed}</strong><span>{$t('bp.profile.completedCount')}</span></article>
-      </div>
+      {#if $profileLoaded}
+        <div class="stat-grid">
+          <article class="bp-card stat-card"><Gamepad2 size="1.45em" /><strong>{stats.games}</strong><span>{$t('bp.profile.gamesCount')}</span></article>
+          <article class="bp-card stat-card"><Clock3 size="1.45em" /><strong>{stats.hours}</strong><span>{$t('bp.profile.hoursCount')}</span></article>
+          <article class="bp-card stat-card"><Trophy size="1.45em" /><strong>{stats.completed}</strong><span>{$t('bp.profile.completedCount')}</span></article>
+        </div>
+      {:else if !$profileFailed}
+        <p role="status">{$t('profile.loadingStats')}</p>
+      {/if}
     </section>
 
     <section class="games-section">
