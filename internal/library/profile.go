@@ -3,6 +3,8 @@ package library
 import (
 	"errors"
 	"os"
+
+	"typhon/internal/platform"
 )
 
 // HasSnapshot distinguishes a lost file from an intentionally empty library.
@@ -49,5 +51,6 @@ func (s *Service) UseProfile(path string, commit func() error) error {
 	s.savedNative, s.savedEmulated = fresh.savedNative, fresh.savedEmulated
 	s.confirming, s.loadErr = nil, nil
 	s.emitUpdated()
+	platform.Emit(EventCollections, s.collectionsCopyLocked())
 	return nil
 }
