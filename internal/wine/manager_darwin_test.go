@@ -297,3 +297,66 @@ func TestEnsureKeepsExistingBottleOnDriveFailure(t *testing.T) {
 		t.Fatal("existing bottle disappeared from Lookup after a failed Ensure")
 	}
 }
+
+func TestRemoveOnlyExactOwnedBottle(t *testing.T) {
+	for _, tc := range []string{"nested install", "renamed copy", "shared bottle", "exact install"} {
+		t.Run(tc, func(t *testing.T) {
+			m := &Manager{BottlesDir: t.TempDir()}
+			games := t.TempDir()
+			key := filepath.Join(games, "Parent")
+			name := bottleName(key)
+			dir, dest := name, key
+			t.Setenv(SharedBottleEnv, "Steam")
+			switch tc {
+			case "nested install":
+				dest = filepath.Join(key, "Second")
+			case "renamed copy":
+				dir = "Backup"
+			case "shared bottle":
+				t.Setenv(SharedBottleEnv, name)
+			}
+			path := filepath.Join(m.BottlesDir, dir)
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeMarker(path, Bottle{Key: key, Name: name, Games: games, Drive: "t"}); err != nil {
+				t.Fatal(err)
+			}
+			save := filepath.Join(path, "save.dat")
+			if err := os.WriteFile(save, []byte("progress"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// No CLI is available. The fallback delete needs the same proof of ownership.
+			if err := m.Remove(dest); err != nil {
+				t.Fatal(err)
+			}
+			if tc == "exact install" {
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("owned bottle left behind: %v", err)
+				}
+				return
+			}
+			if data, err := os.ReadFile(save); err != nil || string(data) != "progress" {
+				t.Fatalf("another bottle lost its save: %q, %v", data, err)
+			}
+			if tc != "nested install" {
+				if _, ok := m.Lookup(key); ok {
+					t.Fatal("unsafe bottle still selectable as a private runtime")
+				}
+			}
+		})
+	}
+}
+
+func TestEnsureRefusesAnUnclaimedDirectoryBeforeCreation(t *testing.T) {
+	m := &Manager{BottlesDir: t.TempDir()}
+	games := t.TempDir()
+	key := filepath.Join(games, "Demo")
+	dir := filepath.Join(m.BottlesDir, bottleName(key))
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Ensure(key, games); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("unclaimed bottle went to the CLI: %v", err)
+	}
+}

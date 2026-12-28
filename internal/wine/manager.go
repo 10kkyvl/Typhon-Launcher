@@ -72,6 +72,17 @@ func (m *Manager) Ensure(destDir, gamesPath string) (Bottle, error) {
 
 	name := bottleName(dest)
 	path := filepath.Join(m.BottlesDir, name)
+	// A failed lookup does not prove the directory is free. Cleanup after
+	// creation may only remove a directory this call could have created.
+	if m.BottlesDir == "" || strings.EqualFold(name, SharedBottleName()) {
+		return Bottle{}, fmt.Errorf("wine: cannot create private bottle %s", name)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			err = os.ErrExist
+		}
+		return Bottle{}, fmt.Errorf("wine: cannot create bottle %s: %w", path, err)
+	}
 	//nolint:gosec // G204: путь до cxbottle получен из Detect, имя бутыля построено bottleName
 	cmd := exec.Command(m.rt.CxBottle, "--bottle", name, "--create",
 		"--template", bottleTemplate, "--description", "Typhon: "+filepath.Base(dest))
@@ -121,11 +132,13 @@ func (m *Manager) List() ([]Bottle, error) {
 		return nil, fmt.Errorf("чтение %s: %w", m.BottlesDir, err)
 	}
 	out := make([]Bottle, 0, len(entries))
+	shared := SharedBottleName()
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || strings.EqualFold(entry.Name(), shared) {
 			continue
 		}
-		if b, ok := readMarker(filepath.Join(m.BottlesDir, entry.Name())); ok {
+		// A copied or renamed bottle still contains the original CLI name.
+		if b, ok := readMarker(filepath.Join(m.BottlesDir, entry.Name())); ok && b.Name == entry.Name() {
 			out = append(out, b)
 		}
 	}
@@ -165,8 +178,12 @@ func underKey(path, key string) bool {
 // Remove сносит бутыль установки. Отсутствие бутыля не ошибка: удаление игры,
 // поставленной до появления macOS-поддержки, обязано доходить до конца.
 func (m *Manager) Remove(destDir string) error {
-	b, ok := m.Lookup(destDir)
-	if !ok {
+	dest, err := filepath.Abs(destDir)
+	if err != nil {
+		return fmt.Errorf("wine: resolve installation path: %w", err)
+	}
+	b, ok := m.Lookup(dest)
+	if !ok || b.Key != dest {
 		return nil
 	}
 	//nolint:gosec // G204: имя бутыля прочитано из нашей же метки
