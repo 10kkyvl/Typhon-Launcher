@@ -1134,15 +1134,14 @@ func (s *Service) copyAndVerify(ctx context.Context, jobID, source, target strin
 		return err
 	}
 
-	manifest, err := hashdir.Build(ctx, source, s.hashProgress(jobID))
-	if err != nil {
-		return s.failOrCancel(jobID, err)
-	}
-	if err := s.st.saveManifest(jobID, manifest); err != nil {
-		return s.failOrCancel(jobID, err)
+	discardCopy := func() {
+		// If the source volume vanished, staging may be the only copy.
+		if info, err := os.Lstat(source); err == nil && info.IsDir() {
+			removeStaging(staging)
+		}
 	}
 	if err := platform.CopyDir(ctx, source, staging, s.copyProgress(jobID)); err != nil {
-		removeStaging(staging)
+		discardCopy()
 		return s.failOrCancel(jobID, err)
 	}
 	if afterCopyBeforeVerify != nil {
@@ -1156,13 +1155,25 @@ func (s *Service) copyAndVerify(ctx context.Context, jobID, source, target strin
 	}); err != nil {
 		return err
 	}
-	result, err := hashdir.Verify(ctx, staging, manifest, s.hashProgress(jobID))
+	// Hash the staged copy first. A save written to the source while
+	// copying or reading the destination must prevent the switch.
+	manifest, err := hashdir.Build(ctx, staging, s.hashProgress(jobID, 0))
 	if err != nil {
-		removeStaging(staging)
+		discardCopy()
+		return s.failOrCancel(jobID, err)
+	}
+	manifest.Root = source
+	if err := s.st.saveManifest(jobID, manifest); err != nil {
+		discardCopy()
+		return s.failOrCancel(jobID, err)
+	}
+	result, err := hashdir.Verify(ctx, source, manifest, s.hashProgress(jobID, manifest.TotalSize))
+	if err != nil {
+		discardCopy()
 		return s.failOrCancel(jobID, err)
 	}
 	if len(result.Issues) > 0 || len(result.Extra) > 0 {
-		removeStaging(staging)
+		discardCopy()
 		return s.failOrCancel(jobID, fmt.Errorf("%w: %s", ErrVerifyFailed, describeVerify(result)))
 	}
 
@@ -1170,11 +1181,11 @@ func (s *Service) copyAndVerify(ctx context.Context, jobID, source, target strin
 		return err
 	}
 	if err := removeEmptyTarget(target); err != nil {
-		removeStaging(staging)
+		discardCopy()
 		return s.failOrCancel(jobID, err)
 	}
 	if err := os.Rename(staging, target); err != nil {
-		removeStaging(staging)
+		discardCopy()
 		return s.failOrCancel(jobID, err)
 	}
 	// The manifest stays on disk past this point: a crash recovery resuming
@@ -1262,9 +1273,9 @@ func (s *Service) discardManifest(jobID string) {
 	}
 }
 
-func (s *Service) hashProgress(jobID string) func(hashdir.Progress) {
+func (s *Service) hashProgress(jobID string, offset int64) func(hashdir.Progress) {
 	return func(p hashdir.Progress) {
-		s.setProgress(jobID, p.ProcessedBytes, p.CurrentFile)
+		s.setProgress(jobID, (offset+p.ProcessedBytes)/2, p.CurrentFile)
 	}
 }
 
