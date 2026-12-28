@@ -69,7 +69,7 @@ func (s *Service) SetTags(id string, tags []string) (Game, error) {
 
 func (s *Service) SetHidden(id string, on bool) (Game, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	game := s.findLocked(id)
 	if game == nil {
 		return Game{}, errNotFound
@@ -81,7 +81,7 @@ func (s *Service) SetHidden(id string, on bool) (Game, error) {
 	next.Hidden = on
 	now := s.now()
 	next.HiddenAt = &now
-	return s.updateGameLocked(game, next)
+	return s.updateVisibilityLocked(game, next)
 }
 
 func (s *Service) AllTags() []string {

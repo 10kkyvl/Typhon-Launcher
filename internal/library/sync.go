@@ -71,7 +71,7 @@ func (s *Service) ApplySync(items []SyncGame) error {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 
 	previous := append([]Game(nil), s.games...)
 	changed := false
@@ -147,6 +147,13 @@ func (s *Service) ApplySync(items []SyncGame) error {
 		return fmt.Errorf("save library: %w", err)
 	}
 	s.emitUpdated()
+	// Deliver just the committed visibility, even if several aliases
+	// in the batch matched the same running game.
+	for i := range s.games {
+		if previous[i].Hidden != s.games[i].Hidden {
+			s.queueVisibilityLocked(s.games[i])
+		}
+	}
 	return nil
 }
 

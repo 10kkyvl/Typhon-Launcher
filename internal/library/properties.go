@@ -85,14 +85,21 @@ func (s *Service) SetHidePresence(id string, on bool) (Game, error) {
 	}
 	next := *game
 	next.HidePresence = on
-	if err := s.replaceGameLocked(game, next); err != nil {
-		return Game{}, err
+	return s.updateVisibilityLocked(game, next)
+}
+
+func (s *Service) updateVisibilityLocked(game *Game, next Game) (Game, error) {
+	updated, err := s.updateGameLocked(game, next)
+	if err == nil {
+		s.queueVisibilityLocked(updated)
 	}
-	s.emitUpdated()
-	if sess, ok := s.running[id]; ok {
-		s.queueChangedLocked(*game, sess.startedAt)
+	return updated, err
+}
+
+func (s *Service) queueVisibilityLocked(game Game) {
+	if sess := s.running[game.ID]; sess != nil {
+		s.queueChangedLocked(game, sess.startedAt)
 	}
-	return *game, nil
 }
 
 func (s *Service) ClearSavesDir(id string) (Game, error) {
