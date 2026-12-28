@@ -1329,7 +1329,8 @@ func (s *Service) recoverJournals(ctx context.Context) {
 		}
 		if j.Kind == JournalSwap || j.Kind == JournalInplace {
 			previous := j.InstallDir + previousSuffix
-			if j.Previous != previous && !(j.Kind == JournalInplace && j.Previous == previous+".repair") {
+			repair := j.Kind == JournalInplace && j.Previous == previous+".repair"
+			if j.Previous != previous && !repair {
 				s.failJournalRecovery(j, fmt.Errorf("%w: unexpected backup directory", errSwapFailed))
 				continue
 			}
