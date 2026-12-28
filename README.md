@@ -43,7 +43,9 @@ Typhon ships without games or a ready-made list of sources. You choose and add s
 | System | What you need |
 |---|---|
 | Windows | Windows 10 1809 or newer, x64, Microsoft Edge WebView2 Runtime. Use the `.exe` installer or the [portable ZIP](https://github.com/10kkyvl/Typhon-Launcher/releases/latest). |
-| macOS | macOS 13 or newer, Apple Silicon (M1 and later). Installing and running Windows games requires CrossOver, a separate paid application; compatibility varies by game. |
+| macOS | macOS 13 or newer, Apple Silicon (M1 and later). Windows games require a separate installation of Wine Stable (free) or CrossOver (paid). Compatibility varies by game. |
+
+Restart Typhon after installing the runtime and check the About tab in Settings. Typhon prefers CrossOver when both are installed. To use Wine instead, set the environment variable `TYPHON_WINE_RUNTIME=wine` before starting Typhon. The two runtimes use separate prefixes. Typhon does not migrate settings or saves between them.
 
 There are no Intel Mac or Linux builds yet. The macOS app has no Apple Developer signature; see the [download page](https://typhon-launcher.com/en/download/) for first-launch instructions.
 
