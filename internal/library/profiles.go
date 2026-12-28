@@ -435,32 +435,36 @@ func (s *Service) RemoveProfile(id, profileID string) error {
 		s.mu.Unlock()
 		return errNotFound
 	}
-	p := findProfile(game, profileID)
-	if p == nil {
+	if findProfile(game, profileID) == nil {
 		s.mu.Unlock()
 		return errProfileNotFound
 	}
-	link := p.ShortcutPath
-	ctx := s.ctx
+	path, ctx := s.path, s.ctx
 	s.mu.Unlock()
 
 	if err := s.removeSteamEntry(ctx, id, profileID); err != nil {
 		return fmt.Errorf("запись в Steam: %w", err)
 	}
-	if link != "" {
-		if err := s.removeGameShortcut(link, id, profileID); err != nil {
-			return fmt.Errorf("ярлык профиля: %w", err)
-		}
-	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.path != path {
+		return errInstallationChanged
+	}
 	game = s.findLocked(id)
 	if game == nil {
 		return errNotFound
 	}
-	if findProfile(game, profileID) == nil {
+	p := findProfile(game, profileID)
+	if p == nil {
 		return errProfileNotFound
+	}
+	// The shortcut may have been created or renamed during the Steam check.
+	// Serialize its removal with CreateProfileShortcut and UpdateProfile.
+	if p.ShortcutPath != "" {
+		if err := s.removeGameShortcut(p.ShortcutPath, id, profileID); err != nil {
+			return fmt.Errorf("ярлык профиля: %w", err)
+		}
 	}
 	previous := *game
 	next := previous
