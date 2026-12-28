@@ -104,6 +104,7 @@ type downloadSource interface {
 	AddTask(ctx context.Context, req download.AddRequest) (download.Download, error)
 	InspectReuse(ctx context.Context, req download.ReuseRequest, onProgress func(download.VerifyProgress)) (download.ReuseReport, error)
 	Get(id string) (download.Download, error)
+	PlayThrottle() download.PlayThrottleState
 	Cancel(id string) error
 	ByOrigin(gameID string, purpose download.Purpose) []download.Download
 }
