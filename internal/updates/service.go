@@ -1368,6 +1368,9 @@ func stagingDir(installDir, gameID string) (string, error) {
 	if gameID == "" {
 		return "", errors.New("идентификатор игры не задан")
 	}
+	if !filepath.IsLocal(gameID) || gameID == "." || filepath.Base(gameID) != gameID {
+		return "", fmt.Errorf("%w: invalid staging ID", errSwapFailed)
+	}
 	return filepath.Join(filepath.Dir(installDir), stagingDirName, gameID), nil
 }
 

@@ -25,6 +25,9 @@ func (s *Service) finishRollback(ctx context.Context, j SwapJournal) error {
 	if r == nil || j.InstallDir == "" || j.Staging == "" || j.Previous == "" {
 		return fmt.Errorf("%w: incomplete rollback journal", errSwapFailed)
 	}
+	if r.GameID != j.GameID || r.Path != j.Staging || r.InstallDir != j.InstallDir || j.Previous != j.InstallDir+replacedSuffix {
+		return fmt.Errorf("%w: inconsistent rollback journal", errSwapFailed)
+	}
 	state, err := j.directories().Inspect()
 	if err != nil {
 		return err
