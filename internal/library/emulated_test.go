@@ -1216,3 +1216,43 @@ func TestAddRefusesAPackageThatNamesNoPS3Game(t *testing.T) {
 		t.Fatalf("PS4 package: %v", err)
 	}
 }
+
+func TestEmulatorExitAllowsReplayAndProfileSwitchDuringScanFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "library.json")
+	s := mustServiceAt(t, path)
+	game := emulatedGame(t, s, "game.iso")
+	clock := newRegClock(time.Unix(1000, 0))
+	s.now = clock.now
+	s.watching = true
+	s.scan = func(context.Context) ([]procs.Process, bool, error) {
+		return nil, false, errors.New("unavailable process table")
+	}
+	watcher := recordingWatcher{started: make(chan Game, 2), stopped: make(chan string, 3)}
+	s.AddSessionWatcher(watcher)
+	for range 2 {
+		rec := recordLaunches(t, s)
+		if err := s.PlayGame(game.ID); err != nil {
+			t.Fatal(err)
+		}
+		s.detectTick(t.Context())
+		if !s.IsRunning(game.ID) {
+			t.Fatal("failed scan closed a live emulator")
+		}
+		clock.set(clock.now().Add(90 * time.Second))
+		rec.finish(s)
+		s.detectTick(t.Context())
+		if s.IsRunning(game.ID) {
+			t.Fatal("confirmed emulator exit left the game busy during a scan failure")
+		}
+	}
+	if len(watcher.stopped) != 2 {
+		t.Fatalf("got %d stops, want two", len(watcher.stopped))
+	}
+	if err := s.UseProfile(filepath.Join(t.TempDir(), "library.json"), func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := mustServiceAt(t, path).Find(game.ID)
+	if err != nil || stored.PlaytimeSeconds != 180 {
+		t.Fatalf("original profile: %v, %d seconds", err, stored.PlaytimeSeconds)
+	}
+}
