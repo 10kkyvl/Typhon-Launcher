@@ -85,8 +85,9 @@ type PendingLaunchService struct {
 	games gameFinder
 	emit  func(PendingLaunch)
 
-	mu      sync.Mutex
-	pending PendingLaunch
+	mu           sync.Mutex
+	pending      PendingLaunch
+	next, latest uint64
 }
 
 func newPendingLaunchService(games gameFinder, emit func(PendingLaunch)) *PendingLaunchService {
@@ -101,17 +102,16 @@ func (p *PendingLaunchService) TakePending() PendingLaunch {
 	return needed
 }
 
-// offer and offerProfile leave the launch error to their caller either way: a
-// game that cannot be asked about still reveals the window.
-func (p *PendingLaunchService) offer(id string, err error) {
-	p.hold(PendingLaunch{GameID: id}, err)
+// Reserve the order before a slow save check. Taking the slot must not
+// let an earlier launch that finishes late bring back a superseded prompt.
+func (p *PendingLaunchService) begin() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.next++
+	return p.next
 }
 
-func (p *PendingLaunchService) offerProfile(id, profileID string, err error) {
-	p.hold(PendingLaunch{GameID: id, ProfileID: profileID, ProfileLaunch: true}, err)
-}
-
-func (p *PendingLaunchService) hold(launch PendingLaunch, err error) {
+func (p *PendingLaunchService) hold(order uint64, launch PendingLaunch, err error) {
 	emulatorCode, emulator := emulatorPromptCode(err)
 	savesCode, saves := savesHoldCode(err)
 	if !emulator && !saves {
@@ -134,6 +134,11 @@ func (p *PendingLaunchService) hold(launch PendingLaunch, err error) {
 		launch.Code = savesCode
 	}
 	p.mu.Lock()
+	if order <= p.latest {
+		p.mu.Unlock()
+		return
+	}
+	p.latest = order
 	p.pending = launch
 	p.mu.Unlock()
 	p.emit(launch)
@@ -161,13 +166,15 @@ type promptingPlayer struct {
 }
 
 func (p promptingPlayer) PlayGame(id string) error {
+	order := p.prompts.begin()
 	err := p.player.PlayGame(id)
-	p.prompts.offer(id, err)
+	p.prompts.hold(order, PendingLaunch{GameID: id}, err)
 	return err
 }
 
 func (p promptingPlayer) PlayGameProfile(id, profileID string) error {
+	order := p.prompts.begin()
 	err := p.player.PlayGameProfile(id, profileID)
-	p.prompts.offerProfile(id, profileID, err)
+	p.prompts.hold(order, PendingLaunch{GameID: id, ProfileID: profileID, ProfileLaunch: true}, err)
 	return err
 }
