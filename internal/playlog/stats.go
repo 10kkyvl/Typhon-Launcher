@@ -58,7 +58,7 @@ func (s *Service) Stats(period string) (Stats, error) {
 
 	s.mu.Lock()
 	now := s.now()
-	titleOf := s.titleOf
+	titleOf, epoch := s.titleOf, s.profileEpoch
 	first, today := window(length, now)
 
 	result := Stats{
@@ -126,6 +126,9 @@ func (s *Service) Stats(period string) (Stats, error) {
 	}
 	if result.Longest != nil {
 		result.Longest.Title = titles[result.Longest.GameID]
+	}
+	if err := s.checkProfile(epoch); err != nil {
+		return Stats{}, err
 	}
 	return result, nil
 }

@@ -59,6 +59,8 @@ type Service struct {
 	// opened; memory keeps the constructor's copy and nothing is saved over
 	// the file until the next start.
 	loadErr error
+
+	profileEpoch uint64
 }
 
 func NewService() (*Service, error) {
@@ -113,6 +115,7 @@ func (s *Service) UseProfile(path string, commit func() error) error {
 	}
 	s.mu.Lock()
 	s.path, s.sessions, s.days = path, sessions, days
+	s.profileEpoch++
 	s.loadErr = nil
 	recovered := s.status.Clear()
 	s.mu.Unlock()
@@ -163,6 +166,17 @@ func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
 	s.loadErr = nil
 	s.sessions, s.days = sessions, days
 	s.mu.Unlock()
+	return nil
+}
+
+// The library resolves titles outside mu. Reject a snapshot if the profile
+// switched during lookup, even if it has already switched back.
+func (s *Service) checkProfile(epoch uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if epoch != s.profileEpoch {
+		return context.Canceled
+	}
 	return nil
 }
 
