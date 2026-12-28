@@ -50,7 +50,7 @@ func TestSweepPartialItemDistinguishesMissingFromStatError(t *testing.T) {
 		dest := filepath.Join(t.TempDir(), "Game")
 		item := Installation{ID: "a", Type: TypePortable, Destination: dest}
 
-		s.sweepPartialItem(context.Background(), item)
+		s.sweepPartialItem(context.Background(), item, false)
 
 		if strings.Contains(sink.text(), "stat partial install") {
 			t.Fatalf("logged a warning for a simply-missing partial: %q", sink.text())
@@ -85,7 +85,7 @@ func TestSweepPartialItemDistinguishesMissingFromStatError(t *testing.T) {
 		s := mustServiceAt(t, t.TempDir())
 		item := Installation{ID: "a", Type: TypePortable, Destination: dest}
 
-		s.sweepPartialItem(context.Background(), item)
+		s.sweepPartialItem(context.Background(), item, false)
 
 		if !strings.Contains(sink.text(), "stat partial install") {
 			t.Fatalf("stat error was not logged: %q", sink.text())
