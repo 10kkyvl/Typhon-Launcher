@@ -3,9 +3,11 @@
 package download
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 )
@@ -53,4 +55,74 @@ func TestCopyTreeRefusesAFileThatIsNeitherRegularNorALink(t *testing.T) {
 		t.Fatalf("error = %v, want errRepointNonRegular: dropping the file would lose it with the source", err)
 	}
 	assertTree(t, src, map[string]string{"real.txt": "payload"})
+}
+
+func repointCopyFixture(t *testing.T, contents string) (string, string) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root can rename entries in a read-only folder")
+	}
+	root := t.TempDir()
+	locked := filepath.Join(root, "locked")
+	old := filepath.Join(locked, "old")
+	writeTree(t, old, map[string]string{"data": contents})
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(locked, 0o700); err != nil {
+			t.Errorf("unlock: %v", err)
+		}
+	})
+	return old, filepath.Join(root, "next")
+}
+
+func TestRepointCopyLeavesUnownedStagingAlone(t *testing.T) {
+	old, next := repointCopyFixture(t, "download")
+	foreign := next + ".repoint-staging"
+	writeTree(t, foreign, map[string]string{"unrelated": "keep"})
+	err := moveTreeIfPresent(t.Context(), old, next)
+	if !errors.Is(err, errRepointOldRootStuck) {
+		t.Fatalf("expected a copied tree and a locked source folder: %v", err)
+	}
+	assertTree(t, next, map[string]string{"data": "download"})
+	assertTree(t, foreign, map[string]string{"unrelated": "keep"})
+}
+
+// Use the copy loop's cancellation check as a deterministic point to
+// write new data after the old bytes have reached staging.
+type changeAfterCopy struct {
+	context.Context
+	once      sync.Once
+	old, next string
+	err       error
+}
+
+func (c *changeAfterCopy) Err() error {
+	staged, err := filepath.Glob(c.next + ".repoint-staging*/data")
+	if err != nil {
+		return err
+	}
+	if len(staged) == 1 {
+		if data, err := os.ReadFile(staged[0]); err == nil && string(data) == "before" {
+			c.once.Do(func() { c.err = os.WriteFile(filepath.Join(c.old, "data"), []byte("latest"), 0o600) })
+		}
+	}
+	return c.Context.Err()
+}
+
+func TestRepointCopyKeepsAChangedSource(t *testing.T) {
+	old, next := repointCopyFixture(t, "before")
+	ctx := &changeAfterCopy{Context: t.Context(), old: old, next: next}
+	err := moveTreeIfPresent(ctx, old, next)
+	if ctx.err != nil {
+		t.Fatal(ctx.err)
+	}
+	if !errors.Is(err, errRepointVerifyFailed) {
+		t.Errorf("changed source was not detected: %v", err)
+	}
+	assertTree(t, old, map[string]string{"data": "latest"})
+	if _, err := os.Lstat(next); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale tree published: %v", err)
+	}
 }
