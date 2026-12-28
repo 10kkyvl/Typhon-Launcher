@@ -151,13 +151,13 @@ func (s *Service) capture(ctx context.Context, gameID, src string, kind Kind, op
 		return Snapshot{}, false, fmt.Errorf("чтение сохранений %s: %w", src, err)
 	}
 	digest := digestOf(manifest.Entries)
-	// A skipped copy must not rest on a Digest that nobody re-checked when the
-	// skip leads to deleting live data (a safety copy before a restore, the
-	// legacy folder in a migration). A session copy is different: skipping it
-	// only means no new copy, and the saves it would have protected are still
-	// on disk, so the recorded Digest is enough there.
+	// A duplicate used for restore or migration must itself be restorable.
+	// In particular, a fresh cloud download can repair a damaged local copy.
 	for _, dup := range duplicates(existing, digest, kind, opts) {
-		if kind != KindPreRestore && opts.dedup != dedupAny {
+		if dup.Files != len(manifest.Entries) || dup.SizeBytes != manifest.TotalSize {
+			continue
+		}
+		if kind != KindPreRestore && kind != KindCloud && opts.dedup != dedupAny {
 			if opts.cheap && dup.Path != "" {
 				// Same content under new times: record them so the next launch
 				// skips hashing. Losing the record only costs that speed-up.
