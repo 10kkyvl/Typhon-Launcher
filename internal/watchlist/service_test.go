@@ -361,3 +361,50 @@ func TestConcurrentWatchAndRefresh(t *testing.T) {
 		t.Fatalf("unwatch: %v", err)
 	}
 }
+
+func TestWatchSkipsRemovedReleasesAndKnownMirrors(t *testing.T) {
+	s, rels, _ := newTestService(t)
+	original := rel("r1", "1.0", false)
+	mirror := rel("r2", "1.0", false)
+	mirror.Duplicates = []sources.SourceRef{{ReleaseID: original.Release.ID}}
+	rels.set("g1", mirror)
+	if _, err := s.Watch("g1"); err != nil {
+		t.Fatal(err)
+	}
+	removed := rel("r3", "1.1", false)
+	removed.Release.Availability = sources.AvailabilityRemoved
+	rels.set("g1", original, removed)
+	s.HandleSourcesRefreshed(t.Context())
+	if got := s.Alerts(); len(got) != 0 {
+		t.Fatalf("already visible or removed releases alerted: %+v", got)
+	}
+	removed.Release.Availability = sources.AvailabilityAvailable
+	rels.set("g1", original, removed)
+	s.HandleSourcesRefreshed(t.Context())
+	if got := s.Alerts(); len(got) != 1 || got[0].ReleaseID != "r3" {
+		t.Fatalf("newly available release: %+v", got)
+	}
+}
+
+func TestWatchRemembersNewMirrorWithoutAlertAcrossRestarts(t *testing.T) {
+	s, rels, path := newTestService(t)
+	original := rel("r1", "1.0", false)
+	rels.set("g1", original)
+	if _, err := s.Watch("g1"); err != nil {
+		t.Fatal(err)
+	}
+	mirror := rel("r2", "1.0", false)
+	mirror.Duplicates = []sources.SourceRef{{ReleaseID: original.Release.ID}}
+	rels.set("g1", mirror)
+	s.HandleSourcesRefreshed(t.Context())
+	reopened, err := NewServiceAt(path, rels, fakeTitles{"g1": "Game One"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirror.Duplicates = nil
+	rels.set("g1", mirror)
+	reopened.HandleSourcesRefreshed(t.Context())
+	if got := reopened.Alerts(); len(got) != 0 {
+		t.Fatalf("mirror replacement alerted: %+v", got)
+	}
+}

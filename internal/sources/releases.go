@@ -235,6 +235,13 @@ func groupReleases(list []*Release, sourceName func(string) string) []ReleaseGro
 	for _, r := range list {
 		if r.InfoHash != "" {
 			if pos, ok := byHash[r.InfoHash]; ok {
+				// The game page hides a whole group when its lead release is removed.
+				if groups[pos].Release.Availability == AvailabilityRemoved && r.Availability == AvailabilityAvailable {
+					previous := groups[pos].Release
+					groups[pos].Release = *r
+					groups[pos].SourceName = sourceName(r.SourceID)
+					r = &previous
+				}
 				groups[pos].Duplicates = append(groups[pos].Duplicates, SourceRef{
 					ReleaseID:  r.ID,
 					SourceID:   r.SourceID,
