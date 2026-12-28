@@ -1046,9 +1046,19 @@ func (s *Service) removeGameLocked(id string) error {
 		previousArchive := append([]Game(nil), s.archived...)
 		archived := Game{ID: game.ID, Title: game.Title, Cover: game.Cover, CanonicalGameID: game.CanonicalGameID,
 			PlaytimeSeconds: game.PlaytimeSeconds, Status: game.Status, StatusAt: game.StatusAt, CompletedAt: game.CompletedAt, LastPlayed: game.LastPlayed, Hidden: game.Hidden, HiddenAt: game.HiddenAt, Tags: game.Tags, Notes: game.Notes, Archived: true}
+		// A busy Steam may defer shortcut cleanup across a restart. Only
+		// profile IDs are needed, never the player's paths or arguments.
+		for _, p := range game.Profiles {
+			archived.Profiles = append(archived.Profiles, LaunchProfile{ID: p.ID})
+		}
 		for j, old := range s.archived {
 			if old.ID == game.ID {
 				archived.PlaytimeSeconds += old.PlaytimeSeconds
+				for _, p := range old.Profiles {
+					if findProfile(&archived, p.ID) == nil {
+						archived.Profiles = append(archived.Profiles, LaunchProfile{ID: p.ID})
+					}
+				}
 				s.archived = append(s.archived[:j:j], s.archived[j+1:]...)
 				break
 			}

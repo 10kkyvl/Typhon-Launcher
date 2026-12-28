@@ -704,3 +704,51 @@ func TestReconcileLeavesUnchangedSteamAlone(t *testing.T) {
 		t.Fatalf("entries %v, calls %d", fake.entries, len(fake.reconciled))
 	}
 }
+
+func useStateSteam(t *testing.T, s *Service, steam *stateSteam) {
+	t.Helper()
+	steam.lockProbe = probeFor(s)
+	s.steam = steam
+}
+
+func TestGameRemovalDropsSteamProfiles(t *testing.T) {
+	for _, d := range droppers() {
+		for _, busy := range []bool{false, true} {
+			name := d.name + "/immediate"
+			if busy {
+				name = d.name + "/retry after restart"
+			}
+			t.Run(name, func(t *testing.T) {
+				s, game, path := profileGame(t)
+				steam := newStateSteam()
+				useStateSteam(t, s, steam)
+				other := addExeGame(t, s, "Other")
+				for _, profile := range []string{"Mods", "Classic"} {
+					p := addProfile(t, s, game, profile, profile+".exe")
+					if err := s.AddProfileToSteam(game.ID, p.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := s.AddToSteam(other.ID); err != nil {
+					t.Fatal(err)
+				}
+				steam.running = busy
+				if err := d.run(s, game.ID); err != nil {
+					t.Fatal(err)
+				}
+				if busy {
+					if len(steam.entries) != 3 {
+						t.Fatalf("changed shortcuts while Steam was running: %+v", steam.entries)
+					}
+					steam.running = false
+					s = mustServiceAt(t, path)
+					useStateSteam(t, s, steam)
+					s.reconcileSteam(t.Context(), "startup")
+				}
+				if _, ok := steam.entries[steamlink.AppID(other.ID)]; !ok || len(steam.entries) != 1 || steam.lockHeld {
+					t.Fatalf("expected only the other game's shortcut, got %+v, locked=%v", steam.entries, steam.lockHeld)
+				}
+			})
+		}
+	}
+}
