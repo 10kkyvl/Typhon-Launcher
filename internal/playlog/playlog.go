@@ -169,12 +169,20 @@ func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
 	return nil
 }
 
+// ProfileEpoch lets a reader spanning multiple services detect a profile
+// switch without holding the log lock while calling the library.
+//
+//wails:ignore
+func (s *Service) ProfileEpoch() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.profileEpoch
+}
+
 // The library resolves titles outside mu. Reject a snapshot if the profile
 // switched during lookup, even if it has already switched back.
 func (s *Service) checkProfile(epoch uint64) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if epoch != s.profileEpoch {
+	if epoch != s.ProfileEpoch() {
 		return context.Canceled
 	}
 	return nil

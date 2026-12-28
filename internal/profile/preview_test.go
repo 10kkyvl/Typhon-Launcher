@@ -16,6 +16,8 @@ func (previewLibrary) GetRunningGames() []string { return nil }
 
 type previewLog struct{}
 
+func (previewLog) ProfileEpoch() uint64 { return 0 }
+
 func (previewLog) Since(time.Time) []playlog.Session { return nil }
 
 func TestPreviewIncludesDisabledShowcasesWithoutSaving(t *testing.T) {
