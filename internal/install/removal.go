@@ -486,13 +486,22 @@ func (s *Service) forgetInstallations(gameID string) error {
 // removeInstallDir deletes a folder no card depends on: once the files are
 // gone, nothing of the removal is left to finish.
 func (s *Service) removeInstallDir(dir string) error {
-	return s.removeReservedDir(dir, nil)
+	// A cancelled job can still clean up until the service shuts down.
+	ctx, err := s.baseContext()
+	if err != nil {
+		return err
+	}
+	return s.removeReservedDir(ctx, dir, nil)
 }
 
 // Once the directory has moved to its journaled staging path, deletion
 // never follows the old name. A retry can safely reuse that name.
-func (s *Service) removeReservedDir(dir string, release func()) error {
-	ctx, staged, err := s.stageInstallDir(dir)
+func (s *Service) removeReservedDir(ctx context.Context, dir string, release func()) error {
+	var staged string
+	err := ctx.Err()
+	if err == nil {
+		staged, err = s.stageForRemoval(removalEntry{InstallDir: dir})
+	}
 	if release != nil {
 		release()
 	}
@@ -503,19 +512,6 @@ func (s *Service) removeReservedDir(dir string, release func()) error {
 		return fmt.Errorf("удалить %s: %w", dir, err)
 	}
 	return s.removals.drop(staged)
-}
-
-// A cancelled job can still clean up until the service shuts down.
-func (s *Service) stageInstallDir(dir string) (context.Context, string, error) {
-	ctx, err := s.baseContext()
-	if err != nil {
-		return nil, "", err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, "", err
-	}
-	staged, err := s.stageForRemoval(removalEntry{InstallDir: dir})
-	return ctx, staged, err
 }
 
 // deleteGameFolder deletes the folder a card names, as removeInstallDir does. A
