@@ -32,11 +32,12 @@ func TestCopiesNamedKeepsTheUsersLiveCopies(t *testing.T) {
 		kinfo(14, 501, "rpcs3", 2), // the caller itself
 		kinfo(15, 501, "averyveryverylon", 2),
 	}
-	if got := copiesNamed(table, "rpcs3", 501, 14); !slices.Equal(got, []int{10}) {
+	table[0].Proc.P_starttime = unix.Timeval{Sec: 100, Usec: 12}
+	if got := copiesNamed(table, "rpcs3", 501, 14); !slices.Equal(copyPIDs(got), []int{10}) || !got[0].started.Equal(time.Unix(100, 12000)) {
 		t.Fatalf("copies = %v", got)
 	}
 	// The kernel keeps 16 bytes of the name.
-	if got := copiesNamed(table, "averyveryverylongname", 501, 0); !slices.Equal(got, []int{15}) {
+	if got := copiesNamed(table, "averyveryverylongname", 501, 0); !slices.Equal(copyPIDs(got), []int{15}) {
 		t.Fatalf("long name = %v", got)
 	}
 }

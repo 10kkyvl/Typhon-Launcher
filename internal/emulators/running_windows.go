@@ -20,15 +20,15 @@ import (
 // same program stands in the way of a new one.
 var systemCopies = copyFinder{list: windowsCopies, ask: askToClose, force: terminate}
 
-func windowsCopies(ctx context.Context, program string) ([]int, error) {
+func windowsCopies(ctx context.Context, program string) ([]emulatorCopy, error) {
 	list, _, err := procs.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("таблица процессов: %w", err)
 	}
-	var out []int
+	var out []emulatorCopy
 	for _, p := range list {
 		if !p.PathUnknown && platform.SamePath(p.Path, program) {
-			out = append(out, int(p.PID))
+			out = append(out, emulatorCopy{pid: int(p.PID), started: p.CreatedAt})
 		}
 	}
 	return out, nil
