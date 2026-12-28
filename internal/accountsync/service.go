@@ -211,6 +211,12 @@ func (s *Service) SyncNow() error {
 	return s.Sync(ctx)
 }
 
+// A gateway failure cannot tell us whether the origin committed a PUT or DELETE.
+func writeRejected(err error) bool {
+	reply, ok := errors.AsType[*account.StatusError](err)
+	return ok && reply.Status < http.StatusBadGateway
+}
+
 func (s *Service) ForgetRemote() error {
 	s.mu.Lock()
 	base := s.ctx
@@ -252,8 +258,7 @@ func (s *Service) ForgetRemote() error {
 	}
 	if err := s.client.remove(ctx); err != nil {
 		failure := fmt.Errorf("delete account sync data: %w", err)
-		var rejected *account.StatusError
-		if disabled && errors.As(err, &rejected) {
+		if disabled && writeRejected(err) {
 			if current, tokenErr := s.client.resolveToken(); tokenErr == nil && current == token {
 				if _, restoreErr := s.settings.Update(func(next *settings.Settings) error {
 					next.AccountSync = true
@@ -685,9 +690,7 @@ func (s *Service) attempt(ctx context.Context, allowRetry bool) error {
 		}
 		resp, err := s.client.put(ctx, req)
 		if err != nil {
-			var rejected *account.StatusError
-			// A gateway failure does not say whether the origin committed.
-			if staged && errors.As(err, &rejected) && rejected.Status < http.StatusBadGateway {
+			if staged && writeRejected(err) {
 				// Another device can add playtime alongside its settings.
 				// Keep the first GET's baseline when retrying the conflict.
 				if errors.Is(err, ErrConflict) && before.DeviceID == "" {
