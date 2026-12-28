@@ -349,19 +349,22 @@ func (s *Service) commitSessionLocked(game Game, req launch, proc gameProcess, c
 		logExit(id, program, s.now().Sub(startedAt), waitErr)
 		code, known := exitCode(waitErr)
 		info := &exitInfo{code: code, known: known, ended: s.now()}
-		// Детект по ОС переживает лаунчер и сам решает, когда сессия
-		// закончилась (см. detectTick); закрывать её здесь при активном
-		// детекте — значит закрывать по смерти лаунчер-обёртки, а не игры.
 		s.mu.Lock()
-		if cur, ok := s.running[id]; ok && cur.process == proc {
-			cur.exit = info
-		}
-		closed := s.closed
-		watching := s.watching
-		s.mu.Unlock()
-		if closed || watching {
+		if s.closed || s.running[id] != sess {
+			s.mu.Unlock()
 			return
 		}
+		sess.exit = info
+		if s.watching {
+			// A game may hand off to a child. An emulated session follows
+			// only the launched emulator, even if process scans are failing.
+			if game.Emulation != nil && known {
+				s.finishSessionLocked(s.ctx, id, startedAt)
+			}
+			s.unlockAndNotify()
+			return
+		}
+		s.mu.Unlock()
 		s.finishSession(s.ctx, id, startedAt)
 	}()
 }
