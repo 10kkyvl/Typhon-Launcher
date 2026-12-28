@@ -47,8 +47,9 @@ request matching observable behaviour, with the evidence next to it.
    In `frontend/` run `npm run check`, `npm test -- --maxWorkers=2` (node and DOM), then `npm run build`.
    Compare suspected environment failures with the same tests on the base. Report failures and skips.
 4. Recheck the final SHA and outgoing paths. Push only the approved target and verify its remote SHA.
-   A direct push to `2.0` does not trigger CI. For an authorized full remote run use
-   `gh workflow run ci.yml --ref 2.0 -f full_checks=true` and verify the run's head SHA.
+   Pushes to `dev` and pull requests trigger fast checks unless all paths are excluded.
+   For an authorized full run on the integrated changes, use
+   `gh workflow run ci.yml --ref dev -f full_checks=true` and verify the run's head SHA.
 
 ## Report
 

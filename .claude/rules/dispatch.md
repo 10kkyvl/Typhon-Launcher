@@ -52,7 +52,8 @@ broken by an incoming change belongs in the same commit as that change. Resume i
 where possible. Create worktrees one at a time from the intended base, then work in parallel.
 Use the role files as specified in AGENTS.md when the named agent types are unavailable.
 
-Before starting a stage and again before integration, fetch the target and inspect overlapping work, including open PRs. On the 2.0
-line use local `v2/<type>/<name>` branches. Review the diff and resolve blocking findings before an
-authorized integration. Prefer a fast-forward when possible. Follow AGENTS.md and the
-`typhon-verifying` checklist before publishing. Push only the authorized ref.
+Fetch `dev` and inspect overlapping work, including open PRs, before starting a task and again
+before integration. Create a separate task branch from the latest `dev`. Review the diff and
+resolve blocking findings before an authorized merge into `dev`. Prefer a fast-forward when
+possible. Follow AGENTS.md and the `typhon-verifying` checklist before publishing.
+Push only the authorized ref.

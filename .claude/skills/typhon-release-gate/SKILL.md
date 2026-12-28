@@ -7,8 +7,7 @@ description: Use right before tagging a Typhon Launcher release or merging dev i
 
 "Can tag" is given only when every item is green. Any red item → the list of reasons and what to do;
 the tag and the push each require current permission. Use the workspace `typhon-release` procedure
-when available. The dev → main steps below apply to that release line only. Confirm the base and
-target separately for a 2.0 release.
+when available. Confirm the release base on `dev` and the stable target on `main` before merging.
 
 ## Checks
 

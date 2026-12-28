@@ -135,7 +135,7 @@ the launcher.
 
 ## Tests and checks
 
-For the `2.0` branch, open **Actions → CI → Run workflow**, select `2.0`, enable `full_checks` and `check_local`, and verify the run SHA. Pushes to `dev` and pull requests trigger fast checks automatically unless every changed path is excluded.
+Pushes to `dev` and pull requests trigger fast checks automatically unless every changed path is excluded. For a full run after integration, open **Actions → CI → Run workflow**, select `dev`, enable `full_checks` and `check_local`, and verify the run SHA.
 
 Before pushing, run on macOS:
 
@@ -194,7 +194,7 @@ each package fails if a code exists on one side and not the other.
 
 ## Contributing
 
-Branch from and target `2.0` for work on this line. Use `dev` for other changes. The stable branch is `main`.
+Start each change on a separate branch from the latest `dev` and open a pull request into `dev`. The stable branch is `main`.
 
 - **Everything that goes to git and GitHub is written in English** — commit messages,
   branch names, pull request titles and bodies, review comments, issues, tags, release

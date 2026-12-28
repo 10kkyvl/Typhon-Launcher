@@ -95,8 +95,9 @@ stage, with its tests and product docs. Split accumulated changes by meaning, by
 intermediate states working. Commit messages follow `CONTRIBUTING.md`: English, `type: subject` or
 `type(scope): subject` (types in use: feat, fix, perf, refactor, test, docs, chore, ci, build, legal,
 release), lower case, imperative, no trailing period, body wrapped at 72 columns explaining why; sign off
-with `git commit -s`. For the 2.0 line, branch from and target `2.0`. Other work follows
-`CONTRIBUTING.md` (`dev`). Push, merge, tags, releases and rewriting published history each
+with `git commit -s`. Start each task on a separate branch from the latest `dev`. After review
+and verification, merge the task branch into `dev` when authorized. Reserve `main` for stable
+releases. Push, merge, tags, releases and rewriting published history each
 need authorization in the current task.
 
 Instructions and the knowledge base (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `docs/`) are tracked and change in their

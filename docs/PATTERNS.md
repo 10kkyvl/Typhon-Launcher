@@ -6,9 +6,7 @@ a service, a store or a component reads the rows of that area first. Properties 
 locking and cancellation are in [INVARIANTS.md](INVARIANTS.md) and are not repeated here; wiring and
 package tables are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-Snapshot: 2026-11-27. Go rows from `dev`; frontend rows from the redesign line (`origin/2.0` and its
-`v2/…` sub-branches), where the kit and its guards live: on `dev` the frontend predates them and only F1
-and F7 have a test behind them.
+The 2026-11-27 snapshot covered Go and the redesigned frontend. Both are maintained on `dev`.
 The counts are a snapshot: run the command, do not quote the number.
 
 Status of a row:
@@ -39,7 +37,7 @@ Sibling repositories (backend, site, bot) have their own maps in the workspace:
 | G9a | The name of the non-special twin: `_other.go` or `_default.go`. | open (`_other.go` is the common one; `_default.go` is used where the twin is "not devmock / not qa" rather than "another OS") | `selfupdate/url_default.go` | — |
 | G10 | **Test seams.** State through the `At` twin and `t.TempDir()`; time through a `now func() time.Time` field the constructor sets; the network through `httptest`. No new function field that only tests set, no new package-level `var x = func…` for tests to override, no `time.Sleep`. | rule for function fields and `time.Sleep` (go-internal.md, forbidigo); norm for the package-level `var` and the `now` field. The sweep itself is `typhon-invariant-keeper`'s | `savebackup/service.go` `now`; `install/service_test.go` `waitFor` | `git diff <range> -- '*.go' \| grep -E '^\+var [a-z][A-Za-z]* *= *func'`; a new struct field of function type with no production assignment |
 
-## Frontend (`frontend/src`, the 2.0 line)
+## Frontend (`frontend/src`)
 
 | # | Pattern | Status | Canonical example | Candidates |
 |---|---|---|---|---|
