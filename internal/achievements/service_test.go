@@ -595,3 +595,39 @@ func TestSessionStoppedRacesWithViews(t *testing.T) {
 		}
 	}
 }
+
+func TestRescanPersistsCorrectedUnlockTimesWithoutAnotherAnnouncement(t *testing.T) {
+	h := newHarness(t)
+	h.writeProgress(t, `{"ACH_A":{"earned":true},"ACH_B":{"earned":true,"earned_time":1700000100}}`)
+	if _, err := h.svc.Scan(t.Context(), "g1"); err != nil {
+		t.Fatal(err)
+	}
+	h.writeProgress(t, `{"ACH_A":{"earned":true,"earned_time":1700000050},"ACH_B":{"earned":true,"earned_time":1700000000}}`)
+	view, err := h.svc.Rescan(t.Context(), "g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := keysOf(view)
+	if items["ACH_A"].UnlockedAt != stamp(1700000050) || items["ACH_B"].UnlockedAt != stamp(1700000000) {
+		t.Fatalf("rescan ignored timestamp corrections: %+v", items)
+	}
+	if events := h.events.snapshot(); len(events) != 0 {
+		t.Fatalf("known achievements announced again: %+v", events)
+	}
+
+	reopened, err := New(Config{
+		ConfigDir: h.configDir, Games: fakeLookup{}, Schema: offlineSchema{t: t},
+		Language: func() string { return "en" },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recent, err := reopened.RecentUnlocks(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent) != 2 || recent[0].Key != "ACH_A" || !recent[0].UnlockedAt.Equal(at(1700000050)) ||
+		recent[1].Key != "ACH_B" || !recent[1].UnlockedAt.Equal(at(1700000000)) {
+		t.Fatalf("recent unlocks after restart: %+v", recent)
+	}
+}

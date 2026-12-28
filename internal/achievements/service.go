@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -228,7 +229,7 @@ func (s *Service) merge(gameID, appID string, res scanResult) (mergeResult, erro
 	out := mergeResult{First: first, FreshAt: freshAt, Progress: Progress{
 		GameID: gameID, AppID: appID, Unlocked: len(next.Unlocked), NewKeys: fresh, Found: next.Found, Partial: res.Partial,
 	}}
-	if !first && len(fresh) == 0 && cur.Found == next.Found && cur.Partial == next.Partial && cur.AppID == next.AppID && had {
+	if !first && cur.Found == next.Found && cur.Partial == next.Partial && maps.Equal(cur.Unlocked, next.Unlocked) {
 		return out, nil
 	}
 	if err := s.store.commit(gameID, next); err != nil {
