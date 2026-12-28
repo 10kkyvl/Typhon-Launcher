@@ -3,6 +3,7 @@ package lan
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -39,5 +40,35 @@ func TestReceivePreservesOccupiedDestinations(t *testing.T) {
 		if string(got) != "MY EXISTING GAME" {
 			t.Fatalf("existing game changed in %s", dir)
 		}
+	}
+}
+
+func TestPlaceReceivedTruncatesLongTitlesAtCharacterBoundaries(t *testing.T) {
+	for _, tc := range []struct{ name, prefix, end string }{
+		{"Cyrillic", "A" + strings.Repeat("я", 49), "я"},
+		{"exact fit", strings.Repeat("я", 50), "!"},
+		{"trailing dot", strings.Repeat("b", 99), ".game"},
+		{"trailing space", strings.Repeat("c", 99), " game"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			staging, err := os.MkdirTemp(base, receivingPrefix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(staging, "game.exe"), []byte("payload"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			dest, err := placeReceived(&runState{}, staging, Offer{Title: tc.prefix + tc.end, InfoHash: "0123456789abcdef0123456789abcdef01234567"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := filepath.Join(base, tc.prefix); dest != want {
+				t.Fatalf("placed in %q, want %q", dest, want)
+			}
+			if data, err := os.ReadFile(filepath.Join(dest, "game.exe")); err != nil || string(data) != "payload" {
+				t.Fatalf("received executable = %q, %v", data, err)
+			}
+		})
 	}
 }

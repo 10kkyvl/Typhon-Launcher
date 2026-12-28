@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"typhon/internal/history"
 	"typhon/internal/library"
@@ -262,8 +263,13 @@ func sanitizeFolderName(title, gameID string) string {
 	if out == "" {
 		out = "lan-" + gameID
 	}
-	if len(out) > 100 {
-		out = out[:100]
+	const maxBytes = 100
+	if len(out) > maxBytes {
+		end := maxBytes
+		for !utf8.RuneStart(out[end]) {
+			end--
+		}
+		out = strings.TrimRight(out[:end], " .")
 	}
 	return out
 }
