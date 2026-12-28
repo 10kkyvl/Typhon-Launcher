@@ -347,9 +347,7 @@ func (s *Service) awayNow() bool {
 	return elapsed >= after
 }
 
-func (s *Service) snapshot() (payload, bool) {
-	away := s.awayNow()
-
+func (s *Service) snapshot(away bool) (payload, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var latest runningGame
@@ -413,8 +411,19 @@ func (s *Service) send(ctx context.Context, forced bool) {
 	}
 	s.mu.Unlock()
 
-	p, autoChanged := s.snapshot()
-	err := s.client.report(ctx, p)
+	// The OS idle and credential reads can block. Recheck consent and take
+	// the game snapshot only once both have returned.
+	away := s.awayNow()
+	tok, err := s.client.resolveToken()
+	if !s.enabled() || ctx.Err() != nil {
+		return
+	}
+	var p payload
+	var autoChanged bool
+	if err == nil {
+		p, autoChanged = s.snapshot(away)
+		err = s.client.report(ctx, tok, p)
+	}
 	s.mu.Lock()
 	s.backoff.Record(s.now(), s.interval, err)
 	s.mu.Unlock()
