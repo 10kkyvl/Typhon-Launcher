@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"typhon/internal/catalog"
 	"typhon/internal/library"
 	"typhon/internal/platform"
 
@@ -332,5 +333,57 @@ func TestConcurrentScansLeaveOneWinner(t *testing.T) {
 	}
 	if games := lib.GetInstalledGames(); len(games) != 2 {
 		t.Fatalf("games = %d, want 2 without duplicates", len(games))
+	}
+}
+
+type cancelOnMetadata struct {
+	cancel func() error
+	calls  int
+}
+
+func (m *cancelOnMetadata) EnsureFresh(string) (bool, error) {
+	m.calls++
+	return false, m.cancel()
+}
+
+func TestCancelScanDuringMetadataStopsNewRequests(t *testing.T) {
+	cfg, root, _ := configuredSettings(t)
+	installedGame(t, root, "Lantern")
+	installedGame(t, root, "Moon")
+	meta := &cancelOnMetadata{}
+	svc := start(t, cfg, &fakeLibrary{}, newCatalog(t), meta)
+	meta.cancel = svc.CancelScan
+	got, err := svc.Scan()
+	if err != nil || !got.Cancelled || got.Added != 2 || meta.calls != 1 {
+		t.Fatalf("scan = %+v, err = %v, metadata calls = %d", got, err, meta.calls)
+	}
+}
+
+type cancelOnProvision struct {
+	gameCatalog
+	cancel func() error
+}
+
+func (c *cancelOnProvision) Provision(queries []catalog.Query) (map[string]catalog.Game, error) {
+	if err := c.cancel(); err != nil {
+		return nil, err
+	}
+	return c.gameCatalog.Provision(queries)
+}
+
+func TestCancelScanDuringProvisionPreventsLibraryWrite(t *testing.T) {
+	cfg, root, _ := configuredSettings(t)
+	installedGame(t, root, "Lantern")
+	cat := &cancelOnProvision{gameCatalog: newCatalog(t)}
+	lib := &fakeLibrary{}
+	svc := start(t, cfg, lib, cat, nil)
+	cat.cancel = svc.CancelScan
+	got, err := svc.Scan()
+	if err != nil || !got.Cancelled || got.Added != 0 || len(lib.GetInstalledGames()) != 0 {
+		t.Fatalf("scan after cancellation = %+v, err = %v", got, err)
+	}
+	got, err = svc.Scan()
+	if err != nil || got.Cancelled || got.Added != 1 {
+		t.Fatalf("scan after retry = %+v, err = %v", got, err)
 	}
 }
