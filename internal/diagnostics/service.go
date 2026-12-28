@@ -368,7 +368,10 @@ func (s *Service) flush(ctx context.Context) {
 	if len(batch) == 0 || !s.consentCurrent(epoch) {
 		return
 	}
-	if err := s.client.send(ctx, s.identity, batch); err != nil {
+	if err := s.sendBatch(ctx, batch, epoch); err != nil {
+		if !s.consentCurrent(epoch) {
+			return
+		}
 		// Батч не возвращается в живую очередь: иначе при недоступном
 		// бэкенде очередь росла бы вечно и пережила бы последующий
 		// opt-out. Он спиливается на диск и подхватывается следующим
@@ -390,6 +393,12 @@ func (s *Service) flush(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func (s *Service) sendBatch(ctx context.Context, batch []reportPayload, epoch uint64) error {
+	return s.client.sendVersion(ctx, s.identity, batch, true, func() bool {
+		return s.consentCurrent(epoch)
+	})
 }
 
 func (s *Service) consentCurrent(epoch uint64) bool {
@@ -437,7 +446,10 @@ func (s *Service) drainPendingEpoch(ctx context.Context, dir string, epoch uint6
 			s.discardPending(path, name)
 			continue
 		}
-		if err := s.client.send(ctx, s.identity, batch); err != nil {
+		if err := s.sendBatch(ctx, batch, epoch); err != nil {
+			if !s.consentCurrent(epoch) {
+				return
+			}
 			s.logDeliveryFailure(err, len(batch))
 			if !permanentDeliveryError(err) {
 				return

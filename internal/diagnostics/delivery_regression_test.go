@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -212,5 +213,84 @@ func TestUploadAcceptsResponseAfterOldTwentySecondDeadline(t *testing.T) {
 	id, err := postLogBundle(context.Background(), cl.httpClient, srv.URL, clientid.Identity{}, []byte("test"))
 	if err != nil || id != "late" {
 		t.Fatalf("id=%q error=%v", id, err)
+	}
+}
+
+func TestOptOutStopsRemainingDiagnosticsRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		pending int
+	}{
+		{"split pending batch", 21},
+		{"legacy retry for a live report", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := make(chan *Service, 1)
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var batch batchPayload
+				if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+					t.Error(err)
+					return
+				}
+				if calls.Add(1) == 1 {
+					svc := <-service
+					svc.SetEnabled(false)
+					svc.SetEnabled(true)
+					if tc.pending == 0 {
+						w.WriteHeader(http.StatusBadRequest)
+						if _, err := io.WriteString(w, `{"error":{"code":"bad_request"}}`); err != nil {
+							t.Error(err)
+						}
+						return
+					}
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer srv.Close()
+			svc := newTestService(t, srv, nil)
+			service <- svc
+			if tc.pending == 0 {
+				svc.Capture("download", "old", errors.New("old report"), false)
+			} else {
+				reports := make([]reportPayload, tc.pending)
+				for i := range reports {
+					reports[i] = reportPayload{Timestamp: time.Now(), Message: "failure"}
+				}
+				if err := savePending(svc.pendingDir, time.Now(), reports); err != nil {
+					t.Fatal(err)
+				}
+			}
+			svc.flush(t.Context())
+			if calls.Load() != 1 {
+				t.Fatalf("started %d requests, want only the one in flight before opt-out", calls.Load())
+			}
+			svc.Capture("download", "new", errors.New("new report"), false)
+			svc.flush(t.Context())
+			if calls.Load() != 2 {
+				t.Fatalf("new consent did not allow a fresh report, requests=%d", calls.Load())
+			}
+		})
+	}
+}
+
+func TestOptOutDuringPendingSanitizationPreventsSend(t *testing.T) {
+	srv, received := newCapturingServer(t, http.StatusNoContent)
+	svc := newTestService(t, srv, nil)
+	if err := savePending(svc.pendingDir, time.Now(), []reportPayload{{Timestamp: time.Now(), Message: "failure"}}); err != nil {
+		t.Fatal(err)
+	}
+	original := sanitizeText
+	t.Cleanup(func() { sanitizeText = original })
+	sanitizeText = func(value string) (string, error) {
+		if value == "failure" {
+			svc.SetEnabled(false)
+			svc.SetEnabled(true)
+		}
+		return original(value)
+	}
+	svc.flush(t.Context())
+	if len(received) != 0 {
+		t.Fatal("sent a pending report after opt-out during sanitization")
 	}
 }
