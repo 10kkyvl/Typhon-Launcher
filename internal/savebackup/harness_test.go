@@ -354,3 +354,12 @@ func snapshotsOfKind(list []Snapshot, kind Kind) []Snapshot {
 	}
 	return out
 }
+
+func (h *harness) afterSafetyCopy(fn func()) {
+	h.svc.emit = func(ev Event) {
+		h.events <- ev
+		if ev.Kind == KindPreRestore && ev.Status == StatusCreated {
+			fn()
+		}
+	}
+}
