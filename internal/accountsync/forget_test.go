@@ -151,7 +151,9 @@ func TestForgetRemoteStopsReuploadAfterLostReply(t *testing.T) {
 	if open().Get().AccountSync {
 		t.Fatal("uncertain deletion will be undone after a restart")
 	}
+	h.server.mu.Lock()
 	h.server.del = nil
+	h.server.mu.Unlock()
 	if err := h.service.ForgetRemote(); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +200,9 @@ func TestForgetRemoteKeepsUploadsOffAfterGatewayFailure(t *testing.T) {
 			if !stateEqual(before, h.readState()) {
 				t.Fatal("cleared the ledger before confirmation")
 			}
+			h.server.mu.Lock()
 			h.server.del = nil
+			h.server.mu.Unlock()
 			if err := h.service.ForgetRemote(); err != nil {
 				t.Fatal(err)
 			}
