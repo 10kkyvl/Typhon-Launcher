@@ -447,6 +447,14 @@ func (s *Service) waitDownload(ctx context.Context, gameID, downloadID string) e
 			}
 			return errDownloadFailed
 		case download.StatusDownloading:
+			// Playing or a closed schedule can pause the engine without
+			// changing the status shown in the queue.
+			throttle := s.downloads.PlayThrottle()
+			scheduledPause := throttle.Schedule != nil && throttle.Schedule.Blocked && !task.IgnoreSchedule
+			if throttle.Mode == settings.PlayDownloadPause || scheduledPause {
+				lastChange = time.Time{}
+				continue
+			}
 			now := s.now()
 			if lastChange.IsZero() || task.Downloaded != lastProgress {
 				lastProgress = task.Downloaded
@@ -456,6 +464,8 @@ func (s *Service) waitDownload(ctx context.Context, gameID, downloadID string) e
 			if now.Sub(lastChange) >= updateStallTimeout {
 				return errDownloadStalled
 			}
+		default:
+			lastChange = time.Time{}
 		}
 	}
 }
