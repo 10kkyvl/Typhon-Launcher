@@ -178,11 +178,44 @@ func checkOwnedName(j handoffJournal) error {
 	if j.Target == "" || !filepath.IsAbs(j.Target) || j.OldPath == "" || !filepath.IsAbs(j.OldPath) {
 		return fmt.Errorf("selfupdate: the hand-off journal has unusable paths")
 	}
-	if filepath.Dir(j.OldPath) != filepath.Dir(j.Target) || !strings.HasPrefix(filepath.Base(j.OldPath), oldPrefix) {
-		return fmt.Errorf("selfupdate: the hand-off journal names a file that is not a parked launcher: %s", j.OldPath)
+	if err := validatePathSegment(j.Nonce); err != nil {
+		return fmt.Errorf("selfupdate: invalid hand-off nonce: %w", err)
 	}
-	if j.StagedPath != "" && (filepath.Dir(j.StagedPath) != filepath.Dir(j.Target) || !strings.HasPrefix(filepath.Base(j.StagedPath), stagedPrefix)) {
-		return fmt.Errorf("selfupdate: the hand-off journal names a file that is not a staged launcher: %s", j.StagedPath)
+	name := filepath.Base(j.Target)
+	if filepath.Clean(j.Target) != j.Target || strings.HasPrefix(name, oldPrefix) || strings.HasPrefix(name, stagedPrefix) {
+		return fmt.Errorf("selfupdate: invalid hand-off target: %s", j.Target)
+	}
+	switch j.Method {
+	case methodExeFile, methodExeZip, methodInstaller, methodBundle:
+	default:
+		return fmt.Errorf("%w: method %q", ErrHandoffUnsupported, j.Method)
+	}
+	plan := handoffPlan{Target: j.Target, Method: j.Method, Nonce: j.Nonce}
+	want := plan.journalFor(j.ParentPID)
+	if j.OldPath != want.OldPath || j.StagedPath != want.StagedPath {
+		return fmt.Errorf("selfupdate: the parked or staged path belongs to another hand-off")
+	}
+	hasLauncher := false
+	for _, path := range []string{j.Target, j.OldPath, j.StagedPath} {
+		if path == "" {
+			continue
+		}
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if j.Method == methodBundle && !info.IsDir() || j.Method != methodBundle && !info.Mode().IsRegular() {
+			return fmt.Errorf("selfupdate: unexpected file type at %s", path)
+		}
+		if path != j.StagedPath {
+			hasLauncher = true
+		}
+	}
+	if !hasLauncher {
+		return fmt.Errorf("selfupdate: neither the launcher nor its parked copy is available")
 	}
 	return nil
 }

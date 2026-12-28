@@ -553,7 +553,10 @@ func (s *Service) refuseUnsettledHandoff() error {
 		return nil
 	case err != nil:
 		return fmt.Errorf("%w: %w", ErrHandoffPending, err)
-	case j.Stage == stageDone:
+	case j.Stage == stageDone && targetPresent(j):
+		if err := checkOwnedName(j); err != nil {
+			return fmt.Errorf("%w: %w", ErrHandoffPending, err)
+		}
 		return nil
 	default:
 		return ErrHandoffPending

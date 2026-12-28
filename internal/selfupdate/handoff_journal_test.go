@@ -202,3 +202,111 @@ func TestSuccessorSetsAsideAnUnparseableJournal(t *testing.T) {
 		t.Fatalf("set aside as %v, want the journal's bytes kept", aside)
 	}
 }
+
+func TestRecoverHandoffKeepsAParkedLauncherWithoutAJournal(t *testing.T) {
+	for _, name := range []string{oldPrefix + "old.exe", filepath.Join(oldPrefix+"old.app", "Contents", "MacOS", "typhon")} {
+		t.Run(name, func(t *testing.T) {
+			d := newHandoffDisk(t)
+			parked := filepath.Join(d.install, name)
+			writeTestFile(t, parked, []byte(oldBody))
+			if err := os.Remove(d.exe); err != nil {
+				t.Fatal(err)
+			}
+			currentExecutable = func() (string, error) { return parked, nil }
+			if err := RecoverHandoff(d.cfg, "1.4.0"); err != nil {
+				t.Fatal(err)
+			}
+			if readFileString(t, parked) != oldBody {
+				t.Fatal("removed the only running launcher")
+			}
+		})
+	}
+}
+
+func TestRecoverHandoffKeepsBackupWhenTargetIsADirectory(t *testing.T) {
+	d := newHandoffDisk(t)
+	plan := d.plan(t, newBody, sha256Hex(t, []byte(newBody)))
+	j := plan.journalFor(os.Getpid())
+	j.Stage = stageDone
+	if err := os.Rename(d.exe, j.OldPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(d.exe, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveJournal(d.cfg, j); err != nil {
+		t.Fatal(err)
+	}
+	currentExecutable = func() (string, error) { return j.OldPath, nil }
+	if err := RecoverHandoff(d.cfg, "1.4.0"); err == nil {
+		t.Error("accepted a directory in place of a launcher")
+	}
+	if readFileString(t, j.OldPath) != oldBody {
+		t.Fatal("discarded the last executable")
+	}
+	if _, err := loadJournal(d.cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(d.exe); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverHandoff(d.cfg, "1.4.0"); err != nil {
+		t.Fatal(err)
+	}
+	if readFileString(t, d.exe) != oldBody {
+		t.Fatal("previous build was not restored after the conflict cleared")
+	}
+}
+
+func TestRecoverHandoffRefusesFilesOfAnotherAttempt(t *testing.T) {
+	for _, slot := range []string{"old", "staged"} {
+		t.Run(slot, func(t *testing.T) {
+			d := newHandoffDisk(t)
+			plan := d.plan(t, newBody, sha256Hex(t, []byte(newBody)))
+			j := plan.journalFor(os.Getpid())
+			file := filepath.Join(d.install, oldPrefix+"other.exe")
+			if slot == "old" {
+				j.OldPath = file
+			} else {
+				file = filepath.Join(d.install, stagedPrefix+"other.exe")
+				j.StagedPath = file
+			}
+			writeTestFile(t, file, []byte("keep"))
+			if err := saveJournal(d.cfg, j); err != nil {
+				t.Fatal(err)
+			}
+			if err := RecoverHandoff(d.cfg, "1.4.0"); err == nil {
+				t.Error("accepted a path from a different hand-off")
+			}
+			if readFileString(t, file) != "keep" || readFileString(t, d.exe) != oldBody {
+				t.Fatal("changed the launcher or a different update")
+			}
+			if _, err := loadJournal(d.cfg); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestRecoverHandoffKeepsStagingWhenBothBuildsAreMissing(t *testing.T) {
+	d := newHandoffDisk(t)
+	plan := d.plan(t, newBody, sha256Hex(t, []byte(newBody)))
+	j := plan.journalFor(os.Getpid())
+	writeTestFile(t, j.StagedPath, []byte(newBody))
+	if err := os.Remove(d.exe); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveJournal(d.cfg, j); err != nil {
+		t.Fatal(err)
+	}
+	currentExecutable = func() (string, error) { return j.StagedPath, nil }
+	if err := RecoverHandoff(d.cfg, "1.5.0"); err == nil {
+		t.Error("settled without either build")
+	}
+	if readFileString(t, j.StagedPath) != newBody {
+		t.Fatal("removed the only remaining executable")
+	}
+	if _, err := loadJournal(d.cfg); err != nil {
+		t.Fatal(err)
+	}
+}
