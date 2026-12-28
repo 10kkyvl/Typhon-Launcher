@@ -177,7 +177,7 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 	// and the removal of oldRoot stopped part way: the records follow the copy
 	// and the leftover is still reported for the caller's retry, which finds
 	// no record left under oldRoot and only finishes the removal.
-	moveErr := moveTreeIfPresent(ctx, oldRoot, newRoot)
+	created, moveErr := moveDownloadsTree(ctx, oldRoot, newRoot)
 	if moveErr != nil && !errors.Is(moveErr, errRepointOldRootStuck) {
 		// The files are still under oldRoot and the records still point there:
 		// bring the engines back so seeding does not stop until a restart.
@@ -215,6 +215,11 @@ func (m *Manager) Repoint(ctx context.Context, oldRoot, newRoot string) error {
 				// old root and rebases the records.
 				return fmt.Errorf("persist downloads: %w; %w", err, moveErr)
 			}
+			if !created {
+				// Recovery found an existing tree. Moving it back would
+				// also take unrelated files. Leave it for the next retry.
+				return fmt.Errorf("persist downloads: %w", err)
+			}
 			// Keep the old records if we can put their files back. If
 			// that fails too, publish only the new destinations so a
 			// concurrent change to another field is not lost.
@@ -243,21 +248,27 @@ func downloadSettled(s Status) bool {
 // error: it means there is nothing to move yet, or (on a recovery retry)
 // that a previous call already finished the move.
 func moveTreeIfPresent(ctx context.Context, oldRoot, newRoot string) error {
-	info, err := os.Stat(oldRoot)
+	_, err := moveDownloadsTree(ctx, oldRoot, newRoot)
+	return err
+}
+
+// Only an attempt that actually placed the destination can roll it back.
+func moveDownloadsTree(ctx context.Context, oldRoot, newRoot string) (created bool, err error) {
+	info, err := os.Lstat(oldRoot)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("stat %s: %w", oldRoot, err)
+		return false, fmt.Errorf("stat %s: %w", oldRoot, err)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("%s: %w", oldRoot, errRepointNotDir)
+		return false, fmt.Errorf("%s: %w", oldRoot, errRepointNotDir)
 	}
 	if err := os.MkdirAll(filepath.Dir(newRoot), 0o755); err != nil {
-		return err
+		return false, err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 
 	// Повторный вход после аварии в окне между удавшимся переименованием и
@@ -266,16 +277,31 @@ func moveTreeIfPresent(ctx context.Context, oldRoot, newRoot string) error {
 	// без этой ветки перенос корня библиотеки застревал бы навсегда.
 	populated, err := targetHasEntries(newRoot)
 	if err != nil {
-		return err
+		return false, err
+	}
+	source, err := filepath.EvalSymlinks(oldRoot)
+	if err != nil {
+		return false, err
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(newRoot))
+	if err != nil {
+		return false, err
+	}
+	target := filepath.Join(parent, filepath.Base(newRoot))
+	if platform.Inside(source, target) || platform.Inside(target, source) {
+		return false, errRepointNested
 	}
 	if populated {
+		if err := checkRepointLayout(ctx, oldRoot, newRoot); err != nil {
+			return false, fmt.Errorf("%w: %w", errRepointVerifyFailed, err)
+		}
 		manifest, err := hashdir.Build(ctx, oldRoot, nil)
 		if err != nil {
-			return err
+			return false, err
 		}
 		result, err := hashdir.Verify(ctx, newRoot, manifest, nil)
 		if err != nil {
-			return err
+			return false, err
 		}
 		// Удаление старой папки могло остановиться на полпути: тогда в ней
 		// осталась только часть дерева, а в новой лежит всё, так что лишние
@@ -283,50 +309,124 @@ func moveTreeIfPresent(ctx context.Context, oldRoot, newRoot string) error {
 		// расхождение. Старую папку можно снести, когда каждый её файл есть в
 		// новой с тем же содержимым; любое отличие остаётся ошибкой.
 		if len(result.Issues) != 0 {
-			return errRepointVerifyFailed
+			return false, errRepointVerifyFailed
+		}
+		if err := verifyRepointSource(ctx, oldRoot, manifest); err != nil {
+			return false, err
 		}
 		if rmErr := os.RemoveAll(oldRoot); rmErr != nil {
-			return fmt.Errorf("%w: %s: %w", errRepointOldRootStuck, oldRoot, rmErr)
+			return false, fmt.Errorf("%w: %s: %w", errRepointOldRootStuck, oldRoot, rmErr)
 		}
-		return nil
+		return false, nil
 	}
 	// Пустой каталог назначения создаётся при настройке библиотеки, а
 	// os.Rename на занятый путь на Windows падает.
 	if err := os.Remove(newRoot); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("clear empty %s: %w", newRoot, err)
+		return false, fmt.Errorf("clear empty %s: %w", newRoot, err)
 	}
 	if err := os.Rename(oldRoot, newRoot); err == nil {
-		return nil
+		return true, nil
 	}
 
-	staging := newRoot + ".repoint-staging"
-	if err := os.RemoveAll(staging); err != nil {
-		return fmt.Errorf("clear staging %s: %w", staging, err)
-	}
 	manifest, err := hashdir.Build(ctx, oldRoot, nil)
 	if err != nil {
-		return err
+		return false, err
+	}
+	// A previous attempt or the player may own any fixed staging name.
+	staging, err := os.MkdirTemp(filepath.Dir(newRoot), filepath.Base(newRoot)+".repoint-staging-")
+	if err != nil {
+		return false, fmt.Errorf("create staging for %s: %w", newRoot, err)
 	}
 	if err := copyTree(ctx, oldRoot, staging); err != nil {
 		removeBestEffort(staging)
-		return err
+		return false, err
 	}
 	result, err := hashdir.Verify(ctx, staging, manifest, nil)
 	if err != nil {
 		removeBestEffort(staging)
-		return err
+		return false, err
 	}
 	if len(result.Issues) > 0 || len(result.Extra) > 0 {
 		removeBestEffort(staging)
-		return fmt.Errorf("%w: %s", errRepointVerifyFailed, staging)
+		return false, fmt.Errorf("%w: %s", errRepointVerifyFailed, staging)
+	}
+	if err := verifyRepointSource(ctx, oldRoot, manifest); err != nil {
+		// If the source volume disappeared, this may be the only copy.
+		if current, statErr := os.Lstat(oldRoot); statErr == nil && os.SameFile(info, current) {
+			removeBestEffort(staging)
+		}
+		return false, err
 	}
 	if err := os.Rename(staging, newRoot); err != nil {
-		return err
+		return false, err
 	}
 	if err := os.RemoveAll(oldRoot); err != nil {
-		return fmt.Errorf("%w: %s: %w", errRepointOldRootStuck, oldRoot, err)
+		return true, fmt.Errorf("%w: %s: %w", errRepointOldRootStuck, oldRoot, err)
 	}
-	return nil
+	return true, nil
+}
+
+// A write during the copy or destination checks must survive the move.
+func verifyRepointSource(ctx context.Context, root string, manifest hashdir.Manifest) error {
+	result, err := hashdir.Verify(ctx, root, manifest, nil)
+	if err != nil {
+		return err
+	}
+	if len(result.Issues) != 0 || len(result.Extra) != 0 {
+		return fmt.Errorf("%w: source changed: %s", errRepointVerifyFailed, root)
+	}
+	return ctx.Err()
+}
+
+// Hashes cover regular files only. Check the retry destination from the
+// root down before hashing: a link back to the source would hash correctly
+// and then lose its target when the old downloads folder is removed.
+func checkRepointLayout(ctx context.Context, oldRoot, newRoot string) error {
+	return filepath.WalkDir(oldRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(oldRoot, path)
+		if err != nil {
+			return err
+		}
+		dest := filepath.Join(newRoot, rel)
+		other, err := os.Lstat(dest)
+		if err != nil {
+			return err
+		}
+		if d.Type() != other.Mode().Type() {
+			return fmt.Errorf("different file type at %s", dest)
+		}
+		switch {
+		case d.IsDir():
+			src, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if os.SameFile(src, other) {
+				return errRepointSamePath
+			}
+		case d.Type()&fs.ModeSymlink != 0:
+			from, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			to, err := os.Readlink(dest)
+			if err != nil {
+				return err
+			}
+			if from != to {
+				return fmt.Errorf("different link at %s", dest)
+			}
+		case !d.Type().IsRegular():
+			return fmt.Errorf("%w: %s", errRepointNonRegular, path)
+		}
+		return nil
+	})
 }
 
 // targetHasEntries reports whether path is a directory that already holds
@@ -336,7 +436,7 @@ func moveTreeIfPresent(ctx context.Context, oldRoot, newRoot string) error {
 // reading a file as a directory fails differently per OS (Windows reports it
 // as a missing path, which would read as "empty" and let the caller delete it).
 func targetHasEntries(path string) (bool, error) {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}

@@ -103,3 +103,72 @@ func writeFile(t *testing.T, path, body string) {
 		t.Fatal(err)
 	}
 }
+
+func TestRepointNeverTreatsASourceAliasAsACopy(t *testing.T) {
+	for _, kind := range []string{"root", "parent", "game", "file", "dangling target"} {
+		t.Run(kind, func(t *testing.T) {
+			root := t.TempDir()
+			old := filepath.Join(root, "old", "downloads")
+			next := filepath.Join(root, "new", "downloads")
+			files := map[string]string{"Game/data.bin": "only copy"}
+			writeTree(t, old, files)
+			src, link := old, next
+			switch kind {
+			case "parent":
+				src, link = filepath.Dir(old), filepath.Dir(next)
+			case "game":
+				src, link = filepath.Join(old, "Game"), filepath.Join(next, "Game")
+			case "file":
+				src, link = filepath.Join(old, "Game", "data.bin"), filepath.Join(next, "Game", "data.bin")
+			case "dangling target":
+				src = filepath.Join(root, "missing")
+			}
+			if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(src, link); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			m := mustManagerAt(t, t.TempDir())
+			dest := filepath.Join(old, "Game")
+			m.addRepointItem("a", dest, StatusPaused, nil)
+			err := m.Repoint(t.Context(), old, next)
+			m.wg.Wait()
+			if err == nil {
+				t.Error("move succeeded without an independent destination")
+			}
+			assertTree(t, old, files)
+			if got, err := os.Readlink(link); err != nil || got != src {
+				t.Fatalf("target link changed: %q %v", got, err)
+			}
+			if got := mustGet(t, m, "a"); got.Destination != dest {
+				t.Fatalf("destination changed to %s", got.Destination)
+			}
+		})
+	}
+}
+
+func TestMoveTreeRetryPreservesLinksMissingFromTheCopy(t *testing.T) {
+	root := t.TempDir()
+	old, next := filepath.Join(root, "old"), filepath.Join(root, "next")
+	files := map[string]string{"game.exe": "data"}
+	writeTree(t, old, files)
+	writeTree(t, next, files)
+	link := filepath.Join(old, "shortcut")
+	if err := os.Symlink("game.exe", link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := moveTreeIfPresent(t.Context(), old, next); !errors.Is(err, errRepointVerifyFailed) {
+		t.Errorf("missing link not detected: %v", err)
+	}
+	if got, err := os.Readlink(link); err != nil || got != "game.exe" {
+		t.Fatalf("source link lost: %q, %v", got, err)
+	}
+	if err := os.Symlink("game.exe", filepath.Join(next, "shortcut")); err != nil {
+		t.Fatal(err)
+	}
+	if err := moveTreeIfPresent(t.Context(), old, next); err != nil {
+		t.Fatalf("retry with matching link: %v", err)
+	}
+	assertTree(t, next, map[string]string{"shortcut": "data"})
+}
