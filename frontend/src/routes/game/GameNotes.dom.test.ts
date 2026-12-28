@@ -101,6 +101,7 @@ describe('GameNotes: a note over the limit', () => {
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(document.body.textContent).not.toContain(msg('games.notesSaved'));
+    expect(setNotes).not.toHaveBeenCalled();
     const alerts = screen.getAllByRole('alert');
     expect(alerts.map((alert) => alert.textContent?.trim())).toEqual([msg('games.notesTooLong')]);
     expect(description(field)).toContain(msg('games.notesTooLong'));
@@ -140,6 +141,45 @@ describe('GameNotes: a save that outlives its block', () => {
   type Game = { id: string; notes: string } | null;
   const gameA = { id: 'game-a', notes: '' } as Game;
   const gameB = { id: 'game-b', notes: 'B-old' } as Game;
+
+  it('never retries an older failed note over a newer save when leaving the game', async () => {
+    vi.useFakeTimers();
+    const first = Promise.withResolvers<void>();
+    vi.mocked(setNotes).mockReturnValueOnce(first.promise);
+    const { user, rerender } = renderDom(GameNotesHarness, { game: gameA });
+    const field = screen.getByRole('textbox', { name: msg('games.notesHeading') });
+
+    await user.type(field, 'a');
+    await vi.advanceTimersByTimeAsync(1000);
+    await user.type(field, 'b');
+    field.blur();
+    expect(setNotes).toHaveBeenCalledTimes(1);
+    first.reject(new Error('disk full'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByRole('status').textContent?.trim()).toBe(msg('games.notesSaved'));
+
+    await rerender({ game: gameB });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.mocked(setNotes).mock.calls).toEqual([['game-a', 'a'], ['game-a', 'ab']]);
+  });
+
+  it('shows Saved only after the current text has been saved', async () => {
+    vi.useFakeTimers();
+    const first = Promise.withResolvers<void>();
+    vi.mocked(setNotes).mockReturnValueOnce(first.promise);
+    const { user } = renderDom(GameNotesHarness, { game: gameA });
+    const field = screen.getByRole('textbox', { name: msg('games.notesHeading') });
+
+    await user.type(field, 'a');
+    await vi.advanceTimersByTimeAsync(1000);
+    await user.type(field, 'b');
+    first.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByRole('status').textContent).not.toContain(msg('games.notesSaved'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(setNotes).toHaveBeenLastCalledWith('game-a', 'ab');
+    expect(screen.getByRole('status').textContent?.trim()).toBe(msg('games.notesSaved'));
+  });
 
   it('a failed save retried when the page moves to another game is written to the first game', async () => {
     vi.mocked(setNotes).mockRejectedValueOnce(new Error('typhon:library.save_failed: disk full'));
