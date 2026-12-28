@@ -34,6 +34,7 @@ exit 37
 	}
 	return root, bin
 }
+
 func TestStandaloneDetectionAndPriority(t *testing.T) {
 	root, bin := standaloneFixture(t)
 	cx := fakeCrossOver(t, "26")
@@ -49,17 +50,19 @@ func TestStandaloneDetectionAndPriority(t *testing.T) {
 	if _, err := detectAt(bin); err != nil {
 		t.Fatalf("wine64 in bin: %v", err)
 	}
-	if err := os.Chmod(filepath.Join(bin, "wineserver"), 0644); err != nil {
+	if err := os.Chmod(filepath.Join(bin, "wineserver"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := detectAt(root, bin); !errors.Is(err, ErrNotInstalled) {
 		t.Fatalf("incomplete installation: %v", err)
 	}
 }
+
 func TestStandalonePrefixLifecycle(t *testing.T) {
 	root, _ := standaloneFixture(t)
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("WINEPREFIX", filepath.Join(t.TempDir(), "unrelated"))
+	unrelated := filepath.Join(t.TempDir(), "unrelated")
+	t.Setenv("WINEPREFIX", unrelated)
 	rt, err := detectAt(root)
 	if err != nil {
 		t.Fatal(err)
@@ -102,15 +105,18 @@ func TestStandalonePrefixLifecycle(t *testing.T) {
 	if err := m.StartDetached(t.Context(), b, c); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.After(3 * time.Second)
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
 	for {
 		if out, err := os.ReadFile(log); err == nil && string(out) == string(data) {
 			break
 		}
-		if time.Now().After(deadline) {
+		select {
+		case <-deadline:
 			t.Fatal("no detached launch")
+		case <-poll.C:
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	if err := m.Remove(dest); err != nil {
 		t.Fatal(err)
@@ -121,7 +127,7 @@ func TestStandalonePrefixLifecycle(t *testing.T) {
 	if _, err := os.Stat(dest); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(os.Getenv("WINEPREFIX")); !os.IsNotExist(err) {
+	if _, err := os.Stat(unrelated); !os.IsNotExist(err) {
 		t.Fatal("touched unrelated prefix")
 	}
 }
