@@ -170,24 +170,6 @@ func (s *Service) startDownload(session account.RemoteSession, req sources.Downl
 		s.addFailed(session, req.Name, err)
 		return
 	}
-	if s.ctx.Err() != nil || !session.Current() {
-		s.d.Starter.DiscardMetadata(info.InfoHash)
-		return
-	}
-	// The permission may have been withdrawn while the torrent was fetched.
-	if !s.d.Enabled() || !s.d.AddEnabled() {
-		s.d.Starter.DiscardMetadata(info.InfoHash)
-		s.d.Log.Info("remote download dropped: permission withdrawn", "component", "remote")
-		s.notify(session, KindAddFailed, req.Name, codeAddOff)
-		return
-	}
-	destination := s.d.DownloadsPath()
-	if destination == "" {
-		s.d.Starter.DiscardMetadata(info.InfoHash)
-		s.d.Log.Warn("remote download did not start: no downloads folder", "component", "remote")
-		s.notify(session, KindAddFailed, req.Name, codeNoDestination)
-		return
-	}
 	selected := make([]int, len(info.Files))
 	for i := range selected {
 		selected[i] = i
@@ -195,6 +177,26 @@ func (s *Service) startDownload(session account.RemoteSession, req sources.Downl
 	origin := download.Origin{
 		ReleaseID: req.ReleaseID, SourceID: req.SourceID, DistributionID: req.DistributionID,
 		ReleaseUploadedAt: req.ReleaseUploadedAt, GameID: req.GameID, Version: req.Version,
+	}
+	// Reading the profile settings may wait for a switch to finish.
+	// Check the login and permissions after resolving the destination.
+	destination := s.d.DownloadsPath()
+	allowed := s.d.Enabled() && s.d.AddEnabled()
+	if s.ctx.Err() != nil || !session.Current() {
+		s.d.Starter.DiscardMetadata(info.InfoHash)
+		return
+	}
+	if !allowed {
+		s.d.Starter.DiscardMetadata(info.InfoHash)
+		s.d.Log.Info("remote download dropped: permission withdrawn", "component", "remote")
+		s.notify(session, KindAddFailed, req.Name, codeAddOff)
+		return
+	}
+	if destination == "" {
+		s.d.Starter.DiscardMetadata(info.InfoHash)
+		s.d.Log.Warn("remote download did not start: no downloads folder", "component", "remote")
+		s.notify(session, KindAddFailed, req.Name, codeNoDestination)
+		return
 	}
 	if _, err := s.d.Starter.StartDownloadFrom(info.InfoHash, destination, selected, origin); err != nil {
 		s.d.Starter.DiscardMetadata(info.InfoHash)

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"typhon/internal/account"
+	"typhon/internal/download"
 )
 
 func TestWakeDropsCommandsFromThePreviousSession(t *testing.T) {
@@ -58,9 +59,8 @@ func TestWakeDropsCommandsFromThePreviousSession(t *testing.T) {
 	}
 }
 
-func TestRemoteAddDropsPendingMetadataAfterAccountSwitch(t *testing.T) {
-	e := newAddEnv(t)
-	var second atomic.Bool
+func switchingClient(t *testing.T, second *atomic.Bool) *account.Client {
+	t.Helper()
 	api, err := account.NewClient("https://example.test", account.SessionAccess{Token: func() (string, error) {
 		if second.Load() {
 			return "second", nil
@@ -70,7 +70,13 @@ func TestRemoteAddDropsPendingMetadataAfterAccountSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.svc.d.API = api
+	return api
+}
+
+func TestRemoteAddDropsPendingMetadataAfterAccountSwitch(t *testing.T) {
+	e := newAddEnv(t)
+	var second atomic.Bool
+	e.svc.d.API = switchingClient(t, &second)
 	e.starter.gate = make(chan struct{})
 	if a := e.svc.Run(account.RemoteCommand{Action: actionAdd, Target: "rel-1"}); a.Status != "done" {
 		t.Fatalf("add %+v", a)
@@ -113,5 +119,44 @@ func TestRemoteAnswerAndNotificationStayWithTheFetchingAccount(t *testing.T) {
 	n.Wait()
 	if posted.Load() != 1 {
 		t.Fatal("discarded the new account's own notification")
+	}
+}
+
+type revokingQueue struct {
+	*fakeDownloads
+	revoke func()
+}
+
+func (q revokingQueue) List() []download.Download {
+	q.revoke()
+	return q.fakeDownloads.List()
+}
+
+func TestRemoteControlRechecksPermissionAfterReadingQueue(t *testing.T) {
+	dl := queue()
+	s := newTestService(t, true, dl)
+	enabled := true
+	s.d.Enabled = func() bool { return enabled }
+	s.d.Downloads = revokingQueue{dl, func() { enabled = false }}
+	a := s.Run(account.RemoteCommand{Action: actionCancel, Target: "a1"})
+	if a.ErrorCode != codeDisabled || len(dl.calls) != 0 {
+		t.Fatalf("permission withdrawn, status %q, calls %v", a.Status, dl.calls)
+	}
+}
+
+func TestRemoteAddRechecksLoginAfterReadingDestination(t *testing.T) {
+	e := newAddEnv(t)
+	var second atomic.Bool
+	e.svc.d.API = switchingClient(t, &second)
+	e.svc.d.DownloadsPath = func() string {
+		second.Store(true)
+		return "other-profile"
+	}
+	if a := e.svc.Run(account.RemoteCommand{Action: actionAdd, Target: "rel-1"}); a.Status != "done" {
+		t.Fatalf("add %+v", a)
+	}
+	e.svc.Wait()
+	if len(e.starter.started) != 0 || len(e.starter.discarded) != 1 || len(e.messages()) != 0 {
+		t.Fatalf("started %v, discarded %v, messages %v", e.starter.started, e.starter.discarded, e.messages())
 	}
 }

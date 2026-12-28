@@ -210,7 +210,7 @@ func (s *Service) run(session account.RemoteSession, c account.RemoteCommand) ac
 		return failed(codeDisabled)
 	}
 	all := s.d.Downloads.List()
-	if !session.Current() {
+	if !s.d.Enabled() || !session.Current() {
 		return failed(codeDisabled)
 	}
 	switch c.Action {
