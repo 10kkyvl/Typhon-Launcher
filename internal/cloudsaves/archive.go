@@ -198,10 +198,11 @@ func buildArchive(ctx context.Context, dir string, files []treeFile, maxBytes in
 	}()
 
 	zw := zip.NewWriter(out)
+	buf := make([]byte, 32*1024)
 	hashed := make([]treeFile, len(files))
 	var total int64
 	for i, f := range files {
-		h, n, err := addFile(ctx, zw, f, maxUnpackedBytes-total)
+		h, n, err := addFile(ctx, zw, f, maxUnpackedBytes-total, buf)
 		if err != nil {
 			return archive{}, err
 		}
@@ -229,12 +230,12 @@ func buildArchive(ctx context.Context, dir string, files []treeFile, maxBytes in
 	return archive{path: out.Name(), size: info.Size(), digest: digestOf(hashed)}, nil
 }
 
-func addFile(ctx context.Context, zw *zip.Writer, f treeFile, budget int64) (string, int64, error) {
+func addFile(ctx context.Context, zw *zip.Writer, f treeFile, budget int64, buf []byte) (string, int64, error) {
 	src, err := os.Open(f.abs)
 	if err != nil {
 		return "", 0, err
 	}
-	hash, n, err := copyHashed(ctx, zw, src, f, budget)
+	hash, n, err := copyHashed(ctx, zw, src, f, budget, buf)
 	closeErr := src.Close()
 	if err != nil {
 		return "", 0, err
@@ -245,7 +246,7 @@ func addFile(ctx context.Context, zw *zip.Writer, f treeFile, budget int64) (str
 	return hash, n, nil
 }
 
-func copyHashed(ctx context.Context, zw *zip.Writer, src *os.File, f treeFile, budget int64) (string, int64, error) {
+func copyHashed(ctx context.Context, zw *zip.Writer, src *os.File, f treeFile, budget int64, buf []byte) (string, int64, error) {
 	info, err := src.Stat()
 	if err != nil {
 		return "", 0, err
@@ -258,7 +259,7 @@ func copyHashed(ctx context.Context, zw *zip.Writer, src *os.File, f treeFile, b
 		return "", 0, err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(ctxReader{ctx, src}, budget+1))
+	n, err := io.CopyBuffer(io.MultiWriter(w, h), io.LimitReader(ctxReader{ctx, src}, budget+1), buf)
 	if err != nil {
 		return "", 0, err
 	}
