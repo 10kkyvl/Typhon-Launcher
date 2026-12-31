@@ -878,3 +878,21 @@ describe('chat recovery regressions', () => {
     await vi.waitFor(() => expect(get(messaging.attachmentDrafts)).toEqual({}));
   });
 });
+
+describe('history page reconciliation', () => {
+  it('keeps the latest edit, confirms a pending row and retains equal-time order', async () => {
+    const { messaging } = await load();
+    const createdAt = new Date().toISOString();
+    const first = message({ createdAt, text: 'edited', editedAt: new Date(Date.now() + 1000).toISOString() });
+    const local = message({ createdAt, id: 'local:1', clientId: 'pending', text: 'pending' });
+    messaging.messagesByPeer.set({ [peer.id]: [first, local] });
+    api.messages.mockResolvedValueOnce({ messages: [
+      message({ createdAt, text: 'old' }),
+      message({ createdAt, id: 'server', clientId: 'pending', text: 'sent' }),
+      message({ createdAt, id: 'other', clientId: 'other', text: 'second' }),
+      message({ createdAt, id: 'gone', clientId: 'gone', expiresAt: new Date(0).toISOString() }),
+    ] });
+    await messaging.loadMessages(peer.id);
+    expect(get(messaging.messagesByPeer)[peer.id].map((row) => row.text)).toEqual(['edited', 'sent', 'second']);
+  });
+});
