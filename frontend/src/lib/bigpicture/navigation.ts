@@ -364,6 +364,13 @@ function gridEdgeControls(root: HTMLElement, direction: BigPictureDirection): HT
   return [active as HTMLElement, ...remaining, ...others];
 }
 
+const railWindows = new WeakMap<HTMLElement, (x: number) => void>();
+
+export function registerRail(node: HTMLElement, prepare: (x: number) => void) {
+  railWindows.set(node, prepare);
+  return () => railWindows.delete(node);
+}
+
 // The ordered shelves use equal-width buttons. Only the two neighboring
 // centres on a shelf can win the vertical comparison, even mid-scroll.
 function shelfControls(root: HTMLElement, direction: BigPictureDirection): HTMLElement[] | null {
@@ -382,6 +389,7 @@ function shelfControls(root: HTMLElement, direction: BigPictureDirection): HTMLE
       controls.push(active as HTMLElement);
       continue;
     }
+    railWindows.get(shelf)?.(x);
     const cards = shelf.children;
     if (cards.length === 0) continue;
     let low = 0;
