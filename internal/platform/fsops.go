@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 
+	"golang.org/x/sync/errgroup"
+
 	"typhon/internal/hashdir"
 	"typhon/internal/uierr"
 )
@@ -32,6 +34,43 @@ var (
 )
 
 func CopyDir(ctx context.Context, src, dst string, onProgress func(CopyProgress)) error {
+	return copyDirectory(ctx, src, dst, onProgress, nil)
+}
+
+// CopySnapshotDir copies an already sized save tree into a private staging
+// directory. All writers have stopped before the caller verifies or removes it.
+func CopySnapshotDir(ctx context.Context, src, dst string) error {
+	group, workerCtx := errgroup.WithContext(ctx)
+	jobs := make(chan snapshotFile)
+	for range 4 {
+		group.Go(func() error {
+			buf := make([]byte, 64*1024)
+			reporter := NewCopyReporter(nil, 0)
+			for file := range jobs {
+				if err := workerCtx.Err(); err != nil {
+					return err
+				}
+				if err := CopyFile(workerCtx, file.src, file.dst, file.mode, reporter, buf); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	walkErr := copyDirectory(workerCtx, src, dst, nil, jobs)
+	close(jobs)
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	return walkErr
+}
+
+type snapshotFile struct {
+	src, dst string
+	mode     fs.FileMode
+}
+
+func copyDirectory(ctx context.Context, src, dst string, onProgress func(CopyProgress), jobs chan<- snapshotFile) error {
 	info, err := os.Stat(src)
 	if err != nil {
 		return err
@@ -49,12 +88,16 @@ func CopyDir(ctx context.Context, src, dst string, onProgress func(CopyProgress)
 		return err
 	}
 
-	total, err := DirSize(ctx, src)
-	if err != nil {
-		return err
+	var rep *CopyReporter
+	var buf []byte
+	if jobs == nil {
+		total, err := DirSize(ctx, src)
+		if err != nil {
+			return err
+		}
+		rep = NewCopyReporter(onProgress, total)
+		buf = make([]byte, CopyBufferSize)
 	}
-	rep := NewCopyReporter(onProgress, total)
-	buf := make([]byte, CopyBufferSize)
 	walkErr := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -83,13 +126,23 @@ func CopyDir(ctx context.Context, src, dst string, onProgress func(CopyProgress)
 		if err != nil {
 			return err
 		}
+		if jobs != nil {
+			select {
+			case jobs <- snapshotFile{path, target, entry.Mode()}:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 		rep.SetFile(rel)
 		return CopyFile(ctx, path, target, entry.Mode(), rep, buf)
 	})
 	if walkErr != nil {
 		return walkErr
 	}
-	rep.Flush()
+	if rep != nil {
+		rep.Flush()
+	}
 	return nil
 }
 

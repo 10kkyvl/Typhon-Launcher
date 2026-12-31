@@ -198,7 +198,13 @@ func (s *Service) capture(ctx context.Context, gameID, src string, kind Kind, op
 	}
 
 	files := filepath.Join(partial, filesDirName)
-	if err := platform.CopyDir(ctx, src, files, nil); err != nil {
+	// Overlap fsyncs for many small files. Large streams stay sequential.
+	if len(manifest.Entries) >= 16 && manifest.TotalSize/int64(len(manifest.Entries)) <= 1<<20 {
+		err = platform.CopySnapshotDir(ctx, src, files)
+	} else {
+		err = platform.CopyDir(ctx, src, files, nil)
+	}
+	if err != nil {
 		return fail(fmt.Errorf("копирование сохранений %s: %w", src, err))
 	}
 	if err := verifyFiles(ctx, files, manifest); err != nil {
