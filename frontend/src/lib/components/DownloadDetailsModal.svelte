@@ -1,13 +1,9 @@
 <script lang="ts" module>
   import type { DownloadStatus, FileState } from '../services/downloads';
 
-  /**
-   * How often the open dialog reads the files of a running download. Go's progress tick carries no
-   * files, and `Get` copies the whole file list (thousands of entries in a large repack) under the
-   * manager's lock, so it is read once a second, the rate the screen's speed history samples at, not
-   * every tick. Go moves a file's bytes only while it downloads (`Manager.sample`); a verify sets them
-   * once as it ends, with a status change, which reads them once more.
-   */
+  // Go's progress events omit per-file bytes. Status changes also
+  // trigger a read, including the final update after verification.
+  const PAGE_SIZE = 40;
   const FILES_READ_MS = 1000;
 
   const polled: DownloadStatus = 'downloading';
@@ -18,7 +14,7 @@
   import { get } from 'svelte/store';
   import { installErrorText } from '../install/installErrors';
   import { FolderOpen, Gamepad2 } from '@lucide/svelte';
-  import { gamePageId, getDownload } from '../services/downloads';
+  import { gamePageId, getDownload, getDownloadFiles } from '../services/downloads';
   import { openFolder } from '../services/settings';
   import { downloadsById, statusLabels } from '../stores/downloads';
   import { navigate } from '../stores/router';
@@ -40,15 +36,94 @@
   const takesData = $derived(download?.status === 'downloading');
   const givesData = $derived(download?.status === 'downloading' || Boolean(download?.seeding));
 
-  // The files Go answered with, and the store's file list they were read against: a status event
-  // brings a newer list, and the answer then gives way to it.
-  // Raw: `base` is compared by identity, which a deep state proxy would break.
-  let read = $state.raw<{ files: FileState[]; base: FileState[] } | null>(null);
-  // A slow answer is not asked for again while it is on its way. A status change meanwhile is owed a
-  // read when it is back: the answer out was asked before the change, and gives way to its list.
+  // The last status event owns the initial rows. Poll just the visible
+  // range and discard an old reply if that snapshot has been replaced.
+  let read = $state.raw<{ files: FileState[]; base: FileState[]; offset: number; total: number } | null>(null);
+  let requested = $state(0);
+  let generation = $state(0);
   const reading = new Set<string>();
   const owed = new Set<string>();
-  const files = $derived(download && read && read.base === download.files ? read.files : (download?.files ?? []));
+  const page = $derived(download && read?.base === download.files ? read : null);
+  const total = $derived(page?.total ?? download?.files.length ?? 0);
+  const offset = $derived(Math.min(requested, Math.max(0, total - PAGE_SIZE)));
+  const files = $derived(page?.offset === offset
+    ? page.files.slice(0, PAGE_SIZE)
+    : (download?.files ?? []).slice(offset, offset + PAGE_SIZE));
+
+  let fileList = $state<HTMLDivElement>();
+  let heights = $state.raw(new Map<number, number>());
+  let estimate = $state(40);
+  const positions = $derived.by(() => {
+    const result = new Float64Array(total + 1);
+    for (let i = 0; i < total; i++) result[i + 1] = result[i] + (heights.get(i) ?? estimate);
+    return result;
+  });
+
+  function firstVisible(top: number) {
+    let low = 0;
+    let high = total;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (positions[mid + 1] <= top) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+
+  function scrollFiles() {
+    if (!fileList || total <= PAGE_SIZE) return;
+    const first = firstVisible(fileList.scrollTop);
+    const start = Math.min(Math.max(0, first - 12), total - PAGE_SIZE);
+    // A small scroll inside the overscan needs no round trip.
+    if (start === offset || (first >= offset + 6 && first < offset + 20)) return;
+    requested = start;
+    if (open && id) void readFiles(id, true);
+  }
+
+  function fileListKey(event: KeyboardEvent) {
+    if (!fileList || total <= PAGE_SIZE || (event.key !== 'Home' && event.key !== 'End')) return;
+    event.preventDefault();
+    fileList.scrollTop = event.key === 'Home' ? 0 : fileList.scrollHeight;
+    scrollFiles();
+  }
+
+  // Long file names wrap. Remember measured rows across pages and keep
+  // the same visible file when a measurement above it changes.
+  $effect(() => {
+    const node = fileList;
+    const start = offset;
+    if (!open || !node || total <= PAGE_SIZE || typeof ResizeObserver === 'undefined') return;
+    const token = generation;
+    const observer = new ResizeObserver(() => {
+      if (generation !== token || node !== fileList || start !== offset) return;
+      const top = node.scrollTop;
+      const end = node.scrollHeight - node.clientHeight - top < 1;
+      const first = firstVisible(top);
+      const shift = top - positions[first];
+      const gap = parseFloat(getComputedStyle(node.querySelector('.file-rows')!).rowGap) || 0;
+      let next: Map<number, number> | undefined;
+      const measured: number[] = [];
+      node.querySelectorAll<HTMLElement>('.file').forEach((row, i) => {
+        const height = row.getBoundingClientRect().height;
+        if (height <= 0) return;
+        const size = height + gap;
+        measured.push(size);
+        if (heights.get(start + i) !== size) (next ??= new Map(heights)).set(start + i, size);
+      });
+      if (!next) return;
+      if (heights.size === 0) estimate = Math.min(...measured);
+      heights = next;
+      // A microtask can still see the previous scroll extent while the
+      // browser is delivering ResizeObserver notifications.
+      requestAnimationFrame(() => {
+        if (generation !== token || node !== fileList || start !== offset || node.scrollTop !== top) return;
+        node.scrollTop = end ? node.scrollHeight : positions[Math.min(first, total)] + shift;
+      });
+    });
+    observer.observe(node);
+    node.querySelectorAll('.file').forEach((row) => observer.observe(row));
+    return () => observer.disconnect();
+  });
 
   async function readFiles(target: string, settled = false) {
     if (reading.has(target)) {
@@ -59,8 +134,16 @@
     if (!base) return;
     reading.add(target);
     try {
-      const fresh = await getDownload(target);
-      if (open && id === target) read = { files: fresh.files, base };
+      const token = generation;
+      const start = offset;
+      const fresh = Math.max(base.length, total) > PAGE_SIZE
+        ? await getDownloadFiles(target, start, PAGE_SIZE)
+        : await getDownload(target).then(({ files }) => ({ files, offset: 0, total: files.length }));
+      if (open && id === target && token === generation && offset === start
+        && get(downloadsById).get(target)?.files === base) {
+        read = { ...fresh, base };
+        if (offset !== start) owed.add(target);
+      }
     } catch {
       // A missed read keeps the numbers already shown and says nothing; the next tick asks again.
     } finally {
@@ -79,6 +162,11 @@
     untrack(() => {
       if (target !== shownFor) {
         shownFor = target;
+        generation++;
+        requested = 0;
+        heights = new Map();
+        estimate = 40;
+        if (fileList) fileList.scrollTop = 0;
         read = null;
         owed.clear();
       }
@@ -211,26 +299,43 @@
 
       <section class="block">
         <h4>{msg('modals.downloadDetailsFiles')}</h4>
-        <div class="file-list">
-          {#each files as file, i (i)}
-            {@const amount = file.selected
-              ? msg('modals.downloadDetailsFileBytes', { done: bytesSize(file.bytesDone), total: bytesSize(file.size) })
-              : msg('modals.downloadDetailsSkipped')}
-            <div class="file" class:skipped={!file.selected}>
-              <div class="file-head">
-                <span class="file-path" id="{uid}-file-{i}">{file.path}</span>
-                <!-- Said by the bar below as its value: once. -->
-                <span class="file-size" aria-hidden="true">{amount}</span>
-              </div>
-              <ProgressBar
-                value={file.selected && file.size > 0 ? (file.bytesDone / file.size) * 100 : 0}
-                height={4}
-                tone={file.selected ? 'accent' : 'muted'}
-                labelledby="{uid}-file-{i}"
-                valueText={amount}
-              />
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The scroll region takes focus for Home, End and page keys.) -->
+        <div
+          class="file-list"
+          role="region"
+          aria-label={msg('modals.downloadDetailsFiles')}
+          tabindex={total > PAGE_SIZE ? 0 : undefined}
+          bind:this={fileList}
+          onscroll={scrollFiles}
+          onkeydown={fileListKey}
+        >
+          <div class="file-space" style:height={total > PAGE_SIZE ? `calc(${positions[total]}px - 1rem)` : undefined}>
+            <div class="file-rows" class:windowed={total > PAGE_SIZE} style:top={positions[offset] + 'px'}>
+              {#each files as file, pos (offset + pos)}
+                {@const i = offset + pos}
+                {@const amount = file.selected
+                  ? msg('modals.downloadDetailsFileBytes', { done: bytesSize(file.bytesDone), total: bytesSize(file.size) })
+                  : msg('modals.downloadDetailsSkipped')}
+                <div
+                  class="file"
+                  class:skipped={!file.selected}
+                >
+                  <div class="file-head">
+                    <span class="file-path" id="{uid}-file-{i}">{file.path}</span>
+                    <!-- Said by the bar below as its value: once. -->
+                    <span class="file-size" aria-hidden="true">{amount}</span>
+                  </div>
+                  <ProgressBar
+                    value={file.selected && file.size > 0 ? (file.bytesDone / file.size) * 100 : 0}
+                    height={4}
+                    tone={file.selected ? 'accent' : 'muted'}
+                    labelledby="{uid}-file-{i}"
+                    valueText={amount}
+                  />
+                </div>
+              {/each}
             </div>
-          {/each}
+          </div>
         </div>
       </section>
       {#if failure}
@@ -311,9 +416,7 @@
   }
 
   .file-list {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
+    overflow-anchor: none;
     max-height: 26rem;
     overflow-y: auto;
     padding: var(--space-3) var(--space-4);
@@ -321,7 +424,25 @@
     border-radius: var(--radius-md);
   }
 
+  /* Keep the scroll extent stable even while Svelte replaces overlapping pages. */
+  .file-space {
+    position: relative;
+    overflow: clip;
+  }
+
+  .file-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .file-rows.windowed {
+    position: absolute;
+    inset-inline: 0;
+  }
+
   .file {
+    flex: none;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;

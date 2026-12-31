@@ -8,6 +8,7 @@ vi.mock('../services/backend', () => ({ inWails: false }));
 vi.mock('../services/downloads', async (actual) => ({
   ...(await actual<typeof import('../services/downloads')>()),
   getDownload: vi.fn(),
+  getDownloadFiles: vi.fn(),
 }));
 vi.mock('../services/settings', async (actual) => ({
   ...(await actual<typeof import('../services/settings')>()),
@@ -15,7 +16,7 @@ vi.mock('../services/settings', async (actual) => ({
 }));
 
 import { locale, msg } from '../i18n';
-import { getDownload, type Download, type DownloadStatus, type FileState } from '../services/downloads';
+import { getDownload, getDownloadFiles, type Download, type DownloadStatus, type FileState } from '../services/downloads';
 import { downloads } from '../stores/downloads';
 import { toasts } from '../stores/toasts';
 import { renderDom } from '../testing/dom';
@@ -82,6 +83,7 @@ beforeEach(() => {
   locale.set('en');
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   vi.mocked(getDownload).mockReset();
+  vi.mocked(getDownloadFiles).mockReset();
 });
 
 afterEach(() => {
@@ -451,5 +453,42 @@ describe('DownloadDetailsModal: its states and actions', () => {
     await user.click(screen.getByRole('button', { name: msg('transfers.gamePage') }));
 
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('DownloadDetailsModal: large downloads', () => {
+  it('reads a bounded range and reaches the last file without copying all files on each tick', async () => {
+    const files = Array.from({ length: 5000 }, (_, i) => file('Game/' + i, 0));
+    downloads.set([record('large', 'downloading', files)]);
+    vi.mocked(getDownloadFiles).mockImplementation(async (_, offset, limit) => ({
+      total: files.length, offset,
+      files: files.slice(offset, offset + limit).map((entry) => ({ ...entry, bytesDone: GB })),
+    }));
+    renderDom(DownloadDetailsModal, { open: true, id: 'large' });
+    await settle();
+    expect(getDownload).not.toHaveBeenCalled();
+    expect(getDownloadFiles).toHaveBeenCalledExactlyOnceWith('large', 0, 40);
+    expect(document.querySelectorAll('.file')).toHaveLength(40);
+    const box = fileRow('Game/0').closest('.file-list') as HTMLElement;
+    box.scrollTop = 500000;
+    box.dispatchEvent(new Event('scroll'));
+    await settle();
+    await settle();
+    expect(getDownloadFiles).toHaveBeenLastCalledWith('large', 4960, 40);
+    expect(within(fileRow('Game/4999')).getByText(bytesText(GB))).toBeTruthy();
+    expect(screen.queryByText('Game/0')).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(getDownloadFiles).toHaveBeenCalledTimes(3);
+    expect(getDownloadFiles).toHaveBeenLastCalledWith('large', 4960, 40);
+
+    box.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Home' }));
+    await settle();
+    expect(getDownloadFiles).toHaveBeenLastCalledWith('large', 0, 40);
+    expect(screen.getByText('Game/0')).toBeTruthy();
+    Object.defineProperty(box, 'scrollHeight', { value: 200000 });
+    box.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'End' }));
+    await settle();
+    expect(getDownloadFiles).toHaveBeenLastCalledWith('large', 4960, 40);
+    expect(screen.getByText('Game/4999')).toBeTruthy();
   });
 });
