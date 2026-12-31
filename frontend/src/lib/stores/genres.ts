@@ -1,5 +1,5 @@
 import { get, writable } from 'svelte/store';
-import { getCatalogGames, type CatalogGame } from '../services/sources';
+import { getCatalogGenres, type CatalogGame } from '../services/sources';
 
 // [] is an answer (including a game absent from the catalog). An absent key is still unknown.
 export const libraryGenres = writable<Record<string, string[]>>({});
@@ -59,7 +59,7 @@ export async function requestLibraryGenres(ids: readonly string[]): Promise<bool
   if (missing.length === 0) return ids.every((id) => !id || Object.hasOwn(current, id));
   for (const id of missing) pending.add(id);
   try {
-    const games = await getCatalogGames(missing);
+    const games = await getCatalogGenres(missing);
     const byId = new Map<string, Genres>();
     for (const game of games) {
       byId.set(game.id, game);
