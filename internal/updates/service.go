@@ -850,17 +850,21 @@ func (s *Service) checkAll(ctx context.Context) {
 	}
 	games := s.library.GetInstalledGames()
 	known := make(map[string]bool, len(games))
+	var installed []library.Game
 	for _, game := range games {
-		if ctx.Err() != nil {
-			return
+		if game.External == nil {
+			known[game.ID] = true
+			installed = append(installed, game)
 		}
-		if game.External != nil {
-			continue
+	}
+	if err := s.checkGames(ctx, installed); err != nil {
+		if ctx.Err() == nil {
+			slog.Error("check updates", "error", err)
 		}
-		known[game.ID] = true
-		if err := s.check(game); err != nil {
-			slog.Error("check update", "game", game.ID, "error", err)
-		}
+		return
+	}
+	if ctx.Err() != nil {
+		return
 	}
 	s.prune(known)
 }
@@ -922,39 +926,68 @@ func (s *Service) prune(known map[string]bool) {
 
 func (s *Service) resolveAvailability(game library.Game) UpdateAvailability {
 	list := s.releases.ReleasesFor(game.CanonicalGameID, game.Title)
+	return s.resolveList(game, list)
+}
+
+func (s *Service) resolveList(game library.Game, list []sources.Release) UpdateAvailability {
 	game = s.bindLegacyDistribution(game, list)
 	availability := ResolveUpdate(installedOf(game), list, PatchesFrom(list))
 	availability.GameID = game.ID
 	return availability
 }
 
-// check resolves update availability for game and persists it. A persist
-// failure rolls the in-memory entry back to what it was before this call
-// (removing it entirely if check itself created it), marks the service
-// degraded and returns the error so CheckGame can surface it to the UI.
 func (s *Service) check(game library.Game) error {
-	if s.releases == nil {
+	return s.checkGames(context.Background(), []library.Game{game})
+}
+
+type checkResult struct {
+	gameID, title string
+	availability  UpdateAvailability
+}
+
+func (s *Service) checkGames(ctx context.Context, games []library.Game) error {
+	if s.releases == nil || len(games) == 0 {
 		return nil
 	}
 	s.resolveMu.Lock()
 	defer s.resolveMu.Unlock()
-	availability := s.resolveAvailability(game)
-
-	s.mu.Lock()
-	current, existed := s.updates[game.ID]
-	var before Update
-	if existed {
-		before = *current
-	} else {
-		current = &Update{GameID: game.ID}
-		s.updates[game.ID] = current
+	if err := ctx.Err(); err != nil {
+		return err
 	}
+	var lists [][]sources.Release
+	if batch, ok := s.releases.(interface {
+		ReleasesForGames(context.Context, []sources.ReleaseTarget) [][]sources.Release
+	}); ok && len(games) > 1 {
+		targets := make([]sources.ReleaseTarget, len(games))
+		for i, game := range games {
+			targets[i] = sources.ReleaseTarget{ID: game.CanonicalGameID, Title: game.Title}
+		}
+		lists = batch.ReleasesForGames(ctx, targets)
+	}
+	results := make([]checkResult, 0, len(games))
+	for i, game := range games {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var availability UpdateAvailability
+		if lists != nil {
+			availability = s.resolveList(game, lists[i])
+		} else {
+			availability = s.resolveAvailability(game)
+		}
+		results = append(results, checkResult{game.ID, game.Title, availability})
+	}
+	return s.publishChecks(ctx, results)
+}
+
+func (s *Service) applyCheckLocked(current *Update, result checkResult) bool {
+	availability := result.availability
 	busy := current.State == StateDownloading || current.State == StateUpdating
 	previous := current.Availability
 	changed := availabilityChanged(previous, availability)
-	current.Title = game.Title
+	current.Title = result.title
 	current.CheckedAt = time.Now()
-	current.CanRollback = s.rollbacks[game.ID] != nil
+	current.CanRollback = s.rollbacks[result.gameID] != nil
 	if !busy {
 		current.Availability = availability
 		if changed {
@@ -970,26 +1003,55 @@ func (s *Service) check(game library.Game) error {
 			current.Plan = nil
 		}
 	}
+	return !busy && availability.Available && changed
+}
+
+// Only replace entries under the lock after all resolution has finished.
+// Keep their old pointers for a full rollback if the single save fails.
+func (s *Service) publishChecks(ctx context.Context, results []checkResult) error {
+	previous := make(map[string]*Update, len(results))
+	snapshots := make([]Update, len(results))
+	notify := make([]bool, len(results))
+	s.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	for i, result := range results {
+		id := result.gameID
+		old := s.updates[id]
+		previous[id] = old
+		current := &Update{GameID: id}
+		if old != nil {
+			*current = *old
+		}
+		notify[i] = s.applyCheckLocked(current, result)
+		s.updates[id] = current
+		snapshots[i] = *current
+	}
 	if err := s.persistLocked(); err != nil {
-		if existed {
-			*current = before
-		} else {
-			delete(s.updates, game.ID)
+		for id, old := range previous {
+			if old == nil {
+				delete(s.updates, id)
+			} else {
+				s.updates[id] = old
+			}
 		}
 		s.markDegradedLocked(err)
 		s.mu.Unlock()
-		return fmt.Errorf("persist update check for %s: %w", game.ID, err)
+		return fmt.Errorf("persist update checks: %w", err)
 	}
 	s.clearDegradedLocked()
-	snap := *current
 	s.mu.Unlock()
-
-	emit(EventUpdated, snap)
-	if !busy && availability.Available && changed {
-		slog.Info("update available", "game", game.ID, "kind", availability.Kind,
-			"from", availability.InstalledVersion, "to", availability.TargetVersion,
-			"strategy", availability.Strategy, "confidence", availability.Confidence)
-		emit(EventAvailable, snap)
+	for i, snap := range snapshots {
+		emit(EventUpdated, snap)
+		if notify[i] {
+			availability := snap.Availability
+			slog.Info("update available", "game", snap.GameID, "kind", availability.Kind,
+				"from", availability.InstalledVersion, "to", availability.TargetVersion,
+				"strategy", availability.Strategy, "confidence", availability.Confidence)
+			emit(EventAvailable, snap)
+		}
 	}
 	return nil
 }
