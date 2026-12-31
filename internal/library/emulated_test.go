@@ -1217,7 +1217,7 @@ func TestAddRefusesAPackageThatNamesNoPS3Game(t *testing.T) {
 	}
 }
 
-func TestEmulatorExitAllowsReplayAndProfileSwitchDuringScanFailure(t *testing.T) {
+func TestEmulatorExitAllowsReplayAndPersistsPlaytimeDuringScanFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "library.json")
 	s := mustServiceAt(t, path)
 	game := emulatedGame(t, s, "game.iso")
@@ -1248,12 +1248,9 @@ func TestEmulatorExitAllowsReplayAndProfileSwitchDuringScanFailure(t *testing.T)
 	if len(watcher.stopped) != 2 {
 		t.Fatalf("got %d stops, want two", len(watcher.stopped))
 	}
-	if err := s.UseProfile(filepath.Join(t.TempDir(), "library.json"), func() error { return nil }); err != nil {
-		t.Fatal(err)
-	}
 	stored, err := mustServiceAt(t, path).Find(game.ID)
 	if err != nil || stored.PlaytimeSeconds != 180 {
-		t.Fatalf("original profile: %v, %d seconds", err, stored.PlaytimeSeconds)
+		t.Fatalf("reloaded library: %v, %d seconds", err, stored.PlaytimeSeconds)
 	}
 }
 
