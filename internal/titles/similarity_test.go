@@ -1,6 +1,9 @@
 package titles
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSimilarityExactMatch(t *testing.T) {
 	if s := Similarity("prey", "prey"); s != 1 {
@@ -90,4 +93,24 @@ func TestLevenshteinNoPanicOnLongInput(t *testing.T) {
 		long[i] = byte('a' + i%26)
 	}
 	_ = Similarity(string(long), "short title")
+}
+
+func TestLevenshteinSimilarityRuneBoundary(t *testing.T) {
+	prefix := strings.Repeat("界", maxLevInput-1)
+	for _, tc := range []struct {
+		a, b string
+		want float64
+	}{
+		{"", "", 1},
+		{"星", "", 0},
+		{"Луна🌕", "Луна🌗", 0.8},
+		{"a\xffb", "a�b", 1},
+		{prefix + "🌕x", prefix + "🌗x", 1 - 1.0/maxLevInput},
+		{prefix + "🌕x", prefix + "🌕y", 1},
+		{prefix + "\xffa", prefix + "�b", 1},
+	} {
+		if got := levenshteinSimilarity(tc.a, tc.b); got != tc.want {
+			t.Errorf("similarity(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
 }

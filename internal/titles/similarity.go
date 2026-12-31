@@ -65,16 +65,30 @@ func overlapCoefficient(a, b []string) float64 {
 	return float64(inter) / float64(min(len(a), len(b)))
 }
 
-func levenshteinSimilarity(a, b string) float64 {
-	ra := []rune(a)
-	rb := []rune(b)
-	if len(ra) > maxLevInput {
-		ra = ra[:maxLevInput]
+// Limit decoding as well as the distance calculation. A title may contain
+// multi-byte runes or invalid UTF-8, so a byte prefix is not equivalent.
+func distancePrefix(s string, dst *[maxLevInput]rune) []rune {
+	n := 0
+	for _, r := range s {
+		dst[n] = r
+		n++
+		if n == len(dst) {
+			break
+		}
 	}
-	if len(rb) > maxLevInput {
-		rb = rb[:maxLevInput]
-	}
+	return dst[:n]
+}
 
+func levenshteinSimilarity(a, b string) float64 {
+	// Short conversions already fit the Go runtime's stack buffer.
+	if len(a) <= 32 && len(b) <= 32 {
+		return distanceScore([]rune(a), []rune(b))
+	}
+	var left, right [maxLevInput]rune
+	return distanceScore(distancePrefix(a, &left), distancePrefix(b, &right))
+}
+
+func distanceScore(ra, rb []rune) float64 {
 	dist := levenshtein(ra, rb)
 	maxLen := len(ra)
 	if len(rb) > maxLen {
