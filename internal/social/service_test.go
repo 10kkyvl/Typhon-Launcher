@@ -100,7 +100,13 @@ func newHarness(t *testing.T, resolve func(string) string, handler func(h *harne
 
 	h.token.Store("tok")
 	svc, err := NewService(srv.URL, account.SessionAccess{
-		Token: func() (string, error) { return h.token.Load().(string), nil },
+		Token: func() (string, error) {
+			token, ok := h.token.Load().(string)
+			if !ok {
+				return "", errors.New("missing test session token")
+			}
+			return token, nil
+		},
 		Rejected: func(token string) {
 			if token == "tok" {
 				h.rejected.Store(true)
@@ -762,7 +768,11 @@ func TestService_SlowFriendsEventCannotOvertakeRefresh(t *testing.T) {
 	var counts []int
 	for _, e := range h.emits {
 		if e.name == EventFriends {
-			counts = append(counts, len(e.data.(FriendsPage).Incoming))
+			page, ok := e.data.(FriendsPage)
+			if !ok {
+				t.Fatalf("friends event payload = %T, want FriendsPage", e.data)
+			}
+			counts = append(counts, len(page.Incoming))
 		}
 	}
 	if !slices.Equal(counts, []int{1, 2}) || !slices.Equal(h.requestSignals(), []int{2}) {
