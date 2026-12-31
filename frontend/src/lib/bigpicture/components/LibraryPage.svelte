@@ -57,7 +57,7 @@
     {#if query || filter !== 'all'}<button class="bp-button" data-bp-focus="library-reset" onclick={() => { query = ''; filter = 'all'; }}>{$t('bp.reset')}</button>{/if}
   </div>
   <GenreNotice ids={genreIds} bpDefault={() => root.querySelector<HTMLElement>('[data-bp-default]')} />
-  <div class="library-grid">
+  <div class="library-grid" data-bp-track="grid">
     {#each games as game (game.id)}
       <button class="library-card" data-bp-focus={`library-game:${game.id}`} onclick={() => ongame(game.id)}>
         <Artwork src={(game.canonicalGameId ? $gameArt[game.canonicalGameId]?.cover : '') || game.cover} alt="" label={game.title} ratio="3 / 4" width={320} radius="12px" />
