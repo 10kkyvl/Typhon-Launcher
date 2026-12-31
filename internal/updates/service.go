@@ -937,7 +937,13 @@ func (s *Service) resolveList(game library.Game, list []sources.Release) UpdateA
 }
 
 func (s *Service) check(game library.Game) error {
-	return s.checkGames(context.Background(), []library.Game{game})
+	if s.releases == nil {
+		return nil
+	}
+	s.resolveMu.Lock()
+	defer s.resolveMu.Unlock()
+	result := checkResult{game.ID, game.Title, s.resolveAvailability(game)}
+	return s.publishChecks([]checkResult{result})
 }
 
 type checkResult struct {
@@ -977,7 +983,10 @@ func (s *Service) checkGames(ctx context.Context, games []library.Game) error {
 		}
 		results = append(results, checkResult{game.ID, game.Title, availability})
 	}
-	return s.publishChecks(ctx, results)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.publishChecks(results)
 }
 
 func (s *Service) applyCheckLocked(current *Update, result checkResult) bool {
@@ -1008,12 +1017,15 @@ func (s *Service) applyCheckLocked(current *Update, result checkResult) bool {
 
 // Only replace entries under the lock after all resolution has finished.
 // Keep their old pointers for a full rollback if the single save fails.
-func (s *Service) publishChecks(ctx context.Context, results []checkResult) error {
+func (s *Service) publishChecks(results []checkResult) error {
 	previous := make(map[string]*Update, len(results))
 	snapshots := make([]Update, len(results))
 	notify := make([]bool, len(results))
 	s.mu.Lock()
-	if err := ctx.Err(); err != nil {
+	// A synchronous single-game lookup can run before the service starts.
+	// Once started, shutdown cancels both single and background publication.
+	if s.ctx != nil && s.ctx.Err() != nil {
+		err := s.ctx.Err()
 		s.mu.Unlock()
 		return err
 	}

@@ -2,6 +2,7 @@ package updates
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"typhon/internal/library"
@@ -60,5 +61,19 @@ func TestCheckAllRollsBackWholeBatchOnFailure(t *testing.T) {
 	}
 	if got := saved; len(got) != 1 || got[0].Title != before[0].Title {
 		t.Fatalf("partial batch on disk: %+v", got)
+	}
+}
+
+func TestSingleCheckHonorsServiceCancellation(t *testing.T) {
+	s := externalUpdatesService(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	s.ctx = ctx
+	defer cancel()
+	s.releases = &cancellingReleases{cancel: cancel}
+	if _, err := s.CheckGame("plain"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	if len(s.GetUpdates()) != 0 {
+		t.Fatal("cancelled check was published")
 	}
 }
