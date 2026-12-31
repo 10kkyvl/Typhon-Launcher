@@ -120,25 +120,47 @@ func (s *Service) profileClient() (*Client, profileRevision) {
 }
 
 func (s *Service) saveSession(session Session) (profileRevision, error) {
+	if session.User.ID == "" {
+		return profileRevision{}, &Error{Code: CodeServer, cause: errors.New("session reply has no user id")}
+	}
 	s.profileMu.Lock()
 	defer s.profileMu.Unlock()
-	if err := s.store.Save(Credential{Token: session.Token, Username: session.User.Username}); err != nil {
+	wasGuest := s.isGuest()
+	previous := s.currentProfile()
+	changed := previous.User.ID != "" && previous.User.ID != session.User.ID
+	err := s.withLocalProfile(session.User.ID, func() error {
+		if err := s.setGuest(false); err != nil {
+			return err
+		}
+		// A crash between the OS credential write and the avatar download
+		// must never leave the new token paired with the old offline user.
+		if changed {
+			if err := removeProfileFile(s.profilePath); err != nil {
+				return fmt.Errorf("invalidate previous offline profile: %w", err)
+			}
+		}
+		err := s.store.Save(Credential{Token: session.Token, Username: session.User.Username})
+		if err != nil && changed {
+			if restoreErr := storage.Save(s.profilePath, profileVersion, previous); restoreErr != nil {
+				return errors.Join(err, fmt.Errorf("restore previous offline profile: %w", restoreErr))
+			}
+		}
+		return err
+	})
+	if err != nil {
+		if wasGuest {
+			err = errors.Join(err, s.setGuest(true))
+		}
 		return profileRevision{}, err
 	}
 	s.mu.Lock()
 	s.profileEpoch = profileRevision{session: s.profileEpoch.session + 1}
-	changed := s.profile.User.ID != "" && s.profile.User.ID != session.User.ID
 	if changed {
 		s.profile = cachedProfile{}
 	}
 	s.syncToken, s.syncUserID = "", ""
 	s.mu.Unlock()
 	s.bindSyncIdentity(session.Token, session.User.ID)
-	if changed {
-		if err := removeProfileFile(s.profilePath); err != nil {
-			slog.Warn("discard the previous profile on account change", "error", err)
-		}
-	}
 	return s.profileEpoch, nil
 }
 

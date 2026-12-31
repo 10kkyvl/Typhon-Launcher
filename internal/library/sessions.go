@@ -435,11 +435,8 @@ func (s *Service) finishSessionLocked(ctx context.Context, id string, startedAt 
 	}
 	if s.playRecord != nil {
 		record := s.playRecord
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
-			record(id, startedAt, endedAt)
-		}()
+		// The library may switch profiles once all stop notices have drained.
+		s.queueNoticeLocked(func() { record(id, startedAt, endedAt) })
 	}
 	usageGameID := ""
 	if game != nil {

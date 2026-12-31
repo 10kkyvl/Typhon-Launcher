@@ -227,6 +227,33 @@ func TestDetectionSkipsResultsAfterShutdown(t *testing.T) {
 	}
 }
 
+func TestProfileSwitchWaitsForPlayRecorder(t *testing.T) {
+	s, game, _ := profileGame(t)
+	captureLaunches(s)
+	target := filepath.Join(t.TempDir(), "library.json")
+	trySwitch := func() error { return s.UseProfile(target, func() error { return nil }) }
+	recorded := make(chan error, 1)
+	s.SetPlayRecorder(func(string, time.Time, time.Time) { recorded <- trySwitch() })
+	if err := s.PlayGame(game.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := trySwitch(); err == nil {
+		t.Fatal("switched profiles during a game")
+	}
+	stopAndWait(t, s, game.ID)
+	select {
+	case err := <-recorded:
+		if err == nil {
+			t.Fatal("switched profiles before the final play record was saved")
+		}
+	default:
+		t.Fatal("play record was lost")
+	}
+	if err := trySwitch(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRunningVisibilityFollowsLocalAndSyncedChanges(t *testing.T) {
 	s, g, _ := profileGame(t)
 	SetCanonicalID(s, g.ID, "game")

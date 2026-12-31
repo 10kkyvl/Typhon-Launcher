@@ -1,6 +1,7 @@
 package achievements
 
 import (
+	"context"
 	"sort"
 	"time"
 )
@@ -27,12 +28,13 @@ func (s *Service) RecentUnlocks(limit int) ([]RecentUnlock, error) {
 	limit = min(max(limit, 1), recentMax)
 
 	s.mu.Lock()
+	owner := s.store
 	if err := s.store.broken; err != nil {
 		s.mu.Unlock()
 		return nil, err
 	}
 	out := make([]RecentUnlock, 0, limit)
-	for gameID, rec := range s.store.games {
+	for gameID, rec := range owner.games {
 		for key, at := range rec.Unlocked {
 			if at.IsZero() {
 				continue
@@ -50,7 +52,7 @@ func (s *Service) RecentUnlocks(limit int) ([]RecentUnlock, error) {
 		}
 	}
 	for i, u := range out {
-		schema := s.store.games[u.GameID].Schema
+		schema := owner.games[u.GameID].Schema
 		for j := len(schema) - 1; j >= 0; j-- {
 			if schema[j].Key == u.Key {
 				out[i].Name, out[i].Icon = schema[j].Name, schema[j].Icon
@@ -71,6 +73,9 @@ func (s *Service) RecentUnlocks(limit int) ([]RecentUnlock, error) {
 		}
 	}
 	titles := s.games.Titles(ids)
+	if owner != s.currentStore() {
+		return nil, context.Canceled
+	}
 	for i := range out {
 		out[i].Title = titles[out[i].GameID]
 	}

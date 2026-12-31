@@ -74,7 +74,7 @@ func startRemoteControl(parent context.Context, d remoteControlDeps) (func(), er
 		return nil, err
 	}
 	d.messaging.SetRemoteWake(svc.Wake)
-	if err := d.settings.AddApplier(func(prev, next settings.Settings) error {
+	if err := d.settings.AddSaveApplier(func(prev, next settings.Settings) error {
 		if prev.DiscordRemoteControl == next.DiscordRemoteControl {
 			return nil
 		}

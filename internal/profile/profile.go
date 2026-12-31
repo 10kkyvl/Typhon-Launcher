@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -17,6 +18,7 @@ type Library interface {
 }
 
 type Log interface {
+	ProfileEpoch() uint64
 	Since(t time.Time) []playlog.Session
 }
 
@@ -53,15 +55,15 @@ func NewService(lib Library, log Log, cat Catalog, showcase func() []string, lay
 }
 
 func (s *Service) Snapshot() (Snapshot, error) {
-	return s.snapshot(s.showcase())
+	return s.snapshot(s.log.ProfileEpoch(), s.showcase())
 }
 
 // Preview includes disabled showcases without changing the saved profile.
 func (s *Service) Preview() (Snapshot, error) {
-	return s.snapshot([]string{"favorites", "recently_completed", "most_played"})
+	return s.snapshot(s.log.ProfileEpoch(), []string{"favorites", "recently_completed", "most_played"})
 }
 
-func (s *Service) snapshot(showcase []string) (Snapshot, error) {
+func (s *Service) snapshot(epoch uint64, showcase []string) (Snapshot, error) {
 	now := s.now()
 	monthStart := MonthStart(now)
 	since := minTime(monthStart, now.Add(-recentWindow))
@@ -75,6 +77,9 @@ func (s *Service) snapshot(showcase []string) (Snapshot, error) {
 	layoutGames, err := s.layoutGames(s.layout(), games)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("resolve layout games: %w", err)
+	}
+	if epoch != s.log.ProfileEpoch() {
+		return Snapshot{}, context.Canceled
 	}
 	snap.LayoutGames = layoutGames
 	return snap, nil

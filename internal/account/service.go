@@ -52,6 +52,7 @@ type Service struct {
 	ctx          context.Context
 	cancel       context.CancelFunc
 
+	useProfile         func(string, func() error) error
 	profileMu          sync.Mutex
 	nextProfileRequest uint64
 	onSessionRejected  func()
@@ -120,6 +121,15 @@ func (s *Service) loadAccount() error {
 		if err != nil {
 			err = fmt.Errorf("load cached profile: %w", err)
 		}
+	}
+	// During a handoff the initial files were only a preview. Activate the
+	// final library before making the session available to sync workers.
+	if err == nil && s.useProfile != nil {
+		owner := profile.User.ID
+		if loaded.Guest {
+			owner = ""
+		}
+		err = s.withLocalProfile(owner, func() error { return nil })
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -240,7 +250,9 @@ func (s *Service) Bootstrap() (State, error) {
 	client.rejected = nil
 	user, err := client.Me(ctx)
 	if err == nil {
-		s.bindSyncIdentity(cred.Token, user.ID)
+		if err := s.activateSession(cred.Token, user.ID, epoch); err != nil {
+			return State{}, err
+		}
 		user, rememberErr := s.profileResult(ctx, user, epoch)
 		if rememberErr != nil {
 			return State{}, rememberErr
@@ -358,9 +370,6 @@ func (s *Service) Register(input RegisterInput) (CurrentUser, error) {
 	if err != nil {
 		return CurrentUser{}, err
 	}
-	if err := s.setGuest(false); err != nil {
-		return CurrentUser{}, err
-	}
 	return s.adopt(ctx, session)
 }
 
@@ -373,9 +382,6 @@ func (s *Service) Login(input LoginInput) (CurrentUser, error) {
 
 	session, err := s.client.Login(ctx, input)
 	if err != nil {
-		return CurrentUser{}, err
-	}
-	if err := s.setGuest(false); err != nil {
 		return CurrentUser{}, err
 	}
 	return s.adopt(ctx, session)
@@ -415,9 +421,6 @@ func (s *Service) revoke(token string) error {
 
 func (s *Service) Logout() error {
 	cred, epoch, err := s.sessionSnapshot()
-	if err := s.setGuest(false); err != nil {
-		return err
-	}
 	if err != nil && !errors.Is(err, ErrNoCredential) {
 		return fmt.Errorf("load stored credential: %w", err)
 	}
@@ -436,6 +439,7 @@ func (s *Service) Logout() error {
 	if epoch.session != s.profileEpoch.session {
 		return revokeErr
 	}
+	guestErr := s.setGuest(false)
 	deleteErr := s.store.Delete()
 	if deleteErr != nil {
 		deleteErr = fmt.Errorf("delete stored credential: %w", deleteErr)
@@ -446,7 +450,7 @@ func (s *Service) Logout() error {
 		forgetErr = fmt.Errorf("delete cached profile: %w", forgetErr)
 	}
 
-	return errors.Join(revokeErr, deleteErr, forgetErr)
+	return errors.Join(revokeErr, guestErr, deleteErr, forgetErr)
 }
 
 func (s *Service) DeleteAccount(password string) error {

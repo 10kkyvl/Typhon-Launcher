@@ -1,7 +1,6 @@
 package accountsync
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -58,7 +57,7 @@ func (s *store) path() string {
 		return ""
 	}
 	if s.owner != "" {
-		return filepath.Join(s.dir, fmt.Sprintf("sync-%x.json", sha256.Sum256([]byte(s.owner))))
+		return filepath.Join(s.dir, "sync-"+profileKey(s.owner)+".json")
 	}
 	return filepath.Join(s.dir, "sync.json")
 }

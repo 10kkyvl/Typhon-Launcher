@@ -684,7 +684,7 @@ func duringSteamCheck(t *testing.T, s *Service, action func() error) *stateSteam
 	return steam
 }
 
-func TestRemoveProfileAbortsIfLibraryPathChanges(t *testing.T) {
+func TestRemoveProfileDoesNotFollowLibrarySwitch(t *testing.T) {
 	s, game, path := profileGame(t)
 	profile := addProfile(t, s, game, "Mods", "mods.exe")
 	other := filepath.Join(t.TempDir(), "library.json")
@@ -692,11 +692,7 @@ func TestRemoveProfileAbortsIfLibraryPathChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	duringSteamCheck(t, s, func() error {
-		// The second file contains the same game IDs. Only the path changes.
-		s.mu.Lock()
-		s.path = other
-		s.mu.Unlock()
-		return nil
+		return s.UseProfile(other, func() error { return nil })
 	})
 	if err := s.RemoveProfile(game.ID, profile.ID); !errors.Is(err, errInstallationChanged) {
 		t.Fatalf("expected refusal after switching libraries, got %v", err)

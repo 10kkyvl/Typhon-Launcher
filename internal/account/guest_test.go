@@ -1,10 +1,12 @@
 package account
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -161,7 +163,13 @@ func TestLeavingGuestModeClearsTheMarker(t *testing.T) {
 }
 
 func TestLoginRefusesWhenGuestMarkerCannotBeCleared(t *testing.T) {
+	var revoked atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == APIPrefix+"/auth/logout" && r.Header.Get("Authorization") == "Bearer fresh-token" {
+			revoked.Store(true)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.URL.Path != APIPrefix+"/auth/login" {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
@@ -169,13 +177,18 @@ func TestLoginRefusesWhenGuestMarkerCannotBeCleared(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	blocker := unwritableStateDir(t)
-
 	store := &fakeStore{}
-	s := serviceAt(t, store, srv.URL, filepath.Join(blocker, "account.json"))
-	s.mu.Lock()
-	s.guest = true
-	s.mu.Unlock()
+	path := statePathFor(t)
+	s := serviceAt(t, store, srv.URL, path)
+	if _, err := s.ContinueAsGuest(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := s.Login(LoginInput{Identifier: "playerone", Password: "password"}); err == nil {
 		t.Fatal("Login() error = nil, want the state write failure")
@@ -185,6 +198,62 @@ func TestLoginRefusesWhenGuestMarkerCannotBeCleared(t *testing.T) {
 	}
 	if _, present := store.snapshot(); present {
 		t.Error("credential was stored despite the guest marker write failure")
+	}
+	if !revoked.Load() {
+		t.Error("issued session was not revoked")
+	}
+}
+
+func TestFailedSessionActivationPreservesGuestMode(t *testing.T) {
+	for _, failure := range []string{"missing owner", "blocked profile", "credential write"} {
+		t.Run(failure, func(t *testing.T) {
+			var revoked atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case APIPrefix + "/auth/register":
+					user := sampleUser()
+					if failure == "missing owner" {
+						user.ID = ""
+					}
+					writeJSON(t, w, http.StatusCreated, Session{Token: "fresh", User: user})
+				case APIPrefix + "/auth/logout":
+					revoked.Store(r.Header.Get("Authorization") == "Bearer fresh")
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+				}
+			}))
+			defer srv.Close()
+			store := &fakeStore{}
+			if failure == "credential write" {
+				store.saveErr = errors.New("credential rejected")
+			}
+			path := statePathFor(t)
+			s := serviceAt(t, store, srv.URL, path)
+			if _, err := s.ContinueAsGuest(); err != nil {
+				t.Fatal(err)
+			}
+			s.SetLocalProfile(func(owner string, commit func() error) error {
+				if owner == "" {
+					t.Error("selected guest files for an authenticated session")
+				}
+				if failure == "blocked profile" {
+					return errors.New("profile unavailable")
+				}
+				return commit()
+			})
+			if _, err := s.Register(RegisterInput{Username: "playerone"}); err == nil {
+				t.Fatal("incomplete session was accepted")
+			}
+			if _, present := store.snapshot(); present || !revoked.Load() {
+				t.Fatal("failed activation retained a credential or orphaned the new session")
+			}
+			for _, service := range []*Service{s, serviceAt(t, store, srv.URL, path)} {
+				if state, err := service.Bootstrap(); err != nil || state.Status != StatusGuest {
+					t.Fatalf("guest mode lost after activation failed: %q, %v", state.Status, err)
+				}
+			}
+		})
 	}
 }
 

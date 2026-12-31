@@ -28,12 +28,13 @@ type Service struct {
 	emit     func(Event)
 	reporter Reporter
 
-	mu      sync.Mutex
-	store   *store
-	ctx     context.Context
-	cancel  context.CancelFunc
-	closing bool
-	wg      sync.WaitGroup
+	publication sync.RWMutex
+	mu          sync.Mutex
+	store       *store
+	ctx         context.Context
+	cancel      context.CancelFunc
+	closing     bool
+	wg          sync.WaitGroup
 }
 
 func New(cfg Config) (*Service, error) {
@@ -67,6 +68,36 @@ func emitEvent(ev Event) {
 	platform.Emit(EventName, ev)
 }
 
+// UseProfile replaces only the launcher's history. The game owns its
+// progress files. An unreadable cache stays read-only just as at startup.
+//
+//wails:ignore
+func (s *Service) UseProfile(dir string, commit func() error) error {
+	if s.currentStore().path == filepath.Join(dir, storeFile) {
+		return commit()
+	}
+	next := openStore(dir, storage.Save)
+	// Reporting can call back into the account and the library, which
+	// already hold their locks during a switch.
+	if !s.publication.TryLock() {
+		return errors.New("achievements: reporting unlocks")
+	}
+	defer s.publication.Unlock()
+	if err := commit(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.store = next
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Service) currentStore() *store {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.store
+}
+
 func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -97,21 +128,21 @@ func (s *Service) SessionStopped(gameID string) {
 		slog.Warn("achievements scan skipped: service is not running", "game", gameID)
 		return
 	}
-	ctx := s.ctx
+	ctx, owner := s.ctx, s.store
 	s.wg.Add(1)
 	s.mu.Unlock()
 	go func() {
 		defer s.wg.Done()
-		s.afterSession(ctx, gameID)
+		s.afterSession(ctx, owner, gameID)
 	}()
 }
 
-func (s *Service) afterSession(ctx context.Context, gameID string) {
-	_, err := s.Scan(ctx, gameID)
+func (s *Service) afterSession(ctx context.Context, owner *store, gameID string) {
+	_, err := s.scan(ctx, owner, gameID)
 	switch {
 	case err == nil:
-	case ctx.Err() != nil:
-		slog.Info("achievements scan interrupted", "game", gameID, "error", ctx.Err())
+	case errors.Is(err, context.Canceled) || ctx.Err() != nil:
+		slog.Info("achievements scan interrupted", "game", gameID, "error", err)
 	case errors.Is(err, ErrGameNotFound):
 		slog.Info("achievements scan skipped: game left the library", "game", gameID)
 	case errors.Is(err, ErrNoSteamID):
@@ -160,13 +191,16 @@ func (s *Service) resolve(gameID string) (GameRef, error) {
 //
 //wails:ignore
 func (s *Service) Scan(ctx context.Context, gameID string) (Progress, error) {
-	return s.scan(ctx, gameID)
+	return s.scan(ctx, s.currentStore(), gameID)
 }
 
 // scan treats the first look at a game as a baseline: what is already earned
 // is stored without an announcement, which would otherwise list everything
 // earned long ago. Only keys the existing record did not have are announced.
-func (s *Service) scan(ctx context.Context, gameID string) (Progress, error) {
+func (s *Service) scan(ctx context.Context, owner *store, gameID string) (Progress, error) {
+	if owner != s.currentStore() {
+		return Progress{}, context.Canceled
+	}
 	if err := s.readOnly(); err != nil {
 		return Progress{}, err
 	}
@@ -181,13 +215,14 @@ func (s *Service) scan(ctx context.Context, gameID string) (Progress, error) {
 	for _, failure := range res.Failures {
 		slog.Warn("achievements progress file skipped", "game", gameID, "error", failure)
 	}
-	prog, err := s.merge(gameID, ref.AppID, res)
+	prog, err := s.merge(owner, gameID, ref.AppID, res)
 	if err != nil {
 		return Progress{}, err
 	}
 	if len(prog.NewKeys) > 0 && !prog.First {
-		s.announce(ctx, gameID, ref.AppID, prog.NewKeys)
-		s.report(gameID, ref.AppID, prog.NewKeys, prog.FreshAt)
+		if err := s.announce(ctx, owner, gameID, ref.AppID, prog.NewKeys, prog.FreshAt); err != nil {
+			return Progress{}, err
+		}
 	}
 	return prog.Progress, nil
 }
@@ -198,9 +233,12 @@ type mergeResult struct {
 	FreshAt map[string]time.Time
 }
 
-func (s *Service) merge(gameID, appID string, res scanResult) (mergeResult, error) {
+func (s *Service) merge(owner *store, gameID, appID string, res scanResult) (mergeResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if owner != s.store {
+		return mergeResult{}, context.Canceled
+	}
 	cur, had := s.store.games[gameID]
 	if had && cur.AppID != appID {
 		cur = record{}
@@ -238,8 +276,13 @@ func (s *Service) merge(gameID, appID string, res scanResult) (mergeResult, erro
 	return out, nil
 }
 
-func (s *Service) announce(ctx context.Context, gameID, appID string, keys []string) {
-	st, err := s.loadSchema(ctx, gameID, appID)
+func (s *Service) announce(ctx context.Context, owner *store, gameID, appID string, keys []string, at map[string]time.Time) error {
+	st, err := s.loadSchema(ctx, owner, gameID, appID)
+	s.publication.RLock()
+	defer s.publication.RUnlock()
+	if owner != s.currentStore() || errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
 	if err != nil {
 		slog.Warn("achievements names are not cached", "game", gameID, "error", err)
 	}
@@ -254,6 +297,8 @@ func (s *Service) announce(ctx context.Context, gameID, appID string, keys []str
 		}
 	}
 	s.emit(Event{GameID: gameID, Keys: keys, Names: names})
+	s.report(gameID, appID, keys, at)
+	return nil
 }
 
 func (s *Service) report(gameID, appID string, keys []string, at map[string]time.Time) {
@@ -278,7 +323,7 @@ type schemaState struct {
 // loadSchema returns the cached list while it is fresh and asks the source
 // otherwise. A failed fetch comes back as fetchErr next to whatever stale list
 // is stored; the returned error is a failure of the store itself.
-func (s *Service) loadSchema(ctx context.Context, gameID, appID string) (schemaState, error) {
+func (s *Service) loadSchema(ctx context.Context, owner *store, gameID, appID string) (schemaState, error) {
 	rec, _ := s.record(gameID)
 	lang := s.lang()
 	cached := schemaState{items: rec.Schema, none: rec.SchemaNone}
@@ -289,6 +334,9 @@ func (s *Service) loadSchema(ctx context.Context, gameID, appID string) (schemaS
 	if rec.AppID != appID {
 		cached = schemaState{}
 	}
+	if owner != s.currentStore() {
+		return schemaState{}, context.Canceled
+	}
 	items, err := s.schema.Schema(ctx, appID, lang)
 	none := false
 	switch {
@@ -298,18 +346,18 @@ func (s *Service) loadSchema(ctx context.Context, gameID, appID string) (schemaS
 		cached.fetchErr = err
 		return cached, nil //nolint:nilerr // the fetch failure travels in fetchErr and reaches the UI as SchemaUnavailable; the returned error is reserved for the store (invariant 27)
 	}
-	if err := s.cacheSchema(gameID, appID, lang, items, none); err != nil {
+	if err := s.cacheSchema(owner, gameID, appID, lang, items, none); err != nil {
 		return schemaState{}, err
 	}
 	return schemaState{items: items, none: none}, nil
 }
 
-func (s *Service) cacheSchema(gameID, appID, lang string, items []SchemaItem, none bool) error {
+func (s *Service) cacheSchema(owner *store, gameID, appID, lang string, items []SchemaItem, none bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur := s.store.games[gameID]
-	if cur.AppID != appID {
-		cur = record{}
+	if owner != s.store || cur.AppID != appID {
+		return context.Canceled
 	}
 	next := cur.clone()
 	next.AppID = appID
@@ -332,6 +380,7 @@ func (s *Service) Rescan(ctx context.Context, gameID string) (View, error) {
 }
 
 func (s *Service) view(ctx context.Context, gameID string, rescan bool) (View, error) {
+	owner := s.currentStore()
 	if err := s.readOnly(); err != nil {
 		return View{}, err
 	}
@@ -344,12 +393,15 @@ func (s *Service) view(ctx context.Context, gameID string, rescan bool) (View, e
 	}
 	rec, ok := s.record(gameID)
 	if rescan || !ok || rec.ScannedAt.IsZero() || rec.AppID != ref.AppID {
-		if _, err := s.scan(ctx, gameID); err != nil {
+		if _, err := s.scan(ctx, owner, gameID); err != nil {
 			return View{}, err
 		}
 		rec, _ = s.record(gameID)
 	}
-	st, err := s.loadSchema(ctx, gameID, ref.AppID)
+	st, err := s.loadSchema(ctx, owner, gameID, ref.AppID)
+	if owner != s.currentStore() {
+		return View{}, context.Canceled
+	}
 	if err != nil {
 		return View{}, err
 	}

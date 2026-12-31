@@ -59,6 +59,8 @@ type Service struct {
 	// opened; memory keeps the constructor's copy and nothing is saved over
 	// the file until the next start.
 	loadErr error
+
+	profileEpoch uint64
 }
 
 func NewService() (*Service, error) {
@@ -88,6 +90,39 @@ func newServiceAt(path string, now func() time.Time) (*Service, error) {
 	}
 	s.sessions, s.days = sessions, days
 	return s, nil
+}
+
+// UseProfile runs inside the library's profile switch, after the final
+// play record has drained. Keep the old log if activation fails.
+//
+//wails:ignore
+func (s *Service) UseProfile(path string, commit func() error) error {
+	s.mu.Lock()
+	current, loadErr, now := s.path, s.loadErr, s.now
+	s.mu.Unlock()
+	if current == path {
+		if loadErr != nil {
+			return loadErr
+		}
+		return commit()
+	}
+	sessions, days, err := readLog(path, now)
+	if err != nil {
+		return err
+	}
+	if err := commit(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.path, s.sessions, s.days = path, sessions, days
+	s.profileEpoch++
+	s.loadErr = nil
+	recovered := s.status.Clear()
+	s.mu.Unlock()
+	if recovered {
+		platform.Emit(EventDegraded, DegradedStatus{})
+	}
+	return nil
 }
 
 // readLog is the constructor's reading of the log: the file migrated to the
@@ -131,6 +166,25 @@ func (s *Service) ReloadBeforeGateOpens(_ context.Context) error {
 	s.loadErr = nil
 	s.sessions, s.days = sessions, days
 	s.mu.Unlock()
+	return nil
+}
+
+// ProfileEpoch lets a reader spanning multiple services detect a profile
+// switch without holding the log lock while calling the library.
+//
+//wails:ignore
+func (s *Service) ProfileEpoch() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.profileEpoch
+}
+
+// The library resolves titles outside mu. Reject a snapshot if the profile
+// switched during lookup, even if it has already switched back.
+func (s *Service) checkProfile(epoch uint64) error {
+	if epoch != s.ProfileEpoch() {
+		return context.Canceled
+	}
 	return nil
 }
 

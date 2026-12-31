@@ -127,7 +127,7 @@ func TestSyncLibraryKeepsTimeRecordedDuringFetch(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	open := func(lib *library.Service) *accountsync.Service {
-		svc, err := accountsync.NewService(dir, server.URL, account.SessionAccess{Token: func() (string, error) { return "test", nil }}, syncSettings{cfg}, syncLibrary{lib}, syncCatalog{cat}, syncMetadata{})
+		svc, err := accountsync.NewService(dir, server.URL, account.SessionAccess{Token: func() (string, error) { return "test", nil }}, syncSettings{cfg}, syncLibrary{svc: lib}, syncCatalog{cat}, syncMetadata{})
 		must(err)
 		return svc
 	}
