@@ -80,7 +80,7 @@
       {#each shelves as shelf (shelf.id)}
         <section class="shelf" aria-label={shelfTitle(shelf.id)}>
           <h2>{shelfTitle(shelf.id)}<span>{shelf.games.length}</span></h2>
-          <div class="rail">
+          <div class="rail" data-bp-track="rail">
             {#each shelf.games as game (game.id)}
               {@const key = `${shelf.id}:${game.id}`}
               <button class="game" data-bp-focus={key} data-bp-row={shelf.id} data-game-id={game.id} data-bp-default={shelf === shelves[0] && game === shelf.games[0] ? '' : undefined}
