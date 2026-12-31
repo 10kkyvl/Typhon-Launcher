@@ -230,6 +230,15 @@ function messageRevisionKey(peerId: string, messageId: string): string {
   return `${peerId}:${messageId}`;
 }
 
+function keepExisting(current: Message, incoming: Message, protectedIds?: Set<string>): boolean {
+  if (current.id.startsWith('local:')) return false;
+  // Replaying the pending outbox must not replace the server confirmation.
+  if (incoming.id.startsWith('local:') || protectedIds?.has(current.id)) return true;
+  const currentAt = Date.parse(current.editedAt ?? current.createdAt);
+  const incomingAt = Date.parse(incoming.editedAt ?? incoming.createdAt);
+  return (Number.isNaN(currentAt) ? 0 : currentAt) > (Number.isNaN(incomingAt) ? 0 : incomingAt);
+}
+
 function mergeMessage(
   list: Message[],
   incoming: Message,
@@ -239,18 +248,38 @@ function mergeMessage(
   incoming = normalizeMessage(incoming);
   const index = list.findIndex((message) => message.id === incoming.id || message.clientId === incoming.clientId);
   if (index < 0) return sortMessages([...list, incoming]);
-  const current = list[index];
-  if (preserveNewer && !current.id.startsWith('local:')) {
-    if (protectedIds?.has(current.id)) return sortMessages(list);
-    const currentAt = Date.parse(current.editedAt ?? current.createdAt);
-    const incomingAt = Date.parse(incoming.editedAt ?? incoming.createdAt);
-    if ((Number.isNaN(currentAt) ? 0 : currentAt) > (Number.isNaN(incomingAt) ? 0 : incomingAt)) {
-      return sortMessages(list);
-    }
-  }
+  if (preserveNewer && keepExisting(list[index], incoming, protectedIds)) return sortMessages(list);
   const next = [...list];
   next[index] = incoming;
   return sortMessages(next);
+}
+
+function mergeHistory(messages: Message[], protectedIds: Set<string>): Message[] {
+  const rows: Message[] = [];
+  const byId = new Map<string, number>();
+  const byClient = new Map<string, number>();
+  for (const message of messages) {
+    const server = byId.get(message.id);
+    const client = byClient.get(message.clientId);
+    const index = server ?? client;
+    if (index !== undefined) {
+      const current = rows[index];
+      // A collision across two rows or a changed timestamp depends on the
+      // previous chronological order, including its stable tie breaks.
+      if ((server !== undefined && client !== undefined && server !== client)
+        || current.createdAt !== message.createdAt || !isMessageAlive(message)) {
+        return messages.reduce<Message[]>((list, item) => mergeMessage(list, item, true, protectedIds), []);
+      }
+      if (keepExisting(current, message, protectedIds)) continue;
+      byId.delete(current.id);
+      byClient.delete(current.clientId);
+    } else if (!isMessageAlive(message)) continue;
+    const slot = index ?? rows.length;
+    rows[slot] = message;
+    byId.set(message.id, slot);
+    byClient.set(message.clientId, slot);
+  }
+  return sortMessages(rows);
 }
 
 function setMessage(peerId: string, message: Message): void {
@@ -427,10 +456,7 @@ export async function loadMessages(peerId: string, before = '', append = false, 
           .filter((message) => (messageRevisions.get(messageRevisionKey(peerId, message.id)) ?? 0) > (requestRevisions.get(message.id) ?? 0))
           .map((message) => message.id),
       );
-      const merged = [...base, ...filtered, ...keepLocal].reduce<Message[]>(
-        (list, message) => mergeMessage(list, message, true, protectedIds),
-        [],
-      );
+      const merged = mergeHistory([...base, ...filtered, ...keepLocal], protectedIds);
       return { ...all, [peerId]: merged };
     });
     nextByPeer.update((all) => {
