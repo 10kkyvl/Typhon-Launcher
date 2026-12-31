@@ -5,9 +5,13 @@ import (
 	"strings"
 )
 
+var apostropheReplacer = strings.NewReplacer("'", "", "’", "", "`", "")
+
 func normKey(w string) string {
 	w = strings.ToLower(w)
-	w = strings.NewReplacer("'", "", "’", "", "`", "").Replace(w)
+	if strings.ContainsAny(w, "'’`") {
+		w = apostropheReplacer.Replace(w)
+	}
 	return w
 }
 

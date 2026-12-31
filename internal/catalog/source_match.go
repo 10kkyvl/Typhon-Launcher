@@ -195,7 +195,7 @@ func (s *Service) ResolveSourceQueries(ctx context.Context, queries []ReleaseQue
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	previous := append([]Game(nil), s.games...)
+	previous := s.games
 	out := make([]Match, len(queries))
 	changed := false
 	for i, query := range queries {
@@ -243,12 +243,18 @@ func (s *Service) ResolveSourceQueries(ctx context.Context, queries []ReleaseQue
 				merged.Platforms = g.Platforms
 			}
 			if merged.ParentID != old.ParentID || merged.GameType != old.GameType || len(merged.Platforms) != len(old.Platforms) {
+				if !changed {
+					previous = append([]Game(nil), s.games...)
+				}
 				s.games[pos] = merged
 				s.updateIndexAtLocked(pos, old)
 				changed = true
 			}
 			g = merged
 		} else {
+			if !changed {
+				previous = append([]Game(nil), s.games...)
+			}
 			s.games = append(s.games, g)
 			s.addToIndexLocked(g)
 			changed = true

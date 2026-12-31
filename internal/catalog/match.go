@@ -47,14 +47,15 @@ func (idx *index) resolve(q Query, overrides map[string]string) Match {
 	for _, pos := range idx.byAlias[q.Normalized] {
 		consider(pos, scoreAlias, MethodAlias)
 	}
-	for _, pos := range idx.candidates(q.Normalized) {
+	tokens := titles.TokenSet(q.Normalized)
+	for _, pos := range idx.candidates(tokens) {
 		e := idx.entries[pos]
 		if !e.matchable {
 			continue
 		}
-		score := titles.Similarity(q.Normalized, e.normalized)
+		score := titles.NormalizedSimilarity(q.Normalized, e.normalized, tokens, e.tokens)
 		for _, alias := range e.aliases {
-			score = maxFloat(score, titles.Similarity(q.Normalized, alias))
+			score = maxFloat(score, titles.NormalizedSimilarity(q.Normalized, alias, tokens, titles.TokenSet(alias)))
 		}
 		if score > scoreFuzzyCap {
 			score = scoreFuzzyCap

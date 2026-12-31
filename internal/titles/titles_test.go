@@ -334,3 +334,16 @@ func TestLanguageCodeDoesNotEatTitleWords(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeAdjacentDelimiters(t *testing.T) {
+	for raw, want := range map[string]string{
+		"  && R&D 'n’ Roll  ": "and and r and d n roll",
+		"Été—ЯБЛОКО\t3":       "ete яблоко 3",
+		"a—‘’   /b":           "a b",
+		"  &':'":              "and",
+	} {
+		if got := Normalize(raw); got != want {
+			t.Errorf("Normalize(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

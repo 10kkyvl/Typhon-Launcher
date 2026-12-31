@@ -35,7 +35,10 @@ func sanitize(games []Game) ([]Game, bool) {
 }
 
 func splitAliases(game Game) (kept, dropped []string) {
-	normalized := titles.Normalize(game.Title)
+	var normalized string
+	if len(game.Aliases) > 0 && game.ServerID == "" {
+		normalized = titles.Normalize(game.Title)
+	}
 	for _, alias := range game.Aliases {
 		valid := len(alias) <= maxAliasLen
 		if valid && game.ServerID != "" {

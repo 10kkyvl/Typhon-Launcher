@@ -31,20 +31,15 @@ func Similarity(a, b string) float64 {
 		return 1
 	}
 
-	setA := TokenSet(na)
-	setB := TokenSet(nb)
+	return NormalizedSimilarity(na, nb, TokenSet(na), TokenSet(nb))
+}
 
-	tokenSim := overlapCoefficient(setA, setB)
-	levSim := levenshteinSimilarity(na, nb)
-
-	score := 0.5*tokenSim + 0.5*levSim
-	if score < 0 {
-		score = 0
+// NormalizedSimilarity expects normalized titles and their sorted TokenSet values.
+func NormalizedSimilarity(a, b string, tokensA, tokensB []string) float64 {
+	if a == b {
+		return 1
 	}
-	if score > 1 {
-		score = 1
-	}
-	return score
+	return 0.5*overlapCoefficient(tokensA, tokensB) + 0.5*levenshteinSimilarity(a, b)
 }
 
 func overlapCoefficient(a, b []string) float64 {
@@ -54,21 +49,20 @@ func overlapCoefficient(a, b []string) float64 {
 	if len(a) == 0 || len(b) == 0 {
 		return 0
 	}
-	set := make(map[string]struct{}, len(a))
-	for _, w := range a {
-		set[w] = struct{}{}
-	}
 	inter := 0
-	for _, w := range b {
-		if _, ok := set[w]; ok {
+	for i, j := 0, 0; i < len(a) && j < len(b); {
+		switch {
+		case a[i] < b[j]:
+			i++
+		case a[i] > b[j]:
+			j++
+		default:
+			i++
+			j++
 			inter++
 		}
 	}
-	min := len(a)
-	if len(b) < min {
-		min = len(b)
-	}
-	return float64(inter) / float64(min)
+	return float64(inter) / float64(min(len(a), len(b)))
 }
 
 func levenshteinSimilarity(a, b string) float64 {
@@ -93,41 +87,23 @@ func levenshteinSimilarity(a, b string) float64 {
 }
 
 func levenshtein(a, b []rune) int {
-	if len(a) == 0 {
-		return len(b)
+	// Both inputs have already been capped. Reuse one row of distances.
+	var row [maxLevInput + 1]int
+	for j := 0; j <= len(b); j++ {
+		row[j] = j
 	}
-	if len(b) == 0 {
-		return len(a)
-	}
-
-	prev := make([]int, len(b)+1)
-	curr := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-
-	for i := 1; i <= len(a); i++ {
-		curr[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
+	for i, x := range a {
+		diagonal := i
+		row[0] = i + 1
+		for j, y := range b {
+			up := row[j+1]
+			cost := 0
+			if x != y {
+				cost = 1
 			}
-			del := prev[j] + 1
-			ins := curr[j-1] + 1
-			sub := prev[j-1] + cost
-
-			m := del
-			if ins < m {
-				m = ins
-			}
-			if sub < m {
-				m = sub
-			}
-			curr[j] = m
+			row[j+1] = min(min(row[j], up)+1, diagonal+cost)
+			diagonal = up
 		}
-		prev, curr = curr, prev
 	}
-
-	return prev[len(b)]
+	return row[len(b)]
 }
