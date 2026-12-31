@@ -2,7 +2,9 @@ package diskusage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -10,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"typhon/internal/library"
 	"typhon/internal/screenshots"
 )
 
@@ -178,6 +181,7 @@ func TestWalkRequestedDuringADeleteMeasuresWhatTheDeleteLeft(t *testing.T) {
 
 func TestCancelScanStopsTheWalk(t *testing.T) {
 	r := newRig(t)
+	r.addGame(t, "pending", 100)
 	block := newBlockingShots(r.shots)
 	r.svc.deps.Screenshots = block
 
@@ -192,6 +196,9 @@ func TestCancelScanStopsTheWalk(t *testing.T) {
 	}
 	if r.svc.Cached() != nil {
 		t.Fatal("a cancelled walk left a report")
+	}
+	if len(r.lib.updates) != 0 {
+		t.Fatal("a cancelled walk published sizes before finishing")
 	}
 }
 
@@ -278,5 +285,73 @@ func TestScannedAtIsWhenTheWalkStarted(t *testing.T) {
 	}
 	if cached := r.svc.Cached(); cached == nil || !cached.ScannedAt.Equal(got.rep.ScannedAt) {
 		t.Fatalf("Cached = %+v", cached)
+	}
+}
+
+func TestScanRechecksInstallationsBeforeSavingSizes(t *testing.T) {
+	r := newRig(t)
+	for _, id := range []string{"moved", "removed", "uninstalled", "newer", "kept"} {
+		r.addGame(t, id, 100)
+	}
+	path := filepath.Join(t.TempDir(), "library.json")
+	data, err := json.Marshal(r.lib.games)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := library.NewServiceAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.svc.deps.Library = lib
+	block := newBlockingShots(r.shots)
+	r.svc.deps.Screenshots = block
+	scan := scanAsync(r.svc, t.Context())
+	receive(t, block.entered, "the walk after measuring games")
+
+	destination := t.TempDir()
+	if _, err := lib.Relocate("moved", destination); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.RemoveGame("removed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.MarkUninstalled("uninstalled"); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := lib.UpdateMeasuredSize("newer", filepath.Join(r.games, "newer"), 200, false); err != nil || !changed {
+		t.Fatalf("new size: %v, %v", changed, err)
+	}
+	if _, err := lib.SetFavorite("kept", true); err != nil {
+		t.Fatal(err)
+	}
+	close(block.release)
+	result := receive(t, scan, "the finished scan")
+	if result.err != nil || len(result.rep.Warnings) != 1 || result.rep.Warnings[0].Code != WarnSizeNotSaved {
+		t.Fatalf("scan: %v, warnings: %+v", result.err, result.rep.Warnings)
+	}
+
+	reopened, err := library.NewServiceAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int64{"moved": 1, "uninstalled": 0, "newer": 200, "kept": 100}
+	for _, svc := range []*library.Service{lib, reopened} {
+		games := svc.GetGames()
+		if len(games) != len(want) {
+			t.Fatalf("unexpected library after removal: %+v", games)
+		}
+		for _, g := range games {
+			if size, ok := want[g.ID]; !ok || g.SizeBytes != size || g.SizeUnknown {
+				t.Fatalf("unexpected size: %+v", g)
+			}
+			if (g.ID == "kept" && !g.Favorite) ||
+				(g.ID == "moved" && g.InstallDir != destination) ||
+				(g.ID == "uninstalled" && !g.Uninstalled) {
+				t.Fatalf("concurrent edit lost: %+v", g)
+			}
+		}
 	}
 }
