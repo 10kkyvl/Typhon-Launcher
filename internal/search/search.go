@@ -79,7 +79,7 @@ type gameCatalog interface {
 }
 
 type releaseIndex interface {
-	SearchReleaseMatches(query string, canonicalIDs map[string]string, unmatchedLimit int) sources.ReleaseMatches
+	ReleaseStats(canonicalIDs map[string]string) map[string]sources.GameReleaseInfo
 }
 
 type Service struct {
@@ -195,8 +195,7 @@ func (s *Service) collectReleases(entries map[string]*entry, q query) {
 	}
 	// Only server-selected identities receive source annotations. Source titles
 	// and unmatched releases cannot introduce search results.
-	matches := s.sources.SearchReleaseMatches(q.raw, known, 0)
-	for gameID, info := range matches.Games {
+	for gameID, info := range s.sources.ReleaseStats(known) {
 		if e := entries[gameID]; e != nil {
 			e.hit.Releases = info.Releases
 			e.hit.Sources = info.Sources

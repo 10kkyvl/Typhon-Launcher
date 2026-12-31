@@ -66,14 +66,13 @@ func containsAny(values []string, needle string) bool {
 
 type fakeSources struct {
 	matches sources.ReleaseMatches
-	queries []string
+
 	gameIDs []map[string]string
 }
 
-func (f *fakeSources) SearchReleaseMatches(query string, gameIDs map[string]string, _ int) sources.ReleaseMatches {
-	f.queries = append(f.queries, query)
+func (f *fakeSources) ReleaseStats(gameIDs map[string]string) map[string]sources.GameReleaseInfo {
 	f.gameIDs = append(f.gameIDs, gameIDs)
-	return f.matches
+	return f.matches.Games
 }
 
 func noReleases() *fakeSources {
@@ -116,8 +115,8 @@ func TestEmptyQueryReturnsNothing(t *testing.T) {
 			t.Fatalf("query %q must return nothing, got %+v", query, result)
 		}
 	}
-	if len(backend.queries) != 0 {
-		t.Fatalf("empty query must not reach the release index, got %v", backend.queries)
+	if len(backend.gameIDs) != 0 {
+		t.Fatalf("empty query must not reach the release index, got %v", backend.gameIDs)
 	}
 }
 
@@ -134,8 +133,8 @@ func TestSingleCharacterQueryFindsTitlesButSkipsReleases(t *testing.T) {
 	if len(result.Games) != 1 || result.Games[0].ID != "lib-1" {
 		t.Fatalf("expected the installed game, got %+v", result.Games)
 	}
-	if len(backend.queries) != 0 {
-		t.Fatalf("single character query must not scan releases, got %v", backend.queries)
+	if len(backend.gameIDs) != 0 {
+		t.Fatalf("single character query must not scan releases, got %v", backend.gameIDs)
 	}
 }
 

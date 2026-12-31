@@ -715,6 +715,21 @@ func (s *Service) SearchReleaseMatches(query string, canonicalIDs map[string]str
 	if unmatchedLimit < 0 {
 		unmatchedLimit = 0
 	}
+	return s.releaseMatches(search, canonicalIDs, unmatchedLimit)
+}
+
+// ReleaseStats only annotates the games already returned by catalog search.
+//
+//wails:ignore
+func (s *Service) ReleaseStats(canonicalIDs map[string]string) map[string]GameReleaseInfo {
+	if len(canonicalIDs) == 0 {
+		return nil
+	}
+	return s.releaseMatches("", canonicalIDs, 0).Games
+}
+
+func (s *Service) releaseMatches(search string, canonicalIDs map[string]string, unmatchedLimit int) ReleaseMatches {
+	matches := ReleaseMatches{Games: map[string]GameReleaseInfo{}, Unmatched: []ReleaseView{}}
 	normalized := titles.Normalize(search)
 
 	s.mu.Lock()
@@ -731,9 +746,8 @@ func (s *Service) SearchReleaseMatches(query string, canonicalIDs map[string]str
 			if r.Ignored || r.Availability != AvailabilityAvailable {
 				continue
 			}
-			hit := releaseMatchesQuery(r, search, normalized)
 			if r.CanonicalGameID == nil || *r.CanonicalGameID == "" {
-				if hit {
+				if search != "" && releaseMatchesQuery(r, search, normalized) {
 					unmatched = append(unmatched, r)
 				}
 				continue
@@ -742,7 +756,7 @@ func (s *Service) SearchReleaseMatches(query string, canonicalIDs map[string]str
 			// Combine aliases before counting distinct feeds and selecting the newest version.
 			if canonical := canonicalIDs[gameID]; canonical != "" {
 				gameID = canonical
-			} else if !hit {
+			} else if search == "" || !releaseMatchesQuery(r, search, normalized) {
 				continue
 			}
 			a := agg[gameID]
