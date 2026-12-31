@@ -31,38 +31,34 @@ func (s *Service) RecentUnlocks(limit int) ([]RecentUnlock, error) {
 		s.mu.Unlock()
 		return nil, err
 	}
-	out := []RecentUnlock{}
-	for gameID, rec := range s.store.games {
-		if len(rec.Unlocked) == 0 {
-			continue
-		}
-		known := make(map[string]SchemaItem, len(rec.Schema))
-		for _, item := range rec.Schema {
-			known[item.Key] = item
-		}
+	out := make([]RecentUnlock, 0, limit)
+	for gameID, rec := range owner.games {
 		for key, at := range rec.Unlocked {
 			if at.IsZero() {
 				continue
 			}
-			item := known[key]
-			out = append(out, RecentUnlock{GameID: gameID, Key: key, Name: item.Name, Icon: item.Icon, UnlockedAt: at})
+			item := RecentUnlock{GameID: gameID, Key: key, UnlockedAt: at}
+			if len(out) == limit && !moreRecent(item, out[limit-1]) {
+				continue
+			}
+			i := sort.Search(len(out), func(i int) bool { return moreRecent(item, out[i]) })
+			if len(out) < limit {
+				out = append(out, RecentUnlock{})
+			}
+			copy(out[i+1:], out[i:])
+			out[i] = item
+		}
+	}
+	for i, u := range out {
+		schema := owner.games[u.GameID].Schema
+		for j := len(schema) - 1; j >= 0; j-- {
+			if schema[j].Key == u.Key {
+				out[i].Name, out[i].Icon = schema[j].Name, schema[j].Icon
+				break
+			}
 		}
 	}
 	s.mu.Unlock()
-
-	sort.Slice(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if !a.UnlockedAt.Equal(b.UnlockedAt) {
-			return a.UnlockedAt.After(b.UnlockedAt)
-		}
-		if a.GameID != b.GameID {
-			return a.GameID < b.GameID
-		}
-		return a.Key < b.Key
-	})
-	if len(out) > limit {
-		out = out[:limit]
-	}
 	if len(out) == 0 {
 		return out, nil
 	}
@@ -79,4 +75,14 @@ func (s *Service) RecentUnlocks(limit int) ([]RecentUnlock, error) {
 		out[i].Title = titles[out[i].GameID]
 	}
 	return out, nil
+}
+
+func moreRecent(a, b RecentUnlock) bool {
+	if !a.UnlockedAt.Equal(b.UnlockedAt) {
+		return a.UnlockedAt.After(b.UnlockedAt)
+	}
+	if a.GameID != b.GameID {
+		return a.GameID < b.GameID
+	}
+	return a.Key < b.Key
 }
