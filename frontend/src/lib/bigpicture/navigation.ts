@@ -333,6 +333,29 @@ function adjacentCard(root: HTMLElement, direction: BigPictureDirection): HTMLEl
   return null;
 }
 
+// At an outer edge of a uniform grid only controls outside it can win.
+// Keep those in the search, including the filters above the first row.
+function gridEdgeControls(root: HTMLElement, direction: BigPictureDirection): HTMLElement[] | null {
+  const active = root.ownerDocument?.activeElement;
+  if (active?.parentElement?.dataset?.bpTrack !== 'grid' || !root.contains(active)
+    || !active.hasAttribute('data-bp-focus') || !isFocusable(active)) return null;
+  const current = readRect(active);
+  if (direction === 'up' || direction === 'down') {
+    const grid = active.parentElement;
+    const edge = direction === 'up' ? grid.firstElementChild : grid.lastElementChild;
+    if (!edge || !isAligned('right', current, readRect(edge))) return null;
+  } else {
+    const neighbor = direction === 'left' ? active.previousElementSibling : active.nextElementSibling;
+    if (neighbor) {
+      const rect = readRect(neighbor);
+      if (!rect.height || isAligned(direction, current, rect)) return null;
+    }
+  }
+  if (root.querySelectorAll('[data-bp-track="grid"]').length !== 1) return null;
+  const others = root.querySelectorAll<HTMLElement>('[data-bp-focus]:not([data-bp-track="grid"] > *)');
+  return [active as HTMLElement, ...others];
+}
+
 // The ordered shelves use equal-width buttons. Only the two neighboring
 // centres on a shelf can win the vertical comparison, even mid-scroll.
 function shelfControls(root: HTMLElement, direction: BigPictureDirection): HTMLElement[] | null {
@@ -389,7 +412,7 @@ export function moveFocus(root: HTMLElement, direction: BigPictureDirection): bo
 
   let queried: ArrayLike<FocusableElement> | null = null;
   try {
-    queried = shelfControls(root, direction) ?? root.querySelectorAll<HTMLElement>('[data-bp-focus]');
+    queried = gridEdgeControls(root, direction) ?? shelfControls(root, direction) ?? root.querySelectorAll<HTMLElement>('[data-bp-focus]');
   } catch {
     return false;
   }

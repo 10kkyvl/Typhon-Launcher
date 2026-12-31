@@ -35,6 +35,27 @@ describe('Big Picture card tracks', () => {
     expect(reads).toBeLessThan(60);
   });
 
+  it('does not scan other rows at grid edges and retains outside controls', () => {
+    const grid = track(document.body, 500, 10);
+    grid[250].focus();
+    expect(moveFocus(document.body, 'left')).toBe(false);
+    grid[259].focus();
+    expect(moveFocus(document.body, 'right')).toBe(false);
+    grid[495].focus();
+    expect(moveFocus(document.body, 'down')).toBe(false);
+    grid[1].focus();
+    expect(moveFocus(document.body, 'up')).toBe(false);
+    const side = document.createElement('button');
+    side.dataset.bpFocus = '';
+    side.getClientRects = grid[0].getClientRects;
+    grid[259].focus();
+    document.body.append(side);
+    side.getBoundingClientRect = () => new DOMRect(1100, 2750, 100, 100);
+    expect(moveFocus(document.body, 'right')).toBe(true);
+    expect(document.activeElement).toBe(side);
+    expect(reads).toBeLessThan(30);
+  });
+
   it('falls back for disabled targets, inert controls and incomplete last rows', () => {
     const grid = track(document.body, 23, 10);
     grid[11].disabled = true;
