@@ -733,3 +733,27 @@ func exists(path string) bool {
 	_, err := os.Stat(filepath.Clean(path))
 	return err == nil
 }
+
+func TestSnapshotWritersCopyNestedFilesAndStopOnCancel(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "save")
+	for i := range 40 {
+		name := filepath.Join(src, "nested", string(rune('a'+i%20)), string(rune('0'+i/20)))
+		mkFile(t, name, 256*1024+i)
+	}
+	dst := filepath.Join(root, "backup")
+	if err := CopySnapshotDir(t.Context(), src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyCopy(t.Context(), src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if err := CopySnapshotDir(t.Context(), src, dst); !errors.Is(err, ErrDestExists) {
+		t.Fatalf("clobbered destination: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := CopySnapshotDir(ctx, src, filepath.Join(root, "cancelled")); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel: %v", err)
+	}
+}
