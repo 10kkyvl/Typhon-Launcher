@@ -32,7 +32,7 @@ func (s *Service) RecentUnlocks(limit int) ([]RecentUnlock, error) {
 		return nil, err
 	}
 	out := make([]RecentUnlock, 0, limit)
-	for gameID, rec := range owner.games {
+	for gameID, rec := range s.store.games {
 		for key, at := range rec.Unlocked {
 			if at.IsZero() {
 				continue
@@ -50,7 +50,7 @@ func (s *Service) RecentUnlocks(limit int) ([]RecentUnlock, error) {
 		}
 	}
 	for i, u := range out {
-		schema := owner.games[u.GameID].Schema
+		schema := s.store.games[u.GameID].Schema
 		for j := len(schema) - 1; j >= 0; j-- {
 			if schema[j].Key == u.Key {
 				out[i].Name, out[i].Icon = schema[j].Name, schema[j].Icon
