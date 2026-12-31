@@ -1,5 +1,264 @@
 [
   {
+    "version": "2.0.1",
+    "publishedAt": "2026-12-31T00:00:00Z",
+    "summary": "Библиотека и длинные переписки открываются быстрее. Исправили ошибки синхронизации, восстановления сохранений и переноса игр.",
+    "changes": [
+      {
+        "kind": "changed",
+        "text": "В больших библиотеках список и сетка быстрее открываются и плавнее прокручиваются."
+      },
+      {
+        "kind": "changed",
+        "text": "В свёрнутом виде и во время игры лаунчер освобождает больше памяти."
+      },
+      {
+        "kind": "changed",
+        "text": "Карточки появляются постепенно. Новое описание игры сохраняется отдельно от основного каталога."
+      },
+      {
+        "kind": "changed",
+        "text": "При обновлении крупных источников лаунчер расходует меньше памяти и реже пишет на диск."
+      },
+      {
+        "kind": "changed",
+        "text": "Подсчёт места на диске стал быстрее. Размеры всех игр сохраняются за один раз."
+      },
+      {
+        "kind": "changed",
+        "text": "В Big Picture быстрее открываются полки и сетка библиотеки. Переходы между играми с геймпада стали отзывчивее."
+      },
+      {
+        "kind": "changed",
+        "text": "Длинные переписки быстрее открываются. Новые сообщения не сбивают прокрутку, пока вы читаете историю."
+      },
+      {
+        "kind": "changed",
+        "text": "В подробностях загрузки быстрее открывается список из нескольких тысяч файлов."
+      },
+      {
+        "kind": "changed",
+        "text": "Для недавних достижений загружаются только нужные значки."
+      },
+      {
+        "kind": "changed",
+        "text": "При обновлении множества обложек лаунчер реже обращается к диску."
+      },
+      {
+        "kind": "changed",
+        "text": "Синхронизация быстрее восстанавливает сразу несколько игр в библиотеке."
+      },
+      {
+        "kind": "fixed",
+        "text": "После отключения синхронизации лаунчер прекращает отправлять достижения и применять изменения библиотеки из облака."
+      },
+      {
+        "kind": "fixed",
+        "text": "При синхронизации сохраняются правки разных настроек на двух устройствах и минуты, сыгранные во время обмена."
+      },
+      {
+        "kind": "fixed",
+        "text": "Повторно добавленная игра больше не исчезает при перезапуске из-за разницы во времени на устройствах."
+      },
+      {
+        "kind": "fixed",
+        "text": "После обрыва связи первая отправка библиотеки в облако продолжается без потери уже переданного времени игры."
+      },
+      {
+        "kind": "fixed",
+        "text": "Облако распознаёт изменения в сохранениях, даже если размер файла и дата изменения остались прежними."
+      },
+      {
+        "kind": "fixed",
+        "text": "Восстановление повторно проверяет локальные файлы. При повторной попытке исходная копия остаётся на месте."
+      },
+      {
+        "kind": "fixed",
+        "text": "После сбоя при удалении копии лаунчер больше не отправляет её в облако заново."
+      },
+      {
+        "kind": "fixed",
+        "text": "Рабочая копия в облаке сохраняется, если новый архив содержит недопустимые имена файлов."
+      },
+      {
+        "kind": "fixed",
+        "text": "После перезапуска очередь загрузок сохраняет паузу и учитывает загрузки, запущенные вручную."
+      },
+      {
+        "kind": "fixed",
+        "text": "После переподключения лаунчер проверяет и использует уже скачанные части файлов."
+      },
+      {
+        "kind": "fixed",
+        "text": "При паузе или разрыве соединения лаунчер отменяет оставшиеся запросы на скачивание частей файлов."
+      },
+      {
+        "kind": "fixed",
+        "text": "При удалении многофайловой загрузки соседние файлы за пределами её папки остаются на месте."
+      },
+      {
+        "kind": "fixed",
+        "text": "При переносе игры на другой диск сохраняются файлы, изменившиеся в исходной папке во время копирования."
+      },
+      {
+        "kind": "fixed",
+        "text": "Если поставить обновление игры на паузу, лаунчер больше не считает его зависшим."
+      },
+      {
+        "kind": "fixed",
+        "text": "После восстановления прерванного обновления игры лаунчер заново проверяет, к какой версии можно откатиться."
+      },
+      {
+        "kind": "fixed",
+        "text": "Если обновление самого лаунчера прервалось, при восстановлении сохраняется последняя рабочая копия."
+      },
+      {
+        "kind": "fixed",
+        "text": "Повторная попытка установки больше не запускает второй установщик для той же загрузки."
+      },
+      {
+        "kind": "fixed",
+        "text": "При отмене поиска установленных игр импорт останавливается."
+      },
+      {
+        "kind": "fixed",
+        "text": "Повторные нажатия в карточке игры больше не дублируют запуск и остановку."
+      },
+      {
+        "kind": "fixed",
+        "text": "Сеанс игры через эмулятор завершается, когда лаунчер подтверждает выход из эмулятора."
+      },
+      {
+        "kind": "fixed",
+        "text": "На Mac удаление игры из вложенной папки больше не затрагивает бутылку CrossOver другой игры."
+      },
+      {
+        "kind": "fixed",
+        "text": "Поиск учитывает разные названия одной игры при подсчёте источников и выборе версии."
+      },
+      {
+        "kind": "fixed",
+        "text": "Если источник убрал релиз, список отслеживания переключается на доступное зеркало без повторного уведомления."
+      },
+      {
+        "kind": "fixed",
+        "text": "Ошибка при сохранении предыдущей правки больше не стирает свежий текст заметки."
+      },
+      {
+        "kind": "fixed",
+        "text": "Чат восстанавливает получение сообщений, если соединение перестало передавать данные."
+      },
+      {
+        "kind": "fixed",
+        "text": "Изменение видимости игры во время сеанса теперь сразу отражается в вашем статусе."
+      },
+      {
+        "kind": "fixed",
+        "text": "Если синхронизация прервалась, при повторной отправке сохраняются и новые достижения."
+      },
+      {
+        "kind": "fixed",
+        "text": "Отложенные команды с других устройств остаются привязаны к исходному аккаунту."
+      },
+      {
+        "kind": "fixed",
+        "text": "Ещё 93 изменения — 74 небольших исправления и 19 оптимизаций."
+      }
+    ],
+    "translations": {
+      "en": {
+        "summary": "Libraries and long chats open faster. We fixed issues with sync, restoring saves and moving games.",
+        "changes": [
+          "Large libraries open faster and scroll more smoothly in both list and grid view.",
+          "The launcher frees more memory while minimized or while you play.",
+          "Cards appear in batches. Updated descriptions are saved separately from the main catalog.",
+          "Refreshing large sources uses less memory and fewer disk writes.",
+          "Disk usage scans are faster and save all game sizes at once.",
+          "Big Picture opens shelves and the library grid faster. Moving between games with a controller is more responsive.",
+          "Long chats open faster. New messages no longer pull you away from the part of the conversation you’re reading.",
+          "Download details open faster for downloads containing thousands of files.",
+          "Recent achievements load only the icons they need.",
+          "Refreshing many covers at once takes fewer disk operations.",
+          "Sync restores groups of missing games to your library faster.",
+          "Turning off sync stops pending achievement uploads and changes to your library from the cloud.",
+          "Sync keeps independent settings changes across devices and playtime earned during the sync.",
+          "Games you add back stay in your library after restart even if device clocks differ.",
+          "After a connection drop, the first library upload resumes without losing playtime already sent.",
+          "Cloud sync detects changes to saves even when file size and modification time stay the same.",
+          "Restoring rechecks local saves. Retrying preserves the original backup.",
+          "Interrupted deletions no longer cause saves to be uploaded again.",
+          "Invalid file names in a new archive no longer put your existing cloud backup at risk.",
+          "After a restart, the download queue keeps paused items paused and remembers manual starts.",
+          "After reconnecting, the launcher rechecks and reuses downloaded pieces.",
+          "Pausing or disconnecting cancels outstanding requests for file pieces.",
+          "Removing a multi-file download leaves files outside its folder untouched.",
+          "Moving a game keeps files that changed in the source folder during the copy.",
+          "A paused game update is no longer treated as stalled.",
+          "After recovering an interrupted game update, the launcher checks which version you can roll back to.",
+          "If a launcher update is interrupted, recovery keeps the last working copy of the launcher.",
+          "Retrying an installation no longer starts a second installer for the same download.",
+          "Canceling a scan for installed games stops the import.",
+          "Repeated clicks on a game page no longer duplicate launch or stop commands.",
+          "An emulated game session ends once the launcher confirms the emulator has closed.",
+          "On Mac, removing a game from a nested folder no longer affects another game’s CrossOver bottle.",
+          "Search accounts for alternate names of the same game when counting sources and choosing a version.",
+          "If a source drops a release, your watchlist switches to a mirror without a duplicate alert.",
+          "If an earlier edit fails to save, your latest note text stays intact.",
+          "Chat resumes receiving messages if the connection stops delivering data.",
+          "Changing a game’s visibility while playing now updates your status.",
+          "Retrying a failed sync keeps achievements unlocked in the meantime.",
+          "Pending commands from other devices stay with the original account.",
+          "93 more improvements, including 74 minor fixes and 19 performance optimizations."
+        ]
+      },
+      "pt-BR": {
+        "summary": "A biblioteca e as conversas longas abrem mais rápido. Corrigimos problemas na sincronização, na restauração de jogos salvos e na transferência de jogos.",
+        "changes": [
+          "Bibliotecas grandes abrem mais rápido e a rolagem ficou mais fluida na lista e na grade.",
+          "O launcher libera mais memória quando minimizado ou durante o jogo.",
+          "Os cartões aparecem em grupos. Novas descrições são salvas separadamente do catálogo principal.",
+          "Atualizar fontes grandes consome menos memória e exige menos gravações em disco.",
+          "O cálculo do espaço em disco ficou mais rápido e salva os tamanhos dos jogos de uma vez.",
+          "No Big Picture, as fileiras e a grade da biblioteca abrem mais rápido. A navegação com o controle responde melhor.",
+          "Conversas longas abrem mais rápido. Novas mensagens não tiram você do trecho do histórico que está lendo.",
+          "A lista de arquivos nos detalhes do download abre mais rápido mesmo com milhares de itens.",
+          "As conquistas recentes carregam apenas os ícones necessários.",
+          "O launcher acessa menos o disco ao atualizar muitas capas de uma vez.",
+          "A sincronização restaura vários jogos na biblioteca mais rápido.",
+          "Ao desativar a sincronização, o launcher interrompe o envio de conquistas pendentes e deixa de aplicar à biblioteca as alterações da nuvem.",
+          "A sincronização preserva ajustes independentes em cada dispositivo e o tempo jogado durante o processo.",
+          "Jogos adicionados de novo permanecem na biblioteca ao reiniciar, mesmo se os relógios divergirem.",
+          "Se a conexão cair, o primeiro envio da biblioteca continua sem perder o tempo de jogo já enviado.",
+          "A sincronização na nuvem detecta alterações nos jogos salvos mesmo quando o tamanho e a data de modificação do arquivo não mudam.",
+          "A restauração confere de novo os dados locais. Uma nova tentativa mantém o backup original.",
+          "Uma exclusão interrompida não faz mais o launcher reenviar os dados à nuvem.",
+          "Se o novo arquivo contiver nomes inválidos, o backup atual na nuvem será preservado.",
+          "Depois de reiniciar, a fila mantém os downloads pausados e respeita os que foram iniciados manualmente.",
+          "Ao reconectar, o launcher verifica e reutiliza as partes já baixadas.",
+          "Pausar o download ou perder a conexão cancela os pedidos pendentes de partes dos arquivos.",
+          "Remover um download com vários arquivos preserva os arquivos fora da pasta dele.",
+          "Ao mover um jogo, os arquivos alterados na pasta de origem durante a cópia são preservados.",
+          "Uma atualização de jogo pausada não é mais considerada travada.",
+          "Ao recuperar uma atualização interrompida de um jogo, o launcher verifica para qual versão é possível voltar.",
+          "Se a atualização do launcher for interrompida, a recuperação preserva a última cópia funcional.",
+          "Tentar instalar de novo não inicia mais um segundo instalador para o mesmo download.",
+          "Cancelar a busca por jogos instalados interrompe a importação.",
+          "Cliques repetidos na página de um jogo não duplicam os comandos de iniciar ou parar.",
+          "A sessão de um jogo emulado termina quando o launcher confirma que o emulador foi fechado.",
+          "No Mac, remover um jogo de uma subpasta não afeta mais a garrafa do CrossOver de outro jogo.",
+          "A busca considera nomes alternativos do mesmo jogo ao contar as fontes e escolher a versão.",
+          "Se uma fonte remover um lançamento, a lista passa a usar outra fonte sem repetir o aviso.",
+          "Se uma edição anterior não for salva, o texto mais recente da anotação é preservado.",
+          "O chat volta a receber mensagens quando a conexão para de transmitir dados.",
+          "Alterar a visibilidade de um jogo durante a sessão agora atualiza seu status.",
+          "Ao repetir uma sincronização, as conquistas desbloqueadas nesse intervalo são preservadas.",
+          "Comandos pendentes de outros dispositivos permanecem na conta de origem.",
+          "Mais 93 melhorias, incluindo 74 pequenas correções e 19 otimizações de desempenho."
+        ]
+      }
+    }
+  },
+  {
     "version": "2.0.0",
     "publishedAt": "2026-12-23T00:00:00Z",
     "summary": "В Typhon 2.0 мы полностью переработали интерфейс. В новой библиотеке можно запустить недавнюю игру нажатием на обложку. На странице игры собраны сохранения, а в загрузках видны очередь и график скорости.",

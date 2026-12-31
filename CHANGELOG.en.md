@@ -4,6 +4,56 @@ The English entries appear on GitHub and in the launcher. Keep them aligned
 with `CHANGELOG.md` and `CHANGELOG.pt-BR.md`. Run `go generate ./cmd/signrelease`
 after editing. For versions before 0.4.0 see `CHANGELOG.md`.
 
+## 2.0.1 — 2026-12-31
+
+Libraries and long chats open faster. We fixed issues with sync, restoring saves and moving games.
+
+### Changed
+
+- Large libraries open faster and scroll more smoothly in both list and grid view.
+- The launcher frees more memory while minimized or while you play.
+- Cards appear in batches. Updated descriptions are saved separately from the main catalog.
+- Refreshing large sources uses less memory and fewer disk writes.
+- Disk usage scans are faster and save all game sizes at once.
+- Big Picture opens shelves and the library grid faster. Moving between games with a controller is more responsive.
+- Long chats open faster. New messages no longer pull you away from the part of the conversation you’re reading.
+- Download details open faster for downloads containing thousands of files.
+- Recent achievements load only the icons they need.
+- Refreshing many covers at once takes fewer disk operations.
+- Sync restores groups of missing games to your library faster.
+
+### Fixed
+
+- Turning off sync stops pending achievement uploads and changes to your library from the cloud.
+- Sync keeps independent settings changes across devices and playtime earned during the sync.
+- Games you add back stay in your library after restart even if device clocks differ.
+- After a connection drop, the first library upload resumes without losing playtime already sent.
+- Cloud sync detects changes to saves even when file size and modification time stay the same.
+- Restoring rechecks local saves. Retrying preserves the original backup.
+- Interrupted deletions no longer cause saves to be uploaded again.
+- Invalid file names in a new archive no longer put your existing cloud backup at risk.
+- After a restart, the download queue keeps paused items paused and remembers manual starts.
+- After reconnecting, the launcher rechecks and reuses downloaded pieces.
+- Pausing or disconnecting cancels outstanding requests for file pieces.
+- Removing a multi-file download leaves files outside its folder untouched.
+- Moving a game keeps files that changed in the source folder during the copy.
+- A paused game update is no longer treated as stalled.
+- After recovering an interrupted game update, the launcher checks which version you can roll back to.
+- If a launcher update is interrupted, recovery keeps the last working copy of the launcher.
+- Retrying an installation no longer starts a second installer for the same download.
+- Canceling a scan for installed games stops the import.
+- Repeated clicks on a game page no longer duplicate launch or stop commands.
+- An emulated game session ends once the launcher confirms the emulator has closed.
+- On Mac, removing a game from a nested folder no longer affects another game’s CrossOver bottle.
+- Search accounts for alternate names of the same game when counting sources and choosing a version.
+- If a source drops a release, your watchlist switches to a mirror without a duplicate alert.
+- If an earlier edit fails to save, your latest note text stays intact.
+- Chat resumes receiving messages if the connection stops delivering data.
+- Changing a game’s visibility while playing now updates your status.
+- Retrying a failed sync keeps achievements unlocked in the meantime.
+- Pending commands from other devices stay with the original account.
+- 93 more improvements, including 74 minor fixes and 19 performance optimizations.
+
 ## 2.0.0 — 2026-12-23
 
 Typhon 2.0 brings a complete redesign. Click a cover in the new library to jump back into a recent game, manage saves on the game page, and track your queue and download speed in Downloads.
