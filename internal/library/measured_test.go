@@ -1,9 +1,11 @@
 package library
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -89,4 +91,65 @@ func TestUpdateMeasuredSize(t *testing.T) {
 			t.Fatalf("size = %d (%v) after a failed save, want %d", got.SizeBytes, findErr, game.SizeBytes)
 		}
 	})
+}
+
+func TestUpdateMeasuredSizesPublishesOnlyCommittedChanges(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "library.json")
+	s := mustServiceAt(t, path)
+	for _, name := range []string{"first", "second"} {
+		dir, exe := gameDir(t, t.TempDir(), name)
+		if _, _, err := s.ApplyDiscovered(Discovered{Title: name, InstallDir: dir, Executable: exe, SizeBytes: 4}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := s.GetGames()[0]
+	if _, err := s.UpdateMeasuredSize(first.ID, first.InstallDir, 0, true); err != nil {
+		t.Fatal(err)
+	}
+	before := s.GetGames()
+	var sizes []SizeMeasurement
+	for _, g := range before {
+		sizes = append(sizes, SizeMeasurement{
+			ID: g.ID, InstallDir: g.InstallDir, InstalledAt: g.InstalledAt,
+			PreviousBytes: g.SizeBytes, PreviousUnknown: g.SizeUnknown, Bytes: 30,
+		})
+	}
+	var updates [][]Game
+	s.onUpdated = func(games []Game) { updates = append(updates, games) }
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.UpdateMeasuredSizes(ctx, sizes); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled measurement: %v", err)
+	}
+	if len(updates) != 0 || !reflect.DeepEqual(before, s.GetGames()) {
+		t.Fatal("cancelled measurements changed the library")
+	}
+	fixture := saveFixture{s: s, path: path}
+	fixture.breakSaving(t)
+	failed, err := s.UpdateMeasuredSizes(t.Context(), sizes)
+	if err != nil || failed[before[0].ID] == nil || failed[before[1].ID] == nil {
+		t.Fatalf("save failure: %v, %v", failed, err)
+	}
+	if len(updates) != 0 || !reflect.DeepEqual(before, s.GetGames()) {
+		t.Fatal("failed measurements changed the library")
+	}
+	fixture.repairSaving(t)
+	if failed, err := s.UpdateMeasuredSizes(t.Context(), sizes); err != nil || len(failed) != 0 {
+		t.Fatalf("retry: %v, %v", failed, err)
+	}
+	for i := range sizes {
+		sizes[i].PreviousBytes, sizes[i].PreviousUnknown = 30, false
+	}
+	if failed, err := s.UpdateMeasuredSizes(t.Context(), sizes); err != nil || len(failed) != 0 {
+		t.Fatalf("repeat: %v, %v", failed, err)
+	}
+	if len(updates) != 1 || !reflect.DeepEqual(updates[0], s.GetGames()) {
+		t.Fatalf("expected one complete update, got %v", updates)
+	}
+	reopened := mustServiceAt(t, path)
+	for _, g := range before {
+		if got, err := reopened.Find(g.ID); err != nil || got.SizeBytes != 30 || got.SizeUnknown {
+			t.Fatalf("reopened game: %+v, %v", got, err)
+		}
+	}
 }

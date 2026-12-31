@@ -30,6 +30,7 @@ type scanner struct {
 	report        Report
 	entries       map[string]entry
 	games         []library.Game
+	sizes         []library.SizeMeasurement
 	gameByID      map[string]library.Game
 	// history is the titles the library keeps of removed games, read once
 	// the first group of a game without a card needs one.
@@ -60,6 +61,7 @@ func (s *Service) walkDisk(ctx context.Context) (*scanner, error) {
 		entries:       map[string]entry{},
 		sets:          map[groupKey][]string{},
 		games:         games,
+		sizes:         make([]library.SizeMeasurement, 0, len(games)),
 		gameByID:      make(map[string]library.Game, len(games)),
 		report: Report{
 			Games:       []GameUsage{},
@@ -86,6 +88,17 @@ func (s *Service) walkDisk(ctx context.Context) (*scanner, error) {
 	sc.report.ScannedAt = startedAt
 	sc.sort()
 	sc.report.recount()
+	if len(sc.sizes) > 0 {
+		failed, err := s.deps.Library.UpdateMeasuredSizes(ctx, sc.sizes)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range sc.sizes {
+			if err := failed[m.ID]; err != nil {
+				sc.warn(WarnSizeNotSaved, fmt.Errorf("%s: %w", sc.gameByID[m.ID].Title, err))
+			}
+		}
+	}
 	return sc, nil
 }
 
@@ -213,9 +226,10 @@ func (sc *scanner) scanGames() error {
 		if m.unknown || m.missing || m.viaLink {
 			continue
 		}
-		if _, err := sc.s.deps.Library.UpdateMeasuredSize(g.ID, g.InstallDir, m.size, false); err != nil {
-			sc.warn(WarnSizeNotSaved, fmt.Errorf("%s: %w", g.Title, err))
-		}
+		sc.sizes = append(sc.sizes, library.SizeMeasurement{
+			ID: g.ID, InstallDir: g.InstallDir, InstalledAt: g.InstalledAt,
+			PreviousBytes: g.SizeBytes, PreviousUnknown: g.SizeUnknown, Bytes: m.size,
+		})
 	}
 	return nil
 }
