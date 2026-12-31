@@ -41,6 +41,10 @@ func (s *Service) prepareBrowseSnapshot(q GameQuery) (GameQuery, error) {
 	if q.Sort == "newest" {
 		q.Sort = "year"
 	}
+	if !browseQueryNeedsSnapshot(q) {
+		q = s.enrichRecommendationQueryWithSnapshot(q, RecommendationPreferences{}, nil, nil, RecommendationProfile{})
+		return s.freezeBrowseQuery(q), nil
+	}
 	games, p, source := s.recommendationSnapshot()
 	items := []RecommendationLibraryItem(nil)
 	profile := profileFromEvidence(recommendationEvidence{}, p)
