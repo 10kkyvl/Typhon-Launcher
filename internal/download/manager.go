@@ -614,6 +614,26 @@ func (m *Manager) Get(id string) (Download, error) {
 	return snapshot(d), nil
 }
 
+type FilePage struct {
+	Total  int         `json:"total"`
+	Offset int         `json:"offset"`
+	Files  []FileState `json:"files"`
+}
+
+// GetFilePage snapshots a bounded range under the same lock as Get.
+func (m *Manager) GetFilePage(id string, offset, limit int) (FilePage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.findLocked(id)
+	if d == nil {
+		return FilePage{}, errNotFound
+	}
+	total := len(d.Files)
+	offset = min(max(offset, 0), total)
+	count := min(max(limit, 0), 200, total-offset)
+	return FilePage{Total: total, Offset: offset, Files: slices.Clone(d.Files[offset : offset+count])}, nil
+}
+
 // spawnTrackedLocked starts fn in a goroutine registered with m.wg, unless
 // the manager is already closing (invariant 19): every goroutine
 // ServiceShutdown might need to wait for is counted before it starts, never
