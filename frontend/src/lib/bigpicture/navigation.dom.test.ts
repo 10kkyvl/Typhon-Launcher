@@ -56,6 +56,14 @@ describe('Big Picture card tracks', () => {
     expect(reads).toBeLessThan(30);
   });
 
+  it('searches only the end of a grid when the last row is shorter', () => {
+    const grid = track(document.body, 503, 10);
+    grid[499].focus();
+    expect(moveFocus(document.body, 'down')).toBe(true);
+    expect(document.activeElement).toBe(grid[502]);
+    expect(reads).toBeLessThan(20);
+  });
+
   it('falls back for disabled targets, inert controls and incomplete last rows', () => {
     const grid = track(document.body, 23, 10);
     grid[11].disabled = true;
