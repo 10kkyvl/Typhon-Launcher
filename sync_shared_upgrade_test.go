@@ -67,9 +67,10 @@ func TestSharedLibraryUpgradeKeepsGuestAndRestoresOnlyConfirmedGames(t *testing.
 			return
 		}
 		body := "{}"
-		if r.Method == http.MethodGet {
+		switch r.Method {
+		case http.MethodGet:
 			body = fmt.Sprintf(`{"games":[{"igdbId":%d,"playtimeSeconds":42},{"igdbId":80,"removed":true}],"titles":{"%d":"My game","80":"Removed"}}`, id, id)
-		} else if r.Method == http.MethodPut {
+		case http.MethodPut:
 			var req struct {
 				DeviceID string
 				Games    []struct {
@@ -89,7 +90,7 @@ func TestSharedLibraryUpgradeKeepsGuestAndRestoresOnlyConfirmedGames(t *testing.
 					t.Errorf("foreign upload or inferred deletion: %+v", g)
 				}
 			}
-		} else {
+		default:
 			t.Errorf("unexpected request %s", r.Method)
 		}
 		if _, err := w.Write([]byte(body)); err != nil {
