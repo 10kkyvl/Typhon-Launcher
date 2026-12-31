@@ -318,8 +318,7 @@ func (idx *index) game(id string) (Game, bool) {
 	return idx.games[pos], true
 }
 
-func (idx *index) candidates(normalized string) []int {
-	tokens := titles.TokenSet(normalized)
+func (idx *index) candidates(tokens []string) []int {
 	if len(tokens) == 0 {
 		return nil
 	}
@@ -376,7 +375,7 @@ func (idx *index) search(query string, limit int) []Game {
 		seen[pos] = true
 		found = append(found, scored{pos, 1})
 	}
-	for _, pos := range idx.candidates(normalized) {
+	for _, pos := range idx.candidates(titles.TokenSet(normalized)) {
 		if seen[pos] {
 			continue
 		}

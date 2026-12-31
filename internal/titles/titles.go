@@ -810,33 +810,39 @@ var diacriticMap = map[rune]rune{
 	'ç': 'c', 'ñ': 'n', 'ý': 'y', 'ÿ': 'y',
 }
 
-func stripDiacritics(s string) string {
-	return strings.Map(func(r rune) rune {
-		if m, ok := diacriticMap[r]; ok {
-			return m
-		}
-		return r
-	}, s)
-}
-
+// Normalize folds case, diacritics and separators in one pass. Delay the
+// separator until the next word so punctuation never leaves a trailing space.
 func Normalize(s string) string {
-	s = strings.ToLower(s)
-	s = stripDiacritics(s)
-
 	var b strings.Builder
+	b.Grow(len(s))
+	gap := false
 	for _, r := range s {
+		if r >= utf8.RuneSelf {
+			r = unicode.ToLower(r)
+			if mapped, ok := diacriticMap[r]; ok {
+				r = mapped
+			}
+		} else if 'A' <= r && r <= 'Z' {
+			r += 'a' - 'A'
+		}
 		switch {
 		case r == '\'' || r == '’' || r == '`':
 			continue
 		case r == '&':
-			b.WriteString(" and ")
+			if b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			b.WriteString("and")
+			gap = true
 		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			if gap && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
 			b.WriteRune(r)
+			gap = false
 		default:
-			b.WriteRune(' ')
+			gap = true
 		}
 	}
-
-	out := reSpaceRun.ReplaceAllString(b.String(), " ")
-	return strings.TrimSpace(out)
+	return b.String()
 }

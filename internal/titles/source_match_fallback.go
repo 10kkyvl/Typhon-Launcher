@@ -38,7 +38,13 @@ func junkFallbackNames(cleaned, base string, existing []string) []string {
 		if p.Base == "" || strings.IndexFunc(p.Base, unicode.IsLetter) < 0 {
 			return
 		}
-		names := []string{normalizeFallbackCandidate(candidate)}
+		name := ""
+		if strings.Trim(candidate, " \t,:–—-") == candidate {
+			name = normalizedParsedFallback(candidate, p)
+		} else {
+			name = normalizeFallbackCandidate(candidate)
+		}
+		names := []string{name}
 		if p.Edition != "" && !identityMatchEdition(p.Edition) {
 			names = append(names, p.Base)
 		}
@@ -244,6 +250,9 @@ func splitSlashTitles(s string) []string {
 // cutCyrillicTail removes a Russian subtitle glued to a Latin title without
 // any separator: "The Movies Фабрика грёз" is "The Movies".
 func cutCyrillicTail(s string) string {
+	if !hasCyrillic(s) {
+		return s
+	}
 	words := strings.Fields(Parse(s).Base)
 	end := len(words)
 	for end > 0 && hasCyrillic(words[end-1]) && !reLatinLetter.MatchString(words[end-1]) {
