@@ -243,13 +243,13 @@ func genresMatchAny(genres, sources []string) bool {
 	return false
 }
 
-func (s *Service) GetGames(ids []string) []Game {
-	if len(ids) == 0 {
-		return nil
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]Game, 0, len(ids))
+type requestedRow struct {
+	index   int
+	aliases []string
+}
+
+func (s *Service) requestedRowsLocked(ids []string) []requestedRow {
+	out := make([]requestedRow, 0, len(ids))
 	seen := make(map[string]bool, len(ids))
 	positions := make(map[string]int, len(ids))
 	for _, id := range ids {
@@ -263,22 +263,55 @@ func (s *Service) GetGames(ids []string) []Game {
 		}
 		pos, found := positions[canonical]
 		if !found {
-			game, ok := s.idx.game(canonical)
+			index, ok := s.idx.byID[canonical]
 			if !ok {
 				continue
 			}
-			game.AliasIDs = nil
+
 			pos = len(out)
 			positions[canonical] = pos
-			out = append(out, game)
+			out = append(out, requestedRow{index: index})
 		}
 		// This batch skips unknown ids and collapses redirects. Preserve
 		// the requested aliases so readers can tell the two cases apart.
 		if id != canonical {
-			out[pos].AliasIDs = append(out[pos].AliasIDs, id)
+			out[pos].aliases = append(out[pos].aliases, id)
 		}
 	}
 	return out
+}
+
+func (s *Service) GetGames(ids []string) []Game {
+	if len(ids) == 0 {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rows := s.requestedRowsLocked(ids)
+	games := make([]Game, len(rows))
+	for i, row := range rows {
+		games[i] = s.games[row.index]
+		games[i].AliasIDs = row.aliases
+	}
+	return games
+}
+
+type GameGenres struct {
+	ID       string   `json:"id"`
+	AliasIDs []string `json:"aliasIds,omitempty"`
+	Genres   []string `json:"genres,omitempty"`
+}
+
+func (s *Service) GameGenresByIDs(ids []string) []GameGenres {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rows := s.requestedRowsLocked(ids)
+	result := make([]GameGenres, len(rows))
+	for i, row := range rows {
+		game := &s.games[row.index]
+		result[i] = GameGenres{ID: game.ID, AliasIDs: row.aliases, Genres: game.Genres}
+	}
+	return result
 }
 
 func entryMatches(e *entry, g Game, search, normalized string) bool {
