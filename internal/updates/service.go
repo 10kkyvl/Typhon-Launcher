@@ -852,7 +852,7 @@ func (s *Service) checkAll(ctx context.Context) {
 	known := make(map[string]bool, len(games))
 	var installed []library.Game
 	for _, game := range games {
-		if game.External == nil {
+		if game.External == nil && !known[game.ID] {
 			known[game.ID] = true
 			installed = append(installed, game)
 		}

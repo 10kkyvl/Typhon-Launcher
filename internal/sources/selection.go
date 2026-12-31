@@ -5,8 +5,8 @@ import (
 	"sort"
 )
 
-// Published release rows are immutable. Keep references only for the requested
-// identities and capture source names in the same snapshot.
+// Copy just the requested rows under the lock. A concurrent refresh can
+// replace fields while a caller is sorting or grouping its snapshot.
 type releaseSelection struct {
 	rows  map[string][]*Release
 	names map[string]string
@@ -38,11 +38,16 @@ func (s *Service) selectReleases(ctx context.Context, ids []string) releaseSelec
 			if r.Ignored || r.CanonicalGameID == nil {
 				continue
 			}
-			for _, id := range owners[*r.CanonicalGameID] {
-				found.rows[id] = append(found.rows[id], r)
-				if _, ok := found.names[r.SourceID]; !ok {
-					found.names[r.SourceID] = s.sourceNameLocked(r.SourceID)
-				}
+			targets := owners[*r.CanonicalGameID]
+			if len(targets) == 0 {
+				continue
+			}
+			snapshot := *r
+			if _, ok := found.names[r.SourceID]; !ok {
+				found.names[r.SourceID] = s.sourceNameLocked(r.SourceID)
+			}
+			for _, id := range targets {
+				found.rows[id] = append(found.rows[id], &snapshot)
 			}
 		}
 	}

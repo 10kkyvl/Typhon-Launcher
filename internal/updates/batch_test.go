@@ -45,7 +45,10 @@ func TestCheckAllRollsBackWholeBatchOnFailure(t *testing.T) {
 	if len(before) != 1 {
 		t.Fatalf("initial updates = %v", before)
 	}
-	s.library = &fakeLibrary{games: []library.Game{{ID: "plain", Title: "Changed"}, {ID: "next", Title: "Next"}}}
+	s.library = &fakeLibrary{games: []library.Game{
+		{ID: "plain", Title: "Changed"}, {ID: "next", Title: "Next"},
+		{ID: "plain", Title: "Duplicate"},
+	}}
 	makeDirUnwritable(t, s.store.dir)
 	s.checkAll(t.Context())
 	if after := s.GetUpdates(); len(after) != 1 || after[0] != before[0] {
