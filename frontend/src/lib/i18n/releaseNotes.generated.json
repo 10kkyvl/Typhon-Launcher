@@ -50,7 +50,7 @@
       },
       {
         "kind": "fixed",
-        "text": "После отключения синхронизации лаунчер прекращает отправлять достижения и применять изменения библиотеки из облака."
+        "text": "У каждого аккаунта своя библиотека и история достижений. Если раньше синхронизировались несколько аккаунтов, общая библиотека доступна в гостевом режиме. Чтобы вернуть игры из облака, включите синхронизацию в своём аккаунте."
       },
       {
         "kind": "fixed",
@@ -162,7 +162,7 @@
       },
       {
         "kind": "fixed",
-        "text": "Ещё 93 изменения — 74 небольших исправления и 19 оптимизаций."
+        "text": "Ещё 101 изменение — 82 небольших исправления и 19 оптимизаций."
       }
     ],
     "translations": {
@@ -180,7 +180,7 @@
           "Recent achievements load only the icons they need.",
           "Refreshing many covers at once takes fewer disk operations.",
           "Sync restores groups of missing games to your library faster.",
-          "Turning off sync stops pending achievement uploads and changes to your library from the cloud.",
+          "Each account has its own library and achievement history. If you synced multiple accounts on this device, open guest mode to see the old shared library. Turn on sync in your account to restore its games from the cloud.",
           "Sync keeps independent settings changes across devices and playtime earned during the sync.",
           "Games you add back stay in your library after restart even if device clocks differ.",
           "After a connection drop, the first library upload resumes without losing playtime already sent.",
@@ -208,7 +208,7 @@
           "Changing a game’s visibility while playing now updates your status.",
           "Retrying a failed sync keeps achievements unlocked in the meantime.",
           "Pending commands from other devices stay with the original account.",
-          "93 more improvements, including 74 minor fixes and 19 performance optimizations."
+          "101 more improvements, including 82 minor fixes and 19 performance optimizations."
         ]
       },
       "pt-BR": {
@@ -225,7 +225,7 @@
           "As conquistas recentes carregam apenas os ícones necessários.",
           "O launcher acessa menos o disco ao atualizar muitas capas de uma vez.",
           "A sincronização restaura vários jogos na biblioteca mais rápido.",
-          "Ao desativar a sincronização, o launcher interrompe o envio de conquistas pendentes e deixa de aplicar à biblioteca as alterações da nuvem.",
+          "Cada conta tem sua própria biblioteca e histórico de conquistas. Se você sincronizava várias contas neste dispositivo, a biblioteca compartilhada continua disponível no modo visitante. Ative a sincronização na sua conta para restaurar os jogos da nuvem.",
           "A sincronização preserva ajustes independentes em cada dispositivo e o tempo jogado durante o processo.",
           "Jogos adicionados de novo permanecem na biblioteca ao reiniciar, mesmo se os relógios divergirem.",
           "Se a conexão cair, o primeiro envio da biblioteca continua sem perder o tempo de jogo já enviado.",
@@ -253,7 +253,7 @@
           "Alterar a visibilidade de um jogo durante a sessão agora atualiza seu status.",
           "Ao repetir uma sincronização, as conquistas desbloqueadas nesse intervalo são preservadas.",
           "Comandos pendentes de outros dispositivos permanecem na conta de origem.",
-          "Mais 93 melhorias, incluindo 74 pequenas correções e 19 otimizações de desempenho."
+          "Mais 101 melhorias, incluindo 82 pequenas correções e 19 otimizações de desempenho."
         ]
       }
     }

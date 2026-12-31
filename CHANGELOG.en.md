@@ -24,7 +24,7 @@ Libraries and long chats open faster. We fixed issues with sync, restoring saves
 
 ### Fixed
 
-- Turning off sync stops pending achievement uploads and changes to your library from the cloud.
+- Each account has its own library and achievement history. If you synced multiple accounts on this device, open guest mode to see the old shared library. Turn on sync in your account to restore its games from the cloud.
 - Sync keeps independent settings changes across devices and playtime earned during the sync.
 - Games you add back stay in your library after restart even if device clocks differ.
 - After a connection drop, the first library upload resumes without losing playtime already sent.
@@ -52,7 +52,7 @@ Libraries and long chats open faster. We fixed issues with sync, restoring saves
 - Changing a game’s visibility while playing now updates your status.
 - Retrying a failed sync keeps achievements unlocked in the meantime.
 - Pending commands from other devices stay with the original account.
-- 93 more improvements, including 74 minor fixes and 19 performance optimizations.
+- 101 more improvements, including 82 minor fixes and 19 performance optimizations.
 
 ## 2.0.0 — 2026-12-23
 

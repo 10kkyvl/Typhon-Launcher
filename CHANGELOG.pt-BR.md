@@ -20,7 +20,7 @@ A biblioteca e as conversas longas abrem mais rápido. Corrigimos problemas na s
 
 ### Corrigido
 
-- Ao desativar a sincronização, o launcher interrompe o envio de conquistas pendentes e deixa de aplicar à biblioteca as alterações da nuvem.
+- Cada conta tem sua própria biblioteca e histórico de conquistas. Se você sincronizava várias contas neste dispositivo, a biblioteca compartilhada continua disponível no modo visitante. Ative a sincronização na sua conta para restaurar os jogos da nuvem.
 - A sincronização preserva ajustes independentes em cada dispositivo e o tempo jogado durante o processo.
 - Jogos adicionados de novo permanecem na biblioteca ao reiniciar, mesmo se os relógios divergirem.
 - Se a conexão cair, o primeiro envio da biblioteca continua sem perder o tempo de jogo já enviado.
@@ -48,7 +48,7 @@ A biblioteca e as conversas longas abrem mais rápido. Corrigimos problemas na s
 - Alterar a visibilidade de um jogo durante a sessão agora atualiza seu status.
 - Ao repetir uma sincronização, as conquistas desbloqueadas nesse intervalo são preservadas.
 - Comandos pendentes de outros dispositivos permanecem na conta de origem.
-- Mais 93 melhorias, incluindo 74 pequenas correções e 19 otimizações de desempenho.
+- Mais 101 melhorias, incluindo 82 pequenas correções e 19 otimizações de desempenho.
 
 ## 2.0.0 — 2026-12-23
 
