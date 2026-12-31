@@ -149,3 +149,22 @@ func TestGameInsideItsDownloadFolderIsCountedOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestOwnBytesUsesNearestRankAndDirectory(t *testing.T) {
+	root := t.TempDir()
+	game := filepath.Join(root, "a")
+	rows := []countedRow{
+		{path: root, size: 100, rank: rankDownload},
+		{path: game, size: 32, rank: rankLeftover},
+		{path: game, size: 20, rank: rankGame},
+		{path: filepath.Join(game, "data", "b"), size: 8, rank: rankDownload},
+		{path: filepath.Join(root, "abc"), size: 25, rank: rankGame},
+		{size: 40, rank: rankLeftover},
+	}
+	want := []int64{43, 12, 12, 8, 25, 40}
+	for i, v := range ownBytes(rows) {
+		if v != want[i] {
+			t.Errorf("row %d: got %d want %d", i, v, want[i])
+		}
+	}
+}
