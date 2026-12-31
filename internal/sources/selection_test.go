@@ -39,3 +39,18 @@ func TestSelectedReleasesMatchSingleLookups(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectionKeepsReleaseSnapshot(t *testing.T) {
+	s, _, _ := testService(t)
+	row := canonicalRelease("release", "hash", "game")
+	row.RawTitle = "First"
+	s.releases["src"] = []*Release{row}
+	selected := s.selectReleases(t.Context(), []string{"game"})
+	s.mu.Lock()
+	row.RawTitle = "Changed"
+	row.Ignored = true
+	s.mu.Unlock()
+	if got := selected.rows["game"]; len(got) != 1 || got[0].RawTitle != "First" || got[0].Ignored {
+		t.Fatalf("changed after selection: %+v", got)
+	}
+}
