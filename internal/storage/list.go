@@ -3,6 +3,7 @@ package storage
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,21 +77,59 @@ func decodeList[T any](r io.Reader, version int) ([]T, bool) {
 // SaveList produces the same bytes as Save, retaining only the largest
 // encoded row and the write buffer instead of several document-sized copies.
 func SaveList[T any](path string, version int, list []T) error {
+	return saveList(path, version, list, "", nil)
+}
+
+// SaveListSnapshot atomically replaces a list with a new independent revision.
+// The data payload and version remain readable by ordinary Load callers.
+// Substitutions are streamed without mutating or duplicating the input.
+func SaveListSnapshot[T any](path string, version int, list []T, changes map[int]T) (string, error) {
+	for i := range changes {
+		if i < 0 || i >= len(list) {
+			return "", fmt.Errorf("invalid snapshot index %d", i)
+		}
+	}
+	if len(list) == 0 || reflect.TypeFor[T]().Kind() == reflect.Uint8 {
+		if len(changes) > 0 {
+			return "", errors.New("cannot substitute rows in a byte slice")
+		}
+		return "", Save(path, version, list)
+	}
+	revision := rand.Text()
+	if err := saveList(path, version, list, revision, changes); err != nil {
+		return "", err
+	}
+	return revision, nil
+}
+
+func saveList[T any](path string, version int, list []T, revision string, changes map[int]T) error {
 	// encoding/json represents byte slices as a single base64 string.
 	if len(list) == 0 || path == "" || reflect.TypeFor[T]().Kind() == reflect.Uint8 {
 		return Save(path, version, list)
 	}
 	return writeState(path, true, func(w io.Writer) error {
 		buf := bufio.NewWriterSize(w, 64<<10)
-		if _, err := fmt.Fprintf(buf, "{\n  \"version\": %d,\n  \"data\": [", version); err != nil {
+		var extra string
+		if revision != "" {
+			extra = fmt.Sprintf("  \"revision\": %q,\n", revision)
+		}
+		if _, err := fmt.Fprintf(buf, "{\n  \"version\": %d,\n%s  \"data\": [", version, extra); err != nil {
 			return err
 		}
 		var row bytes.Buffer
 		enc := json.NewEncoder(&row)
 		enc.SetIndent("    ", "  ")
+		var replacement T
 		for i := range list {
 			row.Reset()
-			if err := enc.Encode(&list[i]); err != nil {
+			item := &list[i]
+			if len(changes) > 0 {
+				if value, ok := changes[i]; ok {
+					replacement = value
+					item = &replacement
+				}
+			}
+			if err := enc.Encode(item); err != nil {
 				return fmt.Errorf("encode row %d: %w", i, err)
 			}
 			if i > 0 {

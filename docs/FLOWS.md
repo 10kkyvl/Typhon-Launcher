@@ -31,7 +31,9 @@ Entry: UI `sources.Service.AddSource(url)` / `AddSourceFile(path)` / `RefreshSou
 4. `commitRefreshLocked` reserves writes and releases the mutex while it saves changed releases and then `sources.json`. Readers can still inspect the last published state. If the second file fails, publish only the durable releases and mark the source degraded. A successful refresh emits `source:updated` and release events, then notifies listeners. `storage.SaveList` streams release and catalog rows into the atomic replacement file. `storage.LoadList` reads release rows individually and uses the standard document decoder for unusual envelopes.
 5. On a fetch, merge or release write failure, `fail` records the error and health, emits `source:error` with a redacted URL and schedules a retry. Cancellation before the commit leaves the release file intact.
 
-Catalog reads and search use `GetGame` and `TitlesOf`. Browsing a preview alone leaves `catalog.json` untouched. Opening a card through `services/sources.ts` calls `Promote` and can be retried after a failed save. `ConfirmMatch` uses the ID returned by promotion, including when a preview acquired a local identity meanwhile. Background art lookup uses only stored games. Local title rules come from `match_overrides.json`.
+Catalog reads and search use `GetGame` and `TitlesOf`. Browsing a preview alone leaves `catalog.json` untouched. Changes to saved games are written atomically to `catalog-changes.json` against a specific revision of `catalog.json`. Back up both files together. Readers keep the previous games until the save succeeds. A full save or a page bringing the total above 512 changed rows folds them into a new snapshot. A leftover changes file from a different revision is ignored. Older launchers read only the base snapshot.
+
+Opening a card through `services/sources.ts` calls `Promote` and can be retried after a failed save. `ConfirmMatch` uses the ID returned by promotion, including when a preview acquired a local identity meanwhile. Background art lookup uses only stored games. Local title rules come from `match_overrides.json`.
 
 ## 3. Search
 

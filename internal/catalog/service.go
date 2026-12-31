@@ -42,7 +42,8 @@ var (
 type Service struct {
 	redirects             map[string]string
 	remote                RemoteCatalog
-	mu                    sync.RWMutex
+	mu                    catalogMutex
+	changes               pageChanges
 	epoch                 uint64
 	gamesPath             string
 	overridesPath         string
@@ -93,7 +94,9 @@ func NewServiceAt(dir string) (*Service, error) {
 }
 
 func (s *Service) load() error {
-	if err := loadList(s.gamesPath, gamesVersion, &s.games); err != nil {
+	var err error
+	s.games, s.changes, err = readSnapshot(s.gamesPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("load catalog: %w", err)
 	}
 	if err := loadList(s.overridesPath, overridesVersion, &s.overrides); err != nil {
@@ -166,16 +169,6 @@ func (s *Service) rebuildLocked() {
 		}
 		s.overrideMap[o.Pattern] = o.GameID
 	}
-}
-
-func (s *Service) persistGamesLocked() error {
-	if s.gamesPath == "" {
-		return errors.New("catalog path unavailable")
-	}
-	if err := storage.SaveList(s.gamesPath, gamesVersion, s.games); err != nil {
-		return uierr.Wrap("catalog.save_failed", err)
-	}
-	return nil
 }
 
 func (s *Service) persistOverridesLocked() error {
