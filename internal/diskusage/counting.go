@@ -2,7 +2,6 @@ package diskusage
 
 import (
 	"path/filepath"
-	"strings"
 
 	"typhon/internal/platform"
 )
@@ -37,54 +36,53 @@ type countedRow struct {
 // only what lies around it. Each row is taken off only the innermost row
 // around it, which already holds the rest of the chain.
 func ownBytes(rows []countedRow) []int64 {
+	// A slot contains the first row at this path and rank, plus one.
+	positions := make(map[string][rankDownload + 1]int, len(rows))
 	keys := make([]string, len(rows))
-	for i, r := range rows {
-		if r.path == "" {
-			continue
-		}
-		if key, err := platform.PathKey(r.path); err == nil {
-			keys[i] = key
-		}
-	}
-	// within says row a's bytes are part of row b's measured size.
-	within := func(a, b int) bool {
-		if a == b || keys[a] == "" || keys[b] == "" {
-			return false
-		}
-		if keys[a] == keys[b] {
-			return rows[a].rank < rows[b].rank
-		}
-		prefix := keys[b]
-		if !strings.HasSuffix(prefix, string(filepath.Separator)) {
-			prefix += string(filepath.Separator)
-		}
-		return strings.HasPrefix(keys[a], prefix)
-	}
-	// inner says b lies within c: of two rows around the same row, the inner
-	// one is the deeper folder, or the closer rank at the same folder.
-	inner := func(b, c int) bool {
-		if len(keys[b]) != len(keys[c]) {
-			return len(keys[b]) > len(keys[c])
-		}
-		return rows[b].rank < rows[c].rank
-	}
 	out := make([]int64, len(rows))
 	for i, r := range rows {
 		out[i] = r.size
-	}
-	for a := range rows {
-		parent := -1
-		for b := range rows {
-			if within(a, b) && (parent < 0 || inner(b, parent)) {
-				parent = b
-			}
+		if r.path == "" {
+			continue
 		}
-		if parent >= 0 {
-			out[parent] -= rows[a].size
+		key, err := platform.PathKey(r.path)
+		if err != nil {
+			continue
+		}
+		keys[i] = key
+		slots := positions[key]
+		if slots[r.rank] == 0 {
+			slots[r.rank] = i + 1
+			positions[key] = slots
+		}
+	}
+	for i, r := range rows {
+		if parent := nearestContainer(positions, keys[i], r.rank); parent >= 0 {
+			out[parent] -= r.size
 		}
 	}
 	for i := range out {
 		out[i] = max(out[i], 0)
 	}
 	return out
+}
+
+func nearestContainer(positions map[string][rankDownload + 1]int, key string, rank int) int {
+	// Only a higher rank can contain the same path. In a parent
+	// directory, prefer the lowest rank at the nearest level.
+	first := rank + 1
+	for key != "" {
+		slots := positions[key]
+		for i := first; i < len(slots); i++ {
+			if slots[i] != 0 {
+				return slots[i] - 1
+			}
+		}
+		parent := filepath.Dir(key)
+		if parent == key {
+			break
+		}
+		key, first = parent, rankGame
+	}
+	return -1
 }
