@@ -47,7 +47,13 @@ export function buildShelves(games: LibraryGame[], context: CollectionContext = 
 }
 
 export function resolveSelection(shelves: Shelf[], id: string): LibraryGame | undefined {
-  return shelves.flatMap((shelf) => shelf.games).find((game) => game.id === id) ?? shelves[0]?.games[0];
+  if (id) {
+    for (const shelf of shelves) {
+      const game = shelf.games.find((entry) => entry.id === id);
+      if (game) return game;
+    }
+  }
+  return shelves[0]?.games[0];
 }
 
 export type LibraryFilter = 'all' | 'installed' | 'favorites' | 'uninstalled' | 'hidden' | `collection:${string}`;
