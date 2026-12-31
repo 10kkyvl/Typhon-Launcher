@@ -194,10 +194,12 @@ func (s *Service) commitPage(page GamePage, path, key, snapshot string, timing *
 	claims := make([]Game, len(page.Items))
 	// touched remembers, per position in s.games, the value it had before this
 	// call mutated it — the first time it is mutated, never a later one. It is
-	// the rollback log for persistGamesLocked failing (invariant: memory only
+	// the rollback log for persistPageLocked failing (invariant: memory only
 	// moves after persist succeeds) and it replaces copying and diffing the
 	// entire multi-thousand-game slice on every browsed page: a page touches a
 	// handful of existing records at most, so this stays O(page), not O(catalog).
+	oldEpoch := s.epoch
+	var previews []Game
 	touched := map[int]Game{}
 	changed := false
 	now := time.Now()
@@ -232,7 +234,7 @@ func (s *Service) commitPage(page GamePage, path, key, snapshot string, timing *
 			// it here unconditionally is the bug this rewrite fixes — every page
 			// scrolled past used to grow the catalog forever.
 			g.Genres = canonicalGenres(g.Genres)
-			s.rememberBrowsedGameLocked(g, now)
+			previews = append(previews, g)
 		}
 		if c, ok := page.Compat[g.ServerID]; ok && g.ID != g.ServerID {
 			delete(page.Compat, g.ServerID)
@@ -253,15 +255,13 @@ func (s *Service) commitPage(page GamePage, path, key, snapshot string, timing *
 	timing.changed = changed
 	persistStart := time.Now()
 	if changed {
-		if err = s.persistGamesLocked(); err != nil {
-			for pos, old := range touched {
-				current := s.games[pos]
-				s.games[pos] = old
-				s.updateIndexAtLocked(pos, current)
-			}
+		if err = s.persistPageLocked(touched, oldEpoch); err != nil {
 			s.mu.Unlock()
 			return GamePage{}, err
 		}
+	}
+	for _, g := range previews {
+		s.rememberBrowsedGameLocked(g, now)
 	}
 	s.mu.Unlock()
 	page.CachedAt = s.clock().UTC()

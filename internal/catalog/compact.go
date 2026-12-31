@@ -152,6 +152,12 @@ func (s *Service) backupGamesLocked() (string, error) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("inspect catalog backup: %w", err)
 	}
+	if len(s.changes.Rows) > 0 {
+		if err := storage.SaveList(path, gamesVersion, s.games); err != nil {
+			return "", fmt.Errorf("write catalog backup: %w", err)
+		}
+		return path, nil
+	}
 	raw, err := os.ReadFile(s.gamesPath)
 	if err != nil {
 		return "", fmt.Errorf("read catalog for backup: %w", err)

@@ -42,8 +42,8 @@ func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(
 
 func Plan(dir string) (Report, error) {
 	out := Report{Version: 1, CreatedAt: time.Now().UTC(), Hashes: map[string]string{}, References: map[string]map[string]int{}, Redirects: map[string]string{}}
-	var games []catalog.Game
-	if err := storage.Load(filepath.Join(dir, "catalog.json"), 1, nil, &games); err != nil {
+	games, err := catalog.ReadStoredGames(dir)
+	if err != nil {
 		return out, err
 	}
 	if err := storage.Load(filepath.Join(dir, "catalog-redirects.json"), 1, nil, &out.Redirects); err != nil && !errors.Is(err, fs.ErrNotExist) {
