@@ -333,17 +333,25 @@ function adjacentCard(root: HTMLElement, direction: BigPictureDirection): HTMLEl
   return null;
 }
 
-// At an outer edge of a uniform grid only controls outside it can win.
-// Keep those in the search, including the filters above the first row.
+// Near the end of a uniform grid, include the remaining cards in a short
+// last row. Keep outside controls, including filters above the first row.
 function gridEdgeControls(root: HTMLElement, direction: BigPictureDirection): HTMLElement[] | null {
   const active = root.ownerDocument?.activeElement;
   if (active?.parentElement?.dataset?.bpTrack !== 'grid' || !root.contains(active)
     || !active.hasAttribute('data-bp-focus') || !isFocusable(active)) return null;
   const current = readRect(active);
+  const remaining: HTMLElement[] = [];
   if (direction === 'up' || direction === 'down') {
     const grid = active.parentElement;
     const edge = direction === 'up' ? grid.firstElementChild : grid.lastElementChild;
-    if (!edge || !isAligned('right', current, readRect(edge))) return null;
+    if (!edge) return null;
+    if (!isAligned('right', current, readRect(edge))) {
+      if (direction === 'up') return null;
+      for (let card = active.nextElementSibling; card; card = card.nextElementSibling) {
+        if (remaining.length >= 64 || !card.hasAttribute('data-bp-focus')) return null;
+        remaining.push(card as HTMLElement);
+      }
+    }
   } else {
     const neighbor = direction === 'left' ? active.previousElementSibling : active.nextElementSibling;
     if (neighbor) {
@@ -353,7 +361,7 @@ function gridEdgeControls(root: HTMLElement, direction: BigPictureDirection): HT
   }
   if (root.querySelectorAll('[data-bp-track="grid"]').length !== 1) return null;
   const others = root.querySelectorAll<HTMLElement>('[data-bp-focus]:not([data-bp-track="grid"] > *)');
-  return [active as HTMLElement, ...others];
+  return [active as HTMLElement, ...remaining, ...others];
 }
 
 // The ordered shelves use equal-width buttons. Only the two neighboring
