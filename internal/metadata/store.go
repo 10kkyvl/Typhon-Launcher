@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -33,6 +34,8 @@ type assetStore struct {
 	path   string
 	root   string
 	assets []MediaAsset
+	byGame map[string][]int
+	byID   map[string]int
 }
 
 func newAssetStore(dir string) (*assetStore, error) {
@@ -58,7 +61,7 @@ func (s *assetStore) load() error {
 	if err != nil {
 		return fmt.Errorf("load media assets: %w", err)
 	}
-	s.assets = stored
+	s.publishLocked(stored)
 	return nil
 }
 
@@ -76,13 +79,35 @@ func (s *assetStore) list(gameID string) []MediaAsset {
 	return s.listLocked(gameID)
 }
 
-func (s *assetStore) listLocked(gameID string) []MediaAsset {
-	var out []MediaAsset
-	for _, a := range s.assets {
-		if a.GameID != gameID {
-			continue
+func (s *assetStore) publishLocked(rows []MediaAsset) {
+	s.assets = rows
+	s.byGame = nil
+	s.byID = nil
+}
+
+func (s *assetStore) indexLocked() {
+	if s.byGame != nil {
+		return
+	}
+	s.byGame = make(map[string][]int)
+	s.byID = make(map[string]int, len(s.assets))
+	for i, a := range s.assets {
+		s.byGame[a.GameID] = append(s.byGame[a.GameID], i)
+		if _, exists := s.byID[a.ID]; !exists {
+			s.byID[a.ID] = i
 		}
-		out = append(out, withURL(a))
+	}
+}
+
+func (s *assetStore) listLocked(gameID string) []MediaAsset {
+	s.indexLocked()
+	positions := s.byGame[gameID]
+	if len(positions) == 0 {
+		return nil
+	}
+	out := make([]MediaAsset, len(positions))
+	for j, pos := range positions {
+		out[j] = withURL(s.assets[pos])
 	}
 	return out
 }
@@ -93,39 +118,66 @@ func (s *assetStore) find(assetID string) (MediaAsset, bool) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, a := range s.assets {
-		if a.ID == assetID {
-			return withURL(a), true
-		}
+	s.indexLocked()
+	pos, ok := s.byID[assetID]
+	if !ok {
+		return MediaAsset{}, false
 	}
-	return MediaAsset{}, false
+	return withURL(s.assets[pos]), true
+}
+
+type assetChange struct {
+	gameID string
+	assets []MediaAsset
 }
 
 func (s *assetStore) replace(gameID string, next []MediaAsset) ([]MediaAsset, error) {
-	if gameID == "" {
-		return nil, errStorePath
+	previous, err := s.replaceMany([]assetChange{{gameID, next}})
+	if err != nil {
+		return nil, err
 	}
+	return previous[0].assets, nil
+}
+
+// Return the old rows in input order. Writing a replacement never mutates
+// the published slice, which is also used by the startup pruning pass.
+func (s *assetStore) replaceMany(changes []assetChange) ([]assetChange, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	previous := s.listLocked(gameID)
-	before := s.assets
-	kept := make([]MediaAsset, 0, len(s.assets)+len(next))
+	previous := make([]assetChange, len(changes))
+	changed := make(map[string]bool, len(changes))
+	for i, c := range changes {
+		if c.gameID == "" {
+			return nil, errStorePath
+		}
+		old := s.listLocked(c.gameID)
+		previous[i] = assetChange{c.gameID, old}
+		if !slices.EqualFunc(old, c.assets, func(a, b MediaAsset) bool { a.URL = ""; b.URL = ""; return a == b }) {
+			changed[c.gameID] = true
+		}
+	}
+	if len(changed) == 0 {
+		return previous, nil
+	}
+	kept := make([]MediaAsset, 0, len(s.assets)+len(changes))
 	for _, a := range s.assets {
-		if a.GameID == gameID {
+		if !changed[a.GameID] {
+			kept = append(kept, a)
+		}
+	}
+	for _, c := range changes {
+		if !changed[c.gameID] {
 			continue
 		}
-		kept = append(kept, a)
+		for _, a := range c.assets {
+			a.URL = ""
+			kept = append(kept, a)
+		}
 	}
-	for _, a := range next {
-		a.URL = ""
-		kept = append(kept, a)
-	}
-	s.assets = kept
-	if err := storage.Save(s.path, assetsVersion, s.assets); err != nil {
-		s.assets = before
+	if err := storage.Save(s.path, assetsVersion, kept); err != nil {
 		return nil, uierr.Wrap("metadata.save_failed", fmt.Errorf("save media assets: %w", err))
 	}
+	s.publishLocked(kept)
 	return previous, nil
 }
 

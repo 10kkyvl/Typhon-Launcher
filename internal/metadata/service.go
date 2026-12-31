@@ -639,6 +639,10 @@ func (s *Service) resolveArt(ctx context.Context, resolver BatchProvider, games 
 	applyCtx, cancel := context.WithTimeout(ctx, artBatchTimeout)
 	defer cancel()
 
+	var pending []artChange
+	s.mu.Lock()
+	epoch := s.languageEpoch
+	s.mu.Unlock()
 	rest := make([]catalog.Game, 0, len(games))
 	for _, game := range games {
 		meta, ok := byTitle[strings.ToLower(strings.TrimSpace(game.Title))]
@@ -651,13 +655,26 @@ func (s *Service) resolveArt(ctx context.Context, resolver BatchProvider, games 
 			rest = append(rest, game)
 			continue
 		}
-		view, err := s.apply(applyCtx, game, meta, modeArt)
-		if err != nil {
-			s.report(game, view, err)
+		// Steam details participate in a separate store and rollback path.
+		igdbID, steamID := matchIDs(meta)
+		if meta.Steam != nil || strings.TrimSpace(meta.Title) == "" ||
+			(strings.TrimSpace(igdbID) == "" && strings.TrimSpace(steamID) == "") {
+			view, applyErr := s.apply(applyCtx, game, meta, modeArt)
+			s.report(game, view, applyErr)
 			continue
 		}
-		s.report(game, view, nil)
+		if err := s.artContextError(applyCtx, epoch); err != nil {
+			s.report(game, View{}, err)
+			continue
+		}
+		assets, buildErr := s.buildAssets(applyCtx, game, meta, modeArt)
+		if buildErr != nil {
+			s.report(game, View{}, buildErr)
+			continue
+		}
+		pending = append(pending, artChange{game, assets, artPatch(applyCtx, meta, assets)})
 	}
+	s.commitArt(applyCtx, epoch, pending)
 	return rest
 }
 
@@ -956,7 +973,6 @@ func (s *Service) apply(ctx context.Context, game catalog.Game, meta GameMetadat
 		return View{}, context.Canceled
 	}
 
-	igdbID, steamID := matchIDs(meta)
 	applyMetadata := s.applyMetadata
 	if applyMetadata == nil {
 		applyMetadata = s.catalog.ApplyMetadata
@@ -979,26 +995,7 @@ func (s *Service) apply(ctx context.Context, game catalog.Game, meta GameMetadat
 			}
 		}
 	}
-	updated, err := applyMetadata(gameID, catalog.MetadataPatch{
-		SteamID:      steamID,
-		Language:     Language(ctx),
-		IGDBID:       igdbID,
-		Title:        meta.Title,
-		Summary:      meta.Summary,
-		ReleaseDate:  meta.ReleaseDate,
-		Developer:    meta.Developer,
-		Publisher:    meta.Publisher,
-		Genres:       meta.Genres,
-		Themes:       meta.Themes,
-		Platforms:    meta.Platforms,
-		GameType:     meta.GameType,
-		ParentID:     meta.ParentID,
-		StoreLinks:   meta.StoreLinks,
-		CoverAssetID: batch.cover,
-		HeroAssetID:  batch.hero,
-		UpdatedAt:    time.Now(),
-		Partial:      batch.partial || meta.DetailsPending,
-	})
+	updated, err := applyMetadata(gameID, artPatch(ctx, meta, batch))
 	if err != nil {
 		if _, restoreErr := s.store.replace(gameID, stripURLs(previous)); restoreErr != nil {
 			slog.Error("restore media assets", "game", gameID, "error", restoreErr)
