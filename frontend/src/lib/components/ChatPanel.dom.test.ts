@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { writable } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,6 +67,29 @@ function setup() {
   const picker = () => screen.queryByRole('dialog', { name: 'Reaction' });
   return { keys, opener, picker };
 }
+
+it('opens long histories at the latest message and window-scrolls without losing an edit', async () => {
+  const messages = Array.from({ length: 300 }, (_, i) => ({ ...message('m' + i, 'c' + i), senderId: 'me', recipientId: 'peer' }));
+  chat.messagesByPeer.set({ peer: messages });
+  const { keys } = setup();
+  const box = app.querySelector<HTMLElement>('.messages')!;
+  const row = (id: number) => box.querySelector<HTMLElement>(`[data-client="c${id}"]`);
+  expect(box.querySelectorAll('[data-client]').length).toBeLessThan(60);
+  expect(row(0)).toBeNull();
+  await keys.click(row(299)!.querySelector<HTMLButtonElement>('[data-edit]')!);
+  const editor = row(299)!.querySelector('textarea')!;
+  await keys.type(editor, ' draft');
+  box.scrollTop = 0;
+  box.dispatchEvent(new Event('scroll'));
+  await tick();
+  expect(row(0)).toBeTruthy();
+  expect(row(150)).toBeNull();
+  expect(row(299)?.querySelector('textarea')?.value).toContain('draft');
+  chat.messagesByPeer.set({ peer: [...messages, message('new', 'new')] });
+  await tick();
+  expect(row(0)).toBeTruthy();
+  chat.editingMessageId.set(null);
+});
 
 describe('ChatPanel reaction picker', () => {
   it('the reaction control opens a picker out of the chat panel, each reaction a button with its name', async () => {

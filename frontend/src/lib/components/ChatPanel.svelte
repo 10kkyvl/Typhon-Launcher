@@ -8,6 +8,7 @@
   import Button from './Button.svelte';
   import ChatComposer from './ChatComposer.svelte';
   import ChatConversations from './ChatConversations.svelte';
+  import ChatHistory from './ChatHistory.svelte';
   import ChatMessage from './ChatMessage.svelte';
   import EmptyState from './EmptyState.svelte';
   import IconButton from './IconButton.svelte';
@@ -56,6 +57,7 @@
   import { msg } from '../i18n';
 
   let draft = $state('');
+  let history = $state<ChatHistory>();
   let scrollBox = $state<HTMLElement | undefined>(undefined);
   let lightboxOpen = $state(false);
   let lightboxIndex = $state(0);
@@ -165,12 +167,15 @@
   }
 
   function imageLoaded(message: Message): void {
-    if (activeMessages[activeMessages.length - 1]?.id === message.id) scrollToEnd();
+    if (history?.atEnd() && activeMessages[activeMessages.length - 1]?.id === message.id) scrollToEnd();
   }
 
   function scrollToEnd(): void {
+    const box = scrollBox;
+    const current = history;
+    current?.follow();
     requestAnimationFrame(() => {
-      if (scrollBox) scrollBox.scrollTop = scrollBox.scrollHeight;
+      if (box && box === scrollBox && current === history && current?.atEnd()) box.scrollTop = box.scrollHeight;
     });
   }
 
@@ -225,10 +230,18 @@
     void hand(() => root?.querySelector<HTMLElement>('.chat-toggle button'));
   }
 
+  async function loadOlderPage(target: string): Promise<void> {
+    const fromStart = scrollBox?.scrollTop === 0;
+    await loadMore(target);
+    // Loading earlier messages may be the first time this chat needs a
+    // window. Keep the new first row reachable when the button disappears.
+    if (fromStart && peer?.id === target) history?.showStart();
+  }
+
   async function earlier(target: string): Promise<void> {
     const hand = focusHandOff();
     try {
-      await loadMore(target);
+      await loadOlderPage(target);
       olderFailed = false;
       // The last older page takes "Earlier" away: focus it held goes to the first message it brought.
       void hand(() => {
@@ -245,7 +258,7 @@
   async function retryHistory(): Promise<boolean> {
     if (!peer) return false;
     try {
-      if (olderFailed) await loadMore(peer.id);
+      if (olderFailed) await loadOlderPage(peer.id);
       else await loadMessages(peer.id);
     } catch {
       // The store has logged the failure and keeps it in the notice.
@@ -290,7 +303,9 @@
 
   $effect(() => {
     const last = activeMessages[activeMessages.length - 1]?.id ?? '';
-    if (last && last !== lastRenderedLastMessage && !$chatLoadingMore) scrollToEnd();
+    if (last && last !== lastRenderedLastMessage && !$chatLoadingMore) {
+      untrack(() => { if (history?.atEnd()) scrollToEnd(); });
+    }
     lastRenderedLastMessage = last;
   });
 
@@ -387,18 +402,22 @@
           {:else if activeMessages.length === 0 && !$chatHistoryError}
             <div class="state"><EmptyState size="inline" align="center" title={msg('social.chatNoHistory')} /></div>
           {:else}
-            {#each activeMessages as message (message.id)}
-              <ChatMessage
-                {message}
-                {peer}
-                {now}
-                canReact={conversation?.canSend}
-                onerror={setChatError}
-                onresent={resent}
-                onopenimages={(urls, position) => openImages(message.id, urls, position)}
-                onimageload={() => imageLoaded(message)}
-              />
-            {/each}
+            {#key peer.id}
+              <ChatHistory bind:this={history} messages={activeMessages} viewport={scrollBox}>
+                {#snippet children(message)}
+                  <ChatMessage
+                    {message}
+                    {peer}
+                    {now}
+                    canReact={conversation?.canSend}
+                    onerror={setChatError}
+                    onresent={resent}
+                    onopenimages={(urls, position) => openImages(message.id, urls, position)}
+                    onimageload={() => imageLoaded(message)}
+                  />
+                {/snippet}
+              </ChatHistory>
+            {/key}
           {/if}
           {#if $chatTyping[peer.id]}<div class="typing">{msg('social.chatTyping', { name: displayName(peer) })}</div>{/if}
         </div>
