@@ -66,11 +66,16 @@ func repointCopyFixture(t *testing.T, contents string) (string, string) {
 	locked := filepath.Join(root, "locked")
 	old := filepath.Join(locked, "old")
 	writeTree(t, old, map[string]string{"data": contents})
-	if err := os.Chmod(locked, 0o500); err != nil {
+	info, err := os.Stat(locked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := info.Mode().Perm()
+	if err := os.Chmod(locked, original&0o500); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.Chmod(locked, 0o700); err != nil {
+		if err := os.Chmod(locked, original); err != nil {
 			t.Errorf("unlock: %v", err)
 		}
 	})
