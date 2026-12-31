@@ -776,7 +776,11 @@ func TestImageCrashAfterCommitIsFinishedOnStartup(t *testing.T) {
 func TestImageCrashDuringCopyIsInterruptedAndRetried(t *testing.T) {
 	r, item := crashedImage(t, func(dest string) { mkFile(t, filepath.Join(dest+partialSuffix, "game.iso"), 16) }, ModeCopy)
 	interrupted := r.s.waitStatus(t, item.ID, StatusInterrupted)
-	waitFor(t, "partial swept", func() bool { return !exists(interrupted.Destination + partialSuffix) })
+	// The rename can be visible before cleanup releases the original path.
+	partial := interrupted.Destination + partialSuffix
+	waitFor(t, "partial swept and released", func() bool {
+		return !exists(partial) && !r.s.PathInUse(partial)
+	})
 	if err := r.s.Retry(item.ID); err != nil {
 		t.Fatal(err)
 	}
