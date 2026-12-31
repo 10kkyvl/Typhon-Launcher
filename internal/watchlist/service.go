@@ -342,14 +342,20 @@ func (s *Service) HandleSourcesRefreshed(ctx context.Context) {
 	}
 	s.mu.Unlock()
 
-	found := make(map[string][]sources.ReleaseGroup, len(ids))
-	for _, id := range ids {
-		if ctx.Err() != nil {
-			return
+	var found map[string][]sources.ReleaseGroup
+	if batch, ok := s.releases.(interface {
+		ReleaseGroupsFor(context.Context, []string) map[string][]sources.ReleaseGroup
+	}); ok {
+		found = batch.ReleaseGroupsFor(ctx, ids)
+	} else {
+		found = make(map[string][]sources.ReleaseGroup, len(ids))
+		for _, id := range ids {
+			if ctx.Err() != nil {
+				return
+			}
+			found[id] = s.releases.GetReleasesForGame(id)
 		}
-		found[id] = s.releases.GetReleasesForGame(id)
 	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ctx.Err() != nil {

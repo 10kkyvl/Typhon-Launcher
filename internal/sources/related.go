@@ -31,7 +31,7 @@ func (s *Service) GetRelatedReleases(ctx context.Context, gameID string) ([]Rela
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	pool, names := s.relatedPool()
+	ids := make([]string, 0, len(related))
 	out := make([]RelatedReleases, 0, len(related))
 	for _, rel := range related {
 		if err = ctx.Err(); err != nil {
@@ -44,33 +44,20 @@ func (s *Service) GetRelatedReleases(ctx context.Context, gameID string) ([]Rela
 		}
 		if ok {
 			item.GameID = localID
-			item.Groups = s.groupsForRelated(pool, names, localID, gameID)
+			ids = append(ids, localID)
 		}
 		out = append(out, item)
 	}
-	return out, nil
-}
-
-// relatedPool copies the releases that can belong to a related game, so the
-// catalog lookups that follow run without s.mu.
-func (s *Service) relatedPool() ([]*Release, map[string]string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var pool []*Release
-	names := map[string]string{}
-	for _, releases := range s.releases {
-		for _, r := range releases {
-			if r.Ignored || r.CanonicalGameID == nil {
-				continue
-			}
-			cp := *r
-			pool = append(pool, &cp)
-			if _, seen := names[cp.SourceID]; !seen {
-				names[cp.SourceID] = s.sourceNameLocked(cp.SourceID)
-			}
+	selected := s.selectReleases(ctx, ids)
+	for i, item := range out {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if item.GameID != "" {
+			out[i].Groups = s.groupsForRelated(selected.rows[item.GameID], selected.names, item.GameID, gameID)
 		}
 	}
-	return pool, names
+	return out, nil
 }
 
 func (s *Service) groupsForRelated(pool []*Release, names map[string]string, relatedID, gameID string) []ReleaseGroup {
