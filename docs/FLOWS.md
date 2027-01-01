@@ -385,11 +385,14 @@ The account selects its library, collections, exclusions, settings, play log,
 achievement cache and sync ledger before sign-in completes, even with sync
 disabled. Guest mode has its own selection. The original files stay in place. `library-owner.json`
 records their owner key. Further profiles live under `profiles/<key>/`.
-If multiple accounts already used the original files, they stay unclaimed
-for manual recovery. Each account starts with a fresh ledger so its empty
-library cannot submit deletions based on the old shared files. Keep the
-original files and owner marker together when backing up. Startup catalog
-compaction collects references from all profiles, including unclaimed files.
+During an update, the new launcher waits for the old process to exit before
+recording the owner. If several accounts shared the original library, guest
+mode keeps it and its local history. An old `unclaimed` marker also selects
+the guest. Each signed-in account starts with a fresh ledger and can restore
+its games when sync is enabled. An empty library cannot submit deletions
+based on the old shared files. Back up the original files and owner marker
+together. Startup catalog compaction collects references from all profiles,
+including the guest.
 
 Each profile keeps `playlog.json` and `achievements.json` beside its library.
 Switching profiles refreshes collections and invalidates outstanding title
