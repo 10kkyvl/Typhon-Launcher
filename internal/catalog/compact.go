@@ -48,15 +48,19 @@ func (s *Service) Compact(ctx context.Context, referenced []string) (CompactResu
 	}
 
 	keep := s.keptIDsLocked(referenced)
-	kept := make([]Game, 0, len(s.games))
-	for _, g := range s.games {
-		if s.startupProvisions[g.ID] || keepGame(g, keep) {
-			kept = append(kept, g)
+	retain := func(g *Game) bool {
+		return s.startupProvisions[g.ID] || keepGame(g, keep)
+	}
+	// The common startup pass keeps everything. Count first so it never
+	// allocates a second catalog, even for the duration of a no-op trim.
+	removed := 0
+	for i := range s.games {
+		if !retain(&s.games[i]) {
+			removed++
 		}
 	}
-	removed := len(s.games) - len(kept)
 	if removed == 0 {
-		return CompactResult{Kept: len(kept)}, nil
+		return CompactResult{Kept: len(s.games)}, nil
 	}
 	if s.gamesPath == "" {
 		return CompactResult{}, errors.New("catalog path unavailable")
@@ -70,6 +74,12 @@ func (s *Service) Compact(ctx context.Context, referenced []string) (CompactResu
 	}
 
 	previous := s.games
+	kept := make([]Game, 0, len(previous)-removed)
+	for i := range previous {
+		if retain(&previous[i]) {
+			kept = append(kept, previous[i])
+		}
+	}
 	s.games = kept
 	s.rebuildLocked()
 	if err := s.persistGamesLocked(); err != nil {
@@ -123,7 +133,7 @@ func (s *Service) keptIDsLocked(referenced []string) map[string]bool {
 	return keep
 }
 
-func keepGame(g Game, keep map[string]bool) bool {
+func keepGame(g *Game, keep map[string]bool) bool {
 	if g.MetadataUpdatedAt != nil || keep[g.ID] || keep[g.ServerID] {
 		return true
 	}
@@ -141,6 +151,12 @@ func (s *Service) backupGamesLocked() (string, error) {
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("inspect catalog backup: %w", err)
+	}
+	if len(s.changes.Rows) > 0 {
+		if err := storage.SaveList(path, gamesVersion, s.games); err != nil {
+			return "", fmt.Errorf("write catalog backup: %w", err)
+		}
+		return path, nil
 	}
 	raw, err := os.ReadFile(s.gamesPath)
 	if err != nil {

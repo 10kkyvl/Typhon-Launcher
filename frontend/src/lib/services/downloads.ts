@@ -181,3 +181,9 @@ export async function downloadNow(id: string): Promise<void> {
   requireDesktop();
   await Manager.DownloadNow(id);
 }
+
+export async function getDownloadFiles(id: string, offset: number, limit: number) {
+  requireDesktop();
+  const page = await Manager.GetFilePage(id, offset, limit);
+  return { offset: page.offset, total: page.total, files: page.files ?? [] };
+}

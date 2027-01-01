@@ -148,6 +148,7 @@ func (s *Service) restore(ctx context.Context, gameID, snapshotID string, runnin
 	// has the saves as they were. It is protected from rotation because the
 	// snapshot being restored may be the oldest one.
 	var rotationErr error
+	var safetyDigest string
 	if exists {
 		pre, created, err := s.capture(ctx, gameID, dest, KindPreRestore, captureOpts{dedup: dedupLatest, protect: snapshotID, rotate: true})
 		if created {
@@ -156,6 +157,7 @@ func (s *Service) restore(ctx context.Context, gameID, snapshotID string, runnin
 		} else if err != nil {
 			return fmt.Errorf("страховочная копия перед восстановлением: %w", err)
 		}
+		safetyDigest = pre.Digest
 	} else if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
@@ -177,9 +179,22 @@ func (s *Service) restore(ctx context.Context, gameID, snapshotID string, runnin
 	if err := verifyFiles(ctx, staging, manifest); err != nil {
 		return errors.Join(err, s.resolve(gameID, j))
 	}
-	j.Copying = false
-	if err := s.writeJournal(gameID, j); err != nil {
-		return errors.Join(err, s.resolve(gameID, j))
+	// With no original folder the single rename commits the restore. Until
+	// then staging must remain disposable, even on a late refusal or crash.
+	if exists {
+		// An external writer can still change the live files while staging.
+		// Never discard progress that did not reach the safety copy.
+		live, err := hashdir.Build(ctx, dest, nil)
+		if err != nil {
+			return errors.Join(uierr.Wrap(codeSavesUnavailable, err), s.resolve(gameID, j))
+		}
+		if digestOf(live.Entries) != safetyDigest {
+			return errors.Join(errVerify, s.resolve(gameID, j))
+		}
+		j.Copying = false
+		if err := s.writeJournal(gameID, j); err != nil {
+			return errors.Join(err, s.resolve(gameID, j))
+		}
 	}
 
 	if err := ctx.Err(); err != nil {

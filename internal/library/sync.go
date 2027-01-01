@@ -8,6 +8,7 @@ import (
 type SyncGame struct {
 	CanonicalGameID string
 	PlaytimeSeconds int64
+	SnapshotSeconds *int64
 	LastPlayed      *time.Time
 	Owned           bool
 	Favorite        bool
@@ -70,49 +71,71 @@ func (s *Service) ApplySync(items []SyncGame) error {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 
 	previous := append([]Game(nil), s.games...)
 	changed := false
+	// Match the exact card first. A related edition can appear earlier in
+	// the library, and a full catalog search for every item is quadratic.
+	exact := make(map[string]int, len(s.games))
+	for i := range s.games {
+		id := s.games[i].CanonicalGameID
+		if _, seen := exact[id]; !seen && id != "" {
+			exact[id] = i
+		}
+	}
 	for _, item := range items {
-		for i := range s.games {
-			if !s.sameCanonicalLocked(s.games[i].CanonicalGameID, item.CanonicalGameID) {
-				continue
-			}
-			if item.PlaytimeSeconds > s.games[i].PlaytimeSeconds {
-				s.games[i].PlaytimeSeconds = item.PlaytimeSeconds
-				changed = true
-			}
-			merged := laterOf(s.games[i].LastPlayed, item.LastPlayed)
-			if !sameTime(s.games[i].LastPlayed, merged) {
-				if merged != nil {
-					t := *merged
-					merged = &t
+		i, ok := exact[item.CanonicalGameID]
+		if !ok && s.sameCanonical != nil {
+			// Old IDs can still resolve through catalog redirects.
+			for j := range s.games {
+				if s.sameCanonicalLocked(s.games[j].CanonicalGameID, item.CanonicalGameID) {
+					i, ok = j, true
+					break
 				}
-				s.games[i].LastPlayed = merged
-				changed = true
 			}
-			// Ownership authorizes local file deletion; it never comes from sync.
-			if item.StatusAt != nil && ValidStatus(item.Status) && (s.games[i].StatusAt == nil || item.StatusAt.After(*s.games[i].StatusAt)) {
-				t := *item.StatusAt
-				s.games[i].Status = item.Status
-				s.games[i].StatusAt = &t
-				s.games[i].CompletedAt = syncedCompletedAt(item.Status, item.CompletedAt, s.now())
-				changed = true
+		}
+		if !ok {
+			continue
+		}
+		total := item.PlaytimeSeconds
+		// A session can finish while the snapshot is on the wire. Its
+		// seconds still belong to this device on the next exchange.
+		if before := item.SnapshotSeconds; before != nil && s.games[i].PlaytimeSeconds > *before {
+			total += s.games[i].PlaytimeSeconds - *before
+		}
+		if total > s.games[i].PlaytimeSeconds {
+			s.games[i].PlaytimeSeconds = total
+			changed = true
+		}
+		merged := laterOf(s.games[i].LastPlayed, item.LastPlayed)
+		if !sameTime(s.games[i].LastPlayed, merged) {
+			if merged != nil {
+				t := *merged
+				merged = &t
 			}
-			if item.FavoriteAt != nil && (s.games[i].FavoriteAt == nil || item.FavoriteAt.After(*s.games[i].FavoriteAt)) {
-				t := *item.FavoriteAt
-				s.games[i].Favorite = item.Favorite
-				s.games[i].FavoriteAt = &t
-				changed = true
-			}
-			if item.HiddenAt != nil && (s.games[i].HiddenAt == nil || item.HiddenAt.After(*s.games[i].HiddenAt)) {
-				t := *item.HiddenAt
-				s.games[i].Hidden = item.Hidden
-				s.games[i].HiddenAt = &t
-				changed = true
-			}
-			break
+			s.games[i].LastPlayed = merged
+			changed = true
+		}
+		// Ownership authorizes local file deletion; it never comes from sync.
+		if item.StatusAt != nil && ValidStatus(item.Status) && (s.games[i].StatusAt == nil || item.StatusAt.After(*s.games[i].StatusAt)) {
+			t := *item.StatusAt
+			s.games[i].Status = item.Status
+			s.games[i].StatusAt = &t
+			s.games[i].CompletedAt = syncedCompletedAt(item.Status, item.CompletedAt, s.now())
+			changed = true
+		}
+		if item.FavoriteAt != nil && (s.games[i].FavoriteAt == nil || item.FavoriteAt.After(*s.games[i].FavoriteAt)) {
+			t := *item.FavoriteAt
+			s.games[i].Favorite = item.Favorite
+			s.games[i].FavoriteAt = &t
+			changed = true
+		}
+		if item.HiddenAt != nil && (s.games[i].HiddenAt == nil || item.HiddenAt.After(*s.games[i].HiddenAt)) {
+			t := *item.HiddenAt
+			s.games[i].Hidden = item.Hidden
+			s.games[i].HiddenAt = &t
+			changed = true
 		}
 	}
 
@@ -124,6 +147,13 @@ func (s *Service) ApplySync(items []SyncGame) error {
 		return fmt.Errorf("save library: %w", err)
 	}
 	s.emitUpdated()
+	// Deliver just the committed visibility, even if several aliases
+	// in the batch matched the same running game.
+	for i := range s.games {
+		if previous[i].Hidden != s.games[i].Hidden {
+			s.queueVisibilityLocked(s.games[i])
+		}
+	}
 	return nil
 }
 

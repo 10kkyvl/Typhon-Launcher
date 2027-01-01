@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"typhon/internal/storage"
 	"typhon/internal/usagestats"
 )
 
@@ -66,7 +67,7 @@ func deleteChecks(d *Download, id string) error {
 	case d.InPlace || (d.Flat && len(d.Files) == 0):
 		return errUnavailable
 	}
-	if _, haveRoot := removalRoot(d); !d.Flat && !haveRoot {
+	if _, haveRoot := removalRoot(d); !d.Flat && (!haveRoot || !d.rootKind.known()) {
 		slog.Warn("download folder unknown, data kept", "download_id", id, "root", d.root)
 		return errRootUnknown
 	}
@@ -124,9 +125,9 @@ func (m *Manager) DeleteData(id string) error {
 	}
 	root, _ := removalRoot(d)
 	destination, name := d.Destination, d.Name
-	flat := d.Flat
+	flat, singleFile := d.Flat, d.rootKind == payloadFile
 	files := append([]FileState(nil), d.Files...)
-	paths := cleanupPaths(destination, root, flat, files)
+	paths := cleanupPaths(destination, root, flat, singleFile, files)
 	if slices.ContainsFunc(paths, func(p string) bool { return m.folderTakenLocked(p, id) }) {
 		m.mu.Unlock()
 		return errFolderTaken
@@ -144,7 +145,11 @@ func (m *Manager) DeleteData(id string) error {
 		}
 		return fmt.Errorf("удалить данные загрузки: %w", err)
 	}
-	if err := m.addCleanupLocked(id, paths); err != nil {
+	kind := d.rootKind
+	if flat {
+		kind = payloadFile
+	}
+	if err := m.addCleanupLocked(id, paths, kind); err != nil {
 		m.mu.Unlock()
 		return failed(err)
 	}
@@ -177,7 +182,7 @@ func (m *Manager) DeleteData(id string) error {
 			if flat {
 				return removeFlatFiles(destination, files)
 			}
-			return deleteContent(destination, root)
+			return deleteContent(destination, root, singleFile)
 		}
 		var err error
 		if eng != nil {
@@ -256,7 +261,8 @@ func (m *Manager) discard(id string, deleteData bool) error {
 	destination, name := d.Destination, d.Name
 	purge := deleteData && d.Status != StatusCompleted && !d.InPlace
 	root, haveRoot := removalRoot(d)
-	flat := d.Flat
+	haveRoot = haveRoot && d.rootKind.known()
+	flat, singleFile := d.Flat, d.rootKind == payloadFile
 	shared := purge && haveRoot && destination != "" && m.folderTakenLocked(filepath.Join(destination, root), id)
 
 	// What an interrupted DeleteData wrote down for this record must not
@@ -304,7 +310,7 @@ func (m *Manager) discard(id string, deleteData bool) error {
 		case shared:
 			slog.Warn("download folder owned by another download, data kept", "download_id", id)
 		case haveRoot:
-			removeContent(destination, root)
+			removeContent(destination, root, singleFile)
 		default:
 			// Cancel has to stop the download whatever it finds; what it cannot
 			// do is guess which folder is the download's, so the data stays.
@@ -403,14 +409,14 @@ func (m *Manager) dropLocked(id string) error {
 // itself and has no folder of its own to delete, and a stored value that is
 // not a plain name is not trusted.
 func removalRoot(d *Download) (string, bool) {
-	if d.Flat || !isSafeTorrentPath(d.root) {
+	if d.Flat || strings.Contains(d.root, "/") || !isSafeTorrentPath(d.root) {
 		return "", false
 	}
 	return d.root, true
 }
 
-func removeContent(destination, name string) {
-	if err := deleteContent(destination, name); err != nil {
+func removeContent(destination, name string, singleFile bool) {
+	if err := deleteContent(destination, name, singleFile); err != nil {
 		slog.Warn("remove download data", "error", err)
 	}
 }
@@ -440,14 +446,40 @@ func retryBusy(done <-chan struct{}, remove func() error) error {
 	return err
 }
 
-func deleteContent(destination, name string) error {
+func deleteContent(destination, name string, singleFile bool) error {
 	if destination == "" || !isSafeTorrentPath(name) {
 		return nil
 	}
 	root := filepath.Join(destination, name)
+	if !singleFile {
+		// A moved torrent folder may have been replaced by an unrelated
+		// file or link. Its old name does not make that entry ours.
+		info, err := os.Lstat(root)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return nil
+		}
+		return removeAll(root)
+	}
 	var errs []error
 	for _, path := range []string{root, root + PartFileSuffix} {
-		if err := removeAll(path); err != nil {
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if err := storage.RemoveIfExists(path); err != nil {
 			errs = append(errs, err)
 		}
 	}

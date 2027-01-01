@@ -125,7 +125,8 @@ func (m *Manager) markResumeLocked(id string, trusted, force bool) {
 	if !ok {
 		e.trusted = trusted
 	}
-	e.force = e.force || force
+	// A normal resume after a pause supersedes an earlier offline ForceStart.
+	e.force = force
 	m.resume.ids[id] = e
 }
 
@@ -669,7 +670,7 @@ func (m *Manager) teardownClient() {
 	cancelClient := m.clientCancel
 	m.clientCtx, m.clientCancel = nil, nil
 
-	// A download is trusted, and comes back without a recheck, only when it
+	// A download is trusted, and skips a full recheck, only when it
 	// was settled on this process's client and was not in the middle of
 	// checking or looking for metadata: whatever this process has not seen
 	// through still needs the check a start would give it.
@@ -722,6 +723,8 @@ func (m *Manager) teardownClient() {
 	for _, d := range m.items {
 		delete(m.rates, d.ID)
 		switch {
+		case d.restorePaused:
+			m.idleLocked(d, StatusPaused)
 		case occupiesSlot(d.Status):
 			m.idleLocked(d, StatusQueued)
 		case seedingCompleted(d):

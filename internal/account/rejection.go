@@ -69,7 +69,7 @@ func (s *Service) discardRejected(token string, epoch *uint64) error {
 }
 
 func (s *Service) discardRejectedLocked(token string, epoch *uint64) (func(), error) {
-	if token == "" || epoch != nil && s.profileEpoch != *epoch {
+	if token == "" || epoch != nil && s.profileEpoch.session != *epoch {
 		return nil, nil
 	}
 	current, err := s.store.Load()

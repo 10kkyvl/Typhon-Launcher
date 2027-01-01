@@ -226,3 +226,96 @@ func TestDetectionSkipsResultsAfterShutdown(t *testing.T) {
 		t.Error("recorded a session after shutdown")
 	}
 }
+
+func TestProfileSwitchWaitsForPlayRecorder(t *testing.T) {
+	s, game, _ := profileGame(t)
+	captureLaunches(s)
+	target := filepath.Join(t.TempDir(), "library.json")
+	trySwitch := func() error { return s.UseProfile(target, func() error { return nil }) }
+	recorded := make(chan error, 1)
+	s.SetPlayRecorder(func(string, time.Time, time.Time) { recorded <- trySwitch() })
+	if err := s.PlayGame(game.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := trySwitch(); err == nil {
+		t.Fatal("switched profiles during a game")
+	}
+	stopAndWait(t, s, game.ID)
+	select {
+	case err := <-recorded:
+		if err == nil {
+			t.Fatal("switched profiles before the final play record was saved")
+		}
+	default:
+		t.Fatal("play record was lost")
+	}
+	if err := trySwitch(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunningVisibilityFollowsLocalAndSyncedChanges(t *testing.T) {
+	s, g, _ := profileGame(t)
+	SetCanonicalID(s, g.ID, "game")
+	captureLaunches(s)
+	var changes []bool
+	var first time.Time
+	s.AddSessionWatcher(watchFuncs{change: func(game Game, at time.Time) {
+		if first.IsZero() {
+			first = at
+		}
+		if game.ID != g.ID || at.IsZero() || !at.Equal(first) {
+			t.Errorf("wrong session %q at %v", game.ID, at)
+		}
+		current, err := s.Find(g.ID)
+		if err != nil || current.Hidden != game.Hidden {
+			t.Errorf("uncommitted change: hidden=%v, err=%v", current.Hidden, err)
+		}
+		changes = append(changes, game.Hidden)
+	}})
+	if err := s.PlayGame(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	hidden, err := s.SetHidden(g.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply := func(hiddenFlag bool, offset time.Duration) error {
+		at := hidden.HiddenAt.Add(offset)
+		return s.ApplySync([]SyncGame{{CanonicalGameID: "game", Hidden: hiddenFlag, HiddenAt: &at}})
+	}
+	for _, d := range []time.Duration{time.Minute, 2 * time.Minute} {
+		if err := apply(false, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := apply(true, 3*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	stopAndWait(t, s, g.ID)
+	if _, err := s.SetHidden(g.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(changes, []bool{true, false, true}) {
+		t.Fatalf("running visibility changes = %v, want hidden, visible, hidden", changes)
+	}
+}
+
+func TestFailedVisibilitySaveDoesNotNotifySession(t *testing.T) {
+	s, g, _ := profileGame(t)
+	SetCanonicalID(s, g.ID, "game")
+	captureLaunches(s)
+	s.AddSessionWatcher(watchFuncs{change: func(Game, time.Time) { t.Error("notified on failed save") }})
+	if err := s.PlayGame(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	blockPersist(t, s)
+	if _, err := s.SetHidden(g.ID, true); err == nil {
+		t.Error("local save succeeded")
+	}
+	at := time.Now()
+	if err := s.ApplySync([]SyncGame{{CanonicalGameID: "game", Hidden: true, HiddenAt: &at}}); err == nil {
+		t.Error("sync save succeeded")
+	}
+	stopAndWait(t, s, g.ID)
+}

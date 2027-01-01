@@ -35,7 +35,6 @@ type treeFile struct {
 type tree struct {
 	files  []treeFile
 	digest string
-	sig    string
 	size   int64
 	newest time.Time
 }
@@ -96,6 +95,8 @@ func digestOf(files []treeFile) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// File replacements can preserve both size and modification time. Only a
+// fresh digest can tell whether a cloud copy may replace the local saves.
 func hashTree(ctx context.Context, root string) (tree, error) {
 	files, err := scanTree(ctx, root)
 	if err != nil {
@@ -136,7 +137,7 @@ func hashFiles(ctx context.Context, files []treeFile) (tree, error) {
 func signature(files []treeFile) string {
 	h := sha256.New()
 	for _, f := range files {
-		h.Write(fmt.Appendf(nil, "%s|%d|%d;", f.rel, f.size, f.mod.UnixNano()))
+		h.Write(fmt.Appendf(nil, "%s|%d|%d|%s;", f.rel, f.size, f.mod.UnixNano(), f.hash))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -170,6 +171,13 @@ func buildArchive(ctx context.Context, dir string, files []treeFile, maxBytes in
 	if len(files) > maxEntries {
 		return archive{}, fmt.Errorf("%w: файлов %d, допустимо %d", errTooLarge, len(files), maxEntries)
 	}
+	// A local name can be legal on disk but rejected by the receiving launcher.
+	seen := make(map[string]bool, len(files))
+	for _, f := range files {
+		if _, _, err := entryParts(f.rel, seen); err != nil {
+			return archive{}, err
+		}
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return archive{}, err
 	}
@@ -190,10 +198,11 @@ func buildArchive(ctx context.Context, dir string, files []treeFile, maxBytes in
 	}()
 
 	zw := zip.NewWriter(out)
+	buf := make([]byte, 32*1024)
 	hashed := make([]treeFile, len(files))
 	var total int64
 	for i, f := range files {
-		h, n, err := addFile(ctx, zw, f, maxUnpackedBytes-total)
+		h, n, err := addFile(ctx, zw, f, maxUnpackedBytes-total, buf)
 		if err != nil {
 			return archive{}, err
 		}
@@ -221,12 +230,12 @@ func buildArchive(ctx context.Context, dir string, files []treeFile, maxBytes in
 	return archive{path: out.Name(), size: info.Size(), digest: digestOf(hashed)}, nil
 }
 
-func addFile(ctx context.Context, zw *zip.Writer, f treeFile, budget int64) (string, int64, error) {
+func addFile(ctx context.Context, zw *zip.Writer, f treeFile, budget int64, buf []byte) (string, int64, error) {
 	src, err := os.Open(f.abs)
 	if err != nil {
 		return "", 0, err
 	}
-	hash, n, err := copyHashed(ctx, zw, src, f, budget)
+	hash, n, err := copyHashed(ctx, zw, src, f, budget, buf)
 	closeErr := src.Close()
 	if err != nil {
 		return "", 0, err
@@ -237,7 +246,7 @@ func addFile(ctx context.Context, zw *zip.Writer, f treeFile, budget int64) (str
 	return hash, n, nil
 }
 
-func copyHashed(ctx context.Context, zw *zip.Writer, src *os.File, f treeFile, budget int64) (string, int64, error) {
+func copyHashed(ctx context.Context, zw *zip.Writer, src *os.File, f treeFile, budget int64, buf []byte) (string, int64, error) {
 	info, err := src.Stat()
 	if err != nil {
 		return "", 0, err
@@ -250,7 +259,7 @@ func copyHashed(ctx context.Context, zw *zip.Writer, src *os.File, f treeFile, b
 		return "", 0, err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(ctxReader{ctx, src}, budget+1))
+	n, err := io.CopyBuffer(io.MultiWriter(w, h), io.LimitReader(ctxReader{ctx, src}, budget+1), buf)
 	if err != nil {
 		return "", 0, err
 	}
@@ -260,7 +269,7 @@ func copyHashed(ctx context.Context, zw *zip.Writer, src *os.File, f treeFile, b
 	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
-func entryParts(name string) ([]string, bool, error) {
+func entryParts(name string, seen map[string]bool) ([]string, bool, error) {
 	if name == "" || strings.ContainsAny(name, "\\:\x00") || strings.HasPrefix(name, "/") {
 		return nil, false, fmt.Errorf("%w: недопустимое имя записи %q", errInvalid, name)
 	}
@@ -271,6 +280,11 @@ func entryParts(name string) ([]string, bool, error) {
 			return nil, false, fmt.Errorf("%w: недопустимое имя записи %q", errInvalid, name)
 		}
 	}
+	key := strings.ToLower(strings.TrimSuffix(name, "/"))
+	if seen[key] {
+		return nil, false, fmt.Errorf("%w: запись %q повторяется", errInvalid, name)
+	}
+	seen[key] = true
 	return parts, isDir, nil
 }
 
@@ -297,7 +311,7 @@ func extractArchive(ctx context.Context, zipPath, dest string) (err error) {
 	}
 	items := make([]item, 0, len(zr.File))
 	for _, f := range zr.File {
-		parts, isDir, err := entryParts(f.Name)
+		parts, isDir, err := entryParts(f.Name, seen)
 		if err != nil {
 			return err
 		}
@@ -305,11 +319,6 @@ func extractArchive(ctx context.Context, zipPath, dest string) (err error) {
 		if mode&fs.ModeSymlink != 0 || (!isDir && !mode.IsRegular()) {
 			return fmt.Errorf("%w: запись %q не обычный файл", errInvalid, f.Name)
 		}
-		key := strings.ToLower(strings.Join(parts, "/"))
-		if seen[key] {
-			return fmt.Errorf("%w: запись %q повторяется", errInvalid, f.Name)
-		}
-		seen[key] = true
 		target := filepath.Join(dest, filepath.Join(parts...))
 		rel, err := filepath.Rel(dest, target)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

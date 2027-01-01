@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -251,6 +252,16 @@ func (fc *fileCompletion) takeErrLocked() error {
 	err := fc.lastErr
 	fc.lastErr = nil
 	return err
+}
+
+func (fc *fileCompletion) snapshotPieces(hash metainfo.Hash) pieceSet {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	ps := fc.torrents[hash]
+	if ps == nil {
+		return pieceSet{}
+	}
+	return pieceSet{bits: slices.Clone(ps.bits), n: ps.n}
 }
 
 func (fc *fileCompletion) Get(pk metainfo.PieceKey) (tstorage.Completion, error) {

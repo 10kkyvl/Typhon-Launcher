@@ -167,6 +167,9 @@ func (s *Service) load() error {
 		return err
 	}
 	for _, src := range srcs {
+		if _, exists := s.releases[src.ID]; exists || !safeSourceID(src.ID) {
+			return errors.New("invalid or duplicate source ID")
+		}
 		item := src
 		if item.Type == "" {
 			item.Type = TypeURL
@@ -178,6 +181,11 @@ func (s *Service) load() error {
 		list, err := s.store.loadReleases(item.ID)
 		if err != nil {
 			return err
+		}
+		for i, row := range list {
+			if row == nil || row.SourceID != item.ID {
+				return fmt.Errorf("load releases %s: invalid source at row %d", item.ID, i+1)
+			}
 		}
 		s.releases[item.ID] = list
 	}
@@ -260,8 +268,13 @@ type cachedFeed struct {
 	at       time.Time
 }
 
-func (s *Service) rememberFeedLocked(kind Type, location string, result feed.Result) {
-	s.cached = &cachedFeed{kind: kind, location: location, result: result, at: time.Now()}
+// Reserve the wizard's single cache slot before I/O. A late response can
+// only fill its own slot, even when the next preview has the same URL.
+func (s *Service) beginPreview(kind Type, location string) *cachedFeed {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cached = &cachedFeed{kind: kind, location: location, at: time.Now()}
+	return s.cached
 }
 
 // takeCachedFeed отдаёт разобранный фид ровно один раз: повторное обновление
@@ -277,7 +290,7 @@ func (s *Service) takeCachedFeed(kind Type, location string) (feed.Result, bool)
 		return feed.Result{}, false
 	}
 	s.cached = nil
-	if time.Since(cached.at) > previewCacheTTL {
+	if len(cached.result.Feed.Entries) == 0 || time.Since(cached.at) > previewCacheTTL {
 		return feed.Result{}, false
 	}
 	return cached.result, true
@@ -361,12 +374,13 @@ func (s *Service) TestSource(rawURL string) (Preview, error) {
 	ctx, cancel := context.WithTimeout(base, refreshTimeout)
 	defer cancel()
 
+	slot := s.beginPreview(TypeURL, normalized)
 	result, err := feed.Fetch(ctx, s.client, normalized, feed.Conditional{})
 	if err != nil {
 		slog.Warn("source test failed", "operation", "test", "host", redact.URL(normalized), "error", err)
 		return Preview{}, err
 	}
-	return s.previewWithCoverage(ctx, TypeURL, normalized, result)
+	return s.previewWithCoverage(ctx, slot, result)
 }
 
 func (s *Service) TestSourceFile(rawPath string) (Preview, error) {
@@ -381,12 +395,13 @@ func (s *Service) TestSourceFile(rawPath string) (Preview, error) {
 	ctx, cancel := context.WithTimeout(base, refreshTimeout)
 	defer cancel()
 
+	slot := s.beginPreview(TypeFile, path)
 	result, err := feed.ReadFile(ctx, path)
 	if err != nil {
 		slog.Warn("source file test failed", "operation", "test", "error", err)
 		return Preview{}, err
 	}
-	return s.previewWithCoverage(ctx, TypeFile, path, result)
+	return s.previewWithCoverage(ctx, slot, result)
 }
 
 func (s *Service) SelectFeedFile(language string) (string, error) {
@@ -408,7 +423,8 @@ func (s *Service) SelectFeedFile(language string) (string, error) {
 	return path, nil
 }
 
-func (s *Service) preview(kind Type, location string, result feed.Result) Preview {
+func (s *Service) preview(slot *cachedFeed, result feed.Result) Preview {
+	kind, location := slot.kind, slot.location
 	preview := Preview{
 		Name:        result.Feed.Name,
 		Type:        kind,
@@ -434,7 +450,9 @@ func (s *Service) preview(kind Type, location string, result feed.Result) Previe
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.rememberFeedLocked(kind, location, result)
+	if s.cached == slot {
+		slot.result, slot.at = result, time.Now()
+	}
 	for _, src := range s.sources {
 		if sameLocation(src, kind, location) || (src.Fingerprint != "" && src.Fingerprint == preview.Fingerprint) {
 			preview.Duplicate = true
@@ -596,6 +614,9 @@ func (s *Service) RemoveSource(id string) error {
 			removeErr = errors.Join(err, fmt.Errorf("restore sources after a failed removal: %w", restoreErr))
 		}
 		s.sources = remaining
+		if s.cached != nil && sameLocation(src, s.cached.kind, s.cached.location) {
+			s.cached = nil
+		}
 		delete(s.releases, id)
 		delete(s.failures, id)
 		delete(s.retryAt, id)
@@ -719,7 +740,7 @@ func (s *Service) refreshLocked(ctx context.Context, src *Source, request refres
 	src.Status = StatusUpdating
 	initial := len(s.releases[id]) == 0
 	cond := feed.Conditional{ETag: src.ETag, LastModified: src.LastModified}
-	if src.ParseVersion != sourceParseVersion {
+	if initial || src.ParseVersion != sourceParseVersion {
 		cond = feed.Conditional{}
 	}
 	kind := src.Type
@@ -755,7 +776,7 @@ func (s *Service) refreshLocked(ctx context.Context, src *Source, request refres
 	defer run.log()
 	run.progress(stageFetch, 0, 1)
 	endFetch := run.begin(stageFetch)
-	result, err := s.fetchFeed(ctx, kind, location, cond)
+	result, err := s.fetchFeed(ctx, kind, location, cond, request.added)
 	endFetch()
 	if err != nil {
 		s.fail(id, err, scheduled, "stage", "fetch", "duration_ms", time.Since(started).Milliseconds(), "timeout_ms", refreshTimeout.Milliseconds())
@@ -780,10 +801,18 @@ func (s *Service) refreshLocked(ctx context.Context, src *Source, request refres
 
 func (s *Service) parseIncoming(ctx context.Context, id string, result feed.Result, run *refreshRun) ([]*Release, error) {
 	report := func(done, total int) { run.progress(stageParse, done, total) }
+	s.mu.Lock()
+	previous := s.releases[id]
+	src := s.findLocked(id)
+	var digest []string
+	if src != nil {
+		digest = src.titleDigests
+	}
+	s.mu.Unlock()
+	if err := run.memo.reuse(ctx, previous, digest); err != nil {
+		return nil, err
+	}
 	if result.NotModified {
-		s.mu.Lock()
-		previous := s.releases[id]
-		s.mu.Unlock()
 		incoming := cloneReleases(previous)
 		if err := reparseList(ctx, run.memo, incoming, report); err != nil {
 			return nil, err
@@ -796,9 +825,6 @@ func (s *Service) parseIncoming(ctx context.Context, id string, result feed.Resu
 	}
 	// Freshly parsed releases carry no cache; without this any changed
 	// feed body would re-query every release.
-	s.mu.Lock()
-	previous := s.releases[id]
-	s.mu.Unlock()
 	carryRemoteMatchForward(previous, incoming)
 	return incoming, nil
 }
@@ -819,10 +845,12 @@ func reparseList(ctx context.Context, memo *titleMemo, list []*Release, progress
 	return nil
 }
 
-func (s *Service) fetchFeed(ctx context.Context, kind Type, location string, cond feed.Conditional) (feed.Result, error) {
-	if result, ok := s.takeCachedFeed(kind, location); ok {
-		slog.Info("source feed served from the preview cache", "type", string(kind))
-		return result, nil
+func (s *Service) fetchFeed(ctx context.Context, kind Type, location string, cond feed.Conditional, added bool) (feed.Result, error) {
+	if added {
+		if result, ok := s.takeCachedFeed(kind, location); ok {
+			slog.Info("source feed served from the preview cache", "type", string(kind))
+			return result, nil
+		}
 	}
 	if kind == TypeFile {
 		return feed.ReadFile(ctx, location)
@@ -1111,7 +1139,8 @@ func sameLocationValue(kind Type, a, b string) bool {
 	if kind == TypeFile {
 		return samePath(a, b)
 	}
-	return strings.EqualFold(a, b)
+	// ValidateURL normalizes the scheme and host; paths and query values retain case.
+	return a == b
 }
 
 func samePath(a, b string) bool {

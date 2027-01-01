@@ -16,7 +16,7 @@ export function launcherAccent(): string | null {
   return normalizeColor(get(confirmedAccent) || get(displayedAccent));
 }
 
-async function sync(failed: { accent: string }): Promise<boolean> {
+async function sync(failed: { accent: string; active: boolean }): Promise<boolean> {
   if (get(authState) !== 'authenticated') return true;
   const profile = get(currentUser)?.profile;
   if (!profile?.appearance || profile.appearance.accentSource !== 'theme') return true;
@@ -37,6 +37,7 @@ async function sync(failed: { accent: string }): Promise<boolean> {
     if (saved) failed.accent = '';
     return saved;
   } catch (err) {
+    if (!failed.active) return true;
     failed.accent = accent;
     toast(accountErrorText(err, msg('profileStyle.accentSyncFailed')), 'danger');
     return true;
@@ -44,17 +45,27 @@ async function sync(failed: { accent: string }): Promise<boolean> {
 }
 
 export function initProfileAccentSync(delay = ACCENT_SYNC_DELAY_MS): () => void {
-  const failed = { accent: '' };
+  let owner: string | undefined;
+  let failed = { accent: '', active: true };
   let timer: ReturnType<typeof setTimeout> | null = null;
   const schedule = () => {
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
-      void sync(failed).then((done) => { if (!done) schedule(); });
+      const attempt = failed;
+      void sync(attempt).then((done) => { if (!done && attempt.active) schedule(); });
     }, delay);
   };
-  const stops = [confirmedAccent.subscribe(schedule), currentUser.subscribe(schedule)];
+  const stops = [confirmedAccent.subscribe(schedule), currentUser.subscribe((user) => {
+    if (owner !== user?.id) {
+      owner = user?.id;
+      failed.active = false;
+      failed = { accent: '', active: true };
+    }
+    schedule();
+  })];
   return () => {
+    failed.active = false;
     if (timer !== null) clearTimeout(timer);
     for (const stop of stops) stop();
   };

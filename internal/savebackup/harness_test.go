@@ -26,15 +26,19 @@ type fakeGames struct {
 	// GetRunningGames like a running game, but without a process yet.
 	starting map[string]bool
 	gate     chan struct{}
-	// onLocate runs inside LocateSaves: a restore asks for the saves folder
+	// onFind runs inside Find: a restore asks for the saves folder
 	// after its first "is it running" check and before its second one.
-	onLocate func()
+	onFind func()
 }
 
 func (f *fakeGames) Find(id string) (library.Game, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	game, ok := f.games[id]
+	onFind := f.onFind
+	f.mu.Unlock()
+	if onFind != nil {
+		onFind()
+	}
 	if !ok {
 		return library.Game{}, errors.New("game not found")
 	}
@@ -43,11 +47,8 @@ func (f *fakeGames) Find(id string) (library.Game, error) {
 
 func (f *fakeGames) LocateSaves(ctx context.Context, id string) (library.SavesResult, error) {
 	f.mu.Lock()
-	gate, err, res, onLocate := f.gate, f.err, f.results[id], f.onLocate
+	gate, err, res := f.gate, f.err, f.results[id]
 	f.mu.Unlock()
-	if onLocate != nil {
-		onLocate()
-	}
 	if gate != nil {
 		select {
 		case <-gate:
@@ -84,10 +85,10 @@ func (f *fakeGames) ProcessRunning(id string) bool {
 	return f.running[id]
 }
 
-func (f *fakeGames) setOnLocate(fn func()) {
+func (f *fakeGames) setOnFind(fn func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.onLocate = fn
+	f.onFind = fn
 }
 
 func (f *fakeGames) setStarting(id string, on bool) {
@@ -352,4 +353,13 @@ func snapshotsOfKind(list []Snapshot, kind Kind) []Snapshot {
 		}
 	}
 	return out
+}
+
+func (h *harness) afterSafetyCopy(fn func()) {
+	h.svc.emit = func(ev Event) {
+		h.events <- ev
+		if ev.Kind == KindPreRestore && ev.Status == StatusCreated {
+			fn()
+		}
+	}
 }

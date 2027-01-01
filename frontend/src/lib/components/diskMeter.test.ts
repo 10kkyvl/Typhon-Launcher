@@ -517,4 +517,3 @@ describe('the disk meter model of an owner\'s own files', () => {
     expect(meter([{ key: 'a', label: 'A', bytes: 30 * GB, tone: 'game', sizeUnknown: true }], 100 * GB, 10 * GB).totalAtLeast).toBe(false);
   });
 });
-

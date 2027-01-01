@@ -446,3 +446,32 @@ func TestStopBottleKillsLaunchedInstaller(t *testing.T) {
 		t.Fatalf("wineserver -k в общем бутыле: %s", data)
 	}
 }
+
+func TestSharedBottleTracksAMoveOutsideHomeThroughRootDrive(t *testing.T) {
+	t.Setenv(SharedBottleEnv, "Steam")
+	m := &Manager{BottlesDir: t.TempDir()}
+	home := t.TempDir()
+	fakeSharedBottle(t, m.BottlesDir, "Steam", home)
+	for _, tc := range []struct{ base, drive string }{{home, "y"}, {home + "-other", "z"}} {
+		dest := filepath.Join(tc.base, "Demo")
+		b, err := m.SharedBottle(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Drive != tc.drive {
+			t.Fatalf("selected drive %q for %q, want %q", b.Drive, dest, tc.drive)
+		}
+		exe := filepath.Join(dest, "Play.exe")
+		win, err := b.ToWindows(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.psOutput = func() (string, error) {
+			return "123 Sun Sep  6 07:31:35 2026 " + win, nil
+		}
+		found, err := m.Processes(t.Context(), b)
+		if err != nil || len(found) != 1 || found[0].Path != exe {
+			t.Fatalf("process after mapping %q: %+v, %v", win, found, err)
+		}
+	}
+}

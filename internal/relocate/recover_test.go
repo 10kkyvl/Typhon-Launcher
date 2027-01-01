@@ -18,6 +18,10 @@ func exists(path string) bool {
 	return err == nil
 }
 
+func (s *Service) recoverAll(ctx context.Context) {
+	s.recoverJobs(ctx, s.List())
+}
+
 func newRecoverTestService(t *testing.T, job Job) *Service {
 	t.Helper()
 	dir := t.TempDir()

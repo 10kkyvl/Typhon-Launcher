@@ -112,6 +112,23 @@ describe('Big Picture downloads: a start Go answers with nothing waiting', () =>
     expect(vi.mocked(startDownloadFrom).mock.calls[0].slice(0, 3)).toEqual(['feed123', missing === 'files' ? '/downloads' : '/new', [0]]);
   });
 
+  it('keeps a metadata retry alive if pressed twice before the loading step renders', async () => {
+    vi.mocked(fetchMetadata).mockResolvedValueOnce(first).mockRejectedValueOnce(new Error('no peers')).mockResolvedValueOnce(again);
+    vi.mocked(startDownloadFrom).mockRejectedValueOnce(nothingWaiting()).mockResolvedValueOnce({ id: 'd1' } as Download);
+    const keys = await openFiles();
+    await keys.click(control('files:start'));
+    await screen.findByRole('alert');
+    const retry = control('metadata:retry');
+    retry.click();
+    retry.click();
+    await vi.waitFor(() => expect(fetchMetadata).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(choices()).toEqual({ 'extras.bin': 'false', 'readme.txt': 'true', 'game.bin': 'true' }));
+    expect(document.activeElement).toBe(control('files:toggle-all'));
+    await keys.click(control('files:start'));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(startDownloadFrom).mock.calls[1].slice(0, 3)).toEqual(['feed123', '/downloads', [1, 2]]);
+  });
+
   it('fetches the source once more, keeps the files chosen, asks for Start again and starts with it', async () => {
     vi.mocked(fetchMetadata).mockResolvedValueOnce(first).mockResolvedValueOnce(again);
     vi.mocked(startDownloadFrom).mockRejectedValueOnce(nothingWaiting()).mockResolvedValueOnce({ id: 'd1' } as Download);

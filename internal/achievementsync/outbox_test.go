@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -152,5 +153,70 @@ func TestOutboxDropsExpiredAndCapsOldestFirst(t *testing.T) {
 		if it.Key == "OLD" || it.Key == fmt.Sprintf("K%03d", maxEntries+19) {
 			t.Fatalf("kept %s", it.Key)
 		}
+	}
+}
+
+func TestOutboxKeepsFreshUnlockWhenDuplicateExpires(t *testing.T) {
+	for _, pending := range []bool{false, true} {
+		name := "report"
+		if pending {
+			name = "account rebind"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			old := ent(1, "A", t0.Add(-maxAge))
+			if pending {
+				old.Owner = "pending"
+			}
+			box := openOutbox(dir, storage.Save)
+			if err := box.add([]entry{old}, t0); err != nil {
+				t.Fatal(err)
+			}
+			now := t0.Add(time.Minute)
+			current := ent(1, "A", t0)
+			if pending {
+				if err := box.add([]entry{current}, t0); err != nil {
+					t.Fatal(err)
+				}
+				box = openOutbox(dir, storage.Save)
+				if err := box.rebind(old.Owner, current.Owner, now); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := box.add([]entry{current}, now); err != nil {
+				t.Fatal(err)
+			}
+			again := openOutbox(dir, storage.Save)
+			if again.broken != nil || len(again.items) != 1 || again.items[0] != current {
+				t.Fatalf("fresh unlock missing after restart: %v %+v", again.broken, again.items)
+			}
+		})
+	}
+}
+
+func TestOutboxLateAcknowledgmentKeepsReplacement(t *testing.T) {
+	dir := t.TempDir()
+	box := openOutbox(dir, storage.Save)
+	sent := ent(1, "A", t0.Add(-time.Hour))
+	if err := box.add([]entry{sent}, t0); err != nil {
+		t.Fatal(err)
+	}
+	// While the request is in flight, the full queue evicts the old entry.
+	other := make([]entry, maxEntries)
+	for i := range other {
+		other[i] = ent(2, fmt.Sprintf("K%d", i), t0)
+	}
+	if err := box.add(other, t0); err != nil {
+		t.Fatal(err)
+	}
+	current := ent(1, "A", t0)
+	if err := box.add([]entry{current}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := box.settle([]entry{sent}, t0); err != nil {
+		t.Fatal(err)
+	}
+	again := openOutbox(dir, storage.Save)
+	if again.broken != nil || !slices.Contains(again.items, current) {
+		t.Fatalf("late response removed replacement: %v, %d left", again.broken, len(again.items))
 	}
 }

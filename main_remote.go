@@ -62,7 +62,7 @@ func startRemoteControl(parent context.Context, d remoteControlDeps) (func(), er
 		Releases:       d.releases,
 		DownloadsPath:  func() string { return d.settings.GetSettings().DownloadsPath },
 		AddEnabled:     func() bool { return d.settings.GetSettings().DiscordRemoteDownloads },
-		Notify:         notifier.Send,
+		Notify:         notifier.SendFor,
 	}
 	if d.manager != nil {
 		deps.Starter = d.manager
@@ -74,7 +74,7 @@ func startRemoteControl(parent context.Context, d remoteControlDeps) (func(), er
 		return nil, err
 	}
 	d.messaging.SetRemoteWake(svc.Wake)
-	if err := d.settings.AddApplier(func(prev, next settings.Settings) error {
+	if err := d.settings.AddSaveApplier(func(prev, next settings.Settings) error {
 		if prev.DiscordRemoteControl == next.DiscordRemoteControl {
 			return nil
 		}

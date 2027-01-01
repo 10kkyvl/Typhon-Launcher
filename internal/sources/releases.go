@@ -235,6 +235,13 @@ func groupReleases(list []*Release, sourceName func(string) string) []ReleaseGro
 	for _, r := range list {
 		if r.InfoHash != "" {
 			if pos, ok := byHash[r.InfoHash]; ok {
+				// The game page hides a whole group when its lead release is removed.
+				if groups[pos].Release.Availability == AvailabilityRemoved && r.Availability == AvailabilityAvailable {
+					previous := groups[pos].Release
+					groups[pos].Release = *r
+					groups[pos].SourceName = sourceName(r.SourceID)
+					r = &previous
+				}
 				groups[pos].Duplicates = append(groups[pos].Duplicates, SourceRef{
 					ReleaseID:  r.ID,
 					SourceID:   r.SourceID,
@@ -699,7 +706,7 @@ type releaseAgg struct {
 }
 
 //wails:ignore
-func (s *Service) SearchReleaseMatches(query string, gameIDs []string, unmatchedLimit int) ReleaseMatches {
+func (s *Service) SearchReleaseMatches(query string, canonicalIDs map[string]string, unmatchedLimit int) ReleaseMatches {
 	search := strings.ToLower(strings.TrimSpace(query))
 	matches := ReleaseMatches{Games: map[string]GameReleaseInfo{}, Unmatched: []ReleaseView{}}
 	if search == "" {
@@ -708,13 +715,22 @@ func (s *Service) SearchReleaseMatches(query string, gameIDs []string, unmatched
 	if unmatchedLimit < 0 {
 		unmatchedLimit = 0
 	}
-	normalized := titles.Normalize(search)
-	wanted := make(map[string]bool, len(gameIDs))
-	for _, id := range gameIDs {
-		if id != "" {
-			wanted[id] = true
-		}
+	return s.releaseMatches(search, canonicalIDs, unmatchedLimit)
+}
+
+// ReleaseStats only annotates the games already returned by catalog search.
+//
+//wails:ignore
+func (s *Service) ReleaseStats(canonicalIDs map[string]string) map[string]GameReleaseInfo {
+	if len(canonicalIDs) == 0 {
+		return nil
 	}
+	return s.releaseMatches("", canonicalIDs, 0).Games
+}
+
+func (s *Service) releaseMatches(search string, canonicalIDs map[string]string, unmatchedLimit int) ReleaseMatches {
+	matches := ReleaseMatches{Games: map[string]GameReleaseInfo{}, Unmatched: []ReleaseView{}}
+	normalized := titles.Normalize(search)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -730,15 +746,17 @@ func (s *Service) SearchReleaseMatches(query string, gameIDs []string, unmatched
 			if r.Ignored || r.Availability != AvailabilityAvailable {
 				continue
 			}
-			hit := releaseMatchesQuery(r, search, normalized)
 			if r.CanonicalGameID == nil || *r.CanonicalGameID == "" {
-				if hit {
+				if search != "" && releaseMatchesQuery(r, search, normalized) {
 					unmatched = append(unmatched, r)
 				}
 				continue
 			}
 			gameID := *r.CanonicalGameID
-			if !hit && !wanted[gameID] {
+			// Combine aliases before counting distinct feeds and selecting the newest version.
+			if canonical := canonicalIDs[gameID]; canonical != "" {
+				gameID = canonical
+			} else if search == "" || !releaseMatchesQuery(r, search, normalized) {
 				continue
 			}
 			a := agg[gameID]

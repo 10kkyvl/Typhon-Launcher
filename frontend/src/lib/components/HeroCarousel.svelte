@@ -97,7 +97,7 @@
   let pageHidden = $state(typeof document !== 'undefined' && document.hidden);
   let inView = $state(true);
   let activeId = $state<string | null>(null);
-  let progress = $state(0);
+  let bar = $state<HTMLSpanElement>();
 
   // Held by the pointer or focus, or out of view, the order on screen stays as it was; each slide
   // still shows its newest state (a launch in flight), and one that left the list keeps its last.
@@ -148,17 +148,22 @@
     if (id !== shownId) {
       shownId = id;
       elapsed = 0;
-      progress = 0;
     }
-    if (!running) return;
-    const before = elapsed;
-    const stop = runSlide(
-      ADVANCE_MS - before,
-      () => go(active + 1),
-      (ran) => (progress = Math.min(1, (before + ran) / ADVANCE_MS)),
+
+    // The browser interpolates the fill. Recreate it at the timer's position even if a
+    // reorder replaced the control while paused. Only the timeout advances the slide.
+    const fill = bar?.animate?.(
+      [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
+      { duration: ADVANCE_MS, easing: 'linear', fill: 'both' },
     );
+    if (fill) {
+      if (!running) fill.pause();
+      fill.currentTime = elapsed;
+    }
+    const stop = running ? runSlide(ADVANCE_MS - elapsed, () => go(active + 1)) : undefined;
     return () => {
-      elapsed = before + stop();
+      fill?.cancel();
+      if (stop) elapsed += stop();
     };
   });
 
@@ -275,7 +280,7 @@
               <Artwork src={slide.art.cover ?? ''} fallback={slide.art.fallback} seed={slide.artSeed ?? slide.id} ratio="3 / 4" radius="var(--radius-sm)" width={52} />
             </span>
             <span class="track" aria-hidden="true">
-              {#if index === active && auto}<span class="bar" style:transform="scaleX({progress})"></span>{/if}
+              {#if index === active && auto}<span class="bar" bind:this={bar}></span>{/if}
             </span>
           </button>
         {/each}
@@ -429,6 +434,7 @@
     display: block;
     height: 100%;
     background: var(--text);
+    transform: scaleX(0);
     transform-origin: left;
   }
 </style>

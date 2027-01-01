@@ -46,14 +46,16 @@ type Service struct {
 	stateErr     error
 	guest        bool
 	profile      cachedProfile
-	profileEpoch uint64
+	profileEpoch profileRevision
 	syncToken    string
 	syncUserID   string
 	ctx          context.Context
 	cancel       context.CancelFunc
 
-	profileMu         sync.Mutex
-	onSessionRejected func()
+	useProfile         func(string, func() error) error
+	profileMu          sync.Mutex
+	nextProfileRequest uint64
+	onSessionRejected  func()
 
 	wg               sync.WaitGroup
 	accepted         func() string
@@ -119,6 +121,15 @@ func (s *Service) loadAccount() error {
 		if err != nil {
 			err = fmt.Errorf("load cached profile: %w", err)
 		}
+	}
+	// During a handoff the initial files were only a preview. Activate the
+	// final library before making the session available to sync workers.
+	if err == nil && s.useProfile != nil {
+		owner := profile.User.ID
+		if loaded.Guest {
+			owner = ""
+		}
+		err = s.withLocalProfile(owner, func() error { return nil })
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -239,8 +250,11 @@ func (s *Service) Bootstrap() (State, error) {
 	client.rejected = nil
 	user, err := client.Me(ctx)
 	if err == nil {
-		s.bindSyncIdentity(cred.Token, user.ID)
-		if rememberErr := s.rememberProfile(ctx, user, epoch); rememberErr != nil {
+		if err := s.activateSession(cred.Token, user.ID, epoch); err != nil {
+			return State{}, err
+		}
+		user, rememberErr := s.profileResult(ctx, user, epoch)
+		if rememberErr != nil {
 			return State{}, rememberErr
 		}
 		s.syncTermsOf(cred.Token, user)
@@ -253,7 +267,7 @@ func (s *Service) Bootstrap() (State, error) {
 	}
 
 	if apiErr.Code == CodeUnauthenticated && apiErr.Status == http.StatusUnauthorized {
-		if err := s.discardRejected(cred.Token, &epoch); err != nil {
+		if err := s.discardRejected(cred.Token, &epoch.session); err != nil {
 			return State{}, err
 		}
 		return s.signedOutState(), nil
@@ -356,9 +370,6 @@ func (s *Service) Register(input RegisterInput) (CurrentUser, error) {
 	if err != nil {
 		return CurrentUser{}, err
 	}
-	if err := s.setGuest(false); err != nil {
-		return CurrentUser{}, err
-	}
 	return s.adopt(ctx, session)
 }
 
@@ -373,23 +384,22 @@ func (s *Service) Login(input LoginInput) (CurrentUser, error) {
 	if err != nil {
 		return CurrentUser{}, err
 	}
-	if err := s.setGuest(false); err != nil {
-		return CurrentUser{}, err
-	}
 	return s.adopt(ctx, session)
 }
 
 func (s *Service) adopt(ctx context.Context, session Session) (CurrentUser, error) {
 	epoch, saveErr := s.saveSession(session)
 	if saveErr == nil {
-		if err := s.rememberProfile(ctx, session.User, epoch); err != nil {
+		user, err := s.profileResult(ctx, session.User, epoch)
+		if err != nil {
 			// The credential is already stored, so the session is real: a cache failure only
 			// costs offline mode on the next launch and must not read as a failed sign-in.
 			slog.Warn("cache profile after sign-in", "error", err)
+			user = session.User
 		}
 		//nolint:contextcheck // инвариант 19: синхронизация живёт дольше запроса входа, поэтому привязана к ctx сервиса и учтена в wg, а не к ctx вызова
 		s.syncTermsOf(session.Token, session.User)
-		return session.User, nil
+		return user, nil
 	}
 
 	slog.Error("store session credential", "error", saveErr)
@@ -411,9 +421,6 @@ func (s *Service) revoke(token string) error {
 
 func (s *Service) Logout() error {
 	cred, epoch, err := s.sessionSnapshot()
-	if err := s.setGuest(false); err != nil {
-		return err
-	}
 	if err != nil && !errors.Is(err, ErrNoCredential) {
 		return fmt.Errorf("load stored credential: %w", err)
 	}
@@ -429,9 +436,10 @@ func (s *Service) Logout() error {
 
 	s.profileMu.Lock()
 	defer s.profileMu.Unlock()
-	if epoch != s.profileEpoch {
+	if epoch.session != s.profileEpoch.session {
 		return revokeErr
 	}
+	guestErr := s.setGuest(false)
 	deleteErr := s.store.Delete()
 	if deleteErr != nil {
 		deleteErr = fmt.Errorf("delete stored credential: %w", deleteErr)
@@ -442,7 +450,7 @@ func (s *Service) Logout() error {
 		forgetErr = fmt.Errorf("delete cached profile: %w", forgetErr)
 	}
 
-	return errors.Join(revokeErr, deleteErr, forgetErr)
+	return errors.Join(revokeErr, guestErr, deleteErr, forgetErr)
 }
 
 func (s *Service) DeleteAccount(password string) error {
@@ -471,7 +479,7 @@ func (s *Service) DeleteAccount(password string) error {
 
 	s.profileMu.Lock()
 	defer s.profileMu.Unlock()
-	if epoch != s.profileEpoch {
+	if epoch.session != s.profileEpoch.session {
 		return nil
 	}
 	// The account is gone on the server: every step below runs even if an earlier one fails.
@@ -519,10 +527,7 @@ func (s *Service) UpdateProfile(patch Patch) (CurrentUser, error) {
 	if err != nil {
 		return CurrentUser{}, err
 	}
-	if err := s.rememberProfile(ctx, user, epoch); err != nil {
-		return CurrentUser{}, err
-	}
-	return user, nil
+	return s.profileResult(ctx, user, epoch)
 }
 
 func (s *Service) PickAvatar(language string) (AvatarImage, error) {
@@ -560,10 +565,7 @@ func (s *Service) UploadAvatar(encoded string, crop AvatarCrop) (CurrentUser, er
 	if err != nil {
 		return CurrentUser{}, err
 	}
-	if err := s.rememberProfile(ctx, user, epoch); err != nil {
-		return CurrentUser{}, err
-	}
-	return user, nil
+	return s.profileResult(ctx, user, epoch)
 }
 
 func (s *Service) PickCover(language string) (AvatarImage, error) {
@@ -608,8 +610,5 @@ func (s *Service) RemoveAvatar() (CurrentUser, error) {
 	if err != nil {
 		return CurrentUser{}, err
 	}
-	if err := s.rememberProfile(ctx, user, epoch); err != nil {
-		return CurrentUser{}, err
-	}
-	return user, nil
+	return s.profileResult(ctx, user, epoch)
 }

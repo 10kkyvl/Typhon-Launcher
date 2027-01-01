@@ -6,6 +6,9 @@ import { focusableIn, focusQuietly } from '../layers/focus';
 import { recallRoute, route, stashRoute } from '../stores/router';
 import { anchorAt, bindSlots, itemTop, rowRange, rowsOf, rowTops, stepRange, totalHeight, type RowLayout, type RowRange } from './rowWindow';
 
+// Full game lists already cost more to render at 60 items than larger windowed collections.
+export const FULL_GAME_LIST_LIMIT = 32;
+
 export interface RecycledListOptions {
   /** Items in the list; read inside an effect, so a change re-lays the window. */
   count: () => number;
@@ -28,6 +31,14 @@ export interface RecycledListOptions {
   place?: SharedPlace;
   /** Rows brought in while the list is dragged fast are drawn as placeholders (`RowSlot.placeholder`). */
   placeholders?: boolean;
+  /** Keep a shorter offscreen buffer at the top of the page. */
+  compactStart?: boolean;
+  /** Target items per frame on first entry at the top, in whole rows (at least one). */
+  initialBatchSize?: number;
+  /** Release unused slots near the ends instead of retaining their decoded covers. */
+  releaseSpare?: boolean;
+  /** A roving list manages its own keyboard order. Keep its single Tab stop mounted. */
+  rovingIndex?: () => number;
 }
 
 /**
@@ -179,6 +190,9 @@ export function createRecycledList(options: RecycledListOptions) {
   const boxes = new Map<Element, { width: number; height: number }>();
   let sizes: ResizeObserver | undefined;
   let mounted: RowRange | undefined;
+  let openingRows = 0;
+  let openingEnd = 0;
+  const batchRows = () => options.initialBatchSize ? Math.max(1, Math.floor(options.initialBatchSize / columns)) : 0;
   let tabbing: 'forward' | 'back' | undefined;
   let frame = 0;
   let gauged = 0;
@@ -195,7 +209,11 @@ export function createRecycledList(options: RecycledListOptions) {
 
   const layout = (): RowLayout => ({ count: options.count(), columns, heights, estimate, gap });
   const self = {};
-  const overscan = (rows: RowLayout) => Math.max(viewHeight, 1.5 * rows.estimate);
+  // Many visits never leave the top. Prepare an extra row there and use the full buffer
+  // as soon as the page moves, including when restoring a saved position.
+  const overscan = (rows: RowLayout, top: number) => options.compactStart && top === 0
+    ? Math.max(viewHeight / 3, rows.estimate + rows.gap)
+    : Math.max(viewHeight, 1.5 * rows.estimate);
 
   let current = $state.raw<RowSlot[]>([]);
   // Items that left the list are dropped in the render that sees them go, before the window binds
@@ -231,7 +249,7 @@ export function createRecycledList(options: RecycledListOptions) {
   };
 
   function pins(): number[] {
-    const held = [indexOf(document.activeElement), indexOf(options.hold?.())];
+    const held = [indexOf(document.activeElement), indexOf(options.hold?.()), options.rovingIndex?.()];
     return held.filter((index): index is number => index !== undefined);
   }
 
@@ -242,6 +260,8 @@ export function createRecycledList(options: RecycledListOptions) {
   function onFrame(time: number) {
     const again = gauge(time);
     pass();
+    // The first callback precedes paint. Grow the budget for the following frame.
+    if (openingRows) openingRows += batchRows();
     if (again) schedule();
     if (!frame && !fast) lastFrame = undefined;
   }
@@ -308,7 +328,7 @@ export function createRecycledList(options: RecycledListOptions) {
     const next: RowSlot[] = [];
     let changed = false;
     slotRows.forEach((row, slot) => {
-      if (row < 0) return;
+      if (row < 0 || (options.releaseSpare && !want.has(row))) return;
       const start = row * rows.columns;
       const end = Math.min(rows.count, start + rows.columns);
       const height = rows.heights[row] ?? rows.estimate;
@@ -353,11 +373,16 @@ export function createRecycledList(options: RecycledListOptions) {
           estimated = false;
           pending.clear();
         }
-        if (pending.size > 0 && !estimated) {
-          estimate = [...pending.values()].reduce((sum, height) => sum + height, 0) / pending.size;
+        for (const [row, height] of pending) heights[row] = height;
+        if (pending.size > 0 && !estimated && (!openingRows || scrollTop !== 0)) {
+          // Use the same initial window as an unbatched render. The first row can be
+          // shorter (no divider), so sampling only the first batch shifts distant rows.
+          const sample = options.initialBatchSize && scrollTop === 0
+            ? heights.filter((height) => height !== undefined)
+            : [...pending.values()];
+          estimate = sample.reduce((sum, height) => sum + height, 0) / sample.length;
           estimated = true;
         }
-        for (const [row, height] of pending) heights[row] = height;
         pending.clear();
         heights.length = Math.min(heights.length, rowsOf(options.count(), columns));
         if (anchor !== undefined) {
@@ -367,12 +392,23 @@ export function createRecycledList(options: RecycledListOptions) {
       } else schedule();
     }
     const rows = layout();
-    const view = { top: top - offset, height: viewHeight, overscan: overscan(rows) };
+    const view = { top: top - offset, height: viewHeight, overscan: overscan(rows, top) };
     const tops = rowTops(rows);
     const full = rowRange(rows, view, tops);
     const seen = rowRange(rows, { ...view, overscan: 0 }, tops);
-    // The drag rested: the rows in view are bound first, the overscan a step a frame after them.
-    const next = stepRange(calmed && !fast ? seen : mounted, seen, full, STEP);
+    // A scroll or an explicit reveal takes priority over filling the first screen.
+    if (top !== 0 || full[0] !== 0) openingRows = 0;
+    // After a drag, bind the rows in view first and fill the overscan a step a frame.
+    let next: RowRange;
+    if (openingRows) {
+      // Measuring the first few rows can change the range. Finish the original sample.
+      if (!openingEnd) openingEnd = full[1];
+      const end = Math.min(openingEnd, tops.length - 1);
+      next = [0, Math.min(openingRows, end)];
+      if (openingRows >= end) openingRows = 0;
+    } else {
+      next = stepRange(calmed && !fast ? seen : mounted, seen, full, STEP);
+    }
     calmed = false;
     mounted = next;
     bind(rows, next, tops);
@@ -383,7 +419,7 @@ export function createRecycledList(options: RecycledListOptions) {
       scroller.scrollTop = top;
       scrollTop = top;
     }
-    if (next[0] !== full[0] || next[1] !== full[1]) schedule();
+    if (openingRows || next[0] !== full[0] || next[1] !== full[1]) schedule();
   }
 
   /**
@@ -451,7 +487,8 @@ export function createRecycledList(options: RecycledListOptions) {
     const blank = new Set(current.filter((slot) => slot.placeholder).map((slot) => slot.slot));
     for (const child of container.children) {
       if (!(child instanceof HTMLElement) || child.dataset.slot === undefined) continue;
-      const body = child.firstElementChild;
+      // A single native list item can be both slot and cell, without a wrapper inside its ul.
+      const body = child.dataset.index === undefined ? child.firstElementChild : child;
       if (!body) continue;
       const slot = Number(child.dataset.slot);
       if (blank.has(slot)) {
@@ -488,6 +525,8 @@ export function createRecycledList(options: RecycledListOptions) {
       gauged = target;
       // Bound at once, around the item: it is about to take focus.
       if (!cell) mounted = undefined;
+      openingRows = 0;
+      if (frame) cancelAnimationFrame(frame);
       pass();
       flushSync();
       scroller.scrollTop = scrollTop;
@@ -614,6 +653,7 @@ export function createRecycledList(options: RecycledListOptions) {
   // holds other items (a new query): its rows are measured anew.
   $effect(() => {
     const count = options.count();
+    options.rovingIndex?.();
     untrack(() => {
       if (lastCount === 0 && count > 0) {
         heights = [];
@@ -741,7 +781,7 @@ export function createRecycledList(options: RecycledListOptions) {
         scrollTop = page.scrollTop;
         schedule();
       }, { passive: true }),
-      on(page, 'keydown', onkeydown),
+      ...(options.rovingIndex ? [] : [on(page, 'keydown', onkeydown)]),
       on(page, 'wheel', () => {
         if (!options.placeholders) return;
         // A fast wheel or trackpad can cross the same distance as a thumb drag.
@@ -764,6 +804,8 @@ export function createRecycledList(options: RecycledListOptions) {
     }
     untrack(() => {
       mounted = undefined;
+      openingRows = target === undefined && !current.length ? batchRows() : 0;
+      openingEnd = 0;
       pass(false);
       watchRows();
     });

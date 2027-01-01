@@ -20,11 +20,15 @@
   let card = $state<HTMLElement>();
   let confirmOpen = $state(false);
   let copied = $state('');
+  let alive = true;
 
   /** Reads the code; answers whether it is there. A failure is said in the card, with Retry. */
   async function load(): Promise<boolean> {
     try {
-      code = await friendCode();
+      const loaded = await friendCode();
+      // The parent keeps the bound code even after this card is closed and reopened.
+      if (!alive) return false;
+      code = loaded;
       failure = null;
       return true;
     } catch (err) {
@@ -36,13 +40,15 @@
   }
 
   async function copy() {
-    if (!code) return;
+    const value = code;
+    if (!value) return;
     try {
-      await navigator.clipboard.writeText(code);
-      copied = code;
+      await navigator.clipboard.writeText(value);
+      if (!alive || value !== code) return;
+      copied = value;
       toast(msg('social.copied'), 'info');
     } catch {
-      toast(msg('social.copyFailed'), 'danger');
+      if (alive && value === code) toast(msg('social.copyFailed'), 'danger');
     }
   }
 
@@ -57,12 +63,15 @@
 
   /** The confirmation runs it: a failure stays in the dialog with its words and Retry. */
   async function rotate() {
-    code = await rotateFriendCode();
+    const next = await rotateFriendCode();
+    if (!alive) return;
+    code = next;
     toast(msg('social.friendsCodeRotated'), 'success');
   }
 
   onMount(() => {
-    if (!code) load();
+    if (!code) void load();
+    return () => { alive = false; };
   });
 </script>
 

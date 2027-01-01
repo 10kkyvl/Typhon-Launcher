@@ -107,6 +107,10 @@ func (c *client) friendsPage(ctx context.Context) (FriendsPage, error) {
 	if err := c.do(ctx, http.MethodGet, account.APIPrefix+"/me/friends", nil, &page); err != nil {
 		return FriendsPage{}, err
 	}
+	// Empty lists are valid, but a missing list must not clear the cached page.
+	if page.Friends == nil || page.Incoming == nil || page.Outgoing == nil {
+		return FriendsPage{}, errBadResponse
+	}
 	return page, nil
 }
 

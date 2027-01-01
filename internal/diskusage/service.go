@@ -21,7 +21,7 @@ type libraryPort interface {
 	GetHistoryGames() []library.Game
 	FolderHeld(dir string) bool
 	IsRunning(id string) bool
-	UpdateMeasuredSize(id, installDir string, size int64, unknown bool) (bool, error)
+	UpdateMeasuredSizes(ctx context.Context, sizes []library.SizeMeasurement) (map[string]error, error)
 }
 
 type downloadsPort interface {

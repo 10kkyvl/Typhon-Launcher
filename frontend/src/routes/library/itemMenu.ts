@@ -4,9 +4,24 @@ import type { MenuTriggerProps } from '../../lib/components/menu';
 import { gameMenuButton, openGameMenu, type GameMenuState } from '../../lib/stores/gameMenu';
 import { contextMenuTrigger } from '../../lib/utils/contextmenu';
 
-/** The item of `list` (one of its children) that holds `target`, or null. */
+/** Window slots can stand in any order. Only game items carry a logical index. */
+export function itemIndex(list: HTMLElement, item: HTMLElement): number {
+  return item.dataset.index === undefined ? [...list.children].indexOf(item) : Number(item.dataset.index);
+}
+
+export function itemAt(list: HTMLElement, index: number): HTMLElement | undefined {
+  return list.hasAttribute('data-windowed')
+    ? list.querySelector<HTMLElement>(`[data-index="${index}"]`) ?? undefined
+    : list.children[index] as HTMLElement | undefined;
+}
+
+/** The item of `list` that holds `target`, or null. */
 export function itemOf(list: HTMLElement, target: EventTarget | null | undefined): HTMLElement | null {
   let node = target instanceof Element ? target : null;
+  if (list.hasAttribute('data-windowed')) {
+    const item = node?.closest<HTMLElement>('[data-index]');
+    return item && list.contains(item) ? item : null;
+  }
   while (node && node.parentElement !== list) node = node.parentElement;
   return node instanceof HTMLElement ? node : null;
 }
@@ -27,7 +42,7 @@ export const noBrowserMenu: Attachment<HTMLElement> = (list) =>
  * Up and Down stay the list's (roving.ts): Enter, Space and a press open the menu.
  */
 export function itemMenuButton(gameId: string, id: string, state: GameMenuState | null): MenuTriggerProps {
-  const props = gameMenuButton(gameId, id, state, (button) => button?.closest<HTMLElement>('[data-results] > *') ?? button);
+  const props = gameMenuButton(gameId, id, state, (button) => button?.closest<HTMLElement>('[data-index], [data-results] > *') ?? button);
   return {
     ...props,
     onkeydown: (event) => {
@@ -49,7 +64,7 @@ export function rowMenus(idAt: (index: number) => string | undefined): Attachmen
     const offTrigger = contextMenuTrigger(({ at, focus }) => {
       const from = 'anchor' in at ? (typeof at.anchor === 'function' ? at.anchor() : at.anchor) : pointed;
       const item = itemOf(list, from);
-      const id = item ? idAt([...list.children].indexOf(item)) : undefined;
+      const id = item ? idAt(itemIndex(list, item)) : undefined;
       return Boolean(item && id && openGameMenu(id, { at, focus, trigger: null, source: item }));
     })(list);
     return () => {

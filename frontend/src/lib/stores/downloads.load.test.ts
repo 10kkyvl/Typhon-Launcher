@@ -158,6 +158,50 @@ describe('the downloads list’s first read', () => {
     expect(get(store.downloads).map((d) => d.id)).toEqual(['a', 'b']);
   });
 
+  it.each(['startup', 'retry'])('keeps changes during the second %s read without polling again', async (mode) => {
+    const { store, list } = await fresh();
+    if (mode === 'retry') {
+      list.mockRejectedValueOnce(new Error('unavailable'));
+      await store.initDownloads();
+      list.mockClear();
+    }
+    const second = deferred<Download[]>();
+    const requested = deferred<void>();
+    list.mockResolvedValueOnce([]).mockImplementationOnce(() => {
+      requested.resolve();
+      return second.promise;
+    });
+    const loading = mode === 'startup' ? store.initDownloads() : store.reloadDownloads();
+    handlers['download:added']({ data: makeDownload('gone') });
+    await requested.promise;
+
+    handlers['download:removed']({ data: { id: 'gone' } });
+    handlers['download:added']({ data: makeDownload('new') });
+    handlers['download:progress']({ data: { id: 'active', status: 'downloading', progress: 0.7 } });
+    handlers['download:progress']({ data: { id: 'done', status: 'downloading', progress: 0.9 } });
+    handlers['download:completed']({ data: { ...makeDownload('done'), status: 'completed', progress: 1 } });
+    handlers['download:reordered']({ data: { ids: ['new', 'b', 'a', 'done', 'active'] } });
+    second.resolve(['gone', 'a', 'b', 'active', 'done'].map(makeDownload));
+    await loading;
+
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(get(store.downloads).map((d) => d.id)).toEqual(['new', 'b', 'a', 'done', 'active']);
+    expect(get(store.completed)).toMatchObject([{ id: 'done', progress: 1 }]);
+    expect(get(store.active)).toMatchObject([{ id: 'active', name: 'active', progress: 0.7 }]);
+  });
+
+  it('ignores a slow retry from a previous visit after another retry has loaded the queue', async () => {
+    const { store, list } = await fresh();
+    const first = deferred<Download[]>();
+    list.mockRejectedValueOnce(new Error('unavailable')).mockReturnValueOnce(first.promise).mockResolvedValueOnce([makeDownload('new')]);
+    await store.initDownloads();
+    const oldRetry = store.reloadDownloads();
+    await expect(store.reloadDownloads()).resolves.toBe(true);
+    first.resolve([makeDownload('stale')]);
+    await oldRetry;
+    expect(get(store.downloads).map((d) => d.id)).toEqual(['new']);
+  });
+
   it('outside Wails the empty list counts as read', async () => {
     backend.inWails = false;
     const { store, list } = await fresh();

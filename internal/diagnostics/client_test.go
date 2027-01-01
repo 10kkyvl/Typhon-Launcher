@@ -13,6 +13,10 @@ import (
 	"typhon/internal/telemetrylog"
 )
 
+func (c *client) send(ctx context.Context, id clientid.Identity, reports []reportPayload) error {
+	return c.sendVersion(ctx, id, reports, true, func() bool { return true })
+}
+
 func TestDiagnosticsHeaderDeadlinesStayIndependent(t *testing.T) {
 	reports, err := newClient("https://api.example.com")
 	if err != nil {

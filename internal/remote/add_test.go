@@ -114,7 +114,7 @@ func newAddEnv(t *testing.T) *addEnv {
 			defer e.mu.Unlock()
 			return e.addOn
 		},
-		Notify: func(kind, title, code string) {
+		Notify: func(_ account.RemoteSession, kind, title, code string) {
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			e.sent = append(e.sent, sent{kind, title, code})
@@ -246,6 +246,7 @@ func TestAddNeedsControlOnToo(t *testing.T) {
 }
 
 type fakeNotifyAPI struct {
+	fakeAPI
 	mu   sync.Mutex
 	got  []account.RemoteNotification
 	gate chan struct{}
@@ -386,5 +387,34 @@ func TestWithdrawingPermissionStopsAnAddInFlight(t *testing.T) {
 	}
 	if got := e.messages(); len(got) != 1 || got[0] != (sent{KindAddFailed, "Celeste v1.4", codeAddOff}) {
 		t.Fatalf("messages %+v", got)
+	}
+}
+
+type revokingReleases struct {
+	Releases
+	revoke func()
+}
+
+func (r revokingReleases) SearchDownloadable(q string, limit int) []sources.ReleaseView {
+	r.revoke()
+	return r.Releases.SearchDownloadable(q, limit)
+}
+
+func (r revokingReleases) PrepareDownloadable(id string) (sources.DownloadRequest, error) {
+	r.revoke()
+	return r.Releases.PrepareDownloadable(id)
+}
+
+func TestRemoteRevokedWhileReadingReleases(t *testing.T) {
+	for _, c := range []account.RemoteCommand{{Action: actionSearch, Target: "celeste"}, {Action: actionAdd, Target: "rel-1"}} {
+		t.Run(c.Action, func(t *testing.T) {
+			e := newAddEnv(t)
+			e.svc.d.Releases = revokingReleases{e.svc.d.Releases, func() { e.addOn = false }}
+			a := e.svc.Run(c)
+			e.svc.Wait()
+			if a.ErrorCode != codeAddOff || len(a.Result) != 0 || len(e.starter.started)+len(e.starter.discarded)+len(e.messages()) != 0 {
+				t.Fatalf("got %q, result %s, started %v, discarded %v, messages %v", a.ErrorCode, a.Result, e.starter.started, e.starter.discarded, e.messages())
+			}
+		})
 	}
 }

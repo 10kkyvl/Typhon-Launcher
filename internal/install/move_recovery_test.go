@@ -1,6 +1,7 @@
 package install
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -85,7 +86,7 @@ func TestLegacyMoveRecoversTruncatedFilesEvenWithMatchingNames(t *testing.T) {
 func TestLegacyMoveDoesNotStartAfterDismissal(t *testing.T) {
 	r, item, partial := legacyMove(t)
 	item.Status = StatusCancelled
-	r.s.sweepPartialItem(t.Context(), item)
+	r.s.sweepPartialItem(t.Context(), item, false)
 	r.s.wg.Wait()
 	if !exists(partial) || exists(item.Destination) {
 		t.Fatal("promoted files after owner record disappeared")
@@ -171,5 +172,39 @@ func TestMoveSnapshotDistinguishesReplacementWithSameSizeAndTimes(t *testing.T) 
 	}
 	if err := before.recheck(t.Context(), root, dir); err == nil {
 		t.Fatal("accepted a different file with the same size and modification time")
+	}
+}
+
+func TestRetryDoesNotUseANewDownloadToDiscardAMovedGame(t *testing.T) {
+	r, item, partial := legacyMove(t)
+	item.Status = StatusInterrupted
+	r.add(item)
+	root := t.TempDir()
+	source := portableSource(t, root, "Game")
+	r.download(item.DownloadID, "Game", root)
+	keep := filepath.Join(partial, "save.dat")
+	mkText(t, keep, "only copy")
+	if err := r.s.Retry(item.ID); err == nil {
+		r.settle(item.ID)
+		t.Error("accepted retry with a different source")
+	} else if !errors.Is(err, errPartialRefused) {
+		t.Fatalf("unexpected retry error: %v", err)
+	}
+	if data, err := os.ReadFile(keep); err != nil || string(data) != "only copy" || !exists(source) || r.get(item.ID).ContentRoot != item.ContentRoot {
+		t.Fatalf("retry lost the partial or its ownership: %q, %v", data, err)
+	}
+}
+
+func TestDismissKeepsAnotherMovesOnlyCopy(t *testing.T) {
+	r, item, partial := legacyMove(t)
+	item.Status = StatusInterrupted
+	r.add(item)
+	r.add(Installation{ID: "older", Type: TypePortable, Mode: ModeCopy, Destination: item.Destination, Status: StatusFailed})
+	if err := r.s.Dismiss("older"); err != nil {
+		t.Fatal(err)
+	}
+	r.s.wg.Wait()
+	if !exists(filepath.Join(partial, "Game.exe")) {
+		t.Fatal("dismissing a different record removed the only game copy")
 	}
 }

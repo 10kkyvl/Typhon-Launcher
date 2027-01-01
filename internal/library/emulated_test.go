@@ -1216,3 +1216,87 @@ func TestAddRefusesAPackageThatNamesNoPS3Game(t *testing.T) {
 		t.Fatalf("PS4 package: %v", err)
 	}
 }
+
+func TestEmulatorExitAllowsReplayAndProfileSwitchDuringScanFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "library.json")
+	s := mustServiceAt(t, path)
+	game := emulatedGame(t, s, "game.iso")
+	clock := newRegClock(time.Unix(1000, 0))
+	s.now = clock.now
+	s.watching = true
+	s.scan = func(context.Context) ([]procs.Process, bool, error) {
+		return nil, false, errors.New("unavailable process table")
+	}
+	watcher := recordingWatcher{started: make(chan Game, 2), stopped: make(chan string, 3)}
+	s.AddSessionWatcher(watcher)
+	for range 2 {
+		rec := recordLaunches(t, s)
+		if err := s.PlayGame(game.ID); err != nil {
+			t.Fatal(err)
+		}
+		s.detectTick(t.Context())
+		if !s.IsRunning(game.ID) {
+			t.Fatal("failed scan closed a live emulator")
+		}
+		clock.set(clock.now().Add(90 * time.Second))
+		rec.finish(s)
+		s.detectTick(t.Context())
+		if s.IsRunning(game.ID) {
+			t.Fatal("confirmed emulator exit left the game busy during a scan failure")
+		}
+	}
+	if len(watcher.stopped) != 2 {
+		t.Fatalf("got %d stops, want two", len(watcher.stopped))
+	}
+	if err := s.UseProfile(filepath.Join(t.TempDir(), "library.json"), func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := mustServiceAt(t, path).Find(game.ID)
+	if err != nil || stored.PlaytimeSeconds != 180 {
+		t.Fatalf("original profile: %v, %d seconds", err, stored.PlaytimeSeconds)
+	}
+}
+
+func TestCancelDuringEmulatorCheckSkipsPackageInstallerUntilRetry(t *testing.T) {
+	s := newLibrary(t)
+	game, err := s.AddEmulatedGame(t.Context(), ps3Package(t, "NP0APOLLO"), emulators.PS3, "Apollo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordLaunches(t, s)
+	s.emulatorCopies = func(ctx context.Context, _ string) ([]int, error) {
+		if err := s.StopGame(game.ID); err != nil {
+			t.Fatal(err)
+		}
+		return nil, ctx.Err()
+	}
+	installs := 0
+	s.installPackage = func(string, string) error {
+		installs++
+		return nil
+	}
+	if err := s.PlayGame(game.ID); uierr.Code(err) != "library.launch_cancelled" || !errors.Is(err, context.Canceled) || installs != 0 || s.IsRunning(game.ID) {
+		t.Fatalf("cancelled launch: err %v, installs %d, busy %v", err, installs, s.IsRunning(game.ID))
+	}
+	// A second stop can arrive later, during the installed-game lookup.
+	checkedCopies := false
+	s.emulatorCopies = func(context.Context, string) ([]int, error) {
+		checkedCopies = true
+		return nil, nil
+	}
+	s.biosEnv = func() emulators.BIOSEnv {
+		if checkedCopies {
+			if err := s.StopGame(game.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return emulators.BIOSEnv{}
+	}
+	if err := s.PlayGame(game.ID); !errors.Is(err, context.Canceled) || installs != 0 {
+		t.Fatalf("late cancellation: err %v, installs %d", err, installs)
+	}
+	s.biosEnv = func() emulators.BIOSEnv { return emulators.BIOSEnv{} }
+	if err := s.PlayGame(game.ID); !errors.Is(err, emulators.ErrPKGInstalling) || installs != 1 || s.IsRunning(game.ID) {
+		t.Fatalf("retry: err %v, installs %d, busy %v", err, installs, s.IsRunning(game.ID))
+	}
+}

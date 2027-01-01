@@ -307,6 +307,107 @@ function candidatesFor(
       : directionCandidate(direction, current, rect));
 }
 
+// In a uniform grid or a horizontal shelf, adjacent cards are siblings.
+// Read their current boxes on each step so resizing, filtering and scrolling
+// never leave a stale layout cache. Irregular boundaries use the full search.
+function adjacentCard(root: HTMLElement, direction: BigPictureDirection): HTMLElement | null {
+  const active = root.ownerDocument?.activeElement;
+  const track = active?.parentElement?.dataset?.bpTrack;
+  if (!active || !track || !root.contains(active) || !active.hasAttribute('data-bp-focus') || !isFocusable(active)) return null;
+  const vertical = direction === 'up' || direction === 'down';
+  if (vertical && track !== 'grid') return null;
+  const current = readRect(active);
+  const forward = direction === 'right' || direction === 'down';
+  let node = active;
+  // Stop at a short last row or an unusual layout rather than guessing.
+  for (let step = 0; step < 64; step++) {
+    const sibling = forward ? node.nextElementSibling : node.previousElementSibling;
+    if (!sibling || !sibling.hasAttribute('data-bp-focus')) return null;
+    const rect = readRect(sibling);
+    if (isAligned(direction, current, rect) && directionCandidate(direction, current, rect)) {
+      return isFocusable(sibling) ? sibling as HTMLElement : null;
+    }
+    if (!vertical) return null;
+    node = sibling;
+  }
+  return null;
+}
+
+// Near the end of a uniform grid, include the remaining cards in a short
+// last row. Keep outside controls, including filters above the first row.
+function gridEdgeControls(root: HTMLElement, direction: BigPictureDirection): HTMLElement[] | null {
+  const active = root.ownerDocument?.activeElement;
+  if (active?.parentElement?.dataset?.bpTrack !== 'grid' || !root.contains(active)
+    || !active.hasAttribute('data-bp-focus') || !isFocusable(active)) return null;
+  const current = readRect(active);
+  const remaining: HTMLElement[] = [];
+  if (direction === 'up' || direction === 'down') {
+    const grid = active.parentElement;
+    const edge = direction === 'up' ? grid.firstElementChild : grid.lastElementChild;
+    if (!edge) return null;
+    if (!isAligned('right', current, readRect(edge))) {
+      if (direction === 'up') return null;
+      for (let card = active.nextElementSibling; card; card = card.nextElementSibling) {
+        if (remaining.length >= 64 || !card.hasAttribute('data-bp-focus')) return null;
+        remaining.push(card as HTMLElement);
+      }
+    }
+  } else {
+    const neighbor = direction === 'left' ? active.previousElementSibling : active.nextElementSibling;
+    if (neighbor) {
+      const rect = readRect(neighbor);
+      if (!rect.height || isAligned(direction, current, rect)) return null;
+    }
+  }
+  if (root.querySelectorAll('[data-bp-track="grid"]').length !== 1) return null;
+  const others = root.querySelectorAll<HTMLElement>('[data-bp-focus]:not([data-bp-track="grid"] > *)');
+  return [active as HTMLElement, ...remaining, ...others];
+}
+
+const railWindows = new WeakMap<HTMLElement, (x: number) => void>();
+
+export function registerRail(node: HTMLElement, prepare: (x: number) => void) {
+  railWindows.set(node, prepare);
+  return () => railWindows.delete(node);
+}
+
+// The ordered shelves use equal-width buttons. Only the two neighboring
+// centres on a shelf can win the vertical comparison, even mid-scroll.
+function shelfControls(root: HTMLElement, direction: BigPictureDirection): HTMLElement[] | null {
+  if (direction === 'left' || direction === 'right') return null;
+  const active = root.ownerDocument?.activeElement;
+  if (!active?.hasAttribute?.('data-bp-row') || !root.contains(active) || !isFocusable(active)) return null;
+  const shelves = root.querySelectorAll<HTMLElement>('[data-bp-track="rail"]');
+  if (!shelves.length || root.querySelector('[data-bp-focus]:not([data-bp-row])')) return null;
+  const x = readRect(active).centerX;
+  const controls: HTMLElement[] = [];
+  for (const el of root.querySelectorAll<HTMLElement>('[data-bp-focus]:not([data-bp-track="rail"] > *)')) {
+    controls.push(el);
+  }
+  for (const shelf of shelves) {
+    if (active.parentElement === shelf) {
+      controls.push(active as HTMLElement);
+      continue;
+    }
+    railWindows.get(shelf)?.(x);
+    const cards = shelf.children;
+    if (cards.length === 0) continue;
+    let low = 0;
+    let high = cards.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (readRect(cards[mid]).centerX < x) low = mid + 1;
+      else high = mid;
+    }
+    for (let i = Math.max(0, low - 1); i <= Math.min(low, cards.length - 1); i++) {
+      const card = cards[i] as HTMLElement;
+      if (!card.hasAttribute('data-bp-focus') || !isFocusable(card)) return null;
+      controls.push(card);
+    }
+  }
+  return controls.sort((a, b) => a === b ? 0 : a.compareDocumentPosition(b) & 4 ? -1 : 1);
+}
+
 /**
  * Move focus among the visible, enabled controls marked with
  * `[data-bp-focus]` inside `root`.
@@ -319,9 +420,15 @@ function candidatesFor(
 export function moveFocus(root: HTMLElement, direction: BigPictureDirection): boolean {
   if (!root || typeof root.querySelectorAll !== 'function') return false;
 
+  const adjacent = adjacentCard(root, direction);
+  if (adjacent) {
+    focusControl(adjacent);
+    return true;
+  }
+
   let queried: ArrayLike<FocusableElement> | null = null;
   try {
-    queried = root.querySelectorAll('[data-bp-focus]') as unknown as ArrayLike<FocusableElement>;
+    queried = gridEdgeControls(root, direction) ?? shelfControls(root, direction) ?? root.querySelectorAll<HTMLElement>('[data-bp-focus]');
   } catch {
     return false;
   }

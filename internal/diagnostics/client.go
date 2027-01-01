@@ -53,11 +53,7 @@ func newClientWithTimeout(baseURL string, timeout time.Duration) (*client, error
 	}, nil
 }
 
-func (c *client) send(ctx context.Context, id clientid.Identity, reports []reportPayload) error {
-	return c.sendVersion(ctx, id, reports, true)
-}
-
-func (c *client) sendVersion(ctx context.Context, id clientid.Identity, reports []reportPayload, withDetails bool) error {
+func (c *client) sendVersion(ctx context.Context, id clientid.Identity, reports []reportPayload, withDetails bool, allowed func() bool) error {
 	// Repair persisted reports from clients that used CodeNone for frontend errors.
 	reports = append([]reportPayload(nil), reports...)
 	for i := range reports {
@@ -75,7 +71,7 @@ func (c *client) sendVersion(ctx context.Context, id clientid.Identity, reports 
 	if len(reports) > 20 {
 		for len(reports) > 0 {
 			n := min(len(reports), 20)
-			if err := c.sendVersion(ctx, id, reports[:n], withDetails); err != nil {
+			if err := c.sendVersion(ctx, id, reports[:n], withDetails, allowed); err != nil {
 				return err
 			}
 			reports = reports[n:]
@@ -99,18 +95,22 @@ func (c *client) sendVersion(ctx context.Context, id clientid.Identity, reports 
 			return &deliveryError{status: 413, code: "batch_too_large"}
 		}
 		mid := len(reports) / 2
-		if err := c.sendVersion(ctx, id, reports[:mid], withDetails); err != nil {
+		if err := c.sendVersion(ctx, id, reports[:mid], withDetails, allowed); err != nil {
 			return err
 		}
-		return c.sendVersion(ctx, id, reports[mid:], withDetails)
+		return c.sendVersion(ctx, id, reports[mid:], withDetails, allowed)
 	}
-	telemetrylog.Record(telemetrylog.KindDiagnostics, path, body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("build request %s: %w", path, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
+	// A single batch can take several requests, including a legacy retry.
+	if !allowed() {
+		return context.Canceled
+	}
+	telemetrylog.Record(telemetrylog.KindDiagnostics, path, body)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
@@ -141,7 +141,7 @@ func (c *client) sendVersion(ctx context.Context, id clientid.Identity, reports 
 		if withDetails && resp.StatusCode == http.StatusBadRequest && envelope.Error.Code == "bad_request" {
 			for _, report := range reports {
 				if report.Details != nil {
-					return c.sendVersion(ctx, id, reports, false)
+					return c.sendVersion(ctx, id, reports, false, allowed)
 				}
 			}
 		}

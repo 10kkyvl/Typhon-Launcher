@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../i18n';
 import { cancelFetchMetadata, fetchMetadata, startDownloadFrom, type Download, type TorrentInfo } from '../services/downloads';
 import { getMetadataView, type MetadataView } from '../services/metadata';
-import { getSettings } from '../services/settings';
+import { getSettings, selectFolder } from '../services/settings';
 import { getCatalogGame, getReleasesForGame, prepareReleaseDownload, type CatalogGame, type ReleaseGroup } from '../services/sources';
 import { appInfo, type AppInfo } from '../services/system';
 import { settings } from '../stores/settings';
@@ -31,6 +31,10 @@ vi.mock('../services/downloads', async (importOriginal) => ({
   startDownloadFrom: vi.fn(),
   discardMetadata: vi.fn(async () => {}),
   cancelFetchMetadata: vi.fn(async () => {}),
+}));
+vi.mock('../services/settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/settings')>()),
+  selectFolder: vi.fn(),
 }));
 vi.mock('../services/system', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/system')>()),
@@ -109,6 +113,7 @@ beforeEach(async () => {
 afterEach(() => {
   settings.set(null);
   vi.mocked(fetchMetadata).mockReset();
+  vi.mocked(selectFolder).mockReset();
   vi.mocked(startDownloadFrom).mockReset();
   vi.mocked(getCatalogGame).mockReset();
   vi.mocked(getMetadataView).mockReset();
@@ -142,6 +147,64 @@ async function openFiles() {
 }
 
 describe('Big Picture game page: a start Go answers with nothing waiting', () => {
+  it('retries metadata once for a repeated press before the loading step renders', async () => {
+    vi.mocked(fetchMetadata).mockResolvedValueOnce(first).mockRejectedValueOnce(new Error('no peers')).mockResolvedValue(again);
+    vi.mocked(startDownloadFrom).mockRejectedValueOnce(nothingWaiting());
+    const { keys, start } = await openFiles();
+    await keys.click(start);
+    const retry = await screen.findByRole('button', { name: msg('bp.game.releaseRetry') });
+    retry.click();
+    retry.click();
+    await screen.findByRole('button', { name: msg('bp.game.downloadStart') });
+    expect(fetchMetadata).toHaveBeenCalledTimes(3);
+    expect(choices()).toEqual({ 'extras.bin': 'false', 'readme.txt': 'true', 'game.bin': 'true' });
+  });
+
+  it('drops late folder and platform replies after the same release is reopened', async () => {
+    const folder = Promise.withResolvers<string>();
+    const platform = Promise.withResolvers<AppInfo>();
+    vi.mocked(appInfo).mockReturnValueOnce(platform.promise);
+    vi.mocked(selectFolder).mockReturnValueOnce(folder.promise);
+    vi.mocked(fetchMetadata).mockResolvedValue(first);
+    vi.mocked(startDownloadFrom).mockResolvedValueOnce({ id: 'd1' } as Download);
+    const { keys } = await openFiles();
+    await keys.click(screen.getByRole('button', { name: msg('bp.game.browseFolder') }));
+    expect(selectFolder).toHaveBeenCalledTimes(1);
+    await keys.click(screen.getByRole('button', { name: msg('bp.game.downloadClose') }));
+    await keys.click(document.querySelector<HTMLButtonElement>('[data-bp-focus="game:release:r1"]')!);
+    const start = await screen.findByRole('button', { name: msg('bp.game.downloadStart') });
+
+    folder.resolve('/old');
+    platform.reject(new Error('unavailable'));
+    await keys.tab();
+    expect.soft(screen.queryByText(msg('bp.game.elevationFailed'))).toBeNull();
+    expect.soft(screen.queryByText('/downloads')).toBeTruthy();
+    await keys.click(start);
+    expect(vi.mocked(startDownloadFrom).mock.calls[0][1]).toBe('/downloads');
+  });
+
+  it('keeps a new Start busy when a cancelled fetch from the previous dialog rejects', async () => {
+    const cancelled = Promise.withResolvers<TorrentInfo>();
+    const pending = Promise.withResolvers<Download>();
+    vi.mocked(fetchMetadata).mockResolvedValueOnce(first).mockReturnValueOnce(cancelled.promise).mockResolvedValueOnce(first);
+    vi.mocked(startDownloadFrom).mockRejectedValueOnce(nothingWaiting()).mockReturnValueOnce(pending.promise);
+    const { keys, start } = await openFiles();
+    await keys.click(start);
+    await screen.findByText(msg('bp.game.downloadFetching'));
+    await keys.click(screen.getByRole('button', { name: msg('bp.game.downloadClose') }));
+    await keys.click(document.querySelector<HTMLButtonElement>('[data-bp-focus="game:release:r1"]')!);
+    const newStart = await screen.findByRole('button', { name: msg('bp.game.downloadStart') });
+    await keys.click(newStart);
+    expect(newStart.getAttribute('aria-busy')).toBe('true');
+
+    cancelled.reject(new Error('cancelled'));
+    await keys.click(screen.getByRole('button', { name: msg('bp.game.downloadClose') }));
+    expect(newStart.getAttribute('aria-busy')).toBe('true');
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    pending.resolve({ id: 'd1' } as Download);
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('keeps Start focused during a slow command, refuses repeats and lets the player retry', async () => {
     vi.mocked(fetchMetadata).mockResolvedValueOnce(first);
     const pending = Promise.withResolvers<Download>();

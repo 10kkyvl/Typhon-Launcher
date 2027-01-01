@@ -20,6 +20,10 @@ func (s *Service) RetryInteractive(id string) error {
 	return s.retry(id, true)
 }
 
+func canRetry(item *Installation, interactive bool) bool {
+	return retryable(item.Status) && (!interactive || (external(item.Type) && item.Status != StatusCancelled))
+}
+
 func (s *Service) retry(id string, forceInteractive bool) error {
 	s.mu.Lock()
 	item := s.findLocked(id)
@@ -27,17 +31,17 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		s.mu.Unlock()
 		return errNotFound
 	}
-	if !retryable(item.Status) || s.jobs[id] != nil || s.closing {
+	if !canRetry(item, forceInteractive) || s.jobs[id] != nil {
 		s.mu.Unlock()
 		return errUnavailable
+	}
+	if err := s.startBlockedLocked(item, item.DownloadID); err != nil {
+		s.mu.Unlock()
+		return err
 	}
 	if s.usedByOtherLocked(item) != nil {
 		s.mu.Unlock()
 		return errBusy
-	}
-	if forceInteractive && (!external(item.Type) || item.Status == StatusCancelled) {
-		s.mu.Unlock()
-		return errUnavailable
 	}
 	interactive := item.Interactive || forceInteractive
 	base, err := s.baseLocked()
@@ -92,6 +96,19 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 	refused := snapshotOf(item)
 	s.mu.Unlock()
 
+	// The new download may have a different root. Check the original
+	// move before replacing its only record with the retry's source.
+	if partial := partialPath(&refused); partial != "" && storedMode == ModeMove {
+		missing, err := dirMissing(partial)
+		if err != nil {
+			return err
+		}
+		if !missing {
+			if ok, _, reason := s.PartialVerdict(partial); !ok {
+				return fmt.Errorf("%w: %s", errPartialRefused, reason)
+			}
+		}
+	}
 	if err := s.checkImageInstall(refused.Origin, console); err != nil {
 		return err
 	}
@@ -162,7 +179,7 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		s.mu.Unlock()
 		return errNotFound
 	}
-	if !retryable(item.Status) || s.jobs[id] != nil || s.closing {
+	if !canRetry(item, forceInteractive) || s.jobs[id] != nil {
 		s.mu.Unlock()
 		return errUnavailable
 	}
@@ -170,11 +187,9 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 		s.mu.Unlock()
 		return errBusy
 	}
-	if placeImage {
-		if err := s.startBlockedLocked(&Installation{Destination: destination}, downloadID); err != nil {
-			s.mu.Unlock()
-			return err
-		}
+	if err := s.startBlockedLocked(&Installation{Destination: destination}, downloadID); err != nil {
+		s.mu.Unlock()
+		return err
 	}
 	switch s.workerLiveness(id) {
 	case workerAlive:
@@ -241,7 +256,7 @@ func (s *Service) retry(id string, forceInteractive bool) error {
 	snap := snapshotOf(item)
 	s.mu.Unlock()
 
-	s.sweepPartialItem(base, snap)
+	s.sweepPartialItem(base, snap, false)
 
 	s.mu.Lock()
 	claimed := s.findLocked(id)

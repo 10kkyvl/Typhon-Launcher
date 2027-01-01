@@ -318,78 +318,98 @@ describe.each(['grid', 'list'] as const)('Library (%s): a pointer press', (view)
 });
 
 describe.each(['grid', 'list'] as const)('Library: long %s', (view) => {
-  let seen: Map<Element, (near: boolean) => void>;
   const games = Array.from({ length: 96 }, (_, index) => game('g' + index, 'Game ' + String(index).padStart(3, '0')));
 
   beforeEach(() => {
     libraryView.set(view);
     libraryGames.set(games);
-    seen = new Map();
-    vi.stubGlobal('IntersectionObserver', class {
-      private nodes = new Set<Element>();
-      constructor(private notify: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
-      observe(target: Element) {
-        this.nodes.add(target);
-        seen.set(target, (isIntersecting) => this.notify([{ target, isIntersecting }]));
-      }
-      unobserve(target: Element) {
-        this.nodes.delete(target);
-        seen.delete(target);
-      }
-      disconnect() {
-        for (const target of this.nodes) this.unobserve(target);
-      }
-    });
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  it('windows a mid-sized list but keeps the native grid height for its scrollbar', () => {
+    libraryGames.set(games.slice(0, 60));
+    renderDom(Library);
+    const titles = results()!.querySelectorAll('[id$="-title"]');
+    if (view === 'grid') {
+      expect(results()!.hasAttribute('data-windowed')).toBe(false);
+      expect(titles).toHaveLength(60);
+    } else {
+      expect(titles.length).toBeGreaterThan(0);
+      expect(titles.length).toBeLessThan(60);
+    }
+  });
 
-  it('keeps the titles reachable while artwork follows the scroller and the keyboard', async () => {
-    const { user, unmount } = renderDom(Library);
-    const list = results() as HTMLElement;
-    const first = list.children[0];
-    const middle = list.children[48];
-    const last = list.children[games.length - 1];
-    expect(list.querySelectorAll('[id$="-title"]')).toHaveLength(games.length);
-    expect(list.querySelectorAll('.artwork').length).toBeLessThan(games.length / 2);
-    expect(first.querySelector('.artwork')).not.toBeNull();
-    // Scrolling with the wheel before any focus enters the list must still
-    // leave the menu as the last Tab stop for a backwards entry.
-    seen.get(first)!(false);
-    await tick();
-    const stops = focusableIn(list);
-    expect(stops.at(-1)?.getAttribute('aria-label')).toBe(msg('games.installedMenuFor', { title: 'Game 000' }));
-    expect(middle.querySelector('.artwork')).toBeNull();
-    seen.get(middle)!(true);
-    await tick();
-    expect(middle.querySelector('.artwork')).not.toBeNull();
-    seen.get(middle)!(false);
-    await tick();
-    expect(middle.querySelector('.artwork')).toBeNull();
-
+  it('mounts a bounded number of games, moving the one Tab stop and menu to the last game', async () => {
+    const { user } = renderDom(Library);
+    const list = results()!;
+    expect(list.querySelectorAll('[id$="-title"]').length).toBeLessThan(48);
+    expect(focusableIn(list).at(-1)?.getAttribute('aria-label')).toBe(msg('games.installedMenuFor', { title: 'Game 000' }));
     focusableIn(list)[0].focus();
     await user.keyboard('{End}');
     expect(focusedTitle()).toBe('Game 095');
-    expect(last.querySelector('.artwork')).not.toBeNull();
     await user.tab();
-    const play = document.activeElement;
-    expect(play?.getAttribute('aria-label')).toBe(msg('ui.play'));
-    seen.get(last)!(false);
-    await tick();
-    expect(document.activeElement).toBe(play);
-    expect(play?.isConnected).toBe(true);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(msg('ui.play'));
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    expect(get(gameMenu)?.gameId).toBe('g95');
+    closeGameMenu();
     await user.keyboard('{Home}');
     expect(focusedTitle()).toBe('Game 000');
-    expect(last.querySelector('.artwork')).toBeNull();
+  });
 
-    const late = seen.get(middle)!;
-    libraryGames.set(games.slice(0, 5));
+  it('updates the Tab order only for a changed item when a new control appears', async () => {
+    renderDom(Library);
     await tick();
-    late(true);
-    await tick();
-    expect(list.querySelectorAll('.artwork')).toHaveLength(5);
-    expect(seen.has(middle)).toBe(false);
-    await unmount();
-    expect(seen.size).toBe(0);
+    const list = results()!;
+    const first = list.querySelector<HTMLElement>('[data-index="0"]')!;
+    const next = list.querySelector<HTMLElement>('[data-index="1"]')!;
+    const reads = vi.spyOn(first, 'querySelectorAll');
+    try {
+      const added = document.createElement('button');
+      next.append(added);
+      await tick();
+      expect(added.tabIndex).toBe(-1);
+      expect(reads).not.toHaveBeenCalled();
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
+  it('releases the extra cover rows after coming back to the top', async () => {
+    renderDom(Library);
+    const list = results()!;
+    const covers = () => list.querySelectorAll('.artwork').length;
+    const initial = covers();
+    try {
+      document.documentElement.scrollTop = view === 'grid' ? 14000 : 3600;
+      window.dispatchEvent(new Event('scroll'));
+      await vi.waitFor(() => expect(covers()).toBeGreaterThan(initial));
+      document.documentElement.scrollTop = 0;
+      window.dispatchEvent(new Event('scroll'));
+      await vi.waitFor(() => expect(covers()).toBe(initial));
+    } finally {
+      document.documentElement.scrollTop = 0;
+    }
+  });
+
+  it('keeps the focused action alive while recycling distant games and releases old rows on shrink', async () => {
+    const { user } = renderDom(Library);
+    const list = results()!;
+    focusableIn(list)[0].focus();
+    await user.tab();
+    const play = document.activeElement;
+    try {
+      document.documentElement.scrollTop = view === 'grid' ? 14000 : 3600;
+      window.dispatchEvent(new Event('scroll'));
+      await vi.waitFor(() => expect(list.textContent).toContain('Game 048'));
+      expect(document.activeElement).toBe(play);
+      expect(play?.isConnected).toBe(true);
+      expect(list.textContent).not.toContain('Game 021');
+      expect(list.querySelectorAll('.artwork').length).toBeLessThan(games.length / 2);
+      libraryGames.set(games.slice(0, 5));
+      await tick();
+      expect(list.querySelectorAll('.artwork')).toHaveLength(5);
+      expect(list.textContent).not.toContain('Game 048');
+    } finally {
+      document.documentElement.scrollTop = 0;
+    }
   });
 });

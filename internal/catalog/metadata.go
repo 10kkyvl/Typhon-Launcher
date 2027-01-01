@@ -37,35 +37,68 @@ type MetadataPatch struct {
 
 //wails:ignore
 func (s *Service) ApplyMetadata(gameID string, patch MetadataPatch) (Game, error) {
-	gameID = strings.TrimSpace(gameID)
-	if gameID == "" {
-		return Game{}, ErrNoGame
-	}
-	if strings.TrimSpace(patch.IGDBID) == "" && strings.TrimSpace(patch.SteamID) == "" {
-		return Game{}, errNoProvider
-	}
-	if patch.UpdatedAt.IsZero() {
-		return Game{}, errNoTimestamp
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	pos, err := s.positionLocked(gameID)
+	games, err := s.ApplyMetadataBatch([]MetadataUpdate{{gameID, patch}})
 	if err != nil {
 		return Game{}, err
 	}
-	previous := s.games[pos]
-	patched := applyPatch(previous, patch)
-	s.games[pos] = patched
-	s.updateIndexAtLocked(pos, previous)
+	return games[0], nil
+}
 
-	if err := s.persistGamesLocked(); err != nil {
-		s.games[pos] = previous
-		s.updateIndexAtLocked(pos, patched)
-		return Game{}, fmt.Errorf("save catalog: %w", err)
+type MetadataUpdate struct {
+	GameID string
+	Patch  MetadataPatch
+}
+
+// Validate every position before editing any row. Publish index changes
+// only once the entire catalog has been saved successfully.
+//
+//wails:ignore
+func (s *Service) ApplyMetadataBatch(updates []MetadataUpdate) ([]Game, error) {
+	if len(updates) == 0 {
+		return nil, nil
 	}
-	return s.games[pos], nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	positions := make([]int, len(updates))
+	before := make([]Game, len(updates))
+	out := make([]Game, len(updates))
+	seen := make(map[int]bool, len(updates))
+	for i, u := range updates {
+		id := strings.TrimSpace(u.GameID)
+		if id == "" {
+			return nil, ErrNoGame
+		}
+		if strings.TrimSpace(u.Patch.IGDBID) == "" && strings.TrimSpace(u.Patch.SteamID) == "" {
+			return nil, errNoProvider
+		}
+		if u.Patch.UpdatedAt.IsZero() {
+			return nil, errNoTimestamp
+		}
+		pos, err := s.positionLocked(id)
+		if err != nil {
+			return nil, err
+		}
+		if seen[pos] {
+			return nil, fmt.Errorf("duplicate metadata update for %s", id)
+		}
+		seen[pos] = true
+		positions[i] = pos
+		before[i] = s.games[pos]
+		out[i] = applyPatch(before[i], u.Patch)
+	}
+	for i, pos := range positions {
+		s.games[pos] = out[i]
+	}
+	if err := s.persistGamesLocked(); err != nil {
+		for i, pos := range positions {
+			s.games[pos] = before[i]
+		}
+		return nil, fmt.Errorf("save catalog: %w", err)
+	}
+	for i, pos := range positions {
+		s.updateIndexAtLocked(pos, before[i])
+	}
+	return out, nil
 }
 
 func (s *Service) positionLocked(gameID string) (int, error) {

@@ -898,8 +898,32 @@ describe("Catalog: a failed action on an installed game's card", () => {
   afterEach(() => {
     libraryGames.set([]);
     toasts.set([]);
+    runningGames.set(new Set());
+    vi.mocked(stopGame).mockReset();
     vi.mocked(playGame).mockReset();
     vi.mocked(setFavorite).mockReset();
+  });
+
+  it.each([
+    ['ui.play', playGame],
+    ['ui.stop', stopGame],
+  ] as const)('%s waits for the first answer and allows a retry after a failure', async (label, call) => {
+    if (label === 'ui.stop') runningGames.set(new Set([celeste.id]));
+    const answer = Promise.withResolvers<void>();
+    vi.mocked(call).mockReturnValueOnce(answer.promise).mockResolvedValue(undefined);
+    const { user } = renderDom(Catalog);
+    const button = await screen.findByRole('button', { name: msg(label) });
+
+    await user.click(button);
+    await user.keyboard('{Enter}');
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    answer.reject(new Error('busy'));
+    await vi.waitFor(() => expect(danger()).toHaveLength(1));
+    expect(button.hasAttribute('aria-busy')).toBe(false);
+    await user.click(button);
+    expect(call).toHaveBeenCalledTimes(2);
   });
 
   it('Stop says which game could not be stopped and why', async () => {

@@ -68,7 +68,18 @@ func (s *Service) isGuest() bool {
 }
 
 func (s *Service) ContinueAsGuest() (State, error) {
-	if err := s.setGuest(true); err != nil {
+	s.profileMu.Lock()
+	defer s.profileMu.Unlock()
+	if s.useProfile != nil {
+		token, err := s.SessionToken()
+		if err != nil {
+			return State{}, fmt.Errorf("check session before guest mode: %w", err)
+		}
+		if token != "" {
+			return State{}, errors.New("sign out before entering guest mode")
+		}
+	}
+	if err := s.withLocalProfile("", func() error { return s.setGuest(true) }); err != nil {
 		return State{}, err
 	}
 	return State{Status: StatusGuest}, nil

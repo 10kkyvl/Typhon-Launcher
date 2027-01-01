@@ -68,7 +68,7 @@ func TestRemoveContentOnlyTouchesWhatTheNameDescribes(t *testing.T) {
 		item string
 		gone []string
 	}{
-		{"a torrent folder and its part file", "dest", "Game", []string{"dest/Game/data.bin", "dest/Game/sub/more.bin", "dest/Game.part"}},
+		{"a torrent folder with an unrelated part file next to it", "dest", "Game", []string{"dest/Game/data.bin", "dest/Game/sub/more.bin"}},
 		{"a nested name", "dest", "sub", []string{"dest/sub/inner.bin"}},
 		{"a name with nothing on disk", "dest", "Missing", nil},
 		{"parent traversal", "dest", "../victim", nil},
@@ -99,7 +99,7 @@ func TestRemoveContentOnlyTouchesWhatTheNameDescribes(t *testing.T) {
 				}()
 			}
 
-			removeContent(dest, c.item)
+			removeContent(dest, c.item, false)
 
 			if got, want := survivors(t, parent), without(c.gone...); !slices.Equal(got, want) {
 				t.Fatalf("left = %v, want %v", got, want)
@@ -127,10 +127,10 @@ func TestRemovalByLayout(t *testing.T) {
 	}{
 		{"cancel an unfinished download", StatusDownloading, "Game", false, false, nil,
 			func(m *Manager) error { return m.Cancel("a") }, nil,
-			[]string{"dest/Game/data.bin", "dest/Game/sub/more.bin", "dest/Game.part"}, false},
+			[]string{"dest/Game/data.bin", "dest/Game/sub/more.bin"}, false},
 		{"cancel an unfinished paused download", StatusPaused, "Game", false, false, nil,
 			func(m *Manager) error { return m.Cancel("a") }, nil,
-			[]string{"dest/Game/data.bin", "dest/Game/sub/more.bin", "dest/Game.part"}, false},
+			[]string{"dest/Game/data.bin", "dest/Game/sub/more.bin"}, false},
 		{"cancel a repair that works in place", StatusDownloading, "Game", false, true, nil,
 			func(m *Manager) error { return m.Cancel("a") }, nil, nil, false},
 		{"cancel a finished download keeps its files", StatusCompleted, "Game", false, false, nil,
@@ -141,7 +141,7 @@ func TestRemovalByLayout(t *testing.T) {
 			func(m *Manager) error { return m.Remove("a") }, nil, nil, false},
 		{"delete the data of a finished download", StatusCompleted, "Game", false, false, nil,
 			func(m *Manager) error { return m.DeleteData("a") }, nil,
-			[]string{"dest/Game/data.bin", "dest/Game/sub/more.bin", "dest/Game.part"}, false},
+			[]string{"dest/Game/data.bin", "dest/Game/sub/more.bin"}, false},
 		{"delete the data of an in-place download is refused", StatusCompleted, "Game", false, true, nil,
 			func(m *Manager) error { return m.DeleteData("a") }, errUnavailable, nil, true},
 		{"delete the data of a flat download takes only its own files", StatusCompleted, "Game", true, false,
@@ -232,7 +232,7 @@ func TestCancelDeletesNothingWhileTheDownloadsJobStillRuns(t *testing.T) {
 	close(job.done)
 	<-torndown
 	m.wg.Wait()
-	if got, want := survivors(t, parent), without("dest/Game/data.bin", "dest/Game/sub/more.bin", "dest/Game.part"); !slices.Equal(got, want) {
+	if got, want := survivors(t, parent), without("dest/Game/data.bin", "dest/Game/sub/more.bin"); !slices.Equal(got, want) {
 		t.Fatalf("left after the job ended = %v, want %v", got, want)
 	}
 	if !eng.wasDropped() {

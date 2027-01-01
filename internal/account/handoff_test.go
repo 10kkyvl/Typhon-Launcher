@@ -74,6 +74,14 @@ func TestSuccessorLoadsTheLastAccountOfTheOldLauncher(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := heldAccount(t, store, path)
+	active, err := s.LocalOwner()
+	if err != nil || active != sampleUser().ID {
+		t.Fatalf("initial cached owner %q: %v", active, err)
+	}
+	s.SetLocalProfile(func(id string, commit func() error) error {
+		active = id
+		return commit()
+	})
 	// Last operations by the old process: sign out, clear the profile and become a guest.
 	if err := store.Delete(); err != nil {
 		t.Fatal(err)
@@ -94,6 +102,9 @@ func TestSuccessorLoadsTheLastAccountOfTheOldLauncher(t *testing.T) {
 	login, err := s.Bootstrap()
 	if err != nil || login.Status != StatusGuest {
 		t.Fatalf("login: %s, %v", login.Status, err)
+	}
+	if active != "" {
+		t.Fatalf("successor left the guest in account %q", active)
 	}
 	if got := s.currentProfile().User.ID; got != "" {
 		t.Errorf("stale user: %s", got)
@@ -143,5 +154,32 @@ func TestSuccessorRefusesChangesAfterAnUnreadableAccount(t *testing.T) {
 				t.Fatalf("changed damaged state: %q, %v", b, err)
 			}
 		})
+	}
+}
+
+func TestSuccessorHonorsGuestFlagBeforeOpeningTheLibrary(t *testing.T) {
+	path := statePathFor(t)
+	if err := storage.Save(profilePathFrom(path), profileVersion, cachedProfile{User: sampleUser()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.Save(path, stateVersion, state{Guest: true}); err != nil {
+		t.Fatal(err)
+	}
+	s := heldAccount(t, &fakeStore{}, path)
+	if id, err := s.LocalOwner(); err != nil || id != "" {
+		t.Fatalf("guest preview used cached account %q: %v", id, err)
+	}
+	refused := errors.New("cannot activate target library")
+	s.SetLocalProfile(func(id string, _ func() error) error {
+		if id != "" {
+			t.Fatalf("guest activation used cached account %q", id)
+		}
+		return refused
+	})
+	if err := s.ReloadBeforeGateOpens(t.Context()); !errors.Is(err, refused) {
+		t.Fatalf("activation error = %v", err)
+	}
+	if _, err := s.SessionToken(); !errors.Is(err, refused) {
+		t.Fatalf("session exposed after activation failed: %v", err)
 	}
 }

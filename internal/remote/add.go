@@ -72,7 +72,7 @@ func (s *Service) addReady() bool {
 	return s.d.Releases != nil && s.d.Starter != nil && s.d.DownloadsPath != nil && s.d.AddEnabled != nil
 }
 
-func (s *Service) search(target string) account.RemoteAnswer {
+func (s *Service) search(session account.RemoteSession, target string) account.RemoteAnswer {
 	if !s.addReady() {
 		return failed(codeAddUnavailable)
 	}
@@ -82,6 +82,12 @@ func (s *Service) search(target string) account.RemoteAnswer {
 		return failed(codeAddOff)
 	}
 	found := s.d.Releases.SearchDownloadable(target, maxFound)
+	if !s.d.Enabled() || !session.Current() {
+		return failed(codeDisabled)
+	}
+	if !s.d.AddEnabled() {
+		return failed(codeAddOff)
+	}
 	res := searchResult{Releases: make([]FoundRelease, 0, len(found))}
 	for _, v := range found {
 		r := v.Release
@@ -107,7 +113,7 @@ func (s *Service) search(target string) account.RemoteAnswer {
 // add checks what can be checked at once and answers; fetching the torrent
 // takes up to 90 s, longer than the bot waits, so the download starts in the
 // background and the owner learns the outcome as a notification.
-func (s *Service) add(all []download.Download, releaseID string) account.RemoteAnswer {
+func (s *Service) add(session account.RemoteSession, all []download.Download, releaseID string) account.RemoteAnswer {
 	if !s.addReady() {
 		return failed(codeAddUnavailable)
 	}
@@ -119,6 +125,12 @@ func (s *Service) add(all []download.Download, releaseID string) account.RemoteA
 		return failed(codeReleaseMissing)
 	}
 	req, err := s.d.Releases.PrepareDownloadable(releaseID)
+	if !s.d.Enabled() || !session.Current() {
+		return failed(codeDisabled)
+	}
+	if !s.d.AddEnabled() {
+		return failed(codeAddOff)
+	}
 	if err != nil {
 		return failed(codeReleaseMissing)
 	}
@@ -159,33 +171,15 @@ func (s *Service) add(all []download.Download, releaseID string) account.RemoteA
 			delete(s.adding, req.ReleaseID)
 			s.mu.Unlock()
 		}()
-		s.startDownload(req)
+		s.startDownload(session, req)
 	}()
 	return done(addResult{Name: req.Name})
 }
 
-func (s *Service) startDownload(req sources.DownloadRequest) {
+func (s *Service) startDownload(session account.RemoteSession, req sources.DownloadRequest) {
 	info, err := s.d.Starter.FetchMetadata(req.URI)
 	if err != nil {
-		s.addFailed(req.Name, err)
-		return
-	}
-	if s.ctx.Err() != nil {
-		s.d.Starter.DiscardMetadata(info.InfoHash)
-		return
-	}
-	// The permission may have been withdrawn while the torrent was fetched.
-	if !s.d.Enabled() || !s.d.AddEnabled() {
-		s.d.Starter.DiscardMetadata(info.InfoHash)
-		s.d.Log.Info("remote download dropped: permission withdrawn", "component", "remote")
-		s.notify(KindAddFailed, req.Name, codeAddOff)
-		return
-	}
-	destination := s.d.DownloadsPath()
-	if destination == "" {
-		s.d.Starter.DiscardMetadata(info.InfoHash)
-		s.d.Log.Warn("remote download did not start: no downloads folder", "component", "remote")
-		s.notify(KindAddFailed, req.Name, codeNoDestination)
+		s.addFailed(session, req.Name, err)
 		return
 	}
 	selected := make([]int, len(info.Files))
@@ -196,16 +190,36 @@ func (s *Service) startDownload(req sources.DownloadRequest) {
 		ReleaseID: req.ReleaseID, SourceID: req.SourceID, DistributionID: req.DistributionID,
 		ReleaseUploadedAt: req.ReleaseUploadedAt, GameID: req.GameID, Version: req.Version,
 	}
+	// Reading the profile settings may wait for a switch to finish.
+	// Check the login and permissions after resolving the destination.
+	destination := s.d.DownloadsPath()
+	allowed := s.d.Enabled() && s.d.AddEnabled()
+	if s.ctx.Err() != nil || !session.Current() {
+		s.d.Starter.DiscardMetadata(info.InfoHash)
+		return
+	}
+	if !allowed {
+		s.d.Starter.DiscardMetadata(info.InfoHash)
+		s.d.Log.Info("remote download dropped: permission withdrawn", "component", "remote")
+		s.notify(session, KindAddFailed, req.Name, codeAddOff)
+		return
+	}
+	if destination == "" {
+		s.d.Starter.DiscardMetadata(info.InfoHash)
+		s.d.Log.Warn("remote download did not start: no downloads folder", "component", "remote")
+		s.notify(session, KindAddFailed, req.Name, codeNoDestination)
+		return
+	}
 	if _, err := s.d.Starter.StartDownloadFrom(info.InfoHash, destination, selected, origin); err != nil {
 		s.d.Starter.DiscardMetadata(info.InfoHash)
-		s.addFailed(req.Name, err)
+		s.addFailed(session, req.Name, err)
 		return
 	}
 	s.d.Log.Info("remote download started", "component", "remote", "release", req.ReleaseID)
-	s.notify(KindAddStarted, req.Name, "")
+	s.notify(session, KindAddStarted, req.Name, "")
 }
 
-func (s *Service) addFailed(name string, err error) {
+func (s *Service) addFailed(session account.RemoteSession, name string, err error) {
 	// Launcher error codes travel to the bot as they are; an error without
 	// one becomes the bot's generic sentence. A failed Start puts
 	// metadata_required in front of its cause to make the window fetch
@@ -219,11 +233,11 @@ func (s *Service) addFailed(name string, err error) {
 		code = codes[0]
 	}
 	s.d.Log.Warn("remote download did not start", "component", "remote", "code", code, "error", err)
-	s.notify(KindAddFailed, name, code)
+	s.notify(session, KindAddFailed, name, code)
 }
 
-func (s *Service) notify(kind, title, code string) {
-	if s.d.Notify != nil {
-		s.d.Notify(kind, title, code)
+func (s *Service) notify(session account.RemoteSession, kind, title, code string) {
+	if s.d.Notify != nil && session.Current() {
+		s.d.Notify(session, kind, title, code)
 	}
 }

@@ -57,3 +57,54 @@ func (s *Service) sameCanonicalLocked(a, b string) bool {
 	}
 	return s.sameCanonical != nil && s.sameCanonical(a, b)
 }
+
+type SyncCard struct {
+	CanonicalID string
+	Aliases     []string
+	Title       string
+}
+
+// AddSyncCards creates uninstalled placeholders. Never replace a local
+// installation, including an existing card for another edition.
+//
+//wails:ignore
+func (s *Service) AddSyncCards(cards []SyncCard) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	known := make(map[string]bool, len(s.games)+len(cards))
+	for _, g := range s.games {
+		known[g.CanonicalGameID] = true
+	}
+	var extra []Game
+	for _, card := range cards {
+		if strings.TrimSpace(card.CanonicalID) == "" {
+			return errEmptyCanonicalGameID
+		}
+		if strings.TrimSpace(card.Title) == "" {
+			return errEmptyCatalogTitle
+		}
+		exists := known[card.CanonicalID]
+		for _, alias := range card.Aliases {
+			exists = exists || known[alias]
+		}
+		if exists {
+			continue
+		}
+		known[card.CanonicalID] = true
+		extra = append(extra, Game{
+			ID: newID(), Title: card.Title, CanonicalGameID: card.CanonicalID,
+			Source: SourceManaged, Uninstalled: true,
+		})
+	}
+	if len(extra) == 0 {
+		return nil
+	}
+	before := len(s.games)
+	s.games = append(s.games, extra...)
+	if err := s.persist(); err != nil {
+		s.games = s.games[:before]
+		return fmt.Errorf("save library: %w", err)
+	}
+	s.emitUpdated()
+	return nil
+}

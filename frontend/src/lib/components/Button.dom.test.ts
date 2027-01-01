@@ -26,6 +26,27 @@ function setup(props: Record<string, unknown>) {
 }
 
 describe('Button disabled with a reason', () => {
+  it('adds pointer guards only while an action with a reason is blocked', async () => {
+    const add = vi.spyOn(HTMLButtonElement.prototype, 'addEventListener');
+    try {
+      const { button, rerender, onclick } = setup({ disabled: false, reason: '' });
+      const save = button();
+      const guards = () => add.mock.calls.filter(([type, , capture], i) =>
+        type === 'pointerdown' && capture === true && add.mock.contexts[i] === save,
+      ).length;
+      expect(guards()).toBe(0);
+      await rerender({ disabled: true, reason: 'In use' });
+      expect(guards()).toBe(1);
+      save.click();
+      expect(onclick).not.toHaveBeenCalled();
+      await rerender({ disabled: false, reason: '' });
+      save.click();
+      expect(onclick).toHaveBeenCalledOnce();
+    } finally {
+      add.mockRestore();
+    }
+  });
+
   it('ignores a press, Enter and Space: no click handler, no submit, no handler spread onto it', async () => {
     const { keys, button, onclick, onsubmit, onkeydown, onpointerdown } = setup({ disabled: true, reason: 'The game is running' });
     expect(button().getAttribute('aria-disabled')).toBe('true');

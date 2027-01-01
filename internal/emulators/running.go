@@ -21,17 +21,31 @@ func (p Platform) SingleInstance() bool {
 	return p.singleInstance
 }
 
+type emulatorCopy struct {
+	pid     int
+	started time.Time
+}
+
+func copyPIDs(copies []emulatorCopy) []int {
+	var pids []int
+	for _, proc := range copies {
+		pids = append(pids, proc.pid)
+	}
+	return pids
+}
+
 // copyFinder lists the running copies of a program and closes one, gently or
 // not. It is a value so that tests never touch real processes.
 type copyFinder struct {
-	list  func(ctx context.Context, program string) ([]int, error)
+	list  func(ctx context.Context, program string) ([]emulatorCopy, error)
 	ask   func(pid int) error
 	force func(pid int) error
 }
 
 // RunningCopies lists the copies of program that would stop a new one.
 func RunningCopies(ctx context.Context, program string) ([]int, error) {
-	return systemCopies.list(ctx, program)
+	copies, err := systemCopies.list(ctx, program)
+	return copyPIDs(copies), err
 }
 
 // CloseRunning asks every copy of program to quit, waits for them, and ends
@@ -42,15 +56,21 @@ func CloseRunning(ctx context.Context, program string) error {
 }
 
 func (f copyFinder) close(ctx context.Context, program string, wait time.Duration) error {
-	pids, err := f.list(ctx, program)
+	copies, err := f.list(ctx, program)
 	if err != nil {
 		return fmt.Errorf("найти открытый эмулятор: %w", err)
 	}
-	if len(pids) == 0 {
+	if len(copies) == 0 {
 		return nil
 	}
 	var asked []error
-	for _, pid := range pids {
+	original := make(map[int]time.Time, len(copies))
+	for _, proc := range copies {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		pid := proc.pid
+		original[pid] = proc.started
 		if err := f.ask(pid); err != nil {
 			asked = append(asked, fmt.Errorf("попросить закрыться %d: %w", pid, err))
 		}
@@ -71,7 +91,7 @@ func (f copyFinder) close(ctx context.Context, program string, wait time.Duratio
 		case <-ctx.Done():
 			return errors.Join(append(asked, ctx.Err())...)
 		case <-deadline.C:
-			return f.finish(ctx, program, left, asked)
+			return f.finish(ctx, program, original, asked)
 		case <-tick.C:
 		}
 	}
@@ -79,9 +99,22 @@ func (f copyFinder) close(ctx context.Context, program string, wait time.Duratio
 
 // finish ends the copies that did not quit in time and checks that they are
 // gone: a copy that survives is reported, never assumed closed.
-func (f copyFinder) finish(ctx context.Context, program string, left []int, asked []error) error {
+func (f copyFinder) finish(ctx context.Context, program string, original map[int]time.Time, asked []error) error {
+	// A retry may have opened another copy during the grace period.
+	// Only force processes that received the original request.
+	left, err := f.list(ctx, program)
+	if err != nil {
+		return fmt.Errorf("проверить эмулятор: %w", err)
+	}
 	var errs []error
-	for _, pid := range left {
+	for _, proc := range left {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		pid := proc.pid
+		if proc.started.IsZero() || !proc.started.Equal(original[pid]) {
+			return ErrEmulatorRunning
+		}
 		if err := f.force(pid); err != nil {
 			errs = append(errs, fmt.Errorf("завершить %d: %w", pid, err))
 		}
@@ -103,7 +136,7 @@ func (f copyFinder) finish(ctx context.Context, program string, left []int, aske
 			return errors.Join(append(errs, ctx.Err())...)
 		case <-deadline.C:
 			errs = append(asked, errs...)
-			return errors.Join(append(errs, fmt.Errorf("%s не закрылся: %v", filepath.Base(program), still))...)
+			return errors.Join(append(errs, fmt.Errorf("%s не закрылся: %v", filepath.Base(program), copyPIDs(still)))...)
 		case <-tick.C:
 		}
 	}

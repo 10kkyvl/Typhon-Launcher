@@ -16,7 +16,7 @@ import type { CloudConflict } from '../services/cloudsaves';
 import { cloudStatus, openCloudConflict, unsettledConflicts } from './cloudsaves';
 import { libraryGamesById, libraryLoaded } from './library';
 import { installTotalUnknown } from '../install/progress';
-import { sources } from './sources';
+import { sources, sourcesLoaded } from './sources';
 import { unreadReplies } from './support';
 import { updates } from './updates';
 import { dismissAlert, watchAlerts, watchAlertsLoaded } from './watchlist';
@@ -130,6 +130,7 @@ const allNotifications = derived(
     unsettledConflicts,
     libraryGamesById,
     locale,
+    sourcesLoaded,
   ],
   ([
     $installations,
@@ -248,7 +249,11 @@ allNotifications.subscribe((items) => {
   // A status that is off or signed out cannot say whether a read conflict still stands.
   const cloud = get(cloudStatus);
   const conflictsPending = !cloud?.enabled || !cloud.signedIn || !get(libraryLoaded);
-  const pending = (id: string) => (alertsPending && id.startsWith('watch:')) || (conflictsPending && id.startsWith(CONFLICT_PREFIX));
+  const sourcesPending = !get(sourcesLoaded);
+  const pending = (id: string) =>
+    (sourcesPending && id.startsWith('source:')) ||
+    (alertsPending && id.startsWith('watch:')) ||
+    (conflictsPending && id.startsWith(CONFLICT_PREFIX));
   const stale = [...current].filter((id) => !liveIds.has(id) && !pending(id));
   if (stale.length === 0) return;
   const next = new Set(current);

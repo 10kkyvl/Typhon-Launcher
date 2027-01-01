@@ -82,7 +82,7 @@ func TestSearchReleaseMatchesCountsGamesFoundByCanonicalID(t *testing.T) {
 		},
 	)
 
-	matches := s.SearchReleaseMatches("Cyberpunk", []string{"game-1"}, 5)
+	matches := s.SearchReleaseMatches("Cyberpunk", map[string]string{"game-1": "game-1"}, 5)
 
 	if matches.Games["game-1"].Releases != 1 {
 		t.Fatalf("expected release counted through canonical id, got %+v", matches.Games)
@@ -107,7 +107,7 @@ func TestSearchReleaseMatchesSkipsDisabledSources(t *testing.T) {
 		},
 	)
 
-	matches := s.SearchReleaseMatches("theotown", []string{"game-1"}, 5)
+	matches := s.SearchReleaseMatches("theotown", map[string]string{"game-1": "game-1"}, 5)
 
 	if len(matches.Unmatched) != 1 || matches.Unmatched[0].Release.ID != "r1" {
 		t.Fatalf("expected only the enabled source release, got %+v", matches.Unmatched)
@@ -172,7 +172,7 @@ func TestSearchReleaseMatchesEmptyQuery(t *testing.T) {
 		},
 	)
 
-	matches := s.SearchReleaseMatches("  ", []string{"game-1"}, 5)
+	matches := s.SearchReleaseMatches("  ", map[string]string{"game-1": "game-1"}, 5)
 
 	if len(matches.Games) != 0 || len(matches.Unmatched) != 0 {
 		t.Fatalf("empty query must return nothing, got %+v", matches)
@@ -268,5 +268,17 @@ func BenchmarkSearchReleaseMatches(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		s.SearchReleaseMatches("cyberpunk", nil, 5)
+	}
+}
+
+func TestReleaseStatsIncludesOnlyRequestedIdentities(t *testing.T) {
+	s := searchService(t, []*Source{{ID: "a", Enabled: true}, {ID: "b", Enabled: true}, {ID: "c"}}, map[string][]*Release{
+		"a": {availableRelease("1", "a", "Other", "other", "edition", "2"), availableRelease("2", "a", "Hit", "hit", "unrelated", "5")},
+		"b": {availableRelease("3", "b", "Base", "base", "base", "1"), availableRelease("4", "b", "Hit", "hit", "", "3")},
+		"c": {availableRelease("5", "c", "Base", "base", "base", "100")},
+	})
+	got := s.ReleaseStats(map[string]string{"base": "base", "edition": "base"})
+	if len(got) != 1 || got["base"].Releases != 2 || got["base"].Sources != 2 || got["base"].LatestVersion != "2" {
+		t.Fatalf("wrong stats: %+v", got)
 	}
 }

@@ -544,3 +544,18 @@ export function getCatalogGames(ids: string[]): Promise<CatalogGame[]> {
     async () => [],
   );
 }
+
+export function getCatalogGenres(ids: string[]): Promise<Pick<CatalogGame, 'id' | 'aliasIds' | 'genres'>[]> {
+  return desktopCall(
+    async () => {
+      if (!ids.length) return [];
+      const rows = await CatalogService.GameGenresByIDs(ids);
+      return (rows ?? []).map(({ id, aliasIds, genres }) => ({
+        id,
+        aliasIds: aliasIds ?? undefined,
+        genres: genres ?? undefined,
+      }));
+    },
+    async () => [],
+  );
+}

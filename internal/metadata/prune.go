@@ -172,7 +172,7 @@ func (s *assetStore) prune(candidates map[MediaAsset]bool) ([]MediaAsset, error)
 	if err := storage.Save(s.path, assetsVersion, kept); err != nil {
 		return nil, err
 	}
-	s.assets = kept
+	s.publishLocked(kept)
 	// Never unlink a picture still referenced by another card, including
 	// spellings that share a file on a case-insensitive volume.
 	names := make(map[string]bool, len(kept))

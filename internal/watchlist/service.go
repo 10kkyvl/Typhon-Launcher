@@ -165,13 +165,36 @@ func (s *Service) indexLocked(gameID string) int {
 
 func visibleIDs(groups []sources.ReleaseGroup) []string {
 	ids := make([]string, 0, len(groups))
+	known := make(map[string]bool, len(groups))
 	for _, g := range groups {
-		if g.Release.Ignored || g.Release.ID == "" {
-			continue
-		}
-		ids = append(ids, g.Release.ID)
+		ids, _ = rememberGroup(ids, known, g)
 	}
 	return ids
+}
+
+// A mirror taking over the same info hash is not a new release.
+func rememberGroup(ids []string, known map[string]bool, group sources.ReleaseGroup) ([]string, bool) {
+	r := group.Release
+	if r.Ignored || r.ID == "" || r.Availability == sources.AvailabilityRemoved {
+		return ids, false
+	}
+	fresh := true
+	remember := func(id string) {
+		if id == "" {
+			return
+		}
+		if known[id] {
+			fresh = false
+			return
+		}
+		known[id] = true
+		ids = append(ids, id)
+	}
+	remember(r.ID)
+	for _, mirror := range group.Duplicates {
+		remember(mirror.ReleaseID)
+	}
+	return ids, fresh
 }
 
 func (s *Service) List() []Entry {
@@ -319,14 +342,20 @@ func (s *Service) HandleSourcesRefreshed(ctx context.Context) {
 	}
 	s.mu.Unlock()
 
-	found := make(map[string][]sources.ReleaseGroup, len(ids))
-	for _, id := range ids {
-		if ctx.Err() != nil {
-			return
+	var found map[string][]sources.ReleaseGroup
+	if batch, ok := s.releases.(interface {
+		ReleaseGroupsFor(context.Context, []string) map[string][]sources.ReleaseGroup
+	}); ok {
+		found = batch.ReleaseGroupsFor(ctx, ids)
+	} else {
+		found = make(map[string][]sources.ReleaseGroup, len(ids))
+		for _, id := range ids {
+			if ctx.Err() != nil {
+				return
+			}
+			found[id] = s.releases.GetReleasesForGame(id)
 		}
-		found[id] = s.releases.GetReleasesForGame(id)
 	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ctx.Err() != nil {
@@ -335,6 +364,7 @@ func (s *Service) HandleSourcesRefreshed(ctx context.Context) {
 	previous := cloneState(s.data)
 	now := s.now()
 	var fresh []Alert
+	changed := false
 	for i := range s.data.Entries {
 		entry := &s.data.Entries[i]
 		groups, ok := found[entry.GameID]
@@ -346,12 +376,13 @@ func (s *Service) HandleSourcesRefreshed(ctx context.Context) {
 			known[id] = true
 		}
 		for _, g := range groups {
-			r := g.Release
-			if r.Ignored || r.ID == "" || known[r.ID] {
+			ids, isNew := rememberGroup(entry.Known, known, g)
+			changed = changed || len(ids) != len(entry.Known)
+			entry.Known = ids
+			if !isNew {
 				continue
 			}
-			known[r.ID] = true
-			entry.Known = append(entry.Known, r.ID)
+			r := g.Release
 			title := r.Title
 			if title == "" {
 				title = r.RawTitle
@@ -363,7 +394,7 @@ func (s *Service) HandleSourcesRefreshed(ctx context.Context) {
 			})
 		}
 	}
-	if len(fresh) == 0 {
+	if !changed {
 		return
 	}
 	s.data.Alerts = append(slices.Clone(s.data.Alerts), fresh...)
@@ -374,7 +405,9 @@ func (s *Service) HandleSourcesRefreshed(ctx context.Context) {
 		slog.Error("watchlist: save new releases", "err", err)
 		return
 	}
-	platform.Emit(EventAlert, fresh)
+	if len(fresh) > 0 {
+		platform.Emit(EventAlert, fresh)
+	}
 	platform.Emit(EventUpdated, s.entriesLocked())
 }
 

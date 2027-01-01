@@ -6,7 +6,10 @@ import { on } from 'svelte/events';
 const ACTIVATION_KEYS = new Set(['Enter', ' ']);
 // A menu button also opens on these (WAI-ARIA menu button).
 const POPUP_KEYS = new Set(['ArrowDown', 'ArrowUp']);
+const CLICK_ONLY = ['click'];
 const ACTIVATIONS = ['click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'keydown', 'keyup'];
+
+const heldKeys = new WeakMap<HTMLButtonElement, () => void>();
 
 /**
  * While `blocked()` holds, the button ignores every activation: a press, Enter, Space, a form submit,
@@ -16,17 +19,22 @@ const ACTIVATIONS = ['click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup'
  */
 export function refuseWhile(blocked: () => boolean): Attachment<HTMLButtonElement> {
   return (node) => {
+    // A second click can arrive before Svelte flushes the busy state. Keep the capture
+    // listener for it and add the pointer and keyboard guards only while blocked.
+    const types = blocked() ? ACTIVATIONS : CLICK_ONLY;
     const stop = (event: Event) => {
       if (!blocked()) return;
       if (event instanceof KeyboardEvent && !ACTIVATION_KEYS.has(event.key)) {
         if (!POPUP_KEYS.has(event.key) || !node.hasAttribute('aria-haspopup')) return;
       }
+      // A busy guard can run before the temporary keyup listener and stop it.
+      if (event.type === 'keyup') heldKeys.get(node)?.();
       if (event.type !== 'pointerdown' && event.type !== 'mousedown') event.preventDefault();
       event.stopImmediatePropagation();
     };
-    for (const type of ACTIVATIONS) node.addEventListener(type, stop, true);
+    for (const type of types) node.addEventListener(type, stop, true);
     return () => {
-      for (const type of ACTIVATIONS) node.removeEventListener(type, stop, true);
+      for (const type of types) node.removeEventListener(type, stop, true);
     };
   };
 }
@@ -39,35 +47,29 @@ export function refuseWhile(blocked: () => boolean): Attachment<HTMLButtonElemen
  * focus leaves. A pointer click is untouched.
  */
 export const refuseRepeat: Attachment<HTMLButtonElement> = (node) => {
-  let repeating = false;
-  const letGo = () => {
-    repeating = false;
-  };
-  const offs = [
-    on(
-      node,
-      'keydown',
-      (event) => {
-        if (!ACTIVATION_KEYS.has(event.key)) return;
-        repeating = event.repeat;
-        if (event.repeat) event.preventDefault();
-      },
-      { capture: true },
-    ),
-    on(node, 'keyup', letGo, { capture: true }),
-    on(node, 'blur', letGo),
-    on(
-      node,
-      'click',
-      (event) => {
-        if (!repeating || event.detail !== 0) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      },
-      { capture: true },
-    ),
-  ];
+  // Most buttons never see a held key. Only the one receiving repeats needs the other listeners.
+  const letGo = () => heldKeys.get(node)?.();
+  const off = on(node, 'keydown', (event) => {
+    if (!ACTIVATION_KEYS.has(event.key)) return;
+    if (!event.repeat) return letGo();
+    event.preventDefault();
+    if (heldKeys.has(node)) return;
+    const up = on(node, 'keyup', letGo, { capture: true });
+    const blur = on(node, 'blur', letGo);
+    const click = on(node, 'click', (press) => {
+      if (press.detail !== 0) return;
+      press.preventDefault();
+      press.stopImmediatePropagation();
+    }, { capture: true });
+    heldKeys.set(node, () => {
+      heldKeys.delete(node);
+      up();
+      blur();
+      click();
+    });
+  }, { capture: true });
   return () => {
-    for (const off of offs) off();
+    off();
+    letGo();
   };
 };

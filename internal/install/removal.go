@@ -486,42 +486,37 @@ func (s *Service) forgetInstallations(gameID string) error {
 // removeInstallDir deletes a folder no card depends on: once the files are
 // gone, nothing of the removal is left to finish.
 func (s *Service) removeInstallDir(dir string) error {
-	staged, err := s.deleteStaged(removalEntry{InstallDir: dir})
-	if err != nil || staged == "" {
-		return err
-	}
-	return s.removals.drop(staged)
-}
-
-// deleteStaged deletes entry.InstallDir and returns the staged path whose
-// journal entry stays until the caller has updated the library too: a process
-// killed in between is finished by the startup sweep, both halves of it.
-func (s *Service) deleteStaged(entry removalEntry) (string, error) {
-	// The job may already be canceled. Only service shutdown interrupts
-	// cleanup once we have decided to discard the installation.
+	// A cancelled job can still clean up until the service shuts down.
 	s.mu.Lock()
 	ctx := s.ctx
 	s.mu.Unlock()
 	if ctx == nil {
-		return "", errNotStarted
+		return errNotStarted
 	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	staged, err := s.stageForRemoval(entry)
-	if err != nil {
-		return "", err
-	}
-	if staged == "" {
-		return "", nil
-	}
-	if err := s.hooks.removeStaged(ctx, staged); err != nil {
-		return "", fmt.Errorf("удалить %s: %w", entry.InstallDir, err)
-	}
-	return staged, nil
+	return s.removeReservedDir(ctx, dir, nil)
 }
 
-// deleteGameFolder deletes the folder a card names, as deleteStaged does. A
+// Once the directory has moved to its journaled staging path, deletion
+// never follows the old name. A retry can safely reuse that name.
+func (s *Service) removeReservedDir(ctx context.Context, dir string, release func()) error {
+	var staged string
+	err := ctx.Err()
+	if err == nil {
+		staged, err = s.stageForRemoval(removalEntry{InstallDir: dir})
+	}
+	if release != nil {
+		release()
+	}
+	if err != nil || staged == "" {
+		return err
+	}
+	if err := s.hooks.removeStaged(ctx, staged); err != nil {
+		return fmt.Errorf("удалить %s: %w", dir, err)
+	}
+	return s.removals.drop(staged)
+}
+
+// deleteGameFolder deletes the folder a card names, as removeInstallDir does. A
 // file it cannot delete (held by another program, or its permissions refuse
 // it) stops the removal with part of the files gone: the rest goes back under
 // the card's folder and the journal forgets it, so the card does not name a

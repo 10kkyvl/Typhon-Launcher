@@ -42,7 +42,8 @@ var (
 type Service struct {
 	redirects             map[string]string
 	remote                RemoteCatalog
-	mu                    sync.RWMutex
+	mu                    catalogMutex
+	changes               pageChanges
 	epoch                 uint64
 	gamesPath             string
 	overridesPath         string
@@ -93,7 +94,9 @@ func NewServiceAt(dir string) (*Service, error) {
 }
 
 func (s *Service) load() error {
-	if err := loadList(s.gamesPath, gamesVersion, &s.games); err != nil {
+	var err error
+	s.games, s.changes, err = readSnapshot(s.gamesPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("load catalog: %w", err)
 	}
 	if err := loadList(s.overridesPath, overridesVersion, &s.overrides); err != nil {
@@ -166,16 +169,6 @@ func (s *Service) rebuildLocked() {
 		}
 		s.overrideMap[o.Pattern] = o.GameID
 	}
-}
-
-func (s *Service) persistGamesLocked() error {
-	if s.gamesPath == "" {
-		return errors.New("catalog path unavailable")
-	}
-	if err := storage.Save(s.gamesPath, gamesVersion, s.games); err != nil {
-		return uierr.Wrap("catalog.save_failed", err)
-	}
-	return nil
 }
 
 func (s *Service) persistOverridesLocked() error {
@@ -873,14 +866,7 @@ func (s *Service) EnsureByIGDB(igdbID, title string) (Game, error) {
 		return game, nil
 	}
 
-	game := Game{
-		ID:          NewID(),
-		Title:       title,
-		SortTitle:   sortTitle(title),
-		ExternalIDs: ExternalIDs{IGDB: igdbID},
-		Provisional: true,
-		CreatedAt:   time.Now(),
-	}
+	game := provisionalIGDBGame(igdbID, title)
 	s.games = append(s.games, game)
 	s.rebuildLocked()
 	if err := s.persistGamesLocked(); err != nil {
@@ -889,6 +875,13 @@ func (s *Service) EnsureByIGDB(igdbID, title string) (Game, error) {
 		return Game{}, fmt.Errorf("save catalog: %w", err)
 	}
 	return game, nil
+}
+
+func provisionalIGDBGame(igdbID, title string) Game {
+	return Game{
+		ID: NewID(), Title: title, SortTitle: sortTitle(title),
+		ExternalIDs: ExternalIDs{IGDB: igdbID}, Provisional: true, CreatedAt: time.Now(),
+	}
 }
 
 func (s *Service) OpenByIGDB(igdbID, title string) (Game, error) {
@@ -1012,4 +1005,55 @@ func (s *Service) sameGameLocked(a, b string) bool {
 		return false
 	}
 	return linked(x, y) || linked(y, x)
+}
+
+// EnsureSyncGames commits missing provisional identities in a single save.
+// Return the alias set after indexing the whole batch.
+//
+//wails:ignore
+func (s *Service) EnsureSyncGames(ids, names []string) ([]Game, error) {
+	if len(ids) != len(names) {
+		return nil, errors.New("catalog: missing sync titles")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	games := make([]Game, len(ids))
+	byID := make(map[string]Game, len(ids))
+	var extra []Game
+	for i, raw := range ids {
+		id, title := strings.TrimSpace(raw), strings.TrimSpace(names[i])
+		if id == "" {
+			return nil, errEmptyIGDBID
+		}
+		if title == "" {
+			return nil, errEmptyCatalogTitle
+		}
+		game, ok := s.gameByIGDBLocked(id)
+		if !ok {
+			game, ok = byID[id]
+			if !ok {
+				game = provisionalIGDBGame(id, title)
+				byID[id] = game
+				extra = append(extra, game)
+			}
+		}
+		games[i] = game
+	}
+	if len(extra) > 0 {
+		before := len(s.games)
+		s.games = append(s.games, extra...)
+		s.rebuildLocked()
+		if err := s.persistGamesLocked(); err != nil {
+			s.games = s.games[:before]
+			s.rebuildLocked()
+			return nil, fmt.Errorf("save catalog: %w", err)
+		}
+	}
+	for i, g := range games {
+		games[i] = s.withAliasesLocked(g)
+		if s.startupProvisions != nil {
+			s.startupProvisions[g.ID] = true
+		}
+	}
+	return games, nil
 }

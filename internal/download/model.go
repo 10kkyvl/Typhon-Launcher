@@ -64,6 +64,17 @@ type FileState struct {
 	BytesDone int64  `json:"bytesDone"`
 }
 
+// A legacy record without cached metainfo has no proof of the type
+// of its root. Only a known directory may be removed recursively.
+type payloadKind string
+
+const (
+	payloadFile      payloadKind = "file"
+	payloadDirectory payloadKind = "directory"
+)
+
+func (k payloadKind) known() bool { return k == payloadFile || k == payloadDirectory }
+
 type Download struct {
 	ID            string      `json:"id"`
 	Name          string      `json:"name"`
@@ -106,6 +117,10 @@ type Download struct {
 	// is and applied once the list arrives; nil means the record named none.
 	heldSelection []int
 
+	// Metadata and verification temporarily hide a manual pause in the UI.
+	// A save or client replacement during that work must keep the pause.
+	restorePaused bool
+
 	// deleting is set while DeleteData decides whether the data may go.
 	deleting bool
 
@@ -113,6 +128,10 @@ type Download struct {
 	// into: the name the torrent itself carries. Name is only the title the
 	// download is shown under, and AddTask takes it from a feed.
 	root string
+
+	// Only a single-file torrent writes a .part next to the root. A
+	// directory torrent keeps every partial file inside the directory.
+	rootKind payloadKind
 }
 
 type TorrentInfo struct {

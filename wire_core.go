@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"time"
 
 	"typhon/internal/account"
@@ -61,6 +62,7 @@ type launcherDeps struct {
 	playReq       playRequest
 	playRequested bool
 	configDir     string
+	profileDir    string
 	startGuard    *selfupdate.StartGuard
 
 	settingsService   *settings.Service
@@ -115,15 +117,23 @@ type launcherDeps struct {
 
 func (d *launcherDeps) wireSettings() {
 	var err error
-	d.settingsService, err = settings.NewService()
-	if err != nil {
-		fatal("start settings service", err)
-	}
-	d.appService = app.NewService(d.settingsService)
 	d.accountService, err = account.NewService()
 	if err != nil {
 		fatal("start account service", err)
 	}
+	owner, err := d.accountService.LocalOwner()
+	if err != nil {
+		fatal("read local account", err)
+	}
+	d.profileDir, err = accountsync.StartupProfileDir(d.configDir, owner)
+	if err != nil {
+		fatal("select local account files", err)
+	}
+	d.settingsService, err = settings.NewServiceAt(filepath.Join(d.profileDir, "settings.json"))
+	if err != nil {
+		fatal("start settings service", err)
+	}
+	d.appService = app.NewService(d.settingsService)
 	d.accountService.SetLanguage(d.appService.ServerLanguage)
 	d.accountService.OnSessionRejected(func() {
 		platform.Emit(account.EventSessionRejected, account.SessionRejected{})
@@ -152,7 +162,7 @@ func (d *launcherDeps) wireCore(ctx context.Context) {
 	if err != nil {
 		fatal("start theme service", err)
 	}
-	d.libraryService, err = library.NewService()
+	d.libraryService, err = library.NewServiceIn(d.profileDir)
 	if err != nil {
 		fatal("start library service", err)
 	}
@@ -165,7 +175,7 @@ func (d *launcherDeps) wireCore(ctx context.Context) {
 		emitLaunchPending(application.Get(), needed)
 	})
 	d.outsidePlayer = promptingPlayer{player: d.libraryService, prompts: d.pendingLaunches}
-	d.playlogService, err = playlog.NewService()
+	d.playlogService, err = playlog.NewServiceAt(filepath.Join(d.profileDir, "playlog.json"))
 	if err != nil {
 		fatal("start playlog service", err)
 	}
@@ -234,7 +244,7 @@ func (d *launcherDeps) wireCore(ctx context.Context) {
 	// waits for every service to start (catalogTrim.Start, below).
 	d.catalogTrimmer = newCatalogTrim(ctx, d.catalogService, []catalogReferences{
 		{owner: "sources", list: readList(d.sourcesService.ReferencedGameIDs)},
-		{owner: "library", list: readList(d.libraryService.ReferencedCatalogIDs)},
+		{owner: "library", list: profileReferences(d.configDir, d.libraryService)},
 		{owner: "watch list", list: readList(d.watchlistService.ReferencedGameIDs)},
 		{owner: "downloads", list: d.downloadManager.ReferencedGameIDs},
 		{owner: "installs", list: d.installService.ReferencedGameIDs},

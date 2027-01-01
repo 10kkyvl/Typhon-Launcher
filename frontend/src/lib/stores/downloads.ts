@@ -144,6 +144,8 @@ export function statusLabels(status: DownloadStatus): string {
 }
 
 function upsert(item: Download) {
+  pending?.records.set(item.id, item);
+  pending?.progress.delete(item.id);
   downloads.update((list) => {
     const index = list.findIndex((d) => d.id === item.id);
     if (index < 0) return [...list, item];
@@ -178,34 +180,56 @@ function mergeProgress(list: Download[], patch: DownloadProgress): Download[] {
   return next;
 }
 
-// Every download event Go sent: a list asked for before one of them may predate it.
-let heard = 0;
+// A slow List can span many progress ticks. Keep only the latest record and any later tick per id,
+// including for downloads that have not reached the store yet. Only the newest read can publish.
+interface ListChanges {
+  records: Map<string, Download | null>;
+  progress: Map<string, DownloadProgress>;
+  order?: string[];
+}
 
-/** Reads the list; answers whether a list is there. A failure before any list is kept as state. */
-async function readList(read: () => Promise<Download[]>, signal?: AbortSignal): Promise<boolean> {
+let pending: ListChanges | undefined;
+
+function reconcile(list: Download[], changes: ListChanges): Download[] {
+  const records = new Map(list.map((item) => [item.id, item]));
+  for (const [id, item] of changes.records) {
+    if (item) records.set(id, item);
+    else records.delete(id);
+  }
+  let next = [...records.values()];
+  for (const patch of changes.progress.values()) next = mergeProgress(next, patch);
+  return changes.order ? followOrder(next, changes.order) : next;
+}
+
+/** Read again once if events arrived, then fold in events from that read without polling forever. */
+async function readList(signal?: AbortSignal): Promise<boolean> {
+  const changes: ListChanges = { records: new Map(), progress: new Map() };
+  pending = changes;
   try {
-    const value = await read();
-    if (signal?.aborted) return false;
+    let value = await listDownloads();
+    if (signal?.aborted || pending !== changes) return false;
+    if (changes.records.size || changes.progress.size || changes.order) {
+      changes.records.clear();
+      changes.progress.clear();
+      changes.order = undefined;
+      value = await listDownloads();
+      if (signal?.aborted || pending !== changes) return false;
+      value = reconcile(value, changes);
+    }
     downloads.set(value);
   } catch (err) {
-    if (!signal?.aborted && !get(downloadsLoaded)) downloadsLoadError.set(err);
+    if (!signal?.aborted && pending === changes && !get(downloadsLoaded)) downloadsLoadError.set(err);
     return false;
+  } finally {
+    if (pending === changes) pending = undefined;
   }
   downloadsLoaded.set(true);
   downloadsLoadError.set(null);
   return true;
 }
 
-/**
- * Reads the list again, as the page's Retry after a failed first read does; answers whether a list is
- * there. An event that arrives meanwhile gets the list asked once more, as the first read does.
- */
 export function reloadDownloads(): Promise<boolean> {
-  return readList(async () => {
-    const before = heard;
-    const list = await listDownloads();
-    return heard === before ? list : listDownloads();
-  });
+  return readList();
 }
 
 function hasId(data: unknown): data is DownloadRemoved {
@@ -220,16 +244,11 @@ function isOrder(data: unknown): data is DownloadReordered {
 
 /** Subscribes first, then reads the list; never rejects: a failed first read is `downloadsLoadError`. */
 export async function initDownloads(signal?: AbortSignal): Promise<() => void> {
-  const first = listenFirst(signal);
+  const { on, dispose } = listenFirst(signal);
   if (!inWails) {
-    await readList(listDownloads, signal);
-    return first.dispose;
+    await readList(signal);
+    return dispose;
   }
-  const on: typeof first.on = (name, handler) =>
-    first.on(name, (event) => {
-      heard += 1;
-      handler(event);
-    });
 
   // Every download event names its download; one that does not is dropped rather than stored.
   const listen = (
@@ -249,6 +268,7 @@ export async function initDownloads(signal?: AbortSignal): Promise<() => void> {
   listen('updated', upsert);
   on(downloadEvents.progress, ({ data: patch }) => {
     if (!hasId(patch) || !hasEnumFields(patch, 'status')) return;
+    pending?.progress.set(patch.id, patch);
     downloads.update((list) => mergeProgress(list, patch));
   });
   listen('completed', (item) => {
@@ -263,6 +283,8 @@ export async function initDownloads(signal?: AbortSignal): Promise<() => void> {
   on(downloadEvents.removed, ({ data }) => {
     if (!hasId(data)) return;
     const { id } = data;
+    pending?.records.set(id, null);
+    pending?.progress.delete(id);
     downloads.update((list) => list.filter((d) => d.id !== id));
   });
   // Go sends its whole order after every move. The records and the set of downloads stay as the
@@ -270,13 +292,14 @@ export async function initDownloads(signal?: AbortSignal): Promise<() => void> {
   // does not name (added after Go sent it) keeps its index, which for an added one is the end.
   on(downloadEvents.reordered, (event) => {
     if (isOrder(event.data)) {
+      if (pending) pending.order = event.data.ids;
       const { ids } = event.data;
       downloads.update((list) => followOrder(list, ids));
     }
   });
 
-  await readList(() => first.load(listDownloads), signal);
-  return first.dispose;
+  await readList(signal);
+  return dispose;
 }
 
 function failedToast(item: Download): void {

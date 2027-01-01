@@ -63,7 +63,7 @@ func TestInstallCleanupRequiresAWritableJournal(t *testing.T) {
 			case "failed installer":
 				r.s.discardSilent(item, fsSnapshot{}, errors.New("failed"))
 			case "startup":
-				r.s.sweepPartialItem(t.Context(), item)
+				r.s.sweepPartialItem(t.Context(), item, false)
 			case "failed extraction":
 				r.s.cleanupPartial(partial)
 			default:
@@ -146,7 +146,7 @@ func TestPartialCleanupResumesFromTheStagedPathOnly(t *testing.T) {
 		}
 		return os.ErrPermission
 	}
-	r.s.sweepPartialItem(t.Context(), item)
+	r.s.sweepPartialItem(t.Context(), item, false)
 	staged := partial + removingSuffix
 	if pending, err := r.s.PendingRemovals(); err != nil || len(pending) != 1 || pending[0] != staged || !exists(staged) || exists(partial) {
 		t.Fatalf("deferred cleanup = %v, %v", pending, err)

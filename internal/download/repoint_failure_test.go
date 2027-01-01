@@ -115,3 +115,45 @@ func TestRepointRestoresFilesWhenTheQueueCannotBeSaved(t *testing.T) {
 		t.Fatalf("duplicate payload after rollback: %v", err)
 	}
 }
+
+func TestRepointSaveFailureNeverMovesAnExistingTreeBack(t *testing.T) {
+	for _, left := range []bool{false, true} {
+		name := "missing old folder"
+		if left {
+			name = "partially removed old folder"
+		}
+		t.Run(name, func(t *testing.T) {
+			m := mustManagerAt(t, t.TempDir())
+			root := t.TempDir()
+			old, next := filepath.Join(root, "old"), filepath.Join(root, "new")
+			files := map[string]string{"Game/data.bin": "download", "Other/save.dat": "unrelated"}
+			writeTree(t, next, files)
+			if left {
+				writeTree(t, old, map[string]string{"Game/data.bin": "download"})
+			}
+			dest := filepath.Join(old, "Game")
+			m.addRepointItem("a", dest, StatusPaused, nil)
+			blockDownloadsFile(t, m)
+			err := m.Repoint(t.Context(), old, next)
+			m.wg.Wait()
+			if !errors.Is(err, errSaveFailed) {
+				t.Fatalf("expected a queue save failure: %v", err)
+			}
+			assertTree(t, next, files)
+			if got := mustGet(t, m, "a"); got.Destination != dest {
+				t.Fatalf("destination changed to %s", got.Destination)
+			}
+			if err := os.Remove(filepath.Join(m.store.dir, "downloads.json")); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Repoint(t.Context(), old, next); err != nil {
+				t.Fatalf("retry: %v", err)
+			}
+			m.wg.Wait()
+			if got := persistedRecords(t, m)[0].Destination; got != filepath.Join(next, "Game") {
+				t.Fatalf("saved destination after retry: %s", got)
+			}
+			assertTree(t, next, files)
+		})
+	}
+}

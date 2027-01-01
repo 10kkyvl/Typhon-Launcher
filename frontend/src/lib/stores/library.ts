@@ -53,6 +53,9 @@ const direct: Loader = (request) => request();
 // A list from library:updated is the newest; an answer requested before it must not replace it.
 let listGeneration = 0;
 
+// A session event supersedes just its own game's entry in each outstanding snapshot.
+const sessionReads = new Set<Map<string, boolean>>();
+
 /** Reads the list once; answers whether a list is there. A failure before any list is kept as state. */
 export async function loadLibrary(load: Loader = direct, signal?: AbortSignal): Promise<boolean> {
   const started = listGeneration;
@@ -66,18 +69,30 @@ export async function loadLibrary(load: Loader = direct, signal?: AbortSignal): 
     if (!get(libraryLoaded)) libraryLoadError.set(err);
     return false;
   }
+  const changes = new Map<string, boolean>();
+  sessionReads.add(changes);
   try {
-    const running = await load(getRunningGames);
-    if (!signal?.aborted) runningGames.set(new Set(running));
+    const running = new Set(await load(() => {
+      changes.clear();
+      return getRunningGames();
+    }));
+    for (const [id, active] of changes) {
+      if (active) running.add(id);
+      else running.delete(id);
+    }
+    if (!signal?.aborted) runningGames.set(running);
   } catch {
     // Sessions also arrive as game:started events; without this answer only a game that was already
     // running when the launcher came up shows as idle until it stops.
+  } finally {
+    sessionReads.delete(changes);
   }
   return true;
 }
 
 function onSessionStopped(session: SessionEvent) {
   const { gameId, sessionSeconds } = session;
+  for (const changes of sessionReads) changes.set(gameId, false);
   stops += 1;
   stoppedSinceList.update((stopped) => new Map(stopped).set(gameId, stops));
   runningGames.update((set) => {
@@ -125,6 +140,7 @@ export async function initLibrary(signal?: AbortSignal): Promise<() => void> {
   });
   on(AppEvents.GameStarted, (event) => {
     const { gameId } = event.data;
+    for (const changes of sessionReads) changes.set(gameId, true);
     runningGames.update((set) => new Set(set).add(gameId));
     sessionStarts.update((starts) => (starts.has(gameId) ? starts : new Map(starts).set(gameId, Date.now())));
   });

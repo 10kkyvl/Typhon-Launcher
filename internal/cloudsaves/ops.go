@@ -80,11 +80,13 @@ func (s *Service) SyncNow(gameID string) error {
 		return coded(err)
 	}
 	s.seedConflicts()
-	if key := g.CanonicalGameID; leftAlone(g, s.gameState(key), s.steamOn(g)) {
+	key := g.CanonicalGameID
+	if gs := s.gameState(key); gs.DeletePending || leftAlone(g, gs, s.steamOn(g)) {
 		steam := fromSteam(g)
 		if err := s.commitState(func(st *syncState) bool {
 			record := st.Games[key]
 			record.Excluded = false
+			record.DeletePending = false
 			st.Games[key] = record
 			if steam {
 				st.turnOn(g.ID, key)
@@ -99,9 +101,8 @@ func (s *Service) SyncNow(gameID string) error {
 	return coded(out.err)
 }
 
-// ResolveConflict settles a recorded conflict: keepLocal overwrites the
-// cloud copy with this device's saves, otherwise the cloud copy replaces the
-// local saves after a safety snapshot of them.
+// ResolveConflict settles a recorded pair of saves. A change on either
+// side requires a fresh choice before replacing the other copy.
 func (s *Service) ResolveConflict(gameID string, keepLocal bool) error {
 	ctx, r, end, err := s.beginManual(true)
 	if err != nil {
@@ -190,19 +191,26 @@ func (s *Service) DeleteRemote(gameID string) error {
 	if r.stateErr != nil {
 		return r.stateErr
 	}
-	if err := s.client.DeleteSave(account.WithSaveSession(ctx, r.token), g.CanonicalGameID); err != nil && !isNotFound(err) {
-		return coded(err)
-	}
-	gone := gameState{Excluded: true}
-	if err := s.commitState(func(st *syncState) bool {
-		st.Games[g.CanonicalGameID] = gone
-		st.turnOff(g.CanonicalGameID)
-		return true
-	}); err != nil {
+	key := g.CanonicalGameID
+	if err := s.commit(key, func(gs *gameState) { gs.DeletePending = true }); err != nil {
 		return err
 	}
-	s.record(g.ID, outcome{state: StateSkipped, code: uierr.Code(skipReason(g, gone, false))})
+	if err := s.client.DeleteSave(account.WithSaveSession(ctx, r.token), key); err != nil && !isNotFound(err) {
+		return coded(err)
+	}
+	if err := s.excludeDeleted(key); err != nil {
+		return err
+	}
+	s.record(g.ID, outcome{state: StateSkipped, code: uierr.Code(skipReason(g, gameState{Excluded: true}, false))})
 	return nil
+}
+
+func (s *Service) excludeDeleted(key string) error {
+	return s.commitState(func(st *syncState) bool {
+		st.Games[key] = gameState{Excluded: true}
+		st.turnOff(key)
+		return true
+	})
 }
 
 // Forget deletes every archive the account holds and the recorded state. It
@@ -219,6 +227,21 @@ func (s *Service) Forget() error {
 	list, err := s.client.ListSaves(ctx)
 	if err != nil {
 		return coded(err)
+	}
+	// A lost reply can leave a Steam turn-on active after the archive is
+	// gone. Record the batch before sending it, then drop confirmed keys.
+	// An unreadable state already blocks sync and must stay untouched.
+	if r.stateErr == nil && len(list.Games) > 0 {
+		if err := s.commitState(func(st *syncState) bool {
+			for _, g := range list.Games {
+				record := st.Games[g.GameID]
+				record.DeletePending = true
+				st.Games[g.GameID] = record
+			}
+			return true
+		}); err != nil {
+			return err
+		}
 	}
 	var errs []error
 	failed := map[string]bool{}

@@ -33,14 +33,15 @@
   // here, and its failure is a toast.
   function saverFor(id: string) {
     return createAutosave(async (value) => {
-      if (id === target) phase = 'saving';
+      const current = () => id === target && text.trimEnd() === value.trimEnd();
+      if (current()) phase = 'saving';
       try {
         await setNotes(id, value);
-        if (id !== target) return;
+        if (!current()) return;
         errorText = '';
         phase = 'saved';
       } catch (err) {
-        if (id === target) {
+        if (current()) {
           errorText = describe(err);
           phase = 'error';
         }
@@ -111,7 +112,7 @@
   function oninput() {
     dirty = true;
     phase = 'idle';
-    if (over) return;
+    if (over) return autosave.cancelPending();
     autosave.schedule(text);
   }
 

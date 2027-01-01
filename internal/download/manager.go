@@ -447,9 +447,7 @@ func (m *Manager) loadFilesLocked(d *Download) {
 		slog.Warn("read info of cached torrent", "download_id", d.ID, "error", err)
 		return
 	}
-	if d.root == "" {
-		d.root = info.BestName()
-	}
+	d.restoreRoot(&info)
 	files, err := applySelection(&info, d.heldSelection)
 	if err != nil {
 		slog.Warn("apply stored selection", "download_id", d.ID, "error", err)
@@ -614,6 +612,26 @@ func (m *Manager) Get(id string) (Download, error) {
 		return Download{}, errNotFound
 	}
 	return snapshot(d), nil
+}
+
+type FilePage struct {
+	Total  int         `json:"total"`
+	Offset int         `json:"offset"`
+	Files  []FileState `json:"files"`
+}
+
+// GetFilePage snapshots a bounded range under the same lock as Get.
+func (m *Manager) GetFilePage(id string, offset, limit int) (FilePage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.findLocked(id)
+	if d == nil {
+		return FilePage{}, errNotFound
+	}
+	total := len(d.Files)
+	offset = min(max(offset, 0), total)
+	count := min(max(limit, 0), 200, total-offset)
+	return FilePage{Total: total, Offset: offset, Files: slices.Clone(d.Files[offset : offset+count])}, nil
 }
 
 // spawnTrackedLocked starts fn in a goroutine registered with m.wg, unless
@@ -890,6 +908,11 @@ func (m *Manager) beginRestoreJob(ctx context.Context, j restoreJob) (context.Co
 	if j.gen != m.gen || m.repointing || d == nil || d.Destination != j.dest {
 		return nil, false
 	}
+	// A manual start can overtake the startup pass, even before its own
+	// restore goroutine has registered the job.
+	if m.engines[j.id] != nil || (j.paused && d.Status != StatusPaused) {
+		return nil, false
+	}
 	return m.beginJobLocked(ctx, j.id)
 }
 
@@ -1066,6 +1089,7 @@ func applyUpload(eng engineTorrent, allow bool) {
 
 func prepareIdle(d *Download, status Status) {
 	d.Status = status
+	d.restorePaused = false
 	d.DownloadSpeed = 0
 	d.UploadSpeed = 0
 	d.ETASeconds = -1
@@ -1458,6 +1482,7 @@ func (m *Manager) setStatus(id string, status Status, gen uint64) bool {
 	if d == nil {
 		return true
 	}
+	d.restorePaused = d.restorePaused || d.Status == StatusPaused
 	d.Status = status
 	emit(EventUpdated, snapshot(d))
 	return true

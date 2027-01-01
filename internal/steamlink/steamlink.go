@@ -99,8 +99,7 @@ type user struct {
 	vdfPath     string
 	original    []byte
 	hadOriginal bool
-	doc         *document
-	changed     bool
+	updated     []byte
 	written     bool
 }
 
@@ -219,7 +218,7 @@ func (m *manager) reconcile(ctx context.Context, plan Sync) error {
 // written: a client that is open is not an obstacle to a no-op.
 func (m *manager) commitIfChanged(ctx context.Context, users []*user) error {
 	for _, u := range users {
-		if u.changed {
+		if u.updated != nil {
 			if err := m.ensureClosed(ctx); err != nil {
 				return err
 			}
@@ -232,19 +231,15 @@ func (m *manager) commitIfChanged(ctx context.Context, users []*user) error {
 func (m *manager) contains(ctx context.Context, appID uint32) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	users, err := m.load(ctx, func(d *document) bool { return d.has(appID) })
+	found := false
+	_, err := m.load(ctx, func(d *document) bool {
+		found = found || d.has(appID)
+		return false
+	})
 	if errors.Is(err, ErrNoUsers) {
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	for _, u := range users {
-		if u.changed {
-			return true, nil
-		}
-	}
-	return false, nil
+	return found && err == nil, err
 }
 
 func (m *manager) ensureClosed(ctx context.Context) error {
@@ -260,7 +255,7 @@ func (m *manager) ensureClosed(ctx context.Context) error {
 
 // load reads and parses shortcuts.vdf of every user and applies edit in memory
 // only, so a damaged file of one user stops the operation before any other user
-// is touched. For contains, "changed" carries the answer of the lookup.
+// is touched. Reject edits the next read would refuse before writing artwork.
 func (m *manager) load(ctx context.Context, edit func(*document) bool) ([]*user, error) {
 	root, err := m.root()
 	if err != nil {
@@ -286,11 +281,16 @@ func (m *manager) load(ctx context.Context, edit func(*document) bool) ([]*user,
 			u.original = data
 			u.hadOriginal = true
 		}
-		u.doc, err = parseShortcuts(u.original)
+		doc, err := parseShortcuts(u.original)
 		if err != nil {
 			return nil, fmt.Errorf("steam %s: разбор %s: %w", id, u.vdfPath, err)
 		}
-		u.changed = edit(u.doc)
+		if edit(doc) {
+			u.updated = doc.bytes()
+			if len(u.updated) > maxVDFBytes {
+				return nil, fmt.Errorf("steam %s: %s: %w", id, u.vdfPath, errVDFTooLarge)
+			}
+		}
 		users = append(users, u)
 	}
 	return users, nil
@@ -298,7 +298,7 @@ func (m *manager) load(ctx context.Context, edit func(*document) bool) ([]*user,
 
 func (m *manager) commit(ctx context.Context, users []*user) error {
 	for _, u := range users {
-		if !u.changed {
+		if u.updated == nil {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -316,12 +316,13 @@ func (m *manager) writeUser(u *user) error {
 	if err := ensureDir(u.configDir); err != nil {
 		return err
 	}
-	if u.hadOriginal {
+	// An empty list needs no backup and must not erase a recoverable copy.
+	if len(u.original) > 0 {
 		if err := m.write(u.vdfPath+backupSuffix, u.original); err != nil {
 			return fmt.Errorf("steam %s: копия shortcuts.vdf: %w", u.id, err)
 		}
 	}
-	if err := m.write(u.vdfPath, u.doc.bytes()); err != nil {
+	if err := m.write(u.vdfPath, u.updated); err != nil {
 		return fmt.Errorf("steam %s: запись shortcuts.vdf: %w", u.id, err)
 	}
 	return nil
@@ -472,7 +473,8 @@ func supportedArtExt(ext string) bool {
 }
 
 // writeArt puts the images into the grid folder of one user. A file of the same
-// image under another extension would shadow the new one, so it goes first.
+// image under another extension can shadow the new one. Keep it until the
+// replacement has been written successfully.
 func (m *manager) writeArt(u *user, files []artFile) error {
 	if len(files) == 0 {
 		return nil
@@ -485,6 +487,10 @@ func (m *manager) writeArt(u *user, files []artFile) error {
 		return err
 	}
 	for _, f := range files {
+		target := filepath.Join(grid, f.name+f.ext)
+		if err := m.write(target, f.data); err != nil {
+			return fmt.Errorf("steam %s: запись %s: %w", u.id, target, err)
+		}
 		for _, other := range artExts {
 			if other == f.ext {
 				continue
@@ -492,10 +498,6 @@ func (m *manager) writeArt(u *user, files []artFile) error {
 			if err := os.Remove(filepath.Join(grid, f.name+other)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("steam %s: удаление старой обложки: %w", u.id, err)
 			}
-		}
-		target := filepath.Join(grid, f.name+f.ext)
-		if err := m.write(target, f.data); err != nil {
-			return fmt.Errorf("steam %s: запись %s: %w", u.id, target, err)
 		}
 	}
 	return nil

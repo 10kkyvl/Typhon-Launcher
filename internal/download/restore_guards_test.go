@@ -2,12 +2,180 @@ package download
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"typhon/internal/settings"
 )
+
+func TestReconnectRecoversOnlyIntactPiecesOfAPartFile(t *testing.T) {
+	disableClientSockets(t)
+	const pieceSize = 256 << 10
+	for _, tc := range []struct {
+		name    string
+		corrupt bool
+		want    int64
+	}{
+		{"intact", false, pieceSize},
+		{"changed while offline", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newNetRig(t, viaInterface)
+			r.net.set(vpnIface("10.8.0.2"))
+			r.up(t)
+			d, _ := realDownload(t, r.m, "dl", StatusQueued, false)
+			setItem(r.m, "dl", func(d *Download) { d.InPlace = false })
+			path := filepath.Join(d.Destination, "payload.bin")
+			part := path + PartFileSuffix
+			if err := os.Rename(path, part); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(part, pieceSize); err != nil {
+				t.Fatal(err)
+			}
+			r.m.restoreNow()
+			waitUntil(t, "first piece verified", func() bool {
+				r.m.sample(t.Context(), time.Now())
+				return mustGet(t, r.m, "dl").Downloaded == pieceSize
+			})
+			r.net.set()
+			r.reconcile(t)
+			assertStatuses(t, r.m, map[string]Status{"dl": StatusQueued})
+			if tc.corrupt {
+				flipByte(t, d.Destination, filepath.Base(part), 0)
+			}
+			r.net.set(vpnIface("10.8.0.3"))
+			r.reconcile(t)
+			r.m.wg.Wait()
+			got := mustGet(t, r.m, "dl")
+			if got.Status != StatusDownloading || got.Downloaded != tc.want {
+				t.Fatalf("after reconnect: %s, %d verified bytes, want downloading with %d", got.Status, got.Downloaded, tc.want)
+			}
+		})
+	}
+}
+
+func TestPauseSurvivesAnInterruptedRestore(t *testing.T) {
+	for _, phase := range []Status{StatusMetadata, StatusVerifying} {
+		t.Run(string(phase), func(t *testing.T) {
+			first := newTestManager(t, 1)
+			first.addTestDownload("a")
+			if err := first.Pause("a"); err != nil {
+				t.Fatal(err)
+			}
+			m := reopen(t, first)
+			job := plannedRestores(m)[0]
+			m.addTestItem("b", StatusQueued)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var done chan struct{}
+			if phase == StatusMetadata {
+				if !m.setStatus(job.id, StatusMetadata, job.gen) {
+					t.Fatal("could not start metadata recovery")
+				}
+			} else {
+				eng := &fakeTorrent{size: 100}
+				entered := eng.blockVerify()
+				done = make(chan struct{})
+				go func() {
+					defer close(done)
+					m.settleRestored(ctx, job, eng, nil)
+				}()
+				await(t, entered, "the restore check to start")
+			}
+			assertStatuses(t, m, map[string]Status{"a": phase})
+			if err := m.Pause("b"); err != nil {
+				t.Fatal(err)
+			}
+			if got := persistedStatuses(t, m)["a"]; got != StatusPaused {
+				t.Errorf("another queue edit saved %s over the pause", got)
+			}
+			cancel()
+			if done != nil {
+				await(t, done, "the interrupted check to exit")
+			}
+			if err := m.ServiceShutdown(); err != nil {
+				t.Fatal(err)
+			}
+			assertStatuses(t, reopen(t, m), map[string]Status{"a": StatusPaused, "b": StatusPaused})
+		})
+	}
+}
+
+func TestPauseWhileWaitingForRestoreKeepsTheEngineIdle(t *testing.T) {
+	m := newTestManager(t, 1)
+	m.addTestItem("a", StatusQueued)
+	job := plannedRestores(m)[0]
+	if err := m.Pause("a"); err != nil {
+		t.Fatal(err)
+	}
+	eng := &fakeTorrent{size: 100}
+	m.settleRestored(t.Context(), job, eng, nil)
+	assertStatuses(t, m, map[string]Status{"a": StatusPaused})
+	if eng.isDownloading() || eng.isUploading() {
+		t.Fatal("the restore started a paused transfer")
+	}
+	if err := m.Resume("a"); err != nil {
+		t.Fatal(err)
+	}
+	if !eng.isDownloading() || persistedStatuses(t, m)["a"] != StatusQueued {
+		t.Fatal("an explicit resume must clear the pause")
+	}
+}
+
+func TestStartupRestoreDoesNotUndoAnExplicitStart(t *testing.T) {
+	disableClientSockets(t)
+	for _, start := range []struct {
+		name string
+		run  func(*Manager, string) error
+	}{
+		{"resume", (*Manager).Resume},
+		{"force start", (*Manager).ForceStart},
+	} {
+		t.Run(start.name, func(t *testing.T) {
+			m := managerWithClient(t, 1)
+			downloadWithoutEngine(t, m, "a", StatusPaused)
+			jobs := plannedRestores(m)
+			if err := start.run(m, "a"); err != nil {
+				t.Fatal(err)
+			}
+			m.wg.Wait()
+			assertStatuses(t, m, map[string]Status{"a": StatusDownloading})
+			m.restorePass(t.Context(), m.client, jobs, false)
+			assertStatuses(t, m, map[string]Status{"a": StatusDownloading})
+			if got := persistedStatuses(t, m)["a"]; got != StatusDownloading {
+				t.Fatalf("late restore saved %s over the explicit start", got)
+			}
+		})
+	}
+}
+
+func TestPauseSurvivesClientLossDuringRestore(t *testing.T) {
+	disableClientSockets(t)
+	for _, phase := range []Status{StatusMetadata, StatusVerifying} {
+		t.Run(string(phase), func(t *testing.T) {
+			r := newNetRig(t, viaInterface)
+			r.net.set(vpnIface("10.8.0.2"))
+			r.up(t)
+			r.m.addTestItem("a", StatusPaused)
+			job := plannedRestores(r.m)[0]
+			if !r.m.setStatus(job.id, StatusMetadata, job.gen) {
+				t.Fatal("could not start metadata recovery")
+			}
+			if phase == StatusVerifying && !r.m.setStatus(job.id, phase, job.gen) {
+				t.Fatal("could not start recovery of partial pieces")
+			}
+			r.net.set()
+			r.reconcile(t)
+			assertStatuses(t, r.m, map[string]Status{"a": StatusPaused})
+			if got := persistedStatuses(t, r.m)["a"]; got != StatusPaused {
+				t.Fatalf("client loss saved %s over the pause", got)
+			}
+		})
+	}
+}
 
 func TestSettleRestoredStaysInAUsableStatusWhenTheRecordsCannotBeSaved(t *testing.T) {
 	cases := []struct {

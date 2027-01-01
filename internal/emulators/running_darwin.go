@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -22,7 +23,7 @@ const maxComm = 16
 // this user counts by its name, wherever its bundle lies.
 var systemCopies = copyFinder{list: darwinCopies, ask: darwinSignal(syscall.SIGTERM), force: darwinSignal(syscall.SIGKILL)}
 
-func darwinCopies(ctx context.Context, program string) ([]int, error) {
+func darwinCopies(ctx context.Context, program string) ([]emulatorCopy, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -33,18 +34,23 @@ func darwinCopies(ctx context.Context, program string) ([]int, error) {
 	return copiesNamed(kinfos, filepath.Base(program), os.Getuid(), os.Getpid()), nil
 }
 
-func copiesNamed(kinfos []unix.KinfoProc, name string, uid, self int) []int {
+func copiesNamed(kinfos []unix.KinfoProc, name string, uid, self int) []emulatorCopy {
 	if len(name) > maxComm {
 		name = name[:maxComm]
 	}
-	var out []int
+	var out []emulatorCopy
 	for _, k := range kinfos {
 		pid := int(k.Proc.P_pid)
 		if pid <= 0 || pid == self || k.Proc.P_stat == sZomb || int(k.Eproc.Ucred.Uid) != uid {
 			continue
 		}
 		if unix.ByteSliceToString(k.Proc.P_comm[:]) == name {
-			out = append(out, pid)
+			start := k.Proc.P_starttime
+			proc := emulatorCopy{pid: pid}
+			if start.Sec > 0 {
+				proc.started = time.Unix(start.Sec, int64(start.Usec)*1000)
+			}
+			out = append(out, proc)
 		}
 	}
 	return out

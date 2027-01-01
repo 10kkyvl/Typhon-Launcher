@@ -1065,7 +1065,7 @@ func TestReportAndClearPreserveServerErrors(t *testing.T) {
 				t.Fatal(err)
 			}
 			for action, err := range map[string]error{
-				"report": c.report(t.Context(), payload{Status: "online"}),
+				"report": c.report(t.Context(), "tok", payload{Status: "online"}),
 				"clear":  c.clear(t.Context()),
 			} {
 				var reply *account.StatusError

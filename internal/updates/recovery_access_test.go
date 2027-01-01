@@ -11,13 +11,17 @@ import (
 )
 
 // A restart must keep the transaction until the copy can actually be checked.
-// The live folder is readable in both cases, so it cannot prove a swap ran.
+// A rollback can have an independently inaccessible backup. For a swap or
+// in-place update both directories are siblings under the same parent.
 func TestRecoveryWaitsForAccessToTheCopy(t *testing.T) {
 	skipOnWindowsPermissions(t)
 	for _, kind := range []string{JournalInplace, JournalRollback, JournalSwap} {
 		t.Run(kind, func(t *testing.T) {
 			c := newCrashScenario(t)
-			copyDir := filepath.Join(c.root, "backups", "old")
+			copyDir := c.previous
+			if kind == JournalRollback {
+				copyDir = filepath.Join(c.root, "backups", "old")
+			}
 			mkTree(t, c.installDir, "new")
 			mkTree(t, copyDir, "old")
 			j := SwapJournal{GameID: "g1", Kind: kind, InstallDir: c.installDir, Previous: copyDir}

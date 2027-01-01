@@ -327,6 +327,10 @@ func NewService() (*Service, error) {
 	if dir == "" {
 		return nil, errors.New("config dir unavailable")
 	}
+	return NewServiceIn(dir)
+}
+
+func NewServiceIn(dir string) (*Service, error) {
 	s, err := NewServiceAt(filepath.Join(dir, "library.json"))
 	if err != nil {
 		return nil, err
@@ -1038,14 +1042,23 @@ func (s *Service) removeGameLocked(id string) error {
 				return fmt.Errorf("stat %s: %w", game.InstallDir, err)
 			}
 		}
-		s.dropShortcutLocked(&s.games[i])
 		previous := append([]Game(nil), s.games...)
 		previousArchive := append([]Game(nil), s.archived...)
 		archived := Game{ID: game.ID, Title: game.Title, Cover: game.Cover, CanonicalGameID: game.CanonicalGameID,
 			PlaytimeSeconds: game.PlaytimeSeconds, Status: game.Status, StatusAt: game.StatusAt, CompletedAt: game.CompletedAt, LastPlayed: game.LastPlayed, Hidden: game.Hidden, HiddenAt: game.HiddenAt, Tags: game.Tags, Notes: game.Notes, Archived: true}
+		// A busy Steam may defer shortcut cleanup across a restart. Only
+		// profile IDs are needed, never the player's paths or arguments.
+		for _, p := range game.Profiles {
+			archived.Profiles = append(archived.Profiles, LaunchProfile{ID: p.ID})
+		}
 		for j, old := range s.archived {
 			if old.ID == game.ID {
 				archived.PlaytimeSeconds += old.PlaytimeSeconds
+				for _, p := range old.Profiles {
+					if findProfile(&archived, p.ID) == nil {
+						archived.Profiles = append(archived.Profiles, LaunchProfile{ID: p.ID})
+					}
+				}
 				s.archived = append(s.archived[:j:j], s.archived[j+1:]...)
 				break
 			}
@@ -1060,6 +1073,8 @@ func (s *Service) removeGameLocked(id string) error {
 			}
 			return err
 		}
+		// Only remove links once the library no longer needs their targets.
+		s.dropShortcutLocked(&game)
 		slog.Info("game removed", "id", id, "title", game.Title)
 		s.emitUpdated()
 		// Игра уже удалена и сохранена. Вернуть отсюда ошибку журнала значит
@@ -1078,14 +1093,13 @@ func (s *Service) removeGameLocked(id string) error {
 //wails:ignore
 func (s *Service) MarkUninstalled(id string) error {
 	s.mu.Lock()
-	err := s.markUninstalledLocked(id)
+	committed, err := s.markUninstalledLocked(id)
 	ctx := s.ctx
 	s.unlockAndNotify()
-	if err != nil {
-		return err
+	if committed {
+		s.dropSteam(ctx, id)
 	}
-	s.dropSteam(ctx, id)
-	return nil
+	return err
 }
 
 func (s *Service) resetInstallLocked(g *Game) {
@@ -1102,28 +1116,35 @@ func (s *Service) resetInstallLocked(g *Game) {
 	g.UninstallUnknown = false
 }
 
-func (s *Service) markUninstalledLocked(id string) error {
+func (s *Service) markUninstalledLocked(id string) (bool, error) {
 	if _, ok := s.relocating[id]; ok {
-		return ErrGameMoving
+		return false, ErrGameMoving
 	}
 	for i := range s.games {
 		if s.games[i].ID != id {
 			continue
 		}
-		s.dropShortcutLocked(&s.games[i])
 		previous := s.games[i]
 		next := previous
 		s.resetInstallLocked(&next)
 		if err := s.replaceGameLocked(&s.games[i], next); err != nil {
-			return err
+			return false, err
+		}
+		// Keep the paths in the first save so cleanup can be retried if
+		// a shortcut is locked or its removal cannot be persisted.
+		var cleanupErr error
+		if s.dropShortcutLocked(&next) {
+			cleanupErr = s.replaceGameLocked(&s.games[i], next)
 		}
 		slog.Info("game uninstalled", "id", id, "title", s.games[i].Title)
 		s.emitUpdated()
 		// Запись уже обновлена и сохранена — см. комментарий в RemoveGame.
-		s.queueHistoryLocked(history.KindUninstalled, previous)
-		return nil
+		if !previous.Uninstalled {
+			s.queueHistoryLocked(history.KindUninstalled, previous)
+		}
+		return true, cleanupErr
 	}
-	return errNotFound
+	return false, errNotFound
 }
 
 func (s *Service) SetFavorite(id string, on bool) (Game, error) {

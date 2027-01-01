@@ -109,6 +109,7 @@ func (s *Service) reload(ctx context.Context, attempts int) error {
 	s.excluded, s.collections = fresh.excluded, fresh.collections
 	s.savedNative, s.savedEmulated = fresh.savedNative, fresh.savedEmulated
 	s.emitUpdated()
+	platform.Emit(EventCollections, s.collectionsCopyLocked())
 	return nil
 }
 

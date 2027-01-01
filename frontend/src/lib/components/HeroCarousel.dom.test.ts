@@ -164,20 +164,36 @@ describe('HeroCarousel: the timer', () => {
 
   it('draws its progress on the current slide control only while the timer runs', async () => {
     vi.useFakeTimers();
-    setup();
-    const bar = () => currentPicker()?.querySelector('.bar') as HTMLElement | null;
-    expect(bar()).not.toBeNull();
-    expect(pickers().filter((button) => button.querySelector('.bar'))).toHaveLength(1);
+    const animation = { currentTime: 0, pause: vi.fn(), cancel: vi.fn() };
+    const animate = vi.fn(() => animation);
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'animate');
+    Object.defineProperty(Element.prototype, 'animate', { configurable: true, value: animate });
+    try {
+      setup();
+      const bar = () => currentPicker()?.querySelector('.bar') as HTMLElement | null;
+      expect(pickers().filter((button) => button.querySelector('.bar'))).toHaveLength(1);
+      expect(animate).toHaveBeenCalledWith(
+        [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
+        expect.objectContaining({ duration: ADVANCE_MS, easing: 'linear' }),
+      );
+      expect(animate.mock.contexts.at(-1)).toBe(bar());
+      const initial = bar()?.style.transform;
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS / 2);
+      expect(bar()?.style.transform).toBe(initial);
 
-    // Drawn frame by frame: within a frame of the time run.
-    const drawn = () => Number(/^scaleX\(([\d.]+)\)$/.exec(bar()?.style.transform ?? '')?.[1]);
-    await vi.advanceTimersByTimeAsync(ADVANCE_MS / 2);
-    expect(drawn()).toBeCloseTo(0.5, 2);
-
-    await fireEvent.pointerEnter(region());
-    const held = drawn();
-    await vi.advanceTimersByTimeAsync(ADVANCE_MS);
-    expect(drawn()).toBe(held);
+      await fireEvent.pointerEnter(region());
+      expect(animation.pause).toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS);
+      expect(animation.currentTime).toBe(ADVANCE_MS / 2);
+      await fireEvent.pointerLeave(region());
+      expect(animation.currentTime).toBe(ADVANCE_MS / 2);
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS / 2);
+      expect(animation.currentTime).toBe(0);
+      expect(animation.cancel).toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, 'animate', original);
+      else Reflect.deleteProperty(Element.prototype, 'animate');
+    }
   });
 
   it('keeps the slides on screen while the pointer rests on it, and takes the new list after it leaves', async () => {

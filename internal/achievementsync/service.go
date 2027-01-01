@@ -208,7 +208,6 @@ func (s *Service) Report(gameID, appID string, unlocks []achievements.Unlock) er
 		if _, dup := seen[u.Key]; dup {
 			continue
 		}
-		seen[u.Key] = struct{}{}
 		if u.At.IsZero() {
 			slog.Debug("achievement unlock skipped: no unlock time", "game", gameID, "key", u.Key)
 			continue
@@ -216,10 +215,14 @@ func (s *Service) Report(gameID, appID string, unlocks []achievements.Unlock) er
 		if now.Sub(u.At) > maxAge || u.At.Sub(now) > maxFuture {
 			continue
 		}
+		seen[u.Key] = struct{}{}
 		items = append(items, entry{Owner: owner, IGDBID: igdb, SteamAppID: steam, Key: u.Key, UnlockedAt: u.At.UTC()})
 	}
 	if len(items) == 0 {
 		return nil
+	}
+	if !s.consent() {
+		return s.discard()
 	}
 	s.mu.Lock()
 	err = s.box.add(items, now)
@@ -286,22 +289,30 @@ func (s *Service) flush(ctx context.Context, ready bool) error {
 	pending := slices.DeleteFunc(slices.Clone(s.box.items), func(e entry) bool { return e.Owner != owner })
 	s.mu.Unlock()
 
+	if len(pending) == 0 {
+		return nil
+	}
 	type game struct{ igdb, steam int64 }
 	failed := map[game]struct{}{}
 	var firstErr error
 	for _, batch := range batches(pending) {
 		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !s.consent() {
-			return s.discard()
+			return s.finishFlush(err)
 		}
 		g := game{batch[0].IGDBID, batch[0].SteamAppID}
 		if _, skip := failed[g]; skip {
 			continue
 		}
-		if current, err := s.token(); err != nil || current != tok {
-			return errors.Join(errSessionChanged, err)
+		// Reading the credential can block while account sync is disabled.
+		current, tokenErr := s.token()
+		if !s.consent() {
+			return errors.Join(firstErr, tokenErr, s.discard())
+		}
+		if tokenErr == nil && current == "" {
+			return errors.Join(firstErr, errSessionChanged, s.discard())
+		}
+		if tokenErr != nil || current != tok {
+			return errors.Join(firstErr, errSessionChanged, tokenErr)
 		}
 		req := request{IGDBID: g.igdb, SteamAppID: g.steam}
 		for _, e := range batch {
@@ -309,19 +320,19 @@ func (s *Service) flush(ctx context.Context, ready bool) error {
 		}
 		err := s.client.report(ctx, tok, req)
 		var permanent *PermanentError
-		var retry *RetryableError
+		retry, retryable := errors.AsType[*RetryableError](err)
 		switch {
 		case err == nil:
 		case errors.As(err, &permanent):
 			slog.Warn("achievements report rejected, unlocks dropped", "igdb", req.IGDBID, "count", len(req.Unlocks), "status", permanent.Status, "code", permanent.Code)
-		case errors.As(err, &retry) && !retry.Stop:
+		case retryable && !retry.Stop:
 			failed[g] = struct{}{}
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		default:
-			return err
+			return s.finishFlush(err)
 		}
 		s.mu.Lock()
 		err = s.box.settle(batch, s.now())
@@ -330,7 +341,33 @@ func (s *Service) flush(ctx context.Context, ready bool) error {
 			return err
 		}
 	}
-	return firstErr
+	return s.finishFlush(firstErr)
+}
+
+// A final success can leave another game's failed batch in the queue.
+// Check for sign-out or opt-out even when there's no next request.
+func (s *Service) finishFlush(err error) error {
+	s.mu.Lock()
+	pending := len(s.box.items) > 0
+	s.mu.Unlock()
+	if !pending {
+		return err
+	}
+	if !s.consent() {
+		return errors.Join(err, s.discard())
+	}
+	// A 401 can clear the credential itself, without a user sign-out.
+	if errors.Is(err, account.ErrUnauthorized) {
+		return err
+	}
+	current, tokenErr := s.token()
+	if tokenErr != nil {
+		return errors.Join(err, fmt.Errorf("resolve achievements token: %w", tokenErr))
+	}
+	if current == "" {
+		return errors.Join(err, s.discard())
+	}
+	return err
 }
 
 // discard drops the whole queue: nothing may be sent without consent, and a

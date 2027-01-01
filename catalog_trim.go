@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"typhon/internal/catalog"
 	"typhon/internal/handoffgate"
+	"typhon/internal/library"
 )
 
 var errCatalogTrimSkipped = errors.New("catalog not compacted this start")
@@ -111,4 +114,31 @@ func (t *catalogTrim) Stop() {
 		close(t.done)
 	})
 	<-t.done
+}
+
+// The catalog is shared. A signed-out library still needs its original IDs,
+// including archived games, emulated games and unclaimed legacy files.
+func profileReferences(root string, active *library.Service) func() ([]string, error) {
+	return func() ([]string, error) {
+		ids := active.ReferencedCatalogIDs()
+		profiles := filepath.Join(root, "profiles")
+		entries, err := os.ReadDir(profiles)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		dirs := []string{root}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				dirs = append(dirs, filepath.Join(profiles, entry.Name()))
+			}
+		}
+		for _, dir := range dirs {
+			lib, err := library.NewServiceAt(filepath.Join(dir, "library.json"))
+			if err != nil {
+				return nil, err
+			}
+			ids = append(ids, lib.ReferencedCatalogIDs()...)
+		}
+		return ids, nil
+	}
 }

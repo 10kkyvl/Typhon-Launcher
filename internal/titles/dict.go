@@ -1,6 +1,7 @@
 package titles
 
 import (
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -48,6 +49,7 @@ type Spec struct {
 }
 
 type Dict struct {
+	fingerprint       [sha256.Size]byte
 	langCodes         []string
 	langSet           map[string]struct{}
 	archTokens        map[string]string
@@ -281,8 +283,19 @@ func NewDict(spec Spec) (*Dict, error) {
 		d.reLangCombo, d.reLangSingle = combo, single
 	}
 
+	// Include the effective tables too: two spellings of a key in a layer
+	// can normalize to the same entry. Generation alone resets at startup.
+	data, err := json.Marshal([]any{spec, d.archTokens, d.releaseSingleTags,
+		d.bracketPhraseTags, d.markerTags, d.repackerNames, d.spellings})
+	if err != nil {
+		return nil, fmt.Errorf("fingerprint title dictionary: %w", err)
+	}
+	d.fingerprint = sha256.Sum256(data)
 	return d, nil
 }
+
+// Fingerprint identifies the parsing and spelling rules across restarts.
+func (d *Dict) Fingerprint() [sha256.Size]byte { return d.fingerprint }
 
 func normPhrase(phrase string) []string {
 	words := strings.Fields(phrase)

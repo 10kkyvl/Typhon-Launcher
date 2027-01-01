@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +29,32 @@ func Load(path string, version int, migrations map[int]Migration, out any) error
 	if err != nil {
 		return fmt.Errorf("read %s: %w", filepath.Base(path), err)
 	}
-	payload, from, err := split(raw)
+	return loadDocument(path, raw, version, migrations, out)
+}
+
+func loadDocument(path string, raw []byte, version int, migrations map[int]Migration, out any) error {
+	return decodeDocument(path, raw, version, migrations, out, nil)
+}
+
+// LoadSnapshot identifies the exact base used by a companion changes file.
+// Older documents have no revision, so identify those by their contents.
+func LoadSnapshot(path string, version int, out any) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", filepath.Base(path), err)
+	}
+	var revision string
+	if err := decodeDocument(path, raw, version, nil, out, &revision); err != nil {
+		return "", err
+	}
+	if revision == "" {
+		revision = fmt.Sprintf("legacy-%x", sha256.Sum256(raw))
+	}
+	return revision, nil
+}
+
+func decodeDocument(path string, raw []byte, version int, migrations map[int]Migration, out any, revision *string) error {
+	payload, from, err := splitRevision(raw, revision)
 	if err != nil {
 		return fmt.Errorf("parse %s: %w", filepath.Base(path), err)
 	}
@@ -56,6 +82,10 @@ func Load(path string, version int, migrations map[int]Migration, out any) error
 }
 
 func split(raw []byte) (json.RawMessage, int, error) {
+	return splitRevision(raw, nil)
+}
+
+func splitRevision(raw []byte, revision *string) (json.RawMessage, int, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return nil, 0, errors.New("empty document")
@@ -71,7 +101,7 @@ func split(raw []byte) (json.RawMessage, int, error) {
 	// Anything else - malformed input, a pre-envelope legacy file, unknown
 	// extra keys, a duplicate key - falls through to the exact original
 	// decode below, unchanged.
-	if payload, version, ok := fastSplitEnvelope(trimmed); ok {
+	if payload, version, ok := scanEnvelope(trimmed, revision); ok {
 		return payload, version, nil
 	}
 	var envelope doc
@@ -87,6 +117,15 @@ func split(raw []byte) (json.RawMessage, int, error) {
 	if envelope.Version == 0 || envelope.Data == nil {
 		return json.RawMessage(trimmed), 0, nil
 	}
+	if revision != nil {
+		var meta struct {
+			Revision string `json:"revision"`
+		}
+		if err := json.Unmarshal(trimmed, &meta); err != nil {
+			return nil, 0, err
+		}
+		*revision = meta.Revision
+	}
 	return envelope.Data, envelope.Version, nil
 }
 
@@ -97,6 +136,10 @@ func split(raw []byte) (json.RawMessage, int, error) {
 // plain non-zero integer); anything else reports ok=false so the caller can
 // fall back to the byte-for-byte original behavior.
 func fastSplitEnvelope(trimmed []byte) (payload json.RawMessage, version int, ok bool) {
+	return scanEnvelope(trimmed, nil)
+}
+
+func scanEnvelope(trimmed []byte, revision *string) (payload json.RawMessage, version int, ok bool) {
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return nil, 0, false
 	}
@@ -135,6 +178,15 @@ func fastSplitEnvelope(trimmed []byte) (payload json.RawMessage, version int, ok
 			}
 			version, haveVersion = v, true
 			i = valEnd
+		case "revision":
+			if revision == nil || *revision != "" {
+				return nil, 0, false
+			}
+			end, err := scanJSONValue(trimmed, i)
+			if err != nil || json.Unmarshal(trimmed[i:end], revision) != nil || *revision == "" {
+				return nil, 0, false
+			}
+			i = end
 		case "data":
 			if haveData {
 				return nil, 0, false
@@ -327,6 +379,13 @@ func WriteAtomicInExistingDir(path string, data []byte) error {
 }
 
 func writeAtomic(path string, data []byte, createParent bool) error {
+	return writeState(path, createParent, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+func writeState(path string, createParent bool, fill func(io.Writer) error) error {
 	mode := fs.FileMode(0o600)
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
@@ -337,10 +396,7 @@ func writeAtomic(path string, data []byte, createParent bool) error {
 			return fmt.Errorf("create state directory: %w", err)
 		}
 	}
-	return WriteAtomicStream(path, mode, func(w io.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
+	return WriteAtomicStream(path, mode, fill)
 }
 
 // WriteAtomicStream writes in an existing directory as content is

@@ -7,7 +7,7 @@ import type { LibraryGame } from '../services/library';
 import { user } from '../testing/dom';
 import LibraryPage from './components/LibraryPage.svelte';
 import HomePage from './components/HomePage.svelte';
-import { getCatalogGame, getCatalogGames, queryCatalogGames, type CatalogGame, type CatalogPage as Page } from '../services/sources';
+import { getCatalogGame, getCatalogGenres, queryCatalogGames, type CatalogGame, type CatalogPage as Page } from '../services/sources';
 import CatalogPage from './components/CatalogPage.svelte';
 import GamePage from './components/GamePage.svelte';
 
@@ -21,7 +21,7 @@ vi.mock('../services/metadata', async (importOriginal) => ({
 vi.mock('../services/sources', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/sources')>()),
   getCatalogGame: vi.fn(),
-  getCatalogGames: vi.fn(),
+  getCatalogGenres: vi.fn(),
   getReleasesForGame: vi.fn(async () => []),
   queryCatalogGames: vi.fn(),
 }));
@@ -40,7 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   app.remove();
   libraryGames.set([]);
-  vi.mocked(getCatalogGames).mockReset();
+  vi.mocked(getCatalogGenres).mockReset();
   vi.mocked(getCatalogGame).mockReset();
   vi.mocked(getMetadataView).mockReset();
   vi.mocked(queryCatalogGames).mockReset();
@@ -51,7 +51,7 @@ describe('Big Picture genres', () => {
     libraryGames.set([{
       id: '1', title: 'Hades', canonicalGameId: page, executable: 'game.exe', installDir: '/games/hades',
     } as LibraryGame]);
-    vi.mocked(getCatalogGames).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]);
+    vi.mocked(getCatalogGenres).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]);
     const props = { ongame: vi.fn(), oncatalog: vi.fn(), onlaunch: vi.fn(async () => false) };
     if (page === 'library') {
       render(LibraryPage, { target: app, props: { ...props, onback: vi.fn(), requestText: vi.fn(async () => null) } });
@@ -64,7 +64,7 @@ describe('Big Picture genres', () => {
     await user().keyboard('{Enter}');
     await vi.waitFor(() => expect(document.activeElement).toBe(app.querySelector('[data-bp-default]')));
     expect(button.isConnected).toBe(false);
-    expect(getCatalogGames).toHaveBeenCalledTimes(2);
+    expect(getCatalogGenres).toHaveBeenCalledTimes(2);
   });
 
   it('says a catalog genre filter in the interface language', async () => {

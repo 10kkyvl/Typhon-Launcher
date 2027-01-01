@@ -888,3 +888,29 @@ func TestSourceErrorHidesFeedURL(t *testing.T) {
 		}
 	}
 }
+
+func TestRemovedDuplicateDoesNotHideAvailableRelease(t *testing.T) {
+	s, cat, dir := testService(t)
+	game, err := cat.AddGame(catalog.Game{Title: "Lantern"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := feedEntry{Title: "Lantern v1.0", URIs: []string{magnetOf("aa")}, UploadDate: "2024-01-01T00:00:00Z"}
+	older := newFeedServer(t, feedBody(t, "Original", release))
+	original := addSource(t, s, older.url())
+	release.UploadDate = "2025-01-01T00:00:00Z"
+	newer := newFeedServer(t, feedBody(t, "Mirror", release))
+	mirror := addSource(t, s, newer.url())
+	group := s.GetReleasesForGame(game.ID)
+	if len(group) != 1 || group[0].Release.SourceID != mirror.ID {
+		t.Fatalf("expected the newer mirror to lead: %+v", group)
+	}
+	newer.set(feedBody(t, "Mirror", feedEntry{Title: "Moon", URIs: []string{magnetOf("bb")}}), `"v2"`)
+	if _, err := s.RefreshSource(mirror.ID); err != nil {
+		t.Fatal(err)
+	}
+	group = mustServiceAt(t, dir, cat).GetReleasesForGame(game.ID)
+	if len(group) != 1 || group[0].Release.SourceID != original.ID || group[0].Release.Availability != AvailabilityAvailable {
+		t.Fatalf("remaining source hidden behind a removed mirror: %+v", group)
+	}
+}

@@ -62,17 +62,24 @@ func (f *fakeLibrary) IsRunning(id string) bool {
 	return f.running[id]
 }
 
-func (f *fakeLibrary) UpdateMeasuredSize(id, _ string, size int64, _ bool) (bool, error) {
+func (f *fakeLibrary) UpdateMeasuredSizes(ctx context.Context, sizes []library.SizeMeasurement) (map[string]error, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.updErr != nil {
-		return false, f.updErr
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if f.updates == nil {
 		f.updates = map[string]int64{}
 	}
-	f.updates[id] = size
-	return true, nil
+	failed := make(map[string]error)
+	for _, m := range sizes {
+		if f.updErr != nil {
+			failed[m.ID] = f.updErr
+		} else {
+			f.updates[m.ID] = m.Bytes
+		}
+	}
+	return failed, nil
 }
 
 type fakeDownloads struct {

@@ -307,7 +307,7 @@ func (s *Service) markResumedOwnership(id string) error {
 
 func (s *Service) sweepPartial(ctx context.Context, items []Installation) {
 	for _, item := range items {
-		s.sweepPartialItem(ctx, item)
+		s.sweepPartialItem(ctx, item, false)
 	}
 }
 
@@ -341,14 +341,14 @@ func (s *Service) spawnCleanup(ctx context.Context, item Installation, release f
 			}
 			return
 		}
-		s.sweepPartialItem(ctx, item)
+		s.sweepPartialItem(ctx, item, release != nil)
 		s.discardAfter(item, release)
 	}()
 }
 
 // A legacy move could leave its only copy in .partial. Copy installs and
 // modern cross-volume moves retain their source until registration.
-func (s *Service) sweepPartialItem(ctx context.Context, item Installation) {
+func (s *Service) sweepPartialItem(ctx context.Context, item Installation, held bool) {
 	partial := partialPath(&item)
 	if partial == "" {
 		return
@@ -376,7 +376,17 @@ func (s *Service) sweepPartialItem(ctx context.Context, item Installation) {
 			return
 		}
 	}
-	if err := s.removeScratch(item, partial); err != nil {
+	releasePartial, err := s.reservePartial(partial, &item, held)
+	if err != nil {
+		slog.Warn("partial cleanup deferred", "id", item.ID, "error", err)
+		return
+	}
+	if err := s.checkScratch(item, partial); err != nil {
+		releasePartial()
+		slog.Warn("partial cleanup deferred", "id", item.ID, "error", err)
+		return
+	}
+	if err := s.removeReservedDir(ctx, partial, releasePartial); err != nil {
 		slog.Warn("remove partial install", "path", partial, "error", err)
 		return
 	}

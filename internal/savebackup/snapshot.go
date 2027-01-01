@@ -151,13 +151,13 @@ func (s *Service) capture(ctx context.Context, gameID, src string, kind Kind, op
 		return Snapshot{}, false, fmt.Errorf("чтение сохранений %s: %w", src, err)
 	}
 	digest := digestOf(manifest.Entries)
-	// A skipped copy must not rest on a Digest that nobody re-checked when the
-	// skip leads to deleting live data (a safety copy before a restore, the
-	// legacy folder in a migration). A session copy is different: skipping it
-	// only means no new copy, and the saves it would have protected are still
-	// on disk, so the recorded Digest is enough there.
-	for _, dup := range duplicates(existing, digest, kind, opts.dedup) {
-		if kind != KindPreRestore && opts.dedup != dedupAny {
+	// A duplicate used for restore or migration must itself be restorable.
+	// In particular, a fresh cloud download can repair a damaged local copy.
+	for _, dup := range duplicates(existing, digest, kind, opts) {
+		if dup.Files != len(manifest.Entries) || dup.SizeBytes != manifest.TotalSize {
+			continue
+		}
+		if kind != KindPreRestore && kind != KindCloud && opts.dedup != dedupAny {
 			if opts.cheap && dup.Path != "" {
 				// Same content under new times: record them so the next launch
 				// skips hashing. Losing the record only costs that speed-up.
@@ -198,7 +198,13 @@ func (s *Service) capture(ctx context.Context, gameID, src string, kind Kind, op
 	}
 
 	files := filepath.Join(partial, filesDirName)
-	if err := platform.CopyDir(ctx, src, files, nil); err != nil {
+	// Overlap fsyncs for many small files. Large streams stay sequential.
+	if len(manifest.Entries) >= 16 && manifest.TotalSize/int64(len(manifest.Entries)) <= 1<<20 {
+		err = platform.CopySnapshotDir(ctx, src, files)
+	} else {
+		err = platform.CopyDir(ctx, src, files, nil)
+	}
+	if err != nil {
 		return fail(fmt.Errorf("копирование сохранений %s: %w", src, err))
 	}
 	if err := verifyFiles(ctx, files, manifest); err != nil {
@@ -244,18 +250,24 @@ func (s *Service) capture(ctx context.Context, gameID, src string, kind Kind, op
 	return snap, true, nil
 }
 
-func duplicates(existing []Snapshot, digest string, kind Kind, mode dedupMode) []Snapshot {
+func duplicates(existing []Snapshot, digest string, kind Kind, opts captureOpts) []Snapshot {
 	var out []Snapshot
+	latest := true
 	for _, snap := range existing {
 		if snap.Broken {
 			continue
 		}
-		switch mode {
+		switch opts.dedup {
 		case dedupLatest:
-			if snap.Digest == digest {
+			// Retrying a committed restore must not rotate out the player's
+			// prior saves for a duplicate of the protected restore source.
+			if (latest || snap.ID == opts.protect) && snap.Digest == digest {
 				out = append(out, snap)
 			}
-			return out
+			if opts.protect == "" || snap.ID == opts.protect {
+				return out
+			}
+			latest = false
 		case dedupAny:
 			if snap.Kind == kind && snap.Digest == digest {
 				out = append(out, snap)

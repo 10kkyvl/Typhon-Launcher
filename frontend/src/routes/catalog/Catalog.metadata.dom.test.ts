@@ -1,6 +1,8 @@
 import { screen } from '@testing-library/svelte';
 import { Events } from '@wailsio/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { msg } from '../../lib/i18n';
+import { getAppInfo } from '../../lib/services/system';
 import type { LibraryGame } from '../../lib/services/library';
 import type { MetadataView } from '../../lib/services/metadata';
 import { defaultPreferences, emptyProfile, getDiscovery, getRecommendationPreferences, getRecommendationProfile } from '../../lib/services/recommendations';
@@ -64,6 +66,25 @@ afterEach(() => {
   toasts.set([]);
   document.body.replaceChildren();
   vi.restoreAllMocks();
+});
+
+it('keeps the Mac compatibility badge when returning to the grid and its refresh fails', async () => {
+  catalogView.set('grid');
+  const mac = { version: '', platform: 'darwin', arch: 'arm64', devMock: false, portable: false, dataDir: '' };
+  vi.mocked(getAppInfo).mockResolvedValueOnce(mac).mockResolvedValueOnce(mac);
+  vi.mocked(queryCatalogGames)
+    .mockResolvedValueOnce({ ...page([hades]), compat: { 'c-hades': { works: 3, total: 4 } } })
+    .mockRejectedValueOnce(new Error('offline'));
+  const badge = msg('games.compatBadgeWorks', { works: '3', total: '4' });
+  const { unmount } = renderDom(Catalog);
+  expect(await screen.findByText(badge)).toBeTruthy();
+  unmount();
+
+  renderDom(Catalog);
+  await flush();
+  expect(queryCatalogGames).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('Hades')).toBeTruthy();
+  expect(screen.queryByText(badge)).not.toBeNull();
 });
 
 // The player adds a game from its page while the catalog hides the library's games, and its metadata

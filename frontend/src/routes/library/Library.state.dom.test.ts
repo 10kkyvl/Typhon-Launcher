@@ -12,7 +12,7 @@ import { locale, msg } from '../../lib/i18n';
 import { sortEntries } from '../../lib/library/query';
 import type { Download } from '../../lib/services/downloads';
 import { getCollections, getGames, playGame, type LibraryCollection, type LibraryGame } from '../../lib/services/library';
-import { getCatalogGames } from '../../lib/services/sources';
+import { getCatalogGames, getCatalogGenres } from '../../lib/services/sources';
 import { collections, collectionsLoadError, collectionsState } from '../../lib/stores/collections';
 import { downloads } from '../../lib/stores/downloads';
 import { DEFAULT_CHOICES, libraryChoices, librarySort } from '../../lib/stores/libraryPrefs';
@@ -41,6 +41,7 @@ vi.mock('../../lib/services/library', async (importOriginal) => ({
 vi.mock('../../lib/services/sources', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/services/sources')>()),
   getCatalogGames: vi.fn(async () => []),
+  getCatalogGenres: vi.fn(async () => []),
 }));
 vi.mock('../../lib/stores/toasts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/stores/toasts')>()),
@@ -240,7 +241,7 @@ describe('Library: a failed load', () => {
 describe('Library: genre lookup', () => {
   it('offers a retry for a failed batch, says another failure and accepts an empty answer', async () => {
     libraryGames.set([game('rerun', 'Hades', { canonicalGameId: 'c-rerun' })]);
-    vi.mocked(getCatalogGames).mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('again')).mockResolvedValueOnce([]);
+    vi.mocked(getCatalogGenres).mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('again')).mockResolvedValueOnce([]);
     const { user } = renderDom(Library);
     const notice = (await screen.findByText(msg('games.libraryGenresFailed'))).closest('.notice') as HTMLElement;
     const retry = within(notice).getByRole('button', { name: msg('common.retry') });
@@ -250,7 +251,7 @@ describe('Library: genre lookup', () => {
     expect(document.activeElement).toBe(retry);
     await user.click(retry);
     await vi.waitFor(() => expect(notice.isConnected).toBe(false));
-    expect(getCatalogGames).toHaveBeenLastCalledWith(['c-rerun']);
+    expect(getCatalogGenres).toHaveBeenLastCalledWith(['c-rerun']);
     expect(toast).not.toHaveBeenCalled();
   });
 });

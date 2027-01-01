@@ -10,24 +10,54 @@ import {
   toPresenceStatus,
   type PresenceStatus,
 } from '../services/online';
-import { authState } from './user';
+import { authState, userSession } from './user';
 
 export const presenceStatus = writable<PresenceStatus>(DEFAULT_PRESENCE);
 export const shownPresence = writable<PresenceStatus>(DEFAULT_PRESENCE);
 export const autoAway = writable(false);
 
 let started = false;
+// Reads and optimistic writes share the same ordering as live status events.
+let revision = 0;
+type StatusSnapshot = [chosen: PresenceStatus, shown: PresenceStatus, auto: boolean];
+const choices = new Map<number, PresenceStatus>();
+let confirmed: StatusSnapshot = [DEFAULT_PRESENCE, DEFAULT_PRESENCE, false];
+
+function applyStatus(chosen: PresenceStatus, shown = chosen, auto = false) {
+  presenceStatus.set(chosen);
+  shownPresence.set(shown);
+  autoAway.set(auto);
+}
+
+async function refreshStatus() {
+  choices.clear();
+  const read = ++revision;
+  try {
+    const current = await fetchStatus();
+    if (read === revision) applyStatus(current);
+  } catch (err) {
+    if (read === revision) console.warn('presence status request failed', err);
+  }
+}
 
 export async function initPresence(signal?: AbortSignal) {
   if (started || signal?.aborted) return () => {};
   started = true;
   const { track, dispose } = subscriptions(signal);
-  let observed = false;
   track(() => {
+    choices.clear();
+    revision++;
     started = false;
   });
 
   if (inWails) {
+    let owner = get(userSession);
+    track(userSession.subscribe((session) => {
+      if (owner === session) return;
+      owner = session;
+      applyStatus(DEFAULT_PRESENCE);
+      void refreshStatus();
+    }));
     let previous: string | undefined;
     track(authState.subscribe((state) => {
       const changed = previous !== state;
@@ -36,24 +66,15 @@ export async function initPresence(signal?: AbortSignal) {
       kick().catch((err) => console.warn('presence kick failed', err));
     }));
     track(on(AppEvents.PresenceStatus, (event) => {
-      observed = true;
+      choices.clear();
+      revision++;
       const data = event.data ?? {};
-      presenceStatus.set(toPresenceStatus(data.chosen ?? get(presenceStatus)));
-      shownPresence.set(toPresenceStatus(data.status ?? get(presenceStatus)));
-      autoAway.set(data.auto === true);
+      const chosen = toPresenceStatus(data.chosen ?? get(presenceStatus));
+      applyStatus(chosen, toPresenceStatus(data.status ?? chosen), data.auto === true);
     }));
   }
 
-  try {
-    const current = await fetchStatus();
-    if (!signal?.aborted && !observed) {
-      presenceStatus.set(current);
-      shownPresence.set(current);
-      autoAway.set(false);
-    }
-  } catch (err) {
-    if (!signal?.aborted) console.warn('presence status request failed', err);
-  }
+  await refreshStatus();
   return dispose;
 }
 
@@ -62,15 +83,25 @@ export async function updatePresenceStatus(next: PresenceStatus): Promise<void> 
   const previousShown = get(shownPresence);
   const previousAuto = get(autoAway);
   if (previous === next && !previousAuto) return;
-  presenceStatus.set(next);
-  shownPresence.set(next);
-  autoAway.set(false);
+  if (!choices.size) confirmed = [previous, previousShown, previousAuto];
+  const write = ++revision;
+  choices.set(write, next);
+  applyStatus(next);
   try {
     await setStatus(next);
+    if (!choices.has(write)) return;
+    confirmed = [next, next, false];
+    // A successful save supersedes every earlier choice, even if its
+    // response is still in flight.
+    for (const id of choices.keys()) {
+      if (id <= write) choices.delete(id);
+    }
   } catch (err) {
-    presenceStatus.set(previous);
-    shownPresence.set(previousShown);
-    autoAway.set(previousAuto);
+    if (!choices.delete(write)) return;
+    const latest = [...choices].at(-1);
+    if (latest && latest[0] > write) return;
+    if (latest) applyStatus(latest[1]);
+    else applyStatus(...confirmed);
     throw err;
   }
 }

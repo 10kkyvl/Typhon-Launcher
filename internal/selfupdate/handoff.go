@@ -432,7 +432,7 @@ func RecoverHandoff(configDir, current string) error {
 	exe, exeErr := currentExecutable()
 	j, err := loadJournal(configDir)
 	if errors.Is(err, fs.ErrNotExist) {
-		if exeErr == nil {
+		if runsFromOwnName(exe, exeErr) {
 			sweepOld(handoffOldDir(exe))
 		}
 		return nil

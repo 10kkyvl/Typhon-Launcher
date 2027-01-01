@@ -152,8 +152,7 @@ let unreadMessageIds = new Map<string, Set<string>>();
 // The last incoming message acknowledged by this account, or currently being marked read.
 const readThrough = new Map<string, string>();
 let messageRevisions = new Map<string, number>();
-let sessionQueue = Promise.resolve();
-let sessionSerial = 0;
+let streamStops = Promise.resolve();
 
 export function setAttachmentDrafts(peerId: string, drafts: ChatAttachmentDraft[]): void {
   attachmentDrafts.update((all) => {
@@ -231,6 +230,15 @@ function messageRevisionKey(peerId: string, messageId: string): string {
   return `${peerId}:${messageId}`;
 }
 
+function keepExisting(current: Message, incoming: Message, protectedIds?: Set<string>): boolean {
+  if (current.id.startsWith('local:')) return false;
+  // Replaying the pending outbox must not replace the server confirmation.
+  if (incoming.id.startsWith('local:') || protectedIds?.has(current.id)) return true;
+  const currentAt = Date.parse(current.editedAt ?? current.createdAt);
+  const incomingAt = Date.parse(incoming.editedAt ?? incoming.createdAt);
+  return (Number.isNaN(currentAt) ? 0 : currentAt) > (Number.isNaN(incomingAt) ? 0 : incomingAt);
+}
+
 function mergeMessage(
   list: Message[],
   incoming: Message,
@@ -240,18 +248,38 @@ function mergeMessage(
   incoming = normalizeMessage(incoming);
   const index = list.findIndex((message) => message.id === incoming.id || message.clientId === incoming.clientId);
   if (index < 0) return sortMessages([...list, incoming]);
-  const current = list[index];
-  if (preserveNewer && !current.id.startsWith('local:')) {
-    if (protectedIds?.has(current.id)) return sortMessages(list);
-    const currentAt = Date.parse(current.editedAt ?? current.createdAt);
-    const incomingAt = Date.parse(incoming.editedAt ?? incoming.createdAt);
-    if ((Number.isNaN(currentAt) ? 0 : currentAt) > (Number.isNaN(incomingAt) ? 0 : incomingAt)) {
-      return sortMessages(list);
-    }
-  }
+  if (preserveNewer && keepExisting(list[index], incoming, protectedIds)) return sortMessages(list);
   const next = [...list];
   next[index] = incoming;
   return sortMessages(next);
+}
+
+function mergeHistory(messages: Message[], protectedIds: Set<string>): Message[] {
+  const rows: Message[] = [];
+  const byId = new Map<string, number>();
+  const byClient = new Map<string, number>();
+  for (const message of messages) {
+    const server = byId.get(message.id);
+    const client = byClient.get(message.clientId);
+    const index = server ?? client;
+    if (index !== undefined) {
+      const current = rows[index];
+      // A collision across two rows or a changed timestamp depends on the
+      // previous chronological order, including its stable tie breaks.
+      if ((server !== undefined && client !== undefined && server !== client)
+        || current.createdAt !== message.createdAt || !isMessageAlive(message)) {
+        return messages.reduce<Message[]>((list, item) => mergeMessage(list, item, true, protectedIds), []);
+      }
+      if (keepExisting(current, message, protectedIds)) continue;
+      byId.delete(current.id);
+      byClient.delete(current.clientId);
+    } else if (!isMessageAlive(message)) continue;
+    const slot = index ?? rows.length;
+    rows[slot] = message;
+    byId.set(message.id, slot);
+    byClient.set(message.clientId, slot);
+  }
+  return sortMessages(rows);
 }
 
 function setMessage(peerId: string, message: Message): void {
@@ -428,10 +456,7 @@ export async function loadMessages(peerId: string, before = '', append = false, 
           .filter((message) => (messageRevisions.get(messageRevisionKey(peerId, message.id)) ?? 0) > (requestRevisions.get(message.id) ?? 0))
           .map((message) => message.id),
       );
-      const merged = [...base, ...filtered, ...keepLocal].reduce<Message[]>(
-        (list, message) => mergeMessage(list, message, true, protectedIds),
-        [],
-      );
+      const merged = mergeHistory([...base, ...filtered, ...keepLocal], protectedIds);
       return { ...all, [peerId]: merged };
     });
     nextByPeer.update((all) => {
@@ -714,7 +739,7 @@ async function incomingMessage(peerId: string, message: Message, expectedGenerat
 }
 
 async function handleEvent(event: ChatEvent): Promise<void> {
-  if (!event || event.ownerId !== get(currentUser)?.id) return;
+  if (!event || !authKey || event.ownerId !== authKey) return;
   const expectedGeneration = generation;
   if (event.kind === 'connection') {
     chatConnected.set(event.connected !== false);
@@ -751,10 +776,23 @@ async function handleEvent(event: ChatEvent): Promise<void> {
   }
 }
 
-function setSession(nextKey: string): Promise<void> {
-  const serial = ++sessionSerial;
-  sessionQueue = sessionQueue.catch(() => undefined).then(() => runSession(nextKey, serial));
-  return sessionQueue;
+function stopStream() {
+  streamStops = streamStops.then(() => stop()).catch((err) => console.warn('messaging stop failed', err));
+}
+
+function setSession(nextKey: string): void {
+  if (nextKey === authKey) return;
+  // Revoke access and pending sends immediately. Only stream operations wait on the queue.
+  resetSession(nextKey);
+  resetPanel();
+  const expectedGeneration = generation;
+  if (!nextKey) {
+    chatConnected.set(false);
+    if (!passive) stopStream();
+    return;
+  }
+  // Stop can cancel a pending Start in Go. A new Start waits only for outstanding stops.
+  void streamStops.then(() => runSession(expectedGeneration));
 }
 
 function resetSession(nextKey: string) {
@@ -795,34 +833,22 @@ function resetSession(nextKey: string) {
   chatErrors.set({});
 }
 
-async function runSession(nextKey: string, serial: number): Promise<void> {
-  if (serial !== sessionSerial) return;
-  if (nextKey === authKey) return;
-  resetSession(nextKey);
-  closeChat();
-  if (!nextKey) {
-    chatConnected.set(false);
-    if (!passive) await stop().catch(() => undefined);
-    return;
+async function runSession(expectedGeneration: number): Promise<void> {
+  if (expectedGeneration !== generation) return;
+  if (!passive) {
+    try {
+      await start();
+      if (expectedGeneration !== generation) return;
+    } catch (err) {
+      if (expectedGeneration !== generation) return;
+      chatConnected.set(false);
+      console.warn('messaging start failed', err);
+      scheduleStartRetry(expectedGeneration);
+      return;
+    }
   }
-  const expectedGeneration = generation;
-  if (passive) {
-    chatConnected.set(true);
-    await reloadConversations(expectedGeneration);
-    return;
-  }
-  try {
-    await start();
-    if (serial !== sessionSerial || expectedGeneration !== generation || authKey !== nextKey) return;
-    chatConnected.set(true);
-  } catch (err) {
-    if (serial !== sessionSerial || expectedGeneration !== generation || authKey !== nextKey) return;
-    chatConnected.set(false);
-    console.warn('messaging start failed', err);
-    scheduleStartRetry(expectedGeneration);
-    return;
-  }
-  await reloadConversations(expectedGeneration);
+  chatConnected.set(true);
+  void reloadConversations(expectedGeneration);
 }
 
 export async function retryMessaging(): Promise<void> {
@@ -860,7 +886,7 @@ function listenChatEvents() {
   });
   const offOpen = on(AppEvents.ChatOpen, (event) => {
     const data = event.data;
-    if (!data || data.ownerId !== get(currentUser)?.id || !data.peerId) return;
+    if (!data || !authKey || data.ownerId !== authKey || !data.peerId) return;
     openChatById(data.peerId);
   });
   return () => {
@@ -883,30 +909,20 @@ export function initMessaging(options: { passive?: boolean } = {}) {
     track(() => clearInterval(refresh));
   }
   track(listenChatEvents());
-  let authStateValue = '';
-  let consent = false;
   const kick = () => {
-    const user = get(currentUser);
-    const state = get(authState);
-    const needs = get(needsSocialConsent);
-    const next = state === 'authenticated' && user?.id && !needs ? user.id : '';
-    if (next !== authStateValue || needs !== consent) {
-      consent = needs;
-      void setSession(next as string);
-      authStateValue = next as string;
-    }
+    const allowed = get(authState) === 'authenticated' && !get(needsSocialConsent);
+    setSession(allowed ? get(currentUser)?.id ?? '' : '');
   };
   track(authState.subscribe(kick));
   track(currentUser.subscribe(kick));
   track(needsSocialConsent.subscribe(kick));
   track(() => {
     const ownsStream = !passive && !!authKey;
-    sessionSerial += 1;
     resetSession('');
     resetPanel();
     chatConnected.set(false);
     // Only the main window owns the stream. A new start waits for its stop.
-    if (ownsStream) sessionQueue = stop().catch((err) => console.warn('messaging stop failed', err));
+    if (ownsStream) stopStream();
     started = false;
   });
   return dispose;

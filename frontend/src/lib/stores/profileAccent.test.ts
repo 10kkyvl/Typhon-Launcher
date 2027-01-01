@@ -154,6 +154,27 @@ describe('profile accent follows the launcher theme', () => {
     expect(saveProfile).toHaveBeenCalledTimes(2);
   });
 
+  it('does not suppress a new account’s sync after the previous account failed', async () => {
+    saveProfile.mockRejectedValueOnce(new Error('offline'));
+    stop = initProfileAccentSync();
+    await vi.advanceTimersByTimeAsync(ACCENT_SYNC_DELAY_MS);
+    currentUser.set(null);
+    currentUser.set({ ...user('theme'), id: 'u2' });
+    await vi.advanceTimersByTimeAsync(ACCENT_SYNC_DELAY_MS);
+    expect(saveProfile).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a failed save that answers after sign-out', async () => {
+    let fail!: (error: Error) => void;
+    saveProfile.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    stop = initProfileAccentSync();
+    await vi.advanceTimersByTimeAsync(ACCENT_SYNC_DELAY_MS);
+    currentUser.set(null);
+    fail(new Error('old session'));
+    await vi.advanceTimersByTimeAsync(ACCENT_SYNC_DELAY_MS);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it('retries later when another save is in flight', async () => {
     saveProfile.mockResolvedValueOnce(false).mockResolvedValue(true);
     stop = initProfileAccentSync();

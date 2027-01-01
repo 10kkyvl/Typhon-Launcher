@@ -11,7 +11,11 @@ import (
 func addPending(t *testing.T, m *Manager, id string, paths ...string) {
 	t.Helper()
 	m.mu.Lock()
-	err := m.addCleanupLocked(id, paths)
+	kind := payloadDirectory
+	if d := m.findLocked(id); d != nil {
+		kind = d.rootKind
+	}
+	err := m.addCleanupLocked(id, paths, kind)
 	m.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)

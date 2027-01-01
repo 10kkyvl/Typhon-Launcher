@@ -30,7 +30,8 @@
   import { settings } from '../stores/settings';
   import { closeSaveBackups, runSavesWork, saveBackupsEnabled, savesInFlight, type SavesInFlight, type SavesWork } from '../stores/savebackup';
   import { toast } from '../stores/toasts';
-  import { authState, currentUser } from '../stores/user';
+  import { authState, userSession } from '../stores/user';
+  import { get } from 'svelte/store';
   import { focusableIn } from '../layers/focus';
   import { focusHandOff } from '../utils/focusHandOff';
 
@@ -234,6 +235,7 @@
   async function perform(action: () => Promise<void>, fallback: (err: unknown) => string, by: '' | 'open' | 'folder' = '') {
     if (working) return;
     const mine = turn;
+    const started = get(userSession);
     const { title } = target;
     folderBusy = true;
     acting = by;
@@ -241,6 +243,7 @@
     try {
       await action();
     } catch (err) {
+      if (started !== get(userSession)) return;
       const text = saveBackupErrorText(err, fallback(err));
       if (alive && mine === turn) failure = text;
       else toast(msg('saves.failedFor', { title, reason: text }), 'danger');
@@ -254,14 +257,20 @@
 
   // A backup action, in the game's backup lane: refused while one runs there, from this view or another.
   // A failure this view no longer shows (it went, or moved to another game) is said in a toast.
-  async function backupAction(gameId: string, work: Omit<SavesWork, 'by'>, action: () => Promise<void>) {
+  type BackupNotice = (text: string, kind?: 'success') => void;
+  async function backupAction(gameId: string, work: Omit<SavesWork, 'by'>, action: (notify: BackupNotice) => Promise<void>) {
     if (working) return;
     const mine = turn;
+    const started = get(userSession);
     const { title } = target;
     failure = '';
     try {
-      await runSavesWork(gameId, 'backup', { ...work, by: me }, action);
+      const notify: BackupNotice = (text, kind) => {
+        if (started === get(userSession)) toast(text, kind);
+      };
+      await runSavesWork(gameId, 'backup', { ...work, by: me }, () => action(notify));
     } catch (err) {
+      if (started !== get(userSession)) return;
       const text = saveBackupErrorText(err, backupFailure());
       if (alive && mine === turn) failure = text;
       else toast(msg('saves.failedFor', { title, reason: text }), 'danger');
@@ -273,7 +282,7 @@
     if (cloudBusy) return;
     const { gameId, title } = target;
     const mine = turn;
-    const owner = $currentUser?.id;
+    const started = get(userSession);
     cloudFailure = '';
     try {
       await runSavesWork(gameId, 'cloud', { kind: work, by: me }, async () => {
@@ -282,15 +291,19 @@
         let refreshed: boolean;
         try {
           await action(gameId);
+          if (started !== get(userSession)) return;
+          if (work === 'pull') toast(msg('cloudsaves.pulled'), 'success');
+          if (work === 'delete-remote') toast(msg('cloudsaves.deleted'), 'success');
         } finally {
-          refreshed = await refreshCloudStatus();
-          await done();
+          refreshed = started === get(userSession) && await refreshCloudStatus();
+          if (started === get(userSession)) await done();
         }
-        if (work === 'sync' && refreshed && alive && mine === turn && owner === $currentUser?.id && cloudGame?.state === 'synced') {
+        if (work === 'sync' && refreshed && alive && mine === turn && started === get(userSession) && cloudGame?.state === 'synced') {
           toast(msg('cloudsaves.syncDone'), 'success');
         }
       });
     } catch (err) {
+      if (started !== get(userSession)) return;
       const text = cloudErrorText(err);
       if (alive && mine === turn) cloudFailure = text;
       else toast(msg('cloudsaves.failedFor', { title, reason: text }), 'danger');
@@ -302,13 +315,13 @@
 
   function create() {
     const { gameId } = target;
-    return backupAction(gameId, { kind: 'create' }, async () => {
+    return backupAction(gameId, { kind: 'create' }, async (notify) => {
       try {
         await createBackup(gameId);
-        toast(msg('saves.created'), 'success');
+        notify(msg('saves.created'), 'success');
       } catch (err) {
         if (errorCode(err) !== 'savebackup.rotation_failed') throw err;
-        toast(msg('savebackup.rotation_failed'));
+        notify(msg('savebackup.rotation_failed'));
       } finally {
         await loadList(gameId);
       }
@@ -317,16 +330,16 @@
 
   async function restore(snapshot: Snapshot) {
     const { gameId } = target;
-    await backupAction(gameId, { kind: 'restore', snapshot: snapshot.id }, async () => {
+    await backupAction(gameId, { kind: 'restore', snapshot: snapshot.id }, async (notify) => {
       try {
         await restoreBackup(gameId, snapshot.id);
-        toast(msg('saves.restored'), 'success');
+        notify(msg('saves.restored'), 'success');
       } catch (err) {
         const code = errorCode(err);
         if (code === 'savebackup.cleanup_failed') {
-          toast(msg('saves.restoredWithWarning', { reason: msg('savebackup.cleanup_failed') }));
+          notify(msg('saves.restoredWithWarning', { reason: msg('savebackup.cleanup_failed') }));
         } else if (code === 'savebackup.rotation_failed') {
-          toast(msg('saves.restoredRotationFailed'));
+          notify(msg('saves.restoredRotationFailed'));
         } else {
           throw err;
         }
@@ -338,10 +351,10 @@
 
   async function remove(snapshot: Snapshot) {
     const { gameId } = target;
-    await backupAction(gameId, { kind: 'delete', snapshot: snapshot.id }, async () => {
+    await backupAction(gameId, { kind: 'delete', snapshot: snapshot.id }, async (notify) => {
       try {
         await deleteBackup(gameId, snapshot.id);
-        toast(msg('saves.deleted'), 'success');
+        notify(msg('saves.deleted'), 'success');
       } finally {
         await loadList(gameId);
       }
@@ -359,21 +372,10 @@
 
   const cloudPull = () => {
     const { gameId } = target;
-    return cloudAction(
-      'pull',
-      async () => {
-        await cloudPullRemote(gameId);
-        toast(msg('cloudsaves.pulled'), 'success');
-      },
-      () => loadList(gameId),
-    );
+    return cloudAction('pull', cloudPullRemote, () => loadList(gameId));
   };
 
-  const cloudDelete = () =>
-    cloudAction('delete-remote', async (gameId) => {
-      await cloudDeleteRemote(gameId);
-      toast(msg('cloudsaves.deleted'), 'success');
-    });
+  const cloudDelete = () => cloudAction('delete-remote', cloudDeleteRemote);
 
   function openCloudSettings() {
     closeSaveBackups();

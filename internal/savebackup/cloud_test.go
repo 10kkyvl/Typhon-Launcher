@@ -41,3 +41,28 @@ func TestCloudKindIsRejectedOnlyWhenUnknown(t *testing.T) {
 		t.Fatalf("err = %v, want errInvalidKind", err)
 	}
 }
+
+func TestCloudRetryReplacesDamagedDuplicate(t *testing.T) {
+	h := newHarness(t)
+	downloaded := t.TempDir()
+	writeFile(t, filepath.Join(downloaded, "slot.sav"), "remote")
+	pull := func() Snapshot {
+		t.Helper()
+		snap, err := h.svc.SnapshotPath(t.Context(), gameID, downloaded, KindCloud)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap
+	}
+	first := pull()
+	if got := pull(); got.ID != first.ID {
+		t.Fatal("a valid cloud copy was duplicated")
+	}
+	writeFile(t, filepath.Join(first.Path, "slot.sav"), "broken")
+	h.restart()
+	retry := pull()
+	if err := h.svc.Restore(t.Context(), gameID, retry.ID); err != nil {
+		t.Fatalf("restore from a fresh download: %v", err)
+	}
+	sameTree(t, tree(t, h.saves), map[string]string{"slot.sav": "remote"})
+}

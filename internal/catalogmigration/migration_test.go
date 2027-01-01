@@ -193,3 +193,29 @@ func TestPlanIgnoresSymlinkToExternalJSON(t *testing.T) {
 		t.Fatal("report included an external symlink")
 	}
 }
+
+func TestApplyPreservesRedirectsCreatedAfterPlan(t *testing.T) {
+	dir := t.TempDir()
+	games := []catalog.Game{{ID: "old", Title: "Lantern"}, {ID: "new", Title: "Lantern Plus"}}
+	if err := storage.Save(filepath.Join(dir, "catalog.json"), 1, games); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Plan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "catalog-redirects.json")
+	if err := storage.Save(path, 1, map[string]string{"old": "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(dir, report); err == nil {
+		t.Error("stale report accepted")
+	}
+	svc, err := catalog.NewServiceAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !svc.SameGame("old", "new") {
+		t.Fatal("a more recent redirect was discarded")
+	}
+}

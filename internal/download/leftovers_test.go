@@ -14,17 +14,18 @@ func TestPartFileVerdict(t *testing.T) {
 	m.addTestItem("done", StatusCompleted)
 	m.addTestItem("seed", StatusCompleted)
 	m.addTestItem("flat", StatusCompleted)
-	m.mu.Lock()
-	m.findLocked("active").Destination = dest
-	m.findLocked("done").Destination = dest
-	s := m.findLocked("seed")
-	s.Destination = dest
-	s.Seeding = true
-	f := m.findLocked("flat")
-	f.Destination = dest
-	f.Flat = true
-	f.Files = []FileState{{Path: "sub/game.bin", Size: 1, Selected: true}, {Path: "../escape.bin", Size: 1, Selected: true}}
-	m.mu.Unlock()
+	for _, id := range []string{"active", "done", "seed"} {
+		setItem(m, id, func(d *Download) {
+			d.Destination = dest
+			d.rootKind = payloadFile
+			d.Seeding = id == "seed"
+		})
+	}
+	setItem(m, "flat", func(f *Download) {
+		f.Destination = dest
+		f.Flat = true
+		f.Files = []FileState{{Path: "sub/game.bin", Size: 1, Selected: true}, {Path: "../escape.bin", Size: 1, Selected: true}}
+	})
 
 	cases := []struct {
 		name string

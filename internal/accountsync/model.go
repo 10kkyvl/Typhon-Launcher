@@ -11,6 +11,7 @@ type Game struct {
 	IGDBID          string
 	CanonicalGameID string
 	PlaytimeSeconds int64
+	SnapshotSeconds *int64
 	LastPlayed      *time.Time
 	Owned           bool
 	Favorite        bool

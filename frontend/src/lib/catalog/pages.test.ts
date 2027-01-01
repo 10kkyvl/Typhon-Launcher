@@ -181,6 +181,17 @@ describe('returning to a catalog snapshot', () => {
     expect(previous[5].developer).toBeUndefined();
   });
 
+  it('keeps earlier compatibility badges but removes one withdrawn from the refreshed page', async () => {
+    const badge = { works: 3, total: 4 };
+    const saved = { a: badge, b: badge };
+    const result = await refreshCatalogSnapshot(
+      { page: 2, pageSize: 1, revision: 3 }, [game('a'), game('b')], saved,
+      async () => ({ ...page([game('b')]), compat: {} }),
+    );
+    expect(result.compat).toEqual({ a: badge });
+    expect(saved.b).toEqual(badge);
+  });
+
   it.each(['changed', 'tail', 'offline'])('rebuilds all pages when validation is %s', async (reason) => {
     const previous = [game('old-1'), game('old-2')];
     const load = vi.fn();

@@ -21,24 +21,25 @@ import (
 )
 
 type record struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Type        Type       `json:"type"`
-	Source      string     `json:"source"`
-	InfoHash    string     `json:"infoHash"`
-	Destination string     `json:"destination"`
-	Status      Status     `json:"status"`
-	Selected    []int      `json:"selected"`
-	Downloaded  int64      `json:"downloaded"`
-	Total       int64      `json:"total"`
-	Seeding     bool       `json:"seeding"`
-	Flat        bool       `json:"flat,omitempty"`
-	InPlace     bool       `json:"inPlace,omitempty"`
-	Root        string     `json:"root,omitempty"`
-	Origin      Origin     `json:"origin,omitempty"`
-	AddedAt     time.Time  `json:"addedAt"`
-	CompletedAt *time.Time `json:"completedAt"`
-	Error       string     `json:"error"`
+	ID          string      `json:"id"`
+	Name        string      `json:"name"`
+	Type        Type        `json:"type"`
+	Source      string      `json:"source"`
+	InfoHash    string      `json:"infoHash"`
+	Destination string      `json:"destination"`
+	Status      Status      `json:"status"`
+	Selected    []int       `json:"selected"`
+	Downloaded  int64       `json:"downloaded"`
+	Total       int64       `json:"total"`
+	Seeding     bool        `json:"seeding"`
+	Flat        bool        `json:"flat,omitempty"`
+	InPlace     bool        `json:"inPlace,omitempty"`
+	Root        string      `json:"root,omitempty"`
+	RootKind    payloadKind `json:"rootKind,omitempty"`
+	Origin      Origin      `json:"origin,omitempty"`
+	AddedAt     time.Time   `json:"addedAt"`
+	CompletedAt *time.Time  `json:"completedAt"`
+	Error       string      `json:"error"`
 
 	IgnoreSchedule bool `json:"ignoreSchedule,omitempty"`
 	ImageAttempted bool `json:"imageAttempted,omitempty"`
@@ -63,6 +64,7 @@ func fromRecord(r record) *Download {
 		Flat:          r.Flat,
 		InPlace:       r.InPlace,
 		root:          r.Root,
+		rootKind:      r.RootKind,
 		Origin:        r.Origin,
 		AddedAt:       r.AddedAt,
 		CompletedAt:   r.CompletedAt,
@@ -78,6 +80,10 @@ func fromRecord(r record) *Download {
 }
 
 func toRecord(d *Download) record {
+	status := d.Status
+	if d.restorePaused {
+		status = StatusPaused
+	}
 	return record{
 		ID:          d.ID,
 		Name:        d.Name,
@@ -85,7 +91,7 @@ func toRecord(d *Download) record {
 		Source:      d.Source,
 		InfoHash:    d.InfoHash,
 		Destination: d.Destination,
-		Status:      d.Status,
+		Status:      status,
 		Selected:    selectionRecord(d),
 		Downloaded:  d.Downloaded,
 		Total:       d.Total,
@@ -93,6 +99,7 @@ func toRecord(d *Download) record {
 		Flat:        d.Flat,
 		InPlace:     d.InPlace,
 		Root:        d.root,
+		RootKind:    d.rootKind,
 		Origin:      snapshotOrigin(d.Origin),
 		AddedAt:     d.AddedAt,
 		CompletedAt: copyPointer(d.CompletedAt),

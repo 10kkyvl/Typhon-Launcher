@@ -191,6 +191,33 @@ func TestRestoreOfTheOldestSnapshotSurvivesItsOwnSafetyCopy(t *testing.T) {
 	}
 }
 
+func TestRetryCommittedRestoreKeepsTheOnlySafetyCopy(t *testing.T) {
+	h := newHarness(t)
+	h.setLimit(1)
+	snap := h.create()
+	writeFile(t, filepath.Join(h.saves, "slot1.sav"), "NEW")
+	writeFile(t, filepath.Join(h.saves, "later.sav"), "later progress")
+	before := tree(t, h.saves)
+
+	if err := h.svc.Restore(context.Background(), gameID, snap.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The swap and cleanup finished, but the process died before retiring the journal.
+	writeJournal(t, h, h.saves, true)
+	h.restart()
+	sameTree(t, tree(t, h.saves), original())
+
+	if err := h.svc.Restore(context.Background(), gameID, snap.ID); err != nil {
+		t.Fatal(err)
+	}
+	sameTree(t, tree(t, h.saves), original())
+	pre := snapshotsOfKind(h.list(), KindPreRestore)
+	if len(pre) != 1 {
+		t.Fatalf("got %d safety copies, want one", len(pre))
+	}
+	sameTree(t, tree(t, pre[0].Path), before)
+}
+
 func TestRestoreWithIdenticalSavesSkipsTheSafetyCopyButStillRestores(t *testing.T) {
 	h := newHarness(t)
 	snap := h.create()
@@ -458,5 +485,65 @@ func TestRecoveryPreservesSavesWhenAFileReplacesTheDestination(t *testing.T) {
 	h.restart()
 	if readFile(t, filepath.Join(dest, "slot.sav")) != "only good copy" || exists(t, h.svc.journalPath(gameID)) {
 		t.Fatal("recovery did not retry after removing the obstruction")
+	}
+}
+
+func TestRestorePreservesProgressWrittenAfterTheSafetyCopy(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		restore func(*Service, context.Context, string, string) error
+	}{
+		{"manual", (*Service).Restore},
+		{"before launch", (*Service).RestoreBeforeLaunch},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			source := cloudSnapshot(t, h)
+			slot := filepath.Join(h.saves, "slot1.sav")
+			stamp := time.Unix(1800000000, 0)
+			if err := os.Chtimes(slot, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			h.afterSafetyCopy(func() {
+				writeFile(t, slot, "new")
+				if err := os.Chtimes(slot, stamp, stamp); err != nil {
+					t.Fatal(err)
+				}
+			})
+
+			err := tc.restore(h.svc, t.Context(), gameID, source.ID)
+			if got := readFile(t, slot); got != "new" {
+				t.Fatalf("restore discarded progress written after the safety copy: %q", got)
+			}
+			if !errors.Is(err, errVerify) || uierr.Code(err) != "savebackup.verify_failed" {
+				t.Fatalf("restore = %v, want verification failure", err)
+			}
+			for _, path := range []string{h.saves + stagingSuffix, h.saves + previousSuffix, h.svc.journalPath(gameID)} {
+				if exists(t, path) {
+					t.Fatalf("aborted restore left %s", path)
+				}
+			}
+			for _, ev := range h.drain() {
+				if ev.Status == StatusRestored {
+					t.Fatal("reported an aborted restore as successful")
+				}
+			}
+			h.restart()
+			if got := readFile(t, slot); got != "new" {
+				t.Fatalf("startup discarded progress: %q", got)
+			}
+			if err := tc.restore(h.svc, t.Context(), gameID, source.ID); err != nil {
+				t.Fatal(err)
+			}
+			if got := readFile(t, slot); got != "from the cloud" {
+				t.Fatalf("retry did not install the chosen files: %q", got)
+			}
+			for _, pre := range snapshotsOfKind(h.list(), KindPreRestore) {
+				if readFile(t, filepath.Join(pre.Path, "slot1.sav")) == "new" {
+					return
+				}
+			}
+			t.Fatal("retry did not back up the latest progress")
+		})
 	}
 }

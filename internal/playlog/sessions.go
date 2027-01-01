@@ -44,7 +44,7 @@ func (s *Service) Sessions(period string) (PeriodSessions, error) {
 
 	s.mu.Lock()
 	now := s.now()
-	titleOf := s.titleOf
+	titleOf, epoch := s.titleOf, s.profileEpoch
 	first, today := window(length, now)
 	from, to := first.Format(dayLayout), today.Format(dayLayout)
 	y, m, d := first.Date()
@@ -75,8 +75,16 @@ func (s *Service) Sessions(period string) (PeriodSessions, error) {
 	sort.SliceStable(result.Sessions, func(i, j int) bool {
 		return result.Sessions[i].StartedAt.After(result.Sessions[j].StartedAt)
 	})
+	result.resolveTitles(titleOf)
+	if err := s.checkProfile(epoch); err != nil {
+		return PeriodSessions{}, err
+	}
+	return result, nil
+}
+
+func (result *PeriodSessions) resolveTitles(titleOf func([]string) map[string]string) {
 	if titleOf == nil || len(result.Sessions) == 0 {
-		return result, nil
+		return
 	}
 	ids := make([]string, 0, len(result.Sessions))
 	seen := make(map[string]bool, len(result.Sessions))
@@ -90,5 +98,4 @@ func (s *Service) Sessions(period string) (PeriodSessions, error) {
 	for i := range result.Sessions {
 		result.Sessions[i].Title = titles[result.Sessions[i].GameID]
 	}
-	return result, nil
 }

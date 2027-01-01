@@ -79,7 +79,7 @@ type gameCatalog interface {
 }
 
 type releaseIndex interface {
-	SearchReleaseMatches(query string, gameIDs []string, unmatchedLimit int) sources.ReleaseMatches
+	ReleaseStats(canonicalIDs map[string]string) map[string]sources.GameReleaseInfo
 }
 
 type Service struct {
@@ -189,17 +189,16 @@ func (s *Service) collectReleases(entries map[string]*entry, q query) {
 	if s.sources == nil || len([]rune(q.raw)) < minReleaseQueryLen {
 		return
 	}
-	known := make([]string, 0, len(entries))
-	for id := range entries {
-		known = append(known, id)
+	known := make(map[string]string, len(entries))
+	for id, e := range entries {
+		known[id] = e.hit.CanonicalGameID
 	}
 	// Only server-selected identities receive source annotations. Source titles
 	// and unmatched releases cannot introduce search results.
-	matches := s.sources.SearchReleaseMatches(q.raw, known, 0)
-	for gameID, info := range matches.Games {
+	for gameID, info := range s.sources.ReleaseStats(known) {
 		if e := entries[gameID]; e != nil {
-			e.hit.Releases += info.Releases
-			e.hit.Sources += info.Sources
+			e.hit.Releases = info.Releases
+			e.hit.Sources = info.Sources
 			e.hit.LatestVersion = info.LatestVersion
 		}
 	}

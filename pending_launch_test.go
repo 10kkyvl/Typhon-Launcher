@@ -56,7 +56,7 @@ func TestEveryPromptCodeAsksForAnEmulator(t *testing.T) {
 		code := uierr.Code(sentinel)
 		t.Run(code, func(t *testing.T) {
 			prompts, events := promptsFor(fakeGames{game: ps2Game})
-			prompts.offer("g1", fmt.Errorf("launch: %w", sentinel))
+			prompts.hold(prompts.begin(), PendingLaunch{GameID: "g1"}, fmt.Errorf("launch: %w", sentinel))
 			want := PendingLaunch{GameID: "g1", Platform: emulators.PS2, Code: code}
 			if !slices.Equal(*events, []PendingLaunch{want}) {
 				t.Fatalf("events = %+v, want one %+v", *events, want)
@@ -73,7 +73,7 @@ func TestEveryPromptCodeAsksForAnEmulator(t *testing.T) {
 
 func TestWrappedCodeOfAnUnreadableEmulatorAsks(t *testing.T) {
 	prompts, events := promptsFor(fakeGames{game: ps2Game})
-	prompts.offer("g1", uierr.Wrap(uierr.Code(emulators.ErrFileUnreadable), errors.New("denied")))
+	prompts.hold(prompts.begin(), PendingLaunch{GameID: "g1"}, uierr.Wrap(uierr.Code(emulators.ErrFileUnreadable), errors.New("denied")))
 	if len(*events) != 1 {
 		t.Fatalf("events = %+v", *events)
 	}
@@ -97,7 +97,7 @@ func TestOtherOutcomesDoNotAsk(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			prompts, events := promptsFor(c.games)
-			prompts.offer("g1", c.err)
+			prompts.hold(prompts.begin(), PendingLaunch{GameID: "g1"}, c.err)
 			if len(*events) != 0 {
 				t.Fatalf("events = %+v", *events)
 			}
@@ -110,8 +110,8 @@ func TestOtherOutcomesDoNotAsk(t *testing.T) {
 
 func TestPromptWaitsForAPageThatIsNotReady(t *testing.T) {
 	prompts := newPendingLaunchService(fakeGames{game: ps2Game}, func(PendingLaunch) {})
-	prompts.offer("g1", emulators.ErrFileMissing)
-	prompts.offer("g1", emulators.ErrNotConfigured)
+	prompts.hold(prompts.begin(), PendingLaunch{GameID: "g1"}, emulators.ErrFileMissing)
+	prompts.hold(prompts.begin(), PendingLaunch{GameID: "g1"}, emulators.ErrNotConfigured)
 	want := PendingLaunch{GameID: "g1", Platform: emulators.PS2, Code: uierr.Code(emulators.ErrNotConfigured)}
 	if got := prompts.TakePending(); got != want {
 		t.Fatalf("pending = %+v, want the newer %+v", got, want)
@@ -372,5 +372,45 @@ func TestTripwireMainBindsTheLibraryNotTheOutsidePlayer(t *testing.T) {
 	src := launcherWiring(t)
 	if !strings.Contains(src, "application.NewService(d.libraryService),") || strings.Contains(src, "application.NewService(d.outsidePlayer") || strings.Contains(src, "application.NewService(outsidePlayer") {
 		t.Fatal("tripwire: launcher wiring binds the outside player for the page instead of the library itself")
+	}
+}
+
+type delayedLauncher struct {
+	fakeLauncher
+	started, finish chan struct{}
+}
+
+func (p delayedLauncher) PlayGame(string) error {
+	close(p.started)
+	<-p.finish
+	return p.err
+}
+
+func TestLateTrayLaunchCannotReplaceANewerShortcut(t *testing.T) {
+	for _, taken := range []bool{false, true} {
+		t.Run(fmt.Sprintf("already taken %v", taken), func(t *testing.T) {
+			prompts, events := promptsFor(fakeGames{game: ps2Game})
+			delay := delayedLauncher{fakeLauncher{err: heldBySaves(cloudsaves.ErrSyncing)}, make(chan struct{}), make(chan struct{})}
+			tray := promptingPlayer{player: delay, prompts: prompts}
+			done := make(chan error, 1)
+			go func() { done <- tray.PlayGame("slow") }()
+			<-delay.started
+			shortcut := promptingPlayer{player: fakeLauncher{err: heldBySaves(cloudsaves.ErrConflictUnresolved)}, prompts: prompts}
+			err := shortcut.PlayGameProfile("new", "ab12cd34")
+			want := PendingLaunch{GameID: "new", ProfileLaunch: true, ProfileID: "ab12cd34", Code: uierr.Code(cloudsaves.ErrConflictUnresolved)}
+			if taken {
+				if got := prompts.TakePending(); got != want {
+					t.Errorf("initial take %+v", got)
+				}
+				want = PendingLaunch{}
+			}
+			close(delay.finish)
+			if slow := <-done; slow == nil || err == nil {
+				t.Fatal("expected two launch holds")
+			}
+			if got := prompts.TakePending(); got != want || len(*events) != 1 {
+				t.Fatalf("slot %+v, events %+v, want %+v and one event", got, *events, want)
+			}
+		})
 	}
 }

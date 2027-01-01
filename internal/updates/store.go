@@ -93,6 +93,15 @@ func (s *store) loadAll() (loadedState, error) {
 	if state.journals, err = s.loadJournals(); err != nil {
 		return loadedState{}, err
 	}
+	// Recovery indexes transactions by game. Losing one to a second
+	// entry would silently drop it on the first save of any journal.
+	seen := make(map[string]bool, len(state.journals))
+	for _, j := range state.journals {
+		if j.GameID == "" || seen[j.GameID] {
+			return loadedState{}, fmt.Errorf("load journal: missing or duplicate game ID %q", j.GameID)
+		}
+		seen[j.GameID] = true
+	}
 	return state, nil
 }
 

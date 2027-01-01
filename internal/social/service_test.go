@@ -1,12 +1,14 @@
 package social
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -63,6 +65,7 @@ func (f *fakeSettings) set(on bool) {
 
 type harness struct {
 	rejected atomic.Bool
+	token    atomic.Value
 	t        *testing.T
 	svc      *Service
 	settings *fakeSettings
@@ -71,8 +74,9 @@ type harness struct {
 	reqs     atomic.Int32
 	paths    chan string
 
-	mu    sync.Mutex
-	emits []emitted
+	mu         sync.Mutex
+	emits      []emitted
+	beforeEmit func(string)
 }
 
 func newHarness(t *testing.T, resolve func(string) string, handler func(h *harness, w http.ResponseWriter, r *http.Request)) *harness {
@@ -94,8 +98,15 @@ func newHarness(t *testing.T, resolve func(string) string, handler func(h *harne
 	}))
 	t.Cleanup(srv.Close)
 
+	h.token.Store("tok")
 	svc, err := NewService(srv.URL, account.SessionAccess{
-		Token: staticToken("tok"),
+		Token: func() (string, error) {
+			token, ok := h.token.Load().(string)
+			if !ok {
+				return "", errors.New("missing test session token")
+			}
+			return token, nil
+		},
 		Rejected: func(token string) {
 			if token == "tok" {
 				h.rejected.Store(true)
@@ -113,6 +124,9 @@ func newHarness(t *testing.T, resolve func(string) string, handler func(h *harne
 }
 
 func (h *harness) record(name string, data any) {
+	if h.beforeEmit != nil {
+		h.beforeEmit(name)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.emits = append(h.emits, emitted{name: name, data: data})
@@ -509,6 +523,276 @@ func TestService_RefreshSurfacesErrors(t *testing.T) {
 	}
 	if _, err := h.svc.Friends(); err == nil {
 		t.Fatal("Friends must surface the failure instead of an empty page")
+	}
+}
+
+func holdPoll(t *testing.T, n int32, handler func(*harness, http.ResponseWriter, *http.Request, bool)) (*harness, func()) {
+	t.Helper()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	h := newHarness(t, func(string) string { return "1942" }, func(h *harness, w http.ResponseWriter, r *http.Request) {
+		delayed := h.reqs.Load() == n
+		if delayed {
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		handler(h, w, r, delayed)
+	})
+	h.start()
+	if n == 2 {
+		h.awaitPoll()
+		h.sendTick()
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the delayed poll")
+	}
+	return h, func() { close(release) }
+}
+
+func TestService_SlowPollCannotOvertakeRefresh(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusNotFound} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			h, resume := holdPoll(t, 1, func(h *harness, w http.ResponseWriter, _ *http.Request, delayed bool) {
+				if delayed {
+					if status == http.StatusNotFound {
+						w.WriteHeader(status)
+						return
+					}
+					writeJSON(h.t, w, pageWithIncoming(7))
+					return
+				}
+				writeJSON(h.t, w, pageWithIncoming(1))
+			})
+			if err := h.svc.Refresh(); err != nil {
+				t.Fatal(err)
+			}
+			resume()
+			h.awaitPoll()
+			page, err := h.svc.Friends()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page.Incoming) != 1 || !slices.Equal(h.requestSignals(), []int{1}) || countName(h.names(), EventFriends) != 1 {
+				t.Fatalf("after late poll: incoming = %d, signals = %v, events = %v", len(page.Incoming), h.requestSignals(), h.names())
+			}
+			h.sendTick()
+			h.awaitPoll()
+			if got := countName(h.names(), EventFriends); got != 2 {
+				t.Fatalf("events after next tick = %v, late error stopped polling", h.names())
+			}
+		})
+	}
+}
+
+func TestService_FriendsAfterMutationWhilePolling(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		call uiCall
+	}{
+		{"accept", func(s *Service) error { return s.Accept("i0") }},
+		{"send", func(s *Service) error { _, err := s.SendRequest("alex"); return err }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, resume := holdPoll(t, 2, func(h *harness, w http.ResponseWriter, r *http.Request, delayed bool) {
+				if r.Method == http.MethodPost {
+					writeJSON(h.t, w, `{"accepted":true}`)
+					return
+				}
+				incoming := 0
+				if delayed || h.reqs.Load() == 1 {
+					incoming = 1
+				}
+				writeJSON(h.t, w, pageWithIncoming(incoming))
+			})
+			if err := tc.call(h.svc); err != nil {
+				t.Fatal(err)
+			}
+			page, err := h.svc.Friends()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page.Friends) != 1 || len(page.Incoming) != 0 {
+				t.Errorf("Friends returned the page from before the action: %+v", page)
+			}
+			resume()
+			h.awaitPoll()
+			h.awaitPoll()
+			if got := h.requestSignals(); !slices.Equal(got, []int{1, 0}) {
+				t.Errorf("incoming changes = %v, want [1 0]", got)
+			}
+			if got := countName(h.names(), EventFriends); got != 3 {
+				t.Errorf("friends pages = %d, want initial read, fresh read and scheduled poll", got)
+			}
+		})
+	}
+}
+
+func TestService_LatePollAfterConsentOrSessionEnds(t *testing.T) {
+	for _, mode := range []string{"sync off", "sign out", "switch account"} {
+		t.Run(mode, func(t *testing.T) {
+			h, resume := holdPoll(t, 1, func(h *harness, w http.ResponseWriter, r *http.Request, _ bool) {
+				if r.Header.Get("Authorization") == "Bearer tok" {
+					writeJSON(h.t, w, pageWithIncoming(7))
+					return
+				}
+				writeJSON(h.t, w, pageWithIncoming(1))
+			})
+			switch mode {
+			case "sync off":
+				h.settings.set(false)
+			case "sign out":
+				h.token.Store("")
+			case "switch account":
+				h.token.Store("next")
+			}
+			resume()
+			h.awaitPoll()
+			if got := h.names(); len(got) != 0 {
+				t.Errorf("old session emitted %v", got)
+			}
+			if mode == "sync off" {
+				h.token.Store("next")
+				h.settings.set(true)
+				h.awaitPoll()
+			}
+			page, err := h.svc.Friends()
+			if mode == "sign out" {
+				if !errors.Is(err, ErrUnauthorized) || len(page.Incoming) != 0 {
+					t.Fatalf("signed out: incoming = %d, error = %v", len(page.Incoming), err)
+				}
+				return
+			}
+			if err != nil || len(page.Incoming) != 1 {
+				t.Fatalf("next session: incoming = %d, error = %v", len(page.Incoming), err)
+			}
+		})
+	}
+}
+
+func TestService_CachedFriendsBelongToCurrentSession(t *testing.T) {
+	h := newHarness(t, func(string) string { return "1942" }, func(h *harness, w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer tok" {
+			writeJSON(h.t, w, pageWithIncoming(7))
+			return
+		}
+		writeJSON(h.t, w, pageWithIncoming(1))
+	})
+	h.start()
+	h.awaitPoll()
+	h.token.Store("next")
+	page, err := h.svc.Friends()
+	if err != nil || len(page.Incoming) != 1 {
+		t.Fatalf("next session before Kick: incoming = %d, error = %v", len(page.Incoming), err)
+	}
+}
+
+func TestService_FriendsReadInvalidatedByActionRetries(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	h := newHarness(t, func(string) string { return "1942" }, func(h *harness, w http.ResponseWriter, r *http.Request) {
+		switch h.reqs.Load() {
+		case 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case 2:
+			close(started)
+			select {
+			case <-release:
+				writeJSON(h.t, w, pageWithIncoming(1))
+			case <-r.Context().Done():
+			}
+		case 3:
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusBadGateway)
+		}
+	})
+	h.start()
+	h.awaitPoll()
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.svc.Friends()
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Friends did not start")
+	}
+	if err := h.svc.Accept("i0"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitPoll() // The background retry is still held after the 503.
+	close(release)
+	var server *ServerError
+	if err := <-done; !errors.As(err, &server) || server.Status != http.StatusBadGateway {
+		t.Fatalf("Friends = %v, want the failure reading the changed page", err)
+	}
+	if got := h.names(); len(got) != 0 {
+		t.Fatalf("old page emitted after accept: %v", got)
+	}
+}
+
+func TestService_SlowFriendsEventCannotOvertakeRefresh(t *testing.T) {
+	h := newHarness(t, func(string) string { return "1942" }, func(h *harness, w http.ResponseWriter, _ *http.Request) {
+		writeJSON(h.t, w, pageWithIncoming(int(h.reqs.Load())))
+	})
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var first atomic.Bool
+	h.beforeEmit = func(name string) {
+		if name == EventFriends && first.CompareAndSwap(false, true) {
+			close(started)
+			select {
+			case <-release:
+			case <-t.Context().Done():
+			}
+		}
+	}
+	h.start()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no first friends event")
+	}
+	if err := h.svc.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	h.awaitPoll()
+	var counts []int
+	for _, e := range h.emits {
+		if e.name == EventFriends {
+			page, ok := e.data.(FriendsPage)
+			if !ok {
+				t.Fatalf("friends event payload = %T, want FriendsPage", e.data)
+			}
+			counts = append(counts, len(page.Incoming))
+		}
+	}
+	if !slices.Equal(counts, []int{1, 2}) || !slices.Equal(h.requestSignals(), []int{2}) {
+		t.Fatalf("pages = %v, incoming changes = %v, want [1 2] and the current count [2]", counts, h.requestSignals())
+	}
+}
+
+func TestService_ConsentWithdrawnDuringFriendsEvent(t *testing.T) {
+	h := newHarness(t, func(string) string { return "1942" }, func(h *harness, w http.ResponseWriter, _ *http.Request) {
+		writeJSON(h.t, w, pageWithIncoming(1))
+	})
+	h.beforeEmit = func(name string) {
+		if name == EventFriends {
+			h.settings.set(false)
+		}
+	}
+	h.start()
+	h.awaitPoll()
+	if got := h.requestSignals(); len(got) != 0 {
+		t.Fatalf("incoming changes after sync was disabled = %v", got)
 	}
 }
 
@@ -1134,5 +1418,97 @@ func TestService_FeedAndReactSurfaceAPIErrors(t *testing.T) {
 	var apiErr *APIError
 	if err := h.svc.React("7", "fire"); !errors.As(err, &apiErr) || apiErr.Code != "activity_not_found" {
 		t.Fatalf("React error = %v, want an APIError with code activity_not_found", err)
+	}
+}
+
+func TestService_FriendsReturnsPagePublishedDuringCallback(t *testing.T) {
+	h := newHarness(t, func(string) string { return "42" }, func(h *harness, w http.ResponseWriter, _ *http.Request) {
+		if h.reqs.Load() == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		writeJSON(h.t, w, pageWithIncoming(int(h.reqs.Load())))
+	})
+	var first atomic.Bool
+	h.beforeEmit = func(name string) {
+		if name == EventFriends && first.CompareAndSwap(false, true) {
+			if err := h.svc.Refresh(); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	h.start()
+	h.awaitPoll()
+	page, err := h.svc.Friends()
+	if err != nil || len(page.Incoming) != 3 {
+		t.Fatalf("Friends returned %d pending, want 3 from the latest refresh, err=%v", len(page.Incoming), err)
+	}
+}
+
+func TestService_FriendsBoundsRetriesDuringRepeatedChanges(t *testing.T) {
+	h := newHarness(t, func(string) string { return "42" }, func(h *harness, w http.ResponseWriter, _ *http.Request) {
+		if h.reqs.Load() == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if h.reqs.Load() <= 3 {
+			h.svc.Kick()
+		}
+		writeJSON(h.t, w, pageWithIncoming(1))
+	})
+	h.start()
+	h.awaitPoll()
+	if _, err := h.svc.Friends(); !errors.Is(err, context.Canceled) || h.reqs.Load() != 3 {
+		t.Fatalf("repeated invalidations: err=%v requests=%d", err, h.reqs.Load())
+	}
+	page, err := h.svc.Friends()
+	if err != nil || len(page.Incoming) != 1 {
+		t.Fatalf("new read after changes settled: page=%+v err=%v", page, err)
+	}
+}
+
+func TestService_IncompleteRefreshKeepsFriendsAndRequestCount(t *testing.T) {
+	for name, body := range map[string]string{
+		"no content":       "",
+		"null page":        "null",
+		"missing friends":  `{"incoming":[],"outgoing":[]}`,
+		"missing requests": `{"friends":[],"incoming":null,"outgoing":[]}`,
+		"missing outgoing": `{"friends":[],"incoming":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, func(string) string { return "1942" }, func(h *harness, w http.ResponseWriter, _ *http.Request) {
+				switch h.reqs.Load() {
+				case 1:
+					writeJSON(h.t, w, pageWithIncoming(1))
+				case 2:
+					if body == "" {
+						w.WriteHeader(http.StatusNoContent)
+						return
+					}
+					writeJSON(h.t, w, body)
+				default:
+					writeJSON(h.t, w, `{"friends":[],"incoming":[],"outgoing":[]}`)
+				}
+			})
+			h.start()
+			h.awaitPoll()
+			if err := h.svc.Refresh(); !errors.Is(err, errBadResponse) {
+				t.Errorf("Refresh = %v, want bad response", err)
+			}
+			page, err := h.svc.Friends()
+			if err != nil || len(page.Friends) != 1 || len(page.Incoming) != 1 || h.reqs.Load() != 2 {
+				t.Fatalf("cached page after incomplete refresh = %+v, %v", page, err)
+			}
+			if countName(h.names(), EventFriends) != 1 || !slices.Equal(h.requestSignals(), []int{1}) {
+				t.Fatalf("incomplete page published: %v", h.names())
+			}
+			if err := h.svc.Refresh(); err != nil {
+				t.Fatalf("retry: %v", err)
+			}
+			page, err = h.svc.Friends()
+			if err != nil || len(page.Friends) != 0 || !slices.Equal(h.requestSignals(), []int{1, 0}) {
+				t.Fatalf("valid empty page = %+v, %v, signals %v", page, err, h.requestSignals())
+			}
+		})
 	}
 }

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { Clock, Gamepad2, Play, Square, Star } from '@lucide/svelte';
   import { buildShelves, resolveSelection, type ShelfID } from '../library';
   import type { BigPictureCommand } from '../input';
@@ -7,13 +6,14 @@
   import { collections } from '../../stores/collections';
   import { libraryGenres, requestLibraryGenres } from '../../stores/genres';
   import { libraryGames, runningGames, stoppedSinceList } from '../../stores/library';
-  import { gameArt, requestArt } from '../../stores/metadata';
+  import { gameArt } from '../../stores/metadata';
   import { playtime } from '../../utils/format';
   import { locale, t } from '../../i18n';
   import { actionErrorText } from '../../library/errors';
   import { stopGame } from '../../services/library';
   import GenreNotice from '../../components/GenreNotice.svelte';
   import SaveConflictBadge from '../../components/SaveConflictBadge.svelte';
+  import GameTrack from './GameTrack.svelte';
   import Artwork from '../../components/Artwork.svelte';
   let { ongame, oncatalog, onlaunch }: { ongame: (id: string) => void; oncatalog: () => void; onlaunch: (id: string) => Promise<boolean> } = $props();
   let root: HTMLElement;
@@ -53,7 +53,6 @@
   }
   const genreIds = $derived($libraryGames.map((game) => game.canonicalGameId ?? ''));
   $effect(() => { void requestLibraryGenres(genreIds); });
-  $effect(() => { const ids = shelves.flatMap((shelf) => shelf.games.map((game) => game.canonicalGameId ?? '')); untrack(() => requestArt(ids)); });
 </script>
 
 <div class="home" bind:this={root}>
@@ -80,10 +79,10 @@
       {#each shelves as shelf (shelf.id)}
         <section class="shelf" aria-label={shelfTitle(shelf.id)}>
           <h2>{shelfTitle(shelf.id)}<span>{shelf.games.length}</span></h2>
-          <div class="rail">
-            {#each shelf.games as game (game.id)}
+          <GameTrack games={shelf.games} rail>
+            {#snippet children(game, index, column)}
               {@const key = `${shelf.id}:${game.id}`}
-              <button class="game" data-bp-focus={key} data-bp-row={shelf.id} data-game-id={game.id} data-bp-default={shelf === shelves[0] && game === shelf.games[0] ? '' : undefined}
+              <button class="game" data-bp-index={index} style:grid-column-start={column} data-bp-focus={key} data-bp-row={shelf.id} data-game-id={game.id} data-bp-default={shelf === shelves[0] && game === shelf.games[0] ? '' : undefined}
                 aria-label={game.title} onfocus={() => { selectedId = game.id; lastCard = key; failure = ''; }} onclick={() => ongame(game.id)}>
                 <div class="cover">
                   <Artwork src={(game.canonicalGameId ? $gameArt[game.canonicalGameId]?.cover : '') || game.cover} alt="" label={game.title} ratio="3 / 4" width={320} radius="12px" />
@@ -94,8 +93,8 @@
                   <SaveConflictBadge gameId={game.id} plain wrap />
                 </span>
               </button>
-            {/each}
-          </div>
+            {/snippet}
+          </GameTrack>
         </section>
       {/each}
     </div>
@@ -111,9 +110,6 @@
   h1 { max-width: 78%; font-size: clamp(32px, 4vw, 88px); letter-spacing: -.035em; line-height: 1.08; overflow-wrap: anywhere; }.hero h1 { height: 2.16em; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .hero-meta { min-height: 26px; font-size: .85em; color: var(--text-2); display: flex; align-items: center; gap: 20px; }.hero-meta > span { display: flex; align-items: center; gap: 8px; }
   .shelves { padding-bottom: 24px; }.shelf { margin-top: 22px; }.shelf h2 { display: flex; gap: 14px; align-items: center; padding: 0 4vw; font-size: 1.1em; }.shelf h2 > span { font-size: .7em; color: var(--text-3); font-weight: 450; }
-  .rail { display: flex; gap: clamp(18px, 1.7vw, 34px); overflow-x: auto; padding: 17px 4vw 18px; scroll-padding-inline: 4vw; scrollbar-width: none; scroll-behavior: smooth; }.rail::-webkit-scrollbar { display: none; }
-  .game { flex: 0 0 clamp(138px, 13vw, 290px); min-width: 0; text-align: left; align-self: flex-start; padding: 0; background: var(--surface); position: relative; overflow: visible; }.game:focus { background: var(--surface-4); }.cover { position: relative; overflow: hidden; border-radius: 12px 12px 0 0; }.game-title { --plain-status-size: 1em; display: block; padding: 12px 10px; font-size: .78em; font-weight: 550; line-height: 1.35; }.game-title > span { display: -webkit-box; min-height: 2.7em; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .game { min-width: 0; text-align: left; align-self: flex-start; padding: 0; background: var(--surface); position: relative; overflow: visible; }.game:focus { background: var(--surface-4); }.cover { position: relative; overflow: hidden; border-radius: 12px 12px 0 0; }.game-title { --plain-status-size: 1em; display: block; padding: 12px 10px; font-size: .78em; font-weight: 550; line-height: 1.35; }.game-title > span { display: -webkit-box; min-height: 2.7em; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .running-badge { position: absolute; bottom: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 7px; background: color-mix(in srgb, var(--bg) 92%, transparent); border-radius: 5px; padding: 5px 8px; font-size: .6em; }
-  @media (max-height: 760px) { .hero { gap: 10px; padding-top: 16px; min-height: 27vh; }.hero-meta { min-height: 20px; }.game { flex-basis: clamp(122px, 12vw, 200px); } }
-  @media (prefers-reduced-motion: reduce) { .rail { scroll-behavior: auto; } }
 </style>

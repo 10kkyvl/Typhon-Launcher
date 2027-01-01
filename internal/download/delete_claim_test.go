@@ -80,8 +80,8 @@ func TestDeleteDataWritesDownTheFilesBeforeTheRecordGoes(t *testing.T) {
 		t.Fatalf("DeleteData = %v, want errDataLeft", err)
 	}
 	pending := m.PendingCleanups()
-	if len(pending) != 2 || pending[0].Path != root || pending[1].Path != root+PartFileSuffix {
-		t.Fatalf("pending = %+v, want the folder and its part file", pending)
+	if len(pending) != 1 || pending[0].Path != root {
+		t.Fatalf("pending = %+v, want only the torrent folder", pending)
 	}
 
 	restarted := mustManagerAt(t, m.store.dir)
@@ -91,8 +91,8 @@ func TestDeleteDataWritesDownTheFilesBeforeTheRecordGoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := restarted.PendingCleanups(); len(got) != 2 {
-		t.Fatalf("pending after a restart = %+v, want the two paths back", got)
+	if got := restarted.PendingCleanups(); len(got) != 1 {
+		t.Fatalf("pending after a restart = %+v, want the folder back", got)
 	}
 	removeAll = old
 	if err := restarted.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
@@ -106,7 +106,7 @@ func TestDeleteDataWritesDownTheFilesBeforeTheRecordGoes(t *testing.T) {
 	if _, err := os.Stat(root); err != nil {
 		t.Fatalf("starting the manager deleted a leftover by itself: %v", err)
 	}
-	if got := restarted.PendingCleanups(); len(got) != 2 {
+	if got := restarted.PendingCleanups(); len(got) != 1 {
 		t.Fatalf("pending after startup = %+v, want it untouched", got)
 	}
 	if err := restarted.RemoveCleanup(root); err != nil {
@@ -157,7 +157,7 @@ func TestRemoveCleanup(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.mu.Lock()
-		err := m.addCleanupLocked("", []string{dir})
+		err := m.addCleanupLocked("", []string{dir}, payloadDirectory)
 		m.mu.Unlock()
 		if err != nil {
 			t.Fatal(err)

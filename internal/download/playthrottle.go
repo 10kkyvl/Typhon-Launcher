@@ -105,6 +105,7 @@ func (m *Manager) syncPlayLocked() {
 		}
 		switch {
 		case d.Status == StatusDownloading:
+			eng.setPriorities(selectionOf(d))
 			eng.allowDownload()
 			applyUpload(eng, m.rateCfg.UploadWhileDownloading)
 		case d.Status == StatusCompleted && d.Seeding:

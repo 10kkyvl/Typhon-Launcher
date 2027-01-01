@@ -73,9 +73,8 @@ func (idx *index) add(g Game) int {
 	return pos
 }
 
-// registerAt (re)computes the entry at pos and adds its postings to the
-// reverse indexes. The caller owns entries[pos]: add appends a placeholder
-// first, update clears the previous postings first via removePostings.
+// A new position starts with an empty entry. On update, keep postings for
+// shared tokens: even one common word can belong to thousands of games.
 func (idx *index) registerAt(pos int, g Game) {
 	normalized := titles.Normalize(g.Title)
 	e := entry{
@@ -91,16 +90,32 @@ func (idx *index) registerAt(pos int, g Game) {
 		e.aliases = append(e.aliases, normalizedAlias)
 	}
 
+	previous := idx.entries[pos]
 	idx.entries[pos] = e
 	idx.byID[g.ID] = pos
-	if normalized != "" {
-		addPosting(idx.byTitle, normalized, pos)
+	if previous.normalized != normalized {
+		if previous.normalized != "" {
+			removePosting(idx.byTitle, previous.normalized, pos)
+		}
+		if normalized != "" {
+			addPosting(idx.byTitle, normalized, pos)
+		}
+		for _, token := range previous.tokens {
+			if _, keep := slices.BinarySearch(e.tokens, token); !keep {
+				removePosting(idx.byToken, token, pos)
+			}
+		}
+		for _, token := range e.tokens {
+			addPosting(idx.byToken, token, pos)
+		}
 	}
-	for _, alias := range e.aliases {
-		addPosting(idx.byAlias, alias, pos)
-	}
-	for _, token := range e.tokens {
-		addPosting(idx.byToken, token, pos)
+	if !slices.Equal(previous.aliases, e.aliases) {
+		for _, alias := range previous.aliases {
+			removePosting(idx.byAlias, alias, pos)
+		}
+		for _, alias := range e.aliases {
+			addPosting(idx.byAlias, alias, pos)
+		}
 	}
 	for _, key := range externalKeys(g.ExternalIDs) {
 		if current, ok := idx.byExternal[key]; !ok || pos > current {
@@ -183,6 +198,11 @@ func addPosting(m map[string][]int, key string, pos int) {
 	if found {
 		return
 	}
+	// Appending preserves the old view. Inserting in the middle would
+	// overwrite positions still visible through an earlier slice.
+	if at != len(list) {
+		list = slices.Clip(list)
+	}
 	m[key] = slices.Insert(list, at, pos)
 }
 
@@ -233,7 +253,12 @@ func forEachLocalIdentityKey(ids ExternalIDs, fn func(key string)) {
 // merge, or a link-reconciliation pass) may touch a handful of positions out
 // of tens of thousands and cannot afford buildIndex's full O(n) pass.
 func (idx *index) update(pos int, old Game) {
-	idx.removePostings(pos, old, idx.entries[pos])
+	idx.unregisterRemote(pos, old)
+	for _, key := range externalKeys(old.ExternalIDs) {
+		if idx.byExternal[key] == pos {
+			idx.settleExternal(key)
+		}
+	}
 	idx.registerAt(pos, idx.games[pos])
 	if target, redirected := idx.redirectTarget[pos]; redirected {
 		idx.entries[pos].matchable = false
@@ -260,42 +285,6 @@ func (idx *index) settleExternal(key string) {
 	idx.byExternal[key] = holders[len(holders)-1]
 }
 
-func (idx *index) removePostings(pos int, g Game, e entry) {
-	if e.normalized != "" {
-		idx.byTitle[e.normalized] = removeIntFromSlice(idx.byTitle[e.normalized], pos)
-		if len(idx.byTitle[e.normalized]) == 0 {
-			delete(idx.byTitle, e.normalized)
-		}
-	}
-	for _, alias := range e.aliases {
-		idx.byAlias[alias] = removeIntFromSlice(idx.byAlias[alias], pos)
-		if len(idx.byAlias[alias]) == 0 {
-			delete(idx.byAlias, alias)
-		}
-	}
-	for _, token := range e.tokens {
-		idx.byToken[token] = removeIntFromSlice(idx.byToken[token], pos)
-		if len(idx.byToken[token]) == 0 {
-			delete(idx.byToken, token)
-		}
-	}
-	idx.unregisterRemote(pos, g)
-	for _, key := range externalKeys(g.ExternalIDs) {
-		if idx.byExternal[key] == pos {
-			idx.settleExternal(key)
-		}
-	}
-}
-
-func removeIntFromSlice(list []int, value int) []int {
-	for i, v := range list {
-		if v == value {
-			return append(list[:i:i], list[i+1:]...)
-		}
-	}
-	return list
-}
-
 func externalKeys(ids ExternalIDs) []string {
 	var keys []string
 	if ids.Steam != "" {
@@ -318,8 +307,7 @@ func (idx *index) game(id string) (Game, bool) {
 	return idx.games[pos], true
 }
 
-func (idx *index) candidates(normalized string) []int {
-	tokens := titles.TokenSet(normalized)
+func (idx *index) candidates(tokens []string) []int {
 	if len(tokens) == 0 {
 		return nil
 	}
@@ -376,7 +364,7 @@ func (idx *index) search(query string, limit int) []Game {
 		seen[pos] = true
 		found = append(found, scored{pos, 1})
 	}
-	for _, pos := range idx.candidates(normalized) {
+	for _, pos := range idx.candidates(titles.TokenSet(normalized)) {
 		if seen[pos] {
 			continue
 		}

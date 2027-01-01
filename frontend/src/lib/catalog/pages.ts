@@ -121,10 +121,12 @@ export async function refreshCatalogSnapshot(
         && result.pageSize === pageSize && tail.length > 0 && tail.length === result.items.length
         && tail.every((game, i) => game.id === result.items[i].id
           && (game.serverId || game.id) === (result.items[i].serverId || result.items[i].id))) {
+        const earlier = { ...compat };
+        for (const game of tail) delete earlier[game.id];
         return {
           result,
           items: [...previous.slice(0, offset), ...result.items],
-          compat: { ...compat, ...(result.compat ?? {}) },
+          compat: { ...earlier, ...(result.compat ?? {}) },
         };
       }
     } catch (err) {

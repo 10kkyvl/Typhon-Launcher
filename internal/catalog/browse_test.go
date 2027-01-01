@@ -333,3 +333,21 @@ func TestGetGames(t *testing.T) {
 		})
 	}
 }
+
+func TestGameGenresByIDsMatchesRequestedRedirects(t *testing.T) {
+	s := newTestService(t)
+	games := seed(t, s, Game{Title: "A", Genres: []string{"Action"}}, Game{Title: "B"})
+	a, b := games[0].ID, games[1].ID
+	s.redirects = map[string]string{"old": a, "older": "old"}
+	ids := []string{"older", "missing", a, b, "old", "", "old"}
+	rows := s.GameGenresByIDs(ids)
+	full := s.GetGames(ids)
+	if len(rows) != 2 || len(full) != 2 {
+		t.Fatalf("unexpected rows: %+v", rows)
+	}
+	for i, g := range full {
+		if g.ID != rows[i].ID || !slices.Equal(g.AliasIDs, rows[i].AliasIDs) || !slices.Equal(g.Genres, rows[i].Genres) {
+			t.Fatalf("lost data for %s: %+v", g.ID, rows)
+		}
+	}
+}

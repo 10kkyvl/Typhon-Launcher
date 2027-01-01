@@ -19,9 +19,10 @@ type refreshPlan struct {
 }
 
 type releaseBatch struct {
-	list    []*Release
-	summary Summary
-	changed bool
+	titleDigests []string
+	list         []*Release
+	summary      Summary
+	changed      bool
 }
 
 func (plan refreshPlan) apply(ctx context.Context, cat *catalog.Service, previous []*Release) (releaseBatch, error) {
@@ -149,6 +150,10 @@ func (s *Service) settle(ctx context.Context, incoming []*Release, result feed.R
 	}
 
 	snapshot := *src
+	if !plan.notModified || len(plan.resolved) > 0 {
+		snapshot.titleDigests = batch.titleDigests
+	}
+	run.memo = nil
 	applyFeedResult(&snapshot, result, partial, plan.now)
 	summary := batch.summary
 	snapshot.Entries, snapshot.Matched = summary.Entries, summary.Matched
@@ -192,6 +197,10 @@ func (plan refreshPlan) prepare(ctx context.Context, cat *catalog.Service, previ
 		}
 		if !batch.changed {
 			batch.list = previous
+		}
+		batch.titleDigests, err = plan.run.memo.digests(ctx, batch.list)
+		if err != nil {
+			return releaseBatch{}, err
 		}
 	}
 	batch.summary.Entries = len(batch.list)
@@ -245,12 +254,9 @@ func applyFeedResult(src *Source, result feed.Result, partial *catalog.PartialMa
 	}
 	src.LastError = ""
 	src.LastUpdatedAt = &now
-	if result.ETag != "" {
-		src.ETag = result.ETag
-	}
-	if result.LastModified != "" {
-		src.LastModified = result.LastModified
-	}
+	// Fetch carries validators forward on 304 only. A replacement body
+	// without validators must not keep those of the previous feed.
+	src.ETag, src.LastModified = result.ETag, result.LastModified
 	if src.Invalid > 0 || len(src.Warnings) > 0 {
 		src.Health = HealthWarning
 	} else {

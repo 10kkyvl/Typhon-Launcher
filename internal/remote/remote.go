@@ -42,6 +42,7 @@ const (
 
 // API is the backend side.
 type API interface {
+	RemoteSession() account.RemoteSession
 	RemoteCommands(ctx context.Context, installationID string) ([]account.RemoteCommand, error)
 	FinishRemoteCommand(ctx context.Context, installationID, id string, a account.RemoteAnswer) error
 }
@@ -74,7 +75,7 @@ type Deps struct {
 	DownloadsPath func() string
 	AddEnabled    func() bool
 	// Notify sends a message to the owner's Discord account; nil sends none.
-	Notify func(kind, title, code string)
+	Notify func(session account.RemoteSession, kind, title, code string)
 }
 
 type Service struct {
@@ -137,7 +138,11 @@ func (s *Service) Wake() {
 func (s *Service) Wait() { s.wg.Wait() }
 
 func (s *Service) pass() {
-	ctx, cancel := context.WithTimeout(s.ctx, requestTimeout)
+	session := s.d.API.RemoteSession()
+	if !s.d.Enabled() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(session.Bind(s.ctx), requestTimeout)
 	defer cancel()
 	commands, err := s.d.API.RemoteCommands(ctx, s.d.InstallationID)
 	if err != nil {
@@ -145,7 +150,13 @@ func (s *Service) pass() {
 		return
 	}
 	for _, c := range commands {
-		answer := s.Run(c)
+		if ctx.Err() != nil {
+			return
+		}
+		answer := s.run(session, c)
+		if !s.d.Enabled() {
+			answer = failed(codeDisabled)
+		}
 		if err := s.d.API.FinishRemoteCommand(ctx, s.d.InstallationID, c.ID, answer); err != nil {
 			s.d.Log.Warn("answer remote command", "component", "remote", "action", c.Action, "error", err)
 			continue
@@ -197,10 +208,17 @@ func failed(code string) account.RemoteAnswer {
 // Run executes one command. It never returns an error: every outcome is an
 // answer the bot can show.
 func (s *Service) Run(c account.RemoteCommand) account.RemoteAnswer {
+	return s.run(s.d.API.RemoteSession(), c)
+}
+
+func (s *Service) run(session account.RemoteSession, c account.RemoteCommand) account.RemoteAnswer {
 	if !s.d.Enabled() {
 		return failed(codeDisabled)
 	}
 	all := s.d.Downloads.List()
+	if !s.d.Enabled() || !session.Current() {
+		return failed(codeDisabled)
+	}
 	switch c.Action {
 	case actionStatus:
 		res := statusResult{Running: s.d.Running(), Downloads: []DownloadView{}}
@@ -216,23 +234,23 @@ func (s *Service) Run(c account.RemoteCommand) account.RemoteAnswer {
 		}
 		return done(res)
 	case actionPause:
-		return s.apply(all, c.Target, true, pausable, s.d.Downloads.Pause)
+		return s.apply(session, all, c.Target, true, pausable, s.d.Downloads.Pause)
 	case actionResume:
-		return s.apply(all, c.Target, true, func(d download.Download) bool { return d.Status == download.StatusPaused }, s.d.Downloads.Resume)
+		return s.apply(session, all, c.Target, true, func(d download.Download) bool { return d.Status == download.StatusPaused }, s.d.Downloads.Resume)
 	case actionStart:
-		return s.apply(all, c.Target, false, func(d download.Download) bool {
+		return s.apply(session, all, c.Target, false, func(d download.Download) bool {
 			return d.Status == download.StatusQueued || d.Status == download.StatusPaused
 		}, s.d.Downloads.ForceStart)
 	case actionSearch:
-		return s.search(c.Target)
+		return s.search(session, c.Target)
 	case actionAdd:
-		return s.add(all, c.Target)
+		return s.add(session, all, c.Target)
 	case actionCancel:
 		// Cancel drops a download's progress: one named download only.
 		if strings.TrimSpace(c.Target) == "" || strings.EqualFold(strings.TrimSpace(c.Target), "all") {
 			return failed(codeNotFound)
 		}
-		return s.apply(all, c.Target, false, func(d download.Download) bool { return d.Status != download.StatusCompleted }, s.d.Downloads.Cancel)
+		return s.apply(session, all, c.Target, false, func(d download.Download) bool { return d.Status != download.StatusCompleted }, s.d.Downloads.Cancel)
 	}
 	return failed(codeUnknown)
 }
@@ -248,7 +266,7 @@ func pausable(d download.Download) bool {
 // apply runs act on the downloads target names. "all" (or nothing, where
 // allowAll) means every download eligible accepts; anything else must name
 // exactly one download, by id or by part of its name.
-func (s *Service) apply(all []download.Download, target string, allowAll bool, eligible func(download.Download) bool, act func(string) error) account.RemoteAnswer {
+func (s *Service) apply(session account.RemoteSession, all []download.Download, target string, allowAll bool, eligible func(download.Download) bool, act func(string) error) account.RemoteAnswer {
 	target = strings.TrimSpace(target)
 	var chosen []download.Download
 	if allowAll && (target == "" || strings.EqualFold(target, "all")) {
@@ -271,7 +289,10 @@ func (s *Service) apply(all []download.Download, target string, allowAll bool, e
 		chosen = []download.Download{d}
 	}
 	var acted []download.Download
-	for _, d := range chosen {
+	for i, d := range chosen {
+		if i > 0 && (!s.d.Enabled() || !session.Current()) {
+			return failed(codeDisabled)
+		}
 		if err := act(d.ID); err != nil {
 			s.d.Log.Warn("remote action failed", "component", "remote", "download", d.ID, "error", err)
 			if len(chosen) == 1 {
@@ -309,15 +330,22 @@ func pick(all []download.Download, target string) (download.Download, string) {
 		}
 	}
 	needle := strings.ToLower(target)
+	var exact *download.Download
 	var found []download.Download
 	for _, d := range all {
 		name := strings.ToLower(d.Name)
 		if name == needle {
-			return d, ""
+			if exact != nil {
+				return download.Download{}, codeAmbiguous
+			}
+			exact = &d
 		}
 		if strings.Contains(name, needle) {
 			found = append(found, d)
 		}
+	}
+	if exact != nil {
+		return *exact, ""
 	}
 	switch len(found) {
 	case 0:

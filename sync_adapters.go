@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"typhon/internal/accountsync"
+	"typhon/internal/achievements"
 	"typhon/internal/catalog"
 	"typhon/internal/library"
 	"typhon/internal/metadata"
+	"typhon/internal/playlog"
 	"typhon/internal/settings"
 )
 
@@ -27,7 +30,11 @@ func (a socialSettings) Subscribe(fn func(accountSync bool)) func() {
 	return a.svc.Subscribe(func(next settings.Settings) { fn(next.AccountSync) })
 }
 
-type syncLibrary struct{ svc *library.Service }
+type syncLibrary struct {
+	svc     *library.Service
+	log     *playlog.Service
+	unlocks *achievements.Service
+}
 
 func (a syncLibrary) Snapshot() ([]accountsync.Game, error) {
 	items := a.svc.SyncSnapshot()
@@ -56,6 +63,7 @@ func (a syncLibrary) Apply(items []accountsync.Game) error {
 		merged = append(merged, library.SyncGame{
 			CanonicalGameID: item.CanonicalGameID,
 			PlaytimeSeconds: item.PlaytimeSeconds,
+			SnapshotSeconds: item.SnapshotSeconds,
 			LastPlayed:      item.LastPlayed,
 			Owned:           item.Owned,
 			Favorite:        item.Favorite,
@@ -106,4 +114,34 @@ func (a syncMetadata) Title(ctx context.Context, igdbID string) (string, error) 
 		return "", err
 	}
 	return meta.Title, nil
+}
+
+func (a syncLibrary) AddBatch(cards []library.SyncCard) error {
+	return a.svc.AddSyncCards(cards)
+}
+
+func (a syncCatalog) EnsureBatch(ids, titles []string) ([]library.SyncCard, error) {
+	games, err := a.svc.EnsureSyncGames(ids, titles)
+	if err != nil {
+		return nil, err
+	}
+	cards := make([]library.SyncCard, len(games))
+	for i, g := range games {
+		cards[i] = library.SyncCard{CanonicalID: g.ID, Aliases: g.AliasIDs, Title: titles[i]}
+	}
+	return cards, nil
+}
+
+func (a syncLibrary) HasSnapshot() (bool, error) { return a.svc.HasSnapshot() }
+
+func (a syncLibrary) UseProfile(dir string, commit func() error) error {
+	return a.svc.UseProfile(filepath.Join(dir, "library.json"), func() error {
+		return a.log.UseProfile(filepath.Join(dir, "playlog.json"), func() error {
+			return a.unlocks.UseProfile(dir, commit)
+		})
+	})
+}
+
+func (a syncSettings) UseProfile(dir string, activate func() error) error {
+	return a.svc.UseProfile(filepath.Join(dir, "settings.json"), activate)
 }

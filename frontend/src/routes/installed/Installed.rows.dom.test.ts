@@ -1,4 +1,5 @@
 import { cleanup, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { msg } from '../../lib/i18n';
@@ -93,6 +94,71 @@ afterEach(() => {
 });
 
 describe('Installed list: a row in each state', () => {
+  it.each(['list', 'grid'] as const)('windows mid-sized lists and preserves native cover placement in the grid (%s)', (view) => {
+    installedView.set(view);
+    libraryGames.set(Array.from({ length: 60 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0'))));
+    renderDom(Installed);
+    const rows = document.querySelectorAll('[data-game-row]');
+    expect(rows.length).toBeGreaterThan(0);
+    if (view === 'grid') expect(rows).toHaveLength(60);
+    else expect(rows.length).toBeLessThan(60);
+  });
+
+  it('mounts a short buffer on entry and fills the scrolling buffer after the first move', async () => {
+    libraryGames.set(Array.from({ length: 96 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0'))));
+    renderDom(Installed);
+    // jsdom has no layout. The list starts with its 92 px estimate and the window height.
+    const visible = Math.ceil(window.innerHeight / 92);
+    const mounted = () => document.querySelectorAll('[data-game-row]').length;
+    expect(mounted()).toBeGreaterThan(visible);
+    expect(mounted()).toBeLessThanOrEqual(Math.ceil(visible * 1.5));
+    const page = document.documentElement;
+    try {
+      page.scrollTop = 92;
+      window.dispatchEvent(new Event('scroll'));
+      await vi.waitFor(() => expect(mounted()).toBeGreaterThanOrEqual(visible * 2));
+      expect(document.querySelector('[data-game-row="1"] .artwork')).not.toBeNull();
+    } finally {
+      page.scrollTop = 0;
+    }
+  });
+
+  it.each(['list', 'grid'] as const)('mounts artwork near the viewport without losing the focused %s control', async (view) => {
+    installedView.set(view);
+    const games = Array.from({ length: 96 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0')));
+    libraryGames.set(games);
+    renderDom(Installed);
+    const row = document.querySelector<HTMLElement>('[data-game-row="0"]')!;
+    expect(row.querySelector('.artwork')).not.toBeNull();
+    const control = within(row).getByRole('button', { name: msg('games.play') });
+    control.focus();
+    const page = document.documentElement;
+    try {
+      page.scrollTop = 7800;
+      window.dispatchEvent(new Event('scroll'));
+      await vi.waitFor(() => expect(document.querySelector('[data-game-row="1"]')).toBeNull());
+      expect(document.activeElement).toBe(control);
+      expect(control.closest('[data-game-row]')?.getAttribute('data-game-row')).toBe('0');
+      control.click();
+      await tick();
+      expect(playGame).toHaveBeenCalledWith('0');
+    } finally {
+      page.scrollTop = 0;
+    }
+  });
+
+  it('never transfers an open menu to the game replacing its row after a library refresh', async () => {
+    const games = Array.from({ length: 96 }, (_, i) => game(String(i), 'Game ' + String(i).padStart(3, '0')));
+    libraryGames.set(games);
+    const { user } = renderDom(Installed);
+    await user.click(menuButton('Game 000'));
+    expect(screen.getByRole('menu')).toBeTruthy();
+    libraryGames.set(games.slice(1));
+    await tick();
+    expect(menuButton('Game 001').getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('a game that can start offers Play, which starts it', async () => {
     libraryGames.set([normal]);
     const { user } = renderDom(Installed);

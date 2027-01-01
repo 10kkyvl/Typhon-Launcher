@@ -520,7 +520,10 @@ func normalizeFallbackCandidate(candidate string) string {
 	if candidate == "" {
 		return ""
 	}
-	parsed := Parse(candidate)
+	return normalizedParsedFallback(candidate, Parse(candidate))
+}
+
+func normalizedParsedFallback(candidate string, parsed Parsed) string {
 	if parsed.Base == "" {
 		return candidate
 	}

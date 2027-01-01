@@ -281,29 +281,37 @@ func TestRefreshParsesEachReleaseTitleAtMostTwice(t *testing.T) {
 	server := newFeedServer(t, manyEntries(t, n, true))
 	src := addSource(t, s, server.url())
 
-	check := func(step string) {
+	check := func(step string, expectWork bool) {
 		t.Helper()
 		parse, names := calls.take()
-		if parse == 0 || names == 0 {
+		if !expectWork && (parse != 0 || names != 0) {
+			t.Fatalf("%s repeated %d parses and %d spellings", step, parse, names)
+		}
+		if expectWork && (parse == 0 || names == 0) {
 			t.Fatalf("%s: parse=%d names=%d, the counter saw nothing", step, parse, names)
 		}
 		if parse > 2*n || names > 2*n {
 			t.Fatalf("%s: %d Parse and %d MatchNames calls for %d releases, want at most %d of each", step, parse, names, n, 2*n)
 		}
 	}
-	check("first import")
+	check("first import", true)
 
 	changed := manyEntries(t, n, true)
 	server.set(changed, `"v2"`)
 	if _, err := s.RefreshSource(src.ID); err != nil {
 		t.Fatal(err)
 	}
-	check("changed etag, same body")
+	check("changed etag, same body", false)
 
 	if _, err := s.RefreshSource(src.ID); err != nil {
 		t.Fatal(err)
 	}
-	check("feed not modified")
+	check("feed not modified", false)
+	server.set(manyEntries(t, n, false), `"v3"`)
+	if _, err := s.RefreshSource(src.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("changed hints", true)
 }
 
 func TestParseFeedEntriesStopsWhenContextIsCancelled(t *testing.T) {

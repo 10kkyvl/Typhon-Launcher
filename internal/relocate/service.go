@@ -105,7 +105,7 @@ type Service struct {
 	cancel  context.CancelFunc
 	closing bool
 	wg      sync.WaitGroup
-	// recovering is set while the startup's recoverAll runs.
+	// recovering is set while the startup's recoverJobs runs.
 	recovering bool
 
 	// reservedStaging holds the staging folders that are being deleted from
@@ -158,9 +158,11 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 	s.mu.Lock()
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	s.recovering = true
+	// Snapshot before opening the service to moves from this session.
+	jobs := cloneJobs(s.jobs)
+	s.wg.Add(1)
 	s.mu.Unlock()
 
-	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer func() {
@@ -168,7 +170,7 @@ func (s *Service) startService(ctx context.Context, _ application.ServiceOptions
 			s.recovering = false
 			s.mu.Unlock()
 		}()
-		s.recoverAll(s.ctx)
+		s.recoverJobs(s.ctx, jobs)
 	}()
 	return nil
 }
@@ -524,7 +526,7 @@ func cloneJobs(jobs []Job) []Job {
 // jobs are rolled back to their state before the call and the service enters
 // a degraded state (surfaced by move:degraded): a completed job that a
 // failed persist leaves behind in the on-disk journal is picked back up by
-// recoverAll on the next startup (see recover.go), which is why the removal
+// recoverJobs on the next startup (see recover.go), which is why the removal
 // itself must not be allowed to silently drift from disk.
 func (s *Service) removeJob(id string) error {
 	s.mu.Lock()
@@ -1132,15 +1134,14 @@ func (s *Service) copyAndVerify(ctx context.Context, jobID, source, target strin
 		return err
 	}
 
-	manifest, err := hashdir.Build(ctx, source, s.hashProgress(jobID))
-	if err != nil {
-		return s.failOrCancel(jobID, err)
-	}
-	if err := s.st.saveManifest(jobID, manifest); err != nil {
-		return s.failOrCancel(jobID, err)
+	discardCopy := func() {
+		// If the source volume vanished, staging may be the only copy.
+		if info, err := os.Lstat(source); err == nil && info.IsDir() {
+			removeStaging(staging)
+		}
 	}
 	if err := platform.CopyDir(ctx, source, staging, s.copyProgress(jobID)); err != nil {
-		removeStaging(staging)
+		discardCopy()
 		return s.failOrCancel(jobID, err)
 	}
 	if afterCopyBeforeVerify != nil {
@@ -1154,13 +1155,25 @@ func (s *Service) copyAndVerify(ctx context.Context, jobID, source, target strin
 	}); err != nil {
 		return err
 	}
-	result, err := hashdir.Verify(ctx, staging, manifest, s.hashProgress(jobID))
+	// Hash the staged copy first. A save written to the source while
+	// copying or reading the destination must prevent the switch.
+	manifest, err := hashdir.Build(ctx, staging, s.hashProgress(jobID, 0))
 	if err != nil {
-		removeStaging(staging)
+		discardCopy()
+		return s.failOrCancel(jobID, err)
+	}
+	manifest.Root = source
+	if err := s.st.saveManifest(jobID, manifest); err != nil {
+		discardCopy()
+		return s.failOrCancel(jobID, err)
+	}
+	result, err := hashdir.Verify(ctx, source, manifest, s.hashProgress(jobID, manifest.TotalSize))
+	if err != nil {
+		discardCopy()
 		return s.failOrCancel(jobID, err)
 	}
 	if len(result.Issues) > 0 || len(result.Extra) > 0 {
-		removeStaging(staging)
+		discardCopy()
 		return s.failOrCancel(jobID, fmt.Errorf("%w: %s", ErrVerifyFailed, describeVerify(result)))
 	}
 
@@ -1168,11 +1181,11 @@ func (s *Service) copyAndVerify(ctx context.Context, jobID, source, target strin
 		return err
 	}
 	if err := removeEmptyTarget(target); err != nil {
-		removeStaging(staging)
+		discardCopy()
 		return s.failOrCancel(jobID, err)
 	}
 	if err := os.Rename(staging, target); err != nil {
-		removeStaging(staging)
+		discardCopy()
 		return s.failOrCancel(jobID, err)
 	}
 	// The manifest stays on disk past this point: a crash recovery resuming
@@ -1239,11 +1252,16 @@ func (s *Service) stagingOwnerLocked(jobID, target, staging string) string {
 // is different — it cannot trust that the pre-crash verify actually
 // finished — and re-verifies itself in recover.go before calling this.
 func (s *Service) cleanupItem(jobID, source string) error {
-	if _, err := s.transition(jobID, StageCleanup, nil); err != nil {
+	job, err := s.transition(jobID, StageCleanup, nil)
+	if err != nil {
 		return err
 	}
-	if err := removeTree(source); err != nil {
-		return s.failOrCancel(jobID, fmt.Errorf("remove old %s: %w", source, err))
+	// A rename or download.Repoint already removed the old tree. Anything
+	// at that path now belongs to a different writer.
+	if !job.Renamed && job.GameID != itemDownloads {
+		if err := removeTree(source); err != nil {
+			return s.failOrCancel(jobID, fmt.Errorf("remove old %s: %w", source, err))
+		}
 	}
 	s.discardManifest(jobID)
 	return nil
@@ -1255,9 +1273,9 @@ func (s *Service) discardManifest(jobID string) {
 	}
 }
 
-func (s *Service) hashProgress(jobID string) func(hashdir.Progress) {
+func (s *Service) hashProgress(jobID string, offset int64) func(hashdir.Progress) {
 	return func(p hashdir.Progress) {
-		s.setProgress(jobID, p.ProcessedBytes, p.CurrentFile)
+		s.setProgress(jobID, (offset+p.ProcessedBytes)/2, p.CurrentFile)
 	}
 }
 
@@ -1677,7 +1695,7 @@ func downloadsMoveError(err error) error {
 // it points settings.LibraryPath at the new root. Recording it as an
 // ordinary queue item (rather than a step taken after the loop) means its
 // own Source/Target land in the journal exactly like any other item, so
-// recoverAll can find them after a crash without having to remember the
+// recoverJobs can find them after a crash without having to remember the
 // operation's original arguments.
 func (s *Service) runSettingsItem(jobID string, rest []string, oldRoot, root string) error {
 	if _, err := s.transition(jobID, StagePrepare, func(j *Job) {

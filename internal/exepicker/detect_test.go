@@ -1,6 +1,11 @@
 package exepicker
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
 
 func TestExcludedExe(t *testing.T) {
 	excluded := []string{
@@ -35,5 +40,38 @@ func TestTrimArch(t *testing.T) {
 		if got := trimArch(in); got != want {
 			t.Fatalf("trimArch(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestFindExecutablesSkipsDanglingLinks(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "Game_Data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing.exe", filepath.Join(root, "Game.exe")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("cannot create a symlink: %v", err)
+		}
+		t.Fatal(err)
+	}
+
+	candidates, installed, err := LooksInstalled(t.Context(), root, "Game")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if installed || len(candidates) != 0 {
+		t.Errorf("dangling link reported as an installed game: %v", candidates)
+	}
+
+	client := filepath.Join(root, "Client.exe")
+	if err := os.WriteFile(client, []byte("client"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	candidates, installed, err = LooksInstalled(t.Context(), root, "Game")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !installed || len(candidates) != 1 || candidates[0].Path != client {
+		t.Errorf("candidates = %v, want only the real client", candidates)
 	}
 }

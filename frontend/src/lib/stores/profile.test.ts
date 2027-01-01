@@ -185,8 +185,39 @@ describe('profile snapshot failures', () => {
 });
 
 describe('profile refresh triggers', () => {
+  it('does not show another account’s cached profile when the next read fails after navigation', async () => {
+    const { store, currentUser } = await load();
+    currentUser.set(user(['favorites']));
+    fetchSnapshot.mockResolvedValueOnce(snapshot('first account'));
+    const leave = store.initProfile();
+    await Promise.resolve();
+    leave();
+    currentUser.set(null);
+    currentUser.set({ ...user(['favorites']), id: 'u2' });
+    fetchSnapshot.mockRejectedValueOnce(new Error('offline'));
+    const close = store.initProfile();
+    await Promise.resolve();
+    expect(get(store.profileFailed)).toBe(true);
+    expect(get(store.profileSnapshot)).toBe((await import('../services/profile')).EMPTY_SNAPSHOT);
+    close();
+  });
+
+  it('drops late answers and refreshes even when the next account uses the same layout', async () => {
+    const { store, currentUser } = await load();
+    currentUser.set(user(['favorites']));
+    const old = deferred<ProfileSnapshot>();
+    fetchSnapshot.mockReturnValueOnce(old.promise).mockResolvedValueOnce(snapshot('second account'));
+    const close = store.initProfile();
+    currentUser.set({ ...user(['favorites']), id: 'u2' });
+    old.resolve(snapshot('first account'));
+    await Promise.resolve();
+    expect(get(store.profileSnapshot)).toEqual(snapshot('second account'));
+    close();
+  });
+
   it('shares listeners until the last page leaves and restarts on the next mount', async () => {
     const { store, currentUser } = await load();
+    currentUser.set(user([]));
     fetchSnapshot.mockResolvedValue(snapshot('open'));
     const page = store.initProfile();
     const activity = store.initProfile();

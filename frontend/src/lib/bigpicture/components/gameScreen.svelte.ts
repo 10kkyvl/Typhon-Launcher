@@ -120,6 +120,7 @@ export function createGameScreen(host: {
     get root() { return dialogRoot; },
     get open() { return dialog === 'download'; },
     show() { showDialog('download'); },
+    capture: dialogLifetime.capture,
     close: closeDialog,
     requestText: (input) => host.requestText(input),
   });

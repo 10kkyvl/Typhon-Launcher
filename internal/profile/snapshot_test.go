@@ -20,6 +20,8 @@ func (fixedLibrary) GetRunningGames() []string  { return nil }
 
 type emptyLog struct{}
 
+func (emptyLog) ProfileEpoch() uint64 { return 0 }
+
 func (emptyLog) Since(time.Time) []playlog.Session { return nil }
 
 func catalogGame(id, igdb, title string, genres ...string) catalog.Game {

@@ -3,6 +3,7 @@ package download
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -183,7 +184,25 @@ func (m *Manager) restoreOne(ctx context.Context, cl *client, j restoreJob) {
 	// this defer is only a safety net for the early-return paths below.
 	defer m.releaseHash(j.infoHash)
 
+	var before pieceSet
+	if j.trusted && !j.inPlace && !j.complete {
+		m.mu.Lock()
+		fc, ok := m.pieceCompletion.(*fileCompletion)
+		m.mu.Unlock()
+		var hash metainfo.Hash
+		if err := hash.FromHexString(j.infoHash); err != nil || !ok {
+			j.trusted = false
+		} else {
+			before = fc.snapshotPieces(hash)
+		}
+	}
 	lt, err := m.reattach(jobCtx, cl, j)
+	if err == nil && before.n > 0 {
+		err = m.recoverPartPieces(jobCtx, j, lt, before)
+		if err != nil {
+			lt.drop()
+		}
+	}
 	if err != nil {
 		if jobCtx.Err() != nil || m.replaced(j.gen) {
 			return
@@ -200,6 +219,33 @@ func (m *Manager) restoreOne(ctx context.Context, cl *client, j restoreJob) {
 	m.settleRestored(jobCtx, j, lt, lt.t.Info())
 }
 
+// Reopening file storage clears the completion bits for every .part file.
+// Recheck only pieces that lost their bit, since a file can change offline.
+func (m *Manager) recoverPartPieces(ctx context.Context, j restoreJob, lt *liveTorrent, before pieceSet) error {
+	checking := false
+	for i := range min(before.n, lt.t.NumPieces()) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !before.get(i) || lt.t.Piece(i).State().Complete {
+			continue
+		}
+		if !checking {
+			if !m.setStatus(j.id, StatusVerifying, j.gen) {
+				return errClientGone
+			}
+			checking = true
+		}
+		if err := lt.t.Piece(i).VerifyDataContext(ctx); err != nil {
+			return fmt.Errorf("verify restored piece %d: %w", i, err)
+		}
+	}
+	if checking {
+		return lt.settlePieces(ctx)
+	}
+	return nil
+}
+
 func (m *Manager) replaced(gen uint64) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -214,8 +260,8 @@ func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTo
 		eng.drop()
 		return
 	}
-	if d.root == "" && info != nil {
-		d.root = info.BestName()
+	if info != nil {
+		d.restoreRoot(info)
 	}
 	if len(d.Files) == 0 && info != nil {
 		files, err := applySelection(info, d.heldSelection)
@@ -266,6 +312,8 @@ func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTo
 		m.mu.Unlock()
 		return
 	}
+	// The user can pause a queued item while earlier jobs in the pass run.
+	d.restorePaused = d.restorePaused || d.Status == StatusPaused
 	if !j.trusted {
 		d.Status = StatusVerifying
 		emit(EventUpdated, snapshot(d))
@@ -287,7 +335,7 @@ func (m *Manager) settleRestored(ctx context.Context, j restoreJob, eng engineTo
 	m.markVerifiedLocked(j.id)
 	m.updateLocked(d, eng, time.Now())
 	switch {
-	case j.paused:
+	case j.paused || d.restorePaused:
 		eng.disallowDownload()
 		eng.disallowUpload()
 		m.idleLocked(d, StatusPaused)

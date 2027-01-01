@@ -2,6 +2,7 @@
 import { libraryGames } from '../stores/library';
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getProfileSnapshot } from '../services/profile';
 import { msg } from '../i18n';
 import type { LibraryGame } from '../services/library';
 import { getMetadataView, type MetadataView } from '../services/metadata';
@@ -13,6 +14,10 @@ import ProfilePage from './components/ProfilePage.svelte';
 
 vi.mock('@wailsio/runtime', async () => (await import('../testing/dom')).wailsRuntime());
 vi.mock('../services/backend', () => ({ inWails: false }));
+vi.mock('../services/profile', async (original) => {
+  const service = await original<typeof import('../services/profile')>();
+  return { ...service, getProfileSnapshot: vi.fn(service.getProfileSnapshot) };
+});
 vi.mock('../services/metadata', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/metadata')>()),
   getMetadataView: vi.fn(),
@@ -44,6 +49,17 @@ afterEach(() => {
 
 // The setup file speaks Russian: an English word left in the markup shows up against it.
 describe('Big Picture says its words in the interface language', () => {
+  it('keeps missing profile figures out of the stats section while loading and after a failure', async () => {
+    authState.set('guest');
+    vi.mocked(getProfileSnapshot).mockRejectedValueOnce(new Error('offline'));
+    render(ProfilePage, { target: app, props: { onback: vi.fn(), ongame: vi.fn(), onaccount: vi.fn(), requestText: vi.fn(async () => null) } });
+    expect(app.querySelector('.stat-grid')).toBeNull();
+    expect(screen.getByText(msg('profile.loadingStats'))).toBeTruthy();
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(app.querySelector('.stat-grid')).toBeNull();
+    expect(screen.queryByText(msg('profile.loadingStats'))).toBeNull();
+  });
+
   it('Profile: a game without playtime shows its status label, not the status code', async () => {
     authState.set('guest');
     libraryGames.set([{ id: 'g1', title: 'Hades', status: 'backlog', playtimeSeconds: 0, lastPlayed: null } as unknown as LibraryGame]);

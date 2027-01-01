@@ -168,6 +168,7 @@ func (m *Manager) addTestItem(id string, status Status) *Download {
 		Type:       TypeTorrent,
 		InfoHash:   id,
 		root:       id,
+		rootKind:   payloadDirectory,
 		Status:     status,
 		Total:      100,
 		ETASeconds: -1,

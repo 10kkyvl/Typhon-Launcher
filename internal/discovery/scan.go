@@ -58,6 +58,9 @@ func (s *Service) run(ctx context.Context) (Result, error) {
 	result := Result{}
 	candidates := make([]candidate, 0, 16)
 	for _, root := range roots {
+		if ctx.Err() != nil {
+			break
+		}
 		found, err := listCandidates(root, &result)
 		if err != nil {
 			result.RootsSkipped++
@@ -103,7 +106,10 @@ func (s *Service) run(ctx context.Context) (Result, error) {
 		}
 	}
 
-	s.resolveMetadata(provisioned, &result)
+	s.resolveMetadata(ctx, provisioned, &result)
+	if ctx.Err() != nil {
+		result.Cancelled = true
+	}
 	slog.Info("discovery finished", "added", result.Added, "updated", result.Updated,
 		"known", result.Known, "skipped", result.Skipped, "errors", result.Errors, "cancelled", result.Cancelled)
 	platform.Emit(EventCompleted, result)
@@ -209,7 +215,7 @@ func (s *Service) refresh(ctx context.Context, c candidate, game library.Game, m
 	if platform.SamePath(game.InstallDir, c.path) && strings.EqualFold(game.Executable, executable) {
 		return step{kind: stepKnown}, nil
 	}
-	return s.store(library.Discovered{
+	return s.store(ctx, library.Discovered{
 		GameID:          game.ID,
 		Title:           game.Title,
 		Executable:      executable,
@@ -243,7 +249,7 @@ func (s *Service) adopt(ctx context.Context, c candidate, marker library.Marker)
 			return step{}, err
 		}
 	}
-	return s.store(library.Discovered{
+	return s.store(ctx, library.Discovered{
 		Title:             title,
 		Executable:        executable,
 		InstallDir:        c.path,
@@ -286,7 +292,7 @@ func (s *Service) discover(ctx context.Context, c candidate) (step, error) {
 	if err != nil {
 		return step{}, err
 	}
-	return s.store(library.Discovered{
+	return s.store(ctx, library.Discovered{
 		Title:           title,
 		Executable:      executable,
 		InstallDir:      c.path,
@@ -295,7 +301,10 @@ func (s *Service) discover(ctx context.Context, c candidate) (step, error) {
 	}, provisioned)
 }
 
-func (s *Service) store(d library.Discovered, provisioned string) (step, error) {
+func (s *Service) store(ctx context.Context, d library.Discovered, provisioned string) (step, error) {
+	if err := ctx.Err(); err != nil {
+		return step{}, err
+	}
 	_, outcome, err := s.library.ApplyDiscovered(d)
 	if err != nil {
 		return step{}, err

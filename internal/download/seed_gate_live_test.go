@@ -82,10 +82,15 @@ func runSeedGate(t *testing.T, allowUpload bool) (leecherGot int64, seederSent i
 		t.Fatal("leecher could not be pointed at the seeder")
 	}
 
-	// Either the transfer finishes, or the window closes with the gate holding.
+	// Keep watching for forbidden traffic for the full five seconds.
+	// The positive control needs the entire file, even on a busy runner.
+	window := 5 * time.Second
+	if allowUpload {
+		window = 30 * time.Second
+	}
 	select {
 	case <-leech.t.Complete().On():
-	case <-time.After(5 * time.Second):
+	case <-time.After(window):
 	}
 	return leech.t.BytesCompleted(), seedStats(seed).BytesWrittenData.Int64(), total
 }

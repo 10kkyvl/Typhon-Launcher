@@ -136,4 +136,3 @@ describe('focus after a page change', () => {
     expect(page().scrollTop).toBe(300);
   });
 });
-

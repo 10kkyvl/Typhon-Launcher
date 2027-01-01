@@ -92,7 +92,7 @@ func TestRestoreRefusesAGameThatStartsDuringTheCopy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			snap := cloudSnapshot(t, h)
-			h.games.setOnLocate(func() { tc.turn(h.games) })
+			h.games.setOnFind(func() { tc.turn(h.games) })
 
 			err := tc.restore(h.svc, context.Background(), gameID, snap.ID)
 
@@ -108,6 +108,47 @@ func TestRestoreRefusesAGameThatStartsDuringTheCopy(t *testing.T) {
 				t.Fatal("a refused restore left the previous folder behind")
 			}
 			sameTree(t, tree(t, h.saves), map[string]string{"slot1.sav": "one", "profile/slot2.sav": "two"})
+		})
+	}
+}
+
+func TestRefusedRestoreDoesNotRecreateMissingSaves(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		restore func(*Service, context.Context, string, string) error
+	}{
+		{"manual", (*Service).Restore},
+		{"before launch", (*Service).RestoreBeforeLaunch},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			snap := h.create()
+			h.drain()
+			dest := filepath.Join(t.TempDir(), "Saves")
+			h.games.setSavesDir(gameID, dest)
+			h.games.setOnFind(func() { h.games.setRunning(gameID, true) })
+
+			err := tc.restore(h.svc, context.Background(), gameID, snap.ID)
+			if !errors.Is(err, errGameRunning) || uierr.Code(err) != "savebackup.game_running" {
+				t.Fatalf("restore = %v, want %v", err, errGameRunning)
+			}
+			if exists(t, dest) {
+				t.Fatal("a refused restore installed saves while the game was running")
+			}
+			if exists(t, dest+stagingSuffix) || exists(t, dest+previousSuffix) || exists(t, h.svc.journalPath(gameID)) || len(h.drain()) != 0 {
+				t.Fatal("a refused restore left restore state or emitted an event")
+			}
+
+			h.games.setOnFind(nil)
+			h.games.setRunning(gameID, false)
+			h.restart()
+			if exists(t, dest) {
+				t.Fatal("startup installed the refused restore")
+			}
+			if err := tc.restore(h.svc, context.Background(), gameID, snap.ID); err != nil {
+				t.Fatalf("retry: %v", err)
+			}
+			sameTree(t, tree(t, dest), original())
 		})
 	}
 }

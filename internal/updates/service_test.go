@@ -197,6 +197,10 @@ func (f *fakeDownloads) InspectReuse(_ context.Context, req download.ReuseReques
 	return f.reuse, nil
 }
 
+func (f *fakeDownloads) PlayThrottle() download.PlayThrottleState {
+	return download.PlayThrottleState{}
+}
+
 func (f *fakeDownloads) Get(id string) (download.Download, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

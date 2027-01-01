@@ -97,13 +97,15 @@ export function createDownloadEntry(host: TransferHost) {
   }
 
   async function loadMetadata(source: string) {
-    torrentSource = source;
     const session = addSession;
-    const requestId = ++metadataRequest;
+    const requestId = metadataRequest + 1;
     const currentRequest = () => host.active() && session === addSession && requestId === metadataRequest;
     const key = addActionKey('metadata');
     const previousFlight = metadataFlight;
     const operation = host.perform(key, async () => {
+      // A second press refused by the action runner must not invalidate the accepted retry.
+      metadataRequest = requestId;
+      torrentSource = source;
       await previousFlight;
       if (!currentRequest() || host.dialog !== 'metadata') return;
       let info: TorrentInfo;

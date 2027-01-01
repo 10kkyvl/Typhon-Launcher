@@ -3,6 +3,7 @@ package online
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"typhon/internal/library"
 )
@@ -68,7 +69,7 @@ func TestHidingRunningGameDropsItFromReport(t *testing.T) {
 		t.Fatalf("gameId = %q, want 111", p.GameID)
 	}
 
-	h.svc.LibraryUpdated([]library.Game{{ID: "a", CanonicalGameID: "game-a", Hidden: true}})
+	h.svc.SessionChanged(library.Game{ID: "a", CanonicalGameID: "game-a", Hidden: true}, time.Time{})
 	h.awaitSend()
 	if p := decodeBody(t, h.nextRequest()); p.GameID != "" {
 		t.Fatalf("gameId = %q, want empty: a game hidden mid-session must leave the report", p.GameID)
@@ -84,11 +85,68 @@ func TestLibraryUpdateKeepsVisibleRunningGame(t *testing.T) {
 	h.awaitSend()
 	h.nextRequest()
 
-	h.svc.LibraryUpdated([]library.Game{{ID: "a", CanonicalGameID: "game-a", Favorite: true}})
+	h.svc.SessionChanged(library.Game{ID: "a", CanonicalGameID: "game-a", Favorite: true}, time.Time{})
 	h.svc.mu.Lock()
 	_, running := h.svc.running["a"]
 	h.svc.mu.Unlock()
 	if !running {
 		t.Fatal("a visible running game must stay in the report")
+	}
+}
+
+func TestVisibilityReturnsInOriginalSessionOrder(t *testing.T) {
+	h := newHarness(t, staticToken("tok"), http.StatusNoContent, func(id string) string { return id })
+	a := library.Game{ID: "first", CanonicalGameID: "111", Hidden: true}
+	b := library.Game{ID: "second", CanonicalGameID: "222"}
+	h.svc.SessionStarted(a)
+	h.svc.SessionStarted(b)
+	check := func(want string) {
+		t.Helper()
+		h.svc.send(t.Context(), true)
+		if got := decodeBody(t, h.nextRequest()).GameID; got != want {
+			t.Fatalf("reported game = %q, want %q", got, want)
+		}
+	}
+	a.Hidden = false
+	h.svc.SessionChanged(a, time.Time{})
+	check("222")
+	b.HidePresence = true
+	h.svc.SessionChanged(b, time.Time{})
+	check("111")
+	b.HidePresence = false
+	h.svc.SessionChanged(b, time.Time{})
+	check("222")
+	h.svc.SessionStopped(b.ID)
+	h.svc.SessionChanged(b, time.Time{})
+	check("111")
+}
+
+func TestPresenceChecksPrivacyAfterCredentialRead(t *testing.T) {
+	for _, action := range []string{"opt out", "hide", "stop"} {
+		t.Run(action, func(t *testing.T) {
+			var h *harness
+			game := library.Game{ID: "a", CanonicalGameID: "111"}
+			h = newHarness(t, func() (string, error) {
+				switch action {
+				case "opt out":
+					h.setSync(false)
+				case "hide":
+					game.Hidden = true
+					h.svc.SessionChanged(game, time.Time{})
+				case "stop":
+					h.svc.SessionStopped(game.ID)
+				}
+				return "tok", nil
+			}, http.StatusNoContent, func(id string) string { return id })
+			h.svc.SessionStarted(game)
+			h.svc.send(t.Context(), true)
+			if action == "opt out" {
+				h.noRequest()
+				return
+			}
+			if got := decodeBody(t, h.nextRequest()).GameID; got != "" {
+				t.Fatalf("reported a game after %s: %q", action, got)
+			}
+		})
 	}
 }

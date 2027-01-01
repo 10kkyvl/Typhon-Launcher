@@ -228,4 +228,3 @@ function layerRoots(path: string, text: string): { path: string; root: string; z
 
 const THEME_GUARD = 'lib/components/ThemeGuard.ts';
 const SCRIPT_Z = /\.zIndex\b|setProperty\(\s*['"`]z-index|cssText[^\n]*z-index|['"`]z-index\s*:/;
-

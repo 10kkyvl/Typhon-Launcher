@@ -115,3 +115,39 @@ func TestRetryRefusesAnInstallThatIsAlreadyRetrying(t *testing.T) {
 		t.Fatalf("installer started %d times, want once per accepted Retry (2)", n)
 	}
 }
+
+func TestRetryRefusesAnotherInstallOfTheSameDownload(t *testing.T) {
+	r := newRig(t)
+	failed := failedSilentInstall(t, r)
+	run := newRgRunner(t, rgStep{wait: true})
+	r.setRunner(run)
+	active, err := r.s.Start("d1", StartOptions{Destination: failed.Destination + "-new"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.entered(0)
+
+	before := viewOf(r.get(failed.ID))
+	if err := r.s.Retry(failed.ID); errCode(err) != "install.busy" {
+		t.Fatalf("retry while another install uses d1 = %v, want install.busy", err)
+	}
+	if err := r.s.RetryInteractive(failed.ID); errCode(err) != "install.busy" {
+		t.Fatalf("interactive retry = %v, want install.busy", err)
+	}
+	if got := viewOf(r.get(failed.ID)); got != before {
+		t.Fatalf("refused retry changed the record: %+v", got)
+	}
+	if got := viewOf(r.diskItem(failed.ID)); got != before {
+		t.Fatalf("refused retry changed the saved record: %+v", got)
+	}
+
+	if err := r.s.Cancel(active.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.settle(active.ID)
+	if err := r.s.Retry(failed.ID); err != nil {
+		t.Fatalf("retry after cancellation: %v", err)
+	}
+	run.entered(1)
+	r.shutdown()
+}
