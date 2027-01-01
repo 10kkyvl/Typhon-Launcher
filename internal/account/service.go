@@ -122,6 +122,15 @@ func (s *Service) loadAccount() error {
 			err = fmt.Errorf("load cached profile: %w", err)
 		}
 	}
+	// During a handoff the initial files were only a preview. Activate the
+	// final library before making the session available to sync workers.
+	if err == nil && s.useProfile != nil {
+		owner := profile.User.ID
+		if loaded.Guest {
+			owner = ""
+		}
+		err = s.withLocalProfile(owner, func() error { return nil })
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stateErr = err

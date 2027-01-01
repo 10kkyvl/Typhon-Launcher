@@ -1,5 +1,55 @@
 # Notas de versão
 
+## 2.0.1 — 2026-12-31
+
+A biblioteca e as conversas longas abrem mais rápido. Corrigimos problemas na sincronização, na restauração de jogos salvos e na transferência de jogos.
+
+### Alterado
+
+- Bibliotecas grandes abrem mais rápido e a rolagem ficou mais fluida na lista e na grade.
+- O launcher libera mais memória quando minimizado ou durante o jogo.
+- Os cartões aparecem em grupos. Novas descrições são salvas separadamente do catálogo principal.
+- Atualizar fontes grandes consome menos memória e exige menos gravações em disco.
+- O cálculo do espaço em disco ficou mais rápido e salva os tamanhos dos jogos de uma vez.
+- No Big Picture, as fileiras e a grade da biblioteca abrem mais rápido. A navegação com o controle responde melhor.
+- Conversas longas abrem mais rápido. Novas mensagens não tiram você do trecho do histórico que está lendo.
+- A lista de arquivos nos detalhes do download abre mais rápido mesmo com milhares de itens.
+- As conquistas recentes carregam apenas os ícones necessários.
+- O launcher acessa menos o disco ao atualizar muitas capas de uma vez.
+- A sincronização restaura vários jogos na biblioteca mais rápido.
+
+### Corrigido
+
+- Cada conta tem sua própria biblioteca e histórico de conquistas. Se você sincronizava várias contas neste dispositivo, a biblioteca compartilhada continua disponível no modo visitante. Ative a sincronização na sua conta para restaurar os jogos da nuvem.
+- A sincronização preserva ajustes independentes em cada dispositivo e o tempo jogado durante o processo.
+- Jogos adicionados de novo permanecem na biblioteca ao reiniciar, mesmo se os relógios divergirem.
+- Se a conexão cair, o primeiro envio da biblioteca continua sem perder o tempo de jogo já enviado.
+- A sincronização na nuvem detecta alterações nos jogos salvos mesmo quando o tamanho e a data de modificação do arquivo não mudam.
+- A restauração confere de novo os dados locais. Uma nova tentativa mantém o backup original.
+- Uma exclusão interrompida não faz mais o launcher reenviar os dados à nuvem.
+- Se o novo arquivo contiver nomes inválidos, o backup atual na nuvem será preservado.
+- Depois de reiniciar, a fila mantém os downloads pausados e respeita os que foram iniciados manualmente.
+- Ao reconectar, o launcher verifica e reutiliza as partes já baixadas.
+- Pausar o download ou perder a conexão cancela os pedidos pendentes de partes dos arquivos.
+- Remover um download com vários arquivos preserva os arquivos fora da pasta dele.
+- Ao mover um jogo, os arquivos alterados na pasta de origem durante a cópia são preservados.
+- Uma atualização de jogo pausada não é mais considerada travada.
+- Ao recuperar uma atualização interrompida de um jogo, o launcher verifica para qual versão é possível voltar.
+- Se a atualização do launcher for interrompida, a recuperação preserva a última cópia funcional.
+- Tentar instalar de novo não inicia mais um segundo instalador para o mesmo download.
+- Cancelar a busca por jogos instalados interrompe a importação.
+- Cliques repetidos na página de um jogo não duplicam os comandos de iniciar ou parar.
+- A sessão de um jogo emulado termina quando o launcher confirma que o emulador foi fechado.
+- No Mac, remover um jogo de uma subpasta não afeta mais a garrafa do CrossOver de outro jogo.
+- A busca considera nomes alternativos do mesmo jogo ao contar as fontes e escolher a versão.
+- Se uma fonte remover um lançamento, a lista passa a usar outra fonte sem repetir o aviso.
+- Se uma edição anterior não for salva, o texto mais recente da anotação é preservado.
+- O chat volta a receber mensagens quando a conexão para de transmitir dados.
+- Alterar a visibilidade de um jogo durante a sessão agora atualiza seu status.
+- Ao repetir uma sincronização, as conquistas desbloqueadas nesse intervalo são preservadas.
+- Comandos pendentes de outros dispositivos permanecem na conta de origem.
+- Mais 101 melhorias, incluindo 82 pequenas correções e 19 otimizações de desempenho.
+
 ## 2.0.0 — 2026-12-23
 
 O Typhon 2.0 traz uma interface totalmente renovada. Clique na capa de um jogo recente para voltar a jogar, gerencie os dados salvos na página do jogo e acompanhe a fila e a velocidade dos downloads.

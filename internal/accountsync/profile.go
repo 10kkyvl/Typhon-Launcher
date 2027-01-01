@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"typhon/internal/handoffgate"
 	"typhon/internal/storage"
 )
 
@@ -22,24 +23,40 @@ func profileKey(owner string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(owner)))
 }
 
+// StartupProfileDir previews the layout during an update. The outgoing
+// launcher may still change accounts or write a second ledger. Only the
+// final selection after it exits may record the original library owner.
+func StartupProfileDir(root, owner string) (string, error) {
+	return profileDir(root, owner, !handoffgate.Armed())
+}
+
 // ProfileDir fixes the original files to one identity without moving them.
 // A second account starts with its own empty library AND a fresh sync ledger.
 // Reusing an old ledger against an empty library would publish deletions.
 func ProfileDir(root, owner string) (string, error) {
+	return profileDir(root, owner, true)
+}
+
+func profileDir(root, owner string, record bool) (string, error) {
 	key := profileKey(owner)
 	path := filepath.Join(root, rootOwnerFile)
 	var original string
 	err := storage.Load(path, 1, nil, &original)
 	if errors.Is(err, fs.ErrNotExist) {
 		original, err = originalProfile(root, key)
-		if err == nil {
+		if err == nil && record {
 			err = storage.Save(path, 1, original)
 		}
 	}
 	if err != nil {
 		return "", fmt.Errorf("read or record original library owner: %w", err)
 	}
-	if original != "guest" && original != "unclaimed" && !validKey(original) {
+	// Earlier builds left a shared library at the root with this marker.
+	// Keep it local. Signed-in profiles restore from their own snapshots.
+	if original == "unclaimed" {
+		original = "guest"
+	}
+	if original != "guest" && !validKey(original) {
 		return "", errors.New("invalid original library owner")
 	}
 	if key == original {
@@ -69,9 +86,9 @@ func originalProfile(root, current string) (string, error) {
 			continue
 		}
 		if previous != "" {
-			// Several accounts have already shared the old layout. Do not
-			// guess which cards were whose or overwrite the original files.
-			return "unclaimed", nil
+			// The old layout did not record ownership of individual cards.
+			// Only the guest keeps the shared files and local history.
+			return "guest", nil
 		}
 		previous = key
 	}
@@ -82,7 +99,7 @@ func originalProfile(root, current string) (string, error) {
 	if legacy.Owner != "" {
 		key := profileKey(legacy.Owner)
 		if previous != "" && previous != key {
-			return "unclaimed", nil
+			return "guest", nil
 		}
 		return key, nil
 	}

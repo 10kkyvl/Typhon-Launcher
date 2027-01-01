@@ -19,6 +19,10 @@ func (s *Service) SetLocalProfile(selectProfile func(string, func() error) error
 //wails:ignore
 func (s *Service) LocalOwner() (string, error) {
 	if errors.Is(s.stateError(), errNotStarted) {
+		state, err := loadState(s.statePath)
+		if err != nil || state.Guest {
+			return "", err
+		}
 		profile, err := loadProfile(s.profilePath)
 		return profile.User.ID, err
 	}

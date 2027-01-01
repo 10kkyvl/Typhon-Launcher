@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"typhon/internal/handoffgate"
+	"typhon/internal/storage"
 )
 
 func TestProfileMigrationDoesNotGuessOrAdoptForeignLedgers(t *testing.T) {
@@ -66,5 +69,66 @@ func TestLegacyLedgerFollowsOnlyItsOriginalOwner(t *testing.T) {
 	}
 	if dir, err := ProfileDir(root, "old"); err != nil || dir != root {
 		t.Fatalf("original account lost files %q %v", dir, err)
+	}
+}
+
+func TestHandoffDefersOwnershipUntilTheLastLegacyWrite(t *testing.T) {
+	root := t.TempDir()
+	seed := func(id string) {
+		t.Helper()
+		state := emptyState()
+		state.Owner = id
+		if err := (&store{dir: root, owner: id}).save(state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed("A")
+	handoffgate.Arm()
+	defer handoffgate.Open()
+	if dir, err := StartupProfileDir(root, "A"); err != nil || dir != root {
+		t.Fatalf("preview A: %q %v", dir, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, rootOwnerFile)); !os.IsNotExist(err) {
+		t.Fatalf("recorded a provisional owner: %v", err)
+	}
+	seed("B")
+	for _, id := range []string{"A", "B", "", "A", ""} {
+		dir, err := ProfileDir(root, id)
+		if err != nil || (dir == root) != (id == "") {
+			t.Fatalf("profile %q: %q %v", id, dir, err)
+		}
+	}
+}
+
+func TestSharedLegacyFilesStayWithGuest(t *testing.T) {
+	for _, mode := range []string{"conflicting ledgers", "unclaimed marker"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			legacy := emptyState()
+			legacy.Owner = "A"
+			legacy.Games["5"] = gameState{Baseline: 50}
+			if err := newStore(root).save(legacy); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "conflicting ledgers" {
+				other := emptyState()
+				other.Owner = "B"
+				if err := (&store{dir: root, owner: "B"}).save(other); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := storage.Save(filepath.Join(root, rootOwnerFile), 1, "unclaimed"); err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range []string{"", "A", "B", "new", ""} {
+				dir, err := ProfileDir(root, id)
+				if err != nil || (dir == root) != (id == "") {
+					t.Fatalf("profile %q: %q %v", id, dir, err)
+				}
+				state, err := (&store{dir: dir, owner: id}).loadProfile()
+				if err != nil || len(state.Games) != 0 || state.Owner != "" {
+					t.Fatalf("profile %q adopted a stale sync ledger: %v", id, err)
+				}
+			}
+		})
 	}
 }

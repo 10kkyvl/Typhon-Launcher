@@ -125,7 +125,7 @@ func (d *launcherDeps) wireSettings() {
 	if err != nil {
 		fatal("read local account", err)
 	}
-	d.profileDir, err = accountsync.ProfileDir(d.configDir, owner)
+	d.profileDir, err = accountsync.StartupProfileDir(d.configDir, owner)
 	if err != nil {
 		fatal("select local account files", err)
 	}
